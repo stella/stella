@@ -26,6 +26,7 @@ import {
 } from "@/features/sso/sso-providers";
 import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
 import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
+import { browserAuthBaseUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
 
 import { SsoProvisioningModeField } from "./sso-active";
@@ -55,7 +56,6 @@ import type { SamlServiceProviderUrls, SsoGuideStep } from "./sso-setup.logic";
 import {
   CopyValueField,
   ssoAppOrigin,
-  ssoAuthOrigin,
   SsoOrganizationLine,
   WizardStep,
 } from "./sso-shared";
@@ -81,7 +81,7 @@ const spUrlsFor = (
 ): SamlServiceProviderUrls => {
   const draft = samlServiceProviderUrls({
     appOrigin: ssoAppOrigin(),
-    authOrigin: ssoAuthOrigin(),
+    authOrigin: browserAuthBaseUrl(),
     providerId,
   });
   if (provider === undefined) {

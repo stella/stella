@@ -20,7 +20,7 @@ export const fetchDevOtp = async (email: string): Promise<string | null> => {
   const result = await Result.tryPromise(async () => {
     const url = new URL(browserApiRootUrl("/dev-public/last-otp"));
     url.searchParams.set("email", email);
-    const response = await sessionFetch(url, {
+    const response = await sessionFetch(url.href, {
       timeoutMs: 3000,
     });
     if (!response.ok) {

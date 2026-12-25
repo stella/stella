@@ -84,7 +84,7 @@ type ReadSitemapPageOptions<TSchema extends v.GenericSchema> = {
   schema: TSchema;
   signal: AbortSignal;
   subject: string;
-  url: URL | string;
+  url: string;
 };
 
 type SitemapPageResult<TItem> = Promise<Result<TItem[], SitemapReadFailure>>;
@@ -206,9 +206,9 @@ export const fetchPublicStatuteSitemapWorks = async ({
     );
   }
 
-  const url = new URL(apiUrl("/law/sitemap/statutes/shard"));
-  url.searchParams.set("country", shard.country);
-  url.searchParams.set("bucket", shard.bucket);
+  const shardUrl = new URL(apiUrl("/law/sitemap/statutes/shard"));
+  shardUrl.searchParams.set("country", shard.country);
+  shardUrl.searchParams.set("bucket", shard.bucket);
 
   const page = await readSitemapPage({
     action: "fetchPublicStatuteSitemap",
@@ -217,7 +217,7 @@ export const fetchPublicStatuteSitemapWorks = async ({
     schema: statuteSitemapWorkPageSchema,
     signal,
     subject: "statute sitemap data",
-    url,
+    url: shardUrl.href,
   });
 
   return page.map(({ items }) => items);

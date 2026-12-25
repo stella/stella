@@ -121,7 +121,7 @@ export const ReviewExportMenu = ({
         ),
       );
       url.searchParams.set("format", format);
-      const response = await sessionFetch(url, {
+      const response = await sessionFetch(url.href, {
         timeoutMs: EXPORT_TIMEOUT_MS,
       });
       if (!response.ok) {

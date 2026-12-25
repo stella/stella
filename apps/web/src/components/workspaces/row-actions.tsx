@@ -711,16 +711,14 @@ export const RowActions = ({
     try {
       const linkedAccount = await getFreshLinkedAccount();
 
-      const desktopInput = {
+      const openResult = await openFileInDesktop({
         apiBaseUrl: externalApiOrigin(),
         entityId: file.entityId,
         linkedAccount,
         propertyId: file.propertyId,
         workspaceId,
-        ...(isLockedByMe ? { force: true as const } : {}),
-      };
-
-      const openResult = await openFileInDesktop(desktopInput);
+        ...(isLockedByMe ? { force: true } : {}),
+      });
       await showDesktopOpenResult(openResult);
     } catch (error) {
       analytics.captureError(error, {

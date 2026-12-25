@@ -70,12 +70,13 @@ import { SSO_PROTOCOL_NAMES } from "@/features/sso/sso-providers";
 import { SSO_SETUP_PICKER } from "@/features/sso/sso-setup-kinds";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { browserAuthBaseUrl } from "@/lib/api-url";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { SsoDomains } from "./sso-domains";
 import { parseSeatLimitInput, scimBaseUrl } from "./sso-setup.logic";
-import { CopyValueField, ssoAuthOrigin } from "./sso-shared";
+import { CopyValueField } from "./sso-shared";
 
 type Refresh = () => Promise<void>;
 
@@ -727,7 +728,7 @@ const SsoScim = ({
     bearerToken: string;
   } | null>(null);
   const createdBearerToken = createdToken?.bearerToken ?? null;
-  const baseUrl = scimBaseUrl(ssoAuthOrigin());
+  const baseUrl = scimBaseUrl(browserAuthBaseUrl());
 
   const createTokenMutationFn = resourceMutation({
     mutation: "createOrganizationScimToken",

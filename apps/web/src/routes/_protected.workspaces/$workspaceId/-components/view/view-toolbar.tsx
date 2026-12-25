@@ -543,7 +543,7 @@ const TableExportMenu = ({ view, workspaceId }: TableExportMenuProps) => {
       );
       url.searchParams.set("format", format);
 
-      const response = await sessionFetch(url, {
+      const response = await sessionFetch(url.href, {
         headers: {
           "Accept-Language": locale,
         },

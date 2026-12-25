@@ -8,21 +8,27 @@
 // local helpers. What cannot be read stands for any text, slashes included, so
 // an address the scan does not understand may reach every route.
 //
-// Two kinds are not read here: a base handed on alone (to the typed client,
-// whose calls `inspectWebWrites` reads, to the sign-in client, and to the
-// desktop app), and an address the API itself returned.
+// A base of the API may reach every route, too, wherever it goes: to a function,
+// into an object, out of the module, or into a URL object somebody may change.
+// Only an address read to its end narrows that, a comparison, and the few
+// `RECEIVERS` that build one known address of the base they are handed. An
+// address the API itself returned is not read here.
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract/api-version";
+import { repoRelativePath } from "@stll/portable-path";
 
 import {
   type CallExpression,
   isTypeSyntax,
+  type MemberExpression,
+  type NewExpression,
   type Node,
   parseSource,
   type Program,
+  staticPropertyName,
   templateElementText,
   walk,
 } from "../packages/scripts/src/syntax-tree";
@@ -61,29 +67,97 @@ const BASES: ReadonlySet<string> = new Set([
   "externalApiOrigin",
   "sameOriginAuthBaseUrl",
 ]);
+/** The settings the bases are read from, under any object that holds them. */
+const BASE_SETTINGS: ReadonlySet<string> = new Set([
+  "VITE_API_URL",
+  "VITE_BROWSER_API_URL",
+]);
+const DESKTOP = "the desktop app";
+const SESSION_READ = "the session read of the sign-in server";
+/**
+ * Who may be handed a base alone, by name and module, and what it makes of it.
+ * None lets its caller choose another address of the API.
+ */
+export const RECEIVERS: ReadonlyMap<string, string> = new Map([
+  ["createApiClient of @stll/api-client", "calls `inspectWebWrites` reads"],
+  ["createAuthClient of better-auth/react", "calls to the sign-in server"],
+  ["sessionReadUrl of @/boot-prefetch", SESSION_READ],
+  ["fileDeliveryLink of @stll/api-contract/storage-link", "a file link"],
+  ["linkDesktopAccount of @/lib/desktop-bridge", DESKTOP],
+  ["openDesktopAccountSwitch of @/lib/desktop-bridge", DESKTOP],
+  ["openFileInDesktop of @/lib/desktop-bridge", DESKTOP],
+  [
+    "libraryConversionPrompt of @stll/api-contract/library-conversion-prompt",
+    "text to copy",
+  ],
+  [
+    "ClientSetupGroups of @/routes/_protected.settings/-components/account/connections/client-setup-groups",
+    "text to copy",
+  ],
+  ["samlServiceProviderUrls of ./sso-setup.logic", "text to copy"],
+  ["scimBaseUrl of ./sso-setup.logic", "text to copy"],
+  ["browserApiInvariantViolation of @/env-schema", "a check of the setting"],
+  [
+    "withContentSecurityPolicy of @/security/content-security-policy.server",
+    "the page's policy",
+  ],
+  [
+    "mapApiUrlToBrowserBase of apps/web/src/lib/api-origins.ts",
+    "an address the API returned",
+  ],
+  [
+    "mcpAppSandboxUrlIn of apps/web/src/lib/api-url.ts",
+    "the page of a sandbox",
+  ],
+  ["visualSandboxUrl of apps/web/src/lib/api-url.ts", "the page of a sandbox"],
+]);
 const MENTIONS_ADDRESS = new RegExp(
-  ["v1", "STELLA_API_VERSION_PREFIX", ...MAKERS.keys(), ...BASES].join("|"),
+  [
+    "v1",
+    "/api",
+    "STELLA_API_VERSION_PREFIX",
+    ...MAKERS.keys(),
+    ...BASES,
+    ...BASE_SETTINGS,
+  ].join("|"),
   "u",
 );
 /** The version as a whole segment, and what follows it. */
 const VERSIONED = /(?:^|\/|\0)v1(?=\/|\0|$)[^?#]*/u;
 /** An address on a server the source names is not this deployment's API. */
 const NAMED_SERVER = /^[a-z]+:\/\/[^/\0]+\//u;
+/** The browser's own mount of the API, spelled out. */
+const MOUNTED = /^\/api(?=\/|\0|$)/u;
 /** Where a path begins behind the base; the mount may be spelled out. */
 const MOUNT = /^\/?(?:api(?=\/|\0|$)\/?)?/u;
+/** Where the version begins behind a base, mounted or not. */
+const VERSION_STARTS = ["/api/v1", "api/v1", "/v1", "v1"];
+/** What a string or a URL object may be asked without becoming another one. */
+const PLAIN_READS: ReadonlySet<string> = new Set([
+  "endsWith",
+  "hash",
+  "includes",
+  "length",
+  "search",
+  "searchParams",
+  "startsWith",
+]);
+const COMPARISONS: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
+const TRAILING_SLASH = /^\\\/\+?\$$/u;
 const MAX_DEPTH = 12;
 const MAX_READINGS = 64;
 
 export type WebSource = { file: string; text: string };
 
 type Module = {
+  file: string;
   /** The one value of each constant; null for a name with none, or several. */
   values: ReadonlyMap<string, Node | null>;
   /** Where each imported value is from, by its local name. */
   imports: ReadonlyMap<string, { name: string; from: string }>;
 };
 
-const moduleOf = (program: Program): Module => {
+const moduleOf = (file: string, program: Program): Module => {
   const values = new Map<string, Node | null>();
   const imports = new Map<string, { name: string; from: string }>();
   const bind = (name: string, value: Node | null) =>
@@ -139,7 +213,7 @@ const moduleOf = (program: Program): Module => {
     }
     return undefined;
   });
-  return { values, imports };
+  return { file, values, imports };
 };
 
 const API_CONTRACT = "@stll/api-contract/";
@@ -154,15 +228,98 @@ const importedValue = ({ name, from }: { name: string; from: string }) => {
     return undefined;
   }
   const { program } = parseSource(file, readFileSync(file, "utf-8"));
-  const module = moduleOf(program);
+  const module = moduleOf(repoRelativePath(ROOT, file), program);
   const value = module.values.get(name);
   return value ? { value, module } : undefined;
 };
 
+/** Too much to read: any address of the API. */
+const UNREAD = `${BASE}${ANY_TEXT}`;
+
 const joined = (left: readonly string[], right: readonly string[]) =>
   left.length * right.length > MAX_READINGS
-    ? [ANY_TEXT]
+    ? [UNREAD]
     : left.flatMap((start) => right.map((end) => `${start}${end}`));
+
+const memberName = ({ computed, property }: MemberExpression) => {
+  if (!computed && property.type === "Identifier") {
+    return property.name;
+  }
+  return property.type === "Literal" ? String(property.value) : undefined;
+};
+
+const isBaseSetting = (node: Node) =>
+  node.type === "MemberExpression" && BASE_SETTINGS.has(memberName(node) ?? "");
+
+/** The parts of a URL object `readingsOf` knows as addresses of their own. */
+const ADDRESS_PARTS: ReadonlySet<string> = new Set(["href", "origin"]);
+
+/** Whether a method call leaves the address as it is, but for a last slash. */
+const keepsText = ({ callee, arguments: [first, second] }: CallExpression) => {
+  if (callee.type !== "MemberExpression") {
+    return false;
+  }
+  const method = memberName(callee);
+  return (
+    method === "toString" ||
+    (method === "replace" &&
+      first?.type === "Literal" &&
+      "regex" in first &&
+      TRAILING_SLASH.test(first.regex.pattern) &&
+      second?.type === "Literal" &&
+      second.value === "")
+  );
+};
+
+/** What a call returns: a maker's address, a base, or a helper's own text. */
+const calledReadings = (
+  node: CallExpression,
+  module: Module,
+  read: (inner: Node) => readonly string[],
+): readonly string[] => {
+  const made = pathOf(node, module);
+  if (made !== undefined) {
+    return made;
+  }
+  const { callee } = node;
+  if (callee.type === "MemberExpression") {
+    return keepsText(node) ? read(callee.object) : [ANY_TEXT];
+  }
+  if (callee.type !== "Identifier") {
+    return [ANY_TEXT];
+  }
+  if (callee.name === "encodeURIComponent") {
+    return [ENCODED];
+  }
+  if (isImportedFrom(callee.name, BASES, module)) {
+    return [BASE];
+  }
+  const helper = module.values.get(callee.name);
+  return helper?.type === "ArrowFunctionExpression" &&
+    helper.body.type !== "BlockStatement"
+    ? read(helper.body)
+    : [ANY_TEXT];
+};
+
+type Wrapper = Extract<
+  Node,
+  {
+    type:
+      | `TS${"As" | "Satisfies" | "NonNull"}Expression`
+      | "ParenthesizedExpression";
+  }
+>;
+
+const isWrapper = (node: Node): node is Wrapper =>
+  node.type === "ParenthesizedExpression" ||
+  node.type === "TSAsExpression" ||
+  node.type === "TSSatisfiesExpression" ||
+  node.type === "TSNonNullExpression";
+
+const isUrl = (node: Node): node is NewExpression =>
+  node.type === "NewExpression" &&
+  node.callee.type === "Identifier" &&
+  node.callee.name === "URL";
 
 /** Every text the expression can be, as far as the module tells. */
 const readingsOf = (
@@ -172,89 +329,74 @@ const readingsOf = (
 ): readonly string[] => {
   const read = (inner: Node) => readingsOf(inner, module, depth + 1);
   if (depth > MAX_DEPTH) {
-    return [ANY_TEXT];
+    return [UNREAD];
   }
-  switch (node.type) {
-    case "Literal":
-      return [node.value === null ? ANY_TEXT : String(node.value)];
-    case "TemplateLiteral": {
-      let texts: readonly string[] = [""];
-      for (const [index, quasi] of node.quasis.entries()) {
-        const hole = node.expressions[index];
-        texts = joined(texts, [templateElementText(quasi)]);
-        texts = hole === undefined ? texts : joined(texts, read(hole));
-      }
-      return texts;
-    }
-    case "BinaryExpression":
-      return node.operator === "+"
-        ? joined(read(node.left), read(node.right))
-        : [ANY_TEXT];
-    case "ConditionalExpression":
-      return [...read(node.consequent), ...read(node.alternate)];
-    case "LogicalExpression":
-      return [...read(node.left), ...read(node.right)];
-    case "ParenthesizedExpression":
-    case "TSAsExpression":
-    case "TSSatisfiesExpression":
-    case "TSNonNullExpression":
-      return read(node.expression);
-    case "Identifier": {
-      const value = module.values.get(node.name);
-      if (value !== undefined) {
-        return value ? read(value) : [ANY_TEXT];
-      }
-      const source = module.imports.get(node.name);
-      const imported = source && importedValue(source);
-      return imported
-        ? readingsOf(imported.value, imported.module, depth + 1)
-        : [ANY_TEXT];
-    }
-    case "NewExpression": {
-      const [address, base] = node.arguments;
-      if (node.callee.type !== "Identifier" || node.callee.name !== "URL") {
-        return [ANY_TEXT];
-      }
-      if (address === undefined || base === undefined) {
-        return address ? read(address) : [ANY_TEXT];
-      }
-      const slash = read(address).map((text) =>
-        text.startsWith("/") || text.startsWith(ANY_TEXT) ? text : `/${text}`,
-      );
-      return joined(read(base), slash);
-    }
-    case "MemberExpression":
-      // A base stays one after a trimmed slash or its own origin.
-      return read(node.object).includes(BASE) ? [BASE] : [ANY_TEXT];
-    case "CallExpression": {
-      const made = pathOf(node, module);
-      if (made !== undefined) {
-        return made;
-      }
-      if (node.callee.type === "MemberExpression") {
-        return read(node.callee);
-      }
-      if (node.callee.type !== "Identifier") {
-        return [ANY_TEXT];
-      }
-      if (node.callee.name === "encodeURIComponent") {
-        return [ENCODED];
-      }
-      if (isImportedFrom(node.callee.name, BASES, module)) {
-        return [BASE];
-      }
-      const helper = module.values.get(node.callee.name);
-      return helper?.type === "ArrowFunctionExpression" &&
-        helper.body.type !== "BlockStatement"
-        ? read(helper.body)
-        : [ANY_TEXT];
-    }
-    default:
-      return [ANY_TEXT];
+  if (node.type === "Literal") {
+    return [node.value === null ? ANY_TEXT : String(node.value)];
   }
+  if (node.type === "TemplateLiteral") {
+    let texts: readonly string[] = [""];
+    for (const [index, quasi] of node.quasis.entries()) {
+      const hole = node.expressions[index];
+      texts = joined(texts, [templateElementText(quasi)]);
+      texts = hole === undefined ? texts : joined(texts, read(hole));
+    }
+    return texts;
+  }
+  if (node.type === "BinaryExpression" && node.operator === "+") {
+    return joined(read(node.left), read(node.right));
+  }
+  if (node.type === "ConditionalExpression") {
+    return [...read(node.consequent), ...read(node.alternate)];
+  }
+  if (node.type === "LogicalExpression") {
+    return [...read(node.left), ...read(node.right)];
+  }
+  if (isWrapper(node)) {
+    return read(node.expression);
+  }
+  if (node.type === "Identifier") {
+    const value = module.values.get(node.name);
+    if (value !== undefined) {
+      return value ? read(value) : [ANY_TEXT];
+    }
+    const source = module.imports.get(node.name);
+    const imported = source && importedValue(source);
+    return imported
+      ? readingsOf(imported.value, imported.module, depth + 1)
+      : [ANY_TEXT];
+  }
+  if (isUrl(node)) {
+    const [address, base] = node.arguments;
+    if (address === undefined || base === undefined) {
+      return address ? read(address) : [ANY_TEXT];
+    }
+    const slash = read(address).map((text) =>
+      text.startsWith("/") || text.startsWith(ANY_TEXT) ? text : `/${text}`,
+    );
+    return joined(read(base), slash);
+  }
+  if (isBaseSetting(node)) {
+    return [BASE];
+  }
+  if (node.type === "MemberExpression") {
+    const part = memberName(node);
+    if (part === "href") {
+      return read(node.object);
+    }
+    return part === "origin" && read(node.object).some(isOnApi)
+      ? [BASE]
+      : [ANY_TEXT];
+  }
+  return node.type === "CallExpression"
+    ? calledReadings(node, module, read)
+    : [ANY_TEXT];
 };
 
-const importedName = (local: string, { imports }: Module) => {
+const importedName = (local: string, { file, imports }: Module) => {
+  if (OWNERS.has(file) && (MAKERS.has(local) || BASES.has(local))) {
+    return local;
+  }
   const source = imports.get(local);
   return source !== undefined && MAKER_MODULE.test(source.from)
     ? source.name
@@ -291,10 +433,19 @@ const isAddress = (node: Node, module: Module) =>
   (node.type === "Literal" && typeof node.value === "string") ||
   node.type === "TemplateLiteral" ||
   (node.type === "BinaryExpression" && node.operator === "+") ||
-  (node.type === "NewExpression" &&
-    node.callee.type === "Identifier" &&
-    node.callee.name === "URL") ||
+  isUrl(node) ||
   (node.type === "CallExpression" && pathOf(node, module) !== undefined);
+
+const isOnApi = (reading: string) =>
+  reading.includes(BASE) || MOUNTED.test(reading);
+
+/** Whether the reading is a base alone, or one the version may still follow. */
+const isBare = (reading: string) => {
+  const rest = reading.slice(reading.indexOf(BASE) + 1);
+  return (
+    isOnApi(reading) && VERSION_STARTS.some((start) => start.startsWith(rest))
+  );
+};
 
 /** The versioned address in a reading; undefined where there is none. */
 const addressIn = (reading: string) => {
@@ -303,10 +454,13 @@ const addressIn = (reading: string) => {
   }
   const found = VERSIONED.exec(reading);
   if (found === null) {
-    const [first = ""] = (reading.split(BASE).at(1) ?? "")
+    const [first = ""] = reading
+      .slice(reading.indexOf(BASE) + 1)
       .replace(MOUNT, "")
       .split(/[/?#]/u);
-    return first.includes(ANY_TEXT) || first.includes(ENCODED)
+    return isBare(reading) ||
+      (isOnApi(reading) &&
+        (first.includes(ANY_TEXT) || first.includes(ENCODED)))
       ? ANY_TEXT
       : undefined;
   }
@@ -317,72 +471,299 @@ const addressIn = (reading: string) => {
     : `${address}${ANY_TEXT}`;
 };
 
-/** Whether the node passes a maker's module on whole or to other modules. */
-const passesMakersOn = (node: Node, parent: Node | undefined) => {
-  switch (node.type) {
-    case "ImportNamespaceSpecifier":
-      return (
-        parent?.type === "ImportDeclaration" &&
-        MAKER_MODULE.test(parent.source.value)
-      );
-    case "ImportExpression":
-      return (
-        node.source.type === "Literal" &&
-        MAKER_MODULE.test(String(node.source.value))
-      );
-    case "ExportAllDeclaration":
-      return MAKER_MODULE.test(node.source.value);
-    case "ExportNamedDeclaration":
-      return (
-        node.source !== null &&
-        MAKER_MODULE.test(node.source.value) &&
-        node.specifiers.some(
-          ({ local }) =>
-            local.type !== "Identifier" ||
-            MAKERS.has(local.name) ||
-            BASES.has(local.name),
-        )
-      );
-    default:
-      return false;
+/** Whether the node is a base: a call, a setting, or a constant holding one. */
+const isBase = (node: Node, module: Module): boolean => {
+  if (node.type === "Identifier") {
+    const value = module.values.get(node.name);
+    return value !== undefined && value !== null && isBase(value, module);
+  }
+  return (
+    isBaseSetting(node) ||
+    (node.type === "CallExpression" &&
+      node.callee.type === "Identifier" &&
+      isImportedFrom(node.callee.name, BASES, module))
+  );
+};
+
+type Place = { node: Node; ancestors: readonly Node[] };
+
+type Scan = {
+  module: Module;
+  program: Program;
+  receivers: ReadonlyMap<string, string>;
+};
+
+/** Whether `readingsOf` reads the parent through this part of it. */
+const isReadThrough = (node: Node, parent: Node, module: Module) => {
+  if (parent.type === "BinaryExpression") {
+    return parent.operator === "+";
+  }
+  if (parent.type === "ConditionalExpression") {
+    return parent.test !== node;
+  }
+  if (parent.type === "MemberExpression") {
+    return (
+      parent.object === node && ADDRESS_PARTS.has(memberName(parent) ?? "")
+    );
+  }
+  if (parent.type === "CallExpression") {
+    return parent.callee !== node && pathOf(parent, module) !== undefined;
+  }
+  return (
+    parent.type === "TemplateLiteral" ||
+    parent.type === "LogicalExpression" ||
+    isWrapper(parent) ||
+    isUrl(parent)
+  );
+};
+
+/** The longest expression the reader follows the node into. */
+const wholeOf = (place: Place, module: Module): Place => {
+  let { node, ancestors } = place;
+  for (;;) {
+    const parent = ancestors.at(-1);
+    const call = ancestors.at(-2);
+    if (
+      parent === undefined ||
+      (call?.type === "AssignmentExpression" && call.left === parent)
+    ) {
+      return { node, ancestors };
+    }
+    if (isReadThrough(node, parent, module)) {
+      node = parent;
+      ancestors = ancestors.slice(0, -1);
+    } else if (
+      parent.type === "MemberExpression" &&
+      parent.object === node &&
+      call?.type === "CallExpression" &&
+      call.callee === parent &&
+      keepsText(call)
+    ) {
+      node = call;
+      ancestors = ancestors.slice(0, -2);
+    } else {
+      return { node, ancestors };
+    }
   }
 };
+
+/** An object, or a prop, that only carries the value to a call or a tag. */
+const isCarrier = (node: Node) =>
+  node.type === "Property" ||
+  node.type === "ObjectExpression" ||
+  node.type === "JSXExpressionContainer" ||
+  node.type === "JSXAttribute";
+
+/** Whom the value is handed to at once, or who returns it, with its module. */
+const receiverOf = ({ node, ancestors }: Place, module: Module) => {
+  const at = ancestors.findLastIndex((ancestor) => !isCarrier(ancestor));
+  const taker = ancestors[at];
+  const handed = ancestors[at + 1] ?? node;
+  let name: Node | undefined;
+  if (taker?.type === "CallExpression" && taker.callee !== handed) {
+    name = taker.callee;
+  } else if (taker?.type === "JSXOpeningElement") {
+    name = taker.name;
+  } else if (taker?.type === "ArrowFunctionExpression") {
+    const owner = ancestors[at - 1];
+    name = owner?.type === "VariableDeclarator" ? owner.id : undefined;
+  }
+  if (name?.type !== "Identifier" && name?.type !== "JSXIdentifier") {
+    return undefined;
+  }
+  const source = module.imports.get(name.name);
+  return source
+    ? `${source.name} of ${source.from}`
+    : `${name.name} of ${module.file}`;
+};
+
+/** Whether an identifier stands for its value here, not for a name. */
+const isReference = (node: Node, parent: Node | undefined) => {
+  if (parent?.type === "MemberExpression") {
+    return parent.object === node || parent.computed;
+  }
+  if (parent?.type === "Property") {
+    return parent.value === node || parent.computed;
+  }
+  return parent?.type !== "VariableDeclarator" || parent.id !== node;
+};
+
+/** Whether a part or a method of the value may make another address of it. */
+const isRewritten = ({ node, ancestors }: Place) => {
+  const parent = ancestors.at(-1);
+  return (
+    parent?.type === "MemberExpression" &&
+    parent.object === node &&
+    !PLAIN_READS.has(memberName(parent) ?? "")
+  );
+};
+
+/**
+ * Whether the value ends here: compared, asked for a part, or handed to one of
+ * the `RECEIVERS`. A constant only this module sees ends where each of its
+ * uses does.
+ */
+const isSettled = (place: Place, scan: Scan): boolean => {
+  const { module, program, receivers } = scan;
+  const { node, ancestors } = place;
+  const parent = ancestors.at(-1);
+  if (parent?.type === "BinaryExpression") {
+    return COMPARISONS.has(parent.operator);
+  }
+  if (parent?.type === "MemberExpression") {
+    return !isRewritten(place);
+  }
+  if (parent?.type !== "VariableDeclarator") {
+    return receivers.has(receiverOf(place, module) ?? "");
+  }
+  const { id } = parent;
+  if (
+    id.type !== "Identifier" ||
+    module.values.get(id.name) !== node ||
+    ancestors.at(-3)?.type === "ExportNamedDeclaration"
+  ) {
+    return false;
+  }
+  const uses: Place[] = [];
+  walk(program, (use, above) => {
+    const user = above.at(-1);
+    if (isTypeSyntax(use, user)) {
+      return "skip-children";
+    }
+    if (
+      use.type === "Identifier" &&
+      use.name === id.name &&
+      isReference(use, user)
+    ) {
+      uses.push({ node: use, ancestors: [...above] });
+    }
+    return undefined;
+  });
+  return uses.every((use) => {
+    const whole = wholeOf(use, module);
+    // A longer address it is part of is read on its own.
+    return whole.node === use.node
+      ? isSettled(whole, scan)
+      : !isRewritten(whole);
+  });
+};
+
+/** Whether the node takes a setting out of the object that holds it. */
+const unpacksBase = (node: Node, parent: Node | undefined) =>
+  node.type === "Property" &&
+  parent?.type === "ObjectPattern" &&
+  BASE_SETTINGS.has(staticPropertyName(node) ?? "");
+
+/** Whether the node passes a maker's module on whole or to other modules. */
+const passesMakersOn = (node: Node, parent: Node | undefined) => {
+  if (node.type === "ImportNamespaceSpecifier") {
+    return (
+      parent?.type === "ImportDeclaration" &&
+      MAKER_MODULE.test(parent.source.value)
+    );
+  }
+  if (node.type === "ImportExpression") {
+    return (
+      node.source.type === "Literal" &&
+      MAKER_MODULE.test(String(node.source.value))
+    );
+  }
+  if (node.type === "ExportAllDeclaration") {
+    return MAKER_MODULE.test(node.source.value);
+  }
+  return (
+    node.type === "ExportNamedDeclaration" &&
+    node.source !== null &&
+    MAKER_MODULE.test(node.source.value) &&
+    node.specifiers.some(
+      ({ local }) =>
+        local.type !== "Identifier" ||
+        MAKERS.has(local.name) ||
+        BASES.has(local.name),
+    )
+  );
+};
+
+/** Whether a maker or a base function is handed on rather than called. */
+const isHandedOn = (node: Node, parent: Node | undefined, module: Module) =>
+  node.type === "Identifier" &&
+  (isImportedFrom(node.name, MAKERS, module) ||
+    isImportedFrom(node.name, BASES, module)) &&
+  isReference(node, parent) &&
+  parent?.type !== "ImportSpecifier" &&
+  !(parent?.type === "ExportSpecifier" && OWNERS.has(module.file)) &&
+  !(parent?.type === "CallExpression" && parent.callee === node);
 
 /** The addresses the sources write out, each open where it cannot be read. */
 export const writtenAddresses = (
   sources: readonly WebSource[],
+  receivers = RECEIVERS,
 ): ReadonlySet<string> => {
   const addresses = new Set<string>();
   for (const { file, text } of sources) {
-    if (OWNERS.has(file) || !MENTIONS_ADDRESS.test(text)) {
+    if (!MENTIONS_ADDRESS.test(text)) {
       continue;
     }
     const { program } = parseSource(file, text);
-    const module = moduleOf(program);
+    const module = moduleOf(file, program);
+    const isOwner = OWNERS.has(file);
+    const wholes = new Set<Node>();
     walk(program, (node, ancestors) => {
       const parent = ancestors.at(-1);
       if (isTypeSyntax(node, parent)) {
         return "skip-children";
       }
-      const isHandedOn =
-        node.type === "Identifier" &&
-        isImportedFrom(node.name, MAKERS, module) &&
-        parent?.type !== "ImportSpecifier" &&
-        !(parent?.type === "CallExpression" && parent.callee === node);
-      if (isHandedOn || passesMakersOn(node, parent)) {
-        // What the maker is asked for elsewhere stays unknown.
+      if (
+        isOwner &&
+        node.type === "VariableDeclarator" &&
+        node.id.type === "Identifier" &&
+        (MAKERS.has(node.id.name) || BASES.has(node.id.name))
+      ) {
+        // The definition itself; every call to it is read where it stands.
+        return "skip-children";
+      }
+      if (
+        isHandedOn(node, parent, module) ||
+        unpacksBase(node, parent) ||
+        (!isOwner && passesMakersOn(node, parent))
+      ) {
+        // What it is asked for elsewhere stays unknown.
         addresses.add(ANY_TEXT);
       }
-      // A part of a longer address is read with the whole of it.
+      const isNamedAddress =
+        node.type === "Identifier" &&
+        parent?.type === "MemberExpression" &&
+        parent.object === node &&
+        module.values.has(node.name);
       if (
-        isAddress(node, module) &&
-        !(parent !== undefined && isAddress(parent, module))
+        !(isBase(node, module) && isReference(node, parent)) &&
+        !isAddress(node, module) &&
+        !isNamedAddress
       ) {
-        for (const reading of readingsOf(node, module)) {
-          const address = addressIn(reading);
-          if (address !== undefined) {
-            addresses.add(address);
-          }
+        return undefined;
+      }
+      const whole = wholeOf({ node, ancestors }, module);
+      if (wholes.has(whole.node)) {
+        return undefined;
+      }
+      wholes.add(whole.node);
+      const readings = readingsOf(whole.node, module);
+      const isOurs = readings.some(
+        (reading) => isOnApi(reading) || addressIn(reading) !== undefined,
+      );
+      const mustSettle =
+        readings.some(isBare) || whole.node.type === "NewExpression";
+      if (
+        isOurs &&
+        (isRewritten(whole) ||
+          (mustSettle && !isSettled(whole, { module, program, receivers })))
+      ) {
+        addresses.add(ANY_TEXT);
+      }
+      for (const reading of readings) {
+        const address = isBare(reading) ? undefined : addressIn(reading);
+        if (address !== undefined) {
+          addresses.add(address);
         }
       }
       return undefined;
@@ -401,7 +782,7 @@ export const addressReaches = (address: string, route: string): boolean => {
     .split("/")
     .flatMap((segment, index) => [
       ...(index === 0 ? [] : ["/"]),
-      ...(segment.startsWith(":") ? [":"] : segment),
+      ...(segment.startsWith(":") ? [":"] : segment.split("")),
     ]);
   const failed = new Set<number>();
   const meets = (at: number, part: number): boolean => {
