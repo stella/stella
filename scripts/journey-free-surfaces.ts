@@ -313,27 +313,32 @@ const journeyBuild = v.object({
     }),
   ),
 });
-const WEB_BUILD = /--filter[= ]@stll\/web\s+build\b/u;
+const WEB_BUILD = "bun --filter @stll/web build";
+/** Any other step that builds: with what switches, and which app, is unknown. */
+const BUILDS = /\bbuild\b/u;
 
 /**
- * Whether every build of the web app in the workflow runs with the switch on.
- * A step's own value wins over its job's, and that over the workflow's; a
- * command that names the switch may set it to anything.
+ * Whether the workflow builds the web app once, in a step of its own, with the
+ * switch on. A step's own value wins over its job's, and that over the
+ * workflow's; a command that names the switch may set it to anything, and a
+ * second build may leave it out.
  */
 export const journeysBuiltWith = (name: string, workflow: string) => {
   const { env, jobs } = v.parse(journeyBuild, Bun.YAML.parse(workflow));
   const builds = Object.values(jobs).flatMap((job) =>
     job.steps
-      .filter(({ run }) => WEB_BUILD.test(run))
+      .filter(({ run }) => BUILDS.test(run))
       .map((step) => ({
+        isWeb: step.run.trim() === WEB_BUILD,
         value: { ...env, ...job.env, ...step.env }[name],
         isNamed: job.steps.some(({ run }) => run.includes(name)),
       })),
   );
   return (
-    builds.length > 0 &&
+    builds.length === 1 &&
     builds.every(
-      ({ value, isNamed }) => !isNamed && (value === "true" || value === true),
+      ({ isWeb, value, isNamed }) =>
+        isWeb && !isNamed && (value === "true" || value === true),
     )
   );
 };
