@@ -2,7 +2,7 @@ import { panic } from "better-result";
 
 import { Temporal } from "@stll/time";
 
-import { apiGet, apiPatch, apiPut } from "../../helpers/api";
+import { apiGet, apiPut, apiWrite } from "../../helpers/api";
 import { readOrganizationSession } from "../../helpers/member-test";
 import { test } from "../../helpers/own-organization-test";
 import { openBrowserOf } from "../../helpers/people";
@@ -35,8 +35,11 @@ test(
     const nextMonth = Temporal.Now.plainDateISO("UTC").add({ months: 1 });
     const firstDeadline = nextMonth.with({ day: 10 }).toString();
     const newDeadline = nextMonth.with({ day: 15 }).toString();
-    await apiPatch(request, `/work-obligations/${matter.id}/${taskId}`, {
-      hardDeadlineDate: firstDeadline,
+    await apiWrite(request, {
+      method: "patch",
+      path: "v1/work-obligations/:workspaceId/:entityId",
+      params: { workspaceId: matter.id, entityId: taskId },
+      body: { hardDeadlineDate: firstDeadline },
     });
     const work = async () => {
       const task = await apiGet<ApiOk<"v1/tasks/:workspaceId/:taskId", "get">>(
