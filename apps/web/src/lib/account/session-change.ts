@@ -9,7 +9,7 @@ import {
 import type { SettledWork } from "@/hooks/settle-open-work";
 import { confirmInNextDocument } from "@/lib/account/next-document-notice";
 import type { OrganizationDeparture } from "@/lib/account/next-document-notice";
-import { openNextDocument } from "@/lib/account/page-document";
+import { leaveHeldPage, openNextDocument } from "@/lib/account/page-document";
 import { hideSessionDocument } from "@/lib/account/session-document";
 import {
   SESSION_CHANGE,
@@ -85,6 +85,15 @@ export const continueInOpenOrganization = async () =>
   await settleBeforeSessionChange(async (left) => {
     left.endPage();
     await openNextDocument(MEMBER_HOME);
+  });
+
+/** Leaves a held page for the one the person has chosen, which the navigation
+ *  loads, unless the person stays with the open work. */
+export const leaveHeldPageWithWork = async () =>
+  await settleBeforeSessionChange(async (left) => {
+    await Promise.resolve();
+    left.endPage();
+    leaveHeldPage();
   });
 
 /** Leaves the page of an organization the person has just left or deleted.

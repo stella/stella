@@ -140,6 +140,13 @@ export const readPageMember = (): PageMember | null => {
 
 export const isPageHeld = (): boolean => page.status === "held";
 
+type PagePath = { readonly pathname: string };
+
+/** Whether the move leaves a held page, whose open work is asked about as a
+ *  whole. */
+export const isLeavingHeldPage = (from: PagePath, to: PagePath): boolean =>
+  isPageHeld() && from.pathname !== to.pathname;
+
 /** Whether whatever comes after the page on screen is a new document. */
 export const isDocumentEnding = (): boolean => page.status === "leaving";
 
