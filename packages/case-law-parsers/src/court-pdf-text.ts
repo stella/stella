@@ -1,7 +1,8 @@
+import { panic, Result, TaggedError } from "better-result";
 // parser-output-unchanged: span bounds read in a loop (from Infinity and -Infinity) instead of spread Math.min/max arguments; same values.
 /** Shared court text layer. Preserve the font, position and baseline of
  * each printed character for the paragraph and footnote readers. */
-import { panic, Result, TaggedError } from "better-result";
+import { setImmediate } from "node:timers/promises";
 
 import { reportCourtPdf } from "@stll/case-law-parsers/court-pdf-report";
 import type { CourtPdfPageReport } from "@stll/case-law-parsers/court-pdf-report";
@@ -232,12 +233,22 @@ const printedLine = (row: PdfTextChar[]): PdfTextLine => {
   return readTrackedLine(line);
 };
 
-type ReadPageResult = { page: PdfTextPage; report: CourtPdfPageReport };
+type ReadPageResult = {
+  page: PdfTextPage;
+  report: CourtPdfPageReport;
+  work: number;
+};
 
-const readPage = (pdf: PdfDocument, index: number): ReadPageResult => {
+type ReadPageOptions = { pdf: PdfDocument; index: number; mostWork: number };
+
+const readPage = ({
+  pdf,
+  index,
+  mostWork,
+}: ReadPageOptions): ReadPageResult => {
   using page = pdf.styledPage(index);
   const { fonts, glyphs } = page;
-  const shown = lettersOnPage(pdf, index, page);
+  const shown = lettersOnPage({ pdf, index, page, mostWork });
   if (shown.status === "tooComplex") {
     // Not drawn, so none of its letters is settled and the file is refused.
     const unsure = Math.max(1, page.text.length);
@@ -249,9 +260,10 @@ const readPage = (pdf: PdfDocument, index: number): ReadPageResult => {
         text: "",
       },
       report: { page: index + 1, absent: 0, unsure },
+      work: 0,
     };
   }
-  const { letters, absent, unsure } = shown;
+  const { letters, absent, unsure, work } = shown;
   const chars: PdfTextChar[] = [];
   let at = 0;
   for (const char of page.text) {
@@ -295,6 +307,7 @@ const readPage = (pdf: PdfDocument, index: number): ReadPageResult => {
       text: lines.map((line) => line.text).join("\n"),
     },
     report: { page: index + 1, absent, unsure },
+    work,
   };
 };
 
@@ -348,14 +361,32 @@ const openCourtPdf = async (pdfBytes: Uint8Array) => {
 };
 
 /**
+ * The most work one file may take, in pixels drawn and judged: about three
+ * hundred printed pages. Counted in pixels and never in time, so a file has the
+ * same outcome on every machine; it keeps one file well inside a replay tick.
+ */
+const FILE_WORK = 1_500_000_000;
+/** What a page takes at least, so that a file of empty pages ends too. */
+const LEAST_PAGE_WORK = 1_000_000;
+
+/**
  * The pages' text, or `UnreadableCourtPdfError` when a page's drawing does not
  * settle what its text is: such a file waits for a person instead of being
- * stored a few words short.
+ * stored a few words short. A file that takes more work than one may is set
+ * aside the same way, at the page where it runs out.
  */
-const textPagesOf = (pdf: PdfDocument, pdfBytes: Uint8Array) => {
-  const read = Array.from({ length: pdf.pageCount }, (_, index) =>
-    readPage(pdf, index),
-  );
+const textPagesOf = async (pdf: PdfDocument, pdfBytes: Uint8Array) => {
+  const read: ReadPageResult[] = [];
+  let left = FILE_WORK;
+  for (let index = 0; index < pdf.pageCount && left > 0; index += 1) {
+    // Drawing a page holds the thread. Timers, lease renewals and shutdown
+    // signals get their turn before each one.
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time by design
+    await setImmediate();
+    const page = readPage({ pdf, index, mostWork: left });
+    read.push(page);
+    left -= Math.max(LEAST_PAGE_WORK, page.work);
+  }
   const pages = read.flatMap(({ report }) =>
     report.absent + report.unsure > 0 ? [report] : [],
   );
@@ -363,6 +394,14 @@ const textPagesOf = (pdf: PdfDocument, pdfBytes: Uint8Array) => {
     reportCourtPdf({ file: sha256Hex(pdfBytes), pages });
   }
   const unsettled = pages.filter(({ unsure }) => unsure > 0);
+  if (unsettled.length === 0 && read.length < pdf.pageCount) {
+    return Result.err(
+      new UnreadableCourtPdfError({
+        message: `The file is too large to read whole: ${read.length} of ${pdf.pageCount} pages read`,
+        cause: "over_work_limit",
+      }),
+    ).unwrap("The court PDF needs a person to look at it.");
+  }
   const text: Result<PdfTextPage[], UnreadableCourtPdfError> =
     unsettled.length > 0
       ? Result.err(
@@ -379,12 +418,12 @@ const textPagesOf = (pdf: PdfDocument, pdfBytes: Uint8Array) => {
 
 export const readPdfTextPages = async (pdfBytes: Uint8Array) => {
   using pdf = await openCourtPdf(pdfBytes);
-  return textPagesOf(pdf, pdfBytes);
+  return await textPagesOf(pdf, pdfBytes);
 };
 
 export const readStandalonePdfTextPages = async (pdfBytes: Uint8Array) => {
   using pdf = await openCourtPdf(pdfBytes);
-  return pdf.hasEmbeddedFiles ? null : textPagesOf(pdf, pdfBytes);
+  return pdf.hasEmbeddedFiles ? null : await textPagesOf(pdf, pdfBytes);
 };
 
 // ── Types ────────────────────────────────────────────────

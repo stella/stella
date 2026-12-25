@@ -144,6 +144,43 @@ describe("the text of a page follows what the page shows", () => {
     expect(error).toBeInstanceOf(UnreadableCourtPdfError);
   });
 
+  test("a file past the work limit is refused whole, at the same page on every machine", async () => {
+    const pagesOf = (count: number) => {
+      const fixture = new PdfFixture();
+      for (let page = 0; page < count; page += 1) {
+        fixture.addPage({ width: 20, height: 20 });
+      }
+      return fixture.bytes();
+    };
+    expect(await readPdfTextPages(pagesOf(1500))).toHaveLength(1500);
+    const failure = await readPdfTextPages(pagesOf(1501)).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    const refused = failure instanceof Error ? failure.cause : undefined;
+    expect(refused).toBeInstanceOf(UnreadableCourtPdfError);
+    expect(refused).toMatchObject({
+      cause: "over_work_limit",
+      message: "The file is too large to read whole: 1500 of 1501 pages read",
+    });
+  });
+
+  test("other work gets its turn between the pages of one file", async () => {
+    const fixture = new PdfFixture();
+    for (let page = 0; page < 20; page += 1) {
+      fixture.addPage().drawText("Reasoning", { x: 72, y: 700, size: 12 });
+    }
+    const finished: string[] = [];
+    const long = readPdfTextPages(fixture.bytes()).then(() =>
+      finished.push("twenty pages"),
+    );
+    const short = readPdfTextPages(pdfOf(() => undefined)).then(() =>
+      finished.push("one page"),
+    );
+    await Promise.all([long, short]);
+    expect(finished).toEqual(["one page", "twenty pages"]);
+  });
+
   test("a word with other text set over it is refused", async () => {
     const error = await refusal((page) => {
       page.drawText("Quillfeather", { x: 122, y: 700, size: 12 });

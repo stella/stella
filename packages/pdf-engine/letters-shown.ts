@@ -34,6 +34,8 @@ export type LettersOnPage = {
   absent: number;
   /** Letters and digits that keep the file from being read. */
   unsure: number;
+  /** The work the page took: pixels drawn, and pixels its letters hold. */
+  work: number;
 };
 
 /** Pixels per point: a 5-point letter still stands on five rows. */
@@ -407,14 +409,31 @@ const seamInk = (page: Letters, chars: readonly string[], at: number) => {
   return sharedWidth(own, other) * own.height * (page.ink[neighbour] ?? 0);
 };
 
+/** Two drawings of the page at this size. */
+const drawingWork = ({ width, height }: Canvas) => 2 * width * height;
+
+type LettersOnPageOptions = {
+  pdf: PdfDocument;
+  index: number;
+  page: StyledPage;
+  /**
+   * The most work this page may take. Counted in pixels and never in time, so
+   * a file has the same outcome on every machine.
+   */
+  mostWork: number;
+};
+
 /** Judge every letter of one page by the page's own drawing. */
-export const lettersOnPage = (
-  pdf: PdfDocument,
-  index: number,
-  page: StyledPage,
-): LettersOnPage | { status: "tooComplex" } => {
+export const lettersOnPage = ({
+  pdf,
+  index,
+  page,
+  mostWork,
+}: LettersOnPageOptions): LettersOnPage | { status: "tooComplex" } => {
   const canvas = canvasOf(pdf, index);
-  if (letterPixels(page, canvas) > LETTERS_BUDGET) {
+  const held = letterPixels(page, canvas);
+  let work = drawingWork(canvas) + held;
+  if (held > LETTERS_BUDGET || work > mostWork) {
     return { status: "tooComplex" };
   }
   const { area, pageHeight, scale } = canvas;
@@ -423,7 +442,7 @@ export const lettersOnPage = (
   const letters: LetterOnPage[] = [];
   const chars = Array.from(page.text);
   const { glyphs, ink, invisible, quads } = page;
-  const held: Letters = { glyphs, ink, invisible, quads };
+  const own: Letters = { glyphs, ink, invisible, quads };
   const clipped = lettersWithheld(page, Withheld.Clipped);
   let absent = clipped + lettersWithheld(page, Withheld.PaintedOver);
   let unsure = 0;
@@ -460,14 +479,14 @@ export const lettersOnPage = (
 
   /** The ink of a letter's outline, in square points. */
   const outlineInk = (at: number) =>
-    (Math.abs(turnOf(cornersOf(held, at, 1))) / 2) * (ink[at] ?? 0);
+    (Math.abs(turnOf(cornersOf(own, at, 1))) / 2) * (ink[at] ?? 0);
 
   /** How often the ink of a letter's outline its whole box holds. */
   const inkRatio = (at: number, { drawings, canvas: on }: Look) =>
     drawnInk(
       drawings.withText,
       drawings.without,
-      cornersOf(held, at, on.scale),
+      cornersOf(own, at, on.scale),
     ) /
     (outlineInk(at) * on.scale ** 2);
 
@@ -483,7 +502,7 @@ export const lettersOnPage = (
     if (!(outline > 0)) {
       return false;
     }
-    const { width, height } = glyphAt(held, at);
+    const { width, height } = glyphAt(own, at);
     let ratio = inkRatio(at, { drawings: { withText, without }, canvas });
     if (ratio < LEAST_INK) {
       return false;
@@ -493,12 +512,18 @@ export const lettersOnPage = (
     }
     // No pixel of a thin stroke has the text's full colour, so a small letter
     // seems to hold more ink than it does.
-    closerPixels += Math.max(LEAST_COST, width * height * CLOSE_SCALE ** 2);
-    if (closerPixels > LETTERS_BUDGET) {
+    const looked = Math.max(LEAST_COST, width * height * CLOSE_SCALE ** 2);
+    closerPixels += looked;
+    if (closerPixels > LETTERS_BUDGET || work + looked > mostWork) {
       return false;
     }
+    work += looked;
     if (closer === undefined) {
       const closeCanvas = canvasOf(pdf, index, CLOSE_SCALE);
+      if (work + drawingWork(closeCanvas) > mostWork) {
+        return false;
+      }
+      work += drawingWork(closeCanvas);
       closer = {
         canvas: closeCanvas,
         drawings: drawingsOf(pdf, index, closeCanvas),
@@ -508,7 +533,7 @@ export const lettersOnPage = (
     if (ratio < MOST_INK) {
       return ratio >= LEAST_INK;
     }
-    return ratio < MOST_INK * (1 + seamInk(held, chars, at) / outline);
+    return ratio < MOST_INK * (1 + seamInk(own, chars, at) / outline);
   };
 
   const isDrawn = (char: string, at: number) => {
@@ -572,6 +597,6 @@ export const lettersOnPage = (
     at += 1;
   }
   return withoutShape > FEW_LINES
-    ? { status: "read", letters, absent, unsure: unsure + withoutShape }
-    : { status: "read", letters, absent, unsure };
+    ? { status: "read", letters, absent, unsure: unsure + withoutShape, work }
+    : { status: "read", letters, absent, unsure, work };
 };

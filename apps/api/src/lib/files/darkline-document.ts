@@ -103,7 +103,12 @@ const readGlyphGroups = <Group>(
   groupOf: (glyph: HeldGlyph) => Group | null,
 ): Result<GlyphGroups<Group>, PdfEngineError> => {
   using page = document.styledPage(index);
-  const read = lettersOnPage(document, index, page);
+  const read = lettersOnPage({
+    pdf: document,
+    index,
+    page,
+    mostWork: Number.POSITIVE_INFINITY,
+  });
   if (read.status === "tooComplex") {
     return Result.err(
       new PdfEngineError({

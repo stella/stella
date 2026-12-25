@@ -18,7 +18,12 @@ const judged = (draw: (page: Page) => void) => {
   using document = new PdfDocument(fixture.bytes());
   using page = document.styledPage(0);
   const chars = Array.from(page.text);
-  const read = lettersOnPage(document, 0, page);
+  const read = lettersOnPage({
+    pdf: document,
+    index: 0,
+    page,
+    mostWork: Number.POSITIVE_INFINITY,
+  });
   return read.status === "read"
     ? { chars, letters: read.letters, unsure: read.unsure }
     : panic("The page is simple");
