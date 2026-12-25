@@ -20,6 +20,7 @@ import {
 } from "@stll/api-contract/chat-local-run-request";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_PLACE_CHOICE,
   CHAT_RUN_TARGET_SOURCE,
   chatLocalRunReroutedModel,
   chatRunTargetSchema,
@@ -564,7 +565,12 @@ export const messagesQuery = ({
 }): string => {
   const params = [
     ...(allowMissingThread ? ["allowMissingThread=true"] : []),
-    ...(before === undefined ? [] : [`before=${encodeURIComponent(before)}`]),
+    // The phone offers no choice of where a chat runs, so a new one starts on
+    // the member's computer only as they chose elsewhere, or for want of a
+    // cloud model. Only the latest page says where.
+    ...(before === undefined
+      ? [`placeChoice=${CHAT_PLACE_CHOICE.none}`]
+      : [`before=${encodeURIComponent(before)}`]),
     ...(matterId === undefined
       ? []
       : [`workspaceId=${encodeURIComponent(matterId)}`]),

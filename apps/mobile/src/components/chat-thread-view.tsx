@@ -147,6 +147,31 @@ export const ChatThreadView = (props: ThreadProps) => (
   />
 );
 
+type ReadThreadOptions = {
+  end: ReturnType<typeof useSession>["end"];
+  matterId: string | undefined;
+  source: AccessTokenSource;
+  threadId: string;
+};
+
+/** Reads the thread; a lost sign-in ends the session. */
+const readThread = async (
+  { end, ...thread }: ReadThreadOptions,
+  allowMissingThread = false,
+) => {
+  const result = await readChatThread({ ...thread, allowMissingThread, fetch });
+  if (Result.isError(result) && result.error._tag === "SignedOutError") {
+    end(thread.source);
+  }
+  return result;
+};
+
+/** Where a chat the server does not hold yet starts; null: not read. */
+const readStart = async (thread: ReadThreadOptions) => {
+  const result = await readThread(thread, true);
+  return Result.isError(result) ? null : result.value.place;
+};
+
 const ThreadVisit = ({
   dictated,
   fresh,
@@ -160,26 +185,10 @@ const ThreadVisit = ({
   const [links] = useState(() =>
     createUserFileLinks({ fetch, now: epochMilliseconds, source }),
   );
-  const readThread = async (allowMissingThread: boolean) => {
-    const result = await readChatThread({
-      allowMissingThread,
-      fetch,
-      matterId,
-      source,
-      threadId,
-    });
-    if (Result.isError(result) && result.error._tag === "SignedOutError") {
-      end(source);
-    }
-    return result;
-  };
+  const thread = { end, matterId, source, threadId };
   const loadThread = async (): Promise<Load<ChatMessagesPage>> => {
-    const result = await readThread(false);
+    const result = await readThread(thread);
     return { loadedAt: epochMilliseconds(), result };
-  };
-  const readStart = async () => {
-    const result = await readThread(true);
-    return Result.isError(result) ? null : result.value.place;
   };
   const [load, setLoad] = useState(async (): Promise<Load<ChatMessagesPage>> =>
     fresh
@@ -187,7 +196,7 @@ const ThreadVisit = ({
           loadedAt: epochMilliseconds(),
           result: Result.ok({
             ...EMPTY_PAGE,
-            place: { type: "reading", start: readStart() },
+            place: { type: "reading", start: readStart(thread) },
           }),
         }
       : await loadThread(),
@@ -438,15 +447,16 @@ const ThreadMessages = ({
     shared,
   } = useThreadSeat({ firstPage, source });
   const { accepted, commands } = useThreadDrafts();
+  const messages = useLoadedMessages({
+    commands,
+    firstPage,
+    matterId,
+    onOlder: readOlder,
+    source,
+    threadId,
+  });
   const { cursor, entries, loadOlder, older, place, setEntries, showLatest } =
-    useLoadedMessages({
-      commands,
-      firstPage,
-      matterId,
-      onOlder: readOlder,
-      source,
-      threadId,
-    });
+    messages;
   const [anonymized, setAnonymized] = useState(firstPage.usedAnonymization);
   const [pending, setPending] = useState(firstPage.pendingInput);
   const [storedTurnId, setStoredTurnId] = useState(firstPage.activeTurnId);
@@ -470,6 +480,7 @@ const ThreadMessages = ({
       setInputNotice(undefined);
       return true;
     },
+    onStartUnread: messages.readStartAgain,
     place,
     source,
     threadId,
@@ -938,7 +949,26 @@ const useLoadedMessages = ({
     setOlder("failed");
   };
 
-  return { cursor, entries, loadOlder, older, place, setEntries, showLatest };
+  /** Reads where a chat this phone just named starts, once more. */
+  const readStartAgain = () => {
+    if (place.type === "reading") {
+      setPlace({
+        type: "reading",
+        start: readStart({ end, matterId, source, threadId }),
+      });
+    }
+  };
+
+  return {
+    cursor,
+    entries,
+    loadOlder,
+    older,
+    place,
+    readStartAgain,
+    setEntries,
+    showLatest,
+  };
 };
 
 /** What the thread is doing, as Send now on a queued message reads it. */

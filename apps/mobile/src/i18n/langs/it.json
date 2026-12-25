@@ -347,7 +347,7 @@
       "openHint": "Apre la conversazione"
     },
     "runOn": {
-      "chipLabel": "Esegui su: {place}",
+      "chipLabel": "In esecuzione su: {place}",
       "localPlace": "Il tuo computer, {harness}"
     },
     "runsLoadFailed": "Non è stato possibile verificare quali conversazioni sono in attesa di te.",

@@ -465,7 +465,7 @@ describe("reading a thread", () => {
       type: "owner",
     });
     expect(calls).toEqual([
-      "https://stella.example.com/v1/chat/threads/t%201/messages?workspaceId=matter%201",
+      "https://stella.example.com/v1/chat/threads/t%201/messages?placeChoice=none&workspaceId=matter%201",
       "https://stella.example.com/v1/chat/threads/t%201/messages/older?before=cursor%2F1&workspaceId=matter%201",
     ]);
   });
@@ -677,10 +677,10 @@ describe("reading a thread", () => {
   });
 
   test("a global thread is read without a matter", () => {
-    expect(messagesQuery({ matterId: undefined })).toBe("");
+    expect(messagesQuery({ matterId: undefined })).toBe("?placeChoice=none");
     expect(
       messagesQuery({ allowMissingThread: true, matterId: "matter 1" }),
-    ).toBe("?allowMissingThread=true&workspaceId=matter%201");
+    ).toBe("?allowMissingThread=true&placeChoice=none&workspaceId=matter%201");
     expect(messagesQuery({ before: "c", matterId: undefined })).toBe(
       "?before=c",
     );

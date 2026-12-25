@@ -10,6 +10,7 @@ import type { ChatLocalRunRequestAnswer } from "@stll/api-contract/chat-local-ru
 import {
   CHAT_LOCAL_RUN_STEER_SOURCE,
   type ChatLocalRunSteerSource,
+  type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -184,6 +185,46 @@ const signsOutOn =
     return true;
   };
 
+/** Tells the open stream's recovery when the app or the network returns. */
+const watchReturns = (
+  recovery: () => ReturnType<typeof createTurnRecovery> | undefined,
+) => {
+  const subscription = AppState.addEventListener("change", (state) => {
+    recovery()?.appStateChanged(state);
+  });
+  const network = watchNetwork((online) => {
+    if (online && AppState.currentState === "active") {
+      recovery()?.online();
+    }
+  });
+  return () => {
+    subscription.remove();
+    network?.remove();
+  };
+};
+
+type SendingToOptions = {
+  onStartUnread: () => void;
+  place: ChatPlace;
+};
+
+/** Sends to the place the thread shows; to none while that was not read. */
+const sendingTo =
+  <TSent>(
+    { onStartUnread, place }: SendingToOptions,
+    send: (
+      runTarget: ChatRunTarget | undefined,
+    ) => Promise<Result<TSent, StreamBreak>>,
+  ) =>
+  async (): Promise<Result<TSent, StreamBreak>> => {
+    const target = await messageTarget(place);
+    if (Result.isError(target)) {
+      onStartUnread();
+      return Result.err({ ...target.error, lastEventId: undefined });
+    }
+    return await send(target.value);
+  };
+
 /**
  * One thread's turn: sending a message and streaming the answer, stopping
  * it, and picking it up again. A phone loses its connection whenever the
@@ -202,6 +243,7 @@ export const useChatTurn = ({
   matterId,
   onDraftAccepted,
   onSettled,
+  onStartUnread,
   place,
   source,
   threadId,
@@ -216,6 +258,8 @@ export const useChatTurn = ({
   matterId: string | undefined;
   onDraftAccepted: () => void;
   onSettled: () => Promise<boolean>;
+  /** A message was held back: where its chat starts is to be read again. */
+  onStartUnread: () => void;
   /** Where the thread's next message runs, as it says above the box. */
   place: ChatPlace;
   source: AccessTokenSource;
@@ -266,26 +310,29 @@ export const useChatTurn = ({
     );
     start(
       opened,
-      async () =>
-        await sendChatMessage({
-          ...thread,
-          ...draft,
-          anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
-          commands,
-          fetch: streamingFetch,
-          newMessageId: messageId,
-          onEvent: turn.applyEvent,
-          onMessageId: (named) => {
-            turn.nameQuestion(opened, named);
-          },
-          onTurn: (accepted) => {
-            accept(opened, accepted);
-            onDraftAccepted();
-          },
-          runId: randomUUID(),
-          runTarget: await messageTarget(place),
-          signal: opened.controller.signal,
-        }),
+      sendingTo(
+        { onStartUnread, place },
+        async (runTarget) =>
+          await sendChatMessage({
+            ...thread,
+            ...draft,
+            anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
+            commands,
+            fetch: streamingFetch,
+            newMessageId: messageId,
+            onEvent: turn.applyEvent,
+            onMessageId: (named) => {
+              turn.nameQuestion(opened, named);
+            },
+            onTurn: (accepted) => {
+              accept(opened, accepted);
+              onDraftAccepted();
+            },
+            runId: randomUUID(),
+            runTarget,
+            signal: opened.controller.signal,
+          }),
+      ),
       (failure) => {
         // A turn runs or waits, or messages wait ahead: the server starts
         // nothing and the message waits in the queue.
@@ -397,17 +444,9 @@ export const useChatTurn = ({
 
   useMountEffect(() => {
     joinActiveTurn();
-    const subscription = AppState.addEventListener("change", (state) => {
-      connection.current?.recovery.appStateChanged(state);
-    });
-    const network = watchNetwork((online) => {
-      if (online && AppState.currentState === "active") {
-        connection.current?.recovery.online();
-      }
-    });
+    const unwatch = watchReturns(() => connection.current?.recovery);
     return () => {
-      subscription.remove();
-      network?.remove();
+      unwatch();
       connection.current?.controller.abort();
     };
   });
