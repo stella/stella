@@ -9,4 +9,5 @@ preload = [
   # Fails a test whose React tree renders in a loop.
   "../../packages/render-probe/src/dom-test-preload.ts",
   "./src/test-setup.ts",
+  "../../packages/property-testing/src/late-react-work-preload.ts",
 ]
