@@ -10,6 +10,7 @@ import { useTranslations } from "use-intl";
 import { INVOICE_DUE_DAY_PRESETS, INVOICE_LANGUAGES } from "@stll/api-contract";
 import type { InvoiceLanguage } from "@stll/api-contract";
 import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
+import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract/error";
 import type { InvoiceTotals, VatTreatment } from "@stll/invoicing";
 import { displayLanguageName } from "@stll/locales";
 import { Button } from "@stll/ui/button";
@@ -61,7 +62,11 @@ import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  isUnconfirmedWriteError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import {
   INVOICE_ISSUE_ERROR_KEYS,
   invoiceIssueFixOf,
@@ -298,8 +303,8 @@ type InvoiceComposerProps = {
    * prefill can change (a client's matters) must own the confirmation.
    */
   onSaved?: (saved: SavedInvoice) => void;
-  /** Tells a parent when a save starts and ends, see `useWorkBeingSaved`. */
-  onSavingChange?: (saving: boolean) => void;
+  /** Tells a parent how a save goes, see `useWorkBeingSaved`. */
+  onSaveProgress?: (progress: SaveProgress) => void;
   /**
    * Submitted time and draft expenses on the matter the viewer may approve;
    * zero for someone who cannot approve them.
@@ -307,18 +312,65 @@ type InvoiceComposerProps = {
   pendingApprovalCount: number;
 };
 
+type SaveOutcome = "saved" | "refused" | "unconfirmed";
+type SaveProgress = "saving" | SaveOutcome;
+
+/** A repeated request can also find its first attempt still being answered. */
+const saveOutcomeOf = (error: unknown): SaveOutcome => {
+  if (error === null) {
+    return "saved";
+  }
+  return isUnconfirmedWriteError(error) ||
+    (APIError.is(error) && error.code === IDEMPOTENCY_IN_PROGRESS_CODE)
+    ? "unconfirmed"
+    : "refused";
+};
+
+type WorkBeingSaved<TWork> = {
+  work: TWork;
+  status: "saving" | "unconfirmed";
+};
+
+type UseWorkBeingSavedOptions<TWork> = {
+  /** The read of the unbilled work. */
+  query: { data: TWork; refetch: () => Promise<unknown> };
+};
+
 /**
- * The work a composer shows: as last read, except while the invoice is being
- * saved. A refresh in between may already lack the work just sent, and would
- * take the composer away before the reply.
+ * The work a composer shows: as last read, except from sending an invoice
+ * until its outcome is known. A refresh in between may already lack the work
+ * just sent. After a lost reply the same work stays, so sending it again
+ * repeats the request and finds the invoice it may have created.
  */
-export const useWorkBeingSaved = <TWork,>(current: TWork) => {
-  const [sent, setSent] = useState<{ work: TWork } | null>(null);
+export const useWorkBeingSaved = <TWork,>({
+  query,
+}: UseWorkBeingSavedOptions<TWork>) => {
+  const [sent, setSent] = useState<WorkBeingSaved<TWork> | null>(null);
+  const work = sent === null ? query.data : sent.work;
   return {
-    work: sent === null ? current : sent.work,
-    saving: sent !== null,
-    onSavingChange: (saving: boolean) =>
-      setSent(saving ? { work: current } : null),
+    work,
+    saving: sent?.status === "saving",
+    /** Goes back to the work as last read, for another period or currency. */
+    release: () => setSent(null),
+    onSaveProgress: (progress: SaveProgress) => {
+      switch (progress) {
+        case "saving":
+        case "unconfirmed":
+          setSent({ work, status: progress });
+          return;
+        case "saved":
+          setSent(null);
+          return;
+        case "refused":
+          // Often the work was billed elsewhere: show what is left.
+          setSent(null);
+          detached(query.refetch(), "invoice-composer.refetch-refused");
+          return;
+        default:
+          progress satisfies never;
+          panic("Unknown invoice save progress");
+      }
+    },
   };
 };
 
@@ -365,7 +417,7 @@ export const InvoiceComposer = ({
   prefill,
   client,
   onSaved,
-  onSavingChange,
+  onSaveProgress,
   pendingApprovalCount,
 }: InvoiceComposerProps) => {
   const t = useTranslations();
@@ -439,7 +491,7 @@ export const InvoiceComposer = ({
         onSaved({ invoice, buyerName: prefill.buyer.buyerName });
       }
     },
-    onSettled: () => onSavingChange?.(false),
+    onSettled: (outcome) => onSaveProgress?.(outcome),
   });
 
   if (issued !== null) {
@@ -512,7 +564,7 @@ export const InvoiceComposer = ({
   }
 
   const send = (issue: boolean) => {
-    onSavingChange?.(true);
+    onSaveProgress?.("saving");
     submit.mutate({
       workspaceId,
       issue,
@@ -659,7 +711,7 @@ export const useComposerSubmit = ({
   workspaceId: string;
   client?: ClientComposer;
   onDone: (invoice: ComposedInvoice) => void;
-  onSettled: () => void;
+  onSettled: (outcome: SaveOutcome) => void;
 }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
@@ -835,7 +887,7 @@ export const useComposerSubmit = ({
     onError: (error) => {
       notifyUserError(error, t("billing.failedToSave"));
     },
-    onSettled,
+    onSettled: (_, error) => onSettled(saveOutcomeOf(error)),
   });
 };
 
