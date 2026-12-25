@@ -256,7 +256,6 @@ const settleStart = async (
         });
       } else {
         await failRun({
-          by: "starter",
           tx,
           errorCode: end.errorCode,
           id,

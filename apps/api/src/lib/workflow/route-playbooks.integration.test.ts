@@ -41,6 +41,7 @@ import type {
 import { PLAYBOOK_VERSION_SOURCE } from "@/api/lib/workflow/playbook-positions";
 import { routeClassifiedDocuments } from "@/api/lib/workflow/route-playbooks";
 import { memberScopedDb } from "@/api/tests/helpers/application-role-db";
+import { testExtractionStartAuthority } from "@/api/tests/helpers/extraction-start-authority";
 import {
   createTestIds,
   setupRlsTestData,
@@ -212,9 +213,11 @@ beforeAll(async () => {
   });
 
   await routeClassifiedDocuments({
-    workspaceId: ids.wsA1,
-    organizationId: ids.orgA,
-    userId: ids.userA1,
+    authority: await testExtractionStartAuthority({
+      workspaceId: ids.wsA1,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+    }),
     scopedDb,
     startWorkflow: async ({ propertyIds }) => {
       workflowStarts.push({ propertyIds });

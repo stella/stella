@@ -11,6 +11,7 @@ import {
   startWorkflow,
   WORKFLOW_START_STATUSES,
 } from "@/api/lib/workflow-queue";
+import { testExtractionStartAuthority } from "@/api/tests/helpers/extraction-start-authority";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
@@ -95,9 +96,11 @@ describe("classifying a playbook run's workflow start", () => {
     });
     const scopedDb: ScopedDb = async (read) => await read(transaction);
     const result = await startWorkflow({
-      workspaceId: WORKSPACE_ID,
-      organizationId: ORGANIZATION_ID,
-      userId: USER_ID,
+      authority: await testExtractionStartAuthority({
+        organizationId: ORGANIZATION_ID,
+        userId: USER_ID,
+        workspaceId: WORKSPACE_ID,
+      }),
       entityIds: [entityId],
       scopedDb,
       runStateStore: asTestRaw<
@@ -120,8 +123,7 @@ describe("classifying a playbook run's workflow start", () => {
           begun.push("begun");
         },
         skip: async () => undefined,
-        fail: async ({ by, id }) => {
-          expect(by).toBe("starter");
+        fail: async ({ id }) => {
           failedRuns.push(id);
         },
         waitingStarts: {
@@ -159,7 +161,7 @@ describe("classifying a playbook run's workflow start", () => {
     expect(removed).toEqual(enqueued);
     expect(cleared).toEqual([WORKSPACE_ID]);
     expect(failedRuns).toEqual(claimed);
-    // Its jobs never got into the queue, so the run never began.
+    // Not every job got into the queue, so a new run may follow.
     expect(begun).toEqual([]);
   });
 });

@@ -21,6 +21,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import type { LibraryUse } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
+import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 import {
   resolveApplicablePlaybooks,
@@ -65,6 +66,7 @@ const config = {
 // runs; limits skip that playbook, while policy and configuration refusals
 // remain visible in the batch response.
 type AutoRunDependencies = {
+  authorizeExtractionStart: typeof authorizeExtractionStart;
   loadLatestApprovedVersions: typeof loadLatestApprovedVersions;
   openPlaybookRun: typeof openPlaybookRun;
   resolveApplicablePlaybooks: typeof resolveApplicablePlaybooks;
@@ -72,6 +74,7 @@ type AutoRunDependencies = {
 };
 
 const DEFAULT_AUTO_RUN_DEPENDENCIES: AutoRunDependencies = {
+  authorizeExtractionStart,
   loadLatestApprovedVersions,
   openPlaybookRun,
   resolveApplicablePlaybooks,
@@ -97,9 +100,22 @@ export const createAutoRunPlaybooks = (
       workspaceId,
       session,
       user,
+      getOrgAISettings,
       recordAuditEvent,
     }) {
       const organizationId = session.activeOrganizationId;
+
+      const authorized = await dependencies.authorizeExtractionStart({
+        db: scopedDb,
+        getOrgAISettings,
+        organizationId,
+        serviceTier: "standard",
+        userId: user.id,
+        workspaceId,
+      });
+      if (Result.isError(authorized)) {
+        return Result.err(authorized.error.answer);
+      }
 
       const txResult = yield* Result.await(
         safeDb(async (tx) => {
@@ -206,9 +222,7 @@ export const createAutoRunPlaybooks = (
         Result.tryPromise({
           try: async () =>
             await dependencies.startWorkflow({
-              workspaceId,
-              organizationId,
-              userId: user.id,
+              authority: authorized.value,
               scopedDb,
               propertyIds: txResult.materializedPropertyIds,
               extractionRunStore: requestExtractionRunStore,

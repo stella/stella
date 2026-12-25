@@ -25,6 +25,7 @@ import {
   loadOrgAISettings,
   loadOrgSettingsForAuth,
 } from "@/api/lib/ai-config-loader";
+import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -46,12 +47,14 @@ import {
   errorSystemFields,
   errorTag,
 } from "@/api/lib/errors/utils";
+import type { ExtractionRunPhase } from "@/api/lib/extraction-runs/phase";
 import {
   entityIdsInOrder,
   extractionRunScope,
 } from "@/api/lib/extraction-runs/scope";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
 import type {
+  ExtractionRunKey,
   ExtractionRunStartStore,
   ExtractionRunStore,
 } from "@/api/lib/extraction-runs/store";
@@ -88,6 +91,8 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { broadcast } from "@/api/lib/sse";
 import { collectWorkflowTargetIds } from "@/api/lib/workflow-target-queries";
+import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
+import type { ExtractionStartAuthority } from "@/api/lib/workflow/extraction-start-authority";
 import { getBatchGenerator } from "@/api/lib/workflow/generate-batch-provider";
 import type {
   AIJustification,
@@ -312,9 +317,8 @@ export const isWorkflowRunning = async (
   await getRootWorkflowRunStateStore().isRunning(workspaceId);
 
 type StartWorkflowArgs = {
-  workspaceId: SafeId<"workspace">;
-  organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
+  /** Who starts it, in which matter and tier: from `authorizeExtractionStart`. */
+  authority: ExtractionStartAuthority;
   scopedDb: ScopedDb;
   entityIds?: SafeId<"entity">[];
   entityIdsOrder?: SafeId<"entity">[];
@@ -325,7 +329,6 @@ type StartWorkflowArgs = {
    * filter are dropped from every level of the plan.
    */
   propertyIds?: SafeId<"property">[];
-  serviceTier?: AIRequestServiceTier;
   runStateStore?: ReturnType<typeof getRootWorkflowRunStateStore> | undefined;
   /**
    * Where the run's lifecycle row is written. A request passes the request
@@ -490,11 +493,16 @@ const filterPlanByPropertyIds = (
 
 type PlanAndEnqueueWorkflowOptions = Omit<
   StartWorkflowArgs,
-  "kickoff" | "recordAuditEvent" | "runStateStore" | "serviceTier" | "whenBusy"
+  "authority" | "kickoff" | "recordAuditEvent" | "runStateStore" | "whenBusy"
 > & {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace">;
   requestId: SafeId<"extractionRun">;
   runStateStore: ReturnType<typeof getRootWorkflowRunStateStore>;
   serviceTier: AIRequestServiceTier;
+  /** `held`: the matter was still held for this run, which began earlier. */
+  claim: "new" | "held";
   releaseClaim: () => Promise<void>;
   releaseClaimAndFail: (cause: unknown) => Promise<StartWorkflowResult>;
 };
@@ -522,6 +530,89 @@ const executionPlanInput = ({
       }
     : data;
 
+/** `extraction_runs.error_code` of a run a new one replaces. */
+const RUN_NOT_CONTINUED_ERROR_CODE = "ExtractionRunNotContinued";
+
+type SettledStartOptions = Pick<
+  PlanAndEnqueueWorkflowOptions,
+  "claim" | "extractionRunStore" | "releaseClaim" | "releaseClaimAndFail"
+> & {
+  phase: ExtractionRunPhase;
+  runKey: ExtractionRunKey;
+};
+
+/**
+ * The answer to a start whose run may not be planned any more; `null` when its
+ * jobs, or the rest of them, are still to be queued.
+ */
+const settledStart = async ({
+  claim,
+  extractionRunStore,
+  phase,
+  releaseClaim,
+  releaseClaimAndFail,
+  runKey,
+}: SettledStartOptions): Promise<StartWorkflowResult | null> => {
+  switch (phase) {
+    case "planning":
+      return null;
+    case "begun":
+      // A matter still held for the run is held by its jobs.
+      if (claim === "new") {
+        await releaseClaim();
+      }
+      return { status: "started" };
+    case "part-queued": {
+      if (claim === "held") {
+        return null;
+      }
+      // The record of the documents it has done went with its hold on the
+      // matter, so it cannot be continued: it ends, and a new run follows.
+      const ended = await Result.tryPromise({
+        try: async () =>
+          await extractionRunStore.fail({
+            ...runKey,
+            errorCode: RUN_NOT_CONTINUED_ERROR_CODE,
+          }),
+        catch: (cause) => cause,
+      });
+      if (Result.isError(ended)) {
+        return await releaseClaimAndFail(ended.error);
+      }
+      await releaseClaim();
+      return { status: "failed" };
+    }
+    case "not-begun":
+      await releaseClaim();
+      return { status: "failed" };
+    default:
+      phase satisfies never;
+      return panic("Unknown extraction run phase");
+  }
+};
+
+/** What a run that is continued has done; null before it queued anything. */
+const readDoneDocuments = async ({
+  requestId,
+  runStateStore,
+  workspaceId,
+}: Pick<
+  PlanAndEnqueueWorkflowOptions,
+  "requestId" | "runStateStore" | "workspaceId"
+>): Promise<ReadonlySet<string> | null> => {
+  // The record can be an earlier run's until this one wrote its own manifest.
+  const own = await runStateStore.readFinalizationState({
+    requestId,
+    workspaceId,
+  });
+  if (Result.isError(own)) {
+    throw own.error;
+  }
+  return own.value.status === "available"
+    ? await runStateStore.readCompletedEntityIds(workspaceId)
+    : null;
+};
+
 const planAndEnqueueWorkflow = async (
   {
     workspaceId,
@@ -536,6 +627,7 @@ const planAndEnqueueWorkflow = async (
     extractionRunStore,
     queue,
     requestId,
+    claim,
     releaseClaim,
     releaseClaimAndFail,
     recoveryAttempt,
@@ -574,10 +666,33 @@ const planAndEnqueueWorkflow = async (
     return await releaseClaimAndFail(runCreated.error);
   }
   // Only a kept start comes back to a run that exists.
-  if (runCreated.value !== "planning") {
-    await releaseClaim();
-    return { status: runCreated.value === "begun" ? "started" : "failed" };
+  const settled = await settledStart({
+    claim,
+    extractionRunStore,
+    phase: runCreated.value,
+    releaseClaim,
+    releaseClaimAndFail,
+    runKey,
+  });
+  if (settled !== null) {
+    return settled;
   }
+  const skipRun = async (): Promise<StartWorkflowResult> => {
+    if (runCreated.value === "part-queued") {
+      // Its queued jobs finish it; there is nothing to add to them.
+      return { status: "refused" };
+    }
+    await extractionRunStore
+      .skip(runKey)
+      .catch((error: unknown) =>
+        captureError(
+          error,
+          handlerErrorContext("workflowPlan.skipRun", { workspaceId }),
+        ),
+      );
+    await runStateStore.clear(workspaceId);
+    return { status: "skipped" };
+  };
 
   try {
     signal?.throwIfAborted();
@@ -613,16 +728,7 @@ const planAndEnqueueWorkflow = async (
     );
 
     if (!hasWork) {
-      await extractionRunStore
-        .skip(runKey)
-        .catch((error: unknown) =>
-          captureError(
-            error,
-            handlerErrorContext("workflowPlan.skipNoWork", { workspaceId }),
-          ),
-        );
-      await runStateStore.clear(workspaceId);
-      return { status: "skipped" };
+      return await skipRun();
     }
     const runLockTtlSec = computeWorkflowRunLockTtlSec(
       executionPlan,
@@ -636,19 +742,9 @@ const planAndEnqueueWorkflow = async (
       scopedDb,
       workspaceId,
     });
-    const targetCount = targetEntityIds.length;
 
-    if (targetCount === 0) {
-      await extractionRunStore
-        .skip(runKey)
-        .catch((error: unknown) =>
-          captureError(
-            error,
-            handlerErrorContext("workflowPlan.skipNoTargets", { workspaceId }),
-          ),
-        );
-      await runStateStore.clear(workspaceId);
-      return { status: "skipped" };
+    if (targetEntityIds.length === 0) {
+      return await skipRun();
     }
 
     // Finalization requires one request-bound snapshot. Keeping the scope,
@@ -662,7 +758,20 @@ const planAndEnqueueWorkflow = async (
       inputPropertyIds.length > 0 &&
       inputEntityIds &&
       inputEntityIds.length > 0;
+    const done =
+      claim === "held"
+        ? await readDoneDocuments({ requestId, runStateStore, workspaceId })
+        : null;
+    const entityIdsToQueue = targetEntityIds.filter(
+      (entityId) => done?.has(entityId) !== true,
+    );
+    if (entityIdsToQueue.length === 0) {
+      // Every document is done: whoever did the last one ends the run.
+      return { status: "refused" };
+    }
+    const targetCount = (done?.size ?? 0) + entityIdsToQueue.length;
     await runStateStore.initializeCompletion({
+      continued: done !== null,
       manifest: {
         version: 1,
         requestId,
@@ -683,7 +792,7 @@ const planAndEnqueueWorkflow = async (
     const queuedJobIds: string[] = [];
     try {
       for (const chunk of chunkItems(
-        targetEntityIds,
+        entityIdsToQueue,
         LIMITS.workflowEntityBatchSize,
       )) {
         const chunkJobIds = chunk.map((entityId) =>
@@ -714,8 +823,8 @@ const planAndEnqueueWorkflow = async (
       throw error;
     }
 
-    // Only now has the run begun: a start that comes back to one without its
-    // jobs plans it again.
+    // Only now is every job in the queue: a start that comes back to a run
+    // without this queues what is missing.
     await extractionRunStore
       .start({ ...runKey, total: targetCount })
       .catch((error: unknown) =>
@@ -729,7 +838,7 @@ const planAndEnqueueWorkflow = async (
     return { status: "started" };
   } catch (error: unknown) {
     await extractionRunStore
-      .fail({ ...runKey, by: "starter", errorCode: errorTag(error) })
+      .fail({ ...runKey, errorCode: errorTag(error) })
       .catch((runError: unknown) =>
         captureError(
           runError,
@@ -756,14 +865,11 @@ const planAndEnqueueWorkflow = async (
  * reconciliation, within a minute.
  */
 export const startWorkflow = async ({
-  workspaceId,
-  organizationId,
-  userId,
+  authority: { organizationId, serviceTier, userId, workspaceId },
   scopedDb,
   entityIds: inputEntityIds,
   entityIdsOrder: inputOrder,
   propertyIds: inputPropertyIds,
-  serviceTier = "standard",
   runStateStore = getRootWorkflowRunStateStore(),
   extractionRunStore,
   kickoff = runQueuedKickoff,
@@ -786,12 +892,18 @@ export const startWorkflow = async ({
   // Check if already running (atomic check-and-set). The TTL is the
   // safety net for an uncleanly-killed worker; tuned tight enough that
   // a recovered workspace doesn't sit blocked for hours.
-  const wasSet = await runStateStore.tryClaim({
+  const claimed = await runStateStore.tryClaim({
     requestId,
     runLockTtlSec: RUNNING_LOCK_TTL_SEC,
     workspaceId,
   });
-  if (!wasSet) {
+  // A kept start may come back to its own run: the process that began it died
+  // and left the matter held for it.
+  const isHeld =
+    !claimed &&
+    runId !== undefined &&
+    (await runStateStore.getRunningValue(workspaceId)) === runId;
+  if (!claimed && !isHeld) {
     if (whenBusy === "refuse") {
       return { status: "refused" };
     }
@@ -843,11 +955,15 @@ export const startWorkflow = async ({
   const releaseClaimAndFail = async (
     cause: unknown,
   ): Promise<StartWorkflowResult> => {
-    await releaseClaim();
     captureError(
       cause,
       handlerErrorContext("lib.releaseClaimAndFail.cause", { workspaceId }),
     );
+    if (isHeld) {
+      // Jobs of this run may be at work: it stays held and is tried again.
+      return { status: "refused" };
+    }
+    await releaseClaim();
     return { status: "failed" };
   };
 
@@ -862,6 +978,7 @@ export const startWorkflow = async ({
         runStateStore,
         extractionRunStore,
         requestId,
+        claim: isHeld ? "held" : "new",
         releaseClaim,
         releaseClaimAndFail,
         ...(inputEntityIds !== undefined && { entityIds: inputEntityIds }),
@@ -986,6 +1103,29 @@ export const executePendingCellRecoveryRetry = async ({
   });
 };
 
+const requesterAISettings = async ({
+  organizationId,
+  userId,
+  writeDb,
+}: Pick<
+  WorkflowRunActor,
+  "organizationId" | "userId" | "writeDb"
+>): Promise<OrgSettingsForAuth> =>
+  await writeDb(
+    async (tx) => await loadOrgSettingsForAuth(tx, { organizationId, userId }),
+  );
+
+/** Whether a worker may start another extraction for this person now. */
+const authorizeSuccessorStart = async (actor: WorkflowRunActor) =>
+  await authorizeExtractionStart({
+    db: actor.writeDb,
+    getOrgAISettings: async () => await requesterAISettings(actor),
+    organizationId: actor.organizationId,
+    serviceTier: "standard",
+    userId: actor.userId,
+    workspaceId: actor.workspaceId,
+  });
+
 /** Start what waits for this workspace, as each requester asked for it. */
 const startWaitingWorkflows = async (
   {
@@ -1002,14 +1142,7 @@ const startWaitingWorkflows = async (
     workspaceId,
     waitingStarts: extractionRuns.waitingStarts,
     announce: () => broadcastWorkflowStatus(workspaceId),
-    aiSettingsOf: async (requester) =>
-      await requester.writeDb(
-        async (tx) =>
-          await loadOrgSettingsForAuth(tx, {
-            organizationId,
-            userId: requester.userId,
-          }),
-      ),
+    aiSettingsOf: requesterAISettings,
     requesterOf: (waiting) =>
       createRootRunActor(
         {
@@ -1020,13 +1153,10 @@ const startWaitingWorkflows = async (
         },
         brandPersistedExtractionRunId,
       ),
-    start: async ({ entityIds, propertyIds, serviceTier }, requester) => {
+    start: async ({ entityIds, propertyIds }, requester, authority) => {
       const { status } = await startWorkflow({
-        workspaceId,
-        organizationId: requester.organizationId,
-        userId: requester.userId,
+        authority,
         scopedDb: requester.inputDb,
-        serviceTier,
         extractionRunStore: extractionRuns,
         ...(entityIds !== null && { entityIds }),
         ...(propertyIds !== null && { propertyIds }),
@@ -1075,10 +1205,16 @@ const reconcileOrphanedWorkflows = async (
             },
             brandPersistedExtractionRunId,
           );
+          const authorized = await authorizeSuccessorStart(recoveryActor);
+          if (Result.isError(authorized)) {
+            // The server's own trouble passes, so the next pass tries again.
+            return {
+              status:
+                authorized.error.answer.status >= 500 ? "refused" : "failed",
+            };
+          }
           return await startWorkflow({
-            workspaceId: params.workspaceId,
-            organizationId: params.organizationId,
-            userId: params.userId,
+            authority: authorized.value,
             scopedDb: recoveryActor.inputDb,
             entityIds: [params.entityId],
             propertyIds: [params.propertyId],
@@ -2379,10 +2515,14 @@ const maybeRouteClassifiedDocuments = async ({
     return;
   }
 
+  const authorized = await authorizeSuccessorStart(actor);
+  if (Result.isError(authorized)) {
+    // Nobody waits for an answer here, and nothing was opened yet.
+    return;
+  }
+
   await routeClassifiedDocuments({
-    workspaceId: actor.workspaceId,
-    organizationId: actor.organizationId,
-    userId: actor.userId,
+    authority: authorized.value,
     scopedDb: actor.inputDb,
     startWorkflow: startSuccessorWorkflow,
     // Reuse the classifier already resolved above rather than having
@@ -2403,7 +2543,6 @@ const failRunBeforeFinalizing = async (
   const { workspaceId } = actor;
   await extractionRuns
     .fail({
-      by: "worker",
       id: actor.runId,
       organizationId: actor.organizationId,
       workspaceId,
