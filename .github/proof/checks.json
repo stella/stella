@@ -1,0 +1,95 @@
+{
+ "head": "724142223fd1e845cd492a35b1be064affc17227",
+ "base": "8f077ef91373ac840b998e144a1e7781eccce53e",
+ "leftOut": [
+  "desktop-rust-lint",
+  "desktop-rust-tests",
+  "ci-browser",
+  "dependency-review",
+  "ci-tests",
+  "e2e-landing",
+  "e2e-production-shard",
+  "web-build",
+  "scan-engine-wasm-drift",
+  "query-perf",
+  "database-migrations-apply-fresh"
+ ],
+ "stoppedByFailure": {
+  "ci-plan": [
+   "Preserve GitHub API tooling across source checkouts",
+   "Preserve network retry tooling across source checkouts",
+   "Preserve the comparison-base resolver across source checkouts",
+   "Preserve this run's CI workflow for planning",
+   "Resolve suite depth",
+   "Resolve comparison base",
+   "Fetch comparison blobs",
+   "Compute stable patch id",
+   "Derive PR jobs",
+   "Check if PR is trusted",
+   "Fetch comparison blobs",
+   "Check tracked repository hygiene",
+   "Resolve available CI images",
+   "Plan release marketing screenshots",
+   "Check changed file scope",
+   "Plan query performance scope",
+   "Select schema import changes",
+   "Select schema import changes without the import graph",
+   "Combine migration job selection",
+   "Require planner dependencies for job derivation",
+   "Plan changed browser suite specs",
+   "Plan every browser suite spec",
+   "Plan UI playground geometry specs",
+   "Derive heavy jobs",
+   "Gate API test planners on installed dependencies",
+   "Select root check inputs",
+   "Refine Legal Atlas API source scope",
+   "Select affected API test files",
+   "Select affected Postgres test files",
+   "Summarize Postgres test selection",
+   "Derive deferred queue checks",
+   "Derive pilot fast prerequisites",
+   "Resolve API test durations",
+   "Resolve Postgres test durations",
+   "Plan Postgres test shards",
+   "Select changed PR e2e shards",
+   "Plan changed PR e2e shards",
+   "Resolve which suites run",
+   "Plan API test files and shards"
+  ],
+  "generated-sources": [
+   "Identify generated source inputs",
+   "Reuse restored generated sources",
+   "Prepare local check environment",
+   "Produce generated sources"
+  ],
+  "pr-heavy-gate": [],
+  "ci-checks-generated": [],
+  "ci-checks-policy": [],
+  "ci-checks-rest": [],
+  "code-quality-api": [
+   "Fetch comparison blobs",
+   "Download generated sources",
+   "Restore generated sources",
+   "Prepare environment"
+  ],
+  "code-quality-web-rest": [
+   "Fetch comparison blobs",
+   "Download generated sources",
+   "Restore generated sources",
+   "Prepare environment"
+  ],
+  "dependency-audit": [
+   "Fetch the comparison commit",
+   "Install dependencies",
+   "Audit changed dependency resolutions",
+   "Check lockfile deduplication",
+   "Check trusted lifecycle dependencies"
+  ],
+  "dependency-malware": [],
+  "database-migrations-check": [
+   "Fetch comparison blobs",
+   "Install dependencies",
+   "Check migration coverage"
+  ]
+ }
+}
