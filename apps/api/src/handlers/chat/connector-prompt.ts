@@ -43,13 +43,13 @@ type LoadPromptConnectorCatalogOptions = {
  * Load the connectable connector catalog only when both the prompt target has
  * a place for it and the turn can connect a connector.
  */
-export const loadPromptConnectorCatalog = (
+export const loadPromptConnectorCatalog = async (
   promptTarget: ChatPromptTarget,
   { hasConnectTool, load }: LoadPromptConnectorCatalogOptions,
 ): Promise<Result<ConnectableMcpConnectorCatalog | undefined, SafeDbError>> =>
   promptShowsConnectors(promptTarget) && hasConnectTool
-    ? load()
-    : Promise.resolve(Result.ok(undefined));
+    ? await load()
+    : Result.ok(undefined);
 
 /** The turn's connectors, for a reader that can call or connect them. */
 export const connectorPromptSections = (

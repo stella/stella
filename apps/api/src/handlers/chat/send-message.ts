@@ -3999,12 +3999,12 @@ export const createSendMessage = (
           },
           connectorCatalog: {
             type: "optional",
-            load: () =>
-              loadPromptConnectorCatalog(promptTarget, {
+            load: async () =>
+              await loadPromptConnectorCatalog(promptTarget, {
                 hasConnectTool:
                   streamingTools[CONNECT_CONNECTOR_TOOL_NAME] !== undefined,
-                load: () =>
-                  loadConnectableMcpConnectorsForUser({
+                load: async () =>
+                  await loadConnectableMcpConnectorsForUser({
                     organizationId: session.activeOrganizationId,
                     safeDb,
                     userId: user.id,

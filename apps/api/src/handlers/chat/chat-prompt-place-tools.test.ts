@@ -639,9 +639,9 @@ describe("a prompt names only the tools of its place", () => {
 
   test("the connector catalog is not loaded for a consult answer", async () => {
     let calls = 0;
-    const load = () => {
+    const load = async () => {
       calls += 1;
-      return Promise.resolve(
+      return await Promise.resolve(
         Result.ok({
           connectors: [],
           continuation: { type: "complete" as const },
