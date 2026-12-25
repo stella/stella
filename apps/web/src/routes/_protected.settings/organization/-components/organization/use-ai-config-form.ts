@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { UNREADABLE_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -63,7 +64,8 @@ type SaveAIConfigBody = Parameters<
 >[0];
 
 type AIConfigChange =
-  { type: "remove" } | { type: "save"; body: SaveAIConfigBody };
+  | { type: "remove"; revision: string }
+  | { type: "save"; body: SaveAIConfigBody };
 
 const AI_CONFIG_MUTATION_OPTIONS = {
   exceptionScope: {
@@ -90,8 +92,15 @@ const aiConfigChange = ({
   recoveryAction,
   invalidModelMessage,
 }: AIConfigChangeOptions): Result<AIConfigChange, APIError> => {
-  if (providers.length === 0 || recoveryAction === "remove") {
-    return Result.ok({ type: "remove" });
+  // Recovery removes a configuration that could not be read.
+  if (recoveryAction === "remove") {
+    return Result.ok({
+      type: "remove",
+      revision: UNREADABLE_AI_CONFIG_REVISION,
+    });
+  }
+  if (providers.length === 0) {
+    return Result.ok({ type: "remove", revision });
   }
   const serialized = serializeRoleOverrides({
     providers,
@@ -124,7 +133,9 @@ const sendAIConfigChange = async (change: AIConfigChange) => {
       return {
         type: "removed",
         revision: unwrapApiResponse(
-          await api["organization-settings"]["ai-config"].delete({}),
+          await api["organization-settings"]["ai-config"].delete({
+            revision: change.revision,
+          }),
         ).revision,
       } as const;
     case "save":

@@ -66,6 +66,13 @@ const overrideModels = {
 } as const;
 
 const STORED_IV = Buffer.alloc(12);
+const STORED_CIPHERTEXT = Buffer.from(
+  JSON.stringify({
+    providers: [{ provider: "google", apiKey: "test-key", region: "global" }],
+    overrideModels: null,
+    decision: null,
+  }),
+);
 const STORED_REVISION = aiConfigRevision(STORED_IV);
 
 // The database is a double here; `update-ai-config.db.test.ts` runs the lock
@@ -77,7 +84,13 @@ beforeEach(() => {
     asTestRaw(
       await Promise.resolve({
         status: "locked",
-        rows: [{ organizationId: "org_test", aiConfigIv: STORED_IV }],
+        rows: [
+          {
+            organizationId: "org_test",
+            aiConfigEncrypted: STORED_CIPHERTEXT,
+            aiConfigIv: STORED_IV,
+          },
+        ],
       }),
     ),
   );

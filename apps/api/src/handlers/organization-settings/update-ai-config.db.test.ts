@@ -15,7 +15,10 @@ import { eq } from "drizzle-orm";
 import "@/api/tests/setup-env";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
-import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
+import {
+  ABSENT_AI_CONFIG_REVISION,
+  UNREADABLE_AI_CONFIG_REVISION,
+} from "@stll/api-contract/organization-ai-config";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
@@ -110,11 +113,12 @@ const save = async (body: SaveBody) =>
     createTestHandlerContext<UpdateContext>({ ...context(), body }),
   );
 
-const remove = async () =>
+const remove = async (revision: string) =>
   await deleteAIConfig.handler(
-    createTestHandlerContext<Parameters<typeof deleteAIConfig.handler>[0]>(
-      context(),
-    ),
+    createTestHandlerContext<Parameters<typeof deleteAIConfig.handler>[0]>({
+      ...context(),
+      body: { revision },
+    }),
   );
 
 const storedKeys = async () => {
@@ -205,12 +209,38 @@ describe("a save names the AI configuration it was made from", () => {
     });
     // Saving the same settings again is a new state of its own.
     expect(second).not.toMatchObject({ revision: first.revision });
-    expect(await remove()).toEqual({
+    expect(await remove((await read()).revision)).toEqual({
       deleted: true,
       revision: ABSENT_AI_CONFIG_REVISION,
     });
     expect((await read()).revision).toBe(ABSENT_AI_CONFIG_REVISION);
     return undefined;
+  });
+
+  test("a removal made from an older configuration is refused and keeps every key", async () => {
+    await save({ revision: ABSENT_AI_CONFIG_REVISION, providers: [GOOGLE] });
+    const { revision } = await read();
+    await save({ revision, providers: [{ provider: "google" }, OPENAI] });
+    expect(await remove(revision)).toMatchObject(REFUSED);
+    expect(await storedKeys()).toEqual([GOOGLE, OPENAI]);
+
+    await remove((await read()).revision);
+    expect((await read()).revision).toBe(ABSENT_AI_CONFIG_REVISION);
+  });
+
+  test("only a configuration that cannot be read is removed as unreadable", async () => {
+    await save({ revision: ABSENT_AI_CONFIG_REVISION, providers: [GOOGLE] });
+    expect(await remove(UNREADABLE_AI_CONFIG_REVISION)).toMatchObject(REFUSED);
+    expect(await storedKeys()).toEqual([GOOGLE]);
+
+    await testDb
+      .update(organizationSettings)
+      .set({ aiConfigEncrypted: Buffer.from("{not an encrypted config") })
+      .where(eq(organizationSettings.organizationId, ids.orgA));
+    expect(await remove(UNREADABLE_AI_CONFIG_REVISION)).toMatchObject({
+      deleted: true,
+    });
+    expect((await read()).revision).toBe(ABSENT_AI_CONFIG_REVISION);
   });
 
   test("another organization setting leaves the revision alone", async () => {

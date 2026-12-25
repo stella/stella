@@ -11,7 +11,10 @@ import {
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
-import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
+import {
+  ABSENT_AI_CONFIG_REVISION,
+  UNREADABLE_AI_CONFIG_REVISION,
+} from "@stll/api-contract/organization-ai-config";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
@@ -255,7 +258,7 @@ globalThis.fetch = Object.assign(
       ) {
         return Response.json(settingsFailure, { status: 400 });
       }
-      if (storedMeanwhile !== undefined && method === "POST") {
+      if (storedMeanwhile !== undefined) {
         responseConfig = storedMeanwhile;
         storedMeanwhile = undefined;
         return Response.json(
@@ -1994,6 +1997,57 @@ test("removing the last provider stages a delete and keeps the leave prompt unti
   ).toBeNull();
 });
 
+test("a removal refused over another admin's provider keeps the removal and saves the provider", async () => {
+  await mount({ ...savedConfig, overrideModels: null });
+  const other = {
+    provider: "anthropic",
+    apiKeyMasked: "sk-ant-****5678",
+    region: "global",
+  } as const;
+  storedMeanwhile = {
+    ...savedConfig,
+    revision: "other-admin-revision",
+    providerDefaultModels: [
+      ...savedConfig.providerDefaultModels,
+      { provider: "anthropic", defaultModels: ANTHROPIC_DEFAULTS },
+    ],
+    providers: [...savedConfig.providers, other],
+    overrideModels: null,
+  };
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    }),
+  );
+  fireEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("AIza****1234") === null).toBe(true),
+  );
+  savePage();
+  expect(
+    await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+  expect(providerQueries().getByText(/sk-ant-\*+5678/u)).toBeDefined();
+  expect(screen.queryByText("AIza****1234")).toBeNull();
+  expect(hasUnsavedWork()).toBe(true);
+
+  savePage();
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(writes().map(({ method }) => method)).toEqual(["DELETE", "POST"]);
+  expect(writes().map(({ body }): unknown => JSON.parse(body))).toEqual([
+    { revision: "saved-revision" },
+    expect.objectContaining({
+      revision: "other-admin-revision",
+      providers: [{ provider: "anthropic", region: "global" }],
+    }),
+  ]);
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+});
+
 test("page Save refuses writes after the session organization changes and retains every draft", async () => {
   await mount();
   const deepl = await deeplQueries().findByLabelText(
@@ -2057,6 +2111,9 @@ test.each([false, true])(
     expect(writes()).toHaveLength(2);
     const removal = writes().find(({ url }) => url.includes("ai-config"));
     expect(removal?.method).toBe("DELETE");
+    expect(JSON.parse(removal?.body ?? "null")).toEqual({
+      revision: UNREADABLE_AI_CONFIG_REVISION,
+    });
     expect(
       JSON.parse(
         writes().find(({ url }) => url.endsWith("/deepl"))?.body ?? "null",
@@ -2081,6 +2138,22 @@ test.each([false, true])(
     }
   },
 );
+
+test("a removal refused over a configuration that reads again shows it and removes nothing", async () => {
+  await mount(config, { status: "unreadable", onRetry: () => undefined });
+  fireEvent.click(
+    unreadableRecoveryQueries().getByRole("button", {
+      name: messages.common.remove,
+    }),
+  );
+  storedMeanwhile = { ...savedConfig, overrideModels: null };
+  savePage();
+  expect(
+    await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+  expect(hasUnsavedWork()).toBe(false);
+  expect(writes()).toHaveLength(1);
+});
 
 test("recovering readable AI settings cancels pending removal and preserves auxiliary edits", async () => {
   const provider =

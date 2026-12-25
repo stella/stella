@@ -1,10 +1,17 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
+import { eq } from "drizzle-orm";
 
-import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
+import {
+  ABSENT_AI_CONFIG_REVISION,
+  UNREADABLE_AI_CONFIG_REVISION,
+} from "@stll/api-contract/organization-ai-config";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { organizationSettings } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { isStoredAIConfigReadable } from "@/api/lib/ai-config-crypto";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -24,13 +31,31 @@ export const aiConfigRevision = (
     ? ABSENT_AI_CONFIG_REVISION
     : sha256Hex(aiConfigIv);
 
+/**
+ * What the organization stores, read under its settings row lock. Only
+ * `lockAIConfig` makes one, so holding it proves the lock was taken.
+ */
+class LockedAIConfig {
+  readonly #organizationId: SafeId<"organization">;
+  readonly revision: string;
+
+  constructor(organizationId: SafeId<"organization">, revision: string) {
+    this.#organizationId = organizationId;
+    this.revision = revision;
+  }
+
+  get organizationId() {
+    return this.#organizationId;
+  }
+}
+
 type LockAIConfigOptions = { organizationId: SafeId<"organization"> };
 
 /** Lock the organization's settings for a save and name what they store. */
 export const lockAIConfig = async (
   tx: Transaction,
   { organizationId }: LockAIConfigOptions,
-): Promise<Result<{ revision: string }, HandlerError>> => {
+): Promise<Result<LockedAIConfig, HandlerError>> => {
   const acquired = await withAggregateRowQuery({
     aggregate: "organizationSettings",
     id: organizationId,
@@ -40,6 +65,7 @@ export const lockAIConfig = async (
       lockTx
         .select({
           organizationId: organizationSettings.organizationId,
+          aiConfigEncrypted: organizationSettings.aiConfigEncrypted,
           aiConfigIv: organizationSettings.aiConfigIv,
         })
         .from(organizationSettings),
@@ -54,5 +80,59 @@ export const lockAIConfig = async (
       }),
     );
   }
-  return Result.ok({ revision: aiConfigRevision(row.aiConfigIv) });
+  const { aiConfigEncrypted, aiConfigIv } = row;
+  const readable =
+    (aiConfigEncrypted === null && aiConfigIv === null) ||
+    (await isStoredAIConfigReadable(
+      organizationId,
+      aiConfigEncrypted,
+      aiConfigIv,
+    ));
+  return Result.ok(
+    new LockedAIConfig(
+      organizationId,
+      readable ? aiConfigRevision(aiConfigIv) : UNREADABLE_AI_CONFIG_REVISION,
+    ),
+  );
+};
+
+type StoreAIConfigOptions = {
+  locked: LockedAIConfig;
+  /** The revision the member's change was made from. */
+  revision: string;
+  /** The encrypted configuration, or null to remove the stored one. */
+  next: { ciphertext: Buffer; iv: Buffer } | null;
+  audit: {
+    recordAuditEvent: AuditRecorder;
+    metadata: NonNullable<AuditEvent["metadata"]>;
+  };
+};
+
+/**
+ * The only write of the stored AI configuration: it replaces or removes the
+ * whole of it, so it takes the lock and the revision the change was made from.
+ * The caller refuses a stale revision before it gets here.
+ */
+export const storeAIConfig = async (
+  tx: Transaction,
+  { locked, revision, next, audit }: StoreAIConfigOptions,
+): Promise<{ revision: string }> => {
+  if (locked.revision !== revision) {
+    panic("A stale AI configuration change must be refused before its write");
+  }
+  await tx
+    .update(organizationSettings)
+    .set({
+      aiConfigEncrypted: next?.ciphertext ?? null,
+      aiConfigIv: next?.iv ?? null,
+      updatedAt: new Date(),
+    })
+    .where(eq(organizationSettings.organizationId, locked.organizationId));
+  await audit.recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    resourceId: locked.organizationId,
+    metadata: audit.metadata,
+  });
+  return { revision: aiConfigRevision(next?.iv) };
 };

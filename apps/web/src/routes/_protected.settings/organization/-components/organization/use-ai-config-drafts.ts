@@ -80,6 +80,8 @@ export const useAIConfigDrafts = ({
       current: { providers, roleModels },
       stored: { providers: stored.storedProviders, roleModels: stored.roles },
     });
+    setInitialization("initialized");
+    setRecoveryAction("keep");
     setBaseRevision(stored.revision);
     setStoredProviders(stored.storedProviders);
     setProviders(rebased.providers);

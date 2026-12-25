@@ -1,5 +1,4 @@
 import { panic, Result } from "better-result";
-import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -20,6 +19,7 @@ import { organizationSettings } from "@/api/db/schema";
 import {
   aiConfigRevision,
   lockAIConfig,
+  storeAIConfig,
 } from "@/api/handlers/organization-settings/ai-config-revision";
 import {
   type DataRegion,
@@ -163,8 +163,6 @@ export const updateAIConfigConfig = {
   body: updateAIConfigBody,
 } satisfies HandlerConfig;
 
-const AI_CONFIG_RESOURCE = "AI configuration";
-
 const AI_CONFIG_ERROR_CODE = {
   decisionInvalid: "ai_config_decision_invalid",
   decisionValidationFailed: "ai_config_decision_validation_failed",
@@ -211,7 +209,7 @@ const updateAIConfig = createSafeRootHandler(
       field: "revision",
       expectedRevision: body.revision,
       storedRevision: aiConfigRevision(iv),
-      resource: AI_CONFIG_RESOURCE,
+      resource: "AI configuration",
     });
     if (stale) {
       return Result.err(stale);
@@ -320,7 +318,7 @@ const updateAIConfig = createSafeRootHandler(
       decision,
     };
 
-    const { ciphertext: newCiphertext, iv: newIv } = await encryptAIConfig(
+    const encryptedConfig = await encryptAIConfig(
       session.activeOrganizationId,
       orgConfig,
     );
@@ -348,38 +346,26 @@ const updateAIConfig = createSafeRootHandler(
           field: "revision",
           expectedRevision: body.revision,
           storedRevision: stored.revision,
-          resource: AI_CONFIG_RESOURCE,
+          resource: "AI configuration",
         });
         if (conflict) {
           return Result.err(conflict);
         }
-        await tx
-          .update(organizationSettings)
-          .set({
-            aiConfigEncrypted: newCiphertext,
-            aiConfigIv: newIv,
-            updatedAt: new Date(),
-          })
-          .where(
-            eq(
-              organizationSettings.organizationId,
-              session.activeOrganizationId,
-            ),
-          );
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-          resourceId: session.activeOrganizationId,
-          metadata: {
-            field: "aiConfig",
-            providers: orgConfig.providers.map(
-              (providerConfig) => providerConfig.provider,
-            ),
-            decision: orgConfig.decision?.provider ?? null,
-          },
-        });
-        return Result.ok({ revision: aiConfigRevision(newIv) });
+        return Result.ok(
+          await storeAIConfig(tx, {
+            locked: stored,
+            revision: body.revision,
+            next: encryptedConfig,
+            audit: {
+              recordAuditEvent,
+              metadata: {
+                field: "aiConfig",
+                providers: orgConfig.providers.map(({ provider }) => provider),
+                decision: orgConfig.decision?.provider ?? null,
+              },
+            },
+          }),
+        );
       }),
     );
     const stored = yield* saved;

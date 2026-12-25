@@ -20,6 +20,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
 
+import deleteAIConfig from "./delete-ai-config";
 import updateAIConfig from "./update-ai-config";
 
 const GOOGLE = { provider: "google", apiKey: "google-key" } as const;
@@ -39,14 +40,15 @@ const encrypted = async (
 };
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
-  "AI configuration saves under contention",
+  "AI configuration changes under contention",
   () => {
     test.each([
-      { before: "one stored key", stored: [GOOGLE] },
-      { before: "nothing stored", stored: null },
-    ])(
-      "a save that waited for another is refused and overwrites nothing ($before)",
-      async ({ stored }) => {
+      { change: "save", before: "one stored key", stored: [GOOGLE] },
+      { change: "save", before: "nothing stored", stored: null },
+      { change: "removal", before: "one stored key", stored: [GOOGLE] },
+    ] as const)(
+      "a $change that waited for a save is refused and overwrites nothing ($before)",
+      async ({ change, stored }) => {
         const databaseUrl =
           process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
         const probe = spyOn(
@@ -85,6 +87,19 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                   ...(stored ?? []),
                   OPENAI,
                 ]);
+                const revision = aiConfigRevision(base?.aiConfigIv);
+                const context = {
+                  audit: auditRecorderDouble(),
+                  scopedDb: NO_DB,
+                  session: { activeOrganizationId: organizationId },
+                  user: { id: actorUserId },
+                  safeDb: createSafeDb(
+                    markRlsDatabase(waiter.db),
+                    [],
+                    organizationId,
+                    actorUserId,
+                  ),
+                };
                 const refused = await race(async ({ block }) => {
                   await holder.db.transaction(async (tx) => {
                     await tx
@@ -101,26 +116,23 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                     // It reads the old state, then waits for this transaction.
                     await block(
                       async () =>
-                        await updateAIConfig.handler(
-                          createTestHandlerContext<
-                            Parameters<typeof updateAIConfig.handler>[0]
-                          >({
-                            audit: auditRecorderDouble(),
-                            scopedDb: NO_DB,
-                            session: { activeOrganizationId: organizationId },
-                            user: { id: actorUserId },
-                            safeDb: createSafeDb(
-                              markRlsDatabase(waiter.db),
-                              [],
-                              organizationId,
-                              actorUserId,
-                            ),
-                            body: {
-                              revision: aiConfigRevision(base?.aiConfigIv),
-                              providers: [...(stored ?? []), ANTHROPIC],
-                            },
-                          }),
-                        ),
+                        await (change === "save"
+                          ? updateAIConfig.handler(
+                              createTestHandlerContext<
+                                Parameters<typeof updateAIConfig.handler>[0]
+                              >({
+                                ...context,
+                                body: {
+                                  revision,
+                                  providers: [...(stored ?? []), ANTHROPIC],
+                                },
+                              }),
+                            )
+                          : deleteAIConfig.handler(
+                              createTestHandlerContext<
+                                Parameters<typeof deleteAIConfig.handler>[0]
+                              >({ ...context, body: { revision } }),
+                            )),
                     );
                   });
                 });
