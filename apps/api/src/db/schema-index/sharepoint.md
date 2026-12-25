@@ -4,124 +4,154 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## sharepoint_connections · `sharepointConnections` · sharepoint.ts:63 · rls
+## sharepoint_connections · `sharepointConnections` · sharepoint.ts:69 · rls
 
 Per user+org delegated Graph connection.
 
 ```text
-sharepoint_connections.id                       pUuid               pk,not null       sharepoint.ts:66
-sharepoint_connections.organization_id          safeOrganizationId  fk,not null       sharepoint.ts:67
-sharepoint_connections.user_id                  text                fk,not null       sharepoint.ts:70
-sharepoint_connections.access_token_encrypted   bytea               not null          sharepoint.ts:74
-sharepoint_connections.access_token_iv          bytea               not null          sharepoint.ts:75
-sharepoint_connections.refresh_token_encrypted  bytea               null              sharepoint.ts:76
-sharepoint_connections.refresh_token_iv         bytea               null              sharepoint.ts:77
-sharepoint_connections.token_type               varchar             null              sharepoint.ts:78
-sharepoint_connections.scope                    text                null              sharepoint.ts:80  Space-delimited scopes Microsoft actually granted.
-sharepoint_connections.account_label            text                null              sharepoint.ts:82  Display-only Microsoft account identifier (userPrincipalName).
-sharepoint_connections.expires_at               timestamptz         null              sharepoint.ts:83
-sharepoint_connections.status                   text                not null          sharepoint.ts:84
-sharepoint_connections.last_used_at             timestamptz         null              sharepoint.ts:88
-sharepoint_connections.link_checks_resume_at    timestamptz         null              sharepoint.ts:93  Until when the background check leaves this member's synced links alone: Graph answered their last check with `Retry-After`.
-sharepoint_connections.created_at               timestamptz         default,not null  sharepoint.ts:94
-sharepoint_connections.updated_at               timestamptz         default,not null  sharepoint.ts:95
+sharepoint_connections.id                       pUuid               pk,not null       sharepoint.ts:72
+sharepoint_connections.organization_id          safeOrganizationId  fk,not null       sharepoint.ts:73
+sharepoint_connections.user_id                  text                fk,not null       sharepoint.ts:76
+sharepoint_connections.access_token_encrypted   bytea               not null          sharepoint.ts:80
+sharepoint_connections.access_token_iv          bytea               not null          sharepoint.ts:81
+sharepoint_connections.refresh_token_encrypted  bytea               null              sharepoint.ts:82
+sharepoint_connections.refresh_token_iv         bytea               null              sharepoint.ts:83
+sharepoint_connections.token_type               varchar             null              sharepoint.ts:84
+sharepoint_connections.scope                    text                null              sharepoint.ts:86   Space-delimited scopes Microsoft actually granted.
+sharepoint_connections.account_label            text                null              sharepoint.ts:88   Display-only Microsoft account identifier (userPrincipalName).
+sharepoint_connections.expires_at               timestamptz         null              sharepoint.ts:89
+sharepoint_connections.status                   text                not null          sharepoint.ts:90
+sharepoint_connections.last_used_at             timestamptz         null              sharepoint.ts:94
+sharepoint_connections.link_checks_resume_at    timestamptz         null              sharepoint.ts:99   Until when the background check leaves this member's synced links alone: Graph answered their last check with `Retry-After`.
+sharepoint_connections.created_at               timestamptz         default,not null  sharepoint.ts:100
+sharepoint_connections.updated_at               timestamptz         default,not null  sharepoint.ts:101
 ```
 
-## sharepoint_oauth_state · `sharepointOAuthState` · sharepoint.ts:125 · rls
+## sharepoint_oauth_state · `sharepointOAuthState` · sharepoint.ts:131 · rls
 
 Short-lived per-request OAuth state consumed by the callback.
 
 ```text
-sharepoint_oauth_state.state            varchar             pk,not null       sharepoint.ts:128
-sharepoint_oauth_state.organization_id  safeOrganizationId  fk,not null       sharepoint.ts:129
-sharepoint_oauth_state.user_id          text                fk,not null       sharepoint.ts:132
-sharepoint_oauth_state.code_verifier    text                not null          sharepoint.ts:136
-sharepoint_oauth_state.redirect_uri     text                not null          sharepoint.ts:137
-sharepoint_oauth_state.requested_scope  text                null              sharepoint.ts:139  Exact server-authorized scopes for this consent attempt.
-sharepoint_oauth_state.created_at       timestamptz         default,not null  sharepoint.ts:140
+sharepoint_oauth_state.state            varchar             pk,not null       sharepoint.ts:134
+sharepoint_oauth_state.organization_id  safeOrganizationId  fk,not null       sharepoint.ts:135
+sharepoint_oauth_state.user_id          text                fk,not null       sharepoint.ts:138
+sharepoint_oauth_state.code_verifier    text                not null          sharepoint.ts:142
+sharepoint_oauth_state.redirect_uri     text                not null          sharepoint.ts:143
+sharepoint_oauth_state.requested_scope  text                null              sharepoint.ts:145  Exact server-authorized scopes for this consent attempt.
+sharepoint_oauth_state.created_at       timestamptz         default,not null  sharepoint.ts:146
 ```
 
-## sharepoint_file_links · `sharepointFileLinks` · sharepoint.ts:184 · rls
+## sharepoint_file_links · `sharepointFileLinks` · sharepoint.ts:190 · rls
 
 One matter document imported from one SharePoint drive item: which item it is, and the remote version the document last took from it.
 
 ```text
-sharepoint_file_links.{...entityFeatureGateColumns()}           spread                                sharepoint.ts:187
-sharepoint_file_links.{...entityFeatureWorkspaceGateColumns()}  spread                                sharepoint.ts:188
-sharepoint_file_links.id                                        pUuid               pk,not null       sharepoint.ts:189
-sharepoint_file_links.organization_id                           safeOrganizationId  fk,not null       sharepoint.ts:190
-sharepoint_file_links.workspace_id                              safeWorkspaceId     fk,not null       sharepoint.ts:193
-sharepoint_file_links.entity_id                                 safeUuid            fk,not null       sharepoint.ts:194
-sharepoint_file_links.drive_id                                  text                not null          sharepoint.ts:196  Microsoft Graph id of the drive (document library or OneDrive).
-sharepoint_file_links.item_id                                   text                not null          sharepoint.ts:198  Microsoft Graph id of the file within its drive.
-sharepoint_file_links.web_url                                   text                not null          sharepoint.ts:200  Address of the file in SharePoint when it was last copied.
-sharepoint_file_links.remote_etag                               text                not null          sharepoint.ts:202  Graph ETag of the file when its bytes were last copied.
-sharepoint_file_links.remote_content_hash                       varchar             not null          sharepoint.ts:204  SHA-256 (lowercase hex) of the bytes last copied from SharePoint.
-sharepoint_file_links.synced_version_id                         safeUuid            fk,null           sharepoint.ts:211  The document version that holds those bytes.
-sharepoint_file_links.created_by                                text                fk,null           sharepoint.ts:216  Member whose import created the link.
-sharepoint_file_links.remote_ctag                               text                null              sharepoint.ts:221  Graph cTag of the file when its bytes were last copied; it changes only with the content.
-sharepoint_file_links.mode                                      text                default,not null  sharepoint.ts:222
-sharepoint_file_links.sync_user_id                              text                fk,null           sharepoint.ts:232  Member whose connection checks a synced link.
-sharepoint_file_links.next_check_at                             timestamptz         null              sharepoint.ts:236  When a synced link is next due for a check.
-sharepoint_file_links.status                                    text                default,not null  sharepoint.ts:237
-sharepoint_file_links.seen_etag                                 text                null              sharepoint.ts:246  `remote_ahead` and `pull_failed`: the ETag of the newer file, and when it was seen.
-sharepoint_file_links.seen_at                                   timestamptz         null              sharepoint.ts:247
-sharepoint_file_links.observed_at                               timestamptz         null              sharepoint.ts:249  `remote_unavailable` and `access_lost`: when the check found it.
-sharepoint_file_links.failure_code                              text                null              sharepoint.ts:251  `pull_failed`: why the newer file could not become a version.
-sharepoint_file_links.generation                                integer             default,not null  sharepoint.ts:258  Advances with every write of the link's remote record, so a check that read an older record cannot overwrite a newer one.
-sharepoint_file_links.check_failures                            integer             default,not null  sharepoint.ts:264  Checks in a row that could not read or record the link, or found its member unable to check it; each one waits longer for the next.
-sharepoint_file_links.created_at                                timestamptz         default,not null  sharepoint.ts:265
-sharepoint_file_links.updated_at                                timestamptz         default,not null  sharepoint.ts:266
+sharepoint_file_links.{...entityFeatureGateColumns()}           spread                                sharepoint.ts:193
+sharepoint_file_links.{...entityFeatureWorkspaceGateColumns()}  spread                                sharepoint.ts:194
+sharepoint_file_links.id                                        pUuid               pk,not null       sharepoint.ts:195
+sharepoint_file_links.organization_id                           safeOrganizationId  fk,not null       sharepoint.ts:196
+sharepoint_file_links.workspace_id                              safeWorkspaceId     fk,not null       sharepoint.ts:199
+sharepoint_file_links.entity_id                                 safeUuid            fk,not null       sharepoint.ts:200
+sharepoint_file_links.drive_id                                  text                not null          sharepoint.ts:202  Microsoft Graph id of the drive (document library or OneDrive).
+sharepoint_file_links.item_id                                   text                not null          sharepoint.ts:204  Microsoft Graph id of the file within its drive.
+sharepoint_file_links.web_url                                   text                not null          sharepoint.ts:206  Address of the file in SharePoint when it was last copied.
+sharepoint_file_links.remote_etag                               text                not null          sharepoint.ts:208  Graph ETag of the file when its bytes were last copied.
+sharepoint_file_links.remote_content_hash                       varchar             not null          sharepoint.ts:210  SHA-256 (lowercase hex) of the bytes last copied from SharePoint.
+sharepoint_file_links.synced_version_id                         safeUuid            fk,null           sharepoint.ts:217  The document version that holds those bytes.
+sharepoint_file_links.created_by                                text                fk,null           sharepoint.ts:222  Member whose import created the link.
+sharepoint_file_links.remote_ctag                               text                null              sharepoint.ts:227  Graph cTag of the file when its bytes were last copied; it changes only with the content.
+sharepoint_file_links.mode                                      text                default,not null  sharepoint.ts:228
+sharepoint_file_links.sync_user_id                              text                fk,null           sharepoint.ts:238  Member whose connection checks a synced link.
+sharepoint_file_links.next_check_at                             timestamptz         null              sharepoint.ts:242  When a synced link is next due for a check.
+sharepoint_file_links.status                                    text                default,not null  sharepoint.ts:243
+sharepoint_file_links.seen_etag                                 text                null              sharepoint.ts:252  `remote_ahead` and `pull_failed`: the ETag of the newer file, and when it was seen.
+sharepoint_file_links.seen_at                                   timestamptz         null              sharepoint.ts:253
+sharepoint_file_links.observed_at                               timestamptz         null              sharepoint.ts:255  `remote_unavailable` and `access_lost`: when the check found it.
+sharepoint_file_links.failure_code                              text                null              sharepoint.ts:257  `pull_failed`: why the newer file could not become a version.
+sharepoint_file_links.generation                                integer             default,not null  sharepoint.ts:264  Advances with every write of the link's remote record, so a check that read an older record cannot overwrite a newer one.
+sharepoint_file_links.check_failures                            integer             default,not null  sharepoint.ts:270  Checks in a row that could not read or record the link, or found its member unable to check it; each one waits longer for the next.
+sharepoint_file_links.created_at                                timestamptz         default,not null  sharepoint.ts:271
+sharepoint_file_links.updated_at                                timestamptz         default,not null  sharepoint.ts:272
 ```
 
-## sharepoint_push_attempts · `sharepointPushAttempts` · sharepoint.ts:454
+## sharepoint_push_attempts · `sharepointPushAttempts` · sharepoint.ts:460
 
 One write of one document version to SharePoint: to its linked file (`update`), or to a new file the document is then linked to (`create`).
 
 ```text
-sharepoint_push_attempts.{...entityFeatureGateColumns()}              spread                                sharepoint.ts:457
-sharepoint_push_attempts.{...entityFeatureWorkspaceGateColumns()}     spread                                sharepoint.ts:458
-sharepoint_push_attempts.{...entityFeatureOrganizationGateColumns()}  spread                                sharepoint.ts:459
-sharepoint_push_attempts.id                                           pUuid               pk,not null       sharepoint.ts:460
-sharepoint_push_attempts.organization_id                              safeOrganizationId  fk,not null       sharepoint.ts:461
-sharepoint_push_attempts.workspace_id                                 safeWorkspaceId     fk,not null       sharepoint.ts:464
-sharepoint_push_attempts.kind                                         text                default,not null  sharepoint.ts:465
-sharepoint_push_attempts.link_id                                      safeUuid            fk,null           sharepoint.ts:471  `update`: the link whose file is written.
-sharepoint_push_attempts.entity_version_id                            safeUuid            fk,not null       sharepoint.ts:476  The document version being written.
-sharepoint_push_attempts.base_etag                                    text                null              sharepoint.ts:478  `update`: the file's ETag the write was conditioned on (`if-match`).
-sharepoint_push_attempts.entity_id                                    safeUuid            fk,null           sharepoint.ts:480  `create`: the document saved as a new file.
-sharepoint_push_attempts.drive_id                                     text                null              sharepoint.ts:482  `create`: Microsoft Graph id of the drive the new file goes to.
-sharepoint_push_attempts.parent_item_id                               text                null              sharepoint.ts:484  `create`: Microsoft Graph id of the folder the new file goes to.
-sharepoint_push_attempts.file_name                                    text                null              sharepoint.ts:486  `create`: the new file's name in that folder.
-sharepoint_push_attempts.content_hash                                 varchar             null              sharepoint.ts:488  `create`: SHA-256 (lowercase hex) of the bytes sent.
-sharepoint_push_attempts.status                                       text                default,not null  sharepoint.ts:489
-sharepoint_push_attempts.actor_user_id                                text                fk,null           sharepoint.ts:495  Member whose Microsoft grant performs the write.
-sharepoint_push_attempts.pushed_etag                                  text                null              sharepoint.ts:499  `committed`: the file's ETag after the write.
-sharepoint_push_attempts.pushed_ctag                                  text                null              sharepoint.ts:501  `committed`: the file's cTag after the write, when Graph reports one.
-sharepoint_push_attempts.error_code                                   text                null              sharepoint.ts:503  `refused`: why the write was refused or could not be confirmed.
-sharepoint_push_attempts.created_at                                   timestamptz         default,not null  sharepoint.ts:506
-sharepoint_push_attempts.updated_at                                   timestamptz         default,not null  sharepoint.ts:507
+sharepoint_push_attempts.{...entityFeatureGateColumns()}              spread                                sharepoint.ts:463
+sharepoint_push_attempts.{...entityFeatureWorkspaceGateColumns()}     spread                                sharepoint.ts:464
+sharepoint_push_attempts.{...entityFeatureOrganizationGateColumns()}  spread                                sharepoint.ts:465
+sharepoint_push_attempts.id                                           pUuid               pk,not null       sharepoint.ts:466
+sharepoint_push_attempts.organization_id                              safeOrganizationId  fk,not null       sharepoint.ts:467
+sharepoint_push_attempts.workspace_id                                 safeWorkspaceId     fk,not null       sharepoint.ts:470
+sharepoint_push_attempts.kind                                         text                default,not null  sharepoint.ts:471
+sharepoint_push_attempts.link_id                                      safeUuid            fk,null           sharepoint.ts:477  `update`: the link whose file is written.
+sharepoint_push_attempts.entity_version_id                            safeUuid            fk,not null       sharepoint.ts:482  The document version being written.
+sharepoint_push_attempts.base_etag                                    text                null              sharepoint.ts:484  `update`: the file's ETag the write was conditioned on (`if-match`).
+sharepoint_push_attempts.entity_id                                    safeUuid            fk,null           sharepoint.ts:486  `create`: the document saved as a new file.
+sharepoint_push_attempts.drive_id                                     text                null              sharepoint.ts:488  `create`: Microsoft Graph id of the drive the new file goes to.
+sharepoint_push_attempts.parent_item_id                               text                null              sharepoint.ts:490  `create`: Microsoft Graph id of the folder the new file goes to.
+sharepoint_push_attempts.file_name                                    text                null              sharepoint.ts:492  `create`: the new file's name in that folder.
+sharepoint_push_attempts.content_hash                                 varchar             null              sharepoint.ts:494  `create`: SHA-256 (lowercase hex) of the bytes sent.
+sharepoint_push_attempts.status                                       text                default,not null  sharepoint.ts:495
+sharepoint_push_attempts.actor_user_id                                text                fk,null           sharepoint.ts:501  Member whose Microsoft grant performs the write.
+sharepoint_push_attempts.pushed_etag                                  text                null              sharepoint.ts:505  `committed`: the file's ETag after the write.
+sharepoint_push_attempts.pushed_ctag                                  text                null              sharepoint.ts:507  `committed`: the file's cTag after the write, when Graph reports one.
+sharepoint_push_attempts.error_code                                   text                null              sharepoint.ts:509  `refused`: why the write was refused or could not be confirmed.
+sharepoint_push_attempts.created_at                                   timestamptz         default,not null  sharepoint.ts:512
+sharepoint_push_attempts.updated_at                                   timestamptz         default,not null  sharepoint.ts:513
 ```
 
-## sharepoint_sync_conflicts · `sharepointSyncConflicts` · sharepoint.ts:659
+## sharepoint_write_runs · `sharepointWriteRuns` · sharepoint.ts:669
+
+One write of a document to SharePoint that a member started and a worker carries out: the member reads here how it ended.
+
+```text
+sharepoint_write_runs.{...entityFeatureGateColumns()}              spread                                sharepoint.ts:672
+sharepoint_write_runs.{...entityFeatureWorkspaceGateColumns()}     spread                                sharepoint.ts:673
+sharepoint_write_runs.{...entityFeatureOrganizationGateColumns()}  spread                                sharepoint.ts:674
+sharepoint_write_runs.id                                           pUuid               pk,not null       sharepoint.ts:675
+sharepoint_write_runs.organization_id                              safeOrganizationId  fk,not null       sharepoint.ts:676
+sharepoint_write_runs.workspace_id                                 safeWorkspaceId     fk,not null       sharepoint.ts:679
+sharepoint_write_runs.entity_id                                    safeUuid            fk,not null       sharepoint.ts:680
+sharepoint_write_runs.kind                                         text                not null          sharepoint.ts:681
+sharepoint_write_runs.drive_id                                     text                null              sharepoint.ts:686  `create`: Microsoft Graph id of the drive the new file goes to.
+sharepoint_write_runs.parent_item_id                               text                null              sharepoint.ts:688  `create`: Microsoft Graph id of the folder the new file goes to.
+sharepoint_write_runs.sibling_item_id                              text                null              sharepoint.ts:690  `create`: a file whose folder the new file goes to, wherever it is then.
+sharepoint_write_runs.file_name                                    text                null              sharepoint.ts:692  `create`: the new file's name.
+sharepoint_write_runs.access_warning_confirmed                     boolean             default,not null  sharepoint.ts:694  `create`: the member confirmed who can read the file in the matter.
+sharepoint_write_runs.requested_by                                 text                fk,null           sharepoint.ts:699  Member whose Microsoft grant performs the write.
+sharepoint_write_runs.status                                       text                default,not null  sharepoint.ts:702
+sharepoint_write_runs.outcome                                      text                null              sharepoint.ts:708  `completed`: what the write did.
+sharepoint_write_runs.error_http_code                              integer             null              sharepoint.ts:712  `refused`: the refusal as a request would have answered it.
+sharepoint_write_runs.error_code                                   varchar             null              sharepoint.ts:713
+sharepoint_write_runs.error_message                                varchar             null              sharepoint.ts:714
+sharepoint_write_runs.error_hint                                   varchar             null              sharepoint.ts:715
+sharepoint_write_runs.created_at                                   timestamptz         default,not null  sharepoint.ts:716
+sharepoint_write_runs.started_at                                   timestamptz         null              sharepoint.ts:717
+sharepoint_write_runs.finished_at                                  timestamptz         null              sharepoint.ts:718
+```
+
+## sharepoint_sync_conflicts · `sharepointSyncConflicts` · sharepoint.ts:872
 
 A document version SharePoint did not take, kept for a person's decision: the file changed there first (SharePoint's version then replaces it as the current ve…
 
 ```text
-sharepoint_sync_conflicts.{...entityFeatureGateColumns()}              spread                                sharepoint.ts:662
-sharepoint_sync_conflicts.{...entityFeatureWorkspaceGateColumns()}     spread                                sharepoint.ts:663
-sharepoint_sync_conflicts.{...entityFeatureOrganizationGateColumns()}  spread                                sharepoint.ts:664
-sharepoint_sync_conflicts.id                                           pUuid               pk,not null       sharepoint.ts:665
-sharepoint_sync_conflicts.organization_id                              safeOrganizationId  fk,not null       sharepoint.ts:666
-sharepoint_sync_conflicts.workspace_id                                 safeWorkspaceId     fk,not null       sharepoint.ts:669
-sharepoint_sync_conflicts.link_id                                      safeUuid            fk,not null       sharepoint.ts:670
-sharepoint_sync_conflicts.entity_id                                    safeUuid            fk,not null       sharepoint.ts:673
-sharepoint_sync_conflicts.local_version_id                             safeUuid            fk,not null       sharepoint.ts:675  The version SharePoint did not take, or that a pull landed on.
-sharepoint_sync_conflicts.remote_version_id                            safeUuid            fk,null           sharepoint.ts:680  The version holding SharePoint's file that replaced the local one as current.
-sharepoint_sync_conflicts.user_id                                      text                fk,null           sharepoint.ts:686  The member whose push SharePoint refused; null when a pull found the version never pushed.
-sharepoint_sync_conflicts.reason                                       text                not null          sharepoint.ts:689
-sharepoint_sync_conflicts.status                                       text                default,not null  sharepoint.ts:693
-sharepoint_sync_conflicts.resolution                                   text                null              sharepoint.ts:699  `resolved`: how the conflict was closed.
-sharepoint_sync_conflicts.created_at                                   timestamptz         default,not null  sharepoint.ts:702
-sharepoint_sync_conflicts.updated_at                                   timestamptz         default,not null  sharepoint.ts:703
+sharepoint_sync_conflicts.{...entityFeatureGateColumns()}              spread                                sharepoint.ts:875
+sharepoint_sync_conflicts.{...entityFeatureWorkspaceGateColumns()}     spread                                sharepoint.ts:876
+sharepoint_sync_conflicts.{...entityFeatureOrganizationGateColumns()}  spread                                sharepoint.ts:877
+sharepoint_sync_conflicts.id                                           pUuid               pk,not null       sharepoint.ts:878
+sharepoint_sync_conflicts.organization_id                              safeOrganizationId  fk,not null       sharepoint.ts:879
+sharepoint_sync_conflicts.workspace_id                                 safeWorkspaceId     fk,not null       sharepoint.ts:882
+sharepoint_sync_conflicts.link_id                                      safeUuid            fk,not null       sharepoint.ts:883
+sharepoint_sync_conflicts.entity_id                                    safeUuid            fk,not null       sharepoint.ts:886
+sharepoint_sync_conflicts.local_version_id                             safeUuid            fk,not null       sharepoint.ts:888  The version SharePoint did not take, or that a pull landed on.
+sharepoint_sync_conflicts.remote_version_id                            safeUuid            fk,null           sharepoint.ts:893  The version holding SharePoint's file that replaced the local one as current.
+sharepoint_sync_conflicts.user_id                                      text                fk,null           sharepoint.ts:899  The member whose push SharePoint refused; null when a pull found the version never pushed.
+sharepoint_sync_conflicts.reason                                       text                not null          sharepoint.ts:902
+sharepoint_sync_conflicts.status                                       text                default,not null  sharepoint.ts:906
+sharepoint_sync_conflicts.resolution                                   text                null              sharepoint.ts:912  `resolved`: how the conflict was closed.
+sharepoint_sync_conflicts.created_at                                   timestamptz         default,not null  sharepoint.ts:915
+sharepoint_sync_conflicts.updated_at                                   timestamptz         default,not null  sharepoint.ts:916
 ```

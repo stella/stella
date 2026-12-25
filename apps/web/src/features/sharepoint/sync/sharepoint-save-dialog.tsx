@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { SHAREPOINT_LINK_DESTINATION } from "@stll/api-contract/sharepoint";
@@ -76,6 +76,7 @@ import {
   SHAREPOINT_FILE_NAME_PROBLEM_KEY,
   sharepointNameRefusalKey,
 } from "./sharepoint-save.logic";
+import { waitForSharepointWriteRun } from "./sharepoint-write-run";
 
 type CreateLinkBody = Parameters<
   ReturnType<ReturnType<typeof api.sharepoint.links>>["post"]
@@ -89,14 +90,20 @@ export const postSharepointLink = async ({
   workspaceId,
   entityId,
   body,
-}: SharepointDocumentRef & { body: CreateLinkBody }) =>
-  await invokeCapability("sharepoint.links.create", async (request) =>
-    unwrapApiResponse(
-      await api.sharepoint
-        .links({ workspaceId })({ entityId })
-        .post(body, request),
-    ),
+}: SharepointDocumentRef & { body: CreateLinkBody }) => {
+  const { run } = await invokeCapability(
+    "sharepoint.links.create",
+    async (request) =>
+      unwrapApiResponse(
+        await api.sharepoint
+          .links({ workspaceId })({ entityId })
+          .post(body, request),
+      ),
   );
+  return Result.unwrap(
+    await waitForSharepointWriteRun({ workspaceId, runId: run.id }),
+  );
+};
 
 type FolderLocation = Extract<SharepointPickerLocation, { type: "folder" }>;
 

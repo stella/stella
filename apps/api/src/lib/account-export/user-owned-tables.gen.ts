@@ -148,6 +148,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "sharepoint_oauth_state",
   "sharepoint_push_attempts",
   "sharepoint_sync_conflicts",
+  "sharepoint_write_runs",
   "signal_events",
   "signals",
   "skill_blind_tests",

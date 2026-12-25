@@ -19,6 +19,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
+import { sharepointWriteRunServer } from "./sharepoint-write-run.test-support";
+
 GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
@@ -103,10 +105,15 @@ const mount = ({
   const creates: { pathname: string; body: unknown }[] = [];
   const connects: unknown[] = [];
   const openChanges: boolean[] = [];
+  const writeRuns = sharepointWriteRunServer();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+      const ended = writeRuns.read(pathname);
+      if (ended !== null) {
+        return ended;
+      }
       if (pathname.endsWith("/sharepoint/connection")) {
         return Response.json({
           connection:
@@ -181,12 +188,11 @@ const mount = ({
           );
         }
         if (refusal !== null) {
-          return Response.json(
-            { code: refusal.code, message: "Refused" },
-            { status: refusal.status },
-          );
+          return writeRuns.start({ status: "refused", error: refusal });
         }
-        return Response.json({
+        return writeRuns.start({
+          status: "completed",
+          outcome: "created",
           link: {
             entityId: ENTITY_ID,
             driveId: DRIVE.id,

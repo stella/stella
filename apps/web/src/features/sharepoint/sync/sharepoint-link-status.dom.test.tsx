@@ -20,6 +20,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
+import { sharepointWriteRunServer } from "./sharepoint-write-run.test-support";
+
 GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
@@ -126,12 +128,17 @@ const mount = (
   const writes: { method: string; path: string; body: unknown }[] = [];
   let current = stored;
   let linkReads = 0;
+  const writeRuns = sharepointWriteRunServer();
   // A link read waits while a test holds it, as a slow network would.
   let linkGate: Promise<undefined> | null = null;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+      const ended = writeRuns.read(pathname);
+      if (ended !== null) {
+        return ended;
+      }
       if (pathname.endsWith("/sharepoint/connection")) {
         return Response.json({
           connection: {
@@ -208,7 +215,11 @@ const mount = (
           if (pushResult !== SHAREPOINT_LINK_PUSH_RESULT.superseded) {
             current = linkOf(VIEWER, currentVersionId);
           }
-          return Response.json({ result: pushResult, link: current });
+          return writeRuns.start({
+            status: "completed",
+            outcome: pushResult,
+            link: current,
+          });
         }
         current = linkOf(VIEWER);
         return pathname.endsWith("/sync")

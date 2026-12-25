@@ -4,7 +4,10 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { SHAREPOINT_LINK_PUSH_RESULT } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_WRITE_RUN_OUTCOME,
+  type SharepointWriteRunOutcome,
+} from "@stll/api-contract/sharepoint";
 import { stellaToast } from "@stll/ui/toast";
 
 import { SHAREPOINT_ACCESS } from "@/features/sharepoint/sharepoint-access.logic";
@@ -36,6 +39,10 @@ import {
   sharepointPushRefusal,
 } from "./sharepoint-conflict-dialog.logic";
 import { holdSharepointSave } from "./sharepoint-save-underway";
+import {
+  SHAREPOINT_WRITE_WAIT,
+  waitForSharepointWriteRun,
+} from "./sharepoint-write-run";
 
 export type SharepointPublishSync = {
   /**
@@ -56,9 +63,7 @@ export type SharepointPublishSync = {
 
 type PushVersionOptions = {
   onConflict: () => void;
-  onResult?: (
-    result: (typeof SHAREPOINT_LINK_PUSH_RESULT)[keyof typeof SHAREPOINT_LINK_PUSH_RESULT],
-  ) => void;
+  onResult?: (result: SharepointWriteRunOutcome) => void;
 };
 
 // A refusal resolves rather than rejects, so it refreshes the document
@@ -71,13 +76,22 @@ const createSharepointPush = (queryClient: QueryClient) =>
       { workspaceId, entityId }: SharepointDocumentRef,
       stillCurrent: () => boolean,
     ) =>
-      await invokeCapability("sharepoint.links.push", async (request) => {
-        const { data, error } = await api.sharepoint
-          .links({ workspaceId })({ entityId })
-          .push.post(undefined, request);
-        if (error) {
-          return Result.err(toAPIError(error));
-        }
+      await Result.gen(async function* () {
+        const { run } = yield* Result.await(
+          invokeCapability("sharepoint.links.push", async (request) => {
+            const { data, error } = await api.sharepoint
+              .links({ workspaceId })({ entityId })
+              .push.post(undefined, request);
+            return error ? Result.err(toAPIError(error)) : Result.ok(data);
+          }),
+        );
+        const write = yield* Result.await(
+          waitForSharepointWriteRun({
+            workspaceId,
+            runId: run.id,
+            stillWaiting: stillCurrent,
+          }),
+        );
         // The answer is the link as the push left it: a read
         // still on its way began before the write and would put the old
         // version back, so it gives way to the answer.
@@ -85,20 +99,20 @@ const createSharepointPush = (queryClient: QueryClient) =>
           workspaceId,
           entityId,
         }).queryKey;
-        if (!stillCurrent()) {
-          return Result.ok(data);
+        if (write.type === SHAREPOINT_WRITE_WAIT.left || !stillCurrent()) {
+          return Result.ok(write);
         }
         await queryClient.cancelQueries({ queryKey: linkKey, exact: true });
         if (!stillCurrent()) {
-          return Result.ok(data);
+          return Result.ok(write);
         }
         queryClient.setQueryData(
           linkKey,
-          data.link === null
+          write.link === null
             ? { type: SHAREPOINT_LINK_READ.notLinked }
-            : { type: SHAREPOINT_LINK_READ.linked, link: data.link },
+            : { type: SHAREPOINT_LINK_READ.linked, link: write.link },
         );
-        return Result.ok(data);
+        return Result.ok(write);
       }),
   });
 
@@ -184,7 +198,10 @@ export const useSharepointPushAfterPublish = (
       return;
     }
     if (Result.isOk(pushed.value)) {
-      onResult?.(pushed.value.value.result);
+      const write = pushed.value.value;
+      if (write.type === SHAREPOINT_WRITE_WAIT.ended) {
+        onResult?.(write.outcome);
+      }
       return;
     }
     const refusal = pushed.value.error;
@@ -263,7 +280,7 @@ export const useSharepointPushAfterPublish = (
             setConflictOpen(true);
           },
           onResult: (result) => {
-            if (result === SHAREPOINT_LINK_PUSH_RESULT.superseded) {
+            if (result === SHAREPOINT_WRITE_RUN_OUTCOME.superseded) {
               notSaved();
             }
           },
@@ -276,16 +293,18 @@ export const useSharepointPushAfterPublish = (
           onConflict: () => setConflictOpen(true),
           onResult: (result) => {
             switch (result) {
-              case SHAREPOINT_LINK_PUSH_RESULT.pushed:
-              case SHAREPOINT_LINK_PUSH_RESULT.inSync:
+              case SHAREPOINT_WRITE_RUN_OUTCOME.pushed:
+              case SHAREPOINT_WRITE_RUN_OUTCOME.inSync:
                 stellaToast.add({
                   type: "success",
                   title: t("sharepoint.link.sent"),
                 });
                 return;
-              case SHAREPOINT_LINK_PUSH_RESULT.superseded:
+              case SHAREPOINT_WRITE_RUN_OUTCOME.superseded:
                 notSaved();
                 return;
+              case SHAREPOINT_WRITE_RUN_OUTCOME.created:
+                return panic("A pushed version creates no SharePoint file");
               default:
                 result satisfies never;
                 panic("Unhandled SharePoint push result");

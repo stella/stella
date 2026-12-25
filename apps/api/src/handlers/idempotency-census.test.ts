@@ -1671,11 +1671,6 @@ const CREATE_MUTATION_DISPOSITIONS = {
     reason:
       "Each file is re-read from SharePoint and converges on its stored content digest, so a repeat is a no-op without a receipt; the object writes and Graph reads sit outside a scoped replay receipt.",
   },
-  "src/handlers/sharepoint/links/create.ts": {
-    type: "non-replay",
-    reason:
-      "The save's attempt row is its receipt: one started save per document, a repeat after it settles is refused as already linked, and a save interrupted after its upload adopts the file by its content hash; the Graph upload sits outside a scoped replay receipt.",
-  },
 } as const satisfies Record<string, { type: "non-replay"; reason: string }>;
 
 const ROOT_MUTATION_DISPOSITIONS_ENTRIES = new Map<
