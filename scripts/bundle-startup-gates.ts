@@ -436,7 +436,10 @@ const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
   {
     target: "@stll/money",
     segment: "packages/money/src/",
-    leaves: ["packages/money/src/cents.ts"],
+    leaves: [
+      "packages/money/src/cents.ts",
+      "packages/money/src/minor-unit-amount.ts",
+    ],
   },
   {
     target: "@noble/hashes",

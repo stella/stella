@@ -660,6 +660,7 @@ describe("deferred boot modules at startup", () => {
       startup({
         "../../packages/legal-ast/src/document-window-budget.ts": 60,
         "../../packages/money/src/cents.ts": 120,
+        "../../packages/money/src/minor-unit-amount.ts": 60,
       }),
     ).toEqual([]);
     expect(
