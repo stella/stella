@@ -208,6 +208,20 @@ test("courtlistener-source-attribution-rejects-injected-plain-text", () => {
 });
 
 test.each([
+  "Under Plan A v B and Exhibit C to D, Party E paid Party F and G, while H and I joined J in the invented agreement of that year.",
+  "I had a dog, I had a cat, I had a horse, I had a cow, I had a goat, I had a duck, and I kept a farm.",
+  `<table>${"<tr><td>Count</td><td>Y</td><td>N</td></tr>".repeat(12)}</table>`,
+])(
+  "many one-letter words are not spaced letters, beside a heading that is: %s",
+  (body) => {
+    const result = select(
+      `<p>O P I N I O N</p>${body.startsWith("<") ? body : `<p>${body}</p>`}`,
+    );
+    expect(result).toMatchObject({ status: "parsed", sourceDefects: [] });
+  },
+);
+
+test.each([
   // The letters of an evenly spaced line are closed up when it is read.
   "T h e j u d g m e n t o f t h e d i s t r i c t c o u r t i s a f f i r m e d.",
   "Th e ju d g m e nt o f th e d is t r ic t co ur t i s a f fi r m e d, a n d w e s o o r d e r.",

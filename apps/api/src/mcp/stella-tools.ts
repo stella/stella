@@ -507,7 +507,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
         v.string(),
         v.maxLength(LIMITS.caseLawIdentifierMaxLength),
         v.description(
-          "Find all words (any inflection): paragraphs with same-edition neighbours, 1-based position, label, headingPath and deep link. otherEdition marks further source text. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full.",
+          "Find all words (any inflection): paragraphs with same-text neighbours, 1-based position, label, headingPath and deep link. otherEdition marks further source text. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full.",
         ),
       ),
     ),
