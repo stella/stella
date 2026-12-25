@@ -22,7 +22,6 @@
   "screen:/admin/usage": "access",
   "screen:/chat/new": "chat",
   "screen:/chat/workspaces/$workspaceId/new": "chat",
-  "screen:/guidance/$guidanceId": "legal",
   "screen:/knowledge": "documents",
   "screen:/knowledge/company-formats/$registry/$companyId": "documents",
   "screen:/knowledge/workflows": "matters",

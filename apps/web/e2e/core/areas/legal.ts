@@ -9,6 +9,7 @@ const tags = {
   lawBrowse: "@core-law-browse",
   decisionAnalysis: "@core-decision-analysis",
   documentCode: "@core-document-code",
+  guidanceReader: "@core-guidance-reader",
 } as const;
 
 export const legalArea = {
@@ -43,6 +44,7 @@ export const legalArea = {
       screens: ["/law/cases", "/law/$country/cases/$court/$slug"],
     },
     [tags.documentCode]: { screens: ["/verify/$code"] },
+    [tags.guidanceReader]: { screens: ["/guidance/$guidanceId"] },
   },
   required: {
     [tags.statuteInTime]: ["search-statutes", "navigation", "statute"],
@@ -85,6 +87,13 @@ export const legalArea = {
       "matter-links",
     ],
     [tags.documentCode]: ["reference-copy", "navigation", "document-code"],
+    [tags.guidanceReader]: [
+      "sign-in-by-code",
+      "navigation",
+      "guidance",
+      "navigation",
+      "guidance",
+    ],
   },
   writes: {
     "analyse-decision": {
@@ -159,6 +168,9 @@ export const legalArea = {
     },
     "research-answers": {
       pattern: /^POST \/v1\/case\/research\/answers\/lookup$/u,
+    },
+    guidance: {
+      pattern: /^GET \/v1\/soft-law\/(?<guidanceId>[0-9a-f-]{36})$/u,
     },
     "document-code": {
       pattern: /^GET \/v1\/verify\/(?<documentCode>[^/]+)$/u,
