@@ -221,6 +221,11 @@ runs:
           bun "$GITHUB_WORKSPACE/scripts/marketing-screenshot-verdict.ts" "$PLAYWRIGHT_JSON_OUTPUT_FILE" "$status"
         fi
 
+    - name: Check that jobs start after their writes commit
+      if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
+      shell: bash
+      run: bash scripts/ci/guard-committed-side-effects.sh
+
     - name: Stop production web server
       if: always() && steps.e2e-stack.outcome == 'success'
       shell: bash

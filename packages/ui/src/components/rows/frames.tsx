@@ -2,6 +2,7 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { AnimatedCount } from "../animated-count";
+import { Heading } from "../heading";
 import { InlineSkeleton } from "../skeleton";
 import type { RowsPageProps, RowsSectionProps } from "./contract";
 
@@ -38,9 +39,9 @@ export const PageFrame = ({
   >
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3 pb-(--rows-header-gap)">
       <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
-        <h1 className="text-foreground text-xl font-semibold text-balance">
+        <Heading level={1} variant="title">
           <LabelText label={title} />
-        </h1>
+        </Heading>
         {description !== undefined && (
           <p className="text-muted-foreground text-sm text-pretty">
             <LabelText label={description} long />
@@ -77,8 +78,10 @@ export const SectionFrame = ({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
             {title !== undefined && (
-              <h2
-                className="text-foreground flex items-baseline gap-1.5 text-sm font-semibold text-balance"
+              <Heading
+                className="flex items-baseline gap-1.5"
+                level={2}
+                variant="label"
                 id={titleId}
               >
                 <LabelText label={title} />
@@ -87,7 +90,7 @@ export const SectionFrame = ({
                     <AnimatedCount value={count} />
                   </span>
                 )}
-              </h2>
+              </Heading>
             )}
           </div>
           {action}

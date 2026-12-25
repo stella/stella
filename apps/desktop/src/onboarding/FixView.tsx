@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { PermissionsSection } from "../mainview/PermissionsSection";
@@ -23,7 +24,9 @@ export const FixView = ({ onDismiss, permissions }: FixViewProps) => {
   return (
     <>
       <PermissionsScene allowed={allowed} />
-      <h1 className="text-3xl font-light tracking-tight">{t("fixTitle")}</h1>
+      <Heading level={1} variant="display">
+        {t("fixTitle")}
+      </Heading>
       <p className="text-muted-foreground mt-1 max-w-md text-sm leading-relaxed">
         {t("fixBody")}
       </p>

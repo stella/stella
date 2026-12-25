@@ -1,6 +1,7 @@
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { CheckCircle2Icon, CircleIcon } from "@stll/ui/icons";
 import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -26,9 +27,9 @@ export const SubtasksSection = ({
 
   return (
     <div className="border-t px-4 py-3">
-      <h3 className="text-muted-foreground mb-2 text-xs font-medium">
+      <Heading className="mb-2" level={3} tone="muted" variant="note">
         {t("subtasks")} ({format.number(subtasks.length)})
-      </h3>
+      </Heading>
       <div className="space-y-1">
         {subtasks.map((sub) => (
           <SubtaskRow

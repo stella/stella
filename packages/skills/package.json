@@ -30,6 +30,10 @@
       "types": "./src/frontmatter.ts",
       "import": "./src/frontmatter.ts"
     },
+    "./frontmatter-fence": {
+      "types": "./src/frontmatter-fence.ts",
+      "import": "./src/frontmatter-fence.ts"
+    },
     "./starter-skills": {
       "types": "./src/starter-skills.ts",
       "import": "./src/starter-skills.ts"

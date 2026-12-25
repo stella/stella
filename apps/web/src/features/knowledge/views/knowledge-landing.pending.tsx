@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
+import { Heading } from "@stll/ui/heading";
 import { cn } from "@stll/ui/utils";
 
 import type { PendingTextKey } from "@/components/pending-text";
@@ -52,7 +53,9 @@ export const KnowledgeCardBody = ({
       <Icon className="size-5" />
     </div>
     <div className="mt-3">
-      <h2 className="text-sm font-semibold">{title}</h2>
+      <Heading level={2} variant="label">
+        {title}
+      </Heading>
       <p className="text-muted-foreground mt-1 text-sm">{description}</p>
       {note !== undefined && (
         <p className="text-muted-foreground mt-2 text-xs font-medium">{note}</p>
