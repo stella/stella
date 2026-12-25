@@ -5,13 +5,19 @@ const tags = {
   contactToMatter: "@core-contact-to-matter",
   searchFollowsWork: "@core-search-follows-work",
   contactsImport: "@core-contacts-import",
+  contactsInBulk: "@core-contacts-in-bulk",
   listCheck: "@core-list-check",
   libraryImport: "@core-library-import",
+  libraryShelf: "@core-library-shelf",
 } as const;
 
 export const contactsArea = {
   tags,
   covers: {
+    [tags.contactsInBulk]: { screens: ["/contacts/import"] },
+    [tags.libraryShelf]: {
+      screens: ["/knowledge/library", "/knowledge/library/$workId/$editionId"],
+    },
     [tags.searchFollowsWork]: {
       screens: ["/contacts", "/contacts/$contactId"],
     },
@@ -55,6 +61,18 @@ export const contactsArea = {
       "contacts",
       "download",
     ],
+    [tags.contactsInBulk]: [
+      "import-contacts",
+      "contacts",
+      "remove-contacts",
+      "contacts",
+      "navigation",
+      "import-contacts",
+      "contacts",
+      "remove-contacts",
+      "navigation",
+      "contacts",
+    ],
     [tags.listCheck]: [
       "start-verification",
       "verification",
@@ -63,6 +81,24 @@ export const contactsArea = {
       "verification",
       "start-verification",
       "verification",
+    ],
+    [tags.libraryShelf]: [
+      "create-library-work",
+      "navigation",
+      "upload-library-edition",
+      "library-edition",
+      "navigation",
+      "create-library-collection",
+      "file-library-work",
+      "navigation",
+      "correct-library-edition",
+      "library-edition",
+      "read-library-edition-again",
+      "library-edition",
+      "navigation",
+      "delete-library-collection",
+      "navigation",
+      "library-works",
     ],
     [tags.libraryImport]: [
       "commit-library-import",
@@ -90,6 +126,10 @@ export const contactsArea = {
       pattern: /^DELETE \/v1\/contacts\/(?<contactId>[^/]+)$/u,
       domain: "contacts",
     },
+    "remove-contacts": {
+      pattern: /^DELETE \/v1\/contacts$/u,
+      domain: "contacts",
+    },
     "import-contacts": {
       pattern: /^PUT \/v1\/contacts\/import$/u,
       domain: "contacts",
@@ -106,6 +146,34 @@ export const contactsArea = {
       pattern: /^POST \/v1\/library\/imports\/commit$/u,
       domain: "library",
     },
+    "create-library-work": {
+      pattern: /^PUT \/v1\/library\/works$/u,
+      domain: "library",
+    },
+    "upload-library-edition": {
+      pattern: /^POST \/v1\/library\/works\/[^/]+\/editions$/u,
+      domain: "library",
+    },
+    "correct-library-edition": {
+      pattern: /^PATCH \/v1\/library\/editions\/(?<editionId>[^/]+)$/u,
+      domain: "library",
+    },
+    "read-library-edition-again": {
+      pattern: /^POST \/v1\/library\/editions\/(?<editionId>[^/]+)\/readings$/u,
+      domain: "library",
+    },
+    "create-library-collection": {
+      pattern: /^POST \/v1\/library\/collections$/u,
+      domain: "library",
+    },
+    "file-library-work": {
+      pattern: /^PUT \/v1\/library\/works\/[^/]+\/collections$/u,
+      domain: "library",
+    },
+    "delete-library-collection": {
+      pattern: /^DELETE \/v1\/library\/collections\/[^/]+$/u,
+      domain: "library",
+    },
     "create-library-annotation": {
       pattern:
         /^POST \/v1\/library\/editions\/(?<editionId>[^/]+)\/sections\/(?<sectionId>[^/]+)\/annotations$/u,
@@ -120,6 +188,7 @@ export const contactsArea = {
       pattern:
         /^GET \/v1\/lists\/(?<workspaceId>[^/]+)\/verifications\/[^/]+$/u,
     },
+    "library-works": { pattern: /^GET \/v1\/library\/works$/u },
     "library-edition": {
       pattern: /^GET \/v1\/library\/editions\/(?<editionId>[^/]+)$/u,
     },
