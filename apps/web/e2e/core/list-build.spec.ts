@@ -107,6 +107,13 @@ test(
         await loseFirstReply(page, `/v1/lists/${matter.id}/sections`);
         await add(newSection);
         await expect(replyLost).toBeVisible(ready);
+        // Closed, so that the next lost reply shows a notice of its own.
+        await page
+          .locator('[data-slot="toast-viewport"] > *')
+          .filter({ has: replyLost })
+          .getByRole("button", { name: "Close notification", exact: true })
+          .click(ready);
+        await expect(replyLost).toHaveCount(0, ready);
         await add(newSection);
         await expect(
           newSection.getByRole("textbox", { name: "Category", exact: true }),
@@ -183,12 +190,8 @@ test(
           .fill(QUOTE);
         const save = panel.getByRole("button", { name: "Save", exact: true });
         await loseFirstReply(page, `/v1/lists/${matter.id}/item-sources`);
-        const sourceReplyLost = page.waitForEvent("requestfailed", {
-          predicate: (request) => request.url().includes("/item-sources"),
-          ...ready,
-        });
         await save.click(ready);
-        await sourceReplyLost;
+        await expect(replyLost).toBeVisible(ready);
         await save.click(ready);
         await expect(save).toHaveCount(0, ready);
         const source = panel.getByRole("article");
