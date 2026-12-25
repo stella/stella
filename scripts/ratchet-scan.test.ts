@@ -444,6 +444,7 @@ describe("shared ratchet scan", () => {
   });
 
   test("counters parse through the shared per-file memo", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a second parse gives the same counts and only costs time
     const counters = await Bun.file(
       path.join(ROOT, "scripts/ratchet.ts"),
     ).text();

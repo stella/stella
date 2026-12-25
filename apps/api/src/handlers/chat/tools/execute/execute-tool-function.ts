@@ -2,6 +2,8 @@ import type { Err } from "better-result";
 import { Panic, Result, UnhandledException } from "better-result";
 import * as v from "valibot";
 
+import { wordSchemaRefusal } from "@stll/agent-input";
+
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
   ChatToolError,
@@ -9,6 +11,8 @@ import {
   DatabaseError,
   DatabaseRlsError,
 } from "@/api/lib/errors/tagged-errors";
+import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
+import { extractValibotIssues } from "@/api/mcp/tool-utils";
 
 export type ExecuteToolContract<
   TName extends string = string,
@@ -127,9 +131,13 @@ const parseToolValue = <TSchema extends v.GenericSchema>({
 > => {
   const parsedValue = v.safeParse(schema, value);
   if (!parsedValue.success) {
+    const worded = wordSchemaRefusal(
+      { ...toJsonSchema(schema, { errorMode: "ignore" }) },
+      extractValibotIssues(parsedValue.issues),
+    );
     return Result.err(
       new ChatToolValidationError({
-        message: `Invalid ${phase} for ${contractName}: ${v.summarize(parsedValue.issues)}`,
+        message: `Invalid ${phase} for ${contractName}: ${worded.message} ${worded.hint}`,
       }),
     );
   }

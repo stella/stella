@@ -32,6 +32,7 @@ describe("desktop pre-paint background", () => {
 
   test("paints dark windows with the web pre-paint's near-black", () => {
     const webDark = /backgroundColor = "(#[0-9a-f]+)"/iu.exec(
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the web page and the native window each hold a copy of the colour, with no module to share it
       read("apps/web/public/prepaint-init.js"),
     )?.[1];
 

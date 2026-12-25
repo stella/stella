@@ -6635,6 +6635,7 @@ const EXPECTED_NAMED_FIXTURE_SUPPRESSIONS = {
   "no-awaited-builder-union/no-awaited-builder-union": 0,
   "require-exhaustive-panic/require-exhaustive-panic": 0,
   "no-vacuous-throw-assertion/no-vacuous-throw-assertion": 0,
+  "no-source-text-assertion/no-source-text-assertion": 0,
   "no-internal-module-mock/no-internal-module-mock": 0,
   "no-asserted-transaction/no-asserted-transaction": 0,
 } as const satisfies Record<TrackedRule, number>;

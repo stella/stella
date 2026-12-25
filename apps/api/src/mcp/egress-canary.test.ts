@@ -134,7 +134,8 @@ const templateDecideConditionsLogicMock = mock();
 const loadOrgSettingsMock = mock(createTestOrgAISettingsGetter());
 
 const { finalizeToolEgress } = await import("@/api/mcp/egress");
-const { serializeToolResult } = await import("@/api/mcp/tool-utils");
+const { serializeToolResult, wordToolResponse } =
+  await import("@/api/mcp/tool-utils");
 const finalizeMcpEgress = async (
   options: Omit<Parameters<typeof finalizeToolEgress>[0], "outputSchema">,
 ) =>
@@ -365,7 +366,12 @@ const parseResultText = (result: CallToolResult): string => {
 const finalize = async (
   context: AuthorizedMcpRequestContext,
   response: McpToolResponse,
-) => await finalizeMcpEgress({ context, mode: "anonymized", response });
+) =>
+  await finalizeMcpEgress({
+    context,
+    mode: "anonymized",
+    response: wordToolResponse(response, {}),
+  });
 
 const expectNoSeedLeak = (
   result: CallToolResult,

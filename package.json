@@ -134,6 +134,7 @@
     "generate:snowball-stemmers": "bun scripts/generate-snowball-stemmers.ts",
     "generate:us-courts": "bun scripts/generate-us-courts.ts",
     "generate:us-reporters": "bun scripts/generate-us-reporters.ts",
+    "plant-faults": "bun packages/scripts/src/mutation/cli.ts",
     "test": "bun --bun turbo run test",
     "test:property": "bun --bun turbo run test:property",
     "test:tear": "bun run --workspaces --if-present test:tear",
