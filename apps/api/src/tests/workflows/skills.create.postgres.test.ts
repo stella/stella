@@ -17,16 +17,13 @@ import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { installSkill } from "@/api/lib/skills/install";
 import { withContendingWriters } from "@/api/tests/helpers/contending-writers";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
 
 testPostgresWriteWorkflow(
   createSkill,
-  "correcting a reserved command saves one skill and authoring shares the final team and personal slots with installs",
+  "correcting a reserved command saves one skill, also when it is sent twice, and authoring shares the final team and personal slots with installs",
   async (verify, databaseUrl) => {
     await withContendingWriters(
       databaseUrl,
@@ -105,7 +102,10 @@ testPostgresWriteWorkflow(
               {
                 audit: audit(owner),
                 safeDb: createSafeDb(database, [], organizationId, owner),
-                scopedDb: NO_DB,
+                scopedDb: scoped,
+                request: new Request("https://example.test/v1/skills", {
+                  method: "POST",
+                }),
                 session,
                 user: { id: owner },
                 memberRole: sessionMemberRole("owner"),
@@ -154,7 +154,9 @@ testPostgresWriteWorkflow(
               code: 400,
               response: { message: '"/new" is a reserved command' },
             },
-            retry: submit("private", "parties"),
+            retry: () => submit("private", "parties"),
+            replay: "stored-response",
+
             seededIds: existing.map((skill) => skill.id),
             created: (id) => ({
               skills: new Set([
