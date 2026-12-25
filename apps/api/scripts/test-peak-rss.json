@@ -16101,14 +16101,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/workspaces/members/remove.test.ts": {
-      "peakMb": 337,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/workspaces/read-navigation.test.ts": {
       "peakMb": 338,
       "baselineMb": 223,
