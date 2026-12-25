@@ -151,7 +151,7 @@ export const previewMemberConditions = async ({
           if (cloudAnswers) {
             // The cloud answers within the seconds a computer would only
             // begin in, so a preview does not spend them there first.
-            deps.session?.stop({ type: "timed_out" });
+            deps.session.stop({ type: "timed_out" });
           }
           return await decideConditions({
             fields,

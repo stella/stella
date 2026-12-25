@@ -236,7 +236,7 @@ export const createAiTextWork = ({
       .from(templates)
       .where(eq(templates.id, world().ids.templateA));
     if (base === undefined) {
-      return panic("the fixture has no template");
+      panic("the fixture has no template");
     }
     await world()
       .db.insert(templates)

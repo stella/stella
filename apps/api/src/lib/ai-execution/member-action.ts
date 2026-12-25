@@ -549,13 +549,14 @@ const callsBeforeCloud = ({
   tryOnce,
 }: CallsBeforeCloudOptions) => {
   /** Whether the computer serves none of the calls still to come. */
-  const computerLeft = { is: false };
+  const computer = { left: false };
+  const computerLeft = () => computer.left;
 
   return async <T>({
     call,
     signal,
   }: MemberCallRun<T>): Promise<Result<T, ActionUnavailableError>> => {
-    if (computerLeft.is) {
+    if (computerLeft()) {
       return await tryOnce(call, deps);
     }
     await places.take();
@@ -578,7 +579,7 @@ const callsBeforeCloud = ({
           const side = await deps.session.computer(choose);
           if (side.type === "gap") {
             // One that is only full is asked again by the next call.
-            computerLeft.is ||= side.gap.type !== "busy";
+            computer.left ||= side.gap.type !== "busy";
             leave();
           }
           return side;
@@ -596,7 +597,7 @@ const callsBeforeCloud = ({
     } satisfies MemberCall["deps"];
     try {
       for (;;) {
-        if (computerLeft.is) {
+        if (computerLeft()) {
           leave();
         }
         const answered = await tryOnce(call, callDeps);
