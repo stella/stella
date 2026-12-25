@@ -395,6 +395,16 @@ test(
       }),
     ).toBeVisible(ready);
 
+    const { access, decisions } = await readTest();
+    const stored =
+      access.type === "open"
+        ? access.results?.results.find((it) => it.point.text === REPAIR_POINT)
+        : undefined;
+    expect(stored?.withSkill.verdict, "stella's verdict stays").toBe("missed");
+    expect(decisions, "the author's view is stored on that point").toEqual({
+      [stored?.point.id ?? panic("The point has no result")]: "found",
+    });
+
     // 5. The author deletes the test by the matter's name.
     await page
       .getByRole("button", { name: "Delete", exact: true })
