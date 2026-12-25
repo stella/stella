@@ -2,6 +2,8 @@ import * as v from "valibot";
 
 import { apiGet, apiWrite } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer, type ApiCall } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import {
@@ -28,7 +30,7 @@ const uploadedEdition = v.object({ edition: v.object({ id: v.string() }) });
 test(
   "a book is entered by hand, gets its file and its place in a collection, is corrected and read again",
   { tag: CORE_WORKFLOW.libraryShelf },
-  async ({ page, request }) => {
+  async ({ ownOrganization, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const readingReady = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
     const openLibrary = async () => {
@@ -202,6 +204,61 @@ test(
     expect(revision?.parseStatus).toBe("ready");
     expect(revision?.id).not.toBe(firstReading);
     expect(sections.length).toBeGreaterThan(0);
+
+    // An intern reads the library and changes nothing in it.
+    const intern = await ownOrganization.addMember("intern", "intern");
+    const readLibrary = async (api: typeof request) => {
+      const shelf = await apiGet<ApiOk<"v1/library/works", "get">>(
+        api,
+        "/library/works",
+      );
+      const collections = await apiGet<ApiOk<"v1/library/collections", "get">>(
+        api,
+        "/library/collections",
+      );
+      return {
+        books: shelf.items.map(({ title }) => title).toSorted(),
+        collections: collections.items.map(({ name }) => name),
+        reading: (await apiGet<Edition>(api, `/library/editions/${editionId}`))
+          .revision?.id,
+      };
+    };
+    const library = {
+      books: [TITLE, OTHER_TITLE],
+      collections: [COLLECTION],
+      reading: revision?.id,
+    };
+    expect(await readLibrary(intern)).toEqual(library);
+    const attempts: (ApiCall & { call: string })[] = [
+      {
+        call: "an intern's new book",
+        method: "PUT",
+        path: "/library/works",
+        data: { title: "Hedges and Boundaries" },
+      },
+      {
+        call: "an intern's new collection",
+        method: "POST",
+        path: "/library/collections",
+        data: { name: "Boundaries" },
+      },
+      {
+        call: "an intern's second reading",
+        method: "POST",
+        path: `/library/editions/${editionId}/readings`,
+      },
+    ];
+    for (const { call, ...attempt } of attempts) {
+      expectRefused({
+        call,
+        answer: await apiAnswer(intern, attempt),
+        status: 403,
+      });
+    }
+    expect(
+      await readLibrary(request),
+      "the library is as it was before the intern tried",
+    ).toEqual(library);
 
     // The reader shows the text and the detail that no file stated.
     await page.goto(`/knowledge/library/${work.id}/${edition.id}`, {
