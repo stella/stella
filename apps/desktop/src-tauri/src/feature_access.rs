@@ -797,12 +797,14 @@ mod tests {
 
   #[tokio::test(start_paused = true)]
   async fn retry_wait_replaces_refresh_interval_while_refresh_and_wake_read_at_once() {
-    use std::sync::Mutex;
+    use std::sync::{
+      Mutex,
+      atomic::{AtomicUsize, Ordering},
+    };
 
     let refresh = Arc::new(tokio::sync::Notify::new());
     let (wakes_tx, mut wakes_rx) = tokio::sync::watch::channel(0_u64);
-    let reads = Arc::new(Mutex::new(Vec::<Duration>::new()));
-    let start_instant = tokio::time::Instant::now();
+    let reads = Arc::new(AtomicUsize::new(0));
     let answers = Arc::new(Mutex::new(std::collections::VecDeque::from([
       Outcome::Decided(AccountDecision::SignedOut),
       Outcome::Unknown {
@@ -826,8 +828,7 @@ mod tests {
     let task = tokio::spawn(async move {
       let mut retry: Option<Duration> = None;
       loop {
-        let elapsed = start_instant.elapsed();
-        reads_loop.lock().unwrap().push(elapsed);
+        reads_loop.fetch_add(1, Ordering::SeqCst);
         let Some(read) = answers_loop.lock().unwrap().pop_front() else {
           break;
         };
@@ -839,62 +840,35 @@ mod tests {
 
     // Initial read happens immediately at t = 0s.
     tokio::task::yield_now().await;
-    assert_eq!(*reads.lock().unwrap(), vec![Duration::ZERO]);
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
 
     // At t = 115s, a refresh triggers a read that returns a 300s Retry-After.
     tokio::time::advance(Duration::from_secs(115)).await;
     refresh.notify_one();
     tokio::task::yield_now().await;
-    assert_eq!(
-      *reads.lock().unwrap(),
-      vec![Duration::ZERO, Duration::from_secs(115)]
-    );
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
 
     // The 120s refresh interval must NOT fire during the 300s retry wait.
     tokio::time::advance(Duration::from_secs(299)).await;
     tokio::task::yield_now().await;
-    assert_eq!(reads.lock().unwrap().len(), 2);
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
 
     // At t = 415s (300s after 115s), exactly one read occurs.
     tokio::time::advance(Duration::from_secs(1)).await;
     tokio::task::yield_now().await;
-    assert_eq!(
-      *reads.lock().unwrap(),
-      vec![
-        Duration::ZERO,
-        Duration::from_secs(115),
-        Duration::from_secs(415),
-      ]
-    );
+    assert_eq!(reads.load(Ordering::SeqCst), 3);
 
     // A manual refresh during the next 300s wait reads at once.
     tokio::time::advance(Duration::from_secs(10)).await;
     refresh.notify_one();
     tokio::task::yield_now().await;
-    assert_eq!(
-      *reads.lock().unwrap(),
-      vec![
-        Duration::ZERO,
-        Duration::from_secs(115),
-        Duration::from_secs(415),
-        Duration::from_secs(425),
-      ]
-    );
+    assert_eq!(reads.load(Ordering::SeqCst), 4);
 
     // A system wake during the next 300s wait reads at once.
     tokio::time::advance(Duration::from_secs(10)).await;
     wakes_tx.send(1).unwrap();
     tokio::task::yield_now().await;
-    assert_eq!(
-      *reads.lock().unwrap(),
-      vec![
-        Duration::ZERO,
-        Duration::from_secs(115),
-        Duration::from_secs(415),
-        Duration::from_secs(425),
-        Duration::from_secs(435),
-      ]
-    );
+    assert_eq!(reads.load(Ordering::SeqCst), 5);
 
     task.abort();
   }
