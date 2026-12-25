@@ -173,7 +173,7 @@ test(
     for (const text of [HANDOVER_REASON, DEADLINE_REASON]) {
       await expect(reopened.getByText(text, { exact: true })).toBeVisible();
     }
-    expect(await work()).toEqual({
+    expect(await work(), "the confirmation is saved").toEqual({
       owner: colleague.userId,
       status: "active",
       deadline: newDeadline,
