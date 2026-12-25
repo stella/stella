@@ -5,7 +5,7 @@ import * as v from "valibot";
 import { runInRequest } from "@stll/start-runtime/test-request";
 
 import { statutesInfiniteOptions } from "@/features/statutes/queries/statutes";
-import { statutesIndexSearchSchema } from "@/features/statutes/statute-index-search.logic";
+import { statutesIndexSearchSchema } from "@/features/statutes/statute-index-search.schema";
 import { statuteDocumentIdentity } from "@/lib/legal/statute-act-number";
 import {
   createStatuteListFilters,

@@ -10,7 +10,7 @@ import {
 import {
   type StatutesIndexSearch,
   statutesIndexSearchSchema,
-} from "@/features/statutes/statute-index-search.logic";
+} from "@/features/statutes/statute-index-search.schema";
 import { getTranslator } from "@/i18n/i18n-store";
 import { pageTitle } from "@/lib/page-title";
 import {

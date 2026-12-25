@@ -17,10 +17,8 @@ import {
   type StatuteListItem,
   statutesInfiniteOptions,
 } from "@/features/statutes/queries/statutes";
-import {
-  readStatuteIntent,
-  type StatutesIndexSearch,
-} from "@/features/statutes/statute-index-search.logic";
+import { readStatuteIntent } from "@/features/statutes/statute-index-search.logic";
+import type { StatutesIndexSearch } from "@/features/statutes/statute-index-search.schema";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { routeLoadMode } from "@/lib/query-view.logic";
