@@ -11,7 +11,7 @@
 // - a `redirect(...)` or `router.redirect(...)` call, under any import name,
 //   whose options set `reloadDocument` to anything but `false`;
 // - such a call with an `href` that names a scheme or a host, which the router
-//   turns into `reloadDocument` itself.
+//   turns into `reloadDocument` itself, or a template that begins with a value.
 // Options are followed through this file's constants.
 // Allowed: `await openDocument(href)`, which settles only when the person
 // stays; a redirect inside the document.
@@ -32,7 +32,8 @@ import {
 import type { AstNode } from "./utils.ts";
 
 const RELOAD = "reloadDocument";
-const OTHER_SITE = /^(?:[a-z][\d+.a-z-]*:|[/\\]{2})/iu;
+// The browser drops white space in front of an address.
+const OTHER_SITE = /^\s*(?:[a-z][\d+.a-z-]*:|[/\\]{2})/iu;
 
 /** The name a function goes by where it is defined, whatever its import. */
 const calledName = (context: Context, callee: unknown): string | null => {
@@ -106,7 +107,12 @@ const leavesSite = (node: AstNode | null): boolean => {
           quasis: node.quasis.slice(0, 1),
         })
       : staticStringValue(node);
-  return start !== null && OTHER_SITE.test(start);
+  // A template that begins with a value can begin with a site.
+  return (
+    start !== null &&
+    (OTHER_SITE.test(start) ||
+      (start === "" && node?.type === "TemplateLiteral"))
+  );
 };
 
 export default {
