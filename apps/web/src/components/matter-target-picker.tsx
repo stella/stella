@@ -59,7 +59,6 @@ import {
   draggable,
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import {
@@ -648,18 +647,11 @@ const FolderPicker = ({ value, onChange }: FolderPickerProps) => {
             return;
           }
           expandFolderPath(targetParentId);
-          moveEntity.mutate(
-            {
-              workspaceId,
-              entityId: source.folderId,
-              parentId: targetParentId,
-            },
-            {
-              onError: (error) => {
-                notifyUserError(error, t("errors.actionFailed"));
-              },
-            },
-          );
+          moveEntity.mutate({
+            workspaceId,
+            entityId: source.folderId,
+            parentId: targetParentId,
+          });
           return;
         }
       }

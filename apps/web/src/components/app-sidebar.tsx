@@ -160,7 +160,6 @@ import {
   draggable,
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { useFindModalBoundary } from "@/lib/find-owner";
 import { NAV_KEY } from "@/lib/hotkeys";
 import { inboxCountOptions } from "@/lib/inbox/queries";
@@ -1200,17 +1199,10 @@ export const MatterItem = ({
         setError(t("errors.actionFailed"));
         return;
       }
-      updateWorkspace.mutate(
-        {
-          workspaceId: ws.id,
-          update: { type: "name", value },
-        },
-        {
-          onError: (error) => {
-            notifyUserError(error, t("errors.actionFailed"));
-          },
-        },
-      );
+      updateWorkspace.mutate({
+        workspaceId: ws.id,
+        update: { type: "name", value },
+      });
     },
   });
 

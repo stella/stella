@@ -30,7 +30,6 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
@@ -130,9 +129,6 @@ export const MatterVisibilityField = ({
       {
         onSuccess: () => {
           setWidening({ type: "closed" });
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
         },
       },
     );

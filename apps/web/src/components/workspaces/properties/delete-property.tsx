@@ -14,7 +14,6 @@ import { Button } from "@stll/ui/button";
 import { Trash2Icon } from "@stll/ui/icons";
 
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import type { WorkspaceProperty } from "@/lib/types";
 import { useDeleteProperty } from "@/lib/workspaces/mutations/properties";
 import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
@@ -118,17 +117,10 @@ export const DeleteProperty = ({
                     workflowDisabledReason ?? t("common.deleting")
                   }
                   onClick={() => {
-                    deleteProperty.mutate(
-                      {
-                        workspaceId,
-                        propertyId: property.id,
-                      },
-                      {
-                        onError: (error) => {
-                          notifyUserError(error, t("errors.actionFailed"));
-                        },
-                      },
-                    );
+                    deleteProperty.mutate({
+                      workspaceId,
+                      propertyId: property.id,
+                    });
                   }}
                   variant="destructive"
                 />

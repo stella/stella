@@ -44,9 +44,10 @@ type CommitHelpers = {
    * Re-enters edit mode with the rejected draft and surfaces an
    * inline error. Use this from `onCommit` when a server-side
    * validation failure (e.g., 409 conflict) needs to be displayed
-   * next to the input rather than thrown as a toast.
+   * next to the input rather than thrown as a toast. False when
+   * the edit this came from is over, so nothing was shown.
    */
-  setError: (message: string) => void;
+  setError: (message: string) => boolean;
 };
 
 type UseInlineRenameOptions = {
@@ -163,10 +164,11 @@ export const useInlineRename = ({
         // user has already moved past (cancelled, started over,
         // or kicked off another commit).
         if (generationRef.current !== generation) {
-          return;
+          return false;
         }
         committedRef.current = false;
         setState({ mode: "edit", draft: value, error: message });
+        return true;
       },
     });
     if (result instanceof Promise) {

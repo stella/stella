@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Link, useMatch } from "@tanstack/react-router";
@@ -11,6 +11,7 @@ import { resolveReferenceEdit } from "@stll/api-contract/matter-reference-edit";
 import { BidiText, stripDirectionalControls } from "@stll/ui/bidi-text";
 import { BreadcrumbItem, BreadcrumbSeparator } from "@stll/ui/breadcrumb";
 import { Button } from "@stll/ui/button";
+import { useIsMounted } from "@stll/ui/effects";
 import { ContextMenuSurface } from "@stll/ui/entity-actions";
 import { InlineRenameInput } from "@stll/ui/inline-rename";
 import { MatterIcon } from "@stll/ui/matter-icon";
@@ -27,7 +28,6 @@ import {
 import { ReferenceChangeConfirmation } from "@/components/workspaces/reference-change-confirmation";
 import { useInlineRename } from "@/hooks/use-inline-rename";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
 import { queryView } from "@/lib/query-view.logic";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
@@ -38,12 +38,14 @@ import { useConfigStore } from "@/stores/config-store";
 /** Gives way after its client, down to its icon, a letter and its switcher. */
 const MATTER_CRUMB_CLASS = "min-w-14 shrink";
 
+type ShowReferenceError = (message: string) => boolean;
+
 type ReferenceConfirmation =
   | { status: "closed" }
   | {
       status: "confirming";
       newReference: string;
-      setError: (message: string) => void;
+      setError: ShowReferenceError;
       workspaceId: string;
     };
 
@@ -60,10 +62,38 @@ export const WorkspaceBreadcrumb = ({
   const workspaceView = queryView(workspaceQuery);
   const cachedWorkspace =
     workspaceView.type === "items" ? workspaceView.items : undefined;
-  const updateWorkspace = useUpdateWorkspace();
   const updateMattersConfig = useConfigStore((s) => s.updateMatters);
   const showMatterNumber = useMatterNumberingEnabled();
+  const isMounted = useIsMounted();
   const referenceConflictMessage = useReferenceConflictMessage();
+  // The edit whose reference is on its way; its field takes a conflict.
+  const sentReferenceRef = useRef<{
+    showError: ShowReferenceError;
+    value: string;
+  } | null>(null);
+  const updateWorkspace = useUpdateWorkspace(({ error, update }) => {
+    const sent = sentReferenceRef.current;
+    if (
+      update.type !== "reference" ||
+      sent?.value !== update.value ||
+      !isMounted()
+    ) {
+      return false;
+    }
+    const conflict = referenceConflictMessage(error, update.value);
+    if (conflict === null || !sent.showError(conflict)) {
+      return false;
+    }
+    refInputEl?.focus();
+    return true;
+  });
+  const saveReference = (value: string, showError: ShowReferenceError) => {
+    sentReferenceRef.current = { showError, value };
+    updateWorkspace.mutate({
+      workspaceId,
+      update: { type: "reference", value },
+    });
+  };
   const [referenceConfirmation, setReferenceConfirmation] =
     useState<ReferenceConfirmation>({
       status: "closed",
@@ -103,26 +133,7 @@ export const WorkspaceBreadcrumb = ({
           });
           return;
         case "save":
-          updateWorkspace.mutate(
-            {
-              workspaceId,
-              update: { type: "reference", value: edit.reference },
-            },
-            {
-              onError: (error) => {
-                const conflict = referenceConflictMessage(
-                  error,
-                  edit.reference,
-                );
-                if (conflict !== null) {
-                  setError(conflict);
-                  refInputEl?.focus();
-                  return;
-                }
-                notifyUserError(error, t("errors.actionFailed"));
-              },
-            },
-          );
+          saveReference(edit.reference, setError);
           return;
         default:
           edit satisfies never;
@@ -145,26 +156,7 @@ export const WorkspaceBreadcrumb = ({
     }
     const { newReference, setError } = referenceConfirmation;
     setReferenceConfirmation({ status: "closed" });
-    updateWorkspace.mutate(
-      {
-        workspaceId,
-        update: {
-          type: "reference",
-          value: newReference,
-        },
-      },
-      {
-        onError: (error) => {
-          const conflict = referenceConflictMessage(error, newReference);
-          if (conflict !== null) {
-            setError(conflict);
-            refInputEl?.focus();
-            return;
-          }
-          notifyUserError(error, t("errors.actionFailed"));
-        },
-      },
-    );
+    saveReference(newReference, setError);
   };
 
   if (workspaceView.type !== "items") {

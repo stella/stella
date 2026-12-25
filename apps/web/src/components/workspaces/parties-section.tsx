@@ -97,9 +97,6 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
           );
           handleSetClient({ id: contact.id, displayName: name });
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -137,9 +134,6 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
             }),
             "parties-section.invalidate",
           );
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
         },
       },
     );
@@ -409,9 +403,6 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
           );
           setSelectedContact({ id: contact.id, displayName: name });
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -457,9 +448,6 @@ const PromoteDialog = ({ workspaceId }: PromoteDialogProps) => {
             "parties-section.invalidate",
           );
           handleClose();
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
         },
       },
     );
