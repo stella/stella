@@ -1402,14 +1402,14 @@ export const SearchDialog = ({
             allowMissingThread: true,
             getUserContext,
             getContextMatterIds: () => [],
-            // No composer here offers a Run on choice; the question runs
-            // where the server starts a new chat.
-            getRunTarget: undefined,
             getSendMode: () => getChatSendMode(threadRef),
           },
           files: [],
           html: toAskAIMessageHtml(queryText),
           queryClient,
+          // No composer here offers a Run on choice; the question runs
+          // where the server starts a new chat.
+          runTarget: undefined,
           threadRef,
         }),
       );

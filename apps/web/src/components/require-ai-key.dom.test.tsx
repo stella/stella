@@ -3,7 +3,10 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, jest, spyOn, test } from "bun:test";
 
-import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import type {
+  ChatLocalRunTarget,
+  ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import {
   AI_PROVIDER_CONFIGURATION,
   AI_UNAVAILABLE_REASON,
@@ -1181,8 +1184,9 @@ const TURN_TARGETS = {
   computer: {
     models: { state: { type: "ready" } },
     runTarget: CODEX_TARGET,
-    getRunTarget: () => CODEX_TARGET,
-    awaitStart: CHAT_PINNED_TO_CLOUD.awaitStart,
+    awaitRunTarget: async (
+      isAvailable: (target: ChatRunTarget) => Promise<boolean>,
+    ) => ((await isAvailable(CODEX_TARGET)) ? CODEX_TARGET : null),
   },
   /** The chat's stored choice is not read yet. */
   notRead: { ...CHAT_PINNED_TO_CLOUD, models: { state: { type: "loading" } } },

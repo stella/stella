@@ -196,7 +196,7 @@ const serve = ({
   holdTurns = false,
 }: {
   /** Where the server starts a chat that stores no place. */
-  start?: ChatRunTarget;
+  start?: ChatRunTarget | ((threadId: string) => ChatRunTarget);
   /** The member's last choice, as the server keeps it. */
   lastRunOn?: ChatLastRunOn | null;
   /** Holds each read of a chat until it settles, and says how it ends. */
@@ -243,7 +243,7 @@ const serve = ({
         }
         return Response.json(
           draftThread({
-            start,
+            start: typeof start === "function" ? start(read[1]) : start,
             lastRunOn,
             stored: state.stored,
             exists: state.exists,
@@ -599,6 +599,10 @@ const typeDraft = (server: ReturnType<typeof serve>, text: string) => {
   if (threadId === undefined || others.length > 0) {
     throw new Error("Expected the page to read exactly one draft thread");
   }
+  typeInto(threadId, text);
+};
+
+const typeInto = (threadId: string, text: string) => {
   testing.act(() => {
     useChatDraftStore.getState().insertInlineContent(
       getChatThreadKey({
@@ -738,6 +742,52 @@ test.each([
     });
     await testing.waitFor(() => expect(server.sends).toHaveLength(1));
     expect(server.sends.at(0)).toMatchObject({
+      forwardedProps: { runTarget: start },
+    });
+    expect(server.unexpected).toEqual([]);
+  },
+);
+
+test.each([
+  { place: "the computer", start: CODEX, next: IN_CLOUD },
+  { place: "the cloud", start: IN_CLOUD, next: CODEX },
+])(
+  "a message waiting for its chat's start goes to $place that chat starts on, though /new shows another chat meanwhile",
+  async ({ start, next }) => {
+    const firstRead = Promise.withResolvers<"read">();
+    const reads = [firstRead.promise];
+    let waitingId = "";
+    const server = serve({
+      start: (threadId) => (threadId === waitingId ? start : next),
+      answerReads: async () => await (reads.shift() ?? "read"),
+    });
+    const { ui } = await openNewChat(createClient());
+    await testing.waitFor(() => expect(server.threadIds.size).toBe(1));
+    waitingId = [...server.threadIds].join(",");
+    typeDraft(server, "Run the tests");
+    const send = await ui.findByRole("button", {
+      name: messages.chat.sendPrompt,
+    });
+    await testing.waitFor(() => expect(isDisabledControl(send)).toBe(false));
+    await testing.act(async () => {
+      testing.fireEvent.click(send);
+    });
+
+    // The next chat starts elsewhere, and its read answers first.
+    typeInto(waitingId, "/new");
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.chat.sendPrompt }),
+      );
+    });
+    await testing.waitFor(() => expect(server.threadIds.size).toBe(2));
+    await testing.act(async () => {
+      firstRead.resolve("read");
+      await firstRead.promise;
+    });
+    await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+    expect(server.sends.at(0)).toMatchObject({
+      threadId: waitingId,
       forwardedProps: { runTarget: start },
     });
     expect(server.unexpected).toEqual([]);

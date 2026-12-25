@@ -1,6 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
@@ -22,6 +26,14 @@ afterEach(cleanup);
 afterAll(async () => {
   await unregisterDomEnvironment();
 });
+
+const ON_COMPUTER: ChatRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+};
 
 type Submit = Parameters<typeof useQueuedChatSend>[0]["submit"];
 
@@ -137,7 +149,7 @@ test("a question goes when its chat's gate opens while the check still runs", as
     threadId: createChatThreadId(),
   } as const;
   // The check was asked for the cloud; meanwhile the member picks a computer.
-  const cloudCheck = Promise.withResolvers<boolean>();
+  const cloudCheck = Promise.withResolvers<ChatRunTarget | null>();
   const sent: string[] = [];
   queueChatSend(threadRef, "<p>Question</p>");
   const { rerender } = renderHook(
@@ -148,7 +160,7 @@ test("a question goes when its chat's gate opens while the check still runs", as
         sendGate: {
           availability: runsOn === "cloud" ? "pending" : "available",
           ensureAvailable: async () =>
-            runsOn === "cloud" ? await cloudCheck.promise : true,
+            runsOn === "cloud" ? await cloudCheck.promise : ON_COMPUTER,
         },
         submit: async ({ prompt }) => {
           sent.push(prompt);
@@ -164,7 +176,7 @@ test("a question goes when its chat's gate opens while the check still runs", as
     rerender({ runsOn: "computer" });
   });
   await act(async () => {
-    cloudCheck.resolve(false);
+    cloudCheck.resolve(null);
   });
   expect(sent).toEqual(["<p>Question</p>"]);
 });
@@ -185,7 +197,9 @@ test("a question behind a closed gate is checked once, and goes when the gate op
           availability: gate === "open" ? "available" : "unavailable",
           ensureAvailable: async () => {
             checks += 1;
-            return await Promise.resolve(gate === "open");
+            return await Promise.resolve(
+              gate === "open" ? CHAT_CLOUD_RUN_TARGET : null,
+            );
           },
         },
         submit: async ({ prompt }) => {

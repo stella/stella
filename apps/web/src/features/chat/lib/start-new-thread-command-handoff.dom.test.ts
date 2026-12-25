@@ -128,7 +128,7 @@ afterAll(async () => {
 
 /** `/new <message>` from a composer whose turns run on `runTarget`. */
 const startNewThread = async (
-  getRunTarget: (() => ChatLocalRunTarget) | undefined,
+  runTarget: ChatLocalRunTarget | undefined,
   sendMode: ChatSendMode = CHAT_SEND_MODE.rawOverride,
 ) => {
   const queryClient = new QueryClient({
@@ -141,12 +141,12 @@ const startNewThread = async (
     context: {
       allowMissingThread: true,
       getContextMatterIds: () => [],
-      getRunTarget,
       getSendMode: () => sendMode,
     },
     files: [],
     html: "<p>Run the tests</p>",
     queryClient,
+    runTarget,
     threadRef: { scope: "global", threadId },
   });
   return { result, threadId };
@@ -154,7 +154,7 @@ const startNewThread = async (
 
 test("a new thread started from a chat on the member's computer sends its first turn there", async () => {
   const server = serve();
-  const { result, threadId } = await startNewThread(() => CODEX);
+  const { result, threadId } = await startNewThread(CODEX);
 
   expect(result.isOk()).toBe(true);
   await waitFor(() => expect(server.sends).toHaveLength(1));

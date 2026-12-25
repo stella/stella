@@ -94,7 +94,7 @@ const runOnPatterns = {
   cloudOnly: /\brunOn: "cloud_only"|\bconst runOn\s*=[^;]+:\s*"cloud_only";/gu,
   noModels: /\bmodels=\{null\}/gu,
   // A `/new` handoff that starts its thread on stella.
-  newThreadOnStella: /\bgetRunTarget: undefined\b/gu,
+  newThreadOnStella: /\brunTarget: undefined\b/gu,
 };
 const runOnDeclines = {
   // File editing needs the page's review queue. Decision and statute readers

@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 
 import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
@@ -33,21 +34,27 @@ export const notifyNewThreadHandoffError = (
   notifyUserError(error, t("chat.sendErrorMessageEmpty"));
 };
 
+/**
+ * What a hand-off sends its message with. Where the turn runs is a value the
+ * send already waited for (`runTarget`), never a getter: the page may show
+ * another chat by the time one would be read.
+ */
+type HandoffContext = Omit<ChatThreadOptionsContext, "getRunTarget"> & {
+  getRunTarget?: undefined;
+};
+
 type StartNewThreadCommandHandoffArgs = {
   activeOrganizationId: string;
-  /**
-   * `getRunTarget` is required: a surface that starts a thread from its
-   * composer hands over where that composer's turns run (its
-   * `useChatComposerModels` getter), so the new thread starts there; one
-   * without a composer states `undefined`, and the thread starts where the
-   * server starts a new chat.
-   */
-  context: ChatThreadOptionsContext & {
-    getRunTarget: ChatThreadOptionsContext["getRunTarget"];
-  };
+  context: HandoffContext;
   files: ChatDraftAttachment[];
   html: string;
   queryClient: QueryClient;
+  /**
+   * Where the composer's gate said the message runs, so the new thread starts
+   * there; a surface without a composer states `undefined`, and the thread
+   * starts where the server starts a new chat.
+   */
+  runTarget: ChatRunTarget | undefined;
   threadRef: ChatThreadRef;
 };
 
@@ -61,13 +68,12 @@ export const readHandoffThread = async ({
   activeOrganizationId,
   context,
   queryClient,
+  runTarget: sentTo,
   threadRef,
-}: {
-  activeOrganizationId: string;
-  context: ChatThreadOptionsContext;
-  queryClient: QueryClient;
-  threadRef: ChatThreadRef;
-}) => {
+}: Pick<
+  StartNewThreadCommandHandoffArgs,
+  "activeOrganizationId" | "context" | "queryClient" | "runTarget" | "threadRef"
+>) => {
   const options = chatThreadOptions({
     activeOrganizationId,
     context,
@@ -75,7 +81,7 @@ export const readHandoffThread = async ({
   });
   const data = await queryClient.query({ ...options, staleTime: "static" });
   const runTarget =
-    context.getRunTarget?.() ??
+    sentTo ??
     newChatRunTarget({
       ...data,
       anonymized: context.getSendMode?.() === CHAT_SEND_MODE.anonymized,
@@ -104,6 +110,7 @@ export const startNewThreadCommandHandoff = async ({
   files,
   html,
   queryClient,
+  runTarget,
   threadRef,
 }: StartNewThreadCommandHandoffArgs): Promise<
   Result<void, NewThreadHandoffError>
@@ -121,6 +128,7 @@ export const startNewThreadCommandHandoff = async ({
       activeOrganizationId,
       context,
       queryClient,
+      runTarget,
       threadRef,
     }),
     import("@/features/chat/chat-runtime-registry"),
@@ -130,7 +138,7 @@ export const startNewThreadCommandHandoff = async ({
     // The turn carries the place the thread's entry shows.
     context: {
       ...context,
-      getRunTarget: context.getRunTarget ?? (() => data.runTarget),
+      getRunTarget: () => data.runTarget,
     },
     data,
     key: threadRef,
@@ -138,6 +146,7 @@ export const startNewThreadCommandHandoff = async ({
   });
 
   const started = await chat.startRouteHandoffMessage(message.value, {
+    body: { runTarget: data.runTarget },
     timingSurface: "chat-thread",
   });
   return started.map(() => undefined);

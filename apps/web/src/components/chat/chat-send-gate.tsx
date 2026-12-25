@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import type { ReactNode } from "react";
 
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -24,7 +24,7 @@ import type { AIAvailabilityStatus } from "@/components/require-ai-key";
 /** Where a chat's next turn runs: as its composer shows it, and at a send. */
 type ChatTurnTarget = Pick<
   ChatComposerModels,
-  "runTarget" | "getRunTarget" | "awaitStart"
+  "runTarget" | "awaitRunTarget"
 > & {
   /** `null` where the member has no place to choose. */
   models: Pick<ChatComposerModels["models"], "state"> | null;
@@ -34,8 +34,8 @@ type ChatTurnTarget = Pick<
 export const CHAT_PINNED_TO_CLOUD = {
   models: null,
   runTarget: CHAT_CLOUD_RUN_TARGET,
-  getRunTarget: () => CHAT_CLOUD_RUN_TARGET,
-  awaitStart: async () => await Promise.resolve(Result.ok(undefined)),
+  awaitRunTarget: async (isAvailable) =>
+    (await isAvailable(CHAT_CLOUD_RUN_TARGET)) ? CHAT_CLOUD_RUN_TARGET : null,
 } as const satisfies ChatTurnTarget;
 
 /**
@@ -47,8 +47,11 @@ export type ChatSendGate = {
   availability: AIAvailabilityStatus;
   /** Why Send is off, for its tooltip; `undefined` while it is on. */
   blockReason: string | undefined;
-  /** Asks again right before a send, for the target that turn carries. */
-  ensureAvailable: () => Promise<boolean>;
+  /**
+   * Asks again right before a send, for the chat shown at the call: where the
+   * turn runs, which the send carries as it is, or `null` to hold it back.
+   */
+  ensureAvailable: () => Promise<ChatRunTarget | null>;
 };
 
 /**
@@ -59,24 +62,17 @@ export type ChatSendGate = {
 export const useChatSendGate = ({
   models,
   runTarget,
-  getRunTarget,
-  awaitStart,
+  awaitRunTarget,
 }: ChatTurnTarget): ChatSendGate => {
   const t = useTranslations();
   const gate = useAIKeyGate("chat.send");
   const cloudBlockReason = useCloudBlockReason();
   const needsCloudAnswer = (target: ChatRunTarget) =>
     target.kind === CHAT_RUN_TARGET_KIND.cloud || gate.memberBarred;
-  const ensureAvailable = async () => {
-    // Until the start is read the target is no answer: asking for a provider
-    // on it could be for a model the turn does not use.
-    if (Result.isError(await awaitStart())) {
-      return false;
-    }
-    return needsCloudAnswer(getRunTarget())
-      ? await gate.ensureAIAvailable()
-      : true;
-  };
+  const ensureAvailable = async () =>
+    await awaitRunTarget(async (target) =>
+      needsCloudAnswer(target) ? await gate.ensureAIAvailable() : true,
+    );
   if (!needsCloudAnswer(runTarget)) {
     return {
       availability: "available",
