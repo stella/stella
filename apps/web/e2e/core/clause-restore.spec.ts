@@ -64,7 +64,10 @@ test(
       file: {
         name: "consultancy-agreement.docx",
         mimeType: DOCX_MIME_TYPE,
+        // The editor opens in the first paragraph. On a clause slot it would
+        // show that slot in place of the overview with the count.
         buffer: await docxWithParagraphs([
+          "The parties agree as follows.",
           '{{ clause("Confidentiality") }}',
           '{{ clause("Liability") }}',
         ]),
@@ -158,9 +161,7 @@ test(
     await expect(
       page.getByTestId("folio-editor").locator("[data-page-number]").first(),
     ).toBeVisible(ready);
-    await expect(
-      page.getByText(LIABILITY.title, { exact: true }).first(),
-    ).toBeVisible(ready);
+    await expect(page.getByText(/\b2 clauses$/u)).toBeVisible(ready);
     await expect(outdated).toHaveCount(0);
     const { links } = await apiGet<TemplateClauses>(
       request,
