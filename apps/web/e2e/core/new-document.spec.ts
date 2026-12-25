@@ -17,6 +17,7 @@ import {
   readEntity,
 } from "../helpers/docx";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
+import { closeNotice } from "../helpers/notice";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
@@ -115,6 +116,10 @@ test(
       );
       await create.click(ready);
       await expect.poll(() => dropped, ready).toBe(1);
+      // The notice lies over the button that creates the document.
+      const failure = page.getByRole("heading", { name: /^Network error\./u });
+      await expect(failure).toBeVisible(ready);
+      await closeNotice(page, failure, ready);
       await expect(create).toBeEnabled(ready);
       await expect(name, "a failed create keeps the name").toHaveValue(
         DOCUMENT,
