@@ -1,0 +1,44 @@
+[
+  {
+    "tag": "@core-own-account",
+    "file": "apps/api/src/handlers/workspaces/member-candidates/list.ts",
+    "search": "  name: user.name,\n",
+    "replace": "  name: user.email,\n",
+    "expect": "a colleague sees the new name"
+  },
+  {
+    "tag": "@core-own-account",
+    "file": "apps/api/src/handlers/organization-settings/feature-enrolments/unenrol.ts",
+    "search": "inArray(featureEnrolments.featureId, featureIds),",
+    "replace": "inArray(featureEnrolments.featureId, featureIds.slice(1)),",
+    "expect": "the preview is off again"
+  },
+  {
+    "tag": "@core-matter-numbers",
+    "file": "apps/api/src/handlers/organization-settings/update.ts",
+    "search": "permissions: { organizationSettings: [\"update\"] },",
+    "replace": "permissions: { workspace: [\"read\"] },",
+    "expect": "a colleague's change of the numbering answered"
+  },
+  {
+    "tag": "@core-matter-numbers",
+    "file": "apps/api/src/handlers/workspaces/create.ts",
+    "search": "        settings?.matterNumberPadding ?? DEFAULT_MATTER_NUMBER_PADDING;",
+    "replace": "        settings === undefined ? DEFAULT_MATTER_NUMBER_PADDING : DEFAULT_MATTER_NUMBER_PADDING;",
+    "expect": "a new matter takes the number the page announced"
+  },
+  {
+    "tag": "@core-matter-numbers",
+    "file": "apps/api/src/handlers/organization-settings/update.ts",
+    "search": "            matterNumberingEnabled: body.matterNumberingEnabled,\n            notificationDetailsHidden",
+    "replace": "            matterNumberingEnabled: undefined,\n            notificationDetailsHidden",
+    "expect": "the number stands beside the matter's name"
+  },
+  {
+    "tag": "@core-matter-numbers",
+    "file": "apps/api/src/handlers/organization-settings/update.ts",
+    "search": "            documentNamePattern: body.documentNamePattern,\n            citationStyle: body.citationStyle,\n            updatedAt",
+    "replace": "            documentNamePattern: undefined,\n            citationStyle: body.citationStyle,\n            updatedAt",
+    "expect": "the page shows the name pattern that was saved"
+  }
+]
