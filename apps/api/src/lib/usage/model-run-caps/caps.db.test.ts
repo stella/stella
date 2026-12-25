@@ -40,6 +40,7 @@ const MIGRATIONS = [
   "20261112080005_legal_list_verification_run_scope",
   OWNER_MIGRATION,
   "20261114103200_legal_list_verification_run_unread_parts",
+  "20261225020000_model_run_unqueued_start",
 ] as const;
 
 type Scope = {
@@ -162,6 +163,17 @@ const createFixture = async ({ db, connect, schema }: CreateFixtureArgs) => {
           sql`UPDATE document_review_runs SET status = 'completed' WHERE id = ${id}`,
         ));
   };
+  /** End a queued run of either kind as a start the queue refused does. */
+  const refuseKind = async (kind: ModelRunKind, id: string) => {
+    const table = sql.identifier(
+      kind === "list-run"
+        ? "legal_list_verification_runs"
+        : "document_review_runs",
+    );
+    await db.execute(
+      sql`UPDATE ${table} SET status = 'failed', error_code = 'enqueue_failed' WHERE id = ${id}`,
+    );
+  };
   const budget = async (
     kind: ModelRunKind = "list-run",
     organization = organizationId,
@@ -205,6 +217,7 @@ const createFixture = async ({ db, connect, schema }: CreateFixtureArgs) => {
     startReview,
     startKind,
     finishKind,
+    refuseKind,
     budget,
     setBudget,
   };
@@ -248,10 +261,12 @@ const withFixture = async (
         GRANT SELECT ON stella_authorized_workspaces TO stella;
         CREATE TABLE legal_list_generation_runs (
           id uuid PRIMARY KEY, organization_id varchar(128) NOT NULL,
-          status text NOT NULL, producer text NOT NULL);
+          status text NOT NULL, producer text NOT NULL,
+          error_code text, created_at timestamptz NOT NULL DEFAULT now());
         CREATE TABLE document_review_runs (
           id uuid PRIMARY KEY, organization_id varchar(128) NOT NULL,
-          workspace_id uuid NOT NULL, status text NOT NULL);
+          workspace_id uuid NOT NULL, status text NOT NULL,
+          error_code text, created_at timestamptz NOT NULL DEFAULT now());
         GRANT SELECT, INSERT, UPDATE, DELETE ON legal_list_generation_runs, document_review_runs TO stella;
       `);
       for (const migration of MIGRATIONS) {
@@ -481,6 +496,28 @@ describe.skipIf(!enabled)("organization model run caps (postgres)", () => {
         });
       }));
 
+    test(`${kind}: a run the queue refused gives back its start on the day it was counted, once`, async () =>
+      await withFixture(async (fixture) => {
+        const caps = { active: 2, startsPerDay: 2 };
+        const kept = await fixture.startKind(kind, caps);
+        const refused = await fixture.startKind(kind, caps);
+        expectAdmitted(kept.outcome);
+        expectAdmitted(refused.outcome);
+        await fixture.refuseKind(kind, refused.id);
+        await fixture.refuseKind(kind, refused.id);
+        expect(await fixture.budget(kind)).toMatchObject({
+          activeRuns: 1,
+          startsToday: 1,
+        });
+        // A start of another day is no longer in the counter.
+        await fixture.setBudget(kind, { startsDay: "2000-01-01" });
+        await fixture.refuseKind(kind, kept.id);
+        expect(await fixture.budget(kind)).toMatchObject({
+          activeRuns: 0,
+          startsToday: 1,
+        });
+      }));
+
     test(`${kind}: concurrent starts admit exactly the active cap and exactly the daily cap`, async () =>
       await withFixture(async (fixture) => {
         for (const [caps, reason] of [
@@ -558,15 +595,14 @@ describe.skipIf(!enabled)("organization model run caps (postgres)", () => {
       });
     }));
 
-  test("failed and cancelled work frees active slots and preserves daily starts", async () =>
+  test("work that failed after it was queued frees its active slot and keeps its daily start, also once it is deleted", async () =>
     await withFixture(async (fixture) => {
       const caps = { active: 1, startsPerDay: 2 };
       const first = fixture.run();
       expectAdmitted(await fixture.start(first, caps));
-      // Cancelled queued work uses the existing failed/enqueue_failed terminal state.
       await fixture.db
         .update(legalListVerificationRuns)
-        .set({ status: "failed", errorCode: "enqueue_failed" })
+        .set({ status: "failed", errorCode: "internal" })
         .where(eq(legalListVerificationRuns.id, first.id));
       expect(await fixture.budget()).toMatchObject({
         activeRuns: 0,
