@@ -1,7 +1,6 @@
 {
   "id": "chat-page-tools",
-  "type": "changed-lines",
-  "expiresAt": "2027-01-01T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",
