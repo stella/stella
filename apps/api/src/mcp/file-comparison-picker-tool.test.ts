@@ -8,7 +8,8 @@ import {
   OPEN_FILE_COMPARISON_OUTPUT_CONTRACT,
   OPEN_FILE_COMPARISON_TOOL_DEFINITION,
 } from "@/api/mcp/file-comparison-picker-tool";
-import { serializeToolResult } from "@/api/mcp/tool-utils";
+import { boundaryInputSchema } from "@/api/mcp/opaque-cursor-markers";
+import { serializeToolResult, wordToolResponse } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -80,10 +81,13 @@ describe("open_file_comparison", () => {
 
   test("refuses an input the schema does not declare", async () => {
     const error = errorOf(
-      await handleOpenFileComparisonTool({
-        args: { document_id: "00000000-0000-4000-8000-000000000001" },
-        context: contextFor("owner"),
-      }),
+      wordToolResponse(
+        await handleOpenFileComparisonTool({
+          args: { document_id: "00000000-0000-4000-8000-000000000001" },
+          context: contextFor("owner"),
+        }),
+        boundaryInputSchema(OPEN_FILE_COMPARISON_TOOL_DEFINITION),
+      ),
     );
 
     expect(error.code).toBe("validation_error");

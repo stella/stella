@@ -759,6 +759,10 @@ export const wordToolValidationError = (
 
 /** Word any unworded validation error in a handler's response from the served schema. */
 export function wordToolResponse<TData>(
+  response: InternalToolResult<TData> | InternalToolUnwordedValidationResult,
+  inputSchema: Record<string, unknown>,
+): InternalToolResult<TData>;
+export function wordToolResponse<TData>(
   response: TypedMcpToolResponse<TData>,
   inputSchema: Record<string, unknown>,
 ): WordedTypedMcpToolResponse<TData>;

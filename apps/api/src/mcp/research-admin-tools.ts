@@ -195,7 +195,7 @@ const listAuditLogArgsSchema = nullAsAbsent(
         [["resource_type"], ["resource_id"]],
         ({ resource_id, resource_type }) =>
           resource_id === undefined || resource_type !== undefined,
-        "resourceType is required when resourceId is provided",
+        "resource_type is required when resource_id is provided",
       ),
       ["resource_id"],
     ),
