@@ -370,6 +370,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/entities/:workspaceId/move",
     },
   ],
+  deleteEntities: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/entities/:workspaceId",
+    },
+  ],
   importSharepointFiles: [
     {
       type: "handler-route",
