@@ -39,7 +39,8 @@ testRlsWriteWorkflow(
         code: 422,
         response: { message: "Dependency property not found" },
       },
-      retry: input("lawyer"),
+      retry: () => input("lawyer"),
+      replay: "stored-response",
       seededIds: columns.seededIds,
       created: (id) => columns.added(columns.extracted(id)),
     });
