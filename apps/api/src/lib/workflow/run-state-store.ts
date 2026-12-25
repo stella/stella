@@ -87,6 +87,9 @@ const workflowFinalizationManifestSchema = v.strictObject({
   requestId: v.pipe(v.string(), v.uuid()),
   freshnessScope: v.picklist(["workspace", "cells"]),
   propertyIds: v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.nonEmpty()),
+  uncoveredPropertyIds: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.nonEmpty()),
+  ),
   serviceTier: v.picklist(USAGE_SERVICE_TIERS),
 });
 
@@ -101,8 +104,20 @@ export type WorkflowFinalizationManifest = {
   requestId: string;
   freshnessScope: "workspace" | "cells";
   propertyIds: readonly SafeId<"property">[];
+  /**
+   * Columns of a continued run that its earlier documents were not queued for.
+   * Written only when there are any.
+   */
+  uncoveredPropertyIds?: readonly SafeId<"property">[];
   serviceTier: AIRequestServiceTier;
 };
+
+/** The columns every document of the run was queued for. */
+export const coveredPropertyIds = ({
+  propertyIds,
+  uncoveredPropertyIds = [],
+}: WorkflowFinalizationManifest): SafeId<"property">[] =>
+  propertyIds.filter((id) => !uncoveredPropertyIds.includes(id));
 
 export type WorkflowFinalizationState =
   | { status: "available"; manifest: WorkflowFinalizationManifest }
@@ -248,6 +263,11 @@ export const parseWorkflowFinalizationManifest = ({
       requestId: parsed.output.requestId,
       freshnessScope: parsed.output.freshnessScope,
       propertyIds: parsed.output.propertyIds.map(brandPersistedPropertyId),
+      ...(parsed.output.uncoveredPropertyIds && {
+        uncoveredPropertyIds: parsed.output.uncoveredPropertyIds.map(
+          brandPersistedPropertyId,
+        ),
+      }),
       serviceTier: parsed.output.serviceTier,
     },
   };

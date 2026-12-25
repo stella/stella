@@ -143,7 +143,10 @@ import {
   WORKFLOW_ENTITY_JOB_ATTEMPTS,
   WORKFLOW_ENTITY_JOB_BACKOFF_DELAY_MS,
 } from "@/api/lib/workflow/run-logic";
-import { requireWorkflowFinalizationManifest } from "@/api/lib/workflow/run-state-store";
+import {
+  coveredPropertyIds,
+  requireWorkflowFinalizationManifest,
+} from "@/api/lib/workflow/run-state-store";
 import { runWaitingStarts } from "@/api/lib/workflow/run-waiting-starts";
 import type { PartialAnswerUpdate } from "@/api/lib/workflow/streaming-answer";
 import { prepareBatch } from "@/api/lib/workflow/utils";
@@ -654,11 +657,9 @@ const readEarlierWork = async ({
   if (own.value.status !== "available") {
     return null;
   }
-  const { freshnessScope, propertyIds } = own.value.manifest;
   return {
     documents: await runStateStore.readCompletedEntityIds(workspaceId),
-    // Columns a run named for some cells only are not covered by it.
-    propertyIds: new Set(freshnessScope === "workspace" ? propertyIds : []),
+    propertyIds: new Set(coveredPropertyIds(own.value.manifest)),
   };
 };
 
@@ -870,10 +871,10 @@ const planAndEnqueueWorkflow = async (
         : null;
     // A column added since is missing from the documents already queued, so it
     // stays stale for the start that asks for it.
-    const coveredPropertyIds =
+    const uncoveredPropertyIds =
       earlier === null
-        ? planPropertyIds
-        : planPropertyIds.filter((id) => earlier.propertyIds.has(id));
+        ? []
+        : planPropertyIds.filter((id) => !earlier.propertyIds.has(id));
     const entityIdsToQueue = targetEntityIds.filter(
       (entityId) => earlier?.documents.has(entityId) !== true,
     );
@@ -884,10 +885,10 @@ const planAndEnqueueWorkflow = async (
       manifest: {
         version: 1,
         requestId,
+        freshnessScope,
+        propertyIds: planPropertyIds,
+        ...(uncoveredPropertyIds.length > 0 && { uncoveredPropertyIds }),
         serviceTier,
-        ...(coveredPropertyIds.length > 0
-          ? { freshnessScope, propertyIds: coveredPropertyIds }
-          : { freshnessScope: "cells", propertyIds: planPropertyIds }),
       },
       runLockTtlSec,
       targetCount,
@@ -2819,17 +2820,16 @@ const finishWorkflow = async (
         requestId,
         workspaceId,
       });
-      if (readVersionIds === null) {
-        return;
-      }
-      await actor.writeDb(async (tx) => {
-        await markPropertiesFresh({
-          tx,
-          workspaceId,
-          propertyIds: planPropertyIds,
-          readVersionIds,
+      if (readVersionIds !== null) {
+        await actor.writeDb(async (tx) => {
+          await markPropertiesFresh({
+            tx,
+            workspaceId,
+            propertyIds: coveredPropertyIds(manifest),
+            readVersionIds,
+          });
         });
-      });
+      }
     } catch (error: unknown) {
       captureError(
         error,

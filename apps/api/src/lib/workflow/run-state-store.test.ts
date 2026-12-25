@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  coveredPropertyIds,
   createWorkflowRunStateStore,
   parseTransitionalWorkflowFinalizationManifest,
   parseWorkflowFinalizationManifest,
@@ -51,6 +52,23 @@ describe("workflow finalization manifest", () => {
         raw: "{",
       }),
     ).toEqual({ status: "corrupt", reason: "invalid-json" });
+  });
+
+  test("keeps the plan whole and names the columns not covered", () => {
+    const added = toSafeId<"property">("019c3f44-a5a2-7000-8000-000000000006");
+    const manifest = {
+      ...validManifest,
+      propertyIds: [propertyId, added],
+      uncoveredPropertyIds: [added],
+    };
+    const state = parseWorkflowFinalizationManifest({
+      expectedRequestId: requestId,
+      raw: JSON.stringify(manifest),
+    });
+
+    expect(state).toEqual({ status: "available", manifest });
+    expect(coveredPropertyIds(manifest)).toEqual([propertyId]);
+    expect(coveredPropertyIds(validManifest)).toEqual([propertyId]);
   });
 
   test("rejects every incomplete or ambiguous manifest shape", () => {
