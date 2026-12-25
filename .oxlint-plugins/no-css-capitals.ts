@@ -27,6 +27,7 @@
 
 import type { ESTree, Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   hasCapitalsClass,
   hasCapitalsDeclaration,
@@ -34,6 +35,7 @@ import {
   withoutCapitals,
 } from "./css-capitals.ts";
 import {
+  filenameForContext,
   getPropertyName,
   isAstNode,
   jsxName,
@@ -134,9 +136,17 @@ export default {
         },
       },
       createOnce(context) {
+        const isEnforced = (node: ESTree.Node) =>
+          guardEnforcesLine({
+            guard: RULE_NAME,
+            file: filenameForContext(context),
+            line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+          });
         const check = (node: ESTree.Node, value: string) => {
           if (hasCapitalsDeclaration(value)) {
-            context.report({ node, messageId: "capitals" });
+            if (isEnforced(node)) {
+              context.report({ node, messageId: "capitals" });
+            }
             return;
           }
           // Cheap refusal before the walk: almost no string names it.
@@ -145,14 +155,15 @@ export default {
           }
           const use = stringUse(node);
           if (use === "text-transform") {
-            if (value.trim() === "uppercase") {
+            if (value.trim() === "uppercase" && isEnforced(node)) {
               context.report({ node, messageId: "capitals" });
             }
             return;
           }
           if (
             !hasCapitalsClass(value) ||
-            (use === "unknown" && !looksLikeClasses(value))
+            (use === "unknown" && !looksLikeClasses(value)) ||
+            !isEnforced(node)
           ) {
             return;
           }
