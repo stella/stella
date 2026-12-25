@@ -19,7 +19,7 @@ export const legalArea = {
       ],
     },
     [tags.publicTools]: {
-      screens: ["/tools", "/tools/$slug"],
+      screens: ["/knowledge/tools/catalogue", "/knowledge/tools/$entry"],
     },
     [tags.caseLawSearch]: {
       screens: ["/law/cases", "/law/$country/cases/$court/$slug"],
@@ -79,7 +79,8 @@ export const legalArea = {
       pattern: /^POST \/v1\/law\/statutes\/search$/u,
     },
     "public-tool-page": {
-      pattern: /^GET \/tools\/(?<toolSlug>[^/]+)$/u,
+      // The list has an address beside the tools' own pages.
+      pattern: /^GET \/knowledge\/tools\/(?!catalogue$)(?<toolSlug>[^/]+)$/u,
     },
     "search-case-law": {
       pattern: /^POST \/v1\/case\/decisions\/search$/u,
