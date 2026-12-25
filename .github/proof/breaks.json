@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-catalogue-skill",
+    "file": "apps/api/src/handlers/catalogue/install.ts",
+    "search": "const scope = body.scope ?? \"team\";",
+    "replace": "const scope = body.scope ?? \"private\";",
+    "expect": "a colleague has the added skill"
+  },
+  {
+    "tag": "@core-catalogue-skill",
+    "file": "apps/api/src/handlers/catalogue/catalogue-skill-package.ts",
+    "search": "package: { ...fetched.value, license: entry.license },",
+    "replace": "package: { ...fetched.value, license: entry.license, resources: [] },",
+    "expect": "the skill keeps the files beside its instructions"
+  },
+  {
+    "tag": "@core-catalogue-skill",
+    "file": "apps/api/src/lib/agent-skills/access.ts",
+    "search": "  return Result.isError(requireEditableSkillOrigin(skill.origin))\n    ? \"enablement\"\n    : \"content\";",
+    "replace": "  return \"content\";",
+    "expect": "the text of a catalogue skill cannot be changed"
+  }
+]
