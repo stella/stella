@@ -62,6 +62,9 @@ export const writeRoutes = (catalog: string) =>
     ),
   );
 
+/** Stands for a route's parameter in the shape the API gives an id. */
+const ANY_ID = "00000000-0000-7000-8000-000000000000";
+
 const parameterCount = (route: string) => route.split("/:").length - 1;
 
 /**
@@ -77,7 +80,7 @@ export const resourceOfPattern = (
   for (const [route, resource] of routes) {
     const parameters = parameterCount(route);
     if (
-      pattern.test(route.replaceAll(/:[^/]+/gu, "0")) &&
+      pattern.test(route.replaceAll(/:[^/]+/gu, () => ANY_ID)) &&
       (owner === undefined || parameters > owner.parameters)
     ) {
       owner = { parameters, resource };

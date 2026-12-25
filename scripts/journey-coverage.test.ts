@@ -127,6 +127,10 @@ test("a parameter that also accepts a fixed segment means the route with the par
   expect(resourceOfPattern(/^PUT \/v1\/tasks\/(?<id>[^/]+)$/u, routes)).toBe(
     "tasks",
   );
+  expect(
+    resourceOfPattern(/^PUT \/v1\/tasks\/(?<id>[0-9a-f-]{36})$/u, routes),
+    "a pattern that only accepts an id",
+  ).toBe(resourceOfPattern(/^PUT \/v1\/tasks\/(?<id>[^/]+)$/u, routes));
   expect(resourceOfPattern(/^PUT \/v1\/tasks\/order$/u, routes)).toBe(
     "tasks.order",
   );
