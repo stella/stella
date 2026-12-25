@@ -1109,6 +1109,7 @@
       "addingMember": "Dodawanie członka…",
       "alreadyOnMatter": "Już należy do tej sprawy",
       "noMembersFound": "Nie znaleziono członków",
+      "noOneLeftToAdd": "W Twojej organizacji nie ma już nikogo, kogo można dodać.",
       "removeMemberConfirm": "Usunąć tego członka ze sprawy?",
       "selectMemberToAdd": "Wybierz członka, którego chcesz dodać."
     },

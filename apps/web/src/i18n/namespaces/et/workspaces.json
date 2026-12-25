@@ -1109,6 +1109,7 @@
       "addingMember": "Liiget lisatakse…",
       "alreadyOnMatter": "Juba selles toimikus",
       "noMembersFound": "Liikmeid ei leitud",
+      "noOneLeftToAdd": "Teie organisatsioonis pole enam kedagi, keda lisada.",
       "removeMemberConfirm": "Kas eemaldada see liige toimikust?",
       "selectMemberToAdd": "Valige lisatav liige."
     },

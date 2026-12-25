@@ -1109,6 +1109,7 @@
       "addingMember": "Añadiendo al miembro…",
       "alreadyOnMatter": "Ya está en este asunto",
       "noMembersFound": "No se encontraron miembros",
+      "noOneLeftToAdd": "No queda nadie más en su organización a quien añadir.",
       "removeMemberConfirm": "¿Eliminar a este miembro del asunto?",
       "selectMemberToAdd": "Seleccione un miembro para añadirlo."
     },

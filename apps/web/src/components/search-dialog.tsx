@@ -812,6 +812,23 @@ const isGlobalHitsReadyForTiming = ({
   !isPlaceholderData &&
   query.trim() === matterSearchQuery;
 
+/**
+ * Whether a key types into a field. Space stays with the focused row, which it
+ * presses. AltGr reports as Ctrl+Alt on Windows and Option as Alt on a Mac;
+ * both type.
+ */
+const typesText = (event: ReactKeyboardEvent): boolean => {
+  if (event.key === "Dead") {
+    return true;
+  }
+  return (
+    [...event.key].length === 1 &&
+    event.key !== " " &&
+    !event.metaKey &&
+    (event.getModifierState("AltGraph") || !event.ctrlKey)
+  );
+};
+
 export const SearchDialog = ({
   open,
   onOpenChange,
@@ -1830,6 +1847,11 @@ export const SearchDialog = ({
     event: ReactKeyboardEvent<HTMLDivElement>,
   ) => {
     if (hasVisibleSearch) {
+      return;
+    }
+    if (typesText(event) || event.key === "Backspace") {
+      // The browser types into whatever holds the focus once this returns.
+      searchInputRef.current?.focus();
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {

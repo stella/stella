@@ -282,6 +282,8 @@ const ChatThreadShareDialogBody = ({
   }
 
   const inviteControlSize = CONTROL_SIZE.default;
+  const canShareWithMatter =
+    isMatterChat && shares !== null && shares.matterShare === null;
   const picker = (() => {
     switch (candidates.type) {
       case "pending":
@@ -290,7 +292,7 @@ const ChatThreadShareDialogBody = ({
       case "empty":
         return (
           <p className="text-muted-foreground text-sm">
-            {t("workspaces.leadPicker.noMatchingMembers")}
+            {t("workspaces.members.noOneLeftToAdd")}
           </p>
         );
       case "items":
@@ -338,13 +340,15 @@ const ChatThreadShareDialogBody = ({
         <div className="flex flex-col gap-2">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">{picker}</div>
-            <ShareRoleSelect
-              disabled={busy}
-              label={t("chat.share.newShareRole")}
-              size={inviteControlSize}
-              onChange={setNewShareRole}
-              role={newShareRole}
-            />
+            {candidates.type === "items" || canShareWithMatter ? (
+              <ShareRoleSelect
+                disabled={busy}
+                label={t("chat.share.newShareRole")}
+                size={inviteControlSize}
+                onChange={setNewShareRole}
+                role={newShareRole}
+              />
+            ) : null}
             {candidates.type === "items" ? (
               <Button
                 disabled={selectedUserId === null || busy}
@@ -364,7 +368,7 @@ const ChatThreadShareDialogBody = ({
             </p>
           )}
         </div>
-        {isMatterChat && shares !== null && shares.matterShare === null ? (
+        {canShareWithMatter ? (
           <Button
             className="self-start"
             disabled={busy}

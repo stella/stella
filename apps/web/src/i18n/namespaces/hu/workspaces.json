@@ -1109,6 +1109,7 @@
       "addingMember": "Tag hozzáadása…",
       "alreadyOnMatter": "Már tagja ennek az ügynek",
       "noMembersFound": "Nem található tag",
+      "noOneLeftToAdd": "A szervezetében nincs több hozzáadható személy.",
       "removeMemberConfirm": "Eltávolítja ezt a tagot az ügyből?",
       "selectMemberToAdd": "Válassza ki a hozzáadni kívánt tagot."
     },
