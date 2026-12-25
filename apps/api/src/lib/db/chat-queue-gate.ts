@@ -215,9 +215,9 @@ export const holdChatQueueOnTx = async ({
   // the owner when a connection with no member writes it.
   // The table is named in the text so the conflict target reads as this
   // table's key, not a chat turn's (scripts/check-online-index-dependencies.ts).
-  const onConflict =
+  const whenHeld =
     hold.reason === CHAT_QUEUE_HOLD_REASON.member
-      ? sql`ON CONFLICT (thread_id) DO UPDATE SET
+      ? sql`DO UPDATE SET
           user_id = EXCLUDED.user_id,
           reason = EXCLUDED.reason,
           turn_id = EXCLUDED.turn_id,
@@ -225,7 +225,7 @@ export const holdChatQueueOnTx = async ({
           refusal_code = EXCLUDED.refusal_code,
           created_at = now()
         WHERE chat_queue_holds.reason = ${CHAT_QUEUE_HOLD_REASON.computerAway}`
-      : sql`ON CONFLICT (thread_id) DO NOTHING`;
+      : sql`DO NOTHING`;
   // audit: skip — a hold records why queued messages wait; the turn or refusal that caused it is recorded where it happened
   await tx.execute(sql`
     INSERT INTO chat_queue_holds (
@@ -244,7 +244,7 @@ export const holdChatQueueOnTx = async ({
       AND EXISTS (
         SELECT 1 FROM ${chatQueuedMessages} q WHERE q.thread_id = ${threadId}
       )
-    ${onConflict}
+    ON CONFLICT (thread_id) ${whenHeld}
   `);
 };
 
