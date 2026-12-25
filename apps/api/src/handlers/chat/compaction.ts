@@ -6,12 +6,18 @@ import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import type { ChatContextEstimate } from "@stll/api-contract/chat-run-target";
 import { classifyFailure, readFailureBrand } from "@stll/errors";
 
+import { localRunInlinesAttachmentText } from "@/api/handlers/chat/attachment-validation";
 import {
   getChatAttachmentFilename,
   getChatAttachmentMimeType,
+  getUserFileIdFromAttachmentPart,
   isChatAttachmentPart,
   isChatTextPart,
 } from "@/api/handlers/chat/chat-message-parts";
+import {
+  attachedFileLine,
+  localRunFilePath,
+} from "@/api/handlers/chat/local-run-prompt";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { prepareTextForThirdParty } from "@/api/handlers/chat/third-party-boundary";
 import { supersededToolResultParts } from "@/api/handlers/chat/tool-result-retention";
@@ -46,7 +52,9 @@ import { HISTORY_TRIMMED_NOTICE } from "@/api/lib/chat/context-notice";
 import { createSkillSummaryProjection } from "@/api/lib/chat/skill-summary-projection";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { quotedPromptName } from "@/api/lib/prompt-safety";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { MAX_FILENAME_LENGTH } from "@/api/lib/sanitize-filename";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 // Compaction serves an interactive turn; a stalled summary falls back to the
@@ -1055,19 +1063,39 @@ const getProviderVisibleMessages = (
   return visibleMessages;
 };
 
-// Mirrors `attachedFileLine` in stream-chat.ts: a computer turn hands the
-// harness only a path line pointing at the file copied into its folder.
-const FILE_PATH_LINE_PREFIX = 'Attached file "';
-const FILE_PATH_LINE_MID =
-  '" is in your folder at attachments/00000000-0000-0000-0000-000000000000/';
+const PLACEHOLDER_ATTACHMENT_ID = "00000000-0000-0000-0000-000000000000";
+const MAX_INLINED_ATTACHMENT_TEXT_TOKENS = estimateTextTokens(
+  "x".repeat(LIMITS.chatContextFileMaxChars),
+);
 
-export const estimateAttachmentPathLineTokens = (
+/**
+ * Estimates what a computer turn hands the run for an attached file: the
+ * longer of the copied/uncopied folder path lines from `attachedFileLine`,
+ * plus the worst-case inlined text (`LIMITS.chatContextFileMaxChars`) when
+ * `hydrateMessages` also inlines that file type.
+ */
+export const estimateComputerAttachmentTokens = (
   part: ChatAttachmentPart,
 ): number => {
-  const filename = getChatAttachmentFilename(part) ?? "unnamed";
-  return estimateTextTokens(
-    `${FILE_PATH_LINE_PREFIX}${filename}${FILE_PATH_LINE_MID}${filename}.`,
+  const fileName = getChatAttachmentFilename(part) ?? "unnamed";
+  const file = {
+    fileName,
+    id: getUserFileIdFromAttachmentPart(part) ?? PLACEHOLDER_ATTACHMENT_ID,
+  };
+  const lineTokens = Math.max(
+    estimateTextTokens(
+      attachedFileLine({ copiedPath: localRunFilePath(file), file }),
+    ),
+    estimateTextTokens(attachedFileLine({ copiedPath: undefined, file })),
   );
+  const mimeType = getChatAttachmentMimeType(part) ?? "";
+  if (!localRunInlinesAttachmentText({ fileName, mimeType })) {
+    return lineTokens;
+  }
+  const headerTokens = estimateTextTokens(
+    `Attached file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: fileName })}:\n\n`,
+  );
+  return lineTokens + headerTokens + MAX_INLINED_ATTACHMENT_TEXT_TOKENS;
 };
 
 const estimatePartTokens = (
@@ -1083,7 +1111,7 @@ const estimatePartTokens = (
       case CHAT_HISTORY_FILE_WEIGHT.inline:
         return FILE_PART_ESTIMATED_TOKENS;
       case CHAT_HISTORY_FILE_WEIGHT.folderPath:
-        return estimateAttachmentPathLineTokens(part);
+        return estimateComputerAttachmentTokens(part);
       default:
         fileWeight satisfies never;
         return panic("Unhandled chat history file weight");

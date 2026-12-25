@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 
-import { isChatFileMimeType } from "@stll/api-contract/chat-file-types";
+import {
+  chatFileSource,
+  isChatFileMimeType,
+} from "@stll/api-contract/chat-file-types";
 import { legalFileFormat } from "@stll/api-contract/document-format";
 
 import {
@@ -24,6 +27,22 @@ export const chatUploadMimeType = (file: {
   fileName: string | undefined;
   mimeType: string;
 }) => legalFileFormat(file.mimeType, file.fileName)?.mimeType ?? file.mimeType;
+
+/** Whether a chat attachment MIME type hydrates to plain text instead of raw bytes. */
+export const isPlainTextChatFileMimeType = (mimeType: string): boolean => {
+  const source = chatFileSource(mimeType);
+  return source !== undefined && source !== "native";
+};
+
+/**
+ * Whether `hydrateMessages` inlines extracted text for an attached file on a
+ * computer turn (in addition to its folder path line). PDFs and images stay a
+ * line only; plain-text-extractable files also have their text inlined.
+ */
+export const localRunInlinesAttachmentText = (file: {
+  fileName: string | undefined;
+  mimeType: string;
+}): boolean => isPlainTextChatFileMimeType(chatUploadMimeType(file));
 
 export type StoredFileRef = {
   id: SafeId<"userFile">;

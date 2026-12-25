@@ -5,13 +5,24 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
+import { CHAT_RUN_MODE } from "@stll/api-contract/chat-run-mode";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { readFailureBrand } from "@stll/errors";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { localRunInlinesAttachmentText } from "@/api/handlers/chat/attachment-validation";
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
+import {
+  attachedFileLine,
+  localRunFilePath,
+} from "@/api/handlers/chat/local-run-prompt";
+import { historyForResponse } from "@/api/handlers/chat/send-message-compaction";
+import { RAW_THIRD_PARTY_BOUNDARY } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { attachmentText } from "@/api/handlers/chat/upload-files";
+import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
 import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -48,7 +59,7 @@ import {
   compactModelMessages,
   compactModelMessagesForModel,
   computeThreadContextUsage,
-  estimateAttachmentPathLineTokens,
+  estimateComputerAttachmentTokens,
   historyWithoutSummary,
   isModelCompactionSummaryMessage,
   MODEL_COMPACTION_CHECKPOINT_NOTE,
@@ -1744,12 +1755,153 @@ describe("historyWithoutSummary", () => {
     expect(trimmed.messages.at(-1)?.id).toBe(messages.at(-1)?.id);
   });
 
+  test("trims a computer chat with 20 Word files and reports the trimmed notice", () => {
+    const messages: ChatMessage[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      const filename = `brief-${index}.docx`;
+      messages.push(
+        {
+          id: `u_${index}`,
+          role: "user",
+          parts: [
+            { type: "text", content: `Review ${filename}` },
+            createChatAttachmentPart({
+              filename,
+              mimeType: DOCX_MIME_TYPE,
+              url: `https://files.example/${index}`,
+            }),
+          ],
+        },
+        textMessage({
+          id: `a_${index}`,
+          role: "assistant",
+          text: `Noted ${filename}.`,
+        }),
+      );
+    }
+
+    const trimmed = historyWithoutSummary({
+      fileWeight: CHAT_HISTORY_FILE_WEIGHT.folderPath,
+      messages,
+    });
+
+    expect(trimmed.notice).toBe(HISTORY_TRIMMED_NOTICE);
+    expect(trimmed.messages.length).toBeLessThan(messages.length);
+    expect(trimmed.messages.at(0)?.role).toBe("user");
+    expect(trimmed.messages.at(-1)?.id).toBe(messages.at(-1)?.id);
+  });
+
+  test("historyForResponse picks the file weight per turn place", async () => {
+    const messages: ChatMessage[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const filename = `exhibit-${index}.pdf`;
+      messages.push(
+        {
+          id: `u_${index}`,
+          role: "user",
+          parts: [
+            { type: "text", content: `Review ${filename}` },
+            createChatAttachmentPart({
+              filename,
+              mimeType: "application/pdf",
+              url: `https://files.example/${index}`,
+            }),
+          ],
+        },
+        textMessage({
+          id: `a_${index}`,
+          role: "assistant",
+          text: `Noted ${filename}.`,
+        }),
+      );
+    }
+
+    let compactCalls = 0;
+    const compact: Parameters<typeof historyForResponse>[0]["compact"] = async (
+      props,
+    ) => {
+      compactCalls += 1;
+      return { messages: props.messages, notice: null };
+    };
+    const input: Parameters<typeof historyForResponse>[0]["input"] = {
+      admission: testModelAdmission(),
+      boundary: RAW_THIRD_PARTY_BOUNDARY,
+      messages,
+      organizationId: toSafeId<"organization">("org_test"),
+      requestId: "req_test",
+      threadId: toSafeId<"chatThread">("thread_test"),
+      userId: toSafeId<"user">("user_test"),
+    };
+
+    const computer = await historyForResponse({
+      body: { consult: undefined, runMode: CHAT_RUN_MODE.chat },
+      compact,
+      input,
+      place: { type: "computer" },
+    });
+    expect(computer.notice).toBeNull();
+    expect(computer.messages).toHaveLength(messages.length);
+    expect(compactCalls).toBe(0);
+
+    const localConsult = await historyForResponse({
+      body: { consult: undefined, runMode: CHAT_RUN_MODE.chat },
+      compact,
+      input,
+      place: { type: "local_consult" },
+    });
+    expect(localConsult.notice).toBe(HISTORY_TRIMMED_NOTICE);
+    expect(localConsult.messages.length).toBeLessThan(messages.length);
+    expect(compactCalls).toBe(0);
+
+    const cloudModels = aiWorkSettings({});
+    const cloudAgent = await historyForResponse({
+      body: { consult: undefined, runMode: CHAT_RUN_MODE.agent },
+      compact,
+      input,
+      place: {
+        type: "cloud",
+        modelId: undefined,
+        models: cloudModels,
+        usageLane: "default",
+      },
+    });
+    expect(cloudAgent.notice).toBeNull();
+    expect(compactCalls).toBe(1);
+
+    const cloudChat = await historyForResponse({
+      body: { consult: undefined, runMode: CHAT_RUN_MODE.chat },
+      compact,
+      input,
+      place: {
+        type: "cloud",
+        modelId: undefined,
+        models: cloudModels,
+        usageLane: "default",
+      },
+    });
+    expect(cloudChat.notice).toBeNull();
+    expect(cloudChat.messages).toHaveLength(messages.length);
+    expect(compactCalls).toBe(1);
+  });
+
   test("chat.history-without-summary.folder-path-fits", () => {
+    const fileTypeArb = fc.constantFrom(
+      { ext: "pdf", mimeType: "application/pdf" },
+      { ext: "png", mimeType: "image/png" },
+      { ext: "txt", mimeType: "text/plain" },
+      { ext: "md", mimeType: "text/markdown" },
+      { ext: "docx", mimeType: DOCX_MIME_TYPE },
+    );
+    const fileArb = fc.record({
+      stem: fc.stringMatching(/^[a-z0-9_-]{1,24}$/u),
+      fileType: fileTypeArb,
+      extractedLength: fc.integer({
+        min: 0,
+        max: LIMITS.chatContextFileMaxChars,
+      }),
+    });
     const turnArb = fc.record({
-      files: fc.array(
-        fc.stringMatching(/^[a-z0-9_-]{1,24}\.(pdf|docx|png)$/u),
-        { minLength: 0, maxLength: 3 },
-      ),
+      files: fc.array(fileArb, { minLength: 0, maxLength: 3 }),
       userText: fc.string({ minLength: 1, maxLength: 160 }),
       assistantText: fc.string({ minLength: 1, maxLength: 160 }),
     });
@@ -1757,20 +1909,49 @@ describe("historyWithoutSummary", () => {
     assertProperty(
       "chat.history-without-summary.folder-path-fits",
       fc.property(
-        fc.array(turnArb, { minLength: 1, maxLength: 24 }),
-        fc.integer({ min: 200, max: 12_000 }),
+        fc.array(turnArb, { minLength: 1, maxLength: 16 }),
+        fc.integer({ min: 200, max: 32_000 }),
         (turns, triggerTokens) => {
           const messages: ChatMessage[] = [];
           let expectedTokens = 0;
 
           for (const [turnIndex, turn] of turns.entries()) {
-            const fileParts = turn.files.map((filename, fileIndex) =>
-              createChatAttachmentPart({
-                filename,
-                mimeType: "application/pdf",
-                url: `https://files.example/${turnIndex}/${fileIndex}`,
-              }),
-            );
+            const fileParts = turn.files.map((fileSpec, fileIndex) => {
+              const fileName = `${fileSpec.stem}.${fileSpec.fileType.ext}`;
+              const fileId = `00000000-0000-4000-8000-${String(turnIndex * 10 + fileIndex).padStart(12, "0")}`;
+              const part = createChatAttachmentPart({
+                filename: fileName,
+                mimeType: fileSpec.fileType.mimeType,
+                url: `userfile://${fileId}`,
+              });
+              const estimated = estimateComputerAttachmentTokens(part);
+              const file = { fileName, id: fileId };
+              const inlined = localRunInlinesAttachmentText({
+                fileName,
+                mimeType: fileSpec.fileType.mimeType,
+              })
+                ? estimateTextTokens(
+                    attachmentText({
+                      fileName,
+                      content: "a".repeat(fileSpec.extractedLength),
+                    }),
+                  )
+                : 0;
+              const hydratedCopied =
+                estimateTextTokens(
+                  attachedFileLine({
+                    copiedPath: localRunFilePath(file),
+                    file,
+                  }),
+                ) + inlined;
+              const hydratedUncopied =
+                estimateTextTokens(
+                  attachedFileLine({ copiedPath: undefined, file }),
+                ) + inlined;
+              expect(estimated).toBeGreaterThanOrEqual(hydratedCopied);
+              expect(estimated).toBeGreaterThanOrEqual(hydratedUncopied);
+              return part;
+            });
             const userMsg: ChatMessage = {
               id: `u_${turnIndex}`,
               role: "user",
@@ -1787,7 +1968,7 @@ describe("historyWithoutSummary", () => {
               MESSAGE_OVERHEAD_TOKENS +
               estimateTextTokens(turn.userText) +
               fileParts.reduce(
-                (sum, part) => sum + estimateAttachmentPathLineTokens(part),
+                (sum, part) => sum + estimateComputerAttachmentTokens(part),
                 0,
               );
             expectedTokens +=

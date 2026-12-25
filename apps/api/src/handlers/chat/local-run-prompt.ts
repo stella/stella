@@ -5,6 +5,7 @@ import {
   CHAT_ENTITY_HREF_TEMPLATE,
   CHAT_WORKSPACE_HREF_TEMPLATE,
 } from "@stll/api-contract";
+import { desktopRunnerAttachmentPath } from "@stll/api-contract/desktop-runner";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
@@ -25,6 +26,10 @@ import {
   quotedPromptName,
   sanitizePromptLine,
 } from "@/api/lib/prompt-safety";
+import {
+  MAX_FILENAME_LENGTH,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import type {
   RegisteredMcpToolInput,
   RegisteredMcpToolName,
@@ -527,3 +532,30 @@ export const buildLocalRunActiveTemplatePrompt = ({
     ],
     separator: "\n",
   });
+
+export const localRunFilePath = (file: {
+  fileName: string;
+  id: string;
+}): string =>
+  desktopRunnerAttachmentPath(file.id, sanitizeFilename(file.fileName));
+
+/**
+ * What a run on the computer is told of an attached file: its path in the run
+ * folder when copied for this turn, or the notice that only the newest files
+ * were copied.
+ */
+export const attachedFileLine = ({
+  copiedPath,
+  file,
+}: {
+  copiedPath: string | undefined;
+  file: { fileName: string; id: string };
+}): string => {
+  const name = quotedPromptName({
+    maxLength: MAX_FILENAME_LENGTH,
+    text: file.fileName,
+  });
+  return copiedPath === undefined
+    ? `Attached file ${name} was not copied for this turn, which takes only the newest files. If an earlier turn copied it, it is in your folder at ${localRunFilePath(file)}; otherwise you do not have the file itself: say so when it matters, and ask the user to attach it again.`
+    : `Attached file ${name} is in your folder at ${copiedPath}.`;
+};

@@ -61,10 +61,7 @@ import {
   type ChatLocalRunModel,
   chatLocalRunModelSchema,
 } from "@stll/api-contract/chat-run-target";
-import {
-  desktopRunnerAttachmentPath,
-  MAX_RUN_ATTACHMENTS,
-} from "@stll/api-contract/desktop-runner";
+import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import {
   readPresent,
@@ -88,7 +85,7 @@ import {
 import { NO_ANSWER_QUOTE_CHECKER } from "@/api/handlers/chat/answer-quote-checks";
 import type { AnswerQuoteChecker } from "@/api/handlers/chat/answer-quote-checks";
 import { modelAcceptsDocumentAttachment } from "@/api/handlers/chat/attachment-modality";
-import { chatUploadMimeType } from "@/api/handlers/chat/attachment-validation";
+import { localRunInlinesAttachmentText } from "@/api/handlers/chat/attachment-validation";
 import {
   chunkCarriesAnswer,
   snapshotMessageAddsAnswer,
@@ -174,6 +171,10 @@ import {
   type LocalChatRun,
   reportsSessionNotResumed,
 } from "@/api/handlers/chat/local-run-chunks";
+import {
+  attachedFileLine,
+  localRunFilePath,
+} from "@/api/handlers/chat/local-run-prompt";
 import {
   createLoopRecoverySystemPrompt,
   detectModelLoop,
@@ -262,10 +263,7 @@ import type {
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
-import {
-  canHydrateFilePartAsPlainText,
-  hydrateFilePart,
-} from "@/api/handlers/chat/upload-files";
+import { hydrateFilePart } from "@/api/handlers/chat/upload-files";
 import type { VisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
@@ -366,17 +364,13 @@ import {
 import type { PromptCacheMetricSurface } from "@/api/lib/observability/request-metrics";
 import { emitRequestStage } from "@/api/lib/observability/request-metrics";
 import { observeServerError } from "@/api/lib/observability/server-error-answer";
-import { quotedPromptName } from "@/api/lib/prompt-safety";
 import { providerSafeJsonSchemaOptionsForTanStackProvider } from "@/api/lib/provider-safe-json-schema";
 import {
   ActionAdmissionError,
   actionAdmissionRefusal,
 } from "@/api/lib/rate-limit/action-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
-import {
-  MAX_FILENAME_LENGTH,
-  sanitizeFilename,
-} from "@/api/lib/sanitize-filename";
+import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import type { SseStreamBinding } from "@/api/lib/sse";
 import {
   providerRequestScope,
@@ -6819,9 +6813,6 @@ type HydrateMessagesProps = {
   zipNameCodePage: ZipNameCodePage;
 };
 
-const localRunFilePath = (file: Pick<StoredUserFile, "fileName" | "id">) =>
-  desktopRunnerAttachmentPath(file.id, sanitizeFilename(file.fileName));
-
 /** What a completion run's model takes as input beside text. */
 const COMPLETION_ATTACHMENT_MIME_TYPES = new Set([
   "image/png",
@@ -6928,24 +6919,6 @@ const persistAttachmentTextCacheWrites = async ({
   });
 };
 
-/**
- * What a run on the computer is told of an attached file, from the list of
- * the copies it gets.
- */
-const attachedFileLine = (
-  file: StoredUserFile,
-  copied: readonly LocalRunAttachment[],
-): string => {
-  const name = quotedPromptName({
-    maxLength: MAX_FILENAME_LENGTH,
-    text: file.fileName,
-  });
-  const copy = copied.find(({ fileId }) => fileId === file.id);
-  return copy === undefined
-    ? `Attached file ${name} was not copied for this turn, which takes only the newest files. If an earlier turn copied it, it is in your folder at ${localRunFilePath(file)}; otherwise you do not have the file itself: say so when it matters, and ask the user to attach it again.`
-    : `Attached file ${name} is in your folder at ${copy.path}.`;
-};
-
 export const hydrateMessages = async ({
   filesPlace,
   messages,
@@ -6986,12 +6959,20 @@ export const hydrateMessages = async ({
         }
 
         if (filesPlace.type === "in_run_folder") {
+          const copy = filesPlace.copied.find(
+            ({ fileId: copiedFileId }) => copiedFileId === userFile.id,
+          );
           parts.push(
-            createChatTextPart(attachedFileLine(userFile, filesPlace.copied)),
+            createChatTextPart(
+              attachedFileLine({
+                copiedPath: copy?.path,
+                file: userFile,
+              }),
+            ),
           );
           // An image or PDF stays out of the run's stored messages: the agent
           // reads the copy. Text it could not extract without tools stays too.
-          if (!canHydrateFilePartAsPlainText(chatUploadMimeType(userFile))) {
+          if (!localRunInlinesAttachmentText(userFile)) {
             continue;
           }
         }

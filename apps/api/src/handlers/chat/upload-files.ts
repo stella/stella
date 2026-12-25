@@ -28,6 +28,7 @@ import {
 import {
   CHAT_MAX_FILE_BYTES,
   chatUploadMimeType,
+  isPlainTextChatFileMimeType,
 } from "@/api/handlers/chat/attachment-validation";
 import {
   createChatAttachmentPart,
@@ -456,10 +457,8 @@ export type HydratedFilePart =
       type: "rawOverride";
     };
 
-export const canHydrateFilePartAsPlainText = (mimeType: string): boolean => {
-  const source = chatFileSource(mimeType);
-  return source !== undefined && source !== "native";
-};
+export const canHydrateFilePartAsPlainText = (mimeType: string): boolean =>
+  isPlainTextChatFileMimeType(mimeType);
 
 export const createRawChatFilePart = ({
   bytes,
