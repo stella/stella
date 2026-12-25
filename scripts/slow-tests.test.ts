@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   findSlowTests,
   loggedTests,
@@ -7,6 +9,7 @@ import {
   MIN_MEASURED_RUNS,
   runnerLimitMs,
   slowTestSummary,
+  testJobsOfRuns,
 } from "./slow-tests";
 
 const stamped = (lines: readonly string[]) =>
@@ -114,4 +117,35 @@ test("each runner's own limit applies to its files", () => {
       FILE,
     ].map(runnerLimitMs),
   ).toEqual([30_000, 35_000, 30_000, 5000]);
+});
+
+test("a title that holds the separator keeps its own limit", () => {
+  const name = "date > (after, positive)";
+  const runs = [15_100, 15_200, 15_300].map((ms) =>
+    loggedTests(
+      stamped([
+        "##[group]src/a.test.ts:",
+        `(pass) dates > ${name} [${ms.toFixed(2)}ms]`,
+      ]),
+    ),
+  );
+  const { slow, unread } = findSlowTests({
+    measured: measuredTests(runs),
+    files: [FILE],
+    readSource: () => `test(${JSON.stringify(name)}, () => work(), 20_000);`,
+  });
+  expect(unread).toEqual([]);
+  expect(slow.map(({ limitMs }) => limitMs)).toEqual([20_000]);
+});
+
+test("a run that skipped its suites does not take the place of a full one", async () => {
+  const testJobs = async (run: string) =>
+    await Promise.resolve(run.startsWith("skipped") ? [] : [{ run, id: 1 }]);
+  const runs = ["skipped-1", "a", "skipped-2", "skipped-3", "b", "c", "d"];
+  const jobs = await testJobsOfRuns(runs, 3, testJobs);
+  expect(jobs.map(({ run }) => run)).toEqual(["a", "b", "c"]);
+  const refused = await rejectionOf(
+    testJobsOfRuns(["a", "skipped-1", "b"], 3, testJobs),
+  );
+  expect(String(refused)).toContain("Only 2 of the last 3 runs");
 });

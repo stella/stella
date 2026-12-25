@@ -34,6 +34,8 @@ import {
 export const MIN_MEASURED_RUNS = 3;
 const DEFAULT_RUNS = 8;
 const CONCURRENT_REQUESTS = 8;
+/** Runs without test jobs are passed over, so list more than are needed. */
+const LISTED_RUNS = 100;
 /** No limit in use makes a faster test worth reading its source for. */
 const MIN_REPORTED_MS = 500;
 const TEST_JOB = /^(?:ci-tests|ci-checks|postgres-service-suites)\b/u;
@@ -111,7 +113,7 @@ export const runnerLimitMs = (file: string): number => {
   if (file.startsWith("apps/api/")) {
     return API_TEST_TIMEOUT_MS;
   }
-  if (file.startsWith("scripts/") || file.startsWith("packages/scripts/")) {
+  if (file.startsWith("scripts/")) {
     return SCRIPT_TEST_TIMEOUT_MS;
   }
   return file.startsWith(".oxlint-plugins/") ? 30_000 : BUN_TEST_TIMEOUT_MS;
@@ -154,15 +156,22 @@ export const findSlowTests = ({
       continue;
     }
     const logged = test.file.replace(/^(?:\.{1,2}\/)+/u, "");
-    const name = test.name.split(" > ").at(-1) ?? test.name;
+    // A title may hold the separator too, so the longest declared ending counts.
+    const parts = test.name.split(" > ");
+    const names = parts.map((_, index) => parts.slice(index).join(" > "));
     const candidates = (
       byBasename.get(path.posix.basename(logged)) ?? []
     ).filter((file) => file === logged || file.endsWith(`/${logged}`));
     const declared = candidates.flatMap((file) => {
       const runnerMs = runnerLimitMs(file);
       const source = readSource(file);
-      const limitMs = limitByName({ file, source, name, runnerMs });
-      return limitMs === undefined ? [] : [{ file, limitMs }];
+      for (const name of names) {
+        const limitMs = limitByName({ file, source, name, runnerMs });
+        if (limitMs !== undefined) {
+          return [{ file, limitMs }];
+        }
+      }
+      return [];
     });
     const [only, ...others] = declared;
     if (only !== undefined && others.length === 0) {
@@ -232,6 +241,36 @@ const gh = async (...args: string[]): Promise<string> => {
 };
 
 const jobsSchema = v.array(v.object({ id: v.number(), name: v.string() }));
+type TestJob = { run: string; id: number };
+
+/**
+ * The test jobs of the first runs that have any: a scheduled run skips its
+ * suites when main has not changed since the last one.
+ */
+export const testJobsOfRuns = async (
+  runs: readonly string[],
+  count: number,
+  testJobs: (run: string) => Promise<TestJob[]>,
+): Promise<TestJob[]> => {
+  let found: TestJob[][] = [];
+  for (
+    let from = 0;
+    from < runs.length && found.length < count;
+    from += count
+  ) {
+    const batch = await mapWithConcurrency({
+      items: runs.slice(from, from + count),
+      limit: CONCURRENT_REQUESTS,
+      operation: testJobs,
+    });
+    found = found.concat(batch.filter((jobs) => jobs.length > 0));
+  }
+  return found.length < MIN_MEASURED_RUNS
+    ? panic(
+        `Only ${found.length} of the last ${runs.length} runs on main ran tests; ${MIN_MEASURED_RUNS} are needed`,
+      )
+    : found.slice(0, count).flat();
+};
 
 /** The tests of the newest green full runs on main, one list per run. */
 const downloadRuns = async (count: number): Promise<LoggedTest[][]> => {
@@ -239,14 +278,14 @@ const downloadRuns = async (count: number): Promise<LoggedTest[][]> => {
     process.env["GITHUB_REPOSITORY"] ?? panic("GITHUB_REPOSITORY is not set");
   const listed = await gh(
     "api",
-    `repos/${repository}/actions/workflows/main-heavy.yml/runs?status=success&event=schedule&per_page=${count}`,
+    `repos/${repository}/actions/workflows/main-heavy.yml/runs?status=success&event=schedule&per_page=${LISTED_RUNS}`,
     "--jq",
     ".workflow_runs[].id",
   );
-  const jobs = await mapWithConcurrency({
-    items: listed.split("\n").filter((id) => id !== ""),
-    limit: CONCURRENT_REQUESTS,
-    operation: async (run) => {
+  const jobs = await testJobsOfRuns(
+    listed.split("\n").filter((id) => id !== ""),
+    count,
+    async (run) => {
       const pages = await gh(
         "api",
         "--paginate",
@@ -264,9 +303,9 @@ const downloadRuns = async (count: number): Promise<LoggedTest[][]> => {
         )
         .map(({ id }) => ({ run, id }));
     },
-  });
+  );
   const logs = await mapWithConcurrency({
-    items: jobs.flat(),
+    items: jobs,
     limit: CONCURRENT_REQUESTS,
     operation: async ({ run, id }) => ({
       run,
