@@ -319,13 +319,21 @@ export const standingGap = ({
   return userId === null ? { type: "no_acting_member" } : null;
 };
 
+/** One action of these asks for many completions, some of them at once. */
+const KINDS_OF_MANY_COMPLETIONS: ReadonlySet<ActionKind> = new Set([
+  "documents.describe",
+  "report-export.background",
+  "report-export.start",
+  "templates.fill",
+]);
+
 /**
  * How many completions the member may have open on their computers for one more
- * of this kind to start. A request asks for many descriptions at once and then
- * waits for its own answer, so descriptions leave one place free for it.
+ * of this kind to start. An action of many completions leaves one place free
+ * for what the member asks for meanwhile.
  */
 export const openCompletionCeiling = (actionKind: ActionKind): number =>
-  actionKind === "documents.describe"
+  KINDS_OF_MANY_COMPLETIONS.has(actionKind)
     ? MAX_OPEN_COMPLETIONS_PER_MEMBER - 1
     : MAX_OPEN_COMPLETIONS_PER_MEMBER;
 

@@ -4,6 +4,7 @@ import type * as v from "valibot";
 import type { ModelTask } from "@stll/ai-catalog";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 import type { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 import type { PermissionInput } from "@stll/permissions";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -11,12 +12,19 @@ import type { UsageServiceTier } from "@/api/db/schema";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
+  accessGapOf,
   actionComputerSide,
+  type CallCloudOptions,
+  cloudSideOfCall,
+  type ComputerGap,
   refusalBeforeStart,
 } from "@/api/lib/ai-execution/action-place";
 import {
   completionDepsOfRequest,
+  createCompletionSession,
+  type CustomerCompletionDeps,
   type CustomerObjectDeps,
+  type CustomerTextDeps,
   generateCustomerObject,
   ranOnOf,
   REQUEST_ANSWER_MS,
@@ -29,12 +37,15 @@ import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack
 import type { MemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readableMattersOfMember } from "@/api/lib/db/member-authority";
-import type { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
+import {
+  ActionUnavailableError,
+  refusedByCloud,
+} from "@/api/lib/errors/action-unavailable-error";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 
-type OpenMemberActionOptions = {
+export type OpenMemberActionOptions = {
   actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
   task: ModelTask;
   organizationId: SafeId<"organization">;
@@ -272,3 +283,277 @@ const requireMattersReadable = async ({
         }),
       );
 };
+
+/**
+ * How long the calls of one request may use the member's computer. What the
+ * request still does with the answers comes after them, and all of it ends
+ * before the load balancer does.
+ */
+const REQUEST_COMPUTER_MS = 45_000;
+/**
+ * The same where a cloud model stands behind the computer: the calls left
+ * over then still have time there.
+ */
+const REQUEST_COMPUTER_BEFORE_CLOUD_MS = 25_000;
+/** The most one call of a request waits for the computer before the cloud. */
+const COMPUTER_BEFORE_CLOUD_MS = 20_000;
+/** Less than this leaves a computer no time to answer. */
+const MIN_COMPUTER_ANSWER_MS = 3000;
+/** How long one call of background work waits for the computer, its queue there included. */
+const BACKGROUND_ANSWER_MS = 5 * 60_000;
+
+/** How the calls of one action share the member's time and place. */
+type MemberCallsMode =
+  /** A request waits: the calls share its time, and each takes what it can. */
+  | "request"
+  /**
+   * Nobody waits: a result comes from one place. The first answer settles it,
+   * and a computer that stops ends the whole action.
+   */
+  | "background";
+
+/** The owner's collaborators, with a cloud generation where a caller names one. */
+export type MemberCallsDeps = CustomerCompletionDeps &
+  Partial<
+    Pick<CustomerTextDeps, "generateText"> &
+      Pick<CustomerObjectDeps, "generateObject">
+  >;
+
+/** What one call passes to the owner beside its own request. */
+export type MemberCall = {
+  deps: MemberCallsDeps;
+  place: Pick<
+    CallCloudOptions,
+    "cloudRefusal" | "orgAIConfigStatus" | "storedChat"
+  >;
+  /** Whether a cloud model may still take this call. */
+  cloudAnswers: boolean;
+  /** For the computer and the cloud together; undefined for no limit. */
+  deadlineMs: number | undefined;
+};
+
+/** The model calls of one action, on one computer or in the cloud. */
+export type MemberCalls = {
+  /** Make one call; its error is the refusal of a call nothing can run. */
+  run: <T>(
+    call: (options: MemberCall) => Promise<T>,
+  ) => Promise<Result<T, unknown>>;
+  /** Why the last refused call was refused; null while none was. */
+  refusal: () => ActionUnavailableError | null;
+};
+
+export type OpenMemberCallsOptions = Omit<
+  OpenMemberActionOptions,
+  "completionDeps" | "getOrgAISettings"
+> & {
+  settings: AIWorkSettings;
+  mode: MemberCallsMode;
+  /** The matters the calls read, and what the member needs there; null for none. */
+  reads: MattersRead | null;
+  completionDeps: (safeDb: SafeDb) => MemberCallsDeps;
+};
+
+/** Reads whether a member's computer may still be asked, right before it is. */
+const beforeEachRun =
+  (
+    { readAccess, readSeat }: CustomerCompletionDeps,
+    {
+      organizationId,
+      reads,
+      safeDb,
+      userId,
+    }: Pick<
+      OpenMemberCallsOptions,
+      "organizationId" | "reads" | "safeDb" | "userId"
+    >,
+  ) =>
+  async (): Promise<Result<ComputerGap | null, HandlerError | SafeDbError>> => {
+    const owner = { organizationId, userId };
+    const gap = accessGapOf(await readAccess(owner));
+    if (gap !== null) {
+      return Result.ok(gap);
+    }
+    const seat = await readSeat(owner);
+    if (Result.isError(seat)) {
+      return Result.err(refusedByCloud({ type: "barred" }, seat.error));
+    }
+    if (reads === null) {
+      return Result.ok(null);
+    }
+    const access = await requireMattersReadable({ ...reads, ...owner, safeDb });
+    if (Result.isError(access)) {
+      return Result.err(
+        HandlerError.is(access.error)
+          ? refusedByCloud({ type: "barred" }, access.error)
+          : access.error,
+      );
+    }
+    return Result.ok(null);
+  };
+
+/** What work that began on a computer says once it may not go on there. */
+const keptOnComputer = () =>
+  new HandlerError({
+    code: CHAT_LOCAL_RUN_REFUSAL.unavailable,
+    status: 409,
+    message:
+      "AI on your computer was turned off while this ran there. Start it again.",
+  });
+
+/**
+ * Open an action that asks a model many times, in a member's request or in
+ * work the member started. Its calls share one computer and leave a place
+ * there free: a surplus call waits for its turn where no cloud model stands
+ * behind the computer, and access is read again right before each run.
+ *
+ * `refusal` says why nothing can run now, as at every member action. A full
+ * computer is no reason, since the calls wait for it.
+ */
+export const openMemberCalls = async ({
+  actionKind,
+  completionDeps,
+  mode,
+  organizationId,
+  reads,
+  safeDb,
+  settings: { orgAIConfig, orgAIConfigStatus },
+  task,
+  userId,
+}: OpenMemberCallsOptions): Promise<{
+  calls: MemberCalls;
+  refusal: ActionUnavailableError | null;
+}> => {
+  const base = completionDeps(safeDb);
+  const openedAt = base.now();
+  const session = createCompletionSession();
+  const deps: MemberCallsDeps = {
+    ...base,
+    session,
+    whenBusy: "wait",
+    beforeRun: beforeEachRun(base, { organizationId, reads, safeDb, userId }),
+  };
+  const cloud = {
+    dataClass: "customer",
+    orgAIConfig,
+    orgAIConfigStatus,
+    storedChat: null,
+    task,
+  } as const;
+  // Without the session: a computer that is full now is read again later.
+  const refused = await refusalBeforeStart(
+    { ...base, session: null },
+    { ...cloud, actionKind, organizationId, userId },
+  );
+  const cloudUsable = cloudSideOfCall(base.readCloud, cloud).type === "usable";
+  const state: {
+    first: Promise<unknown> | null;
+    refusal: ActionUnavailableError | null;
+  } = { first: null, refusal: null };
+
+  /** Background work whose first answer came from the computer stays there. */
+  const pinned = () =>
+    mode === "background" && session.ranOn()?.target === "desktop";
+
+  const deadlineOf = (cloudAnswers: boolean): number | undefined => {
+    switch (mode) {
+      case "background":
+        return cloudAnswers ? undefined : BACKGROUND_ANSWER_MS;
+      case "request": {
+        const left = Math.floor(
+          openedAt +
+            (cloudAnswers
+              ? REQUEST_COMPUTER_BEFORE_CLOUD_MS
+              : REQUEST_COMPUTER_MS) -
+            base.now(),
+        );
+        if (left < MIN_COMPUTER_ANSWER_MS) {
+          session.stop({ type: "timed_out" });
+        }
+        // The owner gives the computer half of what the cloud shares.
+        return cloudAnswers
+          ? 2 *
+              Math.max(
+                MIN_COMPUTER_ANSWER_MS,
+                Math.min(COMPUTER_BEFORE_CLOUD_MS, left),
+              )
+          : Math.max(MIN_COMPUTER_ANSWER_MS, left);
+      }
+      default:
+        mode satisfies never;
+        return panic("Unknown mode of a member's calls");
+    }
+  };
+
+  const runNow = async <T>(
+    call: (options: MemberCall) => Promise<T>,
+  ): Promise<Result<T, unknown>> => {
+    // Unfinished background work is thrown away: no later call may start.
+    if (mode === "background" && state.refusal !== null) {
+      return Result.err(state.refusal);
+    }
+    const stays = pinned();
+    const cloudAnswers = cloudUsable && !stays;
+    const deadlineMs = deadlineOf(cloudAnswers);
+    const attempted = await Result.tryPromise({
+      try: async () =>
+        await call({
+          deps,
+          place: {
+            orgAIConfigStatus,
+            storedChat: null,
+            cloudRefusal: stays ? keptOnComputer() : undefined,
+          },
+          cloudAnswers,
+          deadlineMs,
+        }),
+      catch: (error: unknown) => error,
+    });
+    if (Result.isOk(attempted)) {
+      if (mode === "background" && session.ranOn()?.target === "cloud") {
+        // The same place for the rest, whatever a computer reports by then.
+        session.stop({ type: "failed" });
+      }
+      return attempted;
+    }
+    const { error } = attempted;
+    if (!(error instanceof ActionUnavailableError)) {
+      return attempted;
+    }
+    state.refusal = refusalOfStopped(error, cloudUsable);
+    return Result.err(state.refusal);
+  };
+
+  return {
+    refusal: refused?.reason.type === "busy" ? null : refused,
+    calls: {
+      refusal: () => state.refusal,
+      run: async (call) => {
+        if (mode === "request") {
+          return await runNow(call);
+        }
+        // The first call alone settles the place for those that follow it.
+        if (state.first === null) {
+          const first = runNow(call);
+          state.first = first;
+          return await first;
+        }
+        await state.first;
+        return await runNow(call);
+      },
+    },
+  };
+};
+
+/**
+ * The refusal of a call kept on the computer although the organization has a
+ * cloud model: a switched-off computer's own text would say it has none.
+ */
+const refusalOfStopped = (
+  error: ActionUnavailableError,
+  cloudUsable: boolean,
+): ActionUnavailableError =>
+  cloudUsable &&
+  (error.reason.type === "organization_off" ||
+    error.reason.type === "feature_off")
+    ? refusedByCloud(error.reason, keptOnComputer())
+    : error;

@@ -33,6 +33,7 @@ import {
   type MemberRunner,
 } from "@/api/lib/desktop-runner/store";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const USER = asTestRaw<SafeId<"user">>("user-1");
@@ -188,7 +189,7 @@ const deps = (
 const ACTION = { ...OWNER, actionKind: "entities.suggest-placements" } as const;
 
 describe("the computer side of an action", () => {
-  test("descriptions leave one of the member's places free for other work", async () => {
+  test("work of many completions leaves one of the member's places free for other work", async () => {
     const { deps: working } = deps();
     const withOpen = (open: number): ComputerSideDeps => ({
       ...working,
@@ -198,14 +199,18 @@ describe("the computer side of an action", () => {
           await Promise.resolve(Result.ok(open)),
       },
     });
-    const sideOf = async (
-      actionKind: "documents.describe" | "entities.suggest-placements",
-      open: number,
-    ) =>
+    const sideOf = async (actionKind: ActionKind, open: number) =>
       (await readComputerSide(withOpen(open), { ...OWNER, actionKind })).type;
     const last = MAX_OPEN_COMPLETIONS_PER_MEMBER - 1;
-    expect(await sideOf("documents.describe", last - 1)).toBe("computer");
-    expect(await sideOf("documents.describe", last)).toBe("gap");
+    for (const kind of [
+      "documents.describe",
+      "report-export.background",
+      "report-export.start",
+      "templates.fill",
+    ] as const) {
+      expect(await sideOf(kind, last - 1)).toBe("computer");
+      expect(await sideOf(kind, last)).toBe("gap");
+    }
     expect(await sideOf("entities.suggest-placements", last)).toBe("computer");
   });
 
