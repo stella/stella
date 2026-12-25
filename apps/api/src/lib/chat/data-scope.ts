@@ -7,6 +7,7 @@ import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { assertChatRowBeforeMatterRows } from "@/api/lib/db/aggregate-lock";
 
 type ExpandThreadDataScopeInput = {
   safeDb: SafeDb;
@@ -45,6 +46,7 @@ const lockThreadDataScopeOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<SafeId<"workspace">[]> => {
+  assertChatRowBeforeMatterRows(tx, threadId);
   const lockedThread = (
     await tx
       .select({ dataWorkspaceIds: chatThreads.dataWorkspaceIds })
