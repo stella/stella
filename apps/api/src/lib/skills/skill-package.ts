@@ -230,6 +230,20 @@ export type SkillPackageFetchContext = {
   githubTrees: Map<string, Promise<GithubTreeResult>>;
 };
 
+let registeredFetch: typeof safeOutboundFetchBytes | undefined;
+
+/**
+ * Sends the requests for skill sources through another fetcher. Only the
+ * test stack's preload (`scripts/answer-skill-sources.ts`) and its test call
+ * this, so the stand-in for GitHub stays out of the production dependency
+ * graph.
+ */
+export const registerSkillSourceFetch = (
+  fetchBytes: typeof safeOutboundFetchBytes,
+): void => {
+  registeredFetch = fetchBytes;
+};
+
 type CreateSkillPackageFetchContextOptions = {
   permit: ThirdPartyOutboundPermit;
   limits?: {
@@ -243,7 +257,7 @@ type CreateSkillPackageFetchContextOptions = {
 export const createSkillPackageFetchContext = ({
   permit,
   limits,
-  fetchBytes = safeOutboundFetchBytes,
+  fetchBytes = registeredFetch ?? safeOutboundFetchBytes,
   publicGithubToken,
 }: CreateSkillPackageFetchContextOptions): SkillPackageFetchContext => ({
   requestBudget: {

@@ -38,6 +38,7 @@ const tags = {
   skillFiles: "@core-skill-files",
   skillBlindTest: "@core-skill-blind-test",
   recording: "@core-recording-transcript",
+  catalogueSkill: "@core-catalogue-skill",
 } as const;
 
 /**
@@ -63,6 +64,9 @@ const storedTeamSkill = v.object({
   enabled: v.literal(true),
 });
 
+const catalogueEntries = v.object({
+  entries: v.array(v.object({ installState: v.string(), slug: v.string() })),
+});
 const blindTestList = v.object({
   tests: v.array(v.object({ id: v.string() })),
 });
@@ -132,6 +136,7 @@ export const chatArea = {
     ],
     [tags.template]: savedTemplate,
     [tags.templateAiEdit]: ["send", ...savedTemplate],
+    [tags.catalogueSkill]: ["add-catalogue-skill", "navigation", "catalogue"],
     [tags.teamSkill]: [
       "update-skill",
       "update-skill",
@@ -392,6 +397,16 @@ export const chatArea = {
         /^POST \/v1\/skills\/(?<skillId>[^/]+)\/proposals\/[^/]+\/review$/u,
       domain: "skills",
     },
+    "add-catalogue-skill": {
+      pattern: /^POST \/v1\/catalogue\/install-skill$/u,
+      domain: "catalogue",
+      creates: {
+        target: "skillSlug",
+        id: responseId(
+          "slug" satisfies keyof ApiOk<"v1/catalogue/install-skill", "post">,
+        ),
+      },
+    },
     "start-skill": {
       pattern: /^POST \/v1\/skills\/from-blueprint$/u,
       domain: "skills",
@@ -545,6 +560,20 @@ export const chatArea = {
       accepts: ({ value, targets }) => {
         const skill = v.safeParse(storedTeamSkill, value);
         return skill.success && skill.output.id === targets.get("skillId");
+      },
+    },
+    // Counts only once the catalogue names the added skill as installed.
+    catalogue: {
+      pattern: /^GET \/v1\/catalogue$/u,
+      accepts: ({ value, targets }) => {
+        const listed = v.safeParse(catalogueEntries, value);
+        return (
+          listed.success &&
+          listed.output.entries.some(
+            ({ installState, slug }) =>
+              installState === "installed" && slug === targets.get("skillSlug"),
+          )
+        );
       },
     },
     "skill-blind-test": {
