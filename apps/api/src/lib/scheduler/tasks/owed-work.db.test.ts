@@ -66,6 +66,7 @@ import {
   RUN_OWED_WORK_TASK,
 } from "@/api/lib/scheduler/tasks/owed-work";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { grantedFeatureSnapshot } from "@/api/tests/helpers/feature-grants";
@@ -257,7 +258,9 @@ test("a flow an upload triggers starts later, once", async () => {
     enabled: true,
     createdByUserId: ids.userA1,
   });
-  const queue = spyOn(flowQueue, "enqueueFlowStep").mockResolvedValue();
+  const queue = spyOn(flowQueue, "enqueueFlowStep").mockImplementation(
+    committedEnqueue("enqueueFlowStep", async () => {}),
+  );
   const runs = async () =>
     await testDb
       .select({ id: flowRuns.id })
