@@ -5,7 +5,9 @@ import type { ChatSendRequest } from "@stll/api-contract/chat";
 import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatLocalRunTarget,
+  type ChatRunPlace,
   type ChatRunTarget,
+  runsInPlace,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_THREAD_CONTEXT_MODE,
@@ -15,6 +17,7 @@ import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runne
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatMessages, chatThreads } from "@/api/db/schema";
+import { refuseChatTurn } from "@/api/handlers/chat/chat-message-persistence";
 import type { ChatThreadModelSelection } from "@/api/handlers/chat/cloud-turn-model";
 import {
   EMPTY_CHAT_HISTORY_SNAPSHOT,
@@ -36,7 +39,7 @@ import { shouldRefreshEmptyThreadTitle } from "@/api/lib/ai-generation/thread-ti
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { chatRunTargetOf } from "@/api/lib/chat/run-target";
+import { chatRunTargetOf, hasStoredRunTarget } from "@/api/lib/chat/run-target";
 import {
   CHAT_THREAD_RUN_TARGETS,
   type ChatThreadWriteAccess,
@@ -91,6 +94,11 @@ type ThreadValidationState = {
   modelSelection: ChatThreadModelSelection;
   /** Where the thread runs its turns; cloud for a thread the send creates. */
   runTarget: ChatRunTarget;
+  /**
+   * The same once a message or the member's choice settled it; null while the
+   * chat has neither and the send says where it starts.
+   */
+  settledRunTarget: ChatRunTarget | null;
   /** Every name the thread's history holds. */
   threadNames: ChatThreadNamesRead;
   webSearchEnabled: boolean;
@@ -189,6 +197,7 @@ export const readThreadValidationState = async ({
         modelSelection: { chatModel: null, chatReasoningEffort: null },
         persistedMessage: null,
         runTarget: CHAT_CLOUD_RUN_TARGET,
+        settledRunTarget: null,
         threadNames: EMPTY_CHAT_THREAD_NAMES_READ,
         webSearchEnabled: false,
         writeAccess: OWN_PRIVATE_THREAD,
@@ -220,6 +229,7 @@ export const readThreadValidationState = async ({
         hasMessages: hasMessages || writeAccess.writer.type !== "owner",
       },
     });
+    const runTarget = chatRunTargetOf(thread);
     return Result.ok({
       activeSkill: activeSkill ?? undefined,
       modelSelection: {
@@ -233,12 +243,29 @@ export const readThreadValidationState = async ({
               content: persistedMessage.content,
               role: persistedMessage.role,
             },
-      runTarget: chatRunTargetOf(thread),
+      runTarget,
+      settledRunTarget:
+        hasMessages || hasStoredRunTarget(thread) ? runTarget : null,
       threadNames,
       webSearchEnabled: thread.webSearchEnabled,
       writeAccess,
     });
   });
+
+type RefuseUnshownPlaceOptions = {
+  /** Where the client showed that the chat runs; undefined: it did not say. */
+  shown: ChatRunPlace | undefined;
+  settled: ThreadValidationState["settledRunTarget"];
+};
+
+/** Refuses a message whose chat has moved since its member was shown a place. */
+export const refuseUnshownPlace = ({
+  settled,
+  shown,
+}: RefuseUnshownPlaceOptions): Result<void, HandlerError<409>> =>
+  settled === null || shown === undefined || runsInPlace(settled, shown)
+    ? Result.ok(undefined)
+    : Result.err(refuseChatTurn("history-changed"));
 
 type ChatThreadRecord = {
   /** Who sends (the owner or a co-worker) and what the turn may draw on. */

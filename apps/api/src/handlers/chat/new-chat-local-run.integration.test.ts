@@ -13,6 +13,7 @@ import {
   CHAT_CLOUD_RUN_TARGET,
   chatCloudRunTarget,
   type ChatLocalRunTarget,
+  type ChatRunPlace,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
@@ -21,6 +22,7 @@ import {
   type DesktopRunnerHarnessReport,
   MAX_RUN_ATTACHMENTS,
 } from "@stll/api-contract/desktop-runner";
+import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestState } from "@stll/test-state";
 
@@ -295,6 +297,7 @@ const firstSend = (
     pinned = [],
     runId,
     runMode,
+    shownPlace,
     text = "Run the tests",
   }: {
     /** The files the message carries, oldest first. */
@@ -309,6 +312,8 @@ const firstSend = (
     pinned?: SafeId<"workspace">[];
     runId?: string;
     runMode?: "agent";
+    /** Where the client showed the member that the chat runs. */
+    shownPlace?: ChatRunPlace;
     text?: string;
   } = {},
 ): SendMessageCtx => {
@@ -323,6 +328,7 @@ const firstSend = (
     runId: runId ?? `run-${message.id}`,
     ...(runTarget === undefined ? {} : { runTarget }),
     ...(runMode === undefined ? {} : { runMode }),
+    ...(shownPlace === undefined ? {} : { shownPlace }),
     sendMode: CHAT_SEND_MODE.rawOverride,
     threadId,
     ...(opened === undefined
@@ -394,6 +400,56 @@ const storedTurnId = async (threadId: SafeId<"chatThread">) =>
       .from(chatTurns)
       .where(eq(chatTurns.threadId, threadId))
   ).at(0)?.id;
+
+describe("a message that says where its chat was shown to run", () => {
+  const COMPUTER: ChatRunPlace = { kind: "local", harness: "codex" };
+  const CLOUD: ChatRunPlace = { kind: "cloud" };
+  const send = async (...args: Parameters<typeof firstSend>) =>
+    await sendMessage.handler(firstSend(...args));
+  const messageCount = async (threadId: SafeId<"chatThread">) =>
+    await testDb.$count(chatMessages, eq(chatMessages.threadId, threadId));
+
+  test.each([
+    { runsOn: CODEX, elsewhere: CLOUD, here: COMPUTER },
+    { runsOn: chatCloudRunTarget("ask"), elsewhere: COMPUTER, here: CLOUD },
+  ])(
+    "is refused once the chat runs on $runsOn.kind, and taken there when it says so",
+    async ({ elsewhere, here, runsOn }) => {
+      const threadId = newThreadId();
+      await testDb.insert(chatThreads).values({
+        id: threadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        title: CHAT_THREAD_PLACEHOLDER_TITLE,
+        ...storedChatRunTarget(runsOn),
+      });
+
+      // Naming a target moves no chat its member was shown elsewhere either.
+      for (const named of [undefined, CODEX, CHAT_CLOUD_RUN_TARGET]) {
+        expect(
+          await send(threadId, named, { shownPlace: elsewhere }),
+        ).toMatchObject({
+          code: 409,
+          response: { code: CHAT_HISTORY_CHANGED_ERROR_CODE },
+        });
+      }
+      expect(await messageCount(threadId)).toBe(0);
+      expect(await storedRunTarget(threadId)).toEqual(runsOn);
+
+      expect(
+        await send(threadId, undefined, { shownPlace: here }),
+      ).toBeInstanceOf(Response);
+      expect(await messageCount(threadId)).toBeGreaterThan(0);
+      expect(await storedRunTarget(threadId)).toEqual(runsOn);
+    },
+  );
+
+  test("starts a chat nobody chose a place for where it was shown", async () => {
+    const threadId = newThreadId();
+    await send(threadId, CODEX, { shownPlace: COMPUTER });
+    expect(await storedRunTarget(threadId)).toEqual(CODEX);
+  });
+});
 
 describe("a new chat's first send bound for the member's computer", () => {
   test("creates the thread on that target and hands the turn to its run, which picks the computer", async () => {

@@ -240,6 +240,7 @@ import {
 import {
   loadThread,
   readThreadValidationState,
+  refuseUnshownPlace,
 } from "@/api/handlers/chat/send-message-thread";
 import type { ChatThreadState } from "@/api/handlers/chat/send-message-thread";
 import {
@@ -3100,6 +3101,10 @@ export const createSendMessage = (
           workspaceId,
         }),
       );
+      yield* refuseUnshownPlace({
+        shown: requestedBody.shownPlace,
+        settled: validationThreadState.settledRunTarget,
+      });
       // Every decision below reads where the turn runs from here, so a send
       // that names no target (the phone's, a queued one) runs where its
       // thread runs, exactly as one that restates it.
