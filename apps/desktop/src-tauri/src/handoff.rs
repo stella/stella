@@ -53,21 +53,37 @@ impl Failure {
         Some("desktop_account_required") => return Self::AccountRequired,
         _ => {}
       }
-      if status == reqwest::StatusCode::UNAUTHORIZED {
-        return Self::AccountRequired;
-      }
       if status == reqwest::StatusCode::UPGRADE_REQUIRED {
         return Self::UpdateRequired;
       }
     }
+    let body_value = body.as_ref().map(|body| {
+      let mut map = serde_json::Map::new();
+      if let Some(code) = &body.code {
+        map.insert("code".into(), serde_json::Value::String(code.clone()));
+      }
+      if let Some(message) = &body.message {
+        map.insert("message".into(), serde_json::Value::String(message.clone()));
+      }
+      serde_json::Value::Object(map)
+    });
     let message = body
       .and_then(|body| body.message)
       .filter(|message| !message.is_empty())
       .unwrap_or_else(|| format!("{status}"));
-    if status.is_server_error() {
-      Self::Retryable(message)
-    } else {
-      Self::Terminal(message)
+    match crate::server_answer::classify(
+      status,
+      &reqwest::header::HeaderMap::new(),
+      body_value.as_ref(),
+    ) {
+      crate::server_answer::ServerAnswer::CredentialRefused => Self::AccountRequired,
+      crate::server_answer::ServerAnswer::RateLimited { .. }
+      | crate::server_answer::ServerAnswer::Retryable { .. } => {
+        Self::Retryable(message)
+      }
+      crate::server_answer::ServerAnswer::DeviceProofRefused
+      | crate::server_answer::ServerAnswer::Forbidden
+      | crate::server_answer::ServerAnswer::Rejected { .. } => Self::Terminal(message),
     }
   }
   fn from_request_error(error: reqwest::Error) -> Self {
@@ -1111,10 +1127,19 @@ mod tests {
         Some("desktop_account_required"),
         Some("desktop_update_required"),
       ] {
+        // 429, 408, and a proxy 401 without the server's own refusal are retryable.
+        if matches!(code, 408 | 429) && typed_code.is_none() {
+          continue;
+        }
+        let message = if code == 401 && typed_code.is_none() {
+          crate::account::credential_refused_message()
+        } else {
+          "detail".into()
+        };
         let failure = Failure::from_response(
           Some(ErrorResponse {
             code: typed_code.map(str::to_owned),
-            message: Some("detail".into()),
+            message: Some(message),
           }),
           reqwest::StatusCode::from_u16(code).unwrap(),
         );
@@ -1145,6 +1170,16 @@ mod tests {
         );
       }
     }
+    // 429 and a proxy 401 (no server refusal body) stay retryable.
+    assert_eq!(
+      Failure::from_response(None, reqwest::StatusCode::TOO_MANY_REQUESTS)
+        .action_key(),
+      Some("dialog.handoffRetry")
+    );
+    assert_eq!(
+      Failure::from_response(None, reqwest::StatusCode::UNAUTHORIZED).action_key(),
+      Some("dialog.handoffRetry")
+    );
   }
 
   #[tokio::test]

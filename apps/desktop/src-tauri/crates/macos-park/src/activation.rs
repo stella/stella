@@ -81,6 +81,10 @@ pub(crate) fn activate_with_key_window(
 
 /// Requests activation for a dialog of the system's own, which opens without
 /// one and would not take the member's keys.
+#[allow(
+  dead_code,
+  reason = "used by the desktop app; panel_lifecycle compiles activation.rs directly"
+)]
 pub fn activate_for_dialog() -> ActivationRequest {
   MainThreadMarker::new().map_or(ActivationRequest::NotOnMainThread, |main_thread| {
     activate(&NSApplication::sharedApplication(main_thread))

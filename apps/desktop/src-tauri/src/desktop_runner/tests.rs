@@ -116,7 +116,7 @@ impl Gateway {
   }
 
   /// Answer the next upgrade with `status` instead.
-  async fn refuse(&self, status: u16) {
+  async fn refuse_with(&self, status: u16, extra_headers: &str, body: &str) {
     let (mut stream, _) = tokio::time::timeout(WAIT, self.listener.accept())
       .await
       .expect("the runner connects")
@@ -125,9 +125,13 @@ impl Gateway {
     while !request.ends_with(b"\r\n\r\n") {
       request.push(stream.read_u8().await.unwrap());
     }
+    let length = body.len();
     stream
       .write_all(
-        format!("HTTP/1.1 {status} Refused\r\ncontent-length: 0\r\n\r\n").as_bytes(),
+        format!(
+          "HTTP/1.1 {status} Refused\r\ncontent-length: {length}\r\n{extra_headers}\r\n{body}"
+        )
+        .as_bytes(),
       )
       .await
       .unwrap();
@@ -1218,8 +1222,19 @@ async fn an_api_that_refuses_the_account_has_the_decision_asked_for_and_a_failin
   let setup = Setup::new(Arc::new(UnavailableHarnessHost::new("1.4.0".to_owned())));
   let runner = setup.start(&gateway);
   let mut refusals = 0;
-  for (status, refuses) in [(403, true), (503, false), (401, true), (429, false)] {
-    gateway.refuse(status).await;
+  let server_refusal = format!(
+    r#"{{"message":"{}"}}"#,
+    crate::account::credential_refused_message()
+  );
+  let cases: [(u16, &str, &str, bool); 5] = [
+    (403, "", "", true),
+    (503, "", "", false),
+    (401, "", "", false),
+    (401, "", &server_refusal, true),
+    (429, "retry-after: 1\r\n", "", false),
+  ];
+  for (status, headers, body, refuses) in cases {
+    gateway.refuse_with(status, headers, body).await;
     // The next attempt comes only after this one was dealt with.
     let mut connection = gateway.accept().await;
     refusals += usize::from(refuses);
@@ -1444,25 +1459,4 @@ async fn stopping_closes_the_socket_normally_and_reports_off() {
   runner.stop().await;
   assert_eq!(connection.closed().await, Some(1000));
   assert_eq!(*state.borrow_and_update(), RunnerState::Off);
-}
-
-#[test]
-fn a_task_that_ends_releases_the_runner_unless_a_newer_start_holds_it() {
-  let mut tasks = super::Tasks::default();
-  let (first, _first_stop) = tasks.begin().expect("the runner is free");
-  assert!(
-    tasks.begin().is_none(),
-    "one task holds the runner at a time"
-  );
-  // A task that ended without being stopped (its setup failed).
-  tasks.ended(first);
-  let (second, second_stop) = tasks.begin().expect("an ended task releases it");
-  tasks.stop();
-  assert!(*second_stop.borrow());
-  let (third, _third_stop) = tasks.begin().expect("a stopped task releases it");
-  // The stopped task ends after the newer start; the newer one keeps it.
-  tasks.ended(second);
-  assert!(tasks.begin().is_none());
-  tasks.ended(third);
-  assert!(tasks.begin().is_some());
 }

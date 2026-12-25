@@ -145,6 +145,8 @@ enum Ended {
     current: Option<u32>,
   },
   Replaced,
+  /// The API asked us to wait before trying again (e.g. 429/503 Retry-After).
+  RetryAfter(Duration),
   Failed,
 }
 
@@ -261,6 +263,7 @@ impl Runner {
           self.park().await;
           break;
         }
+        Ended::RetryAfter(wait) => wait,
         Ended::Failed => self.next_delay(),
       };
       let signed_out = *self.state.borrow() == RunnerState::SignedOut;
@@ -445,12 +448,27 @@ impl Runner {
       Ok(Err(error)) => {
         log_connect_error(&error);
         return match error {
-          UpgradeError::Refused(
-            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN,
-          ) => Ended::Refused,
-          UpgradeError::Refused(_)
-          | UpgradeError::Request(_)
-          | UpgradeError::Unaccepted => Ended::Failed,
+          UpgradeError::Refused {
+            status,
+            body,
+            retry_after,
+          } => match crate::server_answer::classify_bytes(
+            status,
+            &HeaderMap::new(),
+            &body,
+          ) {
+            crate::server_answer::ServerAnswer::CredentialRefused => {
+              Ended::CredentialRevoked
+            }
+            crate::server_answer::ServerAnswer::Forbidden => Ended::Refused,
+            crate::server_answer::ServerAnswer::RateLimited { .. }
+            | crate::server_answer::ServerAnswer::Retryable { .. }
+            | crate::server_answer::ServerAnswer::DeviceProofRefused
+            | crate::server_answer::ServerAnswer::Rejected { .. } => {
+              retry_after.map_or(Ended::Failed, Ended::RetryAfter)
+            }
+          },
+          UpgradeError::Request(_) | UpgradeError::Unaccepted => Ended::Failed,
         };
       }
       Err(_elapsed) => {
@@ -1182,7 +1200,7 @@ async fn read_failed(socket: &mut Socket, error: &tungstenite::Error) -> Ended {
 /// Logs the kind only: the request's URL and headers carry tokens.
 fn log_connect_error(error: &UpgradeError) {
   match error {
-    UpgradeError::Refused(status) => {
+    UpgradeError::Refused { status, .. } => {
       tracing::warn!(status = %status, "desktop runner socket refused");
     }
     UpgradeError::Unaccepted => {

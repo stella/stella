@@ -98,8 +98,11 @@ fn answer(body: &[u8]) -> Result<Answer, String> {
 enum FetchFailure {
   /// Nothing the server said about the account was read: no answer came, the
   /// server failed, or something else on the way answered. The last decision
-  /// stands and the read is retried soon.
-  Unanswered(String),
+  /// stands and the read is retried soon, honoring a bounded `Retry-After`.
+  Unanswered {
+    reason: String,
+    retry_after: Option<Duration>,
+  },
   /// The request could not be signed because this computer's device proof
   /// is gone: the member has to link again.
   DeviceProofLost,
@@ -108,25 +111,45 @@ enum FetchFailure {
   CredentialRefused,
 }
 
+impl FetchFailure {
+  fn unanswered(reason: impl Into<String>) -> Self {
+    Self::Unanswered {
+      reason: reason.into(),
+      retry_after: None,
+    }
+  }
+}
+
 /// What an answer says about the account. A proxy or a load balancer can send
 /// any status, so a refusal counts only in the server's own words. It refuses
 /// an account here for its credential only: every role may make this read.
 fn read_answer(
   status: reqwest::StatusCode,
+  headers: &reqwest::header::HeaderMap,
   body: &[u8],
 ) -> Result<Answer, FetchFailure> {
   if status.is_success() {
-    return answer(body).map_err(FetchFailure::Unanswered);
+    return answer(body).map_err(FetchFailure::unanswered);
   }
-  if status == reqwest::StatusCode::UNAUTHORIZED
-    && serde_json::from_slice(body)
-      .is_ok_and(|said: serde_json::Value| crate::registry::refuses_credential(&said))
-  {
-    return Err(FetchFailure::CredentialRefused);
+  match crate::server_answer::classify_bytes(status, headers, body) {
+    crate::server_answer::ServerAnswer::CredentialRefused => {
+      Err(FetchFailure::CredentialRefused)
+    }
+    crate::server_answer::ServerAnswer::RateLimited { retry_after }
+    | crate::server_answer::ServerAnswer::Retryable { retry_after, .. } => {
+      Err(FetchFailure::Unanswered {
+        reason: format!("feature access request was answered {status}"),
+        retry_after,
+      })
+    }
+    crate::server_answer::ServerAnswer::DeviceProofRefused
+    | crate::server_answer::ServerAnswer::Forbidden
+    | crate::server_answer::ServerAnswer::Rejected { .. } => {
+      Err(FetchFailure::unanswered(format!(
+        "feature access request was answered {status}"
+      )))
+    }
   }
-  Err(FetchFailure::Unanswered(format!(
-    "feature access request was answered {status}"
-  )))
 }
 
 /// How long to wait before retrying a read that could not happen.
@@ -161,33 +184,35 @@ fn signed_request(
 
 async fn fetch(request: &AccountRequest) -> Result<Answer, FetchFailure> {
   let mut response =
-    signed_request(client().map_err(FetchFailure::Unanswered)?, request)
+    signed_request(client().map_err(FetchFailure::unanswered)?, request)
       .map_err(|error| {
         if error == crate::device_proof::RECONNECT {
           FetchFailure::DeviceProofLost
         } else {
-          FetchFailure::Unanswered(error)
+          FetchFailure::unanswered(error)
         }
       })?
       .send()
       .await
       .map_err(request_cause_logged("feature access request failed"))
-      .map_err(FetchFailure::Unanswered)?;
+      .map_err(FetchFailure::unanswered)?;
+  let status = response.status();
+  let headers = response.headers().clone();
   let mut body = Vec::new();
   while let Some(chunk) = response
     .chunk()
     .await
     .map_err(request_cause_logged("feature access response failed"))
-    .map_err(FetchFailure::Unanswered)?
+    .map_err(FetchFailure::unanswered)?
   {
     if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
-      return Err(FetchFailure::Unanswered(
-        "feature access response is too large".to_string(),
+      return Err(FetchFailure::unanswered(
+        "feature access response is too large",
       ));
     }
     body.extend_from_slice(&chunk);
   }
-  read_answer(response.status(), &body)
+  read_answer(status, &headers, &body)
 }
 
 /// What one read tells about the account's features.
@@ -198,6 +223,7 @@ enum Outcome {
   /// answer yet knows whose data is local.
   Unknown {
     unconfirmed: Option<AccountDecision>,
+    retry_after: Option<Duration>,
   },
 }
 
@@ -218,14 +244,18 @@ fn outcome(
       }),
       Some(LinkObservation::ServerAccepted),
     ),
-    Err(FetchFailure::Unanswered(error)) => {
-      tracing::warn!(error = %error, "feature access deferred: the server did not answer");
+    Err(FetchFailure::Unanswered {
+      reason,
+      retry_after,
+    }) => {
+      tracing::warn!(error = %reason, "feature access deferred: the server did not answer");
       (
         Outcome::Unknown {
           unconfirmed: Some(AccountDecision::Unconfirmed {
             namespace,
             expires_at,
           }),
+          retry_after,
         },
         None,
       )
@@ -287,7 +317,10 @@ async fn current_decision(app: &AppHandle) -> Outcome {
     // nothing is decided until it can be read.
     Err(BackgroundAccountError::Unavailable(error)) => {
       tracing::warn!(error = %error, "feature access deferred: account is unreadable now");
-      return Outcome::Unknown { unconfirmed: None };
+      return Outcome::Unknown {
+        unconfirmed: None,
+        retry_after: None,
+      };
     }
   };
   let namespace = request.local_data_namespace();
@@ -393,8 +426,11 @@ pub fn start(
           retry = None;
           decision
         }
-        Outcome::Unknown { unconfirmed } => {
-          let wait = next_retry(retry);
+        Outcome::Unknown {
+          unconfirmed,
+          retry_after,
+        } => {
+          let wait = retry_after.unwrap_or_else(|| next_retry(retry));
           tracing::info!(
             retry_in_seconds = wait.as_secs(),
             "feature access read again soon"
@@ -464,11 +500,12 @@ mod tests {
     let expires_at = chrono::Utc::now() + chrono::Duration::hours(1);
     let mut said = None;
     for (status, body) in answers {
-      let read = read_answer(*status, body.as_bytes());
+      let read = read_answer(*status, &reqwest::header::HeaderMap::new(), body.as_bytes());
       let (read, observation) = outcome(read, "account".into(), expires_at);
       let (Outcome::Decided(decision)
       | Outcome::Unknown {
         unconfirmed: Some(decision),
+        ..
       }) = read
       else {
         panic!("the account was read");
@@ -727,7 +764,7 @@ mod tests {
     for key in ["stella_dr_blocked", "stella_dr_malformed"] {
       assert!(matches!(
         fetch(&AccountRequest::fixture(account(key)).await).await,
-        Err(FetchFailure::Unanswered(_))
+        Err(FetchFailure::Unanswered { .. })
       ));
     }
     server.abort();
@@ -735,7 +772,7 @@ mod tests {
     // A server that is gone decides nothing.
     assert!(matches!(
       fetch(&AccountRequest::fixture(account("stella_dr_good")).await).await,
-      Err(FetchFailure::Unanswered(_))
+      Err(FetchFailure::Unanswered { .. })
     ));
   }
 }
