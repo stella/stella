@@ -724,7 +724,9 @@ export const importSharepointFile = async ({
           name,
         }),
     );
-    return Result.isError(unchanged) ? unstored(unchanged.error) : unchanged;
+    return Result.isError(unchanged)
+      ? unstored(unchanged.error)
+      : Result.ok(unchanged.value);
   }
   const inspected = await inspectDriveItemBytes({
     surface: DRIVE_ITEM_SURFACE.import,

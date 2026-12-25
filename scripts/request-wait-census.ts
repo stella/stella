@@ -693,26 +693,24 @@ const MODEL_CALL_DEPENDENCIES: ReadonlySet<string> = new Set([
  * the values of the function that hold it.
  */
 const bringsDatabase = (node: Node, holders: ReadonlySet<string>): boolean => {
-  switch (node.type) {
-    case "Identifier":
-      return holders.has(node.name);
-    case "MemberExpression":
-      return (
-        node.property.type === "Identifier" &&
-        DATABASE_NAMES.has(node.property.name)
-      );
-    case "ObjectExpression":
-      return node.properties.some((property) =>
-        bringsDatabase(
-          property.type === "SpreadElement"
-            ? property.argument
-            : property.value,
-          holders,
-        ),
-      );
-    default:
-      return false;
+  if (node.type === "Identifier") {
+    return holders.has(node.name);
   }
+  if (node.type === "MemberExpression") {
+    return (
+      node.property.type === "Identifier" &&
+      DATABASE_NAMES.has(node.property.name)
+    );
+  }
+  return (
+    node.type === "ObjectExpression" &&
+    node.properties.some((property) =>
+      bringsDatabase(
+        property.type === "SpreadElement" ? property.argument : property.value,
+        holders,
+      ),
+    )
+  );
 };
 
 /** The names in `owner` that hold the database, on their own or inside. */
@@ -731,8 +729,7 @@ const databaseHolders = (owner: Node): ReadonlySet<string> => {
     if (
       node.type === "VariableDeclarator" &&
       node.id.type === "Identifier" &&
-      node.init !== null &&
-      node.init !== undefined &&
+      node.init &&
       bringsDatabase(node.init, holders)
     ) {
       holders.add(node.id.name);
