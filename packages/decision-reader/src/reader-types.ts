@@ -12,6 +12,7 @@ import type { SourceAttribution } from "@stll/api-contract/source-attribution";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
 import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
+import type { PreviewBlock } from "@stll/legal-ast/statute-list";
 
 import type { ReaderCitationTreatment } from "./citation-treatment";
 import type { StatuteCitationAnchor } from "./fallback-legal-anchors";
@@ -109,8 +110,9 @@ export type ProvisionPreviewData = {
     anchorId: string;
     level: HeadingLevel;
     text: string;
+    gaps?: PreviewBlock["gaps"];
   } | null;
-  blocks: readonly { id: string; anchorId: string; text: string }[];
+  blocks: readonly PreviewBlock[];
 };
 export type CitedStatuteTarget = {
   document: {

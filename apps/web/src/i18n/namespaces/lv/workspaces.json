@@ -438,6 +438,7 @@
       "sent": "Pašreizējā versija saglabāta pakalpojumā SharePoint vai OneDrive.",
       "status": {
         "accessLost": "Microsoft konts, kas uztur šo dokumentu aktuālu, vairs nevar atvērt failu.",
+        "checkMissed": "Pēdējā pārbaudē failu neizdevās nolasīt, tāpēc dokuments var nebūt aktuāls. stella mēģinās vēlreiz.",
         "inSync": "Sinhronizēts",
         "nobody": "Netiek pārbaudīts",
         "notInSharepoint": "Pašreizējā versija vēl nav pakalpojumā SharePoint vai OneDrive.",

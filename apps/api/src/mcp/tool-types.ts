@@ -7,6 +7,7 @@ import type * as v from "valibot";
 import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 import type { ToolSearchPaginationOutcome } from "@stll/api-contract/search";
+import type { PlacedGap } from "@stll/legal-ast/text-gap";
 
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import type { DecisionReference } from "@/api/lib/chat/case-law-result-projections";
@@ -500,6 +501,8 @@ export type McpCompatFetchSubject =
       kind: "statute";
       documentStatus: LegislationDocumentStatus;
       wordingCheck: v.InferOutput<typeof wordingCheckSchema>;
+      /** Where the whole text lacks words; the window states its own. */
+      gaps: readonly PlacedGap[];
     };
 
 /**

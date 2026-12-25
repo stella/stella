@@ -147,6 +147,8 @@ const BLOCKED_PROJECTION_STATE_INSERT = `INSERT INTO corpus_index_projection_sta
 const POLARITY_FORM_RULE_INSERT = `INSERT INTO case_law_polarity_rules (id, pattern, polarity, language, kind) VALUES ('${ID}', 'fixture', 'neutral', 'cs', 'form')`;
 /** A citation carrying every classifier provenance column at a valid value. */
 const CLASSIFIED_CITATION_INSERT = `INSERT INTO case_law_citations (id, citing_decision_id, citation_text, polarity_source, polarity_evidence_windows, polarity_confidence, cited_part) VALUES ('${ID}', '${ID_2}', '1 Test 1/2026', 'rule', '[{"start":0,"end":5}]'::jsonb, 0.5, 'majority')`;
+const DOCX_SUGGESTION_INSERT = `INSERT INTO docx_suggestions (id, workspace_id, entity_id, op_payload, severity, area, entity_feature_gate) VALUES ('${ID}', '${WORKSPACE_ID}', '${ENTITY_ID}', '{}', 'low', 'Fixture', 'open')`;
+
 /** A pending comparison input: no claim, its declared checksum present. */
 const FILE_COMPARISON_UPLOAD_INSERT = `INSERT INTO file_comparison_uploads (id, organization_id, user_id, kind, declared_name, declared_size, declared_sha256, expires_at) VALUES ('${ID}', 'org', 'user', 'input', 'smlouva.docx', 1, repeat('a', 64), now() + interval '1 hour')`;
 /** An ephemeral-playbook review basis with no positions or references. */
@@ -2516,6 +2518,18 @@ const SEEDS = {
   correspondence_certified_email_check: correspondenceSeed(
     "correspondence_certified_email_check",
     CORRESPONDENCE_PEC,
+  ),
+  docx_suggestions_edit_session_fk: noRowSeed(
+    "docx_suggestions",
+    "docx_suggestions_edit_session_fk",
+    DOCX_SUGGESTION_INSERT,
+    { parents: withFixtureEntity, scoped: true },
+  ),
+  docx_suggestions_state_fields_check: noRowSeed(
+    "docx_suggestions",
+    "docx_suggestions_state_fields_check",
+    DOCX_SUGGESTION_INSERT,
+    { parents: withFixtureEntity, scoped: true },
   ),
   library_citation_occurrences_origin_check: libraryCitationSeed(
     "library_citation_occurrences_origin_check",

@@ -120,34 +120,40 @@ describe("compatibility admission before dispatch", () => {
           payloadFlag === undefined
             ? commandFamilies
             : commandFamilies.map((argv) => [...argv, "--", payloadFlag]);
-        for (const argv of invocations) {
-          const terminator = argv.indexOf("--");
-          const flagsEnd = terminator === -1 ? argv.length : terminator;
-          const child = Bun.spawn(
-            [
-              process.execPath,
-              path.join(import.meta.dirname, "cli.ts"),
-              ...argv.slice(0, flagsEnd),
-              "--server",
-              server.url.origin,
-              ...argv.slice(flagsEnd),
-            ],
-            {
-              env: {
-                ...process.env,
-                STELLA_API_KEY: "fixture",
-                XDG_CONFIG_HOME: root,
-                XDG_CACHE_HOME: root,
+        // Side by side: each one starts a process of its own.
+        const answers = await Promise.all(
+          invocations.map(async (argv) => {
+            const terminator = argv.indexOf("--");
+            const flagsEnd = terminator === -1 ? argv.length : terminator;
+            const child = Bun.spawn(
+              [
+                process.execPath,
+                path.join(import.meta.dirname, "cli.ts"),
+                ...argv.slice(0, flagsEnd),
+                "--server",
+                server.url.origin,
+                ...argv.slice(flagsEnd),
+              ],
+              {
+                env: {
+                  ...process.env,
+                  STELLA_API_KEY: "fixture",
+                  XDG_CONFIG_HOME: root,
+                  XDG_CACHE_HOME: root,
+                },
+                stdout: "ignore",
+                stderr: "pipe",
               },
-              stdout: "pipe",
-              stderr: "pipe",
-            },
-          );
-          const [code, stderr] = await Promise.all([
-            child.exited,
-            new Response(child.stderr).text(),
-          ]);
-          expect(code).toBe(2);
+            );
+            const [code, stderr] = await Promise.all([
+              child.exited,
+              new Response(child.stderr).text(),
+            ]);
+            return { argv, code, stderr };
+          }),
+        );
+        for (const { argv, code, stderr } of answers) {
+          expect(code, `${argv.join(" ")}\n${stderr}`).toBe(2);
           expect(stderr).toContain("npm i -g @stll/cli@latest");
         }
         expect(discoveries).toBe(invocations.length);

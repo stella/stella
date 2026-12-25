@@ -5,6 +5,8 @@ import * as v from "valibot";
 
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -177,6 +179,7 @@ const payloadOf = (
 };
 
 const DECISION_ID = "00000000-0000-4000-8000-0000000d0001";
+const STATUTE_ID = "00000000-0000-4000-8000-0000000e0001";
 
 const mark = async (
   caller: Caller,
@@ -400,6 +403,121 @@ describe("reader marks across a re-parse of their decision", () => {
     expect(placed).toMatchObject({
       passages: [{ anchor: "x5f6a7b8c9d", quote: "sąd oddalił skargę" }],
     });
+  });
+
+  test("an agent quotes across words a statute lacks as it read them", async () => {
+    const caller = await createCaller();
+    const text = `The rate is ${OBJECT_SIGN} of the fee.`;
+    const blocks: Block[] = [
+      {
+        anchorId: "par_1",
+        id: "id-par_1",
+        plainText: text,
+        type: "paragraph",
+        inlines: [
+          { type: "text", text: "The rate is " },
+          textGapInline({ kind: "formula" }),
+          { type: "text", text: " of the fee." },
+        ],
+      },
+    ];
+    const target = { target_type: "statute", target_id: STATUTE_ID } as const;
+    const created = payloadOf(
+      await handleMcpToolCall({
+        mode: "advanced",
+        toolName: "create_reader_annotation",
+        context: requestContext(caller, blocks),
+        args: {
+          ...target,
+          mark: { kind: "highlight" },
+          passages: [
+            {
+              anchor: "par_1",
+              quote:
+                "rate is [stella: text missing here (formula), see source_url] of the fee",
+            },
+          ],
+        },
+      }),
+    );
+    const listed = payloadOf(
+      await handleMcpToolCall({
+        mode: "advanced",
+        toolName: "list_reader_annotations",
+        context: requestContext(caller, blocks),
+        args: target,
+      }),
+    );
+
+    const quote = `rate is ${OBJECT_SIGN} of the fee`;
+    expect(created).toMatchObject({ passages: [{ anchor: "par_1", quote }] });
+    expect(listed.annotations.map(({ passages }) => passages)).toEqual([
+      [{ placement: "placed", anchor: "par_1", quote }],
+    ]);
+  });
+
+  test("does not rewrite a marker quote on a decision or gapless block, and returns stored signs verbatim", async () => {
+    const caller = await createCaller();
+    const text = `The court noted ${OBJECT_SIGN} below.`;
+    const blocks: readonly Block[] = [
+      {
+        anchorId: "p-1",
+        id: "p-1",
+        plainText: text,
+        type: "paragraph",
+        inlines: [{ type: "text", text }],
+      },
+    ];
+    const target = {
+      target_type: "decision",
+      target_id: DECISION_ID,
+    } as const;
+
+    const rejected = await handleMcpToolCall({
+      mode: "advanced",
+      toolName: "create_reader_annotation",
+      context: requestContext(caller, blocks),
+      args: {
+        ...target,
+        mark: { kind: "highlight" },
+        passages: [
+          {
+            anchor: "p-1",
+            quote: "noted [stella: text missing here, see source_url] below",
+          },
+        ],
+      },
+    });
+    expect(rejected.isError).toBe(true);
+
+    const verbatim = `noted ${OBJECT_SIGN} below`;
+    const created = payloadOf(
+      await handleMcpToolCall({
+        mode: "advanced",
+        toolName: "create_reader_annotation",
+        context: requestContext(caller, blocks),
+        args: {
+          ...target,
+          mark: { kind: "highlight" },
+          passages: [{ anchor: "p-1", quote: verbatim }],
+        },
+      }),
+    );
+    const listed = payloadOf(
+      await handleMcpToolCall({
+        mode: "advanced",
+        toolName: "list_reader_annotations",
+        context: requestContext(caller, blocks),
+        args: target,
+      }),
+    );
+
+    expect(created).toMatchObject({
+      passages: [{ anchor: "p-1", quote: verbatim }],
+    });
+    expect(listed.annotations.map(({ passages }) => passages)).toEqual([
+      [{ placement: "placed", anchor: "p-1", quote: verbatim }],
+    ]);
   });
 
   test("an agent's retry after a whitespace-only re-parse replays its mark", async () => {

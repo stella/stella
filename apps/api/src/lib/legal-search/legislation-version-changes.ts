@@ -18,6 +18,8 @@ import {
   compareStatuteBlocks,
   countStatuteChanges,
 } from "@stll/legal-ast/statute-compare";
+import type { StatuteChangeCounts } from "@stll/legal-ast/statute-compare";
+import { blocksHoldTextGap } from "@stll/legal-ast/text-gap";
 
 import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -200,6 +202,11 @@ export const planVersionChanges = ({
   return tasks;
 };
 
+const statesNoChange = ({ provisions, words }: StatuteChangeCounts): boolean =>
+  [...Object.values(provisions), ...Object.values(words)].every(
+    (count) => count === 0,
+  );
+
 type ComputedSummary = {
   summary: StoredStatuteVersionChanges;
   base: { id: SafeId<"legislationDocument">; payloadRevision: bigint } | null;
@@ -236,7 +243,7 @@ const computeSummary = (
   };
   const computedBase = { id: base.id, payloadRevision: older.payloadRevision };
   const notCompared = (
-    reason: "no-blocks" | "unreadable" | "comparison-failed",
+    reason: "no-blocks" | "unreadable" | "comparison-failed" | "missing-text",
   ): ComputedSummary => ({
     summary: { type: "not-compared", ...provenance, base: baseRef, reason },
     base: computedBase,
@@ -256,12 +263,19 @@ const computeSummary = (
   if (Result.isError(rows)) {
     return notCompared("comparison-failed");
   }
+  const counts = countStatuteChanges(rows.value);
+  if (
+    statesNoChange(counts) &&
+    (blocksHoldTextGap(older.blocks) || blocksHoldTextGap(newer.blocks))
+  ) {
+    return notCompared("missing-text");
+  }
   return {
     summary: {
       type: "compared",
       ...provenance,
       base: baseRef,
-      counts: countStatuteChanges(rows.value),
+      counts,
     },
     base: computedBase,
   };

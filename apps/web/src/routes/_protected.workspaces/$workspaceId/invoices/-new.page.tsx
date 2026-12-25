@@ -1,11 +1,18 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
-import { InvoiceComposer } from "@/components/billing/invoice-composer";
+import {
+  InvoiceComposer,
+  PrefillReadProblem,
+  useWorkBeingSaved,
+} from "@/components/billing/invoice-composer";
+import { InvoiceComposerSkeleton } from "@/components/billing/invoice-composer.pending";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import type { InvoicePrefillGrant } from "@/lib/organization/permissions/permission-grant";
 import { invoicePrefillOptions } from "@/lib/workspaces/queries/invoices";
@@ -32,7 +39,10 @@ export function NewInvoicePage() {
       pending={null}
       permissions={INVOICE_PREFILL_PERMISSION}
     >
-      {(grant) => <NewInvoice grant={grant} workspaceId={workspaceId} />}
+      {(grant) => (
+        // Keyed so another matter starts from its own read and selection.
+        <NewInvoice grant={grant} key={workspaceId} workspaceId={workspaceId} />
+      )}
     </PermissionGate>
   );
 }
@@ -45,9 +55,22 @@ const NewInvoice = ({
   workspaceId: string;
 }) => {
   const t = useTranslations();
-  const { data: prefill } = useSuspenseQuery(
-    invoicePrefillOptions(grant, { workspaceId }),
-  );
+  const options = invoicePrefillOptions(grant, { workspaceId });
+  const query = useSuspenseQuery(options);
+  const answers = useQueryClient().getQueryState(
+    options.queryKey,
+  )?.dataUpdateCount;
+  // An answer from an earlier visit is not the work to open on: the read under
+  // way may add to it, and that would count as work that arrived later.
+  // Answers are counted: two can arrive in the same millisecond.
+  const [earlierAnswers] = useState(() => (query.isStale ? answers : null));
+  const { fetchStatus } = query;
+  const opening = answers === earlierAnswers;
+  const { work, onSavingChange } = useWorkBeingSaved(query.data);
+  const readProblem =
+    query.isError || (opening && fetchStatus !== "fetching") ? (
+      <PrefillReadProblem query={query} />
+    ) : null;
   const pendingApprovalCount = usePendingApprovalCount(workspaceId);
   return (
     <NewInvoiceShell
@@ -68,14 +91,17 @@ const NewInvoice = ({
       }
     >
       <ScrollArea className="flex-1">
-        {/* Keyed so another matter starts from its own selection. */}
-        <InvoiceComposer
-          grant={grant}
-          key={workspaceId}
-          prefill={prefill}
-          pendingApprovalCount={pendingApprovalCount}
-          workspaceId={workspaceId}
-        />
+        {readProblem}
+        {opening && readProblem === null && <InvoiceComposerSkeleton />}
+        {!opening && (
+          <InvoiceComposer
+            grant={grant}
+            onSavingChange={onSavingChange}
+            prefill={work}
+            pendingApprovalCount={pendingApprovalCount}
+            workspaceId={workspaceId}
+          />
+        )}
       </ScrollArea>
     </NewInvoiceShell>
   );

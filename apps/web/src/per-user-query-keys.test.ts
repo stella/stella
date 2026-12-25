@@ -547,6 +547,10 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       chatKeys.groupedThreads({ activeOrganizationId: ORG, userId: USER }),
     ],
   },
+  "document-reviews/list-runs.ts": {
+    kind: "caller-marker",
+    reason: OWN_EDIT_SESSION,
+  },
   "document-reviews/parties.ts": { kind: "not-per-user", reason: USAGE_ONLY },
   "document-reviews/propose-positions-stream.ts": {
     kind: "not-per-user",
@@ -555,6 +559,14 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "document-reviews/propose-positions.ts": {
     kind: "not-per-user",
     reason: USAGE_ONLY,
+  },
+  "document-reviews/read-run.ts": {
+    kind: "caller-marker",
+    reason: OWN_EDIT_SESSION,
+  },
+  "docx-suggestions/list.ts": {
+    kind: "caller-marker",
+    reason: OWN_EDIT_SESSION,
   },
   "docx-suggestions/resolve.ts": { kind: "not-per-user", reason: WRITE },
   "entities/filesystem-tree/get.ts": {

@@ -28,7 +28,7 @@ import type {
   TableCell,
 } from "./document-ast.js";
 import type { DecisionSection, EmptyAst } from "./document-types.js";
-import type { Inline } from "./inline.js";
+import type { Inline, InlineTextGap } from "./inline.js";
 
 /** What Word's non-breaking hyphen reads as. */
 export const WORD_NON_BREAKING_HYPHEN = "\u2011";
@@ -61,6 +61,7 @@ const mapSame = <T>(items: T[], map: (item: T) => T): T[] => {
 };
 
 const inlineWithWordHyphens = (inline: Inline): Inline => {
+  // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- the default stands for the statute text gap, which no decision holds
   switch (inline.type) {
     case "text": {
       const text = normalizeWordHyphens(inline.text);
@@ -102,7 +103,7 @@ const inlineWithWordHyphens = (inline: Inline): Inline => {
           };
     }
     default:
-      inline satisfies never;
+      inline satisfies InlineTextGap;
       return panic("Unhandled inline kind");
   }
 };

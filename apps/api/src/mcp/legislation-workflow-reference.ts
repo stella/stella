@@ -255,6 +255,20 @@ const FACTS: readonly ReferenceSection[] = [
       "change the answer.",
   },
   {
+    title: "Wording can have gaps",
+    detail:
+      "A source may leave out a picture, a table, a formula or an annex. " +
+      "Where stella knows of such a place, the text carries " +
+      "`[stella: text missing here ...]` there, and the answer carries " +
+      "`textComplete: false` with `textGaps`: `here` counts the marks in " +
+      "the text it returned, `elsewhere` those in the rest of the act or " +
+      "provision, and `places` names each kind and anchor. Say that words " +
+      "are missing, never join the wording on either side of a mark into " +
+      "one quotation, and follow `source_url` (or the place's `fileUrl`) " +
+      "for the full wording. An answer without `textComplete` states only " +
+      "that no gap is known, not that the text is complete.",
+  },
+  {
     title: "Spanish BOE legislation is a different tool",
     detail:
       `${SEARCH_BOE_LEGISLATION} queries the BOE's live service and takes ` +

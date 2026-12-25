@@ -39,6 +39,13 @@ import {
   matchCheckpointToken,
   nextDesktopEditSessionToken,
 } from "@/api/lib/desktop-edit-sessions";
+import {
+  DRAFT_SUGGESTIONS_MAX_LENGTH,
+  parseDraftSuggestions,
+  readDraftSuggestionsAnswer,
+  recordDraftSuggestions,
+} from "@/api/lib/docx/suggestion-draft";
+import type { DraftSuggestions } from "@/api/lib/docx/suggestion-draft";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
@@ -65,6 +72,11 @@ export const checkpointDesktopEditSessionParamsSchema = v.object({
 export const checkpointDesktopEditSessionBodySchema = v.object({
   file: fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument }),
   sessionToken: v.pipe(v.string(), v.minLength(64), v.maxLength(64)),
+  // Every AI suggestion the file contains, as JSON. Checked apart from the
+  // file, so a list that cannot be read never costs the text.
+  suggestions: v.optional(
+    v.pipe(v.string(), v.maxLength(DRAFT_SUGGESTIONS_MAX_LENGTH)),
+  ),
 });
 
 type CheckpointDesktopEditSessionHandlerProps = {
@@ -174,7 +186,7 @@ type ReadCheckpointOptions = Pick<
 
 /** Accept the session, then read, hash and inspect the bytes it sent. */
 const readCheckpoint = async ({
-  body: { file, sessionToken },
+  body: { file, sessionToken, suggestions },
   sessionId,
 }: ReadCheckpointOptions) => {
   const currentAuthority = await authorizeDesktopEditSession({
@@ -196,6 +208,7 @@ const readCheckpoint = async ({
           sessionId,
           sessionToken,
           contentSha256Hex: sha256Hex,
+          suggestions,
         })
       : currentAuthority;
   if (authorizedSession.status !== "authorized") {
@@ -240,6 +253,9 @@ type AcceptedCheckpoint = Exclude<
 > &
   Pick<CheckpointDesktopEditSessionHandlerProps, "sessionId"> & {
     sessionToken: string;
+    /** As sent: part of what makes a repeated request the same one. */
+    suggestions: string | undefined;
+    draftSuggestions: DraftSuggestions;
   };
 
 /** Lock the session and settle what the token still allows. */
@@ -251,6 +267,7 @@ const lockCheckpointSession = async (
     sessionId,
     sessionToken,
     sha256Hex,
+    suggestions,
   }: AcceptedCheckpoint,
 ) => {
   await lockWorkspaceLifecycle(tx, authorizedSession.value.workspaceId);
@@ -286,6 +303,7 @@ const lockCheckpointSession = async (
   const presented = matchCheckpointToken(existingSession, {
     sessionToken,
     contentSha256Hex: sha256Hex,
+    suggestions,
   });
   // Bytes that skipped inspection may only be answered, never stored.
   if (
@@ -392,13 +410,21 @@ const storeCheckpoint = async ({
   existingSession,
   recordAuditEvent,
 }: StoreCheckpointOptions) => {
-  const { buffer, inspected, authorizedSession, sessionToken, sha256Hex } =
-    checkpoint;
+  const {
+    buffer,
+    inspected,
+    authorizedSession,
+    sessionToken,
+    sha256Hex,
+    suggestions,
+    draftSuggestions,
+  } = checkpoint;
   const nextSessionToken = nextDesktopEditSessionToken({
     sessionId: existingSession.id,
     userId: existingSession.createdBy,
     sessionToken,
     contentSha256Hex: sha256Hex,
+    suggestions,
   });
   const nextSessionTokenHash = hashDesktopEditSessionToken(nextSessionToken);
 
@@ -422,6 +448,18 @@ const storeCheckpoint = async ({
         Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
       noop: true,
       rotatedSessionToken: nextSessionToken,
+      // The same bytes still contain what they did when a client that names
+      // nothing sends them again.
+      suggestions:
+        draftSuggestions.type === "absent"
+          ? draftSuggestions
+          : await recordDraftSuggestions({
+              tx,
+              session: existingSession,
+              draft: draftSuggestions,
+              now: new Date(),
+              recordAuditEvent,
+            }),
     };
   }
 
@@ -490,6 +528,14 @@ const storeCheckpoint = async ({
     });
   }
 
+  const recordedSuggestions = await recordDraftSuggestions({
+    tx,
+    session: existingSession,
+    draft: draftSuggestions,
+    now: checkpointedAt,
+    recordAuditEvent,
+  });
+
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
@@ -516,6 +562,7 @@ const storeCheckpoint = async ({
     checkpointedAt: checkpointedAt.toISOString(),
     noop: false,
     rotatedSessionToken: nextSessionToken,
+    suggestions: recordedSuggestions,
   };
 };
 
@@ -534,6 +581,8 @@ export const checkpointDesktopEditSessionHandler = async ({
     ...accepted,
     sessionId,
     sessionToken: body.sessionToken,
+    suggestions: body.suggestions,
+    draftSuggestions: parseDraftSuggestions(body.suggestions),
   };
   const recordAuditEvent = createAuditRecorder({
     organizationId: authorizedSession.value.organizationId,
@@ -557,6 +606,11 @@ export const checkpointDesktopEditSessionHandler = async ({
         ).toISOString(),
         noop: true,
         rotatedSessionToken: presented.rotatedSessionToken,
+        suggestions: await readDraftSuggestionsAnswer(
+          tx,
+          existingSession,
+          checkpoint.draftSuggestions,
+        ),
       };
     }
 

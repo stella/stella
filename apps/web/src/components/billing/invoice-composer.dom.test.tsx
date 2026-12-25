@@ -13,7 +13,7 @@ import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/invoices/new" });
 
-const { act } = await import("react");
+const { act, useSyncExternalStore } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
@@ -29,6 +29,8 @@ const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
+const { formatCurrencyAmount } =
+  await import("@/components/billing/format-currency");
 const { toSafeId } = await import("@/lib/safe-id");
 const { ownerGrant } =
   await import("@/lib/organization/permissions/permission-grant.test-fixtures");
@@ -133,6 +135,8 @@ let invoiceStatus: "draft" | "finalized" | "void" = "draft";
 let invoiceReadable = true;
 let holdDraft: Promise<void> | undefined;
 const requests: string[] = [];
+/** What each draft was created from. */
+const drafts: unknown[] = [];
 
 /** The API answers every failure it cannot name this way: see
  *  API_ERROR_CODE.internalServerError in apps/api/src/lib/api-handlers.ts. */
@@ -156,6 +160,7 @@ globalThis.fetch = Object.assign(
       request.method === "PUT" &&
       path.endsWith(`/invoices/${WORKSPACE_ID}`)
     ) {
+      drafts.push(await request.json());
       await holdDraft;
       return Response.json({ id: INVOICE_ID, totalAmount: 20_000 });
     }
@@ -232,6 +237,7 @@ afterEach(async () => {
   invoiceStatus = "draft";
   invoiceReadable = true;
   requests.length = 0;
+  drafts.length = 0;
   resetUserErrorReportDedupeForTests();
 });
 afterAll(async () => {
@@ -732,4 +738,236 @@ test("a retried issue stays issued when the invoice cannot be read afterwards", 
     screen.queryByRole("button", { name: messages.common.refresh }),
   ).toBeNull();
   expect(issueRequests()).toHaveLength(2);
+});
+
+const ADDED_ENTRY_ID = toSafeId<"timeEntry">(
+  "00000000-0000-4000-8000-000000000031",
+);
+const ADDED_EXPENSE_ID = toSafeId<"expense">(
+  "00000000-0000-4000-8000-000000000032",
+);
+
+/** Mounts the composer on a prefill a later refresh can replace. */
+const mountRefreshable = async (initial: InvoicePrefill) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  clients.push(client);
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: MEMBER.activeOrganizationId,
+      userId: MEMBER.id,
+    }),
+    { timeZone: "UTC" },
+  );
+  let served = initial;
+  const readers = new Set<() => void>();
+  const subscribe = (reader: () => void) => {
+    readers.add(reader);
+    return () => readers.delete(reader);
+  };
+  const Refreshable = () => {
+    const current = useSyncExternalStore(subscribe, () => served);
+    return (
+      <InvoiceComposer
+        grant={GRANT}
+        pendingApprovalCount={0}
+        prefill={current}
+        workspaceId={WORKSPACE_ID}
+      />
+    );
+  };
+  const router = createRouter({
+    routeTree: createRootRoute({ component: Refreshable }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: false,
+  });
+  await router.load();
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider user={MEMBER}>
+            <RouterProvider router={router} />
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findAllByRole("checkbox", {
+    name: messages.billing.invoiceComposer.include,
+  });
+  return async (next: InvoicePrefill) => {
+    await act(async () => {
+      served = next;
+      for (const read of readers) {
+        read();
+      }
+    });
+  };
+};
+
+const includeBoxes = () =>
+  screen
+    .getAllByRole("checkbox", {
+      name: messages.billing.invoiceComposer.include,
+    })
+    .map((box) => box.getAttribute("aria-checked"));
+
+/** The amount the composer's footer says the invoice comes to. */
+const expectTotal = (amount: number) =>
+  expect(
+    screen.getByText(
+      (text) =>
+        text.startsWith("Excl. VAT") &&
+        text.endsWith(`Total ${formatCurrencyAmount(amount, "EUR")}`),
+    ),
+  ).toBeDefined();
+
+/** Saves the draft from the items step and returns what was sent. */
+const savedDraft = async () => {
+  await click(messages.billing.invoiceComposer.continueToDetails);
+  await click(messages.billing.invoiceComposer.continueToIssue);
+  await click(messages.billing.invoiceComposer.saveDraft);
+  await waitFor(() => expect(drafts).toHaveLength(1));
+  await screen.findByRole("heading", {
+    name: messages.billing.invoiceComposer.draftSavedTitle,
+  });
+  return drafts.at(0);
+};
+
+const opened = (): InvoicePrefill => prefill([]);
+const openedEntry = () =>
+  opened().timeEntries.at(0) ?? panic("Missing opened entry");
+const addedExpense = (currency: string) => ({
+  id: ADDED_EXPENSE_ID,
+  dateIncurred: "2026-10-29",
+  amount: cents(5000),
+  markup: 0,
+  currency,
+  category: "other" as const,
+  description: "Court fee",
+  invoiceDescription: null,
+});
+
+test("work a refresh adds is listed and billed only once ticked", async () => {
+  const refresh = await mountRefreshable(opened());
+  expect(includeBoxes()).toEqual(["true"]);
+  await refresh({
+    ...opened(),
+    timeEntries: [openedEntry(), { ...openedEntry(), id: ADDED_ENTRY_ID }],
+    expenses: [addedExpense("EUR")],
+  });
+  expect(includeBoxes()).toEqual(["true", "false", "false"]);
+  expectTotal(20_000);
+  const added = screen
+    .getAllByRole("checkbox", {
+      name: messages.billing.invoiceComposer.include,
+    })
+    .slice(1);
+  for (const box of added) {
+    await act(async () => {
+      fireEvent.click(box);
+    });
+  }
+  expect(includeBoxes()).toEqual(["true", "true", "true"]);
+  expectTotal(45_000);
+  expect(await savedDraft()).toMatchObject({
+    currency: "EUR",
+    expectedTotalAmount: 45_000,
+    timeEntryIds: [ENTRY_ID, ADDED_ENTRY_ID],
+    expenseIds: [ADDED_EXPENSE_ID],
+    entryAdjustments: [],
+  });
+});
+
+test("an entry nobody changed follows its time changed elsewhere", async () => {
+  const refresh = await mountRefreshable(opened());
+  // Passing through the hours without a change decides nothing.
+  const hours = screen.getByRole("textbox", {
+    name: messages.billing.invoiceComposer.billedHours,
+  });
+  await act(async () => {
+    fireEvent.focus(hours);
+    fireEvent.blur(hours);
+  });
+  const toggle = async () => {
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: messages.billing.invoiceComposer.include,
+        }),
+      );
+    });
+  };
+  await toggle();
+  await toggle();
+  await refresh({
+    ...opened(),
+    timeEntries: [{ ...openedEntry(), billedMinutes: 120 }],
+  });
+  // Two hours at the entry's rate, not the hour it had before.
+  expectTotal(40_000);
+  expect(await savedDraft()).toMatchObject({
+    expectedTotalAmount: 40_000,
+    timeEntryIds: [ENTRY_ID],
+    entryAdjustments: [],
+  });
+});
+
+test("hours the person changed stay when the entry changes elsewhere", async () => {
+  const refresh = await mountRefreshable(opened());
+  const hours = screen.getByRole("textbox", {
+    name: messages.billing.invoiceComposer.billedHours,
+  });
+  await act(async () => {
+    fireEvent.change(hours, { target: { value: "0.5" } });
+    fireEvent.blur(hours);
+  });
+  await refresh({
+    ...opened(),
+    timeEntries: [{ ...openedEntry(), billedMinutes: 120 }],
+  });
+  expectTotal(10_000);
+  expect(await savedDraft()).toMatchObject({
+    expectedTotalAmount: 10_000,
+    entryAdjustments: [
+      { timeEntryId: ENTRY_ID, billedMinutes: 30, noCharge: false },
+    ],
+  });
+});
+
+test("work the opened sheet did not show is never ticked", async () => {
+  const czk = { ...openedEntry(), id: ADDED_ENTRY_ID, currency: "CZK" };
+  const refresh = await mountRefreshable({
+    ...opened(),
+    timeEntries: [openedEntry(), czk],
+    expenses: [addedExpense("CZK")],
+  });
+  expect(includeBoxes()).toEqual(["true"]);
+  await refresh({
+    ...opened(),
+    currency: "CZK",
+    timeEntries: [czk],
+    expenses: [addedExpense("CZK")],
+  });
+  expect(includeBoxes()).toEqual(["false", "false"]);
+});
+
+test("the composer keeps its currency while work in it is offered", async () => {
+  const refresh = await mountRefreshable(opened());
+  await refresh({
+    ...opened(),
+    currency: "CZK",
+    expenses: [addedExpense("CZK")],
+  });
+  expect(includeBoxes()).toEqual(["true"]);
+  expect(screen.getByText(/another currency than EUR/u)).toBeDefined();
+  expectTotal(20_000);
+  expect(await savedDraft()).toMatchObject({
+    currency: "EUR",
+    expectedTotalAmount: 20_000,
+    timeEntryIds: [ENTRY_ID],
+    expenseIds: [],
+  });
 });

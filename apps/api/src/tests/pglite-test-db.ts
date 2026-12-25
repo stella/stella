@@ -52,6 +52,8 @@ import {
   type DriverTransaction,
   testTransaction,
 } from "@/api/tests/helpers/test-transaction";
+import { currentTestSnapshot } from "@/api/tests/pglite-current-snapshot";
+import { openTestDatabase } from "@/api/tests/pglite-direct-snapshot";
 import {
   createSchemaPglite,
   installPgliteAccountAuditRls,
@@ -1076,8 +1078,8 @@ export const rebuildTestPublicLawViews = async (
  * Build a fully provisioned test PGlite from scratch: RLS roles, schema
  * prerequisites, the drizzle schema push, workspace-access objects, and
  * role grants. This is the expensive path (drizzle-kit peaks ~2.2 GB);
- * batched runs pay it once in the snapshot builder, solo `bun test` runs
- * pay it per process.
+ * runs pay it once per schema in the snapshot builder, and in-process only
+ * without a usable snapshot.
  */
 export const buildFullTestPglite = async (): Promise<PGlite> => {
   const client = await createSchemaPglite();
@@ -1219,9 +1221,11 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
 
 /**
  * Create a test PGlite: from the batching runner's snapshot when
- * PGLITE_TEST_SNAPSHOT is set, otherwise via the full in-process build so
- * solo `bun test <file>` runs keep working without the runner. A suite may
- * supply its own snapshot with additional DDL and seed data baked in.
+ * PGLITE_TEST_SNAPSHOT is set, otherwise from the cached snapshot of the
+ * current schema, so solo `bun test <file>` runs skip the build too. Without a
+ * usable cache, or with PGLITE_TEST_SNAPSHOT=full-build, the full schema is
+ * built in-process. A suite may supply its own snapshot with additional DDL
+ * and seed data baked in.
  */
 export const createTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
   const client = await openTestPglite(snapshot);
@@ -1244,13 +1248,15 @@ const openTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
       loadDataDir: snapshot,
     });
   }
-  const snapshotPath = readPgliteTestSnapshotPath(PGLITE_TEST_SNAPSHOT_ENV);
-  if (snapshotPath === undefined || snapshotPath.length === 0) {
-    return await buildFullTestPglite();
-  }
-  return await PGlite.create({
-    extensions: { pg_trgm },
-    loadDataDir: Bun.file(snapshotPath),
+  return await openTestDatabase({
+    configured: readPgliteTestSnapshotPath(PGLITE_TEST_SNAPSHOT_ENV),
+    cached: currentTestSnapshot,
+    load: async (snapshotPath) =>
+      await PGlite.create({
+        extensions: { pg_trgm },
+        loadDataDir: Bun.file(snapshotPath),
+      }),
+    buildFull: buildFullTestPglite,
   });
 };
 

@@ -32,6 +32,7 @@ import {
   SHAREPOINT_LINK_READ,
   sharepointConflictsOptions,
   type SharepointDocumentRef,
+  sharepointKeys,
   type SharepointLink,
   sharepointLinkOptions,
 } from "@/features/sharepoint/sharepoint-queries";
@@ -483,6 +484,7 @@ const linkEndpoint = ({ workspaceId, entityId }: SharepointDocumentRef) =>
 // Each write refreshes the document's queries, its link read included.
 const useSharepointLinkWrites = () => {
   const t = useTranslations();
+  const viewer = useSharepointViewer();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
@@ -535,8 +537,12 @@ const useSharepointLinkWrites = () => {
     },
     onError: async (error, document) => {
       failed("useSharepointLinkSync")(error);
+      // The refusal is recorded on the link, or on the member's connection.
       await queryClient.invalidateQueries({
         queryKey: sharepointLinkOptions(document).queryKey,
+      });
+      await queryClient.invalidateQueries({
+        queryKey: sharepointKeys.connection(viewer),
       });
     },
   });

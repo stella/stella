@@ -41,6 +41,7 @@ export { default as constraints_desktop_runner_question_answers_constraints } fr
 export { default as constraints_document_derivative_run_ownership_constraints } from "./online-migration-entries/constraints-document-derivative-run-ownership-constraints";
 export { default as constraints_document_processing_structure_kind_constraints } from "./online-migration-entries/constraints-document-processing-structure-kind-constraints";
 export { default as constraints_document_review_run_error_code_constraints } from "./online-migration-entries/constraints-document-review-run-error-code-constraints";
+export { default as constraints_docx_suggestion_drafts } from "./online-migration-entries/constraints-docx-suggestion-drafts";
 export { default as constraints_earlier_not_valid_constraints } from "./online-migration-entries/constraints-earlier-not-valid-constraints";
 export { default as constraints_email_undeliverable_constraints } from "./online-migration-entries/constraints-email-undeliverable-constraints";
 export { default as constraints_feature_enrolment_local_agents_constraints } from "./online-migration-entries/constraints-feature-enrolment-local-agents-constraints";
@@ -192,6 +193,7 @@ export { default as indexes_corpus_projection_withdrawn_census } from "./online-
 export { default as indexes_correspondence_attachments_ws_entity_idx } from "./online-migration-entries/indexes-correspondence-attachments-ws-entity-idx";
 export { default as indexes_correspondence_ws_source_entity_uidx } from "./online-migration-entries/indexes-correspondence-ws-source-entity-uidx";
 export { default as indexes_document_open_outstanding_indexes } from "./online-migration-entries/indexes-document-open-outstanding-indexes";
+export { default as indexes_docx_suggestion_drafts } from "./online-migration-entries/indexes-docx-suggestion-drafts";
 export { default as indexes_entity_versions_entity_number_uidx } from "./online-migration-entries/indexes-entity-versions-entity-number-uidx";
 export { default as indexes_entity_versions_id_entity_ws_uidx } from "./online-migration-entries/indexes-entity-versions-id-entity-ws-uidx";
 export { default as indexes_fallback_decision_indexes } from "./online-migration-entries/indexes-fallback-decision-indexes";
@@ -321,6 +323,7 @@ export { default as repairs_document_derivative_run_ownership_repairs } from "./
 export { default as repairs_document_processing_structure_kind_constraint_validations } from "./online-migration-entries/repairs-document-processing-structure-kind-constraint-validations";
 export { default as repairs_document_review_finding_decision_backfill } from "./online-migration-entries/repairs-document-review-finding-decision-backfill";
 export { default as repairs_document_review_run_error_code_constraint_validations } from "./online-migration-entries/repairs-document-review-run-error-code-constraint-validations";
+export { default as repairs_docx_suggestion_drafts } from "./online-migration-entries/repairs-docx-suggestion-drafts";
 export { default as repairs_earlier_not_valid_constraint_validations } from "./online-migration-entries/repairs-earlier-not-valid-constraint-validations";
 export { default as repairs_email_undeliverable_constraint_validation } from "./online-migration-entries/repairs-email-undeliverable-constraint-validation";
 export { default as repairs_entity_feature_gate_repair } from "./online-migration-entries/repairs-entity-feature-gate-repair";

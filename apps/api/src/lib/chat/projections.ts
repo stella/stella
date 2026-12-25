@@ -125,7 +125,10 @@ import {
 } from "./case-law-result-projections";
 import { decisionBodySourceProjection } from "./decision-body-source-projection";
 import { DECISION_REVIEWS_PROJECTION } from "./decision-review-projection";
-import { statuteExpressionLabel } from "./legislation-result-projections";
+import {
+  statuteExpressionLabel,
+  statuteTextGapsProjection,
+} from "./legislation-result-projections";
 import {
   chatEntityRef,
   chatRef,
@@ -2572,6 +2575,7 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     resourceName: passthroughId(),
     status: v.string(),
     text: v.nullable(contentText()),
+    ...statuteTextGapsProjection,
     // Present only where the source permits displaying wording but bars
     // derived AI use; the metadata, outline and versions still answer.
     textWithheldReason: v.optional(v.string()),

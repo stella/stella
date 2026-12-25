@@ -7,6 +7,12 @@ import { legislationWordingPublicationSchema } from "@stll/api-contract/legislat
 import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import { createStatuteSlug } from "@stll/api-contract/statute-route";
 import { compareCodeUnit } from "@stll/collation";
+import { hasDocumentBlocks } from "@stll/legal-ast/document-types";
+import {
+  blocksHoldTextGap,
+  holdsTextGap,
+  textSignsMatchBlocks,
+} from "@stll/legal-ast/text-gap";
 import { createSha256 } from "@stll/sha256/bun";
 
 import { corpusStorageMode } from "@/api/env-base";
@@ -369,6 +375,25 @@ export class LegislationRevision {
       sections: this.#input.sections ?? null,
       ast: this.#input.ast ?? null,
     });
+  }
+
+  /** Whether the text marks a place where words of its source are missing. */
+  get marksMissingText() {
+    const ast = this.#input.ast ?? null;
+    return ast !== null && hasDocumentBlocks(ast) && holdsTextGap(ast);
+  }
+
+  /** Whether a supplied fulltext disagrees with the signs of the act's blocks. */
+  get hasMismatchedTextGapSigns() {
+    const ast = this.#input.ast ?? null;
+    const text = this.#input.fulltext ?? null;
+    return (
+      text !== null &&
+      ast !== null &&
+      hasDocumentBlocks(ast) &&
+      blocksHoldTextGap(ast.blocks) &&
+      !textSignsMatchBlocks(text, ast.blocks)
+    );
   }
 
   sourceHash(classification: LegislationExpressionClassification) {

@@ -13,6 +13,7 @@ import {
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
+import type { TextGapKind } from "@stll/legal-ast/inline";
 import type { GoverningWordingPosition } from "@stll/legal-ast/provision-preview";
 
 import {
@@ -94,6 +95,64 @@ const governingText = {
   governingTextTruncated: v.optional(v.literal(true)),
 } as const;
 
+// Spelled here for the reason above; the record keeps the list total.
+const TEXT_GAP_KIND_NAMES = {
+  picture: "picture",
+  table: "table",
+  formula: "formula",
+  characters: "characters",
+  "unclear-boundary": "unclear-boundary",
+  "separate-file": "separate-file",
+  "left-out": "left-out",
+  "amends-other-act": "amends-other-act",
+  "printed-elsewhere": "printed-elsewhere",
+  "note-only": "note-only",
+  "nothing-printed": "nothing-printed",
+  "title-page-only": "title-page-only",
+  other: "other",
+} as const satisfies { readonly [Kind in TextGapKind]: Kind };
+
+/**
+ * What a statute's text is known to lack. Source of truth:
+ * `statuteTextGapFields` (`statute-text-gaps.ts`). Absent where nothing is
+ * known, which is not a statement that the text is complete.
+ */
+export const statuteTextGapsProjection = {
+  textComplete: v.optional(
+    v.pipe(
+      v.literal(false),
+      v.description(
+        "Words of the source are missing. Absent means none are known to be, never that the text is complete.",
+      ),
+    ),
+  ),
+  textGaps: v.optional(
+    v.pipe(
+      v.strictObject({
+        here: v.number(),
+        elsewhere: v.number(),
+        places: v.array(
+          v.strictObject({
+            where: v.picklist(["here", "elsewhere"]),
+            kind: v.picklist(Object.values(TEXT_GAP_KIND_NAMES)),
+            anchor: v.optional(passthroughId()),
+            fileUrl: v.optional(publicUrl()),
+            page: v.optional(v.number()),
+          }),
+        ),
+        placesOmitted: v.optional(v.literal(true)),
+      }),
+      v.description(
+        "Places with missing words: here, in the text of this answer, each marked [stella: text missing here ...]; elsewhere, in the rest of the section (read_statute: of the act). fileUrl: the missing part's own file.",
+      ),
+    ),
+  ),
+} as const;
+
+export type StatuteTextGaps = v.InferOutput<
+  v.StrictObjectSchema<typeof statuteTextGapsProjection, undefined>
+>;
+
 /**
  * Where a found provision sits in its act. Source of truth:
  * `provisionHeadingPathFields` (`legislation-tools.ts`).
@@ -173,6 +232,7 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
           ...provisionDocumentStatus,
           wordingCheck: wordingCheckSchema,
           text: v.string(),
+          ...statuteTextGapsProjection,
           ...governingText,
           ...provisionHeadingPath,
           ...provisionTerms,
@@ -210,6 +270,13 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
               }),
             );
           case PROVISION_STATUS.provisionNotFound:
+            return projectionBranch(
+              v.strictObject({
+                ...absence,
+                ...statuteTextGapsProjection,
+                status: v.literal(status),
+              }),
+            );
           case PROVISION_STATUS.textWithheld:
           case PROVISION_STATUS.unavailable:
             return projectionBranch(
@@ -272,6 +339,7 @@ export const READ_PROVISION_HISTORY_PROJECTION = v.strictObject({
           ...statuteProvisionVersion,
           status: v.literal(PROVISION_STATUS.found),
           text: v.string(),
+          ...statuteTextGapsProjection,
           ...governingText,
           nextTextCursor: v.nullable(passthroughId()),
           truncated: v.boolean(),

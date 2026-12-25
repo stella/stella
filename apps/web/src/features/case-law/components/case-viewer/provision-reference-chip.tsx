@@ -19,6 +19,7 @@ import type { ProvisionPreviewData } from "@stll/decision-reader/reader-types";
 import { ReferencePeek } from "@stll/decision-reader/reference-peek";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 import type { StatuteAnchorNesting } from "@stll/legal-ast/statute-anchor-scheme";
+import { textWithGapEllipsis } from "@stll/legal-ast/text-gap";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -89,11 +90,13 @@ const referencePreviewKey = ({
 const previewText = (wording: ProvisionPreviewData): ReactNode => {
   const dates = printedWordingDates(wording);
   return dates.size === 0
-    ? wording.blocks.map(({ text }) => text).join("\n\n")
-    : wording.blocks.map(({ id, text }) => (
+    ? wording.blocks
+        .map(({ gaps = [], text }) => textWithGapEllipsis({ gaps, text }))
+        .join("\n\n")
+    : wording.blocks.map(({ gaps = [], id, text }) => (
         <Fragment key={id}>
           <PrintedWordingDateLine date={dates.get(id)} />
-          {`${text}\n\n`}
+          {`${textWithGapEllipsis({ gaps, text })}\n\n`}
         </Fragment>
       ));
 };
