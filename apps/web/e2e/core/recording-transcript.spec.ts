@@ -7,7 +7,10 @@ import {
 import { expectSavedTextTurns } from "../helpers/chat-history";
 import { plainDocumentText, readDocumentXml } from "../helpers/docx";
 import { loseFirstReply } from "../helpers/lost-reply";
+import { readOrganizationSession } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect } from "../helpers/test";
@@ -29,13 +32,17 @@ const THREAD_ROUTE = /\/chat\/workspaces\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/u;
 test(
   "a recording becomes one written transcript, and dictated words reach the chat",
   { tag: CORE_WORKFLOW.recording },
-  async ({ page, request }) => {
+  async ({ ownOrganization, page, request }) => {
     const microphone = await connectToneMicrophone(page, [
       { hertz: 900, seconds: 2 },
       { hertz: 0, seconds: 1 },
       { hertz: 300, seconds: 2 },
     ]);
-    const matter = await createTestWorkspace(request, "client-interview");
+    const intern = await ownOrganization.addMember("intern", "intern");
+    const { user: internUser } = await readOrganizationSession(intern);
+    const matter = await createTestWorkspace(request, "client-interview", {
+      memberUserIds: [internUser.id],
+    });
     // Long enough to be transcribed in three pieces, one for each tone.
     const recording = toneRecording([
       { hertz: 300, seconds: 16 },
@@ -155,6 +162,25 @@ test(
         );
       }
     }
+
+    // An intern reads the matter, but starts no second transcript of it.
+    const recorded = stored.find(
+      ({ entityId }) => entityId === source.entityId,
+    );
+    expect(
+      (await apiAnswer(intern, { method: "GET", path: `${runs}/${runId}` }))
+        .status,
+    ).toBe(200);
+    expectRefused({
+      call: "the transcript an intern starts",
+      answer: await apiAnswer(intern, {
+        method: "POST",
+        path: runs,
+        data: { entityId: source.entityId, fieldId: recorded?.fieldId },
+      }),
+      status: 403,
+    });
+    expect(await files(), "the matter keeps the files it had").toEqual(stored);
 
     // The same matter's chat, by voice.
     await page.goto(`/chat/workspaces/${matter.id}/new`, {

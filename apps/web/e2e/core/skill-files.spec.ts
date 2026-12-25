@@ -1,7 +1,10 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
 import { apiGet } from "../helpers/api";
+import { loseFirstReply } from "../helpers/lost-reply";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer, type ApiCall } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -17,7 +20,7 @@ const REVIEW_NOTE = "Reviewed at the start of every year.";
 test(
   "a skill started from a template changes its files in a draft, publishes them, and gives a later draft up",
   { tag: CORE_WORKFLOW.skillFiles },
-  async ({ colleague, page }) => {
+  async ({ colleague, ownOrganization, page }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 
     // 1. The owner starts a team skill from a template, publishes it and
@@ -164,20 +167,42 @@ test(
       .poll(async () => await pathsOf("?state=draft"), ready)
       .not.toContain(RENAMED_FILE);
     expect(await pathsOf()).toEqual(secondPaths);
-    let lost = 0;
-    await page.route(
-      (url) =>
-        url.pathname.replace(/\/$/u, "") === `/v1/skills/${skillId}/draft`,
-      async (route) => {
-        if (route.request().method() !== "DELETE" || lost > 0) {
-          await route.fallback();
-          return;
-        }
-        lost += 1;
-        await route.fetch();
-        await route.abort("connectionreset");
+
+    // An intern can neither publish the draft nor give it up.
+    const intern = await ownOrganization.addMember("intern", "intern");
+    const { copyVersion } = await readSkill("?state=draft");
+    const waiting = await pathsOf("?state=draft");
+    const attempts: (ApiCall & { call: string })[] = [
+      {
+        call: "the publication of an intern",
+        method: "POST",
+        path: `/skills/${skillId}/publish`,
+        data: { expectedCopyVersion: copyVersion },
       },
-    );
+      {
+        call: "the draft an intern discards",
+        method: "DELETE",
+        path: `/skills/${skillId}/draft`,
+        data: { expectedCopyVersion: copyVersion },
+      },
+    ];
+    for (const { call, ...attempt } of attempts) {
+      expectRefused({
+        call,
+        answer: await apiAnswer(intern, attempt),
+        status: 403,
+      });
+    }
+    expect(
+      await pathsOf("?state=draft"),
+      "the draft is as it was before the intern tried",
+    ).toEqual(waiting);
+    expect(await pathsOf()).toEqual(secondPaths);
+
+    const discards = await loseFirstReply(page, {
+      method: "DELETE",
+      path: `/v1/skills/${skillId}/draft`,
+    });
     await page
       .locator('[data-slot="skill-header-controls"]')
       .getByRole("button", { name: "Actions", exact: true })
@@ -202,7 +227,7 @@ test(
     await expect(discard).toBeEnabled(ready);
     await discard.click(ready);
     await expect(question).toBeHidden(ready);
-    expect(lost).toBe(1);
+    expect(discards, "the second press asks again").toHaveLength(2);
     await expect(file("approvals.md")).toBeVisible(ready);
     await page.goto(skillPath, { waitUntil: "commit" });
     await expect(file("approvals.md")).toBeVisible(ready);

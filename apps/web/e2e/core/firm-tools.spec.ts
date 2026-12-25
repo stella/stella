@@ -1,7 +1,11 @@
+import { panic } from "better-result";
+
 import { apiGet, apiPut } from "../helpers/api";
 import { createBilledClient, enrolInBilling } from "../helpers/billing";
 import { loseFirstReply } from "../helpers/lost-reply";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer, type ApiCall } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -23,16 +27,20 @@ test(
     // Each person turns billing on for themselves.
     await enrolInBilling(request);
     await enrolInBilling(secondAdmin);
+    await enrolInBilling(colleague.api);
     const client = await createBilledClient(request);
     const other = await apiPut<{ id: string }>(request, "/contacts", {
       type: "organization",
       displayName: OTHER_CLIENT,
       organizationName: OTHER_CLIENT,
     });
+    const readDrafts = async (clientId: string, reader = request) =>
+      await apiGet<ApiOk<"v1/organization-settings/billing-drafts", "get">>(
+        reader,
+        `${BILLING_DRAFTS}?clientId=${clientId}`,
+      );
     const storedDrafts = async (clientId: string, reader = request) => {
-      const { mode, timeBillingFormat } = await apiGet<
-        ApiOk<"v1/organization-settings/billing-drafts", "get">
-      >(reader, `${BILLING_DRAFTS}?clientId=${clientId}`);
+      const { mode, timeBillingFormat } = await readDrafts(clientId, reader);
       return { mode, timeBillingFormat };
     };
     expect(await storedDrafts(client.id)).toEqual({
@@ -42,7 +50,7 @@ test(
 
     // The switch is saved, but the page never hears of it: it reads the
     // settings again and shows what is stored.
-    await loseFirstReply(page, {
+    const switched = await loseFirstReply(page, {
       method: "POST",
       path: `/v1${BILLING_DRAFTS}`,
     });
@@ -56,6 +64,7 @@ test(
     await expect(drafts, "the page shows that drafts are off").not.toBeChecked(
       ready,
     );
+    expect(switched, "the switch is sent once").toHaveLength(1);
 
     const ledes = page.getByRole("switch", {
       exact: true,
@@ -93,12 +102,19 @@ test(
       timeBillingFormat: "categories",
     });
 
+    const nativeTools = async (reader = request) =>
+      (
+        await apiGet<ApiOk<"v1/mcp/connectors", "get">>(
+          reader,
+          "/mcp/connectors",
+        )
+      ).nativeTools;
+    const toolSlug = async (name: string) =>
+      (await nativeTools()).find(({ displayName }) => displayName === name)
+        ?.slug ?? panic(`${name} is not listed`);
     const toolsOn = async (reader = request) => {
-      const { nativeTools } = await apiGet<ApiOk<"v1/mcp/connectors", "get">>(
-        reader,
-        "/mcp/connectors",
-      );
-      return nativeTools
+      const tools = await nativeTools(reader);
+      return tools
         .filter(({ enabled }) => enabled)
         .map(({ displayName }) => displayName)
         .toSorted();
@@ -129,6 +145,32 @@ test(
     );
     expect(await toolsOn()).toContain(KEPT_TOOL);
 
+    // A colleague who is no admin changes none of it.
+    const attempts: (ApiCall & { call: string })[] = [
+      {
+        call: "the billing drafts a member switches",
+        method: "POST",
+        path: BILLING_DRAFTS,
+        data: {
+          expectedUpdatedAt: (await readDrafts(client.id)).updatedAt,
+          mode: "enabled",
+        },
+      },
+      {
+        call: "the built-in tool a member switches",
+        method: "PATCH",
+        path: `/mcp/native-tools/${await toolSlug(KEPT_TOOL)}`,
+        data: { enabled: false },
+      },
+    ];
+    for (const { call, ...attempt } of attempts) {
+      expectRefused({
+        call,
+        answer: await apiAnswer(colleague.api, attempt),
+        status: 403,
+      });
+    }
+
     // This installation offers no SharePoint: the page says so and names who
     // can change it.
     await page.goto("/settings/organization/connections", {
@@ -140,7 +182,12 @@ test(
         { exact: true },
       ),
     ).toBeVisible(ready);
-    expect(await toolsOn()).toContain(KEPT_TOOL);
-    await storedDrafts(client.id);
+    expect(await toolsOn(), "the tools are as the admin left them").toEqual(
+      [...before, KEPT_TOOL].toSorted(),
+    );
+    expect(
+      await storedDrafts(client.id),
+      "the billing drafts are as the admin left them",
+    ).toEqual({ mode: "disabled", timeBillingFormat: "ledes" });
   },
 );

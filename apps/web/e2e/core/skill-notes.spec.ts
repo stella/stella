@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 
 import { apiGet, apiWrite } from "../helpers/api";
+import { loseFirstReply } from "../helpers/lost-reply";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer, type ApiCall } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -19,7 +22,7 @@ const DRAFTED_TEXT = "mock";
 test(
   "notes on a skill are kept once, settled, and turned into proposals that leave the skill alone",
   { tag: CORE_WORKFLOW.skillNotes },
-  async ({ colleague, page, request }) => {
+  async ({ colleague, ownOrganization, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const { id: skillId } = await apiWrite(request, {
       method: "post",
@@ -82,19 +85,10 @@ test(
     await page.getByRole("button", { name: "Note", exact: true }).click(ready);
     const field = page.getByPlaceholder("What is wrong here?");
     await field.fill(NOTE, ready);
-    let lost = 0;
-    await page.route(
-      (url) => url.pathname.replace(/\/$/u, "") === notesPath,
-      async (route) => {
-        if (route.request().method() !== "POST" || lost > 0) {
-          await route.fallback();
-          return;
-        }
-        lost += 1;
-        await route.fetch();
-        await route.abort("connectionreset");
-      },
-    );
+    const sent = await loseFirstReply(page, {
+      method: "POST",
+      path: notesPath,
+    });
     const save = page.getByRole("button", { name: "Save", exact: true });
     await save.click(ready);
     await expect.poll(async () => (await readNotes()).length, ready).toBe(1);
@@ -110,6 +104,11 @@ test(
       save.click(ready),
     ]);
     expect(kept.ok()).toBe(true);
+    expect(sent).toHaveLength(2);
+    expect(sent.at(0), "a note carries its request key").toBeTruthy();
+    expect(sent.at(1), "the second press repeats the same note").toBe(
+      sent.at(0),
+    );
     await expect(field).toBeHidden(ready);
 
     // 2. A colleague adds a second note; the owner settles it.
@@ -189,5 +188,40 @@ test(
       published,
     );
     await expect(instructions).not.toContainText(DRAFTED_TEXT);
+
+    // An intern neither adds a note nor publishes the skill.
+    const intern = await ownOrganization.addMember("intern", "intern");
+    const { copyVersion } = await readSkill("?state=draft");
+    const attempts: (ApiCall & { call: string })[] = [
+      {
+        call: "the note of an intern",
+        method: "POST",
+        path: `/skills/${skillId}/comments`,
+        data: {
+          revisionId,
+          rangeStart: start,
+          rangeEnd: start + OTHER_PASSAGE.length,
+          body: NOTE,
+        },
+      },
+      {
+        call: "the publication of an intern",
+        method: "POST",
+        path: `/skills/${skillId}/publish`,
+        data: { expectedCopyVersion: copyVersion },
+      },
+    ];
+    for (const { call, ...attempt } of attempts) {
+      expectRefused({
+        call,
+        answer: await apiAnswer(intern, attempt),
+        status: 403,
+      });
+    }
+    expect(
+      (await readNotes()).map(({ id }) => id),
+      "the notes are as they were before the intern tried",
+    ).toEqual(notes.map(({ id }) => id));
+    expect((await readSkill()).body).toBe(published);
   },
 );

@@ -5,7 +5,9 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { apiGet, apiStatus, apiUploadDocx, apiWrite } from "../helpers/api";
 import { runApiScript } from "../helpers/api-script";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
+import { loseFirstReply } from "../helpers/lost-reply";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -241,26 +243,33 @@ test(
         ? access
         : panic(`The test is closed to its author: ${access.reason}`);
     };
-    let lost = 0;
-    await page.route(
-      (url) => url.pathname.replace(/\/$/u, "") === `/v1${testPath}/points`,
-      async (route) => {
-        if (route.request().method() !== "PUT" || lost > 0) {
-          await route.fallback();
-          return;
-        }
-        lost += 1;
-        await route.fetch();
-        await route.abort("connectionreset");
-      },
-    );
+    const confirmed = await loseFirstReply(page, {
+      method: "PUT",
+      path: `/v1${testPath}/points`,
+    });
     await page
       .getByRole("button", { name: "Confirm and run", exact: true })
       .click(ready);
     await expect
       .poll(async () => (await readTest()).pointsConfirmedAt, ready)
       .not.toBeNull();
-    expect(lost).toBe(1);
+    // The page goes on by itself: it reads the test again and leaves nothing
+    // to confirm. Its text does not depend on how far the test is by now.
+    await expect(
+      page.getByRole("heading", { name: "What should the answer contain?" }),
+      "the page moves on although the answer was lost",
+    ).toBeHidden(ready);
+    await expect(
+      page.getByRole("heading", { name: matter.name, exact: true }),
+    ).toBeVisible();
+    expect(confirmed).toHaveLength(1);
+    // Confirmed once more, from a page that never heard back, with less.
+    const repeated = await apiAnswer(request, {
+      method: "PUT",
+      path: `${testPath}/points`,
+      data: { points: (await readOpen()).points?.slice(0, 1) },
+    });
+    expect(repeated.status, repeated.body).toBe(409);
     expect(
       (await readOpen()).points?.map(({ text }) => text),
       "the points are kept as their author settled them",
