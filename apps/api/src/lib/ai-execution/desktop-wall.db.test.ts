@@ -2879,7 +2879,13 @@ describe("a power of attorney the member uploaded, within the request's time", (
     return { settled, upload: uploads.at(0) };
   };
 
-  const AVAILABLE = { status: "pending", claimToken: null };
+  const AVAILABLE = {
+    status: "pending",
+    claimToken: null,
+  } as const satisfies Pick<
+    typeof contactExtractionUploads.$inferSelect,
+    "status" | "claimToken"
+  >;
 
   /** The cloud answers, and `onAnswer` runs just before its answer arrives. */
   const cloudAnswering = async (onAnswer: () => void) => {
