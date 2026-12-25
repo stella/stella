@@ -133,12 +133,10 @@ test(
       "the repeated variant is stored once",
     ).toEqual([VARIANT_LABEL]);
 
-    // The variant's menu follows its two buttons for the order.
     await page
       .getByRole("listitem")
       .filter({ hasText: VARIANT_LABEL })
-      .getByRole("button")
-      .last()
+      .getByRole("button", { name: "Actions", exact: true })
       .click(ready);
     await page
       .getByRole("menuitem", { name: "Use as main body", exact: true })
@@ -152,7 +150,10 @@ test(
     await page.goto("/knowledge/clauses", { waitUntil: "commit" });
     await expect(row).toContainText(CATEGORY, ready);
     await category.hover(ready);
-    await category.locator("xpath=following-sibling::button").click(ready);
+    await category
+      .locator("..")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click(ready);
     await page
       .getByRole("menuitem", { name: "Delete category", exact: true })
       .click(ready);
