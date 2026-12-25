@@ -82,7 +82,9 @@ test(
     // Open the decision from the search results and move it to the main reader.
     await page.goto(
       `/law/cases?country=cze&q=${encodeURIComponent(SEARCH_TERM)}`,
-      { waitUntil: "commit" },
+      {
+        waitUntil: "commit",
+      },
     );
     await waitForHydratedPage(page);
     const targetRow = page
@@ -156,7 +158,9 @@ test(
     // Return to the case-law table, add a research question column, and run AI cells.
     await page.goto(
       `/law/cases?country=cze&q=${encodeURIComponent(SEARCH_TERM)}`,
-      { waitUntil: "domcontentloaded" },
+      {
+        waitUntil: "domcontentloaded",
+      },
     );
     await waitForHydratedPage(page);
     await expect(targetRow).toBeVisible(ready);
