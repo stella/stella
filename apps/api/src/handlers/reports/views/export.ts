@@ -14,7 +14,6 @@ import { Result } from "better-result";
  * `templateId` come from the body but are validated against the workspace / org
  * (RLS) before use.
  */
-import { eq } from "drizzle-orm";
 
 import { reportExports } from "@/api/db/schema";
 import { isReportRowCountOverCap } from "@/api/handlers/reports/build-report-data";
@@ -41,7 +40,10 @@ import {
   createModelActionAdmitter,
   modelActionRefusal,
 } from "@/api/lib/rate-limit/model-action-admission";
-import { enqueueReportExport } from "@/api/lib/report-export-enqueue";
+import {
+  enqueueReportExport,
+  failUnqueuedReportExport,
+} from "@/api/lib/report-export-enqueue";
 import { excludedEntityKindsForView } from "@/api/lib/views";
 import { parseStoredViewLayout } from "@/api/lib/views-schema";
 
@@ -247,28 +249,21 @@ const exportViewReport = createSafeHandler(
     if (Result.isError(enqueued)) {
       // Mark the row failed so a never-enqueued export cannot sit "queued"
       // forever; the status endpoint then surfaces the failure.
-      yield* Result.await(
-        safeDb(async (tx) => {
-          // audit: skip — status bookkeeping on the export row audited at insert.
-          await tx
-            .update(reportExports)
-            .set({
-              status: "failed",
-              error: "Failed to enqueue the export.",
-              // The request returns this failure directly; do not send a
-              // redundant background notification for work that never queued.
-              notificationStatus: "suppressed",
-            })
-            .where(eq(reportExports.id, exportId));
-        }),
+      const failed = yield* Result.await(
+        safeDb(
+          async (tx) =>
+            await failUnqueuedReportExport(tx, { exportId, workspaceId }),
+        ),
       );
-      return Result.err(
-        new HandlerError({
-          status: 500,
-          message: "Failed to enqueue the report export.",
-          cause: enqueued.error,
-        }),
-      );
+      if (failed) {
+        return Result.err(
+          new HandlerError({
+            status: 500,
+            message: "Failed to enqueue the report export.",
+            cause: enqueued.error,
+          }),
+        );
+      }
     }
 
     return Result.ok({ exportId });
