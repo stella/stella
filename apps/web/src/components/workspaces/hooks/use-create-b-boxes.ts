@@ -1,18 +1,15 @@
 import { useCallback, useRef } from "react";
 
-import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
-import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
-import { queryView } from "@/lib/query-view.logic";
+import { useAIActionAvailability } from "@/lib/organization/feature-access/capability-actions";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceJustification } from "@/lib/types";
-import { useQueryViewError } from "@/lib/use-query-view";
 import { workspaceKeys } from "@/lib/workspaces/queries/workspace";
 
 type UseCreateBBoxesProps = {
@@ -28,17 +25,9 @@ export const useCreateBBoxes = ({
 }: UseCreateBBoxesProps) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
-  const aiAvailabilityQuery = useQuery(
-    aiAvailabilityOptions({ organizationId: activeOrganizationId, userId }),
-  );
-  const aiAvailabilityView = queryView(aiAvailabilityQuery);
-  useQueryViewError(aiAvailabilityView, "useCreateBBoxes:query");
-  const aiAvailability =
-    aiAvailabilityView.type === "items" &&
-    aiAvailabilityView.refetchError === undefined
-      ? aiAvailabilityView.items
-      : undefined;
+  const canCreate =
+    useAIActionAvailability("documents.bounding-boxes", { enabled: true }) ===
+    "available";
   const pendingMutationsCount = useIsMutating({
     mutationKey: [CREATE_BBOXES_MUTATION_KEY],
   });
@@ -88,7 +77,7 @@ export const useCreateBBoxes = ({
   });
 
   // Latest-value refs kept in sync during render so the returned stable
-  // useCallback (deps: [aiAvailability?.available]) reads the freshest
+  // useCallback (deps: [canCreate]) reads the freshest
   // pendingMutationsCount + mutation.mutate without being recreated on every
   // mutation; a stable callback identity is load-bearing for consumers.
   /* oxlint-disable react/refs -- deliberate latest-value ref writes during render, see comment above */
@@ -99,7 +88,7 @@ export const useCreateBBoxes = ({
   /* oxlint-enable react/refs */
 
   return useCallback(() => {
-    if (!aiAvailability?.available) {
+    if (!canCreate) {
       return;
     }
 
@@ -108,7 +97,7 @@ export const useCreateBBoxes = ({
     }
 
     mutateRef.current();
-  }, [aiAvailability?.available]);
+  }, [canCreate]);
 };
 
 export const useIsCreatingBBoxes = () => {

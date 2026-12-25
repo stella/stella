@@ -20,6 +20,7 @@ const renderWithIntl = (children: ReactNode) =>
 const EFFECTIVE = {
   expressionKind: "consolidation",
   windowDisposition: "effective",
+  windowDispositionBasis: null,
 } as const;
 
 describe("statute validity indicator", () => {
@@ -29,6 +30,7 @@ describe("statute validity indicator", () => {
         expression={{
           expressionKind: "consolidation",
           windowDisposition: "invalid-window",
+          windowDispositionBasis: "reversed",
         }}
         status="current"
         validFrom="2022-01-01"
@@ -41,6 +43,30 @@ describe("statute validity indicator", () => {
     expect(markup).not.toContain("bg-success");
     expect(markup).toContain("Dates stated by the publisher:");
   });
+
+  test.each(["2004-01-22", "2999-01-01"])(
+    "a version from %s that ended on no stated day is neither present nor coming",
+    (validFrom) => {
+      const markup = renderWithIntl(
+        <StatuteValidityIndicator
+          expression={{
+            expressionKind: "consolidation",
+            windowDisposition: "invalid-window",
+            windowDispositionBasis: "missing-end",
+          }}
+          status="current"
+          validFrom={validFrom}
+          validTo={null}
+        />,
+      );
+
+      expect(markup).toContain(`– ${messages.statutes.endNotStated}`);
+      expect(markup).not.toContain(messages.statutes.openEnded);
+      expect(markup).not.toContain(messages.statutes.status.future);
+      expect(markup).not.toContain("bg-info");
+      expect(markup).not.toContain("bg-success");
+    },
+  );
 
   test("current text is explicit and carries the success dot", () => {
     const markup = renderWithIntl(

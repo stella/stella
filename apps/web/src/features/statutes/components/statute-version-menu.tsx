@@ -2,6 +2,7 @@ import type { PropsWithChildren } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { Button } from "@stll/ui/button";
 import { ChevronDownIcon, Columns2Icon } from "@stll/ui/icons";
 import {
@@ -18,6 +19,7 @@ import { StatuteVersionChanges } from "@/features/statutes/components/statute-ve
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import {
   ineligibleExpressionLabelKey,
+  isComingVersion,
   isVersionInForce,
 } from "@/features/statutes/statute-expression";
 import {
@@ -26,10 +28,8 @@ import {
   type StatuteDisplayStatus,
 } from "@/features/statutes/statute-status";
 import { useFormatter } from "@/i18n/formatting-context";
-import {
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
+import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
 const ROW_LABELLED_STATUSES: ReadonlySet<StatuteDisplayStatus> = new Set([
   "repealed",
@@ -116,24 +116,17 @@ export const StatuteVersionMenu = ({
 export const useStatuteVersionLabel = () => {
   const t = useTranslations();
   const format = useFormatter();
+  const { validityRange } = useStatuteWindowFormat();
   return (version: PublicStatuteVersion): string => {
+    const end = legislationWindowEnd(version);
     const futureDate =
-      version.versionValidTo === null &&
-      resolveStatuteDisplayStatus({
-        status: version.status,
-        validFrom: version.versionValidFrom,
-      }) === "future"
+      end.type === "open" && isComingVersion(version)
         ? formatValidityDate(version.versionValidFrom, format)
         : null;
     // An open end reads "until now", which a version not yet in force has
     // not reached: it is dated by the day it takes effect instead.
     return futureDate === null
-      ? formatValidityRange({
-          format,
-          openEnded: t("statutes.openEnded"),
-          validFrom: version.versionValidFrom,
-          validTo: version.versionValidTo,
-        })
+      ? validityRange({ validFrom: version.versionValidFrom, end })
       : t("lawHome.inForceFrom", { date: futureDate });
   };
 };

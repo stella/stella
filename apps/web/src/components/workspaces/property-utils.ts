@@ -10,8 +10,8 @@ import type { WorkspaceProperty } from "@/lib/types";
 
 const PROPERTY_TOOL_ACTIONS = {
   "manual-input": { capability: null },
-  "ai-model": { capability: "ai" },
-  "playbook-verdict": { capability: "ai" },
+  "ai-model": { capability: "ai", actionKind: "workflow.start" },
+  "playbook-verdict": { capability: "ai", actionKind: "workflow.start" },
 } as const satisfies Record<
   WorkspaceProperty["tool"]["type"],
   ActionDescriptor

@@ -57,6 +57,31 @@ export const HighlightedText = ({
 };
 
 /**
+ * Mark a badge or an icon whole when the find reached the `text` it stands
+ * for, so a row kept for that text shows why.
+ */
+export const HighlightedStandIn = ({
+  children,
+  columnId,
+  text,
+}: {
+  children: ReactNode;
+  columnId: string;
+  text: string;
+}): ReactNode => {
+  const highlight = use(FindHighlightContext);
+  const isMatched =
+    highlight !== null &&
+    isSearched(highlight, columnId) &&
+    splitByMatch(text, highlight.term).some(({ matched }) => matched);
+  return isMatched ? (
+    <TextMark {...SEARCH_HIT_MARK}>{children}</TextMark>
+  ) : (
+    children
+  );
+};
+
+/**
  * Publish a find to the rows under it. Always rendered, with `null` when no
  * find is running: mounting the provider only while a term is live would
  * remount the table underneath it.

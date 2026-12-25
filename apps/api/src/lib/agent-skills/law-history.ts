@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, inArray, or, sql } from "drizzle-orm";
 
+import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { wordingDayOf } from "@stll/api-contract/statute-version";
@@ -100,6 +101,7 @@ export const readSkillProvisionBatch = async (
       country: string;
       versionValidFrom: string | null;
       versionValidTo: string | null;
+      windowDispositionBasis: LegislationWindowDispositionBasis | null;
       anchors: Set<string>;
     }
   >,
@@ -147,6 +149,7 @@ const readWordings = async (
           eli: legislationDocuments.eli,
           versionValidFrom: legislationDocuments.versionValidFrom,
           versionValidTo: legislationDocuments.versionValidTo,
+          windowDispositionBasis: legislationDocuments.windowDispositionBasis,
         })
         .from(legislationDocuments)
         .where(

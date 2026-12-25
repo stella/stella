@@ -65,6 +65,7 @@ import {
   authenticateSession,
   authorizeWorkspace,
 } from "@/api/lib/auth";
+import type { SessionCaller, SessionRouteAccess } from "@/api/lib/auth";
 import { ACCOUNT_ACCESS } from "@/api/lib/auth/account-access";
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import { hasAccountCapabilityAuthority } from "@/api/lib/auth/account-export-policy";
@@ -302,7 +303,8 @@ export type SessionHandlerConfig = InputSchema &
   CapabilityDescription &
   ContentDeliveryDisposition &
   CapabilityAccess &
-  CapabilityTransportDisposition & {
+  CapabilityTransportDisposition &
+  Pick<SessionRouteAccess, "sessionScope"> & {
     accountAccess: AccountAccess;
     idempotency?: { type: "replay" };
     /**
@@ -316,11 +318,7 @@ type SessionHandlerContext<
   TConfig extends SessionHandlerConfig = SessionHandlerConfig,
 > = RouteContext<TConfig> & {
   accountAuthority?: AccountCapabilityAuthority;
-  user: {
-    id: SafeId<"user">;
-    email: string;
-  };
-};
+} & SessionCaller;
 
 type BaseHandlerContext<TConfig extends HandlerConfig = HandlerConfig> =
   RouteContext<TConfig> &
