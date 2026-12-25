@@ -1,3 +1,5 @@
+import type { MouseEvent } from "react";
+
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -21,6 +23,12 @@ type QueryViewFeedbackProps<TData, TError> = {
    *  read's retry, which names the failure in its tooltip. A phone's bar has
    *  no room for words beside a title and its open editor. */
   layout?: "line" | "compact" | undefined;
+};
+
+/** An editor in the content beside the retry commits on blur, so a press on it
+ *  leaves the focus there. */
+const keepFocus = (event: MouseEvent) => {
+  event.preventDefault();
 };
 
 export const QueryViewFeedback = <TData, TError>({
@@ -67,11 +75,7 @@ export const QueryViewFeedback = <TData, TError>({
         <Button
           aria-label={t("common.retry")}
           onClick={retry}
-          // An editor in the content beside it commits on blur, so the press
-          // leaves the focus there.
-          onMouseDown={(event) => {
-            event.preventDefault();
-          }}
+          onMouseDown={keepFocus}
           size="icon-xs"
           tooltip={failure}
           variant="ghost"
@@ -90,7 +94,7 @@ export const QueryViewFeedback = <TData, TError>({
       className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 whitespace-normal"
     >
       <span className="text-destructive min-w-0 text-sm">{failure}</span>
-      <Button size="xs" variant="ghost" onClick={retry}>
+      <Button onClick={retry} onMouseDown={keepFocus} size="xs" variant="ghost">
         {t("common.retry")}
       </Button>
     </div>

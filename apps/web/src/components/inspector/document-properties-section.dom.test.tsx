@@ -293,3 +293,24 @@ test("a refused refresh keeps the rows and offers another try", async () => {
   await view.findByRole("button", { name: messages.common.retry });
   expect((await author()).value).toBe("Rosa Villalba");
 });
+
+test("a value typed back leaves nothing to save over a newer one", async () => {
+  let stored = "Former author";
+  answerWith(() =>
+    Response.json({
+      status: "available",
+      editable: true,
+      properties: [{ key: "author", value: { type: "text", value: stored } }],
+    }),
+  );
+  const { client, view } = renderSection();
+  openSection(view);
+  const author = async () =>
+    inputElement(await view.findByLabelText(messages.common.author));
+  fireEvent.change(await author(), { target: { value: "Former authorX" } });
+  fireEvent.change(await author(), { target: { value: "Former author" } });
+
+  stored = "New author";
+  await client.invalidateQueries();
+  await waitFor(async () => expect((await author()).value).toBe("New author"));
+});

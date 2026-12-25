@@ -45,6 +45,7 @@ test("a title that repeats the file name, in any spelling, is not", () => {
     ["Kupní smlouva", "KUPNI-SMLOUVA v2.docx"],
     ["Microsoft Word - Supplier agreement.docx", "supplier agreement.pdf"],
     ["Supplier Agreement", "SupplierAgreement.pdf"],
+    ["SupplierAgreement", "Final_Supplier_Agreement v2.docx"],
     ["房屋租赁合同", "2026房屋租赁合同.pdf"],
     ["", "Supplier_Agreement.docx"],
     ["—", "Supplier_Agreement.docx"],

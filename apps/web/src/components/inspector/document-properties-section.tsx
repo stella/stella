@@ -364,7 +364,10 @@ const EditablePropertyValue = ({
       onBlur={() => {
         detached(save(), "document-properties-section.save");
       }}
-      onChange={(event) => setDraft(event.target.value)}
+      onChange={({ target }) =>
+        // Typed back to what the file says, there is nothing left to save.
+        setDraft(target.value === value ? null : target.value)
+      }
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.currentTarget.blur();

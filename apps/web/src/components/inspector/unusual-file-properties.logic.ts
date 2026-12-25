@@ -39,6 +39,19 @@ const wordsOf = (text: string): string[] =>
     ([word]) => word,
   );
 
+/** Whether whole words standing side by side in the name spell the title. */
+const spelledByWords = (title: string, words: readonly string[]): boolean =>
+  words.some((_, start) => {
+    let run = "";
+    for (const word of words.slice(start)) {
+      run += word;
+      if (run.length >= title.length) {
+        break;
+      }
+    }
+    return run === title;
+  });
+
 /** A title names another document when most of its words are not in the name. */
 const namesAnotherDocument = (title: string, fileName: string): boolean => {
   const titleName = title
@@ -46,16 +59,21 @@ const namesAnotherDocument = (title: string, fileName: string): boolean => {
     .replace(FILE_EXTENSION_PATTERN, "");
   const name = fileName.replace(FILE_EXTENSION_PATTERN, "");
   const titleWords = wordsOf(titleName);
-  // "SupplierAgreement" and "Supplier agreement" are one name. One short word
-  // is left to the comparison below: "NDA" also stands inside "standard".
+  const nameWords = wordsOf(name);
+  const compactTitle = compactOf(titleName);
+  // "SupplierAgreement" and "Supplier agreement" are one name. One word must
+  // match whole words: "NDA" also stands inside "standard".
+  const isOneWord =
+    titleWords.length === 1 && !SPACELESS_SCRIPT_PATTERN.test(titleName);
   if (
-    (titleWords.length > 1 || SPACELESS_SCRIPT_PATTERN.test(titleName)) &&
-    compactOf(name).includes(compactOf(titleName))
+    isOneWord
+      ? spelledByWords(compactTitle, nameWords)
+      : compactOf(name).includes(compactTitle)
   ) {
     return false;
   }
-  const nameWords = new Set(wordsOf(name));
-  const shared = titleWords.filter((word) => nameWords.has(word));
+  const inName = new Set(nameWords);
+  const shared = titleWords.filter((word) => inName.has(word));
   return shared.length * 2 < titleWords.length;
 };
 
