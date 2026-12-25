@@ -31,6 +31,7 @@ export type ValkeyCommandArgs = {
   HSET: Keyed;
   PEXPIRE: Keyed;
   PTTL: Keyed;
+  SADD: Keyed;
   SCARD: Keyed;
   SISMEMBER: Keyed;
   SMEMBERS: Keyed;
@@ -75,6 +76,7 @@ export const VALKEY_COMMANDS: readonly string[] = Object.keys({
   HSET: true,
   PEXPIRE: true,
   PTTL: true,
+  SADD: true,
   SCARD: true,
   SISMEMBER: true,
   SMEMBERS: true,

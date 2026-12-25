@@ -75,6 +75,15 @@ export const createWorkflowRunRedis = (state: WorkflowRunRedisState) => {
           return args.length;
         case "GET":
           return state.strings.get(key) ?? null;
+        case "SADD": {
+          const members = state.sets.get(key) ?? new Set<string>();
+          const before = members.size;
+          for (const member of args.slice(1)) {
+            members.add(member);
+          }
+          state.sets.set(key, members);
+          return members.size - before;
+        }
         case "SMEMBERS":
           return [...(state.sets.get(key) ?? [])];
         case "SISMEMBER":

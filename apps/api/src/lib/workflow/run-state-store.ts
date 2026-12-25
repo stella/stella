@@ -14,7 +14,10 @@ import {
 import { USAGE_SERVICE_TIERS } from "@/api/db/schema";
 import type { AIRequestServiceTier } from "@/api/lib/ai-config";
 import type { SafeId } from "@/api/lib/branded-types";
-import { brandPersistedPropertyId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedEntityVersionId,
+  brandPersistedPropertyId,
+} from "@/api/lib/safe-id-boundaries";
 import {
   recordEntityCompletion,
   resetCompletionState,
@@ -55,6 +58,7 @@ const CURRENT_WORKFLOW_RUN_STATE_FIELDS = [
   "running",
   "total",
   "completed-entities",
+  "read-versions",
   "finalization-v1",
   "request-id",
 ] as const;
@@ -329,6 +333,8 @@ export const requireWorkflowFinalizationManifest = ({
   );
 };
 
+const readVersionPrefix = (requestId: string) => `${requestId}:`;
+
 export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
   const getOptionalString = async (
     workspaceId: SafeId<"workspace">,
@@ -469,6 +475,54 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
           workflowKey(workspaceId, "completed-entities"),
         ]),
       }),
+
+    /**
+     * Keep the version of a document the run reads. The entry names its run, so
+     * one written late says nothing about the run that followed.
+     */
+    recordReadVersion: async ({
+      entityVersionId,
+      requestId,
+      runLockTtlSec,
+      workspaceId,
+    }: {
+      entityVersionId: SafeId<"entityVersion">;
+      requestId: string;
+      runLockTtlSec: number;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<void> => {
+      const key = workflowKey(workspaceId, "read-versions");
+      await redis.send("SADD", [
+        key,
+        `${readVersionPrefix(requestId)}${entityVersionId}`,
+      ]);
+      await redis.send(
+        "EXPIRE",
+        coordinationExpireArguments(key, runLockTtlSec),
+      );
+    },
+
+    /** The versions of documents this run has read. */
+    readReadVersionIds: async ({
+      requestId,
+      workspaceId,
+    }: {
+      requestId: string;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<SafeId<"entityVersion">[]> => {
+      const prefix = readVersionPrefix(requestId);
+      const entries = parseStringSetReply({
+        command: "SMEMBERS",
+        reply: await redis.send("SMEMBERS", [
+          workflowKey(workspaceId, "read-versions"),
+        ]),
+      });
+      return [...entries].flatMap((entry) =>
+        entry.startsWith(prefix)
+          ? [brandPersistedEntityVersionId(entry.slice(prefix.length))]
+          : [],
+      );
+    },
 
     /** Whether the run this matter is held for has done this document. */
     hasCompletedEntity: async ({

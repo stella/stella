@@ -207,9 +207,9 @@ type CollectWorkflowTargetsOptions = {
 type WorkflowTargets = {
   targetEntityIds: SafeId<"entity">[];
   /**
-   * `workspace` where the run reaches every document of the matter. A column
-   * is up to date only then: a run for some documents leaves it stale for the
-   * rest.
+   * `workspace` where the run is planned for every document of the matter. A
+   * column can be up to date only then: a run for some documents leaves it
+   * stale for the rest. The end of the run settles what came since.
    */
   freshnessScope: WorkflowFinalizationManifest["freshnessScope"];
 };

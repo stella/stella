@@ -1809,6 +1809,23 @@ export const processWorkflowEntityRun = async ({
     return;
   }
 
+  // Before the first read of its content: a version that becomes current while
+  // the document is worked on is one this run did not read.
+  const document = await actor.inputDb((tx) =>
+    tx.query.entities.findFirst({
+      columns: { currentVersionId: true },
+      where: { id: { eq: brandedEntityId } },
+    }),
+  );
+  if (document?.currentVersionId) {
+    await getRootWorkflowRunStateStore().recordReadVersion({
+      entityVersionId: document.currentVersionId,
+      requestId: actor.runId,
+      runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
+      workspaceId: actor.workspaceId,
+    });
+  }
+
   for (let level = 0; level < executionPlan.length; level++) {
     const isStillCurrentRequest = await isCurrentWorkflowRequest({
       requestId: actor.runId,
@@ -2755,13 +2772,19 @@ const finishWorkflow = async (
   if (!wasScopedRun) {
     // Freshen only the properties that were part of this workflow's
     // plan. Properties created mid-workflow are not in the snapshot, so they
-    // stay stale for the start that asks for them.
+    // stay stale for the start that asks for them, and so does the plan when a
+    // document or a version came after the run read the matter.
     try {
+      const readVersionIds = await runStateStore.readReadVersionIds({
+        requestId,
+        workspaceId,
+      });
       await actor.writeDb(async (tx) => {
         await markPropertiesFresh({
           tx,
           workspaceId,
           propertyIds: planPropertyIds,
+          readVersionIds,
         });
       });
     } catch (error: unknown) {

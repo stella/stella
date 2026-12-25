@@ -25,6 +25,7 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 
 import {
+  cellMetadata,
   entities,
   entityVersions,
   extractionRuns as extractionRunsTable,
@@ -879,6 +880,161 @@ describe("a column", () => {
       const documents = await everyDocument();
       expect((await runOver(documents)).documents).toBe(documents.length);
       expect(await statusOfColumn()).toEqual(["fresh"]);
+    });
+  });
+
+  /** Once, while the model reads the first document of a run. */
+  const duringFirstRead = (change: () => Promise<void>) => {
+    duringModelCall = async () => {
+      duringModelCall = async () => undefined;
+      await change();
+    };
+  };
+
+  const addDocument = async () => {
+    const entityId = createSafeId<"entity">();
+    await testDb.insert(entities).values({
+      id: entityId,
+      workspaceId: ids.wsA1,
+      kind: "document",
+      name: "Annex",
+    });
+    await addVersion(entityId);
+    return entityId;
+  };
+
+  const addVersion = async (entityId: SafeId<"entity">) => {
+    const versionId = createSafeId<"entityVersion">();
+    await testDb.insert(entityVersions).values({
+      id: versionId,
+      workspaceId: ids.wsA1,
+      entityId,
+      versionNumber: 2,
+    });
+    await testDb
+      .update(entities)
+      .set({ currentVersionId: versionId })
+      .where(eq(entities.id, entityId));
+    return versionId;
+  };
+
+  const valueOf = async (versionId: SafeId<"entityVersion">) =>
+    await testDb.$count(
+      fields,
+      sql`${fields.propertyId} = ${propertyId} AND ${fields.entityVersionId} = ${versionId}`,
+    );
+
+  const expectAddedDocumentReached = async (
+    chosen: () => Promise<SafeId<"entity">[] | undefined>,
+  ) => {
+    await withDocuments(1, async () => {
+      const planned = await chosen();
+      let added: SafeId<"entity"> | undefined;
+      duringFirstRead(async () => {
+        added = await addDocument();
+      });
+      try {
+        const first = await runOver(planned);
+        expect(first.status).toBe("started");
+        expect(added).toBeDefined();
+        expect(await statusOfColumn()).toEqual(["stale"]);
+
+        expect((await runOver()).status).toBe("started");
+        expect(await statusOfColumn()).toEqual(["fresh"]);
+        expect((await runOver()).status).toBe("skipped");
+      } finally {
+        if (added !== undefined) {
+          await testDb.delete(entities).where(eq(entities.id, added));
+        }
+      }
+    });
+  };
+
+  test("a run over the matter leaves stale for a document added meanwhile, and the next run reaches it", async () => {
+    await expectAddedDocumentReached(
+      async () => await Promise.resolve(undefined),
+    );
+  });
+
+  test("a run over every document by name leaves stale for a document added meanwhile, and the next run reaches it", async () => {
+    await expectAddedDocumentReached(everyDocument);
+  });
+
+  test("stays stale for a version that became current meanwhile, and the next run reaches it", async () => {
+    await withDocuments(2, async (documents) => {
+      const revised = documents.at(1) ?? panic("The matter has no document");
+      let versionId: SafeId<"entityVersion"> | undefined;
+      // The last document, so the revised one was read before or is being read.
+      const total = (await everyDocument()).length;
+      duringModelCall = async () => {
+        if (asked.length === total) {
+          duringModelCall = async () => undefined;
+          versionId = await addVersion(revised);
+        }
+      };
+
+      await runOver();
+      expect(await statusOfColumn()).toEqual(["stale"]);
+
+      expect((await runOver()).status).toBe("started");
+      expect(await statusOfColumn()).toEqual(["fresh"]);
+      expect(
+        await valueOf(versionId ?? panic("The version was not added")),
+      ).toBe(1);
+    });
+  });
+
+  test("is up to date for a version that became current before its document was read", async () => {
+    await withDocuments(2, async (documents) => {
+      const revised = documents.at(-1) ?? panic("The matter has no document");
+      let versionId: SafeId<"entityVersion"> | undefined;
+      duringFirstRead(async () => {
+        versionId = await addVersion(revised);
+      });
+
+      await runOver();
+
+      expect(
+        await valueOf(versionId ?? panic("The version was not added")),
+      ).toBe(1);
+      expect(await statusOfColumn()).toEqual(["fresh"]);
+    });
+  });
+
+  test("is up to date with a document whose value was locked, and with one added in another kind", async () => {
+    await withDocuments(1, async (documents) => {
+      const folder = createSafeId<"entity">();
+      const [locked] = await testDb
+        .select({ versionId: entities.currentVersionId })
+        .from(entities)
+        .where(eq(entities.id, documents.at(1) ?? panic("No document")));
+      await testDb.insert(cellMetadata).values({
+        workspaceId: ids.wsA1,
+        propertyId,
+        entityVersionId: locked?.versionId ?? panic("No version"),
+        metadata: {
+          version: 1,
+          manualFlags: [],
+          flagProvenance: {},
+          locked: true,
+        },
+      });
+      duringFirstRead(async () => {
+        await testDb.insert(entities).values({
+          id: folder,
+          workspaceId: ids.wsA1,
+          kind: "folder",
+          name: "Correspondence",
+        });
+      });
+      try {
+        await runOver();
+
+        expect(await statusOfColumn()).toEqual(["fresh"]);
+        expect((await runOver()).status).toBe("skipped");
+      } finally {
+        await testDb.delete(entities).where(eq(entities.id, folder));
+      }
     });
   });
 

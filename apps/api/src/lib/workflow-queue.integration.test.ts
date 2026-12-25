@@ -277,6 +277,7 @@ const queueRun = async (
           }),
         ),
       hasCompletedEntity: async () => await Promise.resolve(false),
+      recordReadVersion: async () => await Promise.resolve(),
       endRun: async ({ workspaceId }: { workspaceId: string }) => {
         clearedWorkspaceIds.push(workspaceId);
         return await Promise.resolve(true);
