@@ -24,6 +24,10 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { withActiveUpload } from "@/lib/files/active-uploads";
 import { validateUploadFileSize } from "@/lib/files/upload-file-validation";
+import {
+  CapabilityAction,
+  useAIActionAvailability,
+} from "@/lib/organization/feature-access/capability-actions";
 import { customFieldId } from "@/routes/_protected.contacts/-import-candidate";
 import type {
   ImportCandidate,
@@ -38,6 +42,8 @@ import type { ImportReview } from "@/routes/_protected.contacts/-import-review";
 
 /** A procuração states Brazilian tax ids, so the batch is checksum-checked. */
 const PROCURACAO_TAX_ID_SCHEME = "br_cpf_cnpj" as const;
+
+const EXTRACT_ACTION_KIND = "contacts.extract-power-of-attorney";
 
 type ExtractResponse = Awaited<
   ReturnType<(typeof api.contacts)["extract-from-procuracao"]["post"]>
@@ -274,6 +280,9 @@ export const ProcuracaoDropZone = ({
   onFile,
 }: ProcuracaoDropZoneProps) => {
   const t = useTranslations();
+  const availability = useAIActionAvailability(EXTRACT_ACTION_KIND, {
+    enabled: true,
+  });
   const { ref, isDropTarget } = useExternalFileDrop({
     exceptionScope: {
       type: "handler",
@@ -285,7 +294,7 @@ export const ProcuracaoDropZone = ({
         onFile(file);
       }
     },
-    enabled: !isExtracting,
+    enabled: !isExtracting && availability === "available",
   });
 
   const openPicker = () => {
@@ -295,43 +304,51 @@ export const ProcuracaoDropZone = ({
   };
 
   return (
-    <div ref={ref}>
-      {/* Not `disabled` while extracting: the zone keeps its colour behind
-          the loader (a disabled Button dims) and shows a busy cursor;
-          `openPicker` already ignores the click. */}
-      <Button
-        aria-busy={isExtracting}
-        aria-disabled={isExtracting || undefined}
-        tabIndex={isExtracting ? -1 : undefined}
-        className="w-full items-stretch"
-        onClick={openPicker}
-        variant="plain"
+    <div className="empty:hidden" ref={ref}>
+      <CapabilityAction
+        action={{ capability: "ai", actionKind: EXTRACT_ACTION_KIND }}
+        surface="control"
       >
-        {/* The drop surface, lit while a file is dragged over it. */}
-        <span
-          className={cn(
-            "bg-muted/20 hover:bg-muted/40 flex w-full flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-5 text-center",
-            isDropTarget && "border-primary bg-primary/5",
-            isExtracting && "cursor-progress",
-          )}
-        >
-          {isExtracting ? (
-            <Loader className="size-5" size="sm" variant="decorative" />
-          ) : (
-            <FileTextIcon className="text-muted-foreground size-5" />
-          )}
-          <span className="text-sm font-medium">
-            {t(
-              isExtracting
-                ? "contacts.extractProcuracao.extracting"
-                : "contacts.extractProcuracao.dropZone",
-            )}
-          </span>
-          <span className="text-muted-foreground text-xs">
-            {t("contacts.extractProcuracao.fileHint")}
-          </span>
-        </span>
-      </Button>
+        {(unavailable) => (
+          // Not `disabled` while extracting: the zone keeps its colour behind
+          // the loader (a disabled Button dims) and shows a busy cursor;
+          // `openPicker` already ignores the click.
+          <Button
+            aria-busy={isExtracting}
+            aria-disabled={isExtracting || undefined}
+            tabIndex={isExtracting ? -1 : undefined}
+            className="w-full items-stretch"
+            onClick={openPicker}
+            variant="plain"
+            {...unavailable}
+          >
+            {/* The drop surface, lit while a file is dragged over it. */}
+            <span
+              className={cn(
+                "bg-muted/20 hover:bg-muted/40 flex w-full flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-5 text-center",
+                isDropTarget && "border-primary bg-primary/5",
+                isExtracting && "cursor-progress",
+              )}
+            >
+              {isExtracting ? (
+                <Loader className="size-5" size="sm" variant="decorative" />
+              ) : (
+                <FileTextIcon className="text-muted-foreground size-5" />
+              )}
+              <span className="text-sm font-medium">
+                {t(
+                  isExtracting
+                    ? "contacts.extractProcuracao.extracting"
+                    : "contacts.extractProcuracao.dropZone",
+                )}
+              </span>
+              <span className="text-muted-foreground text-xs">
+                {t("contacts.extractProcuracao.fileHint")}
+              </span>
+            </span>
+          </Button>
+        )}
+      </CapabilityAction>
     </div>
   );
 };
