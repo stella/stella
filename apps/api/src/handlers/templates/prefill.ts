@@ -126,6 +126,110 @@ const boundSources = (sources: PrefillSource[]): PrefillSource[] => {
   return bounded;
 };
 
+type ReadUploadedSourceOptions = {
+  file: File;
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+};
+
+const readUploadedSource = async ({
+  file,
+  organizationId,
+  safeDb,
+}: ReadUploadedSourceOptions) =>
+  await Result.gen(async function* () {
+    if (file.type !== DOCX_MIME_TYPE && file.type !== PDF_MIME_TYPE) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "document_format_unsupported",
+          message: "Source file must be a DOCX or PDF document.",
+        }),
+      );
+    }
+    const scanned = yield* Result.await(
+      scanUploadForHandler({
+        bytes: await file.arrayBuffer(),
+        declaredMimeType: file.type,
+        fileName: sanitizeFilename(file.name),
+      }),
+    );
+    const zipNameCodePage = yield* Result.await(
+      safeDb(async (tx) => await readZipNameCodePage(tx, organizationId)),
+    );
+    const text = yield* Result.await(
+      Result.tryPromise({
+        try: async () =>
+          await extractFileText(
+            scanned,
+            { source: "template-prefill" },
+            { zipNameCodePage },
+          ),
+        catch: (cause) =>
+          new HandlerError({
+            status: 500,
+            message: "Failed to read the source document",
+            cause,
+          }),
+      }),
+    );
+    if (text === null || text.trim() === "") {
+      return Result.err(
+        new HandlerError({
+          status: 422,
+          code: "file_unreadable",
+          message: "No text could be extracted from the source document.",
+        }),
+      );
+    }
+    return Result.ok<PrefillSource>({ label: file.name, text });
+  });
+
+type ReadPickedDocumentsOptions = {
+  /** The picked entity ids as the form sends them: a JSON array. */
+  pickedIds: string;
+  getActiveWorkspaceIds: () => Promise<SafeId<"workspace">[]>;
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+};
+
+/** The stored text of the picked documents in matters the member can open. */
+const readPickedDocuments = async ({
+  pickedIds,
+  getActiveWorkspaceIds,
+  organizationId,
+  safeDb,
+}: ReadPickedDocumentsOptions) =>
+  await Result.gen(async function* () {
+    const entityIds = parsePickedEntityIdsJson(pickedIds, MAX_PICKED_ENTITIES);
+    if (entityIds === null) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "validation_error",
+          message: `'entityIds' must be a JSON array of at most ${String(MAX_PICKED_ENTITIES)} entity ids.`,
+        }),
+      );
+    }
+
+    if (entityIds.length === 0) {
+      return Result.ok([]);
+    }
+    const workspaceIds = yield* Result.await(
+      Result.tryPromise(async () => await getActiveWorkspaceIds()),
+    );
+    return await safeDb(async (tx) => {
+      const permittedWorkspaceIds = (
+        await authorizedWorkspaceIds(tx, { organizationId, workspaceIds })
+      ).unwrap("The scoped workspace authorization read must succeed");
+      return await loadCurrentExtractedContents(tx, {
+        entityIds,
+        organizationId,
+        workspaceIds: permittedWorkspaceIds,
+      });
+    });
+  });
+
 // Suggestions that were written say where; a template without fields to fill
 // asked no model.
 type PrefillResult =
@@ -259,96 +363,27 @@ export const createPrefillTemplate = (
     }
 
     if (body.file !== undefined) {
-      const file = body.file;
-      if (file.type !== DOCX_MIME_TYPE && file.type !== PDF_MIME_TYPE) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            code: "document_format_unsupported",
-            message: "Source file must be a DOCX or PDF document.",
-          }),
-        );
-      }
-      const scanned = yield* Result.await(
-        scanUploadForHandler({
-          bytes: await file.arrayBuffer(),
-          declaredMimeType: file.type,
-          fileName: sanitizeFilename(file.name),
-        }),
+      const uploaded = yield* Result.await(
+        readUploadedSource({ file: body.file, organizationId, safeDb }),
       );
-      const zipNameCodePage = yield* Result.await(
-        safeDb(async (tx) => await readZipNameCodePage(tx, organizationId)),
-      );
-      const text = yield* Result.await(
-        Result.tryPromise({
-          try: async () =>
-            await extractFileText(
-              scanned,
-              { source: "template-prefill" },
-              { zipNameCodePage },
-            ),
-          catch: (cause) =>
-            new HandlerError({
-              status: 500,
-              message: "Failed to read the source document",
-              cause,
-            }),
-        }),
-      );
-      if (text === null || text.trim() === "") {
-        return Result.err(
-          new HandlerError({
-            status: 422,
-            code: "file_unreadable",
-            message: "No text could be extracted from the source document.",
-          }),
-        );
-      }
-      sources.push({ label: file.name, text });
+      sources.push(uploaded);
     }
 
     if (body.entityIds !== undefined) {
-      const entityIds = parsePickedEntityIdsJson(
-        body.entityIds,
-        MAX_PICKED_ENTITIES,
+      const contentRows = yield* Result.await(
+        readPickedDocuments({
+          pickedIds: body.entityIds,
+          getActiveWorkspaceIds,
+          organizationId,
+          safeDb,
+        }),
       );
-      if (entityIds === null) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            code: "validation_error",
-            message: `'entityIds' must be a JSON array of at most ${String(MAX_PICKED_ENTITIES)} entity ids.`,
-          }),
-        );
-      }
-
-      if (entityIds.length > 0) {
-        const workspaceIds = yield* Result.await(
-          Result.tryPromise(async () => await getActiveWorkspaceIds()),
-        );
-        const contentRows = yield* Result.await(
-          safeDb(async (tx) => {
-            const permittedWorkspaceIds = (
-              await authorizedWorkspaceIds(tx, {
-                organizationId,
-                workspaceIds,
-              })
-            ).unwrap("The scoped workspace authorization read must succeed");
-            return await loadCurrentExtractedContents(tx, {
-              entityIds,
-              organizationId,
-              workspaceIds: permittedWorkspaceIds,
-            });
-          }),
-        );
-
-        pushEach(
-          sources,
-          contentRows.map((row) => ({ label: row.name, text: row.text })),
-        );
-        for (const { workspaceId } of contentRows) {
-          sourceMatters.add(workspaceId);
-        }
+      pushEach(
+        sources,
+        contentRows.map((row) => ({ label: row.name, text: row.text })),
+      );
+      for (const { workspaceId } of contentRows) {
+        sourceMatters.add(workspaceId);
       }
     }
 
