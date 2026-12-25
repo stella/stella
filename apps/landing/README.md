@@ -40,7 +40,7 @@ Two cards are drawn differently, both through the same renderer
 ### Card faces
 
 A card is set in exactly one face, chosen by the page's writing direction:
-Cabinet Grotesk for `ltr`, IBM Plex Sans Arabic for `rtl` (which mirrors the
+DM Sans Light for `ltr`, IBM Plex Sans Arabic for `rtl` (which mirrors the
 layout too, wordmark included). Arabic gets a different family from the app's
 UI because resvg resolves one font per text element and draws `.notdef` for
 whatever that font lacks, so an Arabic title carrying a Latin product name

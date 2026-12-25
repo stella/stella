@@ -34,15 +34,12 @@ const baseOccurrence: EntityDocumentCitation = {
   readerPath: "/law/eu/cases/court/case",
 };
 
-type CitationsProps = Omit<Parameters<typeof DocumentCitations>[0], "heading">;
+type CitationsProps = Parameters<typeof DocumentCitations>[0];
 
 const citationsView = (props: CitationsProps) => (
   <IntlProvider locale="en" messages={messages}>
     <FormattingProvider locale="en" timeZone="UTC">
-      <DocumentCitations
-        {...props}
-        heading={(children) => <div>{children}</div>}
-      />
+      <DocumentCitations {...props} />
     </FormattingProvider>
   </IntlProvider>
 );

@@ -3,17 +3,15 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { agentInputNormalizationMetadata } from "@stll/agent-input";
+import type { AIRanOn } from "@stll/api-contract/ai-execution";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities, fields } from "@/api/db/schema";
-import { resolveCaching } from "@/api/lib/ai-config";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
-import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
-import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
-import { aiHandlerError } from "@/api/lib/ai-error";
-import { captureError } from "@/api/lib/analytics/capture";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import {
+  type CustomerObjectDeps,
+  customerObjectDeps,
+} from "@/api/lib/ai-execution/customer-completion";
+import { openMemberAction } from "@/api/lib/ai-execution/member-action";
 import {
   ACCOUNT_ACCESS,
   configuredModelAdmission,
@@ -21,8 +19,8 @@ import {
 } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
+import type { MemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
@@ -30,21 +28,17 @@ import {
   ensureDocumentUnderstanding,
 } from "@/api/lib/document-understanding/ensure";
 import { readDocumentDescriptions } from "@/api/lib/document-understanding/read-record";
+import { descriptionRunsUnderWay } from "@/api/lib/document-understanding/request-description";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import {
-  createRequestBudget,
-  type RequestBudget,
-} from "@/api/lib/load/request-budget";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { requestDocumentDescriptionRunsAsOwner } from "@/api/lib/search/process-extraction";
-import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 import {
   matterSuggestionAISchema,
@@ -58,7 +52,9 @@ const MAX_USER_INSTRUCTIONS_CHARS = 1500;
  * How long a request waits for the descriptions it asked for. A description
  * is one small-model call per file, run by the processing worker; most land
  * within seconds, and past this bound the suggestions are made with the file
- * names of the rest rather than keeping the member waiting.
+ * names of the rest rather than keeping the member waiting. On the member's
+ * computer two run at a time, so of many files few are described in time:
+ * `coverage` says which, and the rest go on for the next request.
  */
 const PLACEMENT_DESCRIPTION_WAIT_MS = 20_000;
 
@@ -135,10 +131,8 @@ type OrganizeSuggestionsHandlerProps = {
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
-  orgAIConfigStatus: OrgAIConfigStatus;
-  promptCachingEnabled: boolean;
+  getOrgAISettings: MemberCaller["getOrgAISettings"];
+  completionDeps: (safeDb: SafeDb) => CustomerObjectDeps;
   body: OrganizeSuggestionsBody;
   userId: SafeId<"user">;
 };
@@ -192,23 +186,22 @@ const organizeSuggestionsHandler = async function* ({
   workspaceId,
   organizationId,
   admission,
-  orgAIConfig,
-  managedAIResidency,
-  orgAIConfigStatus,
-  promptCachingEnabled,
+  getOrgAISettings,
+  completionDeps,
   body,
   userId,
 }: OrganizeSuggestionsHandlerProps) {
-  if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-    return Result.err(storedAIConfigUnreadableError());
-  }
-
-  yield* requireTanStackAIAvailableForTask({
-    dataClass: "customer",
-    configStatus: orgAIConfigStatus,
-    orgConfig: orgAIConfig,
-    task: "short-text",
-  });
+  const action = yield* Result.await(
+    openMemberAction({
+      actionKind: "entities.suggest-placements",
+      task: "short-text",
+      organizationId,
+      userId,
+      safeDb,
+      getOrgAISettings,
+      completionDeps,
+    }),
+  );
 
   const contexts = yield* Result.await(
     loadSummaryContexts({ safeDb, workspaceId, body }),
@@ -227,6 +220,8 @@ const organizeSuggestionsHandler = async function* ({
     loadEmptyFolderContexts({ safeDb, workspaceId, body }),
   );
 
+  // The descriptions asked for next use the same computer.
+  await action.keepComputer();
   yield* Result.await(
     describeContexts({
       contexts,
@@ -238,101 +233,54 @@ const organizeSuggestionsHandler = async function* ({
     }),
   );
 
-  const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-    dataClass: "customer",
-    usageMetering: {
-      actionType: "chat",
-      organizationId,
-      safeDb,
-      serviceTier: "flex",
-      userId,
-      workspaceId,
-    },
-    feature: "entities.placements.suggest",
-    modelTask: "short-text",
-    orgAIConfig,
-    modelTier: admission.modelTier,
-    properties: {
-      file_count: String(body.files.length),
-      organization_id: organizationId,
-      workspace_id: workspaceId,
-    },
-    traceId: Bun.randomUUIDv7(),
-  });
-
   const userInstructions = body.userInstructions?.trim().slice(0, 1500) ?? "";
   const locale = body.locale?.trim().slice(0, 16) ?? "";
 
-  // The descriptions were waited for first; the model has what is left.
-  const deadlineMs = yield* budget.remaining();
-  const result = await Result.tryPromise({
-    try: async () =>
-      await generateTanStackObjectForTask({
-        userId,
-        dataClass: "customer",
-        task: "short-text",
-        serviceTier: "flex",
-        orgAIConfig,
-        managedAIResidency,
-        organizationId,
-        admission,
-        tenantWorkspaceIds: [workspaceId],
-        analytics: aiAnalytics,
-        caching: resolveCaching({
-          promptCachingEnabled,
-          task: "short-text",
-          scopeKey: `${organizationId}:${workspaceId}:organize`,
-        }),
-        system: ORGANIZE_SYSTEM_PROMPT,
-        prompt: JSON.stringify({
-          locale: locale || null,
-          userInstructions: userInstructions || null,
-          suggestMatter: body.suggestMatter === true,
-          existingFolders: arrayOrEmpty(body.existingFolders).map((folder) => ({
-            entityId: folder.entityId,
-            name: folder.name,
-            path: folder.path,
-          })),
-          emptyFolders,
-          files: contexts.map((context) => ({
-            entityId: context.entityId,
-            originalName: context.originalName,
-            summary: context.summary,
-          })),
-        }),
-        outputSchema: suggestionsAIOutputSchema,
-        // 200 base + 200 per file (≈30-40 tokens per JSON suggestion plus
-        // wrapping). Capped at 24 000 so a 100-file batch (~20 200) has
-        // headroom for the model's slightly variable output sizes.
-        maxOutputTokens: Math.min(24_000, 200 + body.files.length * 200),
-        deadlineMs,
+  // The descriptions were waited for first; the action has what is left.
+  yield* budget.remaining();
+  const { object, ranOn } = yield* Result.await(
+    action.generateObject({
+      admission,
+      feature: "entities.placements.suggest",
+      workspaceId,
+      reads: { workspaceIds: [workspaceId], permissions: config.permissions },
+      cacheScopeKey: `${organizationId}:${workspaceId}:organize`,
+      system: ORGANIZE_SYSTEM_PROMPT,
+      prompt: JSON.stringify({
+        locale: locale || null,
+        userInstructions: userInstructions || null,
+        suggestMatter: body.suggestMatter === true,
+        existingFolders: arrayOrEmpty(body.existingFolders).map((folder) => ({
+          entityId: folder.entityId,
+          name: folder.name,
+          path: folder.path,
+        })),
+        emptyFolders,
+        files: contexts.map((context) => ({
+          entityId: context.entityId,
+          originalName: context.originalName,
+          summary: context.summary,
+        })),
       }),
-    catch: (error: unknown) => error,
-  });
-
-  if (Result.isError(result)) {
-    aiAnalytics.captureError(result.error);
-    captureError(
-      result.error,
-      handlerErrorContext(
-        "placements.organizeSuggestionsHandler.result_error",
-        {
-          feature: "entities.placements.suggest",
-          workspaceId,
-          organizationId,
-        },
-      ),
-    );
-    return Result.err(
-      aiHandlerError(result.error, {
+      outputSchema: suggestionsAIOutputSchema,
+      // 200 base + 200 per file (≈30-40 tokens per JSON suggestion plus
+      // wrapping). Capped at 24 000 so a 100-file batch (~20 200) has
+      // headroom for the model's slightly variable output sizes.
+      maxOutputTokens: Math.min(24_000, 200 + body.files.length * 200),
+      serviceTier: "flex",
+      properties: {
+        file_count: String(body.files.length),
+        workspace_id: workspaceId,
+      },
+      fallback: {
         status: 502,
         message: "Failed to generate organization suggestions",
-      }),
-    );
-  }
+      },
+    }),
+  );
 
   const suggestionsByEntityId = normalizeSuggestions({
-    suggestions: result.value.suggestions,
+    suggestions: object.suggestions,
     contexts,
   });
 
@@ -347,7 +295,7 @@ const organizeSuggestionsHandler = async function* ({
   });
 
   const deleteFolders = normalizeFolderDeletions({
-    deleteFolders: result.value.deleteFolders,
+    deleteFolders: object.deleteFolders,
     emptyFolders,
     suggestedFolders: [...flattenedByEntityId.values()].map(
       (suggestion) => suggestion.folderPath,
@@ -358,7 +306,8 @@ const organizeSuggestionsHandler = async function* ({
     contexts,
     suggestionsByEntityId: flattenedByEntityId,
     deleteFolders,
-    matter: body.suggestMatter === true ? result.value.matter : null,
+    matter: body.suggestMatter === true ? object.matter : null,
+    ranOn,
   });
 };
 
@@ -367,6 +316,7 @@ type FinishSuggestionsOptions = {
   suggestionsByEntityId: Map<string, GeneratedSuggestion>;
   deleteFolders: GeneratedFolderDeletion[];
   matter: v.InferOutput<typeof suggestionsAIOutputSchema>["matter"];
+  ranOn: AIRanOn;
 };
 
 const finishSuggestions = ({
@@ -374,6 +324,7 @@ const finishSuggestions = ({
   suggestionsByEntityId,
   deleteFolders,
   matter,
+  ranOn,
 }: FinishSuggestionsOptions) => {
   const suggestions: GeneratedSuggestion[] = [];
   for (const context of contexts) {
@@ -401,6 +352,7 @@ const finishSuggestions = ({
       basis:
         context.summary === null ? ("name" as const) : ("description" as const),
     })),
+    ranOn,
   });
 };
 
@@ -769,6 +721,19 @@ const describeContexts = async ({
       const records = await awaitDocumentDescriptions({
         ensured,
         readRecords,
+        anyUnderWay: async (runIds, withinMs) =>
+          (
+            await safeDb(
+              async (tx) =>
+                await descriptionRunsUnderWay({
+                  runIds,
+                  tx,
+                  now: new Date(),
+                  withinMs,
+                  workspaceId,
+                }),
+            )
+          ).unwrap("A member who may read the files may read their runs"),
         entityVersionIds,
         timeoutMs: PLACEMENT_DESCRIPTION_WAIT_MS,
         signal,
@@ -945,9 +910,9 @@ const config = {
     "and entities.rename. With suggestMatter it also proposes a matter name " +
     "and the client's name and type, read from the documents, for turning " +
     "a personal matter into a client matter. It requests a description, as " +
-    "the caller, of each eligible file that lacks one (each description one " +
-    "metered AI action) and waits briefly for them; coverage says which " +
-    "files were judged by name alone.",
+    "the caller, of each eligible file that lacks one, and waits briefly for " +
+    "them: each is one AI action, on the caller's own computer or in the " +
+    "cloud. coverage says which files were judged by name alone.",
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
@@ -967,46 +932,38 @@ const config = {
   },
 } satisfies WorkspaceHandlerConfig;
 
-const organizeSuggestions = createSafeHandler(
-  config,
-  async function* ({
-    modelAdmission,
-    request,
-    safeDb,
-    workspaceId,
-    session,
-    body,
-    user,
-    getOrgAISettings,
-  }) {
-    const budget = createRequestBudget({
-      workMs: REQUEST_WORK_LIMIT_MS,
-      signal: request.signal,
-    });
-    const {
-      managedAIResidency,
-      orgAIConfig,
-      orgAIConfigStatus,
-      promptCachingEnabled,
-    } = await getOrgAISettings();
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
-
-    return yield* organizeSuggestionsHandler({
-      admission: configuredModelAdmission({ modelAdmission }),
-      budget,
+/** Where the completion runs is supplied, so that a proof can pass a fake computer. */
+export const createSuggestPlacements = (
+  completionDeps: (safeDb: SafeDb) => CustomerObjectDeps = customerObjectDeps,
+) =>
+  createSafeHandler(
+    config,
+    async function* ({
+      modelAdmission,
+      request,
       safeDb,
       workspaceId,
-      organizationId: session.activeOrganizationId,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
-      promptCachingEnabled,
+      session,
       body,
-      userId: user.id,
-    });
-  },
-);
+      user,
+      getOrgAISettings,
+    }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
+      return yield* organizeSuggestionsHandler({
+        budget,
+        admission: configuredModelAdmission({ modelAdmission }),
+        safeDb,
+        workspaceId,
+        organizationId: session.activeOrganizationId,
+        getOrgAISettings,
+        completionDeps,
+        body,
+        userId: user.id,
+      });
+    },
+  );
 
-export default organizeSuggestions;
+export default createSuggestPlacements();

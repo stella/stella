@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -98,12 +101,20 @@ describe("a request's time budget", () => {
     );
   });
 
-  test("a refused input and a late model keep their own words", () => {
+  test("a refused input, a late model and an action nothing could run keep their own words", () => {
     const { advance, budget } = manualBudget();
     advance(WORK_MS);
     for (const error of [
       new HandlerError({ status: 422, message: "The file has no text" }),
       new ModelDeadlineExceededError({ deadlineMs: WORK_MS }),
+      new ActionUnavailableError(
+        { type: "computers_unreadable" },
+        {
+          status: 503,
+          code: AI_FAILURE_CODES.local_runner_unavailable,
+          message: "Try again in a moment.",
+        },
+      ),
     ]) {
       expect(budget.explain(error)).toBe(error);
     }

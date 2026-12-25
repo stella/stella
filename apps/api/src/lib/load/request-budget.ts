@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HTTP_SERVER_ERROR_MIN } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -72,7 +73,7 @@ export type RequestBudget = {
   /**
    * What the request answers with after a failure: a step that broke because
    * its time ran out says so. A refusal of the input keeps its own words, as
-   * does a model that answered too late.
+   * do a model that answered too late and an action nothing could run.
    */
   readonly explain: (error: HandlerError) => HandlerError;
 };
@@ -112,7 +113,8 @@ export const createRequestBudget = ({
     explain: (error) => {
       if (
         error.status < HTTP_SERVER_ERROR_MIN ||
-        error.code === AI_FAILURE_CODES.deadline_exceeded
+        error.code === AI_FAILURE_CODES.deadline_exceeded ||
+        error instanceof ActionUnavailableError
       ) {
         return error;
       }
