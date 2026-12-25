@@ -135,24 +135,34 @@ describe("opening a test database", () => {
       path.join(lockDir, "owner"),
       JSON.stringify({ pid: process.pid, token: "other" }),
     );
+    let builds = 0;
     const acquire = async () =>
       await acquireDirectSnapshot({
         environment: { STELLA_PGLITE_SNAPSHOT_CACHE_DIR: cacheDir },
         key: () => KEY,
-        build: async () => await Promise.reject(new Error("unexpected build")),
+        build: async (snapshotPath) => {
+          builds += 1;
+          await Bun.write(snapshotPath, "unexpected");
+        },
         timeoutMs: 1, // timeout under test
       });
     expect(await open(undefined, acquire)).toBe("full build");
+    expect(builds).toBe(0);
   });
 
   test("CI without a named cache directory builds in full", async () => {
+    let builds = 0;
     const acquire = async () =>
       await acquireDirectSnapshot({
         environment: { CI: "true", XDG_CACHE_HOME: temporaryRoot() },
         key: () => KEY,
-        build: async () => await Promise.reject(new Error("unexpected build")),
+        build: async (snapshotPath) => {
+          builds += 1;
+          await Bun.write(snapshotPath, "unexpected");
+        },
       });
     expect(await open(undefined, acquire)).toBe("full build");
+    expect(builds).toBe(0);
   });
 
   test("a changed migration never reuses the earlier snapshot", async () => {
