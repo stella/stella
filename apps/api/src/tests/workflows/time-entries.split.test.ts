@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { entities, organizationSettings } from "@/api/db/schema";
+import { entities, organizationSettings, timeEntries } from "@/api/db/schema";
 import listEntries from "@/api/handlers/time-entries/list";
 import splitEntry from "@/api/handlers/time-entries/split";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -18,7 +18,7 @@ import { timeDays, WORK_DAY } from "@/api/tests/helpers/time-day-workflow";
 
 testRlsWriteWorkflow(
   splitEntry,
-  "an hour split across two documents keeps its person, price and every minute, the original is gone, and a second split finds nothing",
+  "an hour of which half is billed, split across two documents, keeps its person, price and every logged and billed minute, the original is gone, and a second split finds nothing",
   async (verify, fixture) => {
     const actors = await billingActors(fixture);
     const { people, request, ids, testDb } = actors;
@@ -35,6 +35,10 @@ testRlsWriteWorkflow(
       .set({ timeMinimumUnitMinutes: 6 })
       .where(eq(organizationSettings.organizationId, ids.orgA));
     const original = await draft("lawyer");
+    await testDb
+      .update(timeEntries)
+      .set({ billedMinutes: 30 })
+      .where(eq(timeEntries.id, original.id));
     const kept = await draft("lawyer", { narrative: "Client call" });
     const input = (by: keyof typeof people, percentage = 70) => {
       const matter = by === "stranger" ? ids.wsB1 : ids.wsA1;
@@ -87,7 +91,7 @@ testRlsWriteWorkflow(
       userId: people.lawyer.userId,
       workItemId: ids.entityA1,
       durationMinutes: 60,
-      billedMinutes: 60,
+      billedMinutes: entry.id === original.id ? 30 : 60,
       rateAtEntry: 200,
       currency: "USD",
       narrative: entry.narrative,
@@ -97,12 +101,13 @@ testRlsWriteWorkflow(
       id: string,
       workItemId: typeof annex,
       durationMinutes: number,
+      billedMinutes: number,
     ) => ({
       ...listed(original),
       id,
       workItemId,
       durationMinutes,
-      billedMinutes: durationMinutes,
+      billedMinutes,
     });
     const event = (action: string, resourceId: string) => ({
       userId: people.owner.userId,
@@ -137,8 +142,8 @@ testRlsWriteWorkflow(
         state: (first, second) => ({
           entries: new Set([
             listed(kept),
-            part(first, ids.entityA1, 42),
-            part(second, annex, 18),
+            part(first, ids.entityA1, 42, 21),
+            part(second, annex, 18, 9),
           ]),
           events: new Set([
             event(AUDIT_ACTION.DELETE, original.id),

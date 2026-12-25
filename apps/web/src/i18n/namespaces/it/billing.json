@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "Facoltativo; in mancanza viene generato dal nome dell’organizzazione.",
       "displayNamePersonHint": "Facoltativo; in mancanza viene generato dal nome e dal cognome.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Inserisci un IČO di 8 cifre."
+      "invalidIco": "Inserisci un IČO di 8 cifre.",
+      "personNameRequired": "Inserisci un nome o un cognome."
     },
     "createOrganization": "Crea «{name}» come organizzazione",
     "createPerson": "Crea «{name}» come persona",

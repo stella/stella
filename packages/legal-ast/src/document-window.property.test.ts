@@ -18,6 +18,7 @@ import type {
   HeadingLevel,
   TableCell,
 } from "./document-ast.js";
+import type { DocumentWindowBudget } from "./document-window-budget.js";
 import {
   DOCUMENT_WINDOW_KIND,
   documentHeadParts,
@@ -26,7 +27,6 @@ import {
   serializedTextBytes,
   windowDocumentText,
 } from "./document-window.js";
-import type { DocumentWindowBudget } from "./document-window.js";
 
 /**
  * Text with one-, two-, three- and four-byte code points, and characters

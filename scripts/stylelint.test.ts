@@ -62,6 +62,10 @@ describe("CSS correctness guard", () => {
       "declaration-property-value-disallowed-list",
       ".sample { text-transform: uppercase; }",
     ],
+    [
+      "declaration-property-value-disallowed-list",
+      ".sample { text-transform: UPPERCASE; }",
+    ],
     ["value-no-invalid", ".sample { top: calc(1px + 2); }"],
     [
       "declaration-property-value-no-unknown",

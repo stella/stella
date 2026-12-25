@@ -72,24 +72,16 @@ const toFindings = (byLine: ReadonlyMap<number, string>): Finding[] =>
     .map(([line, text]) => ({ line, text: text.trim().slice(0, 90) }));
 
 /**
- * Two passes, deduplicated by line. Whole class attributes catch the wrapped
- * form a per-line scan structurally cannot see (`class:list={[` on one line,
- * `"ml-2",` on the next, so neither line carries both the attribute and a
- * utility). Individual lines mentioning `class` still catch utilities that
- * reach a class attribute indirectly, such as an object property or a variable
- * holding a class string.
+ * The offending line of each class attribute. Reading the whole value catches
+ * the wrapped form a per-line scan structurally cannot see (`class:list={[` on
+ * one line, `"ml-2",` on the next, so neither line carries both the attribute
+ * and a utility), and leaves the words between the tags alone.
  */
-const offendingClassLines = (
+const offendingAttributeLines = (
   source: string,
   offends: (classes: string) => boolean,
 ): Map<number, string> => {
   const byLine = new Map<number, string>();
-
-  for (const [index, line] of source.split("\n").entries()) {
-    if (line.includes("class") && offends(line)) {
-      byLine.set(index + 1, line);
-    }
-  }
 
   for (const match of source.matchAll(CLASS_ATTRIBUTE_PATTERN)) {
     const start = match.index + match[0].length;
@@ -111,12 +103,28 @@ const offendingClassLines = (
   return byLine;
 };
 
-export const physicalPropertyFindings = (source: string): Finding[] =>
-  toFindings(offendingClassLines(source, hasPhysicalProperty));
+/**
+ * Class attributes, and any line mentioning `class`: a utility can reach an
+ * attribute indirectly, through an object property or a variable holding a
+ * class string. A physical utility is no word of a sentence, so reading whole
+ * lines is safe here.
+ */
+export const physicalPropertyFindings = (source: string): Finding[] => {
+  const byLine = offendingAttributeLines(source, hasPhysicalProperty);
+  for (const [index, line] of source.split("\n").entries()) {
+    if (line.includes("class") && hasPhysicalProperty(line)) {
+      byLine.set(index + 1, line);
+    }
+  }
+  return toFindings(byLine);
+};
 
-/** Capitals in a class attribute, a `<style>` block or an inline style. */
+/**
+ * Capitals in a class attribute, a `<style>` block or an inline style. The
+ * class is also an English word, so only attribute values are read for it.
+ */
 export const capitalsFindings = (source: string): Finding[] => {
-  const byLine = offendingClassLines(source, hasCapitalsClass);
+  const byLine = offendingAttributeLines(source, hasCapitalsClass);
   for (const [index, line] of source.split("\n").entries()) {
     if (hasCapitalsDeclaration(line)) {
       byLine.set(index + 1, line);

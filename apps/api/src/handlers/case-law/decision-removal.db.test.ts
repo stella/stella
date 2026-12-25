@@ -412,10 +412,21 @@ const NOW = new Date("2026-12-09T00:00:00Z");
 /** Work an erasure leaves behind when it did not finish. */
 const UNSETTLED_ERASURES = {
   "a stored payload pointer": async () => {
-    await db
-      .update(caseLawDecisions)
-      .set({ sourceRawS3Key: "case-law/raw/removal/doc-removed" })
-      .where(eq(caseLawDecisions.id, DECISION_ID));
+    // An erased row takes no address, so the fixture sets the guard aside to
+    // leave this pointer as the only unsettled work.
+    await db.execute(
+      sql`ALTER TABLE case_law_decisions DISABLE TRIGGER case_law_decisions_erased_row_guard`,
+    );
+    try {
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRawS3Key: "case-law/raw/removal/doc-removed" })
+        .where(eq(caseLawDecisions.id, DECISION_ID));
+    } finally {
+      await db.execute(
+        sql`ALTER TABLE case_law_decisions ENABLE TRIGGER case_law_decisions_erased_row_guard`,
+      );
+    }
   },
   "an identity's stored payload pointer": async () => {
     await db

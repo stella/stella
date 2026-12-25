@@ -286,7 +286,11 @@ describe("GeneratedFilesCard", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
 
     fireEvent.click(toggle);
-    expect(view.getAllByRole("listitem")).toHaveLength(7);
+    // The row that folds the list back is a list item too, but not a file.
+    const fold = view.getByRole("button", { name: "Show less" });
+    const rows = view.getAllByRole("listitem");
+    expect(rows.filter((row) => !row.contains(fold))).toHaveLength(7);
+    expect(rows.at(-1)?.contains(fold)).toBe(true);
     expect(view.getByText("annex-2")).toBeTruthy();
   });
 

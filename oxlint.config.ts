@@ -414,6 +414,7 @@ const fixtureRuleOverrides = [
     "e2e-proven-presence/no-assertion-behind-visibility",
     "e2e-proven-presence/no-unnamed-refusal",
     "e2e-proven-presence/no-empty-list-pass",
+    "e2e-proven-presence/no-one-shot-read",
   ]),
   fixtureRuleOverride("no-raw-e2e-route-fulfill.fixture.ts", [
     "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill",
@@ -878,6 +879,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-dom-node-poll-assertion.fixture.tsx", [
     "no-dom-node-poll-assertion/no-dom-node-poll-assertion",
+  ]),
+  fixtureRuleOverride("no-early-effect-read.fixture.tsx", [
+    "no-early-effect-read/no-early-effect-read",
   ]),
   fixtureRuleOverride("review-decision-map-owner.fixture.ts", [
     "review-decision-map-owner/review-decision-map-owner",
@@ -2686,6 +2690,7 @@ const config = {
     "./.oxlint-plugins/dialog-footer-owns-actions.ts",
     "./.oxlint-plugins/field-parts-inside-field.ts",
     "./.oxlint-plugins/no-dom-node-poll-assertion.ts",
+    "./.oxlint-plugins/no-early-effect-read.ts",
     "./.oxlint-plugins/review-decision-map-owner.ts",
     "./.oxlint-plugins/due-rows-in-laps.ts",
     "./.oxlint-plugins/stored-cursor-owner.ts",
@@ -3093,6 +3098,7 @@ const config = {
       rules: {
         "e2e-proven-presence/no-absence-before-render": "error",
         "e2e-proven-presence/no-assertion-behind-visibility": "error",
+        "e2e-proven-presence/no-one-shot-read": "error",
       },
     },
     {
@@ -5680,6 +5686,18 @@ const config = {
       ],
       rules: {
         "no-dom-node-poll-assertion/no-dom-node-poll-assertion": "error",
+      },
+    },
+    {
+      // A page shows a state before its passive effects have run, so what an
+      // effect writes is read in a wait.
+      files: [
+        "apps/*/src/**/*.test.{ts,tsx}",
+        "packages/*/src/**/*.test.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-early-effect-read.fixture.tsx",
+      ],
+      rules: {
+        "no-early-effect-read/no-early-effect-read": "error",
       },
     },
     {
