@@ -19,6 +19,9 @@ const { PartiesSection } = await import("./parties-section");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { useUpdateContact } = await import("@/lib/contacts/mutations");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { STALE_TIME } = await import("@/lib/consts");
 const { workspaceContactsOptions } =
   await import("@/lib/workspaces/queries/workspace-contacts");
 
@@ -426,4 +429,107 @@ test("creating a client from a personal matter sends a replay key and no contact
       replayKey: null,
     },
   ]);
+});
+
+const PARTY_CONTACT_ID = toSafeId<"contact">(
+  "00000000-0000-4000-a000-000000000002",
+);
+const RENAME_CONTACT = "rename-contact";
+
+/** The contact page's own save, as the matter's sheet stays cached. */
+const RenameContact = () => {
+  const updateContact = useUpdateContact();
+  return (
+    <button
+      data-testid={RENAME_CONTACT}
+      onClick={() =>
+        updateContact.mutate({
+          contactId: PARTY_CONTACT_ID,
+          organizationId: ORGANIZATION_ID,
+          displayName: "Marta Lindqvist",
+        })
+      }
+      type="button"
+    />
+  );
+};
+
+test("a matter's parties show a contact's new name after it is saved", async () => {
+  let displayName = "Marta Holm";
+  let reads = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (
+        request.method === "POST" &&
+        pathname === `/v1/contacts/${PARTY_CONTACT_ID}`
+      ) {
+        displayName = "Marta Lindqvist";
+        return Response.json({ id: PARTY_CONTACT_ID });
+      }
+      if (pathname === `/v1/workspaces/${WORKSPACE_ID}`) {
+        return Response.json({
+          id: WORKSPACE_ID,
+          name: "Matter",
+          client: null,
+        });
+      }
+      if (pathname === `/v1/workspaces/${WORKSPACE_ID}/contacts`) {
+        reads += 1;
+        return Response.json({
+          contacts: [
+            {
+              id: "00000000-0000-4000-a000-000000000003",
+              role: "opposing_party",
+              contact: {
+                id: PARTY_CONTACT_ID,
+                type: "person",
+                displayName,
+                color: null,
+              },
+            },
+          ],
+          overflow: false,
+        });
+      }
+      throw new TypeError(`Unexpected parties transport: ${pathname}`);
+    },
+    { preconnect: () => undefined },
+  );
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: STALE_TIME.FIVE.MINUTES },
+    },
+  });
+  clients.push(client);
+  client.setQueryData(sessionOptions.queryKey, {
+    user: { id: TEST_USER.id },
+    session: { activeOrganizationId: ORGANIZATION_ID },
+  });
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => <PartiesSection workspaceId={WORKSPACE_ID} />,
+    }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await router.load();
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <AuthenticatedUserProvider user={TEST_USER}>
+          <QueryClientProvider client={client}>
+            <RouterProvider router={router} />
+            <RenameContact />
+          </QueryClientProvider>
+        </AuthenticatedUserProvider>
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  await screen.findByText("Marta Holm");
+  await act(async () => {
+    fireEvent.click(screen.getByTestId(RENAME_CONTACT));
+  });
+  await screen.findByText("Marta Lindqvist");
+  expect(reads).toBe(2);
 });

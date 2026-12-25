@@ -1791,10 +1791,25 @@ const registeredResourceQueryActions = ({
         if (
           !reads ||
           "type" in reads ||
-          !reads.resources.some((resource) => resources.includes(resource)) ||
           (mutation !== undefined &&
             reads.keptCurrentBy?.includes(mutation) === true)
         ) {
+          return false;
+        }
+        // An organization's write also reaches a matter's reader that names
+        // the organization's resource beside its own.
+        const organization = reads.organizationReads;
+        if (
+          scope.type === "organization" &&
+          organization?.resources.some((resource) =>
+            resources.includes(resource),
+          ) === true &&
+          isObservedSessionQueryOwner(queryClient, owner) &&
+          organization.organizationId === owner.organizationId
+        ) {
+          return true;
+        }
+        if (!reads.resources.some((resource) => resources.includes(resource))) {
           return false;
         }
         return (
