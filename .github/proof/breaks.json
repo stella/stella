@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "@core-work-handover",
+    "file": "apps/web/src/components/workspaces/tasks/task-detail-panel.logic.ts",
+    "search": "...(revises && given ? { reason: given } : {}),",
+    "replace": "...(revises && !given ? { reason: given } : {}),",
+    "expect": "the hard deadline moved"
+  },
+  {
+    "tag": "@core-document-bilingual",
+    "file": "apps/web/src/components/translate-document-dialog.tsx",
+    "search": "output: choice === \"translated:ai\" ? \"translated\" : \"bilingual\",",
+    "replace": "output: choice === \"translated:ai\" ? \"translated\" : \"translated\",",
+    "expect": "the file is named after its two columns"
+  }
+]
