@@ -418,6 +418,7 @@ const publicationOutcome = (
     case "entity-read-only":
       return { status: "read-only" } as const;
     case "edit-session-open":
+    case "unsaved-shared-edit":
     case "workspace-not-active":
       return { status: "unavailable" } as const;
     case "replayed":
@@ -558,6 +559,7 @@ export const publishCheckpointInTransaction = async ({
       ...(label !== undefined && { label }),
     },
     workspaceId,
+    savedRooms: [],
     writePolicy: {
       type: "collaboration-room-publish",
       expectedCurrentVersionId: room.baseVersionId,

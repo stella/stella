@@ -27,7 +27,10 @@ import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DocumentSource } from "@/api/lib/document-source";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
 import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
-import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
+import {
+  REPLACES_OUTSIDE_SHARED_EDITS,
+  writeFileVersion,
+} from "@/api/lib/entity-versions/write-file-version";
 import type {
   FileVersionWritePolicy,
   WriteFileVersionResult,
@@ -43,6 +46,7 @@ import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
+import { readSavedFolioCollabRooms } from "@/api/lib/folio-collab-rooms";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -70,6 +74,7 @@ class EntityVersionTargetError extends TaggedError("EntityVersionTargetError")<{
     | "missing-file-field"
     | "source-version-not-found"
     | "target-file-not-found"
+    | "unsaved-shared-edit"
     | "workspace-not-active";
   message: string;
 }> {}
@@ -105,6 +110,7 @@ type CreateEntityVersionFromBufferInput = {
 export type CreateEntityVersionFromBufferDependencies = {
   allocateFileObject: typeof allocateFileObject;
   createFileKey: typeof createFileKey;
+  readSavedFolioCollabRooms: typeof readSavedFolioCollabRooms;
   writeFileVersion: typeof writeFileVersion;
   processExtraction: typeof processExtraction;
   requestNativeExtractionRun: typeof requestNativeExtractionRun;
@@ -121,6 +127,7 @@ const CREATE_ENTITY_VERSION_FROM_BUFFER_DEPENDENCIES: CreateEntityVersionFromBuf
   {
     allocateFileObject,
     createFileKey,
+    readSavedFolioCollabRooms,
     writeFileVersion,
     processExtraction,
     requestNativeExtractionRun: async (options) =>
@@ -157,12 +164,20 @@ const ENTITY_VERSION_TARGET_MESSAGES = {
     "The document changed while edits were being applied; retry against the current version",
   "document-too-large": `Document exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte size limit`,
   "edit-session-open":
-    "The document has an active edit session. Close it where it is open and retry, or review the change in the open editor.",
+    "The document has an active edit session. Save and close it where it is open, wait two minutes and retry, or review the change in the open editor.",
   "missing-file-field": "Entity has no file field",
   "source-version-not-found": "Source version not found",
   "target-file-not-found": "The document file changed while edits were applied",
+  "unsaved-shared-edit":
+    "The shared edit of this document has unsaved changes. Open it, save it as a version, wait two minutes and retry.",
   "workspace-not-active": "The document's matter is archived or unavailable",
 } satisfies Record<EntityVersionTargetErrorCode, string>;
+
+/** Why the document's shared edit refuses a version written outside it. */
+export const SHARED_EDIT_REFUSAL_MESSAGES = {
+  "edit-session-open": ENTITY_VERSION_TARGET_MESSAGES["edit-session-open"],
+  "unsaved-shared-edit": ENTITY_VERSION_TARGET_MESSAGES["unsaved-shared-edit"],
+} as const;
 
 const messageForStatus = (status: EntityVersionTargetErrorCode): string =>
   ENTITY_VERSION_TARGET_MESSAGES[status];
@@ -216,6 +231,18 @@ export const createEntityVersionFromBuffer = async ({
     fileId,
     mimeType,
   });
+
+  const savedRooms = REPLACES_OUTSIDE_SHARED_EDITS[writePolicy.type]
+    ? await dependencies.readSavedFolioCollabRooms({
+        safeDb,
+        organizationId,
+        workspaceId,
+        entityId,
+      })
+    : Result.ok([]);
+  if (Result.isError(savedRooms)) {
+    throw savedRooms.error;
+  }
 
   // Durably reserve this exact file id before publishing. A hard death after
   // the S3 write can therefore be distinguished from a committed version and
@@ -347,6 +374,7 @@ export const createEntityVersionFromBuffer = async ({
         sha256Hex,
         source,
         writePolicy,
+        savedRooms: savedRooms.value,
         scanWarnings,
         afterWrite: async (result) => {
           const finalizedResult = {

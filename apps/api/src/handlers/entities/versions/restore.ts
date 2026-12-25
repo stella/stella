@@ -37,7 +37,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   decideFolioCollabRoomsOnReplace,
   lockDocumentFolioCollabRooms,
-  moveSavedFolioCollabRoom,
+  moveSavedFolioCollabRooms,
   readSavedFolioCollabRooms,
 } from "@/api/lib/folio-collab-rooms";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -290,17 +290,14 @@ export default createSafeHandler(
           })
           .where(eq(entities.id, params.entityId));
 
-        for (const room of roomOutcome.move) {
-          // db-await-in-loop: one room per file of the document, each a guarded transition with its own audit event
-          await moveSavedFolioCollabRoom({
-            tx,
-            room,
-            versionId: nextVersionId,
-            organizationId,
-            workspaceId,
-            recordAuditEvent,
-          });
-        }
+        await moveSavedFolioCollabRooms({
+          tx,
+          rooms: roomOutcome.move,
+          versionId: nextVersionId,
+          organizationId,
+          workspaceId,
+          recordAuditEvent,
+        });
 
         await tx
           .update(workspaces)

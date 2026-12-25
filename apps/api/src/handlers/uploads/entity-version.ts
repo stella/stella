@@ -22,6 +22,7 @@ import { withAggregateParentBatch } from "@/api/lib/db/aggregate-lock";
 import { UPLOAD_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
+import { SHARED_EDIT_REFUSAL_MESSAGES } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type { WriteFileVersionResult } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -37,6 +38,7 @@ import {
 } from "@/api/lib/files/detect-file-encryption";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
+import { readSavedFolioCollabRooms } from "@/api/lib/folio-collab-rooms";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
@@ -134,6 +136,16 @@ const versionWriteRejection = (
       status: 409,
       message: "Entity is read-only",
       rejectReason: status,
+    });
+  }
+  if (status === "edit-session-open" || status === "unsaved-shared-edit") {
+    const message = SHARED_EDIT_REFUSAL_MESSAGES[status];
+    return finalizeErr({
+      status: 409,
+      code: "edit_session_open",
+      message,
+      // A repeated finalize answers with the stored reason.
+      rejectReason: message,
     });
   }
   return finalizeErr({
@@ -267,6 +279,14 @@ export const finalizeEntityVersion = async function* ({
     mimeType: declaredMime,
   });
 
+  const savedRooms = yield* Result.await(
+    readSavedFolioCollabRooms({
+      safeDb,
+      organizationId,
+      workspaceId,
+      entityId,
+    }),
+  );
   const promoted = await promoteTmpObject(finalKey);
   if (Result.isError(promoted)) {
     return promoted;
@@ -319,6 +339,7 @@ export const finalizeEntityVersion = async function* ({
         sha256Hex: declaredSha256Hex,
         source: UPLOAD_DOCUMENT_SOURCE,
         writePolicy: { type: "replace-current-file" },
+        savedRooms,
         scanWarnings,
         afterWrite: async ({ versionNumber }) => {
           await lockObjectCleanupIntentsForWriter(tx, [

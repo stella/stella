@@ -34,6 +34,7 @@ import {
   entities,
   entityVersions,
   fields,
+  folioCollabRooms,
   organizationSettings,
   sharepointConnections,
   sharepointFileLinks,
@@ -84,6 +85,7 @@ import {
   currentDocumentFile,
   documentVersionCount,
   importSharepointDocument,
+  openCollabRoom,
   openDesktopEditSession,
   SHAREPOINT_TEST_ACCESS_TOKEN,
 } from "@/api/tests/helpers/sharepoint-documents";
@@ -666,6 +668,33 @@ describe("an automatic edit of a linked document", () => {
     expect(refusal).toMatchObject({
       type: "document",
       code: "edit-session-open",
+    });
+    expect(graph.requests).toEqual([]);
+    expect(storesTheEdit()).toBe(false);
+  });
+
+  test("a shared edit nobody saved refuses the edit before any Graph call", async () => {
+    const entityId = await seedDocument();
+    await grantWrite();
+    await openCollabRoom(fixture, entityId);
+    await testDb
+      .update(folioCollabRooms)
+      .set({
+        seedState: "seeded",
+        seedClaimedAt: new Date(0),
+        seededAt: new Date(0),
+        lastActivityAt: new Date(0),
+        yjsSnapshotRevision: 1,
+        yjsSnapshotSizeBytes: 3,
+        yjsSnapshotUpdatedAt: new Date(0),
+      })
+      .where(eq(folioCollabRooms.entityId, entityId));
+
+    const refusal = refusalOf(await automaticEdit(entityId));
+
+    expect(refusal).toMatchObject({
+      type: "document",
+      code: "unsaved-shared-edit",
     });
     expect(graph.requests).toEqual([]);
     expect(storesTheEdit()).toBe(false);

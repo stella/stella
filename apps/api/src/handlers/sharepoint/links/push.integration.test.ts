@@ -860,7 +860,7 @@ describe("pushing a document to its file", () => {
     });
   });
 
-  test("a room holding changes no version saved keeps its version when SharePoint's file replaces the refused one", async () => {
+  test("SharePoint's file waits while a room holds changes no version saved", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
     const { versionId: refusedVersionId } = await currentDocumentFile(
@@ -897,15 +897,34 @@ describe("pushing a document to its file", () => {
 
     refusalOf(await push(entityId));
 
-    expect(await currentDocumentFile(fixture, entityId)).not.toMatchObject({
+    expect(await currentDocumentFile(fixture, entityId)).toMatchObject({
       versionId: refusedVersionId,
     });
-    expect(await roomOf(entityId)).toMatchObject({
+    const kept = {
       baseVersionId: refusedVersionId,
       generation: before.generation,
       yjsSnapshotFileId: before.yjsSnapshotFileId,
       yjsSnapshotRevision: 1,
-    });
+    };
+    expect(await roomOf(entityId)).toMatchObject(kept);
+
+    // A check waits as the push did.
+    await checkForChanges(entityId);
+    expect(await versionIdsOf(entityId)).toEqual([refusedVersionId]);
+    expect(await roomOf(entityId)).toMatchObject(kept);
+
+    // Saved in the version it edits, the shared edit lets the file in.
+    await testDb
+      .update(folioCollabRooms)
+      .set({
+        savedSnapshotCut: {
+          versionId: refusedVersionId,
+          sha256Hex: sha256Hex(new Uint8Array([1, 2, 3])),
+        },
+      })
+      .where(eq(folioCollabRooms.id, before.id));
+    await checkForChanges(entityId);
+    expect(await versionIdsOf(entityId)).toHaveLength(2);
   });
 
   test("a push stopped while the room is read writes no version and leaves the room", async () => {

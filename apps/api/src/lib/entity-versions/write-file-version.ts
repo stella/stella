@@ -24,10 +24,7 @@ import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session
 import type { DocumentSource } from "@/api/lib/document-source";
 import { authorizeBufferWrite } from "@/api/lib/entities/buffer-write-authority";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
-import {
-  lockDesktopEditTarget,
-  lockDocxEditTarget,
-} from "@/api/lib/entity-versions/desktop-edit-session-utils";
+import { lockDesktopEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { CARRIED_FIELD_COLUMNS } from "@/api/lib/entity-versions/field-clone-policy";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import type {
@@ -45,6 +42,12 @@ import type { MintedFileId } from "@/api/lib/files/file-object-ids";
 import { pdfDerivativeStateForFile } from "@/api/lib/files/gotenberg";
 import { thumbnailDerivativeStateForFile } from "@/api/lib/files/image-derivative";
 import { FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS } from "@/api/lib/folio-collab-room-contract";
+import {
+  decideFolioCollabRoomsOnReplace,
+  lockDocumentFolioCollabRooms,
+  moveSavedFolioCollabRooms,
+} from "@/api/lib/folio-collab-rooms";
+import type { SavedFolioCollabRoom } from "@/api/lib/folio-collab-rooms";
 
 export type FileVersionWritePolicy =
   | { type: "replace-current-file" }
@@ -118,6 +121,7 @@ export type WriteFileVersionResult =
         | "missing-file-field"
         | "source-version-not-found"
         | "target-file-not-found"
+        | "unsaved-shared-edit"
         | "workspace-not-active";
     };
 
@@ -147,6 +151,12 @@ type WriteFileVersionInput = {
       }
     | undefined;
   writePolicy: FileVersionWritePolicy;
+  /**
+   * From `readSavedFolioCollabRooms`, before the transaction: the shared
+   * edits that move on with the new version. Empty when the version replaces
+   * no file of the document or is a shared edit's own.
+   */
+  savedRooms: readonly SavedFolioCollabRoom[];
   /**
    * Required: a delayed member action rechecks its authority here, first in
    * the transaction, before the document and matter locks below. `afterWrite`
@@ -236,6 +246,102 @@ const FILE_PROPERTY_LOCK = {
   FileVersionWritePolicy["type"],
   "none" | "source" | "update"
 >;
+
+/**
+ * Whether the version replaces a file outside the document's shared edits,
+ * which it must then refuse for or move on with. A comparison is stored next
+ * to the current version, and a shared edit's own version moves its room.
+ */
+export const REPLACES_OUTSIDE_SHARED_EDITS = {
+  "replace-current-file": true,
+  "replace-current-file-from-version": true,
+  "append-derived-file-from-version": false,
+  "automatic-docx-edit": true,
+  "linked-file-pull": true,
+  "collaboration-room-publish": false,
+  "pdf-signature": true,
+} as const satisfies Record<FileVersionWritePolicy["type"], boolean>;
+
+const SHARED_EDIT_REFUSAL_STATUS = {
+  editing: "edit-session-open",
+  unsaved: "unsaved-shared-edit",
+} as const;
+
+type WriteTarget = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  writePolicy: FileVersionWritePolicy;
+};
+
+/**
+ * Between the matter and the document, the order of a restored version. The
+ * named file's edit lock orders the write with an editor opening that file.
+ */
+const lockReplacedRooms = async ({
+  tx,
+  workspaceId,
+  entityId,
+  writePolicy,
+}: WriteTarget) =>
+  REPLACES_OUTSIDE_SHARED_EDITS[writePolicy.type]
+    ? await lockDocumentFolioCollabRooms(tx, {
+        workspaceId,
+        entityId,
+        filePropertyId:
+          "filePropertyId" in writePolicy
+            ? writePolicy.filePropertyId
+            : undefined,
+      })
+    : [];
+
+/** Whether an editor holds open the one file the version names. */
+const isHeldOpen = async ({
+  tx,
+  workspaceId,
+  entityId,
+  writePolicy,
+}: WriteTarget): Promise<boolean> => {
+  switch (writePolicy.type) {
+    case "replace-current-file":
+    case "replace-current-file-from-version":
+    case "append-derived-file-from-version": {
+      return false;
+    }
+    // Both replace a file an editor may hold open.
+    case "automatic-docx-edit":
+    case "linked-file-pull": {
+      return await hasOpenDocxEditSession({
+        tx,
+        workspaceId,
+        entityId,
+        filePropertyId: writePolicy.filePropertyId,
+      });
+    }
+    // A signed PDF and a published collaboration snapshot both replace one
+    // named file property from a pinned base, and both must not land while a
+    // desktop session holds that file open.
+    case "collaboration-room-publish":
+    case "pdf-signature": {
+      await lockDesktopEditTarget({
+        entityId,
+        propertyId: writePolicy.filePropertyId,
+        tx,
+        workspaceId,
+      });
+      return await hasOpenDesktopEditSession({
+        tx,
+        workspaceId,
+        entityId,
+        filePropertyId: writePolicy.filePropertyId,
+      });
+    }
+    default: {
+      writePolicy satisfies never;
+      return panic(`Unhandled write policy: ${String(writePolicy)}`);
+    }
+  }
+};
 
 const isAutomaticRoomPublication = (
   writePolicy: FileVersionWritePolicy,
@@ -378,6 +484,7 @@ export const writeFileVersion = async ({
   scanWarnings,
   versionMetadata,
   writePolicy,
+  savedRooms,
   authority,
   afterWrite,
 }: WriteFileVersionInput): Promise<WriteFileVersionResult> => {
@@ -390,65 +497,14 @@ export const writeFileVersion = async ({
     mode: locksFileProperty ? "update" : "key share",
   });
 
-  switch (writePolicy.type) {
-    case "replace-current-file": {
-      break;
-    }
-    case "replace-current-file-from-version": {
-      break;
-    }
-    case "append-derived-file-from-version": {
-      break;
-    }
-    // Both replace a file an editor may hold open: the edit-target lock
-    // orders them with a desktop session or collaboration room opening it.
-    case "automatic-docx-edit":
-    case "linked-file-pull": {
-      await lockDocxEditTarget({
-        entityId,
-        propertyId: writePolicy.filePropertyId,
-        tx,
-        workspaceId,
-      });
-      if (
-        await hasOpenDocxEditSession({
-          tx,
-          workspaceId,
-          entityId,
-          filePropertyId: writePolicy.filePropertyId,
-        })
-      ) {
-        return { status: "edit-session-open" };
-      }
-      break;
-    }
-    // A signed PDF and a published collaboration snapshot both replace one
-    // named file property from a pinned base, and both must not land while a
-    // desktop session holds that file open.
-    case "collaboration-room-publish":
-    case "pdf-signature": {
-      await lockDesktopEditTarget({
-        entityId,
-        propertyId: writePolicy.filePropertyId,
-        tx,
-        workspaceId,
-      });
-      if (
-        await hasOpenDesktopEditSession({
-          tx,
-          workspaceId,
-          entityId,
-          filePropertyId: writePolicy.filePropertyId,
-        })
-      ) {
-        return { status: "edit-session-open" };
-      }
-      break;
-    }
-    default: {
-      writePolicy satisfies never;
-      return panic(`Unhandled write policy: ${String(writePolicy)}`);
-    }
+  const rooms = await lockReplacedRooms({
+    tx,
+    workspaceId,
+    entityId,
+    writePolicy,
+  });
+  if (await isHeldOpen({ tx, workspaceId, entityId, writePolicy })) {
+    return { status: "edit-session-open" };
   }
 
   const targetsFileProperty = "filePropertyId" in writePolicy;
@@ -599,6 +655,15 @@ export const writeFileVersion = async ({
     return { status: "missing-file-field" };
   }
 
+  const roomOutcome = decideFolioCollabRoomsOnReplace({
+    rooms,
+    saved: savedRooms,
+    currentVersionId,
+  });
+  if (roomOutcome.type !== "replaceable") {
+    return { status: SHARED_EDIT_REFUSAL_STATUS[roomOutcome.type] };
+  }
+
   // Last of the refusals: an uploaded clearance writes the link here, and
   // every later step either commits with it or fails the transaction.
   if (
@@ -725,6 +790,14 @@ export const writeFileVersion = async ({
         and(eq(entities.id, entityId), eq(entities.workspaceId, workspaceId)),
       );
   }
+  await moveSavedFolioCollabRooms({
+    tx,
+    rooms: roomOutcome.move,
+    versionId: entityVersionId,
+    organizationId,
+    workspaceId,
+    recordAuditEvent,
+  });
   if (writePolicy.type === "automatic-docx-edit") {
     await writePolicy.linkedWrite.settle({ tx, workspaceId, entityVersionId });
     // File-chat identity follows the logical document across automatic edits.

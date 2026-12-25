@@ -163,6 +163,7 @@ describe.skipIf(!runPostgresTests)("delayed version authority", () => {
                       sizeBytes: 14,
                       sha256Hex: "b".repeat(64),
                       source: null,
+                      savedRooms: [],
                       writePolicy: { type: "replace-current-file" },
                     }),
                 ),

@@ -1853,7 +1853,13 @@ const DELIVERED_VERSION_REFUSALS = {
   "edit-session-open": {
     code: "conflict",
     message: "The document is open for editing.",
-    hint: "Close the edit session, then save the version again.",
+    hint: "Save and close it where it is open, wait two minutes, then save the version again.",
+    retryable: true,
+  },
+  "unsaved-shared-edit": {
+    code: "conflict",
+    message: "The shared edit of the document has unsaved changes.",
+    hint: "Ask the user to open it and save it as a version; save the version again when they ask.",
   },
   "workspace-not-active": {
     code: "validation_error",

@@ -690,6 +690,7 @@ if (!databaseUrl || !enabled) {
             sizeBytes: 10,
             sha256Hex: fixture.sha256Hex,
             source: UPLOAD_DOCUMENT_SOURCE,
+            savedRooms: [],
             writePolicy: { type: "replace-current-file" },
           });
           expect(result.status).toBe("ok");
@@ -718,6 +719,7 @@ if (!databaseUrl || !enabled) {
             sizeBytes: 10,
             sha256Hex: fixture.sha256Hex,
             source: UPLOAD_DOCUMENT_SOURCE,
+            savedRooms: [],
             writePolicy: {
               type: "pdf-signature",
               expectedCurrentVersionId: fixture.versionId,
@@ -790,6 +792,7 @@ if (!databaseUrl || !enabled) {
               sizeBytes: 10,
               sha256Hex: fixture.sha256Hex,
               source: UPLOAD_DOCUMENT_SOURCE,
+              savedRooms: [],
               writePolicy: {
                 type: "linked-file-pull",
                 expectedCurrentVersionId: fixture.versionId,
@@ -810,6 +813,186 @@ if (!databaseUrl || !enabled) {
           await Promise.allSettled(
             [openerWork, writerWork].filter((work) => work !== undefined),
           );
+          await fixture.cleanup();
+        }
+      });
+    });
+
+    test("a write to one file takes the document's edit locks in column order", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const holder = openClient({
+          max: 1,
+          connection: { statement_timeout: 5000 },
+        });
+        const writer = openClient({
+          max: 1,
+          connection: { statement_timeout: 5000 },
+        });
+        const observer = openClient({ max: 1 });
+        const fixture = await seedFixture(holder.db);
+        // Later in column order than the column with the shared edit.
+        const secondPropertyId = createSafeId<"property">();
+        expect(
+          compareCodeUnit(fixture.propertyId, secondPropertyId),
+        ).toBeLessThan(0);
+        const holderPid =
+          (
+            await holder.sql<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+          ).at(0)?.pid ?? panic("Missing holder PID");
+        const writerPid =
+          (
+            await writer.sql<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+          ).at(0)?.pid ?? panic("Missing writer PID");
+        const firstLocked = Promise.withResolvers<undefined>();
+        const takeSecond = Promise.withResolvers<undefined>();
+        let holderWork: Promise<void> | undefined;
+        let writerWork: Promise<void> | undefined;
+        try {
+          await holder.db.insert(properties).values({
+            id: secondPropertyId,
+            workspaceId: fixture.workspaceId,
+            name: "Second file",
+            content: { type: "file", version: 1 },
+            tool: { type: "manual-input", version: 1 },
+            status: "fresh",
+            system: false,
+            kinds: ["document"],
+          });
+          await holder.db.insert(fields).values({
+            id: createSafeId<"field">(),
+            workspaceId: fixture.workspaceId,
+            entityVersionId: fixture.versionId,
+            propertyId: secondPropertyId,
+            content: {
+              type: "file",
+              version: 1,
+              id: allocateFileObject(),
+              fileName: "second.docx",
+              mimeType: DOCX_MIME_TYPE,
+              sizeBytes: 10,
+              sha256Hex: fixture.sha256Hex,
+              encrypted: false,
+              pdfFileId: null,
+            },
+          });
+          // Withdrawing the version takes both edit locks, without the matter.
+          holderWork = holder.db.transaction(async (tx) => {
+            await lockDocxEditTarget({
+              tx: testTransaction(tx),
+              entityId: fixture.entityId,
+              propertyId: fixture.propertyId,
+              workspaceId: fixture.workspaceId,
+            });
+            firstLocked.resolve(undefined);
+            await takeSecond.promise;
+            await lockDocxEditTarget({
+              tx: testTransaction(tx),
+              entityId: fixture.entityId,
+              propertyId: secondPropertyId,
+              workspaceId: fixture.workspaceId,
+            });
+          });
+          await withTimeout(async () => await firstLocked.promise, {
+            timeoutMs: 3000,
+            label: "first edit lock",
+          });
+          writerWork = writer.db.transaction(async (tx) => {
+            const result = await writeFileVersion({
+              authority: CALLER_AUTHORIZED,
+              tx: testTransaction(tx),
+              organizationId: fixture.organizationId,
+              workspaceId: fixture.workspaceId,
+              entityId: fixture.entityId,
+              userId: fixture.userId,
+              recordAuditEvent,
+              entityVersionId: createSafeId<"entityVersion">(),
+              fieldId: createSafeId<"field">(),
+              fileId: allocateFileObject(),
+              fileName: "replacement.docx",
+              mimeType: DOCX_MIME_TYPE,
+              encryption: officeFileEncryption(DOCX_MIME_TYPE),
+              sizeBytes: 10,
+              sha256Hex: fixture.sha256Hex,
+              source: UPLOAD_DOCUMENT_SOURCE,
+              savedRooms: [],
+              writePolicy: {
+                type: "linked-file-pull",
+                expectedCurrentVersionId: fixture.versionId,
+                filePropertyId: secondPropertyId,
+              },
+            });
+            expect(result.status).toBe("ok");
+          });
+          await waitForBlockedPid(observer.sql, {
+            waitingPid: writerPid,
+            holdingPid: holderPid,
+          });
+          takeSecond.resolve(undefined);
+          await holderWork;
+          await writerWork;
+        } finally {
+          takeSecond.resolve(undefined);
+          await Promise.allSettled(
+            [holderWork, writerWork].filter((work) => work !== undefined),
+          );
+          await fixture.cleanup();
+        }
+      });
+    });
+
+    test("uploads at the same time each take the idle shared edit along", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient({
+          max: 4,
+          connection: { statement_timeout: 5000 },
+        });
+        const fixture = await seedFixture(db);
+        try {
+          await db
+            .update(folioCollabRooms)
+            .set({ lastActivityAt: new Date(0) })
+            .where(eq(folioCollabRooms.id, fixture.roomId));
+
+          const statuses = await Promise.all(
+            Array.from({ length: 4 }, async () =>
+              db.transaction(async (tx) => {
+                const { status } = await writeFileVersion({
+                  authority: CALLER_AUTHORIZED,
+                  tx: testTransaction(tx),
+                  organizationId: fixture.organizationId,
+                  workspaceId: fixture.workspaceId,
+                  entityId: fixture.entityId,
+                  userId: fixture.userId,
+                  recordAuditEvent,
+                  entityVersionId: createSafeId<"entityVersion">(),
+                  fieldId: createSafeId<"field">(),
+                  fileId: allocateFileObject(),
+                  fileName: "replacement.docx",
+                  mimeType: DOCX_MIME_TYPE,
+                  encryption: officeFileEncryption(DOCX_MIME_TYPE),
+                  sizeBytes: 10,
+                  sha256Hex: fixture.sha256Hex,
+                  source: UPLOAD_DOCUMENT_SOURCE,
+                  savedRooms: [],
+                  writePolicy: { type: "replace-current-file" },
+                });
+                return status;
+              }),
+            ),
+          );
+
+          expect(statuses).toEqual(["ok", "ok", "ok", "ok"]);
+          const document = await db.query.entities.findFirst({
+            where: { id: { eq: fixture.entityId } },
+          });
+          const room = await db.query.folioCollabRooms.findFirst({
+            where: { id: { eq: fixture.roomId } },
+          });
+          expect(document?.currentVersionId).not.toBe(fixture.versionId);
+          expect(room?.baseVersionId).toBe(
+            document?.currentVersionId ?? panic("Missing current version"),
+          );
+        } finally {
           await fixture.cleanup();
         }
       });

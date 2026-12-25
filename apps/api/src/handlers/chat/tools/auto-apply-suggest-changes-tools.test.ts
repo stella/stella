@@ -90,6 +90,7 @@ const getScanWarningsForTest = (scanResult: ScanResult) =>
 const createVersionDependencies = {
   allocateFileObject,
   createFileKey,
+  readSavedFolioCollabRooms: async () => Result.ok([]),
   writeFileVersion,
   processExtraction: processExtractionMock,
   requestNativeExtractionRun: requestNativeExtractionRunMock,
@@ -308,6 +309,16 @@ const buildTx = ({
       if ("driveId" in selectedFields && "generation" in selectedFields) {
         return {
           from: () => ({ where: () => ({ limit: async () => [] }) }),
+        };
+      }
+      // Nor has it a shared edit.
+      if ("yjsSnapshotRevision" in selectedFields) {
+        return {
+          from: () => ({
+            where: () => ({
+              orderBy: () => ({ limit: async () => [] }),
+            }),
+          }),
         };
       }
       if ("status" in selectedFields || "currentVersionId" in selectedFields) {
