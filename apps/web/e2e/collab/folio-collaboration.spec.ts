@@ -1,9 +1,4 @@
-import type {
-  BrowserContext,
-  Page,
-  WebSocket,
-  WebSocketRoute,
-} from "@playwright/test";
+import type { BrowserContext, WebSocket } from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -26,6 +21,14 @@ import {
   readDocumentXml,
   readEntity,
 } from "../helpers/docx";
+import {
+  controlRoomTransport,
+  expectCollaborativeDocumentReady,
+  openCollaborativeDocument,
+  readDocumentText,
+  roomOrigin,
+  syncedStatus,
+} from "../helpers/folio-collaboration";
 import { readOrganizationSession, test } from "../helpers/member-test";
 import { apiError, respond } from "../helpers/route-mock";
 import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
@@ -46,83 +49,6 @@ const publicationReceipt = v.object({
   versionId: v.string(),
   versionNumber: v.number(),
 });
-
-const readDocumentText = async (page: Page) =>
-  (await page.locator(".layout-run-text").allTextContents()).join("");
-
-const syncedStatus = (page: Page) =>
-  page.getByRole("status").filter({ hasText: "Synced" }).first();
-
-const roomOrigin = new URL(
-  process.env["VITE_COLLAB_URL"] ?? "ws://localhost:3002",
-).origin;
-
-const controlRoomTransport = async (page: Page) => {
-  const resume = Promise.withResolvers<undefined>();
-  let paused = false;
-  let current: { client: WebSocketRoute; server: WebSocketRoute } | undefined;
-  await page.routeWebSocket(
-    (url) => url.origin === roomOrigin,
-    async (client) => {
-      if (paused) {
-        await resume.promise;
-      }
-      current = { client, server: client.connectToServer() };
-    },
-  );
-  return {
-    disconnect: async () => {
-      const live =
-        current ?? panic("The editor did not open a collaboration socket");
-      paused = true;
-      await Promise.all([
-        live.client.close({ code: 1012 }),
-        live.server.close({ code: 4000 }),
-      ]);
-    },
-    reconnect: () => resume.resolve(undefined),
-  };
-};
-
-const expectCollaborativeDocumentReady = async ({
-  expectedText,
-  page,
-}: {
-  expectedText: string;
-  page: Page;
-}) => {
-  await expect(syncedStatus(page)).toBeVisible({
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
-  });
-  await expect
-    .poll(async () => await readDocumentText(page), {
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
-    })
-    .toContain(expectedText);
-};
-
-const openCollaborativeDocument = async ({
-  entityId,
-  expectedText,
-  fieldId,
-  page,
-  viewId,
-  workspaceId,
-}: {
-  entityId: string;
-  expectedText: string;
-  fieldId: string;
-  page: Page;
-  viewId: string;
-  workspaceId: string;
-}) => {
-  await page.goto(
-    `/workspaces/${workspaceId}/${viewId}/document` +
-      `?entity=${entityId}&field=${fieldId}&editing=true`,
-    { timeout: 90_000, waitUntil: "commit" },
-  );
-  await expectCollaborativeDocumentReady({ expectedText, page });
-};
 
 test.describe("lockless DOCX collaboration", () => {
   let collaboratorContext: BrowserContext | null = null;

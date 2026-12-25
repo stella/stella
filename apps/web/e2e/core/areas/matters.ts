@@ -20,6 +20,7 @@ const tags = {
   listBuild: "@core-list-build",
   listVerify: "@core-list-verify",
   columnReview: "@core-column-review",
+  workHandover: "@core-work-handover",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -129,6 +130,15 @@ export const mattersArea = {
       "entity",
       "download",
     ],
+    // The reply to the handover itself is lost on purpose; the changed
+    // deadline counts.
+    [tags.workHandover]: [
+      "update-work",
+      "task",
+      "acknowledge-work",
+      "navigation",
+      "task",
+    ],
     // The replies to the first start and the first acceptance are lost on
     // purpose; the later ones count.
     [tags.factList]: [
@@ -227,6 +237,16 @@ export const mattersArea = {
     [tags.stylesApplied]: { screens: ["/knowledge/styles"] },
   },
   writes: {
+    "update-work": {
+      pattern:
+        /^PATCH \/v1\/work-obligations\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u,
+      domain: "work-obligations",
+    },
+    "acknowledge-work": {
+      pattern:
+        /^POST \/v1\/work-obligations\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/acknowledge$/u,
+      domain: "work-obligations",
+    },
     "start-fact-extraction": {
       pattern: /^POST \/v1\/lists\/(?<workspaceId>[^/]+)\/fact-extractions$/u,
       domain: "lists",
