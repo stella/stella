@@ -1,3 +1,5 @@
+import { Component } from "react";
+import type { RefObject } from "react";
 import { flushSync } from "react-dom";
 
 /**
@@ -163,3 +165,75 @@ export const keepReadingPosition = (
   flushSync(change);
   correct();
 };
+
+/** The block the reader has selected words in, when it is in this text. */
+const selectedBlock = (scroller: HTMLElement): HTMLElement | null => {
+  const selection = scroller.ownerDocument.getSelection();
+  if (selection === null || selection.isCollapsed) {
+    return null;
+  }
+  const node = selection.anchorNode;
+  const element = node instanceof Element ? node : node?.parentElement;
+  const block = element?.closest<HTMLElement>("[data-anchor]") ?? null;
+  return scroller.contains(block) ? block : null;
+};
+
+type ReadingPositionHoldProps = {
+  /** Whether the content above the text is drawn; the place is held when it changes. */
+  shown: boolean;
+  scrollerRef: RefObject<HTMLElement | null>;
+};
+
+/**
+ * Keeps the reader's place when content above the text arrives or leaves by
+ * itself, without a press to measure at. A class, because only
+ * `getSnapshotBeforeUpdate` runs after the change is decided and before it
+ * reaches the document.
+ *
+ * A reader still at the very top with nothing selected has no place to keep:
+ * holding the first paragraph there would push the title out of view.
+ */
+export class ReadingPositionHold extends Component<ReadingPositionHoldProps> {
+  /** The scroller this one held; its hold ends with the text it was for. */
+  private held: HTMLElement | null = null;
+
+  override getSnapshotBeforeUpdate(
+    previous: ReadingPositionHoldProps,
+  ): (() => void) | null {
+    const scroller = this.props.scrollerRef.current;
+    if (previous.shown === this.props.shown || scroller === null) {
+      return null;
+    }
+    const anchor =
+      scroller.scrollTop > 0
+        ? readingAnchor(scroller)
+        : selectedBlock(scroller);
+    if (anchor === null) {
+      return null;
+    }
+    this.held = scroller;
+    return holdReadingPosition({
+      anchor,
+      scroller,
+      top: anchor.getBoundingClientRect().top,
+    });
+  }
+
+  override componentDidUpdate(
+    _previous: ReadingPositionHoldProps,
+    _state: unknown,
+    correct: (() => void) | null,
+  ) {
+    correct?.();
+  }
+
+  override componentWillUnmount() {
+    if (this.held !== null) {
+      releaseHold.get(this.held)?.();
+    }
+  }
+
+  override render() {
+    return null;
+  }
+}
