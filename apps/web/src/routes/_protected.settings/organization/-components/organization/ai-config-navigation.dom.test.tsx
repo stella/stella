@@ -8,8 +8,10 @@ import {
   DECISION_MODEL_PROVIDERS,
   MODEL_OVERRIDE_GROUPS,
 } from "@stll/ai-catalog";
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
@@ -41,6 +43,8 @@ const requests: {
 /** The saved AI-config body; the assertions only read the model overrides. */
 type SettingsWrite = { overrideModels: unknown };
 let settingsFailure: { code: string; message: string } | undefined;
+/** What another admin stores just before the next save arrives. */
+let storedMeanwhile: OrganizationAIConfig | undefined;
 let reflectProviderOrder = false;
 let previewBarrier: Promise<void> | undefined;
 let previewDefaults: OrganizationAIConfig["defaultModels"] | undefined;
@@ -93,6 +97,7 @@ const previewDefaultsFixture = (fixtureKey: string) => {
       return ANTHROPIC_DEFAULTS;
     case '["google"]':
     case '["google","anthropic"]':
+    case '["anthropic","google"]':
       return GOOGLE_DEFAULTS;
     case "[]":
       return EMPTY_DEFAULTS;
@@ -111,6 +116,7 @@ const providerDefaultsFixture = (provider: unknown) => {
   }
 };
 const config = {
+  revision: ABSENT_AI_CONFIG_REVISION,
   configured: false,
   defaultModels: EMPTY_DEFAULTS,
   providerDefaultModels: [],
@@ -119,6 +125,7 @@ const config = {
   verificationDecisionModel: { enabled: false, available: false },
 } satisfies OrganizationAIConfig;
 const savedConfig = {
+  revision: "saved-revision",
   configured: true,
   defaultModels: GOOGLE_DEFAULTS,
   providerDefaultModels: [
@@ -248,6 +255,14 @@ globalThis.fetch = Object.assign(
       ) {
         return Response.json(settingsFailure, { status: 400 });
       }
+      if (storedMeanwhile !== undefined && method === "POST") {
+        responseConfig = storedMeanwhile;
+        storedMeanwhile = undefined;
+        return Response.json(
+          { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Refused" },
+          { status: 409 },
+        );
+      }
       const configuredResponse = responseConfig;
       if (
         reflectProviderOrder &&
@@ -329,6 +344,7 @@ afterEach(() => {
     capabilities: {},
     deploymentFeatures: {},
   };
+  storedMeanwhile = undefined;
   reflectProviderOrder = false;
   previewBarrier = undefined;
   previewDefaults = undefined;
@@ -676,6 +692,53 @@ test("leaving clean AI provider settings proceeds without a prompt", async () =>
   });
   expect(await screen.findByText(messages.common.done)).toBeDefined();
   expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("a save refused over another admin's provider keeps the typed key and sends both on the next", async () => {
+  await mount();
+  dirtyKey();
+  storedMeanwhile = {
+    ...savedConfig,
+    revision: "other-admin-revision",
+    defaultModels: ANTHROPIC_DEFAULTS,
+    providerDefaultModels: [
+      { provider: "anthropic", defaultModels: ANTHROPIC_DEFAULTS },
+    ],
+    providers: [
+      {
+        provider: "anthropic",
+        apiKeyMasked: "sk-ant-****5678",
+        region: "global",
+      },
+    ],
+    overrideModels: null,
+  };
+  savePage();
+
+  expect(
+    await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+  expect(
+    providerQueries().getByLabelText<HTMLInputElement>(
+      messages.organization.aiConfig.apiKey,
+    ).value,
+  ).toBe(GOOGLE_KEY);
+  expect(providerQueries().getByText(/sk-ant-\*+5678/u)).toBeDefined();
+  expect(hasUnsavedWork()).toBe(true);
+
+  savePage();
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(writes().map(({ body }): unknown => JSON.parse(body))).toEqual([
+    expect.objectContaining({ revision: ABSENT_AI_CONFIG_REVISION }),
+    expect.objectContaining({
+      revision: "other-admin-revision",
+      providers: [
+        { provider: "anthropic", region: "global" },
+        { provider: "google", region: "global", apiKey: GOOGLE_KEY },
+      ],
+    }),
+  ]);
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
 });
 
 test("saving the key clears the navigation prompt", async () => {
@@ -1379,6 +1442,7 @@ test("decision changes and reset save the exact decision override", async () => 
       requests.find(({ method }) => method === "POST")?.body ?? "null",
     ),
   ).toEqual({
+    revision: "saved-revision",
     providers: [{ provider: "google", region: "global" }],
     overrideModels: null,
     decision: { provider, modelId, apiKey: "fixture-decision-key" },
@@ -1402,6 +1466,7 @@ test("decision changes and reset save the exact decision override", async () => 
       requests.filter(({ method }) => method === "POST").at(1)?.body ?? "null",
     ),
   ).toEqual({
+    revision: "saved-revision",
     providers: [{ provider: "google", region: "global" }],
     overrideModels: null,
     decision: null,
@@ -1470,6 +1535,7 @@ test("one page header save writes credential, model and decision changes togethe
   const postWrites = requests.filter(({ method }) => method === "POST");
   expect(postWrites).toHaveLength(1);
   expect(JSON.parse(postWrites.at(0)?.body ?? "null")).toEqual({
+    revision: "saved-revision",
     providers: [{ provider: "google", apiKey: GOOGLE_KEY, region: "global" }],
     overrideModels: { chat: { provider: "google", modelId } },
     decision: {
@@ -1570,6 +1636,7 @@ test("page header save reveals Anthropic workspace recovery and preserves the co
   const postWrites = requests.filter(({ method }) => method === "POST");
   expect(postWrites).toHaveLength(2);
   expect(JSON.parse(postWrites.at(1)?.body ?? "null")).toEqual({
+    revision: ABSENT_AI_CONFIG_REVISION,
     providers: [
       { provider: "google", apiKey: GOOGLE_KEY, region: "global" },
       {
@@ -1683,6 +1750,7 @@ test("one page Save commits both provider drafts and all auxiliary sections", as
       writes().find(({ url }) => url.includes("ai-config"))?.body ?? "null",
     ),
   ).toEqual({
+    revision: ABSENT_AI_CONFIG_REVISION,
     providers: [
       { provider: "google", apiKey: GOOGLE_KEY, region: "global" },
       { provider: "anthropic", apiKey: anthropicKey, region: "global" },
@@ -1880,6 +1948,7 @@ test("provider removal is staged until Save and preserves remaining credentials"
   await waitFor(() => expect(hasUnsavedWork()).toBe(false));
   expect(writes()).toHaveLength(1);
   expect(JSON.parse(writes().at(0)?.body ?? "null")).toEqual({
+    revision: "saved-revision",
     providers: [{ provider: "google", region: "global" }],
     overrideModels: null,
   });
@@ -2088,6 +2157,7 @@ test("an Azure resource saved before validation lists its deployments, picks one
   const labels = messages.organization.aiConfig;
   const endpoint = "https://fixture.openai.azure.com/openai";
   const azureConfig = {
+    revision: "azure-revision",
     configured: true,
     defaultModels: EMPTY_DEFAULTS,
     providerDefaultModels: [

@@ -2,7 +2,9 @@ import type { PropsWithChildren, ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, jest, spyOn, test } from "bun:test";
+import * as v from "valibot";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import {
   AI_PROVIDER_CONFIGURATION,
@@ -18,6 +20,7 @@ import {
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import { isProviderValue } from "@/components/ai-config-role-models.logic";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cz/cases/1" });
@@ -54,6 +57,14 @@ const googlePreview = {
   "defaultModels" | "providerDefaultModels"
 >;
 let orgConfigured = false;
+/** Whose keys the organization stores once it is configured. */
+let storedProviders = ["google"];
+const storedRevision = () =>
+  orgConfigured ? storedProviders.join("+") : "none";
+const submissionSchema = v.object({
+  revision: v.string(),
+  providers: v.array(v.object({ provider: v.string() })),
+});
 const submissions: unknown[] = [];
 let saveFailure: { code: string; status: number } | null = null;
 const availabilityAnswer = (): OrganizationAIAvailability => {
@@ -121,21 +132,38 @@ globalThis.fetch = Object.assign(
         (init?.method ?? (input instanceof Request ? input.method : "GET")) ===
         "POST"
       ) {
-        submissions.push(await new Request(input, init).json());
+        const submission: unknown = await new Request(input, init).json();
+        submissions.push(submission);
         if (saveFailure) {
           return Response.json(
             { code: saveFailure.code, message: "Internal diagnostic" },
             { status: saveFailure.status },
           );
         }
+        const { providers, revision } = v.parse(submissionSchema, submission);
+        if (revision !== storedRevision()) {
+          return Response.json(
+            {
+              code: API_VERSION_CONFLICT_ERROR_CODE,
+              message: "Internal diagnostic",
+            },
+            { status: 409 },
+          );
+        }
         orgConfigured = true;
+        storedProviders = providers.map(({ provider }) => provider);
       }
       if (orgConfigured) {
         return Response.json({
           ...googlePreview,
-          providers: [
-            { provider: "google", region: "global", apiKeyMasked: "****tial" },
-          ],
+          revision: storedRevision(),
+          providers: storedProviders
+            .filter(isProviderValue)
+            .map((provider) => ({
+              provider,
+              region: "global",
+              apiKeyMasked: `${provider}****tial`,
+            })),
           overrideModels: null,
           decision: null,
 
@@ -147,6 +175,7 @@ globalThis.fetch = Object.assign(
       }
       return configStatus === 200
         ? Response.json({
+            revision: storedRevision(),
             configured: false,
             instanceProvisioned: false,
             decisionInstanceProvisioned: false,
@@ -215,6 +244,7 @@ afterEach(() => {
   availabilityRequests = 0;
   availabilityFailures = 0;
   orgConfigured = false;
+  storedProviders = ["google"];
   submissions.length = 0;
   saveFailure = null;
 });
@@ -965,6 +995,58 @@ test("an answer that comes after the press was decided closes the dialog of an a
   queryClient.clear();
 });
 
+test("a save refused over another admin's key keeps the typed one and stores both on the next", async () => {
+  configStatus = 200;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  const typedKey = async () =>
+    await dialog.findByLabelText<HTMLInputElement>(
+      messages.organization.aiConfig.apiKey,
+    );
+  fireEvent.change(await typedKey(), {
+    target: { value: "example-credential" },
+  });
+  const save = dialog.getByRole("button", {
+    name: messages.organization.aiConfig.configure,
+  });
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+
+  orgConfigured = true;
+  storedProviders = ["openai", "mistral"];
+  fireEvent.click(save);
+
+  expect(
+    await dialog.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+  expect(storedProviders).toEqual(["openai", "mistral"]);
+  expect((await typedKey()).value).toBe("example-credential");
+  for (const provider of storedProviders) {
+    expect(
+      dialog.getByText(new RegExp(`${provider}\\*+tial`, "u")),
+    ).toBeDefined();
+  }
+
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  expect(submissions).toEqual([
+    expect.objectContaining({ revision: "none" }),
+    expect.objectContaining({
+      revision: "openai+mistral",
+      providers: [
+        { provider: "openai", region: "global" },
+        { provider: "mistral", region: "global" },
+        { provider: "google", region: "global", apiKey: "example-credential" },
+      ],
+    }),
+  ]);
+  expect(storedProviders).toEqual(["openai", "mistral", "google"]);
+  queryClient.clear();
+});
+
 test("one failed read behind a press closes nothing a ready computer runs", async () => {
   computer = { status: "ready" };
   const queryClient = clientWithAnswer();
@@ -985,10 +1067,13 @@ test("one failed read behind a press closes nothing a ready computer runs", asyn
     proceeded = (await gates.get("gate")?.ensureAIAvailable()) ?? true;
   });
   expect(proceeded).toBe(false);
-  // The read goes on behind the press: another press makes up for the failure.
+  // The read goes on behind the press: another press makes up for the failure,
+  // and answers for its own kind, which no computer runs.
+  let proceededAgain: boolean | undefined;
   await act(async () => {
-    await gates.get("gate")?.ensureAIAvailable();
+    proceededAgain = await gates.get("gate")?.ensureAIAvailable();
   });
+  expect(proceededAgain).toBe(false);
   await waitFor(() => expect(availabilityRequests).toBe(2));
   expect([...seen]).toEqual(["available"]);
   queryClient.clear();

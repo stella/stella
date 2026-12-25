@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 
 import { resolveDefaultOverrideModels } from "@stll/ai-catalog/model-defaults-ledger";
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 
+import { aiConfigRevision } from "@/api/handlers/organization-settings/ai-config-revision";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import {
   createTestHandlerContext,
@@ -50,6 +52,10 @@ test.each([undefined, configured])(
     );
     expect(response).toMatchObject({
       configured: stored !== undefined,
+      revision:
+        stored === undefined
+          ? ABSENT_AI_CONFIG_REVISION
+          : aiConfigRevision(Buffer.alloc(12)),
       defaultModels: resolveDefaultOverrideModels(
         stored?.providers.map(({ provider }) => provider) ?? [],
       ),

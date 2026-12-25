@@ -1,5 +1,14 @@
 import { panic, Result } from "better-result";
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  type Mock,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import * as v from "valibot";
 
 import {
@@ -13,6 +22,7 @@ import { resolveDefaultOverrideModels } from "@stll/ai-catalog/model-defaults-le
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
+import { aiConfigRevision } from "@/api/handlers/organization-settings/ai-config-revision";
 import { resolveOrgAIModelForTask } from "@/api/lib/ai-config";
 import type {
   DataRegion,
@@ -22,6 +32,7 @@ import type {
 import { decryptAIConfig as decryptAIConfigResult } from "@/api/lib/ai-config-crypto";
 import * as outbound from "@/api/lib/auth/authorized-outbound-fetch";
 import { toSafeId } from "@/api/lib/branded-types";
+import * as aggregateLock from "@/api/lib/db/aggregate-lock";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
@@ -54,6 +65,27 @@ const overrideModels = {
   pdf: { provider: "google", modelId: models.pdf.modelId },
 } as const;
 
+const STORED_IV = Buffer.alloc(12);
+const STORED_REVISION = aiConfigRevision(STORED_IV);
+
+// The database is a double here; `update-ai-config.db.test.ts` runs the lock
+// and the comparison under it.
+let lockedRow: Mock<typeof aggregateLock.withAggregateRowQuery>;
+beforeEach(() => {
+  lockedRow = spyOn(aggregateLock, "withAggregateRowQuery");
+  lockedRow.mockImplementation(async () =>
+    asTestRaw(
+      await Promise.resolve({
+        status: "locked",
+        rows: [{ organizationId: "org_test", aiConfigIv: STORED_IV }],
+      }),
+    ),
+  );
+});
+afterEach(() => {
+  mock.restore();
+});
+
 const createSettingsDb = (
   region: DataRegion | undefined = "global",
   configured?: OrgAIConfig,
@@ -69,15 +101,16 @@ const createSettingsDb = (
   };
   const row = {
     aiConfigEncrypted: Buffer.from(JSON.stringify(storedConfig)),
-    aiConfigIv: Buffer.alloc(12),
+    aiConfigIv: STORED_IV,
   };
-  let written: typeof row | undefined;
+  let written: { aiConfigEncrypted: Buffer; aiConfigIv: Buffer } | undefined;
   let operations = 0;
   const tx = transactionDouble({
-    insert: () => ({
-      values: (value: typeof row) => ({
-        onConflictDoUpdate: () => {
+    update: () => ({
+      set: (value: typeof written) => ({
+        where: async () => {
           written = value;
+          await Promise.resolve();
         },
       }),
     }),
@@ -123,6 +156,7 @@ describe("organization AI settings validation", () => {
             audit: auditRecorderDouble(),
             safeDb: db.safeDb,
             body: {
+              revision: STORED_REVISION,
               providers: [{ provider: "google", apiKey }],
               overrideModels,
             },
@@ -159,7 +193,11 @@ describe("organization AI settings validation", () => {
             scopedDb: NO_DB,
             audit: auditRecorderDouble(),
             safeDb: db.safeDb,
-            body: { providers: [{ provider, region }], overrideModels },
+            body: {
+              revision: STORED_REVISION,
+              providers: [{ provider, region }],
+              overrideModels,
+            },
           }),
         );
         expect(result).toMatchObject({
@@ -183,7 +221,11 @@ describe("organization AI settings validation", () => {
           scopedDb: NO_DB,
           audit: auditRecorderDouble(),
           safeDb: db.safeDb,
-          body: { providers: [{ provider: "google", region }], overrideModels },
+          body: {
+            revision: STORED_REVISION,
+            providers: [{ provider: "google", region }],
+            overrideModels,
+          },
         }),
       );
       expect(result).toMatchObject({
@@ -255,6 +297,7 @@ describe("Anthropic workspace settings", () => {
           audit: auditRecorderDouble(),
           safeDb: db.safeDb,
           body: {
+            revision: STORED_REVISION,
             providers: [
               {
                 provider: "anthropic",
@@ -333,6 +376,7 @@ describe("Anthropic workspace settings", () => {
           audit: auditRecorderDouble(),
           safeDb: db.safeDb,
           body: {
+            revision: STORED_REVISION,
             providers: [
               { provider: "anthropic", apiKey: "sk-ant-usr-fixture" },
             ],
@@ -395,7 +439,11 @@ describe("Anthropic workspace settings", () => {
             scopedDb: NO_DB,
             audit: auditRecorderDouble(),
             safeDb: db.safeDb,
-            body: { providers: [input], overrideModels: anthropicOverrides },
+            body: {
+              revision: STORED_REVISION,
+              providers: [input],
+              overrideModels: anthropicOverrides,
+            },
           }),
         );
         const written = db.written();
@@ -435,6 +483,7 @@ describe("Anthropic workspace settings", () => {
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
         body: {
+          revision: STORED_REVISION,
           providers: [
             { provider: "google", anthropicWorkspaceId: "wrk_fixture" },
           ],
@@ -479,6 +528,7 @@ describe("Anthropic workspace settings", () => {
           audit: auditRecorderDouble(),
           safeDb: db.safeDb,
           body: {
+            revision: STORED_REVISION,
             providers: [
               { provider: "anthropic", apiKey: "sk-ant-usr-fixture" },
               { provider: "google", apiKey: "google-fixture" },
@@ -505,6 +555,7 @@ describe("Anthropic workspace settings", () => {
     for (const anthropicWorkspaceId of ["wrk_safe-ID_01", ""]) {
       expect(
         v.is(updateAIConfig.config.body, {
+          revision: STORED_REVISION,
           providers: [{ provider: "anthropic", anthropicWorkspaceId }],
           overrideModels: anthropicOverrides,
         }),
@@ -519,6 +570,7 @@ describe("Anthropic workspace settings", () => {
     ]) {
       expect(
         v.is(updateAIConfig.config.body, {
+          revision: STORED_REVISION,
           providers: [{ provider: "anthropic", anthropicWorkspaceId }],
           overrideModels: anthropicOverrides,
         }),
@@ -565,6 +617,7 @@ describe("sparse custom model settings", () => {
           audit: auditRecorderDouble(),
           safeDb: db.safeDb,
           body: {
+            revision: STORED_REVISION,
             providers: [
               { provider: "google", apiKey: "fixture-google-replacement" },
               { provider: "anthropic" },
@@ -612,7 +665,10 @@ describe("sparse custom model settings", () => {
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
-        body: { providers: [{ provider: "google" }] },
+        body: {
+          revision: STORED_REVISION,
+          providers: [{ provider: "google" }],
+        },
       }),
     );
     expect((await readSaved(db)).overrideModels).toBeNull();
@@ -625,7 +681,11 @@ describe("sparse custom model settings", () => {
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
-        body: { providers: [{ provider: "google" }], overrideModels: custom },
+        body: {
+          revision: STORED_REVISION,
+          providers: [{ provider: "google" }],
+          overrideModels: custom,
+        },
       }),
     );
     const saved = await readSaved(db);
@@ -636,7 +696,11 @@ describe("sparse custom model settings", () => {
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: reset.safeDb,
-        body: { providers: [{ provider: "google" }], overrideModels: null },
+        body: {
+          revision: STORED_REVISION,
+          providers: [{ provider: "google" }],
+          overrideModels: null,
+        },
       }),
     );
     expect((await readSaved(reset)).overrideModels).toBeNull();
@@ -654,6 +718,7 @@ describe("sparse custom model settings", () => {
     // The route parses the body first; a role its schema did not list was
     // dropped there before the handler ever saw it.
     const body = v.parse(updateAIConfig.config.body, {
+      revision: STORED_REVISION,
       providers: [{ provider: "google" }],
       overrideModels: everyRole,
     });
@@ -688,7 +753,10 @@ describe("sparse custom model settings", () => {
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
-        body: { providers: [{ provider: "google" }] },
+        body: {
+          revision: STORED_REVISION,
+          providers: [{ provider: "google" }],
+        },
       }),
     );
     expect((await readSaved(db)).overrideModels).toEqual({
@@ -741,6 +809,7 @@ describe("decision credential dependencies on settings save", () => {
             audit: auditRecorderDouble(),
             safeDb: db.safeDb,
             body: {
+              revision: STORED_REVISION,
               providers: [{ provider: "google" }],
               overrideModels,
               ...(decisionMode === "reuse"
@@ -789,6 +858,7 @@ describe("decision credential dependencies on settings save", () => {
             audit: auditRecorderDouble(),
             safeDb: db.safeDb,
             body: {
+              revision: STORED_REVISION,
               providers: [{ provider: "google" }],
               overrideModels,
               ...(keyMode === "new"
@@ -879,14 +949,14 @@ describe("Azure AI Foundry settings", () => {
 
   const saveAzure = async (
     db: ReturnType<typeof createSettingsDb>,
-    body: UpdateContext["body"],
+    body: Omit<UpdateContext["body"], "revision">,
   ) =>
     await updateAIConfig.handler(
       createTestHandlerContext<UpdateContext>({
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
-        body,
+        body: { ...body, revision: STORED_REVISION },
       }),
     );
 
@@ -1292,14 +1362,14 @@ describe("OpenAI-compatible server settings", () => {
 
   const save = async (
     db: ReturnType<typeof createSettingsDb>,
-    body: UpdateContext["body"],
+    body: Omit<UpdateContext["body"], "revision">,
   ) =>
     await updateAIConfig.handler(
       createTestHandlerContext<UpdateContext>({
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
-        body,
+        body: { ...body, revision: STORED_REVISION },
       }),
     );
 
@@ -1432,6 +1502,7 @@ describe("OpenAI-compatible server settings", () => {
     try {
       for (const body of [
         {
+          revision: STORED_REVISION,
           providers: [
             {
               provider: "openai_compatible",
@@ -1442,6 +1513,7 @@ describe("OpenAI-compatible server settings", () => {
           ],
         },
         {
+          revision: STORED_REVISION,
           providers: [
             {
               provider: "openai_compatible",
@@ -1452,12 +1524,14 @@ describe("OpenAI-compatible server settings", () => {
           ],
         },
         {
+          revision: STORED_REVISION,
           providers: [
             { provider: "google", apiKey: "google-key", models: [CHAT_MODEL] },
           ],
         },
         // Private and loopback servers need the operator's allowlist.
         {
+          revision: STORED_REVISION,
           providers: [
             {
               provider: "openai_compatible",
@@ -1467,6 +1541,7 @@ describe("OpenAI-compatible server settings", () => {
           ],
         },
         {
+          revision: STORED_REVISION,
           providers: [
             {
               provider: "openai_compatible",

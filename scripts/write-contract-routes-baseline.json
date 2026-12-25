@@ -78,12 +78,6 @@
     "baselineId": "apps/api/src/handlers/folio-collab/snapshot-store.ts"
   },
   {
-    "key": "POST /v1/organization-settings/ai-config",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/organization-settings/update-ai-config.ts"
-  },
-  {
     "key": "POST /v1/properties/:workspaceId/property/:propertyId",
     "count": 1,
     "reason": "Existing replacement awaits required schema precondition and caller enrollment.",

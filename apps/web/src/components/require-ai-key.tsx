@@ -14,6 +14,7 @@ import {
   canRunAIAction,
   resolveAIProviderSettings,
 } from "@stll/api-contract/organization-ai-availability";
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -37,6 +38,7 @@ import {
   projectDefaultRoleModels,
   projectProviderDefaultRoleModels,
   providerDraftsFromStoredProviders,
+  rebaseAIConfigDrafts,
   retainRoleOverridesForProviders,
   roleModelsFromOverrideModels,
   roleOverridesFromStoredModels,
@@ -59,13 +61,18 @@ import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { invalidateAIConfigurationCaches } from "@/lib/organization/ai-config-cache";
+import {
+  invalidateAIConfigurationCaches,
+  isAIConfigConflict,
+  readAIConfigAgain,
+} from "@/lib/organization/ai-config-cache";
 import {
   aiAvailabilityOptions,
   aiConfigOptions,
   aiDefaultsPreviewOptions,
   updateCachedAIAvailability,
 } from "@/lib/organization/ai-config-queries";
+import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { subscribeQueryCacheKey } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -444,6 +451,36 @@ const DEFAULT_PROVIDER_DRAFTS: ProviderCredentialDraft[] = [
   createProviderCredentialDraft(),
 ];
 
+type StoredDrafts = {
+  revision: string;
+  providers: ProviderCredentialDraft[];
+  roleModels: RoleModelOverrides;
+};
+
+const BLANK_DRAFTS: StoredDrafts = {
+  revision: ABSENT_AI_CONFIG_REVISION,
+  providers: DEFAULT_PROVIDER_DRAFTS,
+  roleModels: {},
+};
+
+/** Every stored provider: a save replaces the whole list. */
+const storedDrafts = (
+  config: OrganizationAIConfig | undefined,
+): StoredDrafts => {
+  if (config?.configured !== true) {
+    return BLANK_DRAFTS;
+  }
+  const providers = providerDraftsFromStoredProviders(config.providers);
+  return {
+    revision: config.revision,
+    providers,
+    roleModels: roleOverridesFromStoredModels({
+      overrideModels: config.overrideModels,
+      providers,
+    }),
+  };
+};
+
 type AiConfigDisabledReasonOptions = {
   configStatus: "pending" | "error" | "success";
   defaultsStatus: "pending" | "error" | "empty" | "items";
@@ -505,28 +542,23 @@ export const AIKeyRequiredDialog = ({
   );
   const [roleModels, setRoleModels] = useState<RoleModelOverrides>({});
 
-  const [initialProviders, setInitialProviders] = useState(
-    DEFAULT_PROVIDER_DRAFTS,
-  );
-  const [initialRoleModels, setInitialRoleModels] =
-    useState<RoleModelOverrides>({});
+  // What the drafts above started from; a save names it.
+  const [base, setBase] = useState<StoredDrafts>(BLANK_DRAFTS);
 
   const isDirty =
-    JSON.stringify(providers) !== JSON.stringify(initialProviders) ||
+    JSON.stringify(providers) !== JSON.stringify(base.providers) ||
     !haveSameRoleModelSelections({
       current: roleModels,
-      baseline: initialRoleModels,
+      baseline: base.roleModels,
     });
 
-  // Re-syncs the provider/role-model form drafts from `config` when the
-  // dialog opens (or when `configured` flips while it's open and nothing is
-  // entered), deliberately ignoring later `config` refetches so user edits
-  // survive. Storing them from the previous render and
-  // comparing during render (rather than an effect) mirrors the exact
-  // dependency set the effect used to react to; the inequality guard makes the render-time
-  // setState calls loop-safe. A key-based remount cannot replace this
-  // because the dialog is rendered in more than one place and remounting
-  // would also reset mutation state and re-suspend the config query.
+  // Re-syncs the drafts from `config` when the dialog opens, or when
+  // `configured` flips while it is open and nothing is entered. Later
+  // `config` refetches are ignored, so edits survive. The previous key is
+  // compared during render rather than in an effect; the inequality guard
+  // keeps the render-time setState calls loop-safe. A key-based remount cannot
+  // replace this: the dialog is rendered in more than one place, and
+  // remounting would also reset the mutation and suspend the config query.
   const syncKey = `${String(open)}:${String(config?.configured)}`;
   const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
   const [wasOpen, setWasOpen] = useState(open);
@@ -535,33 +567,29 @@ export const AIKeyRequiredDialog = ({
     setWasOpen(open);
 
     if (open && !(wasOpen && isDirty)) {
-      if (config?.configured) {
-        const nextProviders = providerDraftsFromStoredProviders(
-          config.providers,
-        ).slice(0, 1);
-        setProviders(nextProviders);
-        setInitialProviders(nextProviders);
-        setInitialRoleModels(
-          roleOverridesFromStoredModels({
-            overrideModels: config.overrideModels,
-            providers: nextProviders,
-          }),
-        );
-        setRoleModels(
-          roleOverridesFromStoredModels({
-            overrideModels: config.overrideModels,
-            providers: nextProviders,
-          }),
-        );
-      } else {
-        const nextProviders = DEFAULT_PROVIDER_DRAFTS;
-        setProviders(nextProviders);
-        setInitialProviders(nextProviders);
-        setInitialRoleModels({});
-        setRoleModels({});
-      }
+      const stored = storedDrafts(config);
+      setBase(stored);
+      setProviders(stored.providers);
+      setRoleModels(stored.roleModels);
     }
   }
+
+  const rebaseOnto = (latest: OrganizationAIConfig) => {
+    const stored = storedDrafts(latest);
+    const rebased = rebaseAIConfigDrafts({
+      base,
+      current: { providers, roleModels },
+      // The blank row of an organization without a provider is not stored.
+      stored: latest.configured ? stored : { ...stored, providers: [] },
+    });
+    setBase(stored);
+    setProviders(
+      rebased.providers.length > 0
+        ? rebased.providers
+        : DEFAULT_PROVIDER_DRAFTS,
+    );
+    setRoleModels(rebased.roleModels);
+  };
 
   const updateProviders = (nextProviders: ProviderCredentialDraft[]) => {
     setProviders(nextProviders);
@@ -597,6 +625,7 @@ export const AIKeyRequiredDialog = ({
       }
 
       const response = await api["organization-settings"]["ai-config"].post({
+        revision: base.revision,
         providers: serializeProviderDrafts(providers),
         overrideModels: serialized.overrides,
       });
@@ -628,12 +657,24 @@ export const AIKeyRequiredDialog = ({
       });
       onOpenChange(false);
     },
-    onError: (error) => {
-      analytics.captureError(error, {
+    onError: async (error) => {
+      let failure: unknown = error;
+      if (isAIConfigConflict(error)) {
+        const latest = await readAIConfigAgain(
+          queryClient,
+          activeOrganizationId,
+        );
+        if (latest.isOk()) {
+          rebaseOnto(latest.value);
+          return;
+        }
+        failure = latest.error;
+      }
+      analytics.captureError(failure, {
         fingerprintKey: "AIKeyRequiredDialog:failure",
         scope: { type: "handler", handlerId: "AIKeyRequiredDialog:failure" },
       });
-      notifyUserError(error, tErrors("actionFailed"));
+      notifyUserError(failure, tErrors("actionFailed"));
     },
   });
 
@@ -681,8 +722,8 @@ export const AIKeyRequiredDialog = ({
           dirty={isDirty}
           onDiscard={() => {
             saveMutation.reset();
-            setProviders(initialProviders);
-            setRoleModels(initialRoleModels);
+            setProviders(base.providers);
+            setRoleModels(base.roleModels);
           }}
         />
         <DialogHeader className="p-4 pb-1">
@@ -732,10 +773,12 @@ export const AIKeyRequiredDialog = ({
 
               {saveMutation.isError && (
                 <p className="text-destructive-foreground text-sm" role="alert">
-                  {userErrorFromThrown(
-                    saveMutation.error,
-                    tErrors("actionFailed"),
-                  )}
+                  {isAIConfigConflict(saveMutation.error)
+                    ? tOrganization("aiConfig.changedMeanwhile")
+                    : userErrorFromThrown(
+                        saveMutation.error,
+                        tErrors("actionFailed"),
+                      )}
                 </p>
               )}
               {!canSave && (

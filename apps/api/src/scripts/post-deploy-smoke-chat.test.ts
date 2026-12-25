@@ -209,7 +209,10 @@ describe("describeChatSendFailure", () => {
 
 describe("buildSmokeAIConfigBody", () => {
   test("puts the one smoke model on every role of the keyed provider", () => {
-    const body = buildSmokeAIConfigBody("key");
+    const body = buildSmokeAIConfigBody({
+      apiKey: "key",
+      revision: "stored-revision",
+    });
     expect(body.providers).toEqual([{ provider: "openai", apiKey: "key" }]);
     expect(Object.keys(body.overrideModels).toSorted()).toEqual(
       MODEL_OVERRIDE_GROUPS.toSorted(),
@@ -582,7 +585,9 @@ const createFakeDeployment = ({
       return await Promise.resolve(Response.json({}));
     }
     if (path === "/v1/organization-settings/ai-config") {
-      return await Promise.resolve(Response.json({}));
+      return await Promise.resolve(
+        Response.json({ revision: "stored-revision" }),
+      );
     }
     if (path.endsWith("/messages")) {
       if (throwOnReload) {
@@ -684,6 +689,7 @@ describe("runAIChatJourney", () => {
     expect(turn).toMatchObject({ ok: false });
     expect(turn?.detail).toContain("AI smoke organization");
     expect(deployment.calls).toEqual([
+      "GET /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       "POST /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       `${"POST /v1/chat" satisfies ApiRouteKey}/`,
       "REFRESH session",
@@ -747,14 +753,15 @@ describe("runAIChatJourney", () => {
       request: async (path, { method }) => {
         calls.push(`${method ?? "GET"} ${path}`);
         return await Promise.resolve(
-          method === "DELETE"
-            ? Response.json({})
-            : Response.json({ message: "invalid key" }, { status: 400 }),
+          method === "POST"
+            ? Response.json({ message: "invalid key" }, { status: 400 })
+            : Response.json({ revision: "stored-revision" }),
         );
       },
     });
     expect(checks.map(({ ok }) => ok)).toEqual([false, true]);
     expect(calls).toEqual([
+      "GET /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       "POST /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       "REFRESH session",
       "DELETE /v1/organization-settings/ai-config" satisfies ApiRouteKey,

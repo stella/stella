@@ -1170,11 +1170,6 @@
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },
   {
-    "key": "POST /v1/organization-settings/ai-config",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "POST /v1/organization-settings/business-registry-credentials",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."

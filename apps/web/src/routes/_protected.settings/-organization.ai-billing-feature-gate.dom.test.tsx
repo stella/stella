@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
@@ -77,6 +78,7 @@ afterEach(async () => {
     for (const response of aiResponses.splice(0)) {
       response.resolve(
         Response.json({
+          revision: ABSENT_AI_CONFIG_REVISION,
           configured: false,
           defaultModels: {
             chat: null,

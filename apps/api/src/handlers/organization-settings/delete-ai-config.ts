@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
+
 import { organizationSettings } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -46,7 +48,10 @@ const deleteAIConfig = createSafeRootHandler(
       }),
     );
 
-    return Result.ok({ deleted: true });
+    return Result.ok({
+      deleted: true,
+      revision: ABSENT_AI_CONFIG_REVISION,
+    });
   },
 );
 

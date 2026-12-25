@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { aiConfigRevision } from "@/api/handlers/organization-settings/ai-config-revision";
 import type { DataRegion, OrgAIConfig } from "@/api/lib/ai-config";
 import { decryptAIConfig } from "@/api/lib/ai-config-crypto";
 import {
@@ -22,6 +23,8 @@ import {
 import { resolveAIConfigDefaults } from "./ai-config-defaults";
 
 type AIConfigResult = {
+  /** Names the configuration this read answers with; a save hands it back. */
+  revision: string;
   /**
    * Whether the backend has any platform-provisioned AI keys
    * (env-configured fallback). When false and `configured` is
@@ -95,12 +98,14 @@ const readAIConfig = createSafeRootHandler(
 
     const ciphertext = row?.aiConfigEncrypted;
     const iv = row?.aiConfigIv;
+    const revision = aiConfigRevision(iv);
     const instanceProvisioned = hasTanStackInstanceProvider();
     const decisionInstanceProvisioned = hasInstanceDecisionModel("customer");
     const verificationEnabled = row?.verificationDecisionModelEnabled ?? false;
 
     let result: AIConfigResult = {
       ...resolveAIConfigDefaults([]),
+      revision,
       configured: false,
       instanceProvisioned,
       decisionInstanceProvisioned,
@@ -128,6 +133,7 @@ const readAIConfig = createSafeRootHandler(
         ...resolveAIConfigDefaults(
           aiConfig.providers.map(({ provider }) => provider),
         ),
+        revision,
         configured: true,
         providers: aiConfig.providers.map((providerConfig) => ({
           provider: providerConfig.provider,

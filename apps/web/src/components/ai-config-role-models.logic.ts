@@ -445,6 +445,23 @@ export type RoleModelOverrides = Partial<
   Record<RoleValue, ModelSelection | null>
 >;
 
+const isSameSelection = (
+  selection: ModelSelection | null | undefined,
+  saved: ModelSelection | null | undefined,
+): boolean => {
+  if (
+    selection === undefined ||
+    selection === null ||
+    saved === undefined ||
+    saved === null
+  ) {
+    return selection === saved;
+  }
+  return (
+    selection.provider === saved.provider && selection.modelId === saved.modelId
+  );
+};
+
 type RoleModelsComparisonOptions = {
   current: RoleModelOverrides;
   baseline: RoleModelOverrides;
@@ -454,22 +471,7 @@ export const haveSameRoleModelSelections = ({
   current,
   baseline,
 }: RoleModelsComparisonOptions): boolean =>
-  ROLE_KEYS.every((role) => {
-    const selection = current[role];
-    const saved = baseline[role];
-    if (
-      selection === undefined ||
-      selection === null ||
-      saved === undefined ||
-      saved === null
-    ) {
-      return selection === saved;
-    }
-    return (
-      selection.provider === saved.provider &&
-      selection.modelId === saved.modelId
-    );
-  });
+  ROLE_KEYS.every((role) => isSameSelection(current[role], baseline[role]));
 
 export type ModelOption = ModelSelection & {
   value: string;
@@ -1084,6 +1086,87 @@ export const retainRoleOverridesForProviders = ({
     }
   }
   return Object.fromEntries(entries);
+};
+
+type AIConfigDrafts = {
+  providers: readonly ProviderCredentialDraft[];
+  roleModels: RoleModelOverrides;
+};
+
+type RebaseAIConfigDraftsOptions = {
+  /** What the drafts started from. */
+  base: AIConfigDrafts;
+  current: AIConfigDrafts;
+  /** What is stored now. */
+  stored: AIConfigDrafts;
+};
+
+/**
+ * The member's edits over a configuration that changed since they began:
+ * everything stored now, with the rows, removals and models they changed
+ * themselves in place of it. A provider they removed comes back when someone
+ * else changed it meanwhile.
+ */
+export const rebaseAIConfigDrafts = ({
+  base,
+  current,
+  stored,
+}: RebaseAIConfigDraftsOptions): {
+  providers: ProviderCredentialDraft[];
+  roleModels: RoleModelOverrides;
+} => {
+  const rowOf = (
+    { providers: rows }: AIConfigDrafts,
+    provider: ProviderValue,
+  ) => rows.find((row) => row.provider === provider);
+  const edited = current.providers.filter((draft) =>
+    hasProviderCredentialChanges({
+      draft,
+      stored:
+        rowOf(base, draft.provider) ??
+        createProviderCredentialDraft(draft.provider),
+    }),
+  );
+  const providers: ProviderCredentialDraft[] = [];
+  for (const row of stored.providers) {
+    const edit = edited.find(({ provider }) => provider === row.provider);
+    if (edit !== undefined) {
+      providers.push({ ...edit, apiKeyMasked: row.apiKeyMasked });
+      continue;
+    }
+    const before = rowOf(base, row.provider);
+    const removed =
+      before !== undefined &&
+      rowOf(current, row.provider) === undefined &&
+      JSON.stringify(before) === JSON.stringify(row);
+    if (!removed) {
+      providers.push(row);
+    }
+  }
+  for (const edit of edited) {
+    if (rowOf(stored, edit.provider) === undefined) {
+      providers.push({ ...edit, apiKeyMasked: undefined });
+    }
+  }
+  const selections: [RoleValue, ModelSelection | null][] = [];
+  for (const role of ROLE_KEYS) {
+    const selection = isSameSelection(
+      current.roleModels[role],
+      base.roleModels[role],
+    )
+      ? stored.roleModels[role]
+      : current.roleModels[role];
+    if (selection !== undefined) {
+      selections.push([role, selection]);
+    }
+  }
+  return {
+    providers,
+    roleModels: retainRoleOverridesForProviders({
+      providers,
+      overrides: Object.fromEntries(selections),
+    }),
+  };
 };
 
 export const encodeModelSelection = ({

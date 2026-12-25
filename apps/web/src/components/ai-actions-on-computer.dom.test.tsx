@@ -500,7 +500,7 @@ test.each(
     await mount(
       {
         kind: "chat.send",
-        render: () =>
+        render: (): ReactNode =>
           renderOpener(() => {
             opened += 1;
           }),

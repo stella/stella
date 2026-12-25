@@ -1,6 +1,9 @@
 import { useState } from "react";
 
-import { retainRoleOverridesForProviders } from "@/components/ai-config-role-models.logic";
+import {
+  rebaseAIConfigDrafts,
+  retainRoleOverridesForProviders,
+} from "@/components/ai-config-role-models.logic";
 import type {
   DecisionModelState,
   ModelSelection,
@@ -29,6 +32,7 @@ export const useAIConfigDrafts = ({
   const [recoveryAction, setRecoveryAction] = useState<"keep" | "remove">(
     "keep",
   );
+  const [baseRevision, setBaseRevision] = useState(initial.revision);
   const [storedProviders, setStoredProviders] = useState(
     initial.storedProviders,
   );
@@ -49,6 +53,7 @@ export const useAIConfigDrafts = ({
     setPrevHasConfig(hasConfig);
     if (initialization === "awaiting-config" && hasConfig) {
       setInitialization("initialized");
+      setBaseRevision(initial.revision);
       setStoredProviders(initial.storedProviders);
       setProviders(initial.providers);
       setRoleModels(initial.roles);
@@ -66,6 +71,22 @@ export const useAIConfigDrafts = ({
       setFeedback({ status: "idle" });
     }
   }
+
+  /** Moves the member's edits onto the configuration stored now. */
+  const rebaseOnto = (latest: OrganizationAIConfig) => {
+    const stored = deriveInitialAIConfig(latest);
+    const rebased = rebaseAIConfigDrafts({
+      base: { providers: storedProviders, roleModels: savedRoles },
+      current: { providers, roleModels },
+      stored: { providers: stored.storedProviders, roleModels: stored.roles },
+    });
+    setBaseRevision(stored.revision);
+    setStoredProviders(stored.storedProviders);
+    setProviders(rebased.providers);
+    setSavedRoles(stored.roles);
+    setRoleModels(rebased.roleModels);
+    setStoredDecision(stored.decision);
+  };
 
   const clearFeedback = () => setFeedback({ status: "idle" });
   const changeProviders = (next: ProviderCredentialDraft[]) => {
@@ -109,6 +130,9 @@ export const useAIConfigDrafts = ({
   return {
     recoveryAction,
     setRecoveryAction,
+    baseRevision,
+    setBaseRevision,
+    rebaseOnto,
     storedProviders,
     setStoredProviders,
     providers,

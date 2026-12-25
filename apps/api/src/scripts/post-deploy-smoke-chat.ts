@@ -324,9 +324,16 @@ export const isRunErrorFrame = ({ type }: StreamFrame): boolean =>
 // Request bodies
 // ---------------------------------------------------------------------------
 
-export const buildSmokeAIConfigBody = (apiKey: string) => {
+export const buildSmokeAIConfigBody = ({
+  apiKey,
+  revision,
+}: {
+  apiKey: string;
+  revision: string;
+}) => {
   const selection = { provider: SMOKE_AI_PROVIDER, modelId: SMOKE_AI_MODEL_ID };
   return {
+    revision,
     providers: [{ provider: SMOKE_AI_PROVIDER, apiKey }],
     overrideModels: Object.fromEntries(
       SMOKE_AI_ROLES.map((role) => [role, selection]),
@@ -815,14 +822,38 @@ export const describeChatSendFailure = (
 
 const isSuccess = (status: number): boolean => status >= 200 && status < 300;
 
+const storedAIConfigSchema = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.object({ revision: v.string() }),
+);
+
 const provisionAIConfig = async (
   request: SmokeRequest,
   apiKey: string,
 ): Promise<SmokeCheck> => {
   const name = "POST /v1/organization-settings/ai-config" satisfies ApiRouteKey;
+  // A save names the configuration it replaces, one an earlier run left too.
+  const stored = await request("/v1/organization-settings/ai-config", {
+    timeoutMs: AI_CONFIG_TIMEOUT_MS,
+  });
+  const storedText = await stored.text();
+  const parsed = isSuccess(stored.status)
+    ? v.safeParse(storedAIConfigSchema, storedText)
+    : null;
+  if (parsed?.success !== true) {
+    return {
+      name,
+      ok: false,
+      detail: `reading the stored AI configuration: ${String(stored.status)} ${truncate(storedText)}`,
+    };
+  }
   const response = await request("/v1/organization-settings/ai-config", {
     method: "POST",
-    body: buildSmokeAIConfigBody(apiKey),
+    body: buildSmokeAIConfigBody({
+      apiKey,
+      revision: parsed.output.revision,
+    }),
     timeoutMs: AI_CONFIG_TIMEOUT_MS,
   });
   if (isSuccess(response.status)) {

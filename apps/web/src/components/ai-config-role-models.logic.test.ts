@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { DECISION_MODEL_PROVIDERS } from "@stll/ai-catalog";
@@ -31,6 +32,7 @@ import {
   projectProviderDefaultRoleModels,
   PROVIDER_KEYS,
   providerDraftsFromStoredProviders,
+  rebaseAIConfigDrafts,
   retainRoleOverridesForProviders,
   ROLE_KEYS,
   roleModelsFromOverrideModels,
@@ -45,6 +47,7 @@ import type {
   AzureFoundryProviderDraft,
   CatalogProviderValue,
   OpenAICompatibleProviderDraft,
+  ProviderCredentialDraft,
   RoleModelSelections,
   StoredDecisionModel,
 } from "@/components/ai-config-role-models.logic";
@@ -1451,5 +1454,89 @@ describe("OpenAI-compatible server", () => {
         overrides: picks,
       }),
     ).toEqual({ chat: picks.chat, reasoning: picks.reasoning });
+  });
+});
+
+describe("rebaseAIConfigDrafts", () => {
+  const storedRow = (
+    provider: "anthropic" | "google" | "openai",
+    apiKeyMasked = "****1234",
+  ) => ({
+    ...createProviderCredentialDraft(provider),
+    apiKeyMasked,
+    replacingKey: false,
+  });
+  const drafts = (...providers: ProviderCredentialDraft[]) => ({
+    providers,
+    roleModels: {},
+  });
+  const typed = {
+    ...createProviderCredentialDraft("google"),
+    apiKey: "typed-key",
+  };
+
+  test("a typed key joins what is stored now, and a blank row does not", () => {
+    expect(
+      rebaseAIConfigDrafts({
+        base: drafts(),
+        current: drafts(typed, createProviderCredentialDraft("anthropic")),
+        stored: drafts(storedRow("openai")),
+      }).providers,
+    ).toEqual([storedRow("openai"), { ...typed, apiKeyMasked: undefined }]);
+  });
+
+  test("a provider the member removed stays removed unless it changed meanwhile", () => {
+    const base = drafts(storedRow("google"), storedRow("openai"));
+    const current = drafts(storedRow("google"));
+    const rebased = (openai: ProviderCredentialDraft) =>
+      rebaseAIConfigDrafts({
+        base,
+        current,
+        stored: drafts(storedRow("google"), openai, storedRow("anthropic")),
+      }).providers.map(({ provider }) => provider);
+    expect(rebased(storedRow("openai"))).toEqual(["google", "anthropic"]);
+    expect(rebased(storedRow("openai", "****9999"))).toEqual([
+      "google",
+      "openai",
+      "anthropic",
+    ]);
+  });
+
+  test("an untouched provider someone else removed goes, and a typed key outlives the stored one", () => {
+    expect(
+      rebaseAIConfigDrafts({
+        base: drafts(storedRow("google"), storedRow("openai")),
+        current: drafts(
+          { ...storedRow("google"), apiKey: "typed-key", replacingKey: true },
+          storedRow("openai"),
+        ),
+        stored: drafts(),
+      }).providers,
+    ).toEqual([{ ...typed, apiKeyMasked: undefined }]);
+  });
+
+  test("a model the member picked wins; the others follow what is stored now", () => {
+    const [first, second] = getModelOptionsForRole({
+      source: storedRow("google"),
+      role: "chat",
+    });
+    const selection = (modelId: string | undefined) => ({
+      provider: "google" as const,
+      modelId: modelId ?? panic("Google offers two chat models"),
+    });
+    const google = [storedRow("google")];
+    const rebased = (chosen: { chat?: ReturnType<typeof selection> }) =>
+      rebaseAIConfigDrafts({
+        base: { providers: google, roleModels: {} },
+        current: { providers: google, roleModels: chosen },
+        stored: {
+          providers: google,
+          roleModels: { chat: selection(first) },
+        },
+      }).roleModels;
+    expect(rebased({})).toEqual({ chat: selection(first) });
+    expect(rebased({ chat: selection(second) })).toEqual({
+      chat: selection(second),
+    });
   });
 });
