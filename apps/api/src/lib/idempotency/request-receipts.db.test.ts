@@ -1,9 +1,10 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray, TransactionRollbackError } from "drizzle-orm";
 import * as v from "valibot";
 
 import { moneySchema } from "@stll/api-contract/billing-money";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -44,6 +45,7 @@ import {
   runWithRequestReceipt,
   sweepExpiredRequestReceipts,
 } from "./request-receipts";
+import type { HandlerRequestReceipt } from "./request-receipts";
 
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
 beforeAll(async () => {
@@ -289,6 +291,87 @@ test("a handler that commits its own receipt answers repeats while it runs and a
       .where(inArray(contacts.displayName, ["long", "lost", "refused"])),
   );
   expect(copies).toEqual([{ name: "long" }]);
+});
+
+test("a handler either completes its receipt or skips it", async () => {
+  const { testDb, ids } = fixture;
+  const scopedDb = createOrganizationScopedTestDb(testDb, {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+  });
+  const stateOf = async (key: string) => ({
+    receipts: await scopedDb((tx) =>
+      tx
+        .select({ state: receipts.state })
+        .from(receipts)
+        .where(eq(receipts.idempotencyKey, key)),
+    ),
+    contacts: await scopedDb((tx) =>
+      tx
+        .select({ name: contacts.displayName })
+        .from(contacts)
+        .where(eq(contacts.displayName, key)),
+    ),
+  });
+  const request = async (
+    key: string,
+    work: (
+      receipt: HandlerRequestReceipt,
+      store: () => Promise<void>,
+    ) => Promise<void>,
+  ) =>
+    await runWithRequestReceipt({
+      scopedDb,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      key,
+      route: "/long-copy",
+      fingerprint: "a".repeat(64),
+      commit: "handler",
+      responseStatus: () => 200,
+      run: async (db, owned) => {
+        const receipt = owned ?? panic("A keyed request owns a receipt");
+        await work(receipt, async () => {
+          await db(async (tx) => {
+            await tx.insert(contacts).values({
+              id: createSafeId<"contact">(),
+              organizationId: ids.orgA,
+              type: "person",
+              displayName: key,
+            });
+            (await receipt.complete(tx, { name: key })).unwrap();
+          });
+        });
+        return { name: key };
+      },
+    });
+
+  expect(
+    await rejectionOf(
+      request("stored-then-skipped", async (receipt, store) => {
+        await store();
+        receipt.skip();
+      }),
+    ),
+  ).toMatchObject({ message: "A request receipt is already completed" });
+  // The write is there, so its key still answers a repeat.
+  expect(await stateOf("stored-then-skipped")).toEqual({
+    receipts: [{ state: "completed" }],
+    contacts: [{ name: "stored-then-skipped" }],
+  });
+
+  expect(
+    await rejectionOf(
+      request("skipped-then-stored", async (receipt, store) => {
+        receipt.skip();
+        await store();
+      }),
+    ),
+  ).toMatchObject({ message: "A request receipt is already skipped" });
+  expect(await stateOf("skipped-then-stored")).toEqual({
+    receipts: [],
+    contacts: [],
+  });
 });
 
 test("HTTP monetary responses recheck current authority for fresh requests and stored receipts", async () => {
