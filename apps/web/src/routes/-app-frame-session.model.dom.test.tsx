@@ -427,23 +427,24 @@ const createBrowser = () => {
       return (
         !working.includes(loaded) &&
         loaded.queryClient.isFetching() === 0 &&
-        loaded.appRouter.state.status === "idle"
+        loaded.appRouter.state.status === "idle" &&
+        tab.place() !== "loading"
       );
     });
+  // Only inside act() does React finish what came in, so each look at the tabs
+  // follows a flush of its own.
   const settle = async (): Promise<void> => {
-    await testing.act(async () => {
-      for (let task = 0; task < FLUSHED_TASKS; task += 1) {
-        await nextMacrotask();
-      }
-    });
-    if (atRest()) {
-      return;
-    }
-    await testing.waitFor(() => {
-      expect(atRest()).toBe(true);
-    });
-    // What came in last can set off more.
-    await settle();
+    await testing.waitFor(
+      async () => {
+        await testing.act(async () => {
+          for (let task = 0; task < FLUSHED_TASKS; task += 1) {
+            await nextMacrotask();
+          }
+        });
+        expect(atRest()).toBe(true);
+      },
+      { interval: 1 },
+    );
   };
 
   /** What a person sets off; the tabs go on with it while others act. */
