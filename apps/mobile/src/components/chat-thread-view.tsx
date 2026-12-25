@@ -755,7 +755,7 @@ const ThreadBottom = ({
 }) => {
   const t = useTranslations("chat");
   const tShare = useTranslations("chat.share");
-  const { drafts } = useThreadDrafts();
+  const { commands, drafts } = useThreadDrafts();
   const markFailureNotice =
     markFailure === null ? null : (
       <View style={styles.markFailure}>
@@ -792,6 +792,7 @@ const ThreadBottom = ({
           />
         ) : null}
         <ChatQueueList
+          commands={commands}
           onEdit={drafts.handBack}
           onSentByServer={onSentByServer}
           rightsOf={queuedRightsOf}

@@ -34,6 +34,8 @@ import {
   chatThreads,
   chatThreadShares,
   chatTurns,
+  entityDeletionCleanupRequests,
+  userFiles,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -61,10 +63,8 @@ import { holdChatQueueOnTx } from "@/api/lib/db/chat-queue-gate";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
-import {
-  createTestHandlerContext,
-  NO_AUDIT,
-} from "@/api/tests/helpers/handler-context";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -1016,36 +1016,70 @@ describe("queued message acceptance follows the chat's current place", () => {
     );
     expect(queuedByB.isOk() && queuedByB.value.type === "queued").toBe(true);
 
-    // Member A tries to queue under member B's waiting message id via the route handler.
-    const answer = await enqueueChatMessage.handler(
-      createTestHandlerContext({
-        body: {
-          send: {
-            sendMode: CHAT_SEND_MODE.rawOverride,
-            message: {
-              id: sharedId,
-              role: "user",
-              parts: [{ type: "text", content: "member A colliding text" }],
+    // Member A tries to queue under member B's waiting message id with an
+    // inline file via the route handler: refused, and the uploaded file is removed.
+    const fakeS3 = startFakeS3();
+    try {
+      const answer = await enqueueChatMessage.handler(
+        createTestHandlerContext({
+          audit: async () => await Promise.resolve(),
+          body: {
+            send: {
+              sendMode: CHAT_SEND_MODE.rawOverride,
+              message: {
+                id: sharedId,
+                role: "user",
+                parts: [
+                  { type: "text", content: "member A colliding text" },
+                  {
+                    type: "document",
+                    source: {
+                      type: "data",
+                      value: `data:text/plain;base64,${Buffer.from("colliding attachment").toString("base64")}`,
+                      mimeType: "text/plain",
+                    },
+                    metadata: { filename: "note.txt" },
+                  },
+                ],
+              },
             },
           },
-        },
-        audit: NO_AUDIT,
-        params: { threadId },
-        safeDb,
-        scopedDb,
-        session: { activeOrganizationId: ids.orgA },
-        user: { id: ids.userA1, email: "a1@example.test" },
-      }),
-    );
-    const unwrapped = unwrapStatus(answer);
-    expect(unwrapped.code).toBe(403);
-    expect(unwrapped.value).toMatchObject({
-      code: CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender,
-    });
-    expect(JSON.stringify(unwrapped.value)).not.toContain(
-      "member B waiting text",
-    );
-    expect(unwrapped.value).not.toHaveProperty("item");
+          params: { threadId },
+          safeDb,
+          scopedDb,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1, email: "a1@example.test" },
+        }),
+      );
+      const unwrapped = unwrapStatus(answer);
+      expect(unwrapped.code).toBe(403);
+      expect(unwrapped.value).toMatchObject({
+        code: CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender,
+      });
+      expect(JSON.stringify(unwrapped.value)).not.toContain(
+        "member B waiting text",
+      );
+      expect(unwrapped.value).not.toHaveProperty("item");
+      expect(
+        await testDb
+          .select({ id: userFiles.id })
+          .from(userFiles)
+          .where(eq(userFiles.threadId, threadId)),
+      ).toEqual([]);
+      const uploadedKeys = fakeS3.requests
+        .filter((request) => request.method === "PUT")
+        .map((request) => request.key);
+      expect(uploadedKeys.length).toBeGreaterThan(0);
+      const cleanupRows = await testDb
+        .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
+        .from(entityDeletionCleanupRequests)
+        .where(eq(entityDeletionCleanupRequests.organizationId, ids.orgA));
+      expect(cleanupRows.flatMap((row) => row.s3Keys)).toEqual(
+        expect.arrayContaining(uploadedKeys),
+      );
+    } finally {
+      fakeS3.stop();
+    }
 
     const rows = await testDb
       .select({

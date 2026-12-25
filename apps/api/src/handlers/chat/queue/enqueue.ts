@@ -63,9 +63,11 @@ const config = {
     "Queue a message in one of your chat threads. It is sent as you, in " +
     "order, once the thread's turn has ended and nothing holds the queue; " +
     "with nothing ahead of it, that is at once. The message id is the " +
-    "idempotency key: queueing it again answers the message as queued, or " +
-    "409 once it was sent. Files sent inline are stored with the same " +
-    "checks as a send's, and deleted when the message is removed.",
+    "idempotency key for its sender: queueing it again answers the message " +
+    "as queued, queueing an id already queued by another member is refused " +
+    "with 403, and queueing an id already sent is refused with 409. Files " +
+    "sent inline are stored with the same checks as a send's, and deleted " +
+    "when the message is removed.",
   params: chatQueueThreadParams,
   body: v.object({ send: queuedChatSendSchema }),
   aggregateMutation: {
@@ -227,9 +229,9 @@ const enqueueChatMessage = createSafeRootHandler(
       }
       return enqueued;
     });
-    // Files stored for a message that was not queued now (already queued
-    // or sent, the queue full, no such thread, a failed write) belong to
-    // nothing.
+    // Files stored for a message that was not queued now (already queued by
+    // the sender or another member, already sent, the queue full, no such
+    // thread, a failed write) belong to nothing.
     if (!Result.isOk(written) || written.value?.type !== "queued") {
       const cleaned = await deleteUploadedChatFiles({
         files: stored.uploadedFiles,

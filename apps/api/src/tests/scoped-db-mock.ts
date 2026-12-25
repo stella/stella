@@ -362,7 +362,9 @@ const executeWithLegalHoldFence = async (
     return [];
   }
   if (MEMBER_MESSAGE_ADMISSION.test(text)) {
-    return [{ awaiting: false, queued: false, released: false }];
+    return [
+      { awaiting: false, queued: false, released: false, same_id: false },
+    ];
   }
   if (
     typeof tx !== "object" ||
