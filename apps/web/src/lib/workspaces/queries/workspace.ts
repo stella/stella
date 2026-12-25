@@ -44,16 +44,23 @@ type WorkflowTargetCountOptionsInput =
   QueryOptionsInput<WorkflowTargetCountKey>;
 
 export const workflowOptions = ({ key }: { key: WorkflowKey }) =>
-  queryOptions({
-    queryKey: workspaceKeys.workflow(key.workspaceId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .workspaces({ workspaceId: toSafeId<"workspace">(key.workspaceId) })
-        .workflow.get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: workspaceKeys.workflow(key.workspaceId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .workspaces({ workspaceId: toSafeId<"workspace">(key.workspaceId) })
+          .workflow.get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+    }),
+    {
+      // An extraction run is announced as a flow run.
+      resources: [RESOURCE_TYPE.FLOW_RUN],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-  });
+  );
 
 type RawWorkspaceJustification = Omit<
   WorkspaceJustification,
@@ -79,23 +86,29 @@ export const workflowTargetCountOptions = ({
   entityIds,
   workspaceId,
 }: WorkflowTargetCountOptionsInput) =>
-  queryOptions({
-    queryKey: workspaceKeys.workflowTargetCount({ entityIds, workspaceId }),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .workflow["target-count"].post(
-          {
-            ...(entityIds.length > 0 && {
-              entityIds: entityIds.map((id) => toSafeId<"entity">(id)),
-            }),
-          },
-          { fetch: { signal } },
-        );
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: workspaceKeys.workflowTargetCount({ entityIds, workspaceId }),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .workflow["target-count"].post(
+            {
+              ...(entityIds.length > 0 && {
+                entityIds: entityIds.map((id) => toSafeId<"entity">(id)),
+              }),
+            },
+            { fetch: { signal } },
+          );
 
-      return unwrapApiResponse(response).count;
+        return unwrapApiResponse(response).count;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY],
+      scope: { type: "workspace", workspaceId },
     },
-  });
+  );
 
 export const useIsWorkflowRunning = (inputWorkspaceId?: string) => {
   const workspaceMatch = useMatch({
