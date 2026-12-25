@@ -217,73 +217,74 @@ const importSharepointFiles = createSafeHandler(
         safeDb,
         recordAuditEvent,
         signal: request.signal,
-        call: async (graphAccess) => {
-          const imported: SharepointImportResult[] = [];
-          for (const ref of refs) {
-            if (
-              Temporal.Now.instant().epochMilliseconds - startedAtMs >
-              SHAREPOINT_IMPORT_TIME_BUDGET_MS
-            ) {
-              imported.push({ ...ref, status: "deferred" });
-              continue;
-            }
-            // db-await-in-loop: one file at a time bounds memory to a single document; the request caps files at SHAREPOINT_IMPORT_MAX_ITEMS
-            const answer = await importSharepointFile({
-              graphAccess,
-              ref,
-              target: {
-                safeDb,
-                scopedDb,
-                organizationId,
-                workspaceId,
-                workspace,
-                userId: user.id,
-                memberRole,
-                recordAuditEvent,
-                parentId: parentId ?? null,
-                mode,
-              },
-            });
-            if (Result.isError(answer)) {
-              if (imported.length === 0) {
-                return answer;
+        call: async (graphAccess) =>
+          await Result.gen(async function* () {
+            const imported: SharepointImportResult[] = [];
+            for (const ref of refs) {
+              if (
+                Temporal.Now.instant().epochMilliseconds - startedAtMs >
+                SHAREPOINT_IMPORT_TIME_BUDGET_MS
+              ) {
+                imported.push({ ...ref, status: "deferred" });
+                continue;
               }
-              // Files have already settled, and an error would not name
-              // them. The rest are deferred: sent again, the first of them
-              // gets this error as the answer.
-              observeFailure(answer.error, {
-                sink: endedEarly,
-                ctx: { workspaceId },
+              // db-await-in-loop: one file at a time bounds memory to a single document; the request caps files at SHAREPOINT_IMPORT_MAX_ITEMS
+              const answer = await importSharepointFile({
+                graphAccess,
+                ref,
+                target: {
+                  safeDb,
+                  scopedDb,
+                  organizationId,
+                  workspaceId,
+                  workspace,
+                  userId: user.id,
+                  memberRole,
+                  recordAuditEvent,
+                  parentId: parentId ?? null,
+                  mode,
+                },
               });
-              pushEach(
-                imported,
-                refs
-                  .slice(imported.length)
-                  .map((rest) => ({ ...rest, status: "deferred" as const })),
-              );
-              return Result.ok(imported);
+              if (Result.isError(answer)) {
+                if (imported.length === 0) {
+                  return yield* answer;
+                }
+                // Files have already settled, and an error would not name
+                // them. The rest are deferred: sent again, the first of them
+                // gets this error as the answer.
+                observeFailure(answer.error, {
+                  sink: endedEarly,
+                  ctx: { workspaceId },
+                });
+                pushEach(
+                  imported,
+                  refs
+                    .slice(imported.length)
+                    .map((rest) => ({ ...rest, status: "deferred" as const })),
+                );
+                return Result.ok(imported);
+              }
+              const result = answer.value;
+              // Flows and the matter-list update start per document as it
+              // commits: a later file that ends the import (throttling, a
+              // revoked grant) must not skip them for documents already
+              // created.
+              if (result.status === "created") {
+                startUploadFlows({
+                  entityId: result.entityId,
+                  fileName: result.name,
+                  organizationId,
+                  workspaceId,
+                });
+                broadcastOrganizationResourceSetUpdated(
+                  organizationId,
+                  RESOURCE_TYPE.WORKSPACE,
+                );
+              }
+              imported.push(result);
             }
-            const result = answer.value;
-            // Flows and the matter-list update start per document as it
-            // commits: a later file that ends the import (throttling, a
-            // revoked grant) must not skip them for documents already
-            // created.
-            if (result.status === "created") {
-              startUploadFlows({
-                entityId: result.entityId,
-                fileName: result.name,
-                organizationId,
-                workspaceId,
-              });
-              broadcastOrganizationResourceSetUpdated(
-                organizationId,
-                RESOURCE_TYPE.WORKSPACE,
-              );
-            }
-            imported.push(result);
-          }
-          return Result.ok(imported);
-        },
+            return Result.ok(imported);
+          }),
       }),
     );
 
