@@ -23,8 +23,8 @@ import {
 
 const repositoryRoot = path.resolve(import.meta.dir, "../../..");
 
-// timeout: the census parses every test file under apps and packages in a
-// child process; this limit only stops a hang, the work counts bound its cost.
+// timeout: the census parses every test file under apps, packages, and scripts
+// in a child process; this limit only stops a hang, the work counts bound its cost.
 test("tests keep generated files outside application and package source trees", () => {
   const { issues, work } = runSourceWriteCensus();
   expect(issues).toEqual([]);
@@ -360,6 +360,25 @@ test("the census inspects root scripts tests and rejects writes into app or pack
       "scripts/example.test.ts",
     ),
   ).toHaveLength(1);
+  for (const scriptTest of [
+    "scripts/example.test.ts",
+    "scripts/nested/example.test.ts",
+  ]) {
+    expect(
+      inspectSourceWrites(
+        'await Bun.write(path.resolve("apps/desktop/src/example.tsx"), "");',
+        scriptTest,
+      ),
+      scriptTest,
+    ).toHaveLength(1);
+    expect(
+      inspectSourceWrites(
+        'await Bun.write("packages/ui/src/example.tsx", "");',
+        scriptTest,
+      ),
+      scriptTest,
+    ).toHaveLength(1);
+  }
   expect(
     inspectSourceWrites(
       'const dir = await mkdtemp(path.join(tmpdir(), "lint-policy-")); await mkdir(path.join(dir, "apps/desktop/src"), { recursive: true }); await Bun.write(path.join(dir, "apps/desktop/src/example.tsx"), "");',
