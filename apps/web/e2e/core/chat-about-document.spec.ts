@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+import { UNRESOLVED_REFERENCE_HREF } from "@stll/api-contract/chat-reference-href";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiGet, apiUploadDocx } from "../helpers/api";
@@ -14,13 +15,21 @@ import { CORE_WORKFLOW } from "./workflows";
 
 const FILE_NAME = "Lease agreement.docx";
 const CITATION_LABEL = "the governing passage";
+const INVENTED_LABEL = "a passage it does not hold";
 const ANSWER_OPENING = "The attached agreement states";
 const DOCUMENT_PASSAGE = "Stella E2E test document.";
+// Text is read every two minutes and indexed every minute, so a file that just
+// missed both is ready after a little over three.
+const textRead = { timeout: 210_000 };
+const TEST_TIMEOUT_MS = 360_000;
 
 test(
   "matter chat attaches a document, survives reload while answering, and opens the cited passage",
   { tag: CORE_WORKFLOW.chatAboutDocument },
   async ({ page, request }) => {
+    // timeout: reading the document's text runs on schedules that together can
+    // take over three minutes.
+    test.setTimeout(TEST_TIMEOUT_MS);
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const matter = await createTestWorkspace(request, "northwind-lease");
     const buffer = await readFile(
@@ -32,6 +41,18 @@ test(
       matter.filePropertyId,
       { name: FILE_NAME, mimeType: DOCX_MIME_TYPE, buffer },
     );
+    // A quote is checked against the text read from the file.
+    await expect
+      .poll(
+        async () => {
+          const { citationsStatus } = await apiGet<
+            ApiOk<"v1/entities/:workspaceId/entity/:entityId", "get">
+          >(request, `/entities/${matter.id}/entity/${entityId}`);
+          return citationsStatus;
+        },
+        { ...textRead, message: "the text of the document is read" },
+      )
+      .toBe("none_found");
 
     await page.goto(`/chat/workspaces/${matter.id}/new`, {
       waitUntil: "commit",
@@ -89,6 +110,8 @@ test(
     await stop.click(ready);
     await expect(stop).toBeHidden(ready);
 
+    // What follows is the saved answer, not the one still on the page.
+    await page.reload({ waitUntil: "commit" });
     const citation = transcript.getByRole("button", {
       name: CITATION_LABEL,
       exact: true,
@@ -97,6 +120,11 @@ test(
       citation,
       "saved answer must show a clickable citation for the verified passage",
     ).toBeVisible(ready);
+    await expect(transcript.getByText(INVENTED_LABEL)).toBeVisible(ready);
+    await expect(
+      transcript.getByRole("button", { name: INVENTED_LABEL, exact: true }),
+      "a quote the document does not hold must not open it",
+    ).toHaveCount(0);
     await citation.click(ready);
 
     const pane = page.locator('[data-slot="inspector-dock-pane"]');
@@ -128,23 +156,23 @@ test(
             activeTurnId: history.activeTurnId,
             count: history.messages.length,
             roles: history.messages.map(({ role }) => role),
-            hasCanonicalCitation: assistantText.includes(expectedHref),
-            hasUnresolvedCitation: assistantText.includes(
-              "#stella-unresolved-ref",
-            ),
+            documentLinks: assistantText.split(expectedHref).length - 1,
+            refusedLinks:
+              assistantText.split(UNRESOLVED_REFERENCE_HREF).length - 1,
           };
         },
         {
           ...ready,
-          message: "saved answer must carry a canonical document citation",
+          message:
+            "the saved answer links the document for its real quote only",
         },
       )
       .toEqual({
         activeTurnId: null,
         count: 2,
         roles: ["user", "assistant"],
-        hasCanonicalCitation: true,
-        hasUnresolvedCitation: false,
+        documentLinks: 1,
+        refusedLinks: 1,
       });
   },
 );
