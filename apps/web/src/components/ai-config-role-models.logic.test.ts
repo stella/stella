@@ -1232,10 +1232,17 @@ describe("Azure AI Foundry deployments", () => {
     ).toBe(true);
     expect(
       hasProviderCredentialChanges({
-        draft: azure({ endpoint: `${ENDPOINT}/v1` }),
+        draft: azure({ endpoint: "https://other.openai.azure.com/openai" }),
         stored,
       }),
     ).toBe(true);
+    // Another spelling of the stored address is no change.
+    expect(
+      hasProviderCredentialChanges({
+        draft: azure({ endpoint: `${ENDPOINT}/v1/` }),
+        stored,
+      }),
+    ).toBe(false);
     expect(
       hasProviderCredentialChanges({ draft: azure(), stored: undefined }),
     ).toBe(true);
