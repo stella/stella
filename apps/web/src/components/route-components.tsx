@@ -22,6 +22,7 @@ import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
 import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
+import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import {
   isNetworkError,
   recoverRouteError,
@@ -121,6 +122,7 @@ const useNetworkRetry = ({
  * syntax) says how to update instead of offering a retry that cannot work.
  */
 export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => {
+  useDeclineInspectorPane();
   const { error, className } = props;
   if (BrowserFeatureUnsupportedError.is(error)) {
     return (
@@ -544,6 +546,7 @@ export {
 
 export const DefaultNotFoundComponent = () => {
   const t = useTranslations();
+  useDeclineInspectorPane();
 
   return (
     <main className="flex min-h-0 flex-1 items-center justify-center p-6">

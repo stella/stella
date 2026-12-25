@@ -15,7 +15,6 @@ import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import type { InspectorFocusIntent } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import { skillStateLabel } from "@/components/skill-publishing/skill-publish.logic";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-store";
@@ -46,6 +45,7 @@ import {
   threadToAddress,
 } from "@/routes/knowledge/-member/member-new-skill.logic";
 import { SkillBuildPending } from "@/routes/knowledge/-member/new-skill.pending";
+import { LinkedChatLoadFailed } from "@/routes/knowledge/-member/skill-build/linked-chat-load-failed";
 import { OwnFilesSkill } from "@/routes/knowledge/-member/skill-build/own-files-skill";
 import {
   type CreatedOwnSkill,
@@ -53,7 +53,6 @@ import {
   type OwnFilesCheck,
   type OwnFilesPrefill,
 } from "@/routes/knowledge/-member/skill-build/own-files.logic";
-import { SkillBuildLoadFailed } from "@/routes/knowledge/-member/skill-build/skill-build-load-failed";
 import { StellaSkillBuild } from "@/routes/knowledge/-member/skill-build/stella-skill-build";
 import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
 
@@ -76,7 +75,7 @@ export const MemberNewSkill = (props: MemberNewSkillProps) => {
     role,
   });
   if (!canCreateSkills) {
-    return <NewSkillUnavailable />;
+    return <ToolEntryNotFound />;
   }
   return (
     <BuildThread
@@ -84,12 +83,6 @@ export const MemberNewSkill = (props: MemberNewSkillProps) => {
       canManageTeam={hasOrganizationManagementAccess(role)}
     />
   );
-};
-
-/** For a member who may not create skills: no chat opens beside it. */
-const NewSkillUnavailable = () => {
-  useDeclineInspectorPane();
-  return <ToolEntryNotFound />;
 };
 
 type BuildPageProps = { canManageTeam: boolean; organizationId: string };
@@ -165,8 +158,7 @@ const LinkedBuildThread = ({
       return <SkillBuildPending />;
     case "failed":
       return (
-        <SkillBuildLoadFailed
-          className="mx-auto w-full max-w-4xl px-6 py-5"
+        <LinkedChatLoadFailed
           onRetry={() => detached(view.retry(), "new-skill.retry-chat")}
         />
       );

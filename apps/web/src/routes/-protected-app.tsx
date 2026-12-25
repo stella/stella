@@ -47,6 +47,7 @@ import { ChatEditorProvider } from "@/components/chat-editor-provider";
 import { ChatMentionProviders } from "@/components/chat-mention-providers";
 import { DocxEditorHost } from "@/components/docx/docx-editor-host";
 import { DragAndDropLiveRegion } from "@/components/drag-and-drop-live-region";
+import { inspectorScopeKey } from "@/components/inspector/inspector-broadcast";
 import { resolveInspectorDockVisibility } from "@/components/inspector/inspector-dock-visibility";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { InspectorTabHeaderPending } from "@/components/inspector/inspector-tab-header-frame";
@@ -268,13 +269,19 @@ const ProtectedAppFrameInner = ({
   // A page that opens the pane on entry has it reserved until the inspector
   // holds a tab (the page opens its own after mounting); from then on the
   // tabs, and the member minimizing them, decide as anywhere else.
-  const { decline: declineInspectorPane, reserved: reservedForPage } =
-    useRouteInspectorReservation();
+  const inspectorScope = inspectorScopeKey({
+    organizationId: inspectorBroadcastOrganizationId,
+    userId: inspectorBroadcastUserId,
+  });
+  // Until the member's own tabs are restored, the store may hold another
+  // scope's; those are not this page's.
   const hasInspectorTabs = useInspectorTabsStore(
-    (state) => state.tabs.length > 0,
+    (state) =>
+      state.tabs.length > 0 && state.attachedScopeKey === inspectorScope,
   );
-  const reserveInspectorPane =
-    reserveRestoredPane || (reservedForPage && !hasInspectorTabs);
+  const { decline: declineInspectorPane, reserved: reservedForPage } =
+    useRouteInspectorReservation({ hasTabs: hasInspectorTabs });
+  const reserveInspectorPane = reserveRestoredPane || reservedForPage;
   const inspectorPaneOpen = useInspectorTabsStore(
     (state) => state.tabs.length > 0 && !state.minimized,
   );

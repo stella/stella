@@ -22,6 +22,7 @@ import {
   APP_FRAME_SCOPE,
   matchedAppFrameScope,
 } from "@/routes/-app-frame-scope";
+import type { AppFrameScope } from "@/routes/-app-frame-scope";
 import {
   failedBeforeMember,
   frameVisitor,
@@ -129,6 +130,43 @@ const mountDeferredBrowserExtensionBridge = () => {
   };
 };
 
+type OpenedBeforeSessionInput = {
+  audience: AppFrameAudience | undefined;
+  /** Whether a frame was already shown to someone in this tab. */
+  hasShownVisitor: boolean;
+  scope: AppFrameScope;
+};
+
+/**
+ * Whether the published page on screen was opened before its visitor was
+ * known. Until they leave it, a member keeps the frame it opened in: their own
+ * would mount the page again, and what was typed or opened on it would go.
+ * Whoever signs in on the page is a new visitor: their page mounts anew
+ * whatever its frame, so it is in their own.
+ */
+const useOpenedBeforeSession = ({
+  audience,
+  hasShownVisitor,
+  scope,
+}: OpenedBeforeSessionInput): boolean => {
+  const pagePath = useRouterState({
+    select: (state) => state.matches.at(-1)?.pathname ?? null,
+  });
+  const [openedPath, setOpenedPath] = useState<string | null>(null);
+  const opensNow =
+    scope === APP_FRAME_SCOPE.published &&
+    audience === "checking" &&
+    !hasShownVisitor;
+  const staysOpen =
+    openedPath === pagePath &&
+    (audience === "checking" || audience === "member");
+  const nextOpenedPath = opensNow || staysOpen ? pagePath : null;
+  if (openedPath !== nextOpenedPath) {
+    setOpenedPath(nextOpenedPath);
+  }
+  return nextOpenedPath !== null;
+};
+
 export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   // The one owner of the browser extension bridge: it sits above every frame,
   // including routes with no frame, so each chat send path sees the pairing.
@@ -160,25 +198,18 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   // the requests they make today.
   const authStatus = useClientAuthStatus({ enabled: needsAudience });
   const audience = needsAudience ? audienceOf(authStatus) : undefined;
-  // A published page is on screen before its visitor is known. Until the
-  // visitor leaves it, it keeps the frame it opened in: a member's own frame
-  // would mount the page again, and what was typed or opened on it would go.
-  const pagePath = useRouterState({
-    select: (state) => state.matches.at(-1)?.pathname ?? null,
+  const [shownVisitor, setShownVisitor] = useState<string | null>(null);
+  const openedBeforeSession = useOpenedBeforeSession({
+    audience,
+    hasShownVisitor: shownVisitor !== null,
+    scope,
   });
-  const [openedPath, setOpenedPath] = useState<string | null>(null);
-  const opensNow =
-    scope === APP_FRAME_SCOPE.published && audience === "checking";
-  const nextOpenedPath = opensNow || openedPath === pagePath ? pagePath : null;
-  if (openedPath !== nextOpenedPath) {
-    setOpenedPath(nextOpenedPath);
-  }
   const frame = selectAppFrame({
     scope,
     hasRouteUser: routeUser !== undefined,
     publicKnowledge,
     audience,
-    openedBeforeSession: nextOpenedPath !== null,
+    openedBeforeSession,
     redirectScope,
   });
   const routeMemberUser =
@@ -230,7 +261,6 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   const [prevInitialVisitor, setPrevInitialVisitor] = useState<string | null>(
     null,
   );
-  const [shownVisitor, setShownVisitor] = useState<string | null>(null);
   const resetting = visitorChanged({ publicKnowledge, shownVisitor, visitor });
   // The first visitor the frame is shown to is recorded as it renders.
   if (prevInitialVisitor !== initialVisitor) {

@@ -23,30 +23,49 @@ export const useLeafRouteInspectorEntry = (): RouteInspectorEntry | undefined =>
     select: ({ matches }) => matches.at(-1)?.staticData.inspector,
   });
 
-/** Gives back the pane the member frame reserved for the page on screen. */
-export const DeclineInspectorPaneContext = createContext<() => void>(
-  () => undefined,
+/**
+ * Gives back the pane the member frame reserved for the page on screen, until
+ * the returned function is called.
+ */
+export const DeclineInspectorPaneContext = createContext<() => () => void>(
+  () => () => undefined,
 );
 
 /**
- * Whether the member frame reserves the pane for the page on screen, and how
- * that page declines it.
+ * Whether the member frame reserves the pane for the page on screen: from its
+ * entry until the inspector holds a tab, unless what the page shows declines
+ * it. Once a tab was there, closing the last one closes the pane. Entering the
+ * page again starts over.
  */
-export const useRouteInspectorReservation = () => {
+export const useRouteInspectorReservation = ({
+  hasTabs,
+}: {
+  hasTabs: boolean;
+}) => {
   const opensPane = useLeafRouteInspectorEntry() === "opens-page-tab";
   const pageId = useRouterState({
     select: ({ matches }) => matches.at(-1)?.id ?? null,
   });
-  const [declinedPageId, setDeclinedPageId] = useState<string | null>(null);
+  const [openedPageId, setOpenedPageId] = useState<string | null>(null);
+  const nextOpenedPageId =
+    opensPane && (hasTabs || openedPageId === pageId) ? pageId : null;
+  if (openedPageId !== nextOpenedPageId) {
+    setOpenedPageId(nextOpenedPageId);
+  }
+  const [declining, setDeclining] = useState(0);
+  const decline = () => {
+    setDeclining((count) => count + 1);
+    return () => setDeclining((count) => count - 1);
+  };
   return {
-    reserved: opensPane && declinedPageId !== pageId,
-    decline: () => setDeclinedPageId(pageId),
+    reserved: opensPane && nextOpenedPageId === null && declining === 0,
+    decline,
   };
 };
 
 /**
- * For what a route shows in place of its page (the member may not open it):
- * no tab will come, so the pane does not stay open and empty.
+ * For what a route shows in place of its page (an error, not found): no tab
+ * will come while it is on screen, so the pane does not stay open and empty.
  */
 export const useDeclineInspectorPane = () => {
   useMountEffect(use(DeclineInspectorPaneContext));

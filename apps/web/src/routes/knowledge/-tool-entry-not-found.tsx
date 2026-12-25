@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 
+import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import { KNOWLEDGE_CATALOGUE_PATHS } from "@/lib/knowledge/knowledge-catalogues";
 
 /**
@@ -13,6 +14,7 @@ import { KNOWLEDGE_CATALOGUE_PATHS } from "@/lib/knowledge/knowledge-catalogues"
  */
 export function ToolEntryNotFound() {
   const t = useTranslations();
+  useDeclineInspectorPane();
 
   return (
     <main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">

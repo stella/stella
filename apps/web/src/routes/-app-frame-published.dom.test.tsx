@@ -12,6 +12,13 @@ import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 GlobalRegistrator.register({ url: "http://localhost:3000/published" });
 Object.assign(import.meta.env, { VITE_PUBLIC_KNOWLEDGE_ENABLED: "true" });
 
+const ACCEPTED_USE = {
+  status: "accepted",
+  statementVersion: "fixture",
+  termsVersion: "fixture",
+  acceptedAt: "2026-01-01T00:00:00.000Z",
+} as const;
+
 type Session = typeof MEMBER_SESSION | null;
 let sessionAnswer = Promise.withResolvers<Session>();
 const originalFetch = globalThis.fetch;
@@ -20,6 +27,9 @@ globalThis.fetch = Object.assign(
     const { pathname } = new URL(new Request(input, init).url);
     if (pathname.endsWith("/get-session")) {
       return Response.json(await sessionAnswer.promise);
+    }
+    if (pathname.endsWith("/professional-use")) {
+      return Response.json(ACCEPTED_USE);
     }
     return Response.json({ message: "Not found" }, { status: 404 });
   },
@@ -33,6 +43,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { professionalUseOptions } = await import("@/lib/auth-queries");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");
 const { APP_FRAME_SCOPE } = await import("@/routes/-app-frame-scope");
@@ -73,12 +84,7 @@ const createPages = async (path: string) => {
   });
   queryClient.setQueryData(
     professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
-    {
-      status: "accepted",
-      statementVersion: "fixture",
-      termsVersion: "fixture",
-      acceptedAt: "2026-01-01T00:00:00.000Z",
-    },
+    ACCEPTED_USE,
   );
   const rootRoute = router.createRootRoute({
     component: () => (
@@ -124,6 +130,7 @@ const createPages = async (path: string) => {
   await appRouter.load();
   return {
     appRouter,
+    queryClient,
     page: (
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <QueryClientProvider client={queryClient}>
@@ -179,6 +186,23 @@ test("a member's next page is in their own frame", async () => {
   expect(heading.closest("section")?.getAttribute("aria-label")).toBe(
     MEMBER_SESSION.session.activeOrganizationId,
   );
+});
+
+test("a visitor who signs in on the page gets it in their own frame", async () => {
+  const { page, queryClient } = await createPages("/published");
+  render(page);
+  await answerSession(null);
+  await screen.findByLabelText(messages.navigation.knowledge);
+
+  sessionAnswer = Promise.withResolvers();
+  sessionAnswer.resolve(MEMBER_SESSION);
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: sessionOptions.queryKey });
+  });
+
+  await screen.findByLabelText(MEMBER_SESSION.session.activeOrganizationId);
+  expect(screen.queryByLabelText(messages.navigation.knowledge)).toBeNull();
+  expect(screen.getByRole("heading", { name: PUBLISHED })).toBeTruthy();
 });
 
 test("a member's page never shows in the visitors' frame", async () => {
