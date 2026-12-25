@@ -6,7 +6,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import config from "../oxlint.config.ts";
-import { readScopes } from "./oxlint-config-scopes.ts";
+import { readScopes, scopeMatches } from "./oxlint-config-scopes.ts";
 
 // Which modules a page or route open to everyone may import. The probes live
 // in a temporary tree laid out like the repository, linted with the real
@@ -102,6 +102,45 @@ const ACCEPTED: Record<string, Probe> = {
     importOf(FACTORIES, "createSafePublicHandler"),
   ),
 };
+
+/** What the last scope that names the rule sets for a file, as the linter reads it. */
+const settingFor = (rule: string, file: string) =>
+  readScopes(config).findLast(
+    (scope) => rule in scope.rules && scopeMatches(scope, file),
+  )?.rules[rule];
+
+// Their own tests show what these rules refuse. The registry check is content
+// with a rule that is on somewhere, so this holds where it must be on.
+test.each([
+  {
+    rule: "public-case-law-db-boundary/public-case-law-db-boundary",
+    file: "apps/api/src/handlers/case-law/decisions/new-read.ts",
+    setting: "error",
+  },
+  {
+    rule: "public-case-law-db-boundary/public-case-law-db-boundary",
+    file: "apps/api/src/lib/new-module/new-read.ts",
+    setting: "error",
+  },
+  {
+    rule: "no-beforeload-redirect/no-beforeload-redirect",
+    file: "apps/web/src/routes/_protected.new-page.tsx",
+    setting: "error",
+  },
+  {
+    rule: "no-beforeload-redirect/no-beforeload-redirect",
+    file: "apps/web/src/routes/auth/new-page.tsx",
+    setting: "error",
+  },
+  // Rendered on the server, so a redirect there answers the request.
+  {
+    rule: "no-beforeload-redirect/no-beforeload-redirect",
+    file: "apps/web/src/routes/law/new-page.tsx",
+    setting: "off",
+  },
+])("$rule is $setting for $file", ({ rule, file, setting }) => {
+  expect(settingFor(rule, file)).toBe(setting);
+});
 
 test("pages and routes open to everyone cannot import signed-in code", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "stella-public-import-"));

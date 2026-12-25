@@ -1,4 +1,5 @@
 import { symmetricEncrypt } from "better-auth/crypto";
+import { panic } from "better-result";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, gt, like, sql } from "drizzle-orm";
 
@@ -6,6 +7,7 @@ import { createTestState } from "@stll/test-state";
 
 import {
   account,
+  member,
   organization,
   twoFactor,
   user,
@@ -20,6 +22,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import type { TwoFactorManageOtpPurpose } from "@/api/lib/confirmation-otp";
 import { readDevOtp } from "@/api/lib/dev-otp-store";
+import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
@@ -117,6 +120,55 @@ test("an organization whose subscription renews is not deleted until its owner c
     .where(eq(usageEntitlements.organizationId, organizationId));
   expect((await deleteOrganization()).status).toBe(200);
   expect(await stored()).toBe(0);
+});
+
+test("an organization takes members up to its limit and no further", async () => {
+  const owner = await signInHuman(`owner-${unique()}@stella.dev`);
+  const { id: organizationId } = await createOrganization(owner, "full");
+  const invited = await signInHuman(`invited-${unique()}@stella.dev`);
+  const invitation = await getAuth().api.createInvitation({
+    body: { email: invited.email, role: "member", organizationId },
+    headers: owner.headers(),
+  });
+  const colleagues = Array.from(
+    { length: LIMITS.organizationMembersCount - 1 },
+    (_, index) => ({
+      id: Bun.randomUUIDv7(),
+      name: `Colleague ${index}`,
+      email: `colleague-${index}-${unique()}@stella.dev`,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    }),
+  );
+  await testDb.insert(user).values(colleagues);
+  await testDb.insert(member).values(
+    colleagues.map(({ id }) => ({
+      id: Bun.randomUUIDv7(),
+      organizationId,
+      userId: id,
+      role: "member",
+      createdAt: new Date(0),
+    })),
+  );
+  const accept = async () =>
+    await post("organization/accept-invitation", invited.cookieHeader(), {
+      invitationId: invitation.id,
+    });
+  const members = async () =>
+    await testDb.$count(member, eq(member.organizationId, organizationId));
+
+  const refused = await accept();
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toMatchObject({
+    code: "ORGANIZATION_MEMBERSHIP_LIMIT_REACHED",
+  });
+  expect(await members()).toBe(LIMITS.organizationMembersCount);
+
+  await testDb
+    .delete(member)
+    .where(eq(member.userId, colleagues.at(0)?.id ?? panic("No colleague")));
+  expect((await accept()).status).toBe(200);
+  expect(await members()).toBe(LIMITS.organizationMembersCount);
 });
 
 const givePassword = async (userId: HumanBrowser["userId"]) => {
