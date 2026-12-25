@@ -30,6 +30,9 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { assignUserStorage, releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { ExportReportControl } = await import("./export-report-dialog");
 
 const WORKSPACE = "019086ce-4321-7000-8000-000000000001";
@@ -37,8 +40,8 @@ const VIEW = "019086ce-4321-7000-8000-000000000002";
 const TEMPLATE = "019086ce-4321-7000-8000-000000000003";
 const OPEN = "Open the export";
 const user = {
-  id: "report-member",
-  activeOrganizationId: "organization-1",
+  id: MEMBER_SESSION.user.id,
+  activeOrganizationId: MEMBER_SESSION.session.activeOrganizationId,
   email: "member@example.test",
   image: null,
   name: "Member",
@@ -51,6 +54,7 @@ const spyOnToast = () => spyOn(stellaToast, "add").mockReturnValue("notice");
 let toast: ReturnType<typeof spyOnToast>;
 beforeEach(() => {
   toast = spyOnToast();
+  assignUserStorage(user.id);
 });
 afterEach(async () => {
   await act(async () => cleanup());
@@ -80,6 +84,7 @@ const Export = () => {
 /** Opens the export; the first copy request gets `firstAnswer`, later ones succeed. */
 const openExport = async (firstAnswer: () => Response | Promise<Response>) => {
   const copies: { key: string | null; body: unknown }[] = [];
+  let lists = 0;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -87,6 +92,9 @@ const openExport = async (firstAnswer: () => Response | Promise<Response>) => {
         return Response.json({ items: [], nextCursor: null });
       }
       if (!request.url.endsWith("/clone-builtin")) {
+        if (new URL(request.url).pathname.endsWith("/reports/templates")) {
+          lists += 1;
+        }
         return Response.json({
           builtins: [
             { key: "due-diligence", name: "Due Diligence", cloneable: true },
@@ -133,6 +141,7 @@ const openExport = async (firstAnswer: () => Response | Promise<Response>) => {
       mutations: { retry: false },
     },
   });
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -152,6 +161,10 @@ const openExport = async (firstAnswer: () => Response | Promise<Response>) => {
   await customize();
   return {
     copies,
+    lists: () => lists,
+    signInAs: (session: typeof MEMBER_SESSION) => {
+      client.setQueryData(sessionOptions.queryKey, session);
+    },
     copy: async () => fireEvent.click(await customize()),
     copyIsOffered: async () =>
       await waitFor(async () =>
@@ -203,17 +216,63 @@ test("a copy still being made is not requested again from the reopened dialog", 
   expect(report.copies.at(1)).toEqual(report.copies.at(0));
 });
 
-test("a copy answered after the account changed neither tells nor opens anything", async () => {
+test("a copy that finishes after its dialog was closed leaves the reopened one open", async () => {
   const answer = Promise.withResolvers<Response>();
   const report = await openExport(async () => await answer.promise);
   await report.copy();
   await waitFor(() => expect(report.copies).toHaveLength(1));
+  await report.reopen();
+  const listsBefore = report.lists();
 
-  assignUserStorage("another-member");
   await act(async () =>
     answer.resolve(Response.json({ templateId: TEMPLATE })),
   );
+  await waitFor(() => expect(toast).toHaveBeenCalled());
+  await waitFor(() => expect(report.lists()).toBeGreaterThan(listsBefore));
   await report.copyIsOffered();
-  expect(toast).not.toHaveBeenCalled();
   expect(report.path()).toBe("/");
 });
+
+const ANOTHER_MEMBER = {
+  session: { ...MEMBER_SESSION.session, userId: "another-member" },
+  user: { ...MEMBER_SESSION.user, id: "another-member" },
+};
+const ANOTHER_ORGANIZATION = {
+  ...MEMBER_SESSION,
+  session: {
+    ...MEMBER_SESSION.session,
+    activeOrganizationId: "another-organization",
+  },
+};
+
+test.each([
+  { change: "account", outcome: "answered", session: ANOTHER_MEMBER },
+  { change: "account", outcome: "lost", session: ANOTHER_MEMBER },
+  {
+    change: "organization",
+    outcome: "answered",
+    session: ANOTHER_ORGANIZATION,
+  },
+  { change: "organization", outcome: "lost", session: ANOTHER_ORGANIZATION },
+])(
+  "a copy $outcome after the $change changed neither tells nor opens anything",
+  async ({ outcome, session }) => {
+    const answer = Promise.withResolvers<Response>();
+    const report = await openExport(async () => await answer.promise);
+    await report.copy();
+    await waitFor(() => expect(report.copies).toHaveLength(1));
+
+    assignUserStorage(session.user.id);
+    report.signInAs(session);
+    await act(async () => {
+      if (outcome === "lost") {
+        answer.reject(new TypeError("The answer was lost"));
+      } else {
+        answer.resolve(Response.json({ templateId: TEMPLATE }));
+      }
+    });
+    await report.copyIsOffered();
+    expect(toast).not.toHaveBeenCalled();
+    expect(report.path()).toBe("/");
+  },
+);
