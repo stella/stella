@@ -107,5 +107,11 @@ test("a write costs the same to read however many the matter holds", async () =>
   const small = await measureAt(10);
   const large = await measureAt(200);
   expect(small.statements).toBeGreaterThan(0);
-  expect(readScalingViolations({ small, large })).toEqual([]);
+  expect(
+    readScalingViolations({
+      small,
+      large,
+      budget: { maxStatements: 3, maxTransactionRoundTrips: 0 },
+    }),
+  ).toEqual([]);
 });

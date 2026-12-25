@@ -124,7 +124,7 @@ launch(
   "/scripts/check-online-migration-legacy-revisions.ts",
 );
 launch(
-  "dev/register-local-microsoft.test.ts:220",
+  "dev/register-local-microsoft.test.ts:224",
   "Inline probes run after the local test stack's preloads",
   "dev/register-local-microsoft.ts",
   "tests/local-stack-fetch.ts",
