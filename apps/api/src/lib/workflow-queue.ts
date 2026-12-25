@@ -675,20 +675,21 @@ const closePartQueuedRun = async ({
   "extractionRunStore" | "runStateStore"
 > & { runKey: ExtractionRunKey }): Promise<StartWorkflowResult> => {
   const { id: requestId, workspaceId } = runKey;
-  const done = await readDoneDocuments({
+  const earlier = await readEarlierWork({
     requestId,
     runStateStore,
     workspaceId,
   });
-  if (done === null) {
+  if (earlier === null) {
     return { status: "failed" };
   }
+  const total = earlier.documents.size;
   await runStateStore.setTotal({
     runLockTtlSec: RUNNING_LOCK_TTL_SEC,
-    total: done.size,
+    total,
     workspaceId,
   });
-  await extractionRunStore.start({ ...runKey, total: done.size });
+  await extractionRunStore.start({ ...runKey, total });
   return { status: "started" };
 };
 
