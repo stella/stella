@@ -131,9 +131,7 @@ test(
         .click(ready);
     };
 
-    await choose(ORIGINAL, "Pin");
-    await choose(COPY, "Mark as unread");
-    const expectShown = async (where: typeof page) => {
+    const expectPinned = async (where: typeof page) => {
       await expect(chatsOn(where), "the pinned chat comes first").toContainText(
         [ORIGINAL, COPY],
         ready,
@@ -141,6 +139,13 @@ test(
       await expect(
         where.getByRole("main").getByText("Pinned", { exact: true }),
       ).toBeVisible(ready);
+    };
+    // Each action moves or marks a row, so the next one waits for its result.
+    await choose(ORIGINAL, "Pin");
+    await expectPinned(page);
+    await choose(COPY, "Mark as unread");
+    const expectShown = async (where: typeof page) => {
+      await expectPinned(where);
       await expect(
         chatsOn(where).filter({ hasText: "Unread" }),
         "one chat waits to be read",
@@ -168,6 +173,11 @@ test(
       .poll(readList, ready)
       .toHaveProperty([COPY, "readState"], read);
     await page.goBack({ waitUntil: "commit" });
+    await expectPinned(page);
+    await expect(
+      chatsOn(page).filter({ hasText: "Unread" }),
+      "the chat that was opened is read",
+    ).toHaveCount(0, ready);
     await choose(ORIGINAL, "Unpin");
     for (const where of [page, elsewhere]) {
       await expect(chatsOn(where)).toContainText([COPY, ORIGINAL], ready);

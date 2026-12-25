@@ -90,7 +90,7 @@ test(
     await expect(timeZone).toBeVisible(ready);
     await timeZone.click(ready);
     await page
-      .getByRole("combobox", { name: "Search", exact: true })
+      .getByRole("combobox", { name: "Search…", exact: true })
       .fill("Auckland", ready);
     await saved(
       profileWrite,
