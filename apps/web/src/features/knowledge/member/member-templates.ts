@@ -101,9 +101,15 @@ const useTemplateActions = () => {
         await submit.run({
           operation: "template-upload",
           body,
-          send: async (payload) =>
+          send: async (payload, replay) =>
             await invokeCapability("templates.create", async (request) =>
-              api.templates.put(payload, request),
+              api.templates.put(payload, {
+                ...request,
+                headers: {
+                  "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  ...request.headers,
+                },
+              }),
             ),
         }),
       ),
