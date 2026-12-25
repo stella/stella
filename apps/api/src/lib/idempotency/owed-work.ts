@@ -1,10 +1,12 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, eq, getColumns, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
-import { rootDb } from "@/api/db/root";
+import { runOwnerOwedWork } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
 import { owedWork, type OwedWorkKind, workspaces } from "@/api/db/schema";
 import { detached } from "@/api/lib/analytics/capture";
@@ -121,7 +123,6 @@ export const oweWorkRows = async (
       : sql`now() + make_interval(mins => ${CLAIM_MINUTES}::int)`;
   for (let at = 0; at < rows.length; at += OWED_WORK_INSERT_BATCH) {
     // audit: skip - internal coordination; the write that owes the work is audited.
-    // db-await-in-loop: one insert per batch of rows
     await tx
       .insert(owedWork)
       .values(
@@ -235,36 +236,44 @@ const claimed = ({ kind, sourceId, attempts }: OwedWorkRow) =>
     eq(owedWork.attempts, attempts),
   );
 
-/** Takes the row over from whoever read it last; undefined when another did. */
-const claim = async (
-  db: Pick<SchedulerDb, "update">,
-  row: OwedWorkRow,
-): Promise<OwedWorkRow | undefined> => {
-  // audit: skip - a claim is internal coordination.
-  const rows = await db
-    .update(owedWork)
-    .set({
-      attempts: row.attempts + 1,
-      runAt: sql`now() + make_interval(mins => ${CLAIM_MINUTES}::int)`,
-    })
-    .where(claimed(row))
-    .returning();
-  return rows.at(0);
+type OwedRowsChange =
+  | { type: "remove" }
+  | { type: "set"; values: PgUpdateSetSource<typeof owedWork> };
+
+/** The one writer of recorded rows after their insert; answers those it met. */
+const settleRows = async (
+  db: Pick<Transaction, "delete" | "update">,
+  where: SQL | undefined,
+  change: OwedRowsChange,
+): Promise<OwedWorkRow[]> => {
+  // Without a condition the write would reach every row.
+  const rows = where ?? panic("A settlement names its rows");
+  // audit: skip - claims, retry times and ends are internal; the work and what owed it are audited.
+  return change.type === "remove"
+    ? await db.delete(owedWork).where(rows).returning()
+    : await db.update(owedWork).set(change.values).where(rows).returning();
 };
 
-const remove = async (
-  db: Pick<SchedulerDb, "delete">,
+/** Takes the row over from whoever read it last; undefined when another did. */
+const claim = async (
+  db: Pick<SchedulerDb, "delete" | "update">,
   row: OwedWorkRow,
-): Promise<void> => {
-  // audit: skip - the work audits what it changes.
-  await db.delete(owedWork).where(claimed(row));
+): Promise<OwedWorkRow | undefined> => {
+  const rows = await settleRows(db, claimed(row), {
+    type: "set",
+    values: {
+      attempts: row.attempts + 1,
+      runAt: sql`now() + make_interval(mins => ${CLAIM_MINUTES}::int)`,
+    },
+  });
+  return rows.at(0);
 };
 
 class OwedWorkAbandonedError extends TaggedError("OwedWorkAbandonedError")<{
   message: string;
 }> {}
 
-type OwedWorkOutcome = "done" | "retried" | "dropped" | "taken";
+export type OwedWorkOutcome = "done" | "retried" | "dropped" | "taken";
 
 const run = async (
   db: SchedulerDb,
@@ -278,7 +287,7 @@ const run = async (
       new OwedWorkAbandonedError({ message: "Every attempt ended unfinished" }),
       { sink: DROPPED, ctx },
     );
-    await remove(db, read);
+    await settleRows(db, claimed(read), { type: "remove" });
     return "dropped";
   }
   const row = await claim(db, read);
@@ -292,21 +301,20 @@ const run = async (
       RETRY_BASE_MINUTES * 2 ** row.attempts,
       RETRY_MAX_MINUTES,
     );
-    // audit: skip - a retry time is internal coordination.
-    await db
-      .update(owedWork)
-      .set({ runAt: sql`now() + make_interval(mins => ${minutes}::int)` })
-      .where(claimed(row));
+    await settleRows(db, claimed(row), {
+      type: "set",
+      values: { runAt: sql`now() + make_interval(mins => ${minutes}::int)` },
+    });
     return "retried";
   }
   if (Result.isError(outcome)) {
     observeFailure(outcome.error, { sink: DROPPED, ctx });
   }
-  await remove(db, row);
+  await settleRows(db, claimed(row), { type: "remove" });
   return Result.isError(outcome) ? "dropped" : "done";
 };
 
-type OwedWorkKey = Pick<OwedWorkRow, "sourceId">;
+export type OwedWorkKey = Pick<OwedWorkRow, "sourceId">;
 
 /** The first attempt at one row; does nothing once any other was made. */
 export const runOwedWork = async (
@@ -333,7 +341,7 @@ export const startOwedWork = (work: OwedWork, key: OwedWorkKey): void => {
   afterCommit(() => {
     // recovered-by: owedWork.run
     detached(
-      async () => await runOwedWork(rootDb, work, key),
+      async () => await runOwnerOwedWork({ work, key, runOwedWork }),
       "owed-work.start",
     );
   });
@@ -377,40 +385,39 @@ const revocationsLeft = (left: TokenRevocationsLeft) => {
 
 /** Gives the token revocations left behind a last moment. */
 export const limitTokenRevocations = async (
-  tx: Pick<Transaction, "update">,
+  tx: Pick<Transaction, "delete" | "update">,
   left: TokenRevocationsLeft,
 ): Promise<void> => {
-  // audit: skip - internal coordination; what left the tokens behind is audited.
-  await tx
-    .update(owedWork)
-    .set({
-      payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() + make_interval(hours => ${LEFT_TOKENS_HOURS}::int))`,
-    })
-    .where(
-      and(
-        eq(owedWork.kind, "mcp_token_revocation"),
-        revocationsLeft(left),
-        // The first limit stands when more is removed later.
-        sql`${owedWork.payload} ->> 'keepUntil' IS NULL`,
-      ),
-    );
+  await settleRows(
+    tx,
+    and(
+      eq(owedWork.kind, "mcp_token_revocation"),
+      revocationsLeft(left),
+      // The first limit stands when more is removed later.
+      sql`${owedWork.payload} ->> 'keepUntil' IS NULL`,
+    ),
+    {
+      type: "set",
+      values: {
+        payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() + make_interval(hours => ${LEFT_TOKENS_HOURS}::int))`,
+      },
+    },
+  );
 };
 
 /** Takes the token revocations a deleted organization still owes out of the table. */
 export const takeTokenRevocations = async (
-  tx: Pick<Transaction, "delete">,
+  tx: Pick<Transaction, "delete" | "update">,
   organizationId: SafeId<"organization">,
 ): Promise<OwedWorkPayload<"mcp_token_revocation">[]> => {
-  // audit: skip - internal coordination; the organization's deletion answers for it.
-  const waiting = await tx
-    .delete(owedWork)
-    .where(
-      and(
-        eq(owedWork.kind, "mcp_token_revocation"),
-        eq(owedWork.organizationId, organizationId),
-      ),
-    )
-    .returning({ payload: owedWork.payload });
+  const waiting = await settleRows(
+    tx,
+    and(
+      eq(owedWork.kind, "mcp_token_revocation"),
+      eq(owedWork.organizationId, organizationId),
+    ),
+    { type: "remove" },
+  );
   return waiting.flatMap(({ payload }) => {
     const read = v.safeParse(OWED_WORK_PAYLOADS.mcp_token_revocation, payload);
     if (read.success) {
@@ -429,18 +436,16 @@ export const takeTokenRevocations = async (
 
 /** Removes the rows kept to their last moment, whatever was left to try. */
 const removeExpired = async (
-  db: Pick<SchedulerDb, "delete">,
+  db: Pick<SchedulerDb, "delete" | "update">,
 ): Promise<number> => {
-  // audit: skip - removing an ended row is internal coordination.
-  const expired = await db
-    .delete(owedWork)
-    .where(
-      and(
-        eq(owedWork.kind, "mcp_token_revocation"),
-        sql`(${owedWork.payload} ->> 'keepUntil')::timestamptz <= now()`,
-      ),
-    )
-    .returning({ kind: owedWork.kind });
+  const expired = await settleRows(
+    db,
+    and(
+      eq(owedWork.kind, "mcp_token_revocation"),
+      sql`(${owedWork.payload} ->> 'keepUntil')::timestamptz <= now()`,
+    ),
+    { type: "remove" },
+  );
   for (const { kind } of expired) {
     observeFailure(
       new OwedWorkAbandonedError({ message: "The row's time was up" }),

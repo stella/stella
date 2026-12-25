@@ -151,8 +151,14 @@ import {
   type RecordSecurityEmailDispatchOptions,
 } from "@/api/lib/email/security-email-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type {
+  OwedWork,
+  OwedWorkKey,
+  runOwedWork,
+} from "@/api/lib/idempotency/owed-work";
 import { fingerprintRequest } from "@/api/lib/idempotency/request-receipts";
 import { createSanctionsPublicReadDb } from "@/api/lib/lists/sanctions/read-db";
+import type { removeMcpConnector } from "@/api/lib/mcp-upstream/connector-removal";
 import type { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { createRootPoolWindow } from "@/api/lib/observability/root-pool-window";
@@ -556,6 +562,36 @@ export const removeOrgMember = async ({
     await removeInTransaction(tx, removal);
   });
 };
+
+type RemoveOrgMcpConnectorOptions = {
+  removal: Parameters<typeof removeMcpConnector>[1];
+  /** The connector's removal, which this module cannot import at runtime. */
+  removeInTransaction: typeof removeMcpConnector;
+};
+
+/** Removes one connector with every member's connection to it, in one transaction. */
+export const removeOrgMcpConnector = async ({
+  removal,
+  removeInTransaction,
+}: RemoveOrgMcpConnectorOptions) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await removeInTransaction(tx, removal),
+  );
+
+type RunOwnerOwedWorkOptions = {
+  work: OwedWork;
+  key: OwedWorkKey;
+  /** The owed work's runner, which this module cannot import at runtime. */
+  runOwedWork: typeof runOwedWork;
+};
+
+/** Attempts one recorded piece of work after its request has ended. */
+export const runOwnerOwedWork = async ({
+  work,
+  key,
+  runOwedWork: attempt,
+}: RunOwnerOwedWorkOptions) => await attempt(rootDb, work, key);
 
 /** The auto-connect issuers: deny-stella control-plane rows, owner only. */
 export const readOrgAutoConnectSettings = async (

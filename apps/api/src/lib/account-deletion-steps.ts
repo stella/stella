@@ -82,7 +82,6 @@ import {
   mcpUserConnections,
   mcpWebHandoff,
   outboundActions,
-  owedWork,
   pdfSigningSessions,
   pendingUploads,
   pushDevices,
@@ -402,7 +401,6 @@ export const revokeOAuthTokensAndGrants = async (
 
 export const DELETE_CONNECTED_CREDENTIALS_TABLES = [
   mcpUserConnections,
-  owedWork,
   mcpOAuthState,
   sharepointConnections,
   sharepointOAuthState,

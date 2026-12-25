@@ -466,7 +466,7 @@ if (!databaseUrl || !enabled) {
                   row.organizationId === organizationId &&
                   row.userId === userId,
               )
-              .map((row) =>
+              .map((row): unknown =>
                 expect.objectContaining({
                   kind: "mcp_token_revocation",
                   sourceId: row.id,

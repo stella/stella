@@ -4,7 +4,6 @@ import * as v from "valibot";
 import { mcpConnectorRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { startOwedWork } from "@/api/lib/idempotency/owed-work";
@@ -35,25 +34,16 @@ const deleteMcpConnection = createSafeRootHandler(
     user,
   }) {
     const deleted = yield* Result.await(
-      safeDb(async (tx) => {
-        const rows = await removeMcpConnections(tx, {
-          scope: "connection",
-          connectionId: requestParams.connectionId,
-          organizationId: session.activeOrganizationId,
-          userId: user.id,
-        });
-        const row = rows.at(0);
-        if (row) {
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.DELETE,
-            resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
-            resourceId: row.connectionId,
-            workspaceId: null,
-            metadata: { connectorId: row.connectorId },
-          });
-        }
-        return rows;
-      }),
+      safeDb(
+        async (tx) =>
+          await removeMcpConnections(tx, {
+            scope: "connection",
+            connectionId: requestParams.connectionId,
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+            recordAuditEvent,
+          }),
+      ),
     );
 
     const connection = deleted.at(0);
@@ -61,6 +51,7 @@ const deleteMcpConnection = createSafeRootHandler(
       return Result.err(
         new HandlerError({
           status: 404,
+          code: "mcp_connection_not_found",
           message: "MCP connection not found",
         }),
       );

@@ -188,7 +188,9 @@ const dependencies = {
   enqueuePdfDerivativeOrMarkFailed: pdfDerivativeMock,
   enqueueImageThumbnailOrMarkFailed: thumbnailDerivativeMock,
   oweWork: oweWorkMock,
-  startOwedWork: startOwedWorkMock,
+  startOwedWork: (work, start) => {
+    void startOwedWorkMock(work, start);
+  },
   broadcast: (workspaceId, event) => {
     void broadcastMock(workspaceId, event);
   },

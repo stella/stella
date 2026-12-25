@@ -105,7 +105,7 @@ const createMock = ({
     insert: (table: unknown) => ({
       values: (values: Record<string, unknown>[]) => {
         if (table === owedWork) {
-          owed.push(values);
+          owed.push(...values);
         }
         return {
           onConflictDoUpdate: () => ({

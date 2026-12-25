@@ -286,7 +286,7 @@ describe("createTaskHandler validation", () => {
             storedNames.push(values["name"]);
           }
           if (table === owedWork) {
-            owed.push(values);
+            owed.push(...[values].flat());
           }
           return table === entityVersions
             ? entityVersionInsertResult(values)
@@ -350,7 +350,7 @@ describe("createTaskHandler validation", () => {
           values: Record<string, unknown> | Record<string, unknown>[],
         ) => {
           if (table === owedWork) {
-            owed.push(values);
+            owed.push(...[values].flat());
           }
           return table === entityVersions
             ? entityVersionInsertResult(values)

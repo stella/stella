@@ -25,6 +25,7 @@ import { createConnectMcpConnectorHandler } from "@/api/handlers/mcp-connectors/
 import { saveOAuthConnection } from "@/api/handlers/mcp-connectors/oauth-callback";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { recordMcpAuthorizationReview } from "@/api/lib/mcp-upstream/authorization-review";
 import { removeMcpConnector } from "@/api/lib/mcp-upstream/connector-removal";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -276,13 +277,14 @@ describe.skipIf(!runPostgresTests)("removing a connector", () => {
             await Promise.race([gateHeld.promise, held]);
             const removal = Result.tryPromise(
               async () =>
-                await removeMcpConnector(
-                  {
-                    organizationId: scene.organizationId,
-                    slug: scene.slug,
-                    recordAuditEvent: auditRecorderDouble(),
-                  },
+                await withAggregateTransaction(
                   admin.db,
+                  async (tx) =>
+                    await removeMcpConnector(tx, {
+                      organizationId: scene.organizationId,
+                      slug: scene.slug,
+                      recordAuditEvent: auditRecorderDouble(),
+                    }),
                 ),
             );
             let written: Promise<string> | undefined;

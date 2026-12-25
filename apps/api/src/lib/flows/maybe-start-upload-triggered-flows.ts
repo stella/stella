@@ -4,7 +4,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { sha256Hex } from "@stll/sha256/bun";
 import { uuidV8FromSha256Hex } from "@stll/uuid-codec";
 
-import type { rootDb } from "@/api/db/root";
 import { flowDefinitions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
@@ -18,6 +17,7 @@ import {
 } from "@/api/lib/flows/start-automated-flow-run";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedFlowRunId } from "@/api/lib/safe-id-boundaries";
+import type { SchedulerDb } from "@/api/lib/scheduler/types";
 
 /**
  * File-upload automation trigger. The USER upload handlers owe it to every new
@@ -71,7 +71,7 @@ export const maybeStartUploadTriggeredFlows = async (
     organizationId,
     fileName,
   }: MaybeStartUploadTriggeredFlowsArgs,
-  database: Pick<typeof rootDb, "query" | "select" | "transaction">,
+  database: Pick<SchedulerDb, "query" | "select" | "transaction">,
 ): Promise<Result<void, UploadFlowsStartError>> => {
   const definitionsResult = await Result.tryPromise({
     try: async () => {

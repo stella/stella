@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { removeOrgMcpConnector } from "@/api/db/root";
+import { toSafeDbError } from "@/api/db/safe-db";
 import { mcpConnectorRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -22,7 +24,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Serialized inside removeMcpConnector via withAggregateTransaction and withAggregateLock on mcpConnector.",
+      "Serialized inside removeOrgMcpConnector via withAggregateTransaction and withAggregateLock on mcpConnector.",
   },
 } satisfies HandlerConfig;
 
@@ -32,17 +34,15 @@ const deleteMcpConnector = createSafeRootHandler(
     const removed = yield* Result.await(
       Result.tryPromise({
         try: async () =>
-          await removeMcpConnector({
-            organizationId: session.activeOrganizationId,
-            slug,
-            recordAuditEvent,
+          await removeOrgMcpConnector({
+            removal: {
+              organizationId: session.activeOrganizationId,
+              slug,
+              recordAuditEvent,
+            },
+            removeInTransaction: removeMcpConnector,
           }),
-        catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "The MCP connector could not be removed",
-            cause,
-          }),
+        catch: toSafeDbError,
       }),
     );
     if (removed === null) {

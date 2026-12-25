@@ -28,7 +28,11 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import {
+  createMembershipSafeDb,
+  createScopedDb,
+  markRlsDatabase,
+} from "@/api/db/scoped";
 import { env } from "@/api/env";
 import createItemComment from "@/api/handlers/lists/items/comments/create";
 import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
@@ -38,6 +42,7 @@ import finalizeUpload from "@/api/handlers/uploads/update";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createVersionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
+import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import * as flowQueue from "@/api/lib/flows/flow-run-queue";
 import {
   defineOwedWork,
@@ -62,6 +67,7 @@ import {
 } from "@/api/lib/scheduler/tasks/owed-work";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { grantedFeatureSnapshot } from "@/api/tests/helpers/feature-grants";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
@@ -111,12 +117,23 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+const featureAccessSnapshot = () =>
+  grantedFeatureSnapshot({ organizationId: ids.orgA, userId: ids.userA1 }, [
+    LEGAL_LISTS_FEATURE_ID,
+  ]);
+
 const memberDb = () =>
-  asTestRaw<SafeDb>(createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+  asTestRaw<SafeDb>(
+    createMembershipSafeDb(testDb, {
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      serverValidatedWorkspaceIds: [ids.wsA1],
+      featureAccessSnapshot: featureAccessSnapshot(),
+    }),
+  );
 
 const member = () => ({
   audit: async () => undefined,
-  recordAuditEvent: async () => undefined,
   getAccessibleWorkspaces: async () => [
     { id: ids.wsA1, status: "active" as const },
   ],
@@ -128,6 +145,7 @@ const member = () => ({
   safeDb: memberDb(),
   scopedDb: createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   session: { activeOrganizationId: ids.orgA },
+  featureAccessSnapshot: featureAccessSnapshot(),
   user: { id: ids.userA1 },
   workspaceId: ids.wsA1,
 });
@@ -256,7 +274,7 @@ test("a flow an upload triggers starts later, once", async () => {
 
     // The process ended after the start and before the row was removed.
     await testDb.transaction(async (tx) => {
-      await oweWork(tx, {
+      await oweWork(testTransaction(tx), {
         kind: "upload_flows",
         sourceId: entityId,
         organizationId: ids.orgA,
@@ -305,7 +323,10 @@ test("a version gets its word counts later", async () => {
   await runDue(
     createOwedWorkTask({
       version_diff: createVersionDiffWork((options) =>
-        createRootScopedDb(options, executeRowsDatabase(testDb)),
+        createRootScopedDb(
+          options,
+          markRlsDatabase(executeRowsDatabase(testDb)),
+        ),
       ),
     }),
   );
@@ -366,6 +387,7 @@ test("a colleague a comment mentions is told later, once", async () => {
         }),
       ),
   );
+  expect(comment).toEqual({ id: expect.any(String) });
   if (!("id" in comment)) {
     return panic("The comment was refused", comment);
   }
@@ -384,7 +406,7 @@ test("a colleague a comment mentions is told later, once", async () => {
 
   // The process ended after the notification and before the row was removed.
   await testDb.transaction(async (tx) => {
-    await oweWork(tx, {
+    await oweWork(testTransaction(tx), {
       kind: "list_comment_mention",
       sourceId: commentId,
       organizationId: ids.orgA,
@@ -550,7 +572,7 @@ test("work of a matter that was archived, or is another organization's, ends unr
   const mention = async (organizationId: SafeId<"organization">) => {
     const commentId = createSafeId<"legalListItemComment">();
     await testDb.transaction(async (tx) => {
-      await oweWork(tx, {
+      await oweWork(testTransaction(tx), {
         kind: "list_comment_mention",
         sourceId: commentId,
         organizationId,
@@ -701,7 +723,7 @@ test("a deleted account's tokens are revoked later, and leave when their time is
 test("work that keeps failing is given up after its attempts", async () => {
   const commentId = createSafeId<"legalListItemComment">();
   await testDb.transaction(async (tx) => {
-    await oweWork(tx, {
+    await oweWork(testTransaction(tx), {
       kind: "list_comment_mention",
       sourceId: commentId,
       organizationId: ids.orgA,

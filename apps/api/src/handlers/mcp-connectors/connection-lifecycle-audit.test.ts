@@ -59,7 +59,7 @@ const baseContext = ({
   user: { id: userId },
   memberRole: sessionMemberRole("member"),
   recordAuditEvent: async (_tx: unknown, event: unknown) => {
-    audits.push(event);
+    audits.push(...[event].flat());
     await Promise.resolve();
   },
 });
@@ -264,11 +264,28 @@ describe("per-user MCP connection audit trail", () => {
         audits,
         safeDb: async (operation) =>
           Result.ok(
-            await operation(
-              chainResolving({
-                returning: [{ userConnectionId: connectionId, connectorId }],
+            await operation({
+              ...chainResolving({
+                // Never signed in, so there is no token to revoke.
+                returning: [
+                  {
+                    id: connectionId,
+                    connectorId,
+                    organizationId,
+                    userId,
+                    responseDisposition: "normal",
+                    accessTokenEncrypted: null,
+                    accessTokenIv: null,
+                    refreshTokenEncrypted: null,
+                    refreshTokenIv: null,
+                    authorizationServerUrl: null,
+                  },
+                ],
               }),
-            ),
+              select: () => ({
+                from: () => ({ where: async () => await Promise.resolve([]) }),
+              }),
+            }),
           ),
       }),
       params: { connectionId },

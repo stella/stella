@@ -47,6 +47,8 @@ const withCredentialTables = async (
     try {
       for (const table of [
         ...DELETE_CONNECTED_CREDENTIALS_TABLES,
+        // The tokens a provider is still to take back.
+        owedWork,
         // Read for what a revocation needs.
         mcpConnectors,
         mcpConnectorAuthorizationReviews,

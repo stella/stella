@@ -8,8 +8,10 @@ import {
   mcpUserConnections,
   owedWork,
 } from "@/api/db/schema";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { defineOwedWork, drainOwedWork } from "@/api/lib/idempotency/owed-work";
 import { removeMcpConnector } from "@/api/lib/mcp-upstream/connector-removal";
 import { OWED_WORKS } from "@/api/lib/scheduler/tasks/owed-work";
@@ -23,6 +25,12 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const AUTHORIZATION_SERVER = "https://auth.example.test";
+
+const remove = async (options: Parameters<typeof removeMcpConnector>[1]) =>
+  await withAggregateTransaction(
+    executeRowsDatabase(testDb),
+    async (tx) => await removeMcpConnector(tx, options),
+  );
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -91,25 +99,28 @@ test("a removed connector leaves every member's tokens for revocation, once", as
     await connect(removed.id, ids.orgA, ids.userA2),
   ];
   const other = await connect(kept.id, ids.orgA, ids.userA1);
-  const audited: unknown[] = [];
+  const audited: Parameters<AuditRecorder>[1][] = [];
 
   const answer = await withLostCommitEffects(
     async () =>
-      await removeMcpConnector(
-        {
-          organizationId: ids.orgA,
-          slug: removed.slug,
-          recordAuditEvent: async (_tx, event) => {
-            audited.push(event);
-            await Promise.resolve();
-          },
+      await remove({
+        organizationId: ids.orgA,
+        slug: removed.slug,
+        recordAuditEvent: async (_tx, event) => {
+          audited.push(event);
+          await Promise.resolve();
         },
-        executeRowsDatabase(testDb),
-      ),
+      }),
   );
 
   expect(answer).toEqual({ slug: removed.slug });
-  expect(audited).toHaveLength(1);
+  // Each member's connection has an entry of its own beside the connector's.
+  expect(
+    audited
+      .flat()
+      .map((event) => event.resourceId)
+      .toSorted(),
+  ).toEqual([...connections, ids.orgA].toSorted());
   expect(
     await testDb.$count(mcpConnectors, eq(mcpConnectors.id, removed.id)),
   ).toBe(0);
@@ -159,14 +170,11 @@ test("a removed connector leaves every member's tokens for revocation, once", as
 test("a removed connector's tokens leave when their time is up", async () => {
   const removed = await connector(ids.orgA);
   await connect(removed.id, ids.orgA, ids.userA1);
-  await removeMcpConnector(
-    {
-      organizationId: ids.orgA,
-      slug: removed.slug,
-      recordAuditEvent: async () => await Promise.resolve(),
-    },
-    executeRowsDatabase(testDb),
-  );
+  await remove({
+    organizationId: ids.orgA,
+    slug: removed.slug,
+    recordAuditEvent: async () => await Promise.resolve(),
+  });
   expect(await testDb.$count(owedWork)).toBe(1);
   await testDb.update(owedWork).set({
     payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() - interval '1 second')`,
@@ -194,14 +202,11 @@ test("a connector of another organization is not found and nothing is removed", 
   const foreign = await connector(ids.orgB);
   const connection = await connect(foreign.id, ids.orgB, ids.userA1);
 
-  const answer = await removeMcpConnector(
-    {
-      organizationId: ids.orgA,
-      slug: foreign.slug,
-      recordAuditEvent: async () => await Promise.resolve(),
-    },
-    executeRowsDatabase(testDb),
-  );
+  const answer = await remove({
+    organizationId: ids.orgA,
+    slug: foreign.slug,
+    recordAuditEvent: async () => await Promise.resolve(),
+  });
 
   expect(answer).toBeNull();
   expect(

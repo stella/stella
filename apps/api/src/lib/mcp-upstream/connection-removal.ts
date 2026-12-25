@@ -10,6 +10,8 @@ import {
   mcpOAuthClients,
   mcpUserConnections,
 } from "@/api/db/schema";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   limitTokenRevocations,
@@ -28,20 +30,22 @@ type McpConnectionRemoval =
       connectionId: SafeId<"mcpUserConnection">;
       organizationId: SafeId<"organization">;
       userId: SafeId<"user">;
+      recordAuditEvent: AuditRecorder;
     }
-  /** A person leaves an organization. */
+  /** A person leaves an organization, which has its own audit entry. */
   | {
       scope: "member";
       organizationId: SafeId<"organization">;
       userId: SafeId<"user">;
     }
-  /** A person's account is deleted. */
+  /** A person's account is deleted, which has its own audit entry. */
   | { scope: "account"; userId: SafeId<"user"> }
   /** An organization removes a connector. */
   | {
       scope: "connector";
       connectorId: SafeId<"mcpConnector">;
       organizationId: SafeId<"organization">;
+      recordAuditEvent: AuditRecorder;
     };
 
 const removedConnections = (removal: McpConnectionRemoval) => {
@@ -218,12 +222,13 @@ type DeletedMcpConnections = {
 };
 
 const deleteMcpConnections = async (
-  tx: Pick<Transaction, "delete" | "select">,
+  tx: Transaction,
   where: SQL,
+  /** Null when the act that removes the connections has its own entry. */
+  recordAuditEvent: AuditRecorder | null,
 ): Promise<DeletedMcpConnections> => {
   const removed: DeletedMcpConnections["removed"] = [];
   const owed: DeletedMcpConnections["owed"] = [];
-  // audit: skip - the caller audits the disconnect, the departure, the removal or the deletion.
   const rows = await tx.delete(mcpUserConnections).where(where).returning({
     id: mcpUserConnections.id,
     connectorId: mcpUserConnections.connectorId,
@@ -255,6 +260,18 @@ const deleteMcpConnections = async (
       }
     }
   }
+  if (recordAuditEvent !== null && removed.length > 0) {
+    await recordAuditEvent(
+      tx,
+      removed.map(({ connectionId, connectorId }) => ({
+        action: AUDIT_ACTION.DELETE,
+        resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
+        resourceId: connectionId,
+        workspaceId: null,
+        metadata: { connectorId },
+      })),
+    );
+  }
   return { removed, owed };
 };
 
@@ -264,13 +281,14 @@ const deleteMcpConnections = async (
  * already waiting for revocation included, for one attempt after its commit.
  */
 export const removeOrganizationMcpConnections = async (
-  tx: Pick<Transaction, "delete" | "select">,
+  tx: Transaction,
   organizationId: SafeId<"organization">,
 ): Promise<TokenRevocation[]> => {
   const waiting = await takeTokenRevocations(tx, organizationId);
   const { owed } = await deleteMcpConnections(
     tx,
     eq(mcpUserConnections.organizationId, organizationId),
+    null,
   );
   return [...waiting, ...owed.map(({ payload }) => payload)];
 };
@@ -282,13 +300,16 @@ export const removeOrganizationMcpConnections = async (
  * with those already waiting, are kept for a limited time.
  */
 export const removeMcpConnections = async (
-  tx: Pick<Transaction, "delete" | "insert" | "select" | "update">,
+  tx: Transaction,
   removal: McpConnectionRemoval,
 ): Promise<RemovedMcpConnection[]> => {
   const { removed, owed } = await deleteMcpConnections(
     tx,
     // Without a condition the delete would reach every connection.
     removedConnections(removal) ?? panic("A removal names its connections"),
+    removal.scope === "connection" || removal.scope === "connector"
+      ? removal.recordAuditEvent
+      : null,
   );
   await oweWorkRows(
     tx,
