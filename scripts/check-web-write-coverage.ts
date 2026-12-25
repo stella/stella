@@ -404,13 +404,13 @@ const changesMutation = (mutation: string): boolean =>
     ),
   );
 
-const webWrites = async ({
+const webWrites = ({
   auth,
   routes,
 }: {
   auth: readonly ServedRoute[];
   routes: readonly ServedRoute[];
-}): Promise<WebWrite[]> => {
+}): WebWrite[] => {
   const files = [...new Bun.Glob(WEB_SOURCES).scanSync({ cwd: ROOT })].toSorted(
     compareCodeUnit,
   );
@@ -501,7 +501,7 @@ const main = async (): Promise<number> => {
   );
   const auth = await authRoutes();
   const routes = await servedRoutes();
-  const writes = await webWrites({ auth, routes });
+  const writes = webWrites({ auth, routes });
   const gapsFile = path.join(ROOT, RESOURCE_GAPS);
   const gaps = await resourceGaps(routes);
   let reasons = v.parse(

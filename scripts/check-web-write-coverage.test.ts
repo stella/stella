@@ -917,11 +917,14 @@ describe("what a mutation names and its routes announce", () => {
     resources,
   });
 
-  test("the routes of a mutation announce together exactly what it names", () => {
+  test("each route of a mutation announces exactly what it names", () => {
     expect(
       gapsOf({
         names: ["entity", "field"],
-        announcements: [announces("entity"), announces("field", "entity")],
+        announcements: [
+          announces("entity", "field"),
+          announces("field", "entity"),
+        ],
       }),
     ).toEqual([]);
   });
@@ -932,7 +935,19 @@ describe("what a mutation names and its routes announce", () => {
         names: ["entity", "field"],
         announcements: [announces("entity", "contact")],
       }),
-    ).toEqual(["saveTask missing field", "saveTask unnamed contact"]);
+    ).toEqual([
+      "saveTask missing field PUT /tasks/:/0",
+      "saveTask unnamed contact",
+    ]);
+  });
+
+  test("a route that lacks a resource is a gap beside one that has it", () => {
+    expect(
+      gapsOf({
+        names: ["entity", "field"],
+        announcements: [announces("entity", "field"), announces("entity")],
+      }),
+    ).toEqual(["saveTask missing field PUT /tasks/:/1"]);
   });
 
   test("a route that declares nothing is a gap even beside one that covers it", () => {
@@ -947,13 +962,13 @@ describe("what a mutation names and its routes announce", () => {
   test("a route that announces nothing leaves what the mutation names missing", () => {
     expect(
       gapsOf({ names: ["entity"], announcements: [{ type: "none" }] }),
-    ).toEqual(["saveTask missing entity"]);
+    ).toEqual(["saveTask missing entity PUT /tasks/:/0"]);
     expect(
       gapsOf({
         names: ["entity"],
         announcements: [{ type: "none" }, announces("entity")],
       }),
-    ).toEqual([]);
+    ).toEqual(["saveTask missing entity PUT /tasks/:/0"]);
   });
 
   test("a route the API does not serve is a gap", () => {
@@ -962,14 +977,15 @@ describe("what a mutation names and its routes announce", () => {
     ]);
   });
 
-  test("the auth server may announce what the handlers do not", () => {
+  test("a handler route beside an auth endpoint owes what the mutation names", () => {
     expect(
       gapsOf({
         names: ["user", "entity"],
         announcements: [announces("entity")],
         authWrite: true,
       }),
-    ).toEqual([]);
+    ).toEqual(["saveTask missing user PUT /tasks/:/0"]);
+    // The auth server announces its own writes; no handler declares them.
     expect(
       gapsOf({ names: ["user"], announcements: [], authWrite: true }),
     ).toEqual([]);
@@ -1044,5 +1060,8 @@ describe("what a mutation names and its routes announce", () => {
     expect(mutationLines(source, "save")).toEqual([3, 4, 5]);
     expect(mutationLines(source, "close")).toEqual([6, 7, 8]);
     expect(mutationLines(source, "remove")).toEqual([]);
+    expect(() =>
+      mutationLines("const mutations = {\n  open: {\n", "open"),
+    ).toThrow('The member "open" has no closing line');
   });
 });
