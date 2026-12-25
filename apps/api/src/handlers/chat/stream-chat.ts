@@ -146,6 +146,7 @@ import {
 import type {
   ChatTurnRun,
   ChatTurnStoredSettlement,
+  ReleasedTurnPersistence,
 } from "@/api/handlers/chat/chat-turn-run";
 import {
   chatTurnRunCutOf,
@@ -323,7 +324,10 @@ import {
   withProviderStreamContract,
   withRunToolCallIds,
 } from "@/api/lib/chat/provider-stream-contract";
-import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import {
+  type ChatRefRegistry,
+  getCompleteRefTextPrefixLength,
+} from "@/api/lib/chat/ref-registry";
 import { createChatRunLog } from "@/api/lib/chat/run-log";
 import {
   type ChatStreamProcessor,
@@ -453,6 +457,16 @@ export type StreamChatFinishEvent = StreamedTurnEnd & {
   handedAnswer: ChatMessage | undefined;
 };
 
+/** The answer so far of a run released to another task. */
+export type StreamChatReleaseEvent = {
+  /**
+   * The stored answer the run went on with, as the run was handed it; absent
+   * when the run started one.
+   */
+  handedAnswer: ChatMessage | undefined;
+  responseMessage: PersistableChatMessage;
+};
+
 type StreamChatProps = {
   visualOrigin?: Pick<VisualResourceOrigin, "accepts"> | undefined;
   /** What answers the turn; only a cloud turn has models to answer it with. */
@@ -474,6 +488,10 @@ type StreamChatProps = {
    * that, not the outcome it proposed.
    */
   onFinish: (event: StreamChatFinishEvent) => Promise<ChatTurnStoredSettlement>;
+  /** Store the answer so far of a turn released to another task. */
+  onRelease: (
+    event: StreamChatReleaseEvent,
+  ) => Promise<Result<ReleasedTurnPersistence, unknown>>;
   /** What the client is shown of the history `messages` came from. */
   storedHistory: StoredHistory;
   organizationId: SafeId<"organization">;
@@ -997,6 +1015,7 @@ export const streamChat = async ({
   owningAssistantMessageId,
   onFinish,
   offer,
+  onRelease,
   organizationId,
   modelAdmission,
   promptCacheKey,
@@ -1341,6 +1360,7 @@ export const streamChat = async ({
     initialMessages: turnHistory.value.forRun,
     latestMessageId,
     onFinish,
+    onRelease,
     organizationId,
     owningAssistantMessageId,
     resolveAssistantTextRefs,
@@ -1573,6 +1593,7 @@ type ProduceChatTurnOptions = {
   resolveAssistantToolOutputRefs: AssistantToolOutputRefResolver | undefined;
   resolveAssistantValueRefs: AssistantValueRefResolver | undefined;
   onFinish: StreamChatProps["onFinish"];
+  onRelease: StreamChatProps["onRelease"];
 };
 
 // A handoff keeps the skill IDs for the next task. The completed message
@@ -1616,10 +1637,31 @@ const turnSettlementHandlers = ({
   },
 });
 
+const readTurnTiming = async ({
+  execution,
+  safeDb,
+  threadId,
+}: {
+  execution: ProduceChatTurnOptions["run"]["execution"];
+  safeDb: ProduceChatTurnOptions["safeDb"];
+  threadId: ProduceChatTurnOptions["threadId"];
+}): Promise<ReadOutcome<ChatTurnTiming | null>> => {
+  const timing = await readChatTurnTiming({ execution, safeDb });
+  if (Result.isError(timing)) {
+    observeFailure(timing.error, {
+      sink: TIMING_READ_FAILURE,
+      ctx: { threadId },
+    });
+    return readUnavailable({ kind: "thrown", error: timing.error });
+  }
+  return readPresent(timing.value);
+};
+
 /**
  * Turn a run's source into what the run produces: the chunks its viewers
  * see, stored in the run's log under the run's execution, with the turn
- * settled through `onFinish` once the source ends. The same for a turn a
+ * settled through `onFinish`, or released through `onRelease`, once the
+ * source ends. The same for a turn a
  * request starts and for one a task adopts, so both store and show a turn
  * alike; only who delivers the output differs (`ChatTurnRun.produce` or
  * `ChatTurnRun.pump`).
@@ -1635,6 +1677,7 @@ export const produceChatTurn = ({
   initialMessages: preparedMessageList,
   latestMessageId,
   onFinish,
+  onRelease,
   organizationId,
   owningAssistantMessageId,
   resolveAssistantTextRefs,
@@ -1744,7 +1787,15 @@ export const produceChatTurn = ({
   const finishSettlement = async () => {
     const { event, release } = settlement;
     if (release !== undefined) {
-      settlement.finished ??= run.settleHandOver(release);
+      settlement.finished ??= run.settleHandOver(
+        async () =>
+          await onRelease({
+            handedAnswer: preparedMessageList.find(
+              ({ id }) => id === owningAssistantMessageId,
+            ),
+            responseMessage: release,
+          }),
+      );
       await settlement.finished;
       return;
     }
@@ -1780,20 +1831,8 @@ export const produceChatTurn = ({
     await settlement.finished;
   };
 
-  const readTiming = async (): Promise<ReadOutcome<ChatTurnTiming | null>> => {
-    const timing = await readChatTurnTiming({
-      execution: run.execution,
-      safeDb,
-    });
-    if (Result.isError(timing)) {
-      observeFailure(timing.error, {
-        sink: TIMING_READ_FAILURE,
-        ctx: { threadId },
-      });
-      return readUnavailable({ kind: "thrown", error: timing.error });
-    }
-    return readPresent(timing.value);
-  };
+  const readTiming = async () =>
+    await readTurnTiming({ execution: run.execution, safeDb, threadId });
 
   const providerWaitStartedAt = performance.now();
   const observedOutput = observeChatOutputStages({
@@ -3220,7 +3259,8 @@ type ProcessServerChatStreamProps = {
    * released needs it.
    */
   onRelease?:
-    ((answer: PersistableChatMessage) => Promise<void> | void) | undefined;
+    | ((responseMessage: PersistableChatMessage) => Promise<void> | void)
+    | undefined;
   /**
    * What the turn answered before this read: nothing, or the answer a read
    * released to another task stored, which this read continues. A released
@@ -5525,12 +5565,12 @@ const createOutgoingChunkTransformer = ({
   // the anonymizer, and a `#stella-` href for the ref resolver and the stamp.
   const completeTextPrefixLength = (buffer: string): number => {
     if (boundary.type !== "anonymized") {
-      return getResolvedTextPrefixLength(buffer);
+      return getCompleteRefTextPrefixLength(buffer);
     }
     const deanonymisable = getDeanonymisablePrefixLength(buffer);
     return !holdStellaHrefs
       ? deanonymisable
-      : Math.min(deanonymisable, getResolvedTextPrefixLength(buffer));
+      : Math.min(deanonymisable, getCompleteRefTextPrefixLength(buffer));
   };
 
   // Chunk events carry no END of their own: a message's chunks run until a
@@ -5561,7 +5601,7 @@ const createOutgoingChunkTransformer = ({
       return [...closed, chunk];
     }
     const buffer = `${openChunkMessage?.text ?? ""}${chunk.delta}`;
-    const prefixLength = getResolvedTextPrefixLength(buffer);
+    const prefixLength = getCompleteRefTextPrefixLength(buffer);
     openChunkMessage = { first, text: buffer.slice(prefixLength) };
     return prefixLength === 0
       ? closed
@@ -5764,42 +5804,6 @@ const createOutgoingChunkTransformer = ({
   };
 
   return transform;
-};
-
-const STELLA_REF_MARKER = "#stella-";
-
-/** Where a tail that may still grow into `#stella-` begins (`#st`, `#stella`). */
-const partialMarkerTailStart = (text: string): number => {
-  for (
-    let length = Math.min(STELLA_REF_MARKER.length - 1, text.length);
-    length > 0;
-    length -= 1
-  ) {
-    if (STELLA_REF_MARKER.startsWith(text.slice(-length))) {
-      return text.length - length;
-    }
-  }
-  return text.length;
-};
-
-/**
- * An href followed only by spacing, or by a link title the closing paren has
- * not ended yet (`"…`, `"…"`): the title may be the passage a document link
- * quotes, which the stamp reads whole with its paren
- * (`document-passage-citations.ts`).
- */
-const OPEN_LINK_TITLE = /^[^\s)]*[ \t]+(?:"[^"\n]{0,2000}(?:"[ \t]*)?)?$/u;
-
-const getResolvedTextPrefixLength = (text: string): number => {
-  const markerIndex = text.lastIndexOf(STELLA_REF_MARKER);
-  if (markerIndex === -1) {
-    return partialMarkerTailStart(text);
-  }
-
-  const markerSuffix = text.slice(markerIndex);
-  return /[\s)]/u.test(markerSuffix) && !OPEN_LINK_TITLE.test(markerSuffix)
-    ? partialMarkerTailStart(text)
-    : markerIndex;
 };
 
 const PARTIAL_PLACEHOLDER_TAIL = /\[[A-Z][A-Z0-9_]*$|\[$/u;

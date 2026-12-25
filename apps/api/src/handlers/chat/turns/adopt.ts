@@ -42,6 +42,7 @@ import { admitChatSideModels } from "@/api/handlers/chat/turn-place";
 import {
   type CompletedTurnFollowUps,
   loadStoredTurnSettlement,
+  persistReleasedTurn,
   persistStreamedTurn,
   type StreamedTurnSettlementContext,
 } from "@/api/handlers/chat/turns/settle";
@@ -612,6 +613,7 @@ const adoptChatTurn = async ({
             steps: dependencies.followUps ?? ADOPTED_TURN_FOLLOW_UP_STEPS,
           }),
       }),
+    onRelease: async (event) => await persistReleasedTurn({ context, event }),
   });
   await run.pump(production.output, production.durability);
   return { type: "adopted" };

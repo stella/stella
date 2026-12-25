@@ -334,6 +334,7 @@ import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availabilit
 import {
   type AssistantTurnFailure,
   type CompletedTurnFollowUps,
+  persistReleasedTurn,
   persistStreamedTurn,
   type StreamedTurnPersistence,
   type StreamedTurnSettlementContext,
@@ -4214,6 +4215,11 @@ export const createSendMessage = (
                       runFollowUps: async (followUps) =>
                         await runCompletedTurnFollowUps(run, followUps),
                       threadId: body.threadId,
+                    }),
+                  onRelease: async (event) =>
+                    await persistReleasedTurn({
+                      context: settlementContext,
+                      event,
                     }),
                   organizationId: session.activeOrganizationId,
                   promptCacheKey: chatContext.promptCacheKey,
