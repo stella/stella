@@ -129,7 +129,7 @@ describe("the text of a page follows what the page shows", () => {
 
   test("a white shape over most of each letter is refused", async () => {
     const error = await refusal((page) => {
-      for (const [at, char] of [..."HMHMHM"].entries()) {
+      for (const [at, char] of Array.from("HMHMHM").entries()) {
         const x = 122 + at * 30;
         page.drawText(char, { x, y: 700, size: 24 });
         page.drawRectangle({

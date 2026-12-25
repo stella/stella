@@ -395,7 +395,6 @@ const textPagesOf = async (pdf: PdfDocument, pdfBytes: Uint8Array) => {
   for (let index = 0; index < pdf.pageCount && left > 0; index += 1) {
     // Drawing a page holds the thread. Timers, lease renewals and shutdown
     // signals get their turn before each one.
-    // oxlint-disable-next-line no-await-in-loop -- one page at a time by design
     await setImmediate();
     const page = readPage({ pdf, index, mostWork: left });
     if (page === null) {
