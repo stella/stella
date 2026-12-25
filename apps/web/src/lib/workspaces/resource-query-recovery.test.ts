@@ -273,7 +273,10 @@ test.each(REFRESH_ENTRIES)(
         scope: { type: "organization", organizationId: "other-organization" },
       },
     );
-    client.getQueryCache().build(client, otherFirm);
+    client.getQueryCache().build(client, {
+      queryKey: otherFirm.queryKey,
+      meta: otherFirm.meta,
+    });
     client.setQueryData(otherFirm.queryKey, 0);
 
     await run(client, captureSessionQueryOwner(client));
@@ -285,12 +288,13 @@ test.each(REFRESH_ENTRIES)(
 );
 
 test.each(REFRESH_ENTRIES)(
-  "$entry that names owned queries without an owner is reported, not dropped",
+  "$entry that names owned queries without an owner is reported once, not dropped",
   async ({ run }) => {
     const client = createClient();
     const view = activeProjection(client);
     const report = spyOn(getAnalytics(), "captureError");
     try {
+      await run(client);
       await run(client);
       expect(report).toHaveBeenCalledTimes(1);
       expect(view.reads()).toBe(0);
