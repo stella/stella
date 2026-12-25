@@ -9,6 +9,11 @@ import { locateLawCitations } from "@/api/handlers/legal-resolve/law";
 import { extractFrontmatterBlock } from "@/api/handlers/skills/proposals/frontmatter-guard";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  customerCompletionDeps,
+  generateCustomerObject,
+} from "@/api/lib/ai-execution/customer-completion";
 import {
   generateArtefact,
   readUnsourcedArtefact,
@@ -118,8 +123,9 @@ export const countRequests = (startCall: StartCall) => {
 
 /**
  * Asks the organization's own provider, with its own key. The request goes
- * there directly and never to a member's computer: the setting names the key
- * these drafts use, and each request is counted against its day.
+ * through the shared completion owner without an acting member, and therefore
+ * never to a computer: the setting names the key these drafts use, and each
+ * request is counted against its day.
  */
 const generateRevision = async ({
   organizationId,
@@ -153,47 +159,59 @@ const generateRevision = async ({
       await generateArtefact({
         generator: "apps/api/src/lib/agent-skills/law-proposal-draft.ts",
         sources: { decisionIds: [], inputs: [] },
-        generate: async () =>
-          await generateTanStackObjectForTask({
-            organizationId,
-            // Nobody asked for the draft: the watch starts it.
-            userId: null,
-            admission,
-            dataClass: "customer",
-            task: "short-text",
-            serviceTier: "flex",
-            managedAIResidency,
-            orgAIConfig,
-            tenantWorkspaceIds: [],
-            analytics: createTanStackAIAnalyticsCallbacks({
+        generate: async () => {
+          const { object } = await generateCustomerObject(
+            {
+              organizationId,
+              // Nobody asked for the draft: the watch starts it. The member is
+              // admitted and metered, but does not act.
+              userId: null,
+              admission: { ...admission, userId: null },
               dataClass: "customer",
-              feature: "skills.law_change",
-              modelTask: "short-text",
-              orgAIConfig,
-              modelTier: admission.modelTier,
-              traceId: Bun.randomUUIDv7(),
-              usageMetering: {
-                ...member,
-                safeDb,
-                actionType: "background",
-                serviceTier: "flex",
-                workspaceId: null,
-              },
-            }),
-            caching: resolveCaching({
-              promptCachingEnabled,
-              scopeKey: organizationId,
               task: "short-text",
-            }),
-            prompt,
-            system,
-            outputSchema: lawRevisionSchema,
-            deadlineMs: GENERATION_TIMEOUT_MS,
-            maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
-            beforeEachDispatch,
-            abortSignal:
-              signal === undefined ? lease : AbortSignal.any([signal, lease]),
-          }),
+              serviceTier: "flex",
+              managedAIResidency,
+              orgAIConfig,
+              orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+              storedChat: null,
+              tenantWorkspaceIds: [],
+              analytics: createTanStackAIAnalyticsCallbacks({
+                dataClass: "customer",
+                feature: "skills.law_change",
+                modelTask: "short-text",
+                orgAIConfig,
+                modelTier: admission.modelTier,
+                traceId: Bun.randomUUIDv7(),
+                usageMetering: {
+                  ...member,
+                  safeDb,
+                  actionType: "background",
+                  serviceTier: "flex",
+                  workspaceId: null,
+                },
+              }),
+              caching: resolveCaching({
+                promptCachingEnabled,
+                scopeKey: organizationId,
+                task: "short-text",
+              }),
+              prompt,
+              system,
+              outputSchema: lawRevisionSchema,
+              deadlineMs: GENERATION_TIMEOUT_MS,
+              maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
+              beforeEachDispatch,
+              abortSignal:
+                signal === undefined ? lease : AbortSignal.any([signal, lease]),
+            },
+            {
+              ...customerCompletionDeps(safeDb),
+              generateObject: async (cloud) =>
+                await generateTanStackObjectForTask(cloud),
+            },
+          );
+          return object;
+        },
       }),
   );
   if (admitted.isErr()) {

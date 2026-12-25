@@ -3,20 +3,30 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { and, asc, eq } from "drizzle-orm";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
+import { createTestClock } from "@stll/test-kit";
 
 import {
   agentSkillLawJobs,
   agentSkillProposals,
   agentSkills,
   auditLogs,
+  desktopRunnerRuns,
+  featureEnrolments,
   organizationSettings,
 } from "@/api/db/schema";
 import updateLawSuggestions from "@/api/handlers/organization-settings/law-suggestions/update";
 import reviewSkillProposal from "@/api/handlers/skills/proposals/review";
-import * as completion from "@/api/lib/ai-execution/customer-completion";
+import { actionComputerSide } from "@/api/lib/ai-execution/action-place";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
+import * as analytics from "@/api/lib/analytics/tanstack-ai";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
+import * as runnerRuntime from "@/api/lib/desktop-runner/runtime";
+import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import * as admission from "@/api/lib/rate-limit/model-action-admission";
 import { assertModelDispatchScope } from "@/api/lib/rate-limit/model-dispatch-admission";
 import * as provider from "@/api/lib/tanstack-ai-generate";
@@ -25,6 +35,12 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import {
+  connectCompletionComputer,
+  createComputerBell,
+  createComputerControl,
+  serveCompletions,
+} from "@/api/tests/helpers/completion-computer";
 import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
@@ -32,7 +48,8 @@ import {
   seedCitingSkill,
   takeLawSuggestions,
 } from "@/api/tests/helpers/law-suggestions";
-import { testModelActionAdmitter } from "@/api/tests/helpers/model-dispatch-admission";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { runSkillLawProposal } from "./law-proposals";
 import {
@@ -98,6 +115,37 @@ const worker = (fixture: Fixture, failing = false) => {
           return await Promise.resolve(LAW_REVISION);
         },
       }),
+  };
+};
+
+/** The member's own computer: agents are on, and it answers what it is asked. */
+const connectMemberComputer = async (db: GatedTestDb, member: RunOwner) => {
+  await db
+    .insert(featureEnrolments)
+    .values({ ...member, featureId: DESKTOP_RUNNER_FEATURE_ID });
+  const store = { db: asTestRaw<TestDatabase>(db), now: createTestClock().now };
+  const bell = createComputerBell();
+  const runBell = createLocalRunBell();
+  const binding = await connectCompletionComputer(store, member);
+  const runtime = spyOn(
+    runnerRuntime,
+    "getDesktopRunnerControl",
+  ).mockReturnValue({
+    control: createComputerControl(store, bell),
+    runBell,
+  });
+  const { received, stop } = serveCompletions(store, {
+    binding,
+    behaviours: { type: "answer", text: JSON.stringify(LAW_REVISION) },
+    runBell,
+    bell,
+  });
+  return {
+    received,
+    stop: async () => {
+      runtime.mockRestore();
+      await stop();
+    },
   };
 };
 
@@ -194,31 +242,41 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         await fixture.history.publish();
         await fixture.watch();
         const [signalId = panic("Missing signal")] = await fixture.signalIds();
-        const keys: unknown[] = [];
-        const spies = [
-          spyOn(admission, "createModelActionAdmitter").mockReturnValue(
-            testModelActionAdmitter(
-              organizationId,
-              "skills.suggest-improvements",
-            ),
-          ),
-          spyOn(provider, "generateTanStackObjectForTask").mockImplementation(
-            async (options) => {
-              // As the generation layer does before it resolves a model.
-              assertModelDispatchScope(options);
-              expect(options.userId).toBeNull();
-              await runDispatchCheck(options.beforeEachDispatch);
-              keys.push(options.orgAIConfig?.providers);
-              return LAW_REVISION;
-            },
-          ),
-        ];
-        // The owner that may hand an action to the member's computer.
-        const computer = spyOn(
-          completion,
-          "generateCustomerObject",
-        ).mockRejectedValue(new TypeError("Asked a member's computer"));
+        const member = { organizationId, userId: fixture.userId };
+        const computer = await connectMemberComputer(db, member);
+        const sent: Parameters<
+          typeof provider.generateTanStackObjectForTask
+        >[0][] = [];
+        const createAdmitter = admission.createModelActionAdmitter;
+        const admitters = spyOn(
+          admission,
+          "createModelActionAdmitter",
+        ).mockImplementation((options) =>
+          createAdmitter({
+            ...options,
+            admit: async (action) =>
+              await withActionAdmission({ ...action, enabled: false }),
+          }),
+        );
+        const metering = spyOn(analytics, "createTanStackAIAnalyticsCallbacks");
+        const cloud = spyOn(
+          provider,
+          "generateTanStackObjectForTask",
+        ).mockImplementation(async (options) => {
+          // As the generation layer does before it resolves a model.
+          assertModelDispatchScope(options);
+          await runDispatchCheck(options.beforeEachDispatch);
+          sent.push(options);
+          return LAW_REVISION;
+        });
         try {
+          // The computer would take this kind of action from its member.
+          expect(
+            await actionComputerSide(customerCompletionDeps(fixture.safeDb), {
+              ...member,
+              actionKind: "skills.suggest-improvements",
+            }),
+          ).toMatchObject({ type: "computer" });
           expect(
             await runSkillLawProposal({
               db,
@@ -227,19 +285,37 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               now: new Date(FIRST_DAY),
             }),
           ).toBe("drafted");
-          expect(computer).not.toHaveBeenCalled();
-          expect(keys).toEqual([
-            [
-              expect.objectContaining({
-                provider: "google",
-                apiKey: "own-key",
-              }),
-            ],
+          expect(computer.received).toEqual([]);
+          expect(
+            await db
+              .select({ runId: desktopRunnerRuns.runId })
+              .from(desktopRunnerRuns)
+              .where(eq(desktopRunnerRuns.organizationId, organizationId)),
+          ).toEqual([]);
+          expect(sent).toHaveLength(1);
+          const [request = panic("Missing request")] = sent;
+          expect(request.userId).toBeNull();
+          expect(request.orgAIConfig?.providers).toEqual([
+            expect.objectContaining({ provider: "google", apiKey: "own-key" }),
           ]);
+          // The member is still the one admitted and metered.
+          expect(admitters).toHaveBeenCalledWith(
+            expect.objectContaining(member),
+          );
+          expect(metering).toHaveBeenCalledWith(
+            expect.objectContaining({
+              usageMetering: expect.objectContaining(member),
+            }),
+          );
+          // The proof ends with the action that minted it.
+          expect(() => {
+            assertModelDispatchScope(request);
+          }).toThrow("Model dispatch outlived the action that admitted it");
         } finally {
-          for (const spy of [...spies, computer]) {
+          for (const spy of [admitters, metering, cloud]) {
             spy.mockRestore();
           }
+          await computer.stop();
         }
       });
     });
