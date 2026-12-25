@@ -22,7 +22,12 @@ import {
   plannerSourceFiles,
   planPostgresTests,
   POSTGRES_NO_IMPACT_PATHS,
+  postgresSelectionOf,
 } from "./ci-postgres-test-plan";
+import {
+  encodePostgresTestSelection,
+  PLAN_SELECTION_LIMITS,
+} from "./plan-output-codec";
 
 const POSTGRES_GATE = "STELLA_RUN_POSTGRES_TESTS";
 const API_TEST_FILE_GLOB = `{${TEST_ROOTS.join(",")}}/**/*.test.{ts,tsx}`;
@@ -588,3 +593,26 @@ test("a change to any online lock-taking declaration selects the contention suit
     }
   }
 }, 120_000);
+
+test("a Postgres selection of any size runs its files within the output limit", () => {
+  // Names that barely compress, so a selection can reach the limit.
+  const suite = Array.from(
+    { length: 2500 },
+    (_, index) =>
+      `src/${Bun.hash(String(index)).toString(36)}.postgres.test.ts`,
+  );
+  const modes = new Set<string>();
+  for (let size = 0; size <= suite.length; size += 50) {
+    const files = suite.slice(0, size);
+    const selection = postgresSelectionOf(files);
+    modes.add(selection.mode);
+    expect(encodePostgresTestSelection(selection).length).toBeLessThanOrEqual(
+      PLAN_SELECTION_LIMITS.postgres,
+    );
+    if (selection.mode === "selected") {
+      expect(selection.files).toEqual(files);
+    }
+    expect(selection.mode === "none").toBe(size === 0);
+  }
+  expect([...modes].toSorted()).toEqual(["all", "none", "selected"]);
+});

@@ -366,31 +366,39 @@ test.each([
 );
 
 test.each([
-  { reason: API_KEY_REFUSAL_REASON.invalid, valid: false, key: null },
+  {
+    reason: API_KEY_REFUSAL_REASON.invalid,
+    valid: false,
+    key: null,
+    error: { code: "KEY_NOT_FOUND", message: "API Key not found" },
+  },
   {
     reason: API_KEY_REFUSAL_REASON.disabled,
     valid: true,
     key: { ...createKey(), enabled: false },
+    error: null,
   },
   {
     reason: API_KEY_REFUSAL_REASON.invalidMetadata,
     valid: true,
     key: createKey(),
+    error: null,
   },
   {
     reason: API_KEY_REFUSAL_REASON.invalidMetadata,
     valid: true,
     key: { ...createKey(), expiresAt: null, metadata: null },
+    error: null,
   },
 ])(
   "desktop key refusal uses the shared bounded record: %o",
-  async ({ reason, valid, key }) => {
+  async ({ reason, valid, key, error }) => {
     const records: LogRecord[] = [];
     setLogSinkForTesting((record) => {
       records.push(record);
     });
     const verifyApiKey = mock();
-    verifyApiKey.mockResolvedValue({ valid, key, error: null });
+    verifyApiKey.mockResolvedValue({ valid, key, error });
     const authorizers = createDesktopCredentialAuthorizers({
       membershipDb: rlsDb,
       verifyApiKey: () => verifyApiKey,

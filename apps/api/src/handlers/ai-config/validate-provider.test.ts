@@ -104,7 +104,11 @@ test("an unreachable provider returns a safe retryable response", async () => {
         audit: NO_AUDIT,
         safeDb: NO_DB,
         scopedDb: NO_DB,
-        set: { headers: {} },
+        sessionScope: {
+          type: "active-organization",
+          sessionId: "session_test",
+          organizationId: null,
+        },
         body: { provider: "google", apiKey },
       }),
     );

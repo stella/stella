@@ -45,6 +45,7 @@ import type {
 } from "@/api/http/handler-config-types";
 import { decodeRequestInput } from "@/api/http/input";
 import type { QueryRecord } from "@/api/http/input";
+import { retryAfterHeaderValue } from "@/api/http/retry-after";
 import type { AnySchema, RouteAccess, RouteRequest } from "@/api/http/route";
 import { decodeRouteInput, routeContext } from "@/api/http/route-input";
 import type { RawParams, RouteContext } from "@/api/http/route-input";
@@ -65,6 +66,7 @@ import {
   authenticateSession,
   authorizeWorkspace,
 } from "@/api/lib/auth";
+import type { SessionCaller, SessionRouteAccess } from "@/api/lib/auth";
 import { ACCOUNT_ACCESS } from "@/api/lib/auth/account-access";
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import { hasAccountCapabilityAuthority } from "@/api/lib/auth/account-export-policy";
@@ -302,7 +304,8 @@ export type SessionHandlerConfig = InputSchema &
   CapabilityDescription &
   ContentDeliveryDisposition &
   CapabilityAccess &
-  CapabilityTransportDisposition & {
+  CapabilityTransportDisposition &
+  Pick<SessionRouteAccess, "sessionScope"> & {
     accountAccess: AccountAccess;
     idempotency?: { type: "replay" };
     /**
@@ -316,11 +319,7 @@ type SessionHandlerContext<
   TConfig extends SessionHandlerConfig = SessionHandlerConfig,
 > = RouteContext<TConfig> & {
   accountAuthority?: AccountCapabilityAuthority;
-  user: {
-    id: SafeId<"user">;
-    email: string;
-  };
-};
+} & SessionCaller;
 
 type BaseHandlerContext<TConfig extends HandlerConfig = HandlerConfig> =
   RouteContext<TConfig> &
@@ -617,12 +616,11 @@ const applyRetryAfterHeader = (
   ctx: SafeHandlerLogContext,
   retryAfterMs: number | undefined,
 ) => {
-  if (retryAfterMs === undefined || ctx.set === undefined) {
+  const retryAfter = retryAfterHeaderValue(retryAfterMs);
+  if (retryAfter === undefined || ctx.set === undefined) {
     return;
   }
-  ctx.set.headers["Retry-After"] = String(
-    Math.max(1, Math.ceil((retryAfterMs * (1 + Math.random() * 0.5)) / 1000)),
-  );
+  ctx.set.headers["Retry-After"] = retryAfter;
 };
 
 const runSafeHandlerInDeliveryScope = async <

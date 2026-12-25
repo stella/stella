@@ -3,13 +3,13 @@ import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import type { Scheduler } from "fast-check";
 
+import type { PageMember } from "@stll/api-contract/page-member";
 import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
 import { assertProperty } from "@stll/property-testing";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { AUTH_REQUEST_TIMEOUT_MS } from "@/boot-prefetch";
 import { setPageMember } from "@/lib/account/page-member";
-import type { PageMember } from "@/lib/account/page-member";
 import { sessionChangeFetch, sessionFetch } from "@/lib/account/session-fetch";
 
 const ORIGIN = "https://api.example.test";

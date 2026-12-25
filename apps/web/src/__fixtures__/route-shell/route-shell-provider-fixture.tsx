@@ -1048,7 +1048,7 @@ const declareLeafCases = (fixture: FixtureRuntime) => {
         const originalTabs = useInspectorTabsStore.getState();
         const MemberProbe = () => {
           const member = useAuthenticatedUser();
-          const gate = useAIKeyGate();
+          const gate = useAIKeyGate("chat.send");
           const editor = useChatEditorManager();
           useChatEditorExtensions();
           return (
@@ -1273,7 +1273,7 @@ const declareLawCases = async (fixture: FixtureRuntime) => {
     const viewType = "test-route-shell-provider-probe";
     const InspectorMemberProbe = () => {
       const member = useAuthenticatedUser();
-      const gate = useAIKeyGate();
+      const gate = useAIKeyGate("chat.send");
       const editor = useChatEditorManager();
       useChatEditorExtensions();
       return (

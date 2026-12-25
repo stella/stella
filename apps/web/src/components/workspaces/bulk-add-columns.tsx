@@ -89,7 +89,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import type { Capability } from "@/lib/organization/feature-access/action-capabilities.logic";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { toSafeId } from "@/lib/safe-id";
 import type { PropertyDependency } from "@/lib/types";
@@ -377,7 +377,8 @@ const useColumnDrafts = (defaultFileIds: string[], seed?: Draft) => {
 type BulkColumnsFormProps = React.PropsWithChildren<{
   canSubmit: boolean;
   submitDisabledReason: string | undefined;
-  capability: Capability | null;
+  /** What the submitted columns need before they can be saved. */
+  action: ActionDescriptor;
   mode: ColumnDialogMode;
   /** The matter's document-type gate; the organization's columns have none. */
   footerExtra?: React.ReactNode;
@@ -392,7 +393,7 @@ type BulkColumnsFormProps = React.PropsWithChildren<{
 const BulkColumnsForm = ({
   canSubmit,
   submitDisabledReason,
-  capability,
+  action,
   dirty,
   children,
   footerExtra,
@@ -435,7 +436,7 @@ const BulkColumnsForm = ({
           <DialogClose render={<Button size="sm" variant="ghost" />}>
             {t("common.cancel")}
           </DialogClose>
-          <CapabilityAction action={{ capability }} surface="control">
+          <CapabilityAction action={action} surface="control">
             {(capabilityProps) => (
               <Button
                 disabled={!canSubmit}
@@ -626,12 +627,10 @@ const PropertyColumnsBody = ({
 
   return (
     <BulkColumnsForm
-      capability={
-        validDrafts.some(
-          (draft) => propertyToolAction(draft.tool).capability === "ai",
-        )
-          ? "ai"
-          : null
+      action={
+        validDrafts
+          .map((draft) => propertyToolAction(draft.tool))
+          .find((action) => action.capability === "ai") ?? { capability: null }
       }
       dirty={isDirty || scopeDocType !== null}
       canSubmit={canSubmit}
@@ -782,7 +781,7 @@ const QuestionColumnsBody = ({
 
   return (
     <BulkColumnsForm
-      capability="ai"
+      action={{ capability: "ai", actionKind: "case-law.research-answers" }}
       dirty={isDirty}
       canSubmit={canSubmit}
       submitDisabledReason={
@@ -1093,7 +1092,7 @@ const DraftCard = ({
         {...guideAnchor(GUIDE_ANCHORS.tabularReviewAnswerType, draft.id === 0)}
       >
         <TypeChipsRow
-          capability={propertyToolAction(draft.tool).capability}
+          action={propertyToolAction(draft.tool)}
           chipDefs={chipDefs}
           contentType={draft.contentType}
           {...(isWorkspace ? { manualChip } : {})}
