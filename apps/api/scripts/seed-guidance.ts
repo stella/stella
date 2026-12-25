@@ -1,3 +1,6 @@
+import { panic } from "better-result";
+import { and, eq, inArray } from "drizzle-orm";
+
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import {
@@ -6,9 +9,11 @@ import {
   softLawDocumentVersions,
   softLawSources,
 } from "@/api/db/schema";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { openMaintenanceDb } from "@/api/lib/db/maintenance-db";
+import type { MaintenanceDb } from "@/api/lib/db/maintenance-db";
 import type {
   SoftLawAuthority,
   SoftLawMetadata,
@@ -18,11 +23,16 @@ import { requireLocalDevOpen } from "@/api/runtime-mode";
 // Stores two invented guidance documents, for a journey that reads them: one
 // of an issuer whose text is shown, one of an issuer whose text stays with the
 // publisher. Prints their ids. The issuers are named only by the serving rules
-// they fall under; every title and sentence is invented.
+// they fall under; every title and sentence is invented. Guidance belongs to no
+// organization, so the journey removes its own documents again.
 //
 // Usage: bun scripts/seed-guidance.ts <title> <sentence of the text>
+//        bun scripts/seed-guidance.ts --remove <source id>
 requireLocalDevOpen("Seeding guidance");
 
+const REMOVE = "--remove";
+const adapterKeyOf = (sourceId: SafeId<"softLawSource">) =>
+  `journey-guidance-${sourceId}`;
 const ISSUED_ON = "2025-03-01";
 
 type SeededGuidance = {
@@ -42,17 +52,54 @@ const AT_PUBLISHER: SeededGuidance = {
   kind: "opinion",
 };
 
+const removeGuidance = async (
+  db: MaintenanceDb,
+  sourceId: SafeId<"softLawSource">,
+) =>
+  await withAggregateTransaction(db, async (tx) => {
+    const seeded = tx
+      .select({ id: softLawDocuments.id })
+      .from(softLawDocuments)
+      .where(eq(softLawDocuments.sourceId, sourceId));
+    await tx
+      .delete(softLawDocumentLocators)
+      .where(eq(softLawDocumentLocators.sourceId, sourceId));
+    await tx
+      .delete(softLawDocumentVersions)
+      .where(inArray(softLawDocumentVersions.documentId, seeded));
+    await tx
+      .delete(softLawDocuments)
+      .where(eq(softLawDocuments.sourceId, sourceId));
+    // Only a source this script stored, whatever id it is given.
+    const removed = await tx
+      .delete(softLawSources)
+      .where(
+        and(
+          eq(softLawSources.id, sourceId),
+          eq(softLawSources.adapterKey, adapterKeyOf(sourceId)),
+        ),
+      )
+      .returning({ id: softLawSources.id });
+    if (removed.length !== 1) {
+      panic("No guidance of this script has that source");
+    }
+  });
+
 await runScriptWithErrorOutput(async () => {
   const [title = "Synthetic guidance", sentence = "Synthetic text."] =
     process.argv.slice(2);
   const db = openMaintenanceDb({ readOnly: false });
+  if (title === REMOVE) {
+    await removeGuidance(db, toSafeId<"softLawSource">(sentence));
+    return;
+  }
   const seeded = await withAggregateTransaction(db, async (tx) => {
     const sourceId = createSafeId<"softLawSource">();
     const run = createSafeId<"systemScriptRun">();
     const now = new Date();
     await tx.insert(softLawSources).values({
       id: sourceId,
-      adapterKey: `journey-guidance-${sourceId}`,
+      adapterKey: adapterKeyOf(sourceId),
       descriptor: {
         license: "public-domain",
         attribution: null,
@@ -119,6 +166,7 @@ await runScriptWithErrorOutput(async () => {
     return {
       atPublisher: await store(AT_PUBLISHER),
       shown: await store(SHOWN),
+      sourceId,
     };
   });
   process.stdout.write(`${JSON.stringify(seeded)}\n`);
