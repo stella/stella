@@ -494,6 +494,44 @@ describe("Inbox window: entities and signals in one result set", () => {
     });
   });
 
+  test("work that proposes no task has no type, and a stored task without one is a task", async () => {
+    const agendaKind = { type: "builtin", field: "agendaKind" } as const;
+    const all = seededLabels(await readInbox());
+    const tasks = seededLabels(
+      await readInbox({
+        body: {
+          filters: [
+            ...TASKS_ONLY,
+            {
+              type: "predicate",
+              operand: agendaKind,
+              op: "in",
+              value: ["task"],
+            },
+          ],
+        },
+      }),
+    );
+    const untyped = seededLabels(
+      await readInbox({
+        body: {
+          filters: [
+            ...TASKS_ONLY,
+            { type: "predicate", operand: agendaKind, op: "is_empty" },
+          ],
+        },
+      }),
+    );
+    expect(untyped).toEqual(["signal unscoped"]);
+    expect(tasks).toEqual(
+      all.filter(
+        (label) =>
+          label !== "signal unscoped" && label !== "signal A1 deadline",
+      ),
+    );
+    expect(tasks).toContain("task A1");
+  });
+
   test("resolved holds finished tasks; snoozed holds no tasks", async () => {
     expect(
       seededLabels(await readInbox({ view: SIGNAL_VIEW.RESOLVED })),

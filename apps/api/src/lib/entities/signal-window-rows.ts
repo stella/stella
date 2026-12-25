@@ -8,6 +8,10 @@ import { SIGNAL_STATUS, SUGGESTION_KIND } from "@stll/api-contract/signals";
 
 import { entities, signals } from "@/api/db/schema";
 import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
+import {
+  type BuiltinColumns,
+  ENTITY_BUILTIN_COLUMNS,
+} from "@/api/lib/entity-filters";
 
 type EntityColumnKey = keyof typeof entities.$inferSelect;
 
@@ -164,3 +168,13 @@ export const entityWindowUnionSource = ({
 
 /** The union's discriminator, read in the outer query. */
 export const windowRowKindColumn = sql`${sql.identifier("entities")}.${sql.identifier(WINDOW_ROW_KIND_COLUMN)}`;
+
+/**
+ * What the built-in fields compare as in the union. A stored task without a
+ * type is a regular task; a signal without one proposes none, and stays so.
+ */
+export const WINDOW_BUILTIN_COLUMNS = {
+  ...ENTITY_BUILTIN_COLUMNS,
+  agendaKind: sql`CASE WHEN ${windowRowKindColumn} = ${ENTITY_VIEW_ROW_KIND.SIGNAL}::text
+    THEN ${entities.agendaKind} ELSE ${ENTITY_BUILTIN_COLUMNS.agendaKind} END`,
+} satisfies BuiltinColumns;
