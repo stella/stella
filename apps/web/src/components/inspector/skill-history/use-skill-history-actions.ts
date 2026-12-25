@@ -16,6 +16,7 @@ import { detached } from "@/lib/detached";
 import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -160,7 +161,8 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
         rangeEnd: end,
         body,
       },
-      send: async (creationPayload) => skill.comments.post(creationPayload),
+      send: async (creationPayload, replay) =>
+        skill.comments.post(creationPayload, replay),
     });
     if (response.error) {
       report(response.error);
@@ -204,7 +206,8 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     const response = await submitIntent.run({
       operation: `skills.proposals:${skillId}`,
       body: change ?? {},
-      send: async (creationPayload) => skill.proposals.post(creationPayload),
+      send: async (creationPayload, replay) =>
+        skill.proposals.post(creationPayload, replay),
     });
     if (response.error) {
       report(response.error);
@@ -576,14 +579,24 @@ const useDraftedProposals = ({
     mutation: "draftSkillProposalFromNotes",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (
-      payload: Parameters<(typeof skill.proposals)["from-comments"]["post"]>[0],
-    ) =>
+    mutationFn: async ({
+      payload,
+      replay,
+    }: {
+      payload: Parameters<(typeof skill.proposals)["from-comments"]["post"]>[0];
+      replay: IdempotentRequest;
+    }) =>
       await invokeCapability(
         "skills.proposals.from-comments.create",
         async (request) =>
           unwrapApiResponse(
-            await skill.proposals["from-comments"].post(payload, request),
+            await skill.proposals["from-comments"].post(payload, {
+              ...request,
+              headers: {
+                "Idempotency-Key": replay.headers["Idempotency-Key"],
+                ...request.headers,
+              },
+            }),
           ),
       ),
   });
@@ -591,19 +604,26 @@ const useDraftedProposals = ({
     mutation: "suggestSkillImprovements",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (
+    mutationFn: async ({
+      payload,
+      replay,
+    }: {
       payload: Parameters<
         (typeof skill.proposals)["suggest-improvements"]["post"]
-      >[0],
-    ) =>
+      >[0];
+      replay: IdempotentRequest;
+    }) =>
       await invokeCapability(
         "skills.proposals.suggest-improvements.create",
         async (request) =>
           unwrapApiResponse(
-            await skill.proposals["suggest-improvements"].post(
-              payload,
-              request,
-            ),
+            await skill.proposals["suggest-improvements"].post(payload, {
+              ...request,
+              headers: {
+                "Idempotency-Key": replay.headers["Idempotency-Key"],
+                ...request.headers,
+              },
+            }),
           ),
       ),
   });
@@ -620,7 +640,8 @@ const useDraftedProposals = ({
                 toSafeId<"agentSkillComment">(id),
               ),
             },
-            send: async (payload) => await draftFromNotes(payload),
+            send: async (payload, replay) =>
+              await draftFromNotes({ payload, replay }),
           }),
       ),
     suggestImprovements: async () =>
@@ -630,7 +651,8 @@ const useDraftedProposals = ({
           await submitIntent.run({
             operation: `skills.suggest-improvements:${skillId}`,
             body: {},
-            send: async (payload) => await draftImprovements(payload),
+            send: async (payload, replay) =>
+              await draftImprovements({ payload, replay }),
           }),
       ),
   };

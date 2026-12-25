@@ -1290,37 +1290,22 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/skills": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/:skillId/comments": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/:skillId/proposals": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/skills": { type: "replay" },
+  "POST /v1/skills/:skillId/comments": { type: "replay" },
+  "POST /v1/skills/:skillId/proposals": { type: "replay" },
   "POST /v1/skills/:skillId/proposals/:proposalId/review": {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/skills/:skillId/proposals/from-comments": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/:skillId/proposals/suggest-improvements": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/skills/:skillId/proposals/from-comments": { type: "replay" },
+  "POST /v1/skills/:skillId/proposals/suggest-improvements": { type: "replay" },
   "POST /v1/skills/:skillId/publish": {
     type: "non-replay",
     reason: "current-state",
   },
   "POST /v1/skills/:skillId/resources": {
     type: "non-replay",
-    reason: "authorization-in-handler",
+    reason: "current-state",
   },
   "POST /v1/skills/:skillId/resources/archive": {
     type: "non-replay",
@@ -1346,10 +1331,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/skills/from-blueprint": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/skills/from-blueprint": { type: "replay" },
   "POST /v1/skills/from-chat": {
     type: "non-replay",
     reason: "read",
@@ -1366,10 +1348,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
-  "POST /v1/skills/save-draft": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/skills/save-draft": { type: "replay" },
   "POST /v1/skills/upload": {
     type: "non-replay",
     reason: "external-effect",
