@@ -594,7 +594,7 @@ const LoadedChatTabPanel = ({
     // Same disabled-wand states re-checked for the `/rename-chat` path: an
     // anonymized thread refuses suggestions (server-enforced 403), so open
     // the plain editor instead of firing a doomed request.
-    if (data.usedAnonymization || !hasMessages) {
+    if (data.usedAnonymization || messages.length === 0) {
       return;
     }
     detached(
@@ -791,7 +791,7 @@ const LoadedChatTabPanel = ({
             },
             action: (
               <ChatTitleSuggestButton
-                hasMessages={hasMessages}
+                hasMessages={messages.length > 0}
                 isPending={isSuggestingTitle}
                 onTrigger={() => {
                   detached(
