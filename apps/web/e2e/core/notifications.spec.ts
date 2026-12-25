@@ -2,6 +2,8 @@ import { apiGet, apiPost, apiPut } from "../helpers/api";
 import { readEmailsTo } from "../helpers/mail-catcher";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -79,6 +81,18 @@ test(
     await waitForInbox(2);
     const openedTaskId = await assign(OPENED_TASK);
     await waitForInbox(3);
+    // The colleague who assigned them cannot mark the owner's as read.
+    for (const { id } of (await readInbox()).items) {
+      expectRefused({
+        call: "a colleague's reading of the owner's notification",
+        answer: await apiAnswer(colleague.api, {
+          method: "PATCH",
+          path: `/notifications/${id}/read`,
+        }),
+        status: 404,
+      });
+    }
+    expect((await readInbox()).unreadCount).toBe(3);
 
     await page.goto("/workspaces", { waitUntil: "commit" });
     await bell("3 unread notifications").click(ready);

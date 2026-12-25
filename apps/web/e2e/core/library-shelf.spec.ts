@@ -297,7 +297,17 @@ test(
           .getByRole("button", { name: "Delete", exact: true })
           .click(ready),
     );
-    await page.reload({ waitUntil: "commit" });
+    const [listed] = await Promise.all([
+      page.waitForResponse(
+        (answer) =>
+          answer.request().method() === "GET" &&
+          new URL(answer.url()).pathname === "/v1/library/collections",
+        ready,
+      ),
+      page.reload({ waitUntil: "commit" }),
+    ]);
+    expect(listed.ok(), "the reloaded page read the collections").toBe(true);
+    await listed.finished();
     await expect(row(TITLE)).toBeVisible(ready);
     await expect(
       rail.getByText(
@@ -306,13 +316,9 @@ test(
       ),
     ).toBeVisible(ready);
     await expect(collection).toHaveCount(0);
-    const { items } = await apiGet<ApiOk<"v1/library/works", "get">>(
-      request,
-      "/library/works",
-    );
-    expect(items.map(({ title }) => title).toSorted()).toEqual([
-      TITLE,
-      OTHER_TITLE,
-    ]);
+    expect(
+      await readLibrary(request),
+      "the collection is gone and both books stay",
+    ).toEqual({ ...library, collections: [] });
   },
 );
