@@ -365,7 +365,7 @@ const CreateOrganizationForm = ({
   const form = useForm(
     schemaFormOptions({
       schema: getOrganizationSchema(),
-      defaultValues: { name: "", slug: "" },
+      defaultValues: { name: "" },
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
         const createResult = await Result.tryPromise({
@@ -373,10 +373,7 @@ const CreateOrganizationForm = ({
             await invokeCapability("organizations.create", async (request) =>
               unwrapApiResponse(
                 await api.organizations.post(
-                  {
-                    name: value.name,
-                    ...(value.slug === undefined ? {} : { slug: value.slug }),
-                  },
+                  { name: value.name },
                   {
                     ...request,
                     headers: {
@@ -474,20 +471,6 @@ const CreateOrganizationForm = ({
                   onChange={(event) => field.handleChange(event.target.value)}
                   placeholder={t("auth.organizationNamePlaceholder")}
                   required
-                  value={field.state.value}
-                />
-                <FieldError />
-              </Field>
-            )}
-          </form.Field>
-          <form.Field name="slug">
-            {(field) => (
-              <Field name={field.name}>
-                <FieldLabel>{t("common.urlIdentifier")}</FieldLabel>
-                <Input
-                  dir="ltr"
-                  onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
                   value={field.state.value}
                 />
                 <FieldError />

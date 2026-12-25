@@ -1031,12 +1031,10 @@
         "reorder": "Zmień kolejność typu dokumentu",
         "title": "Typy dokumentów"
       },
-      "enterSlug": "Wpisz identyfikator organizacji używany w adresie URL.",
       "knowhowGroupNameTaken": "Grupa o tej nazwie już istnieje.",
       "knowhowGroups": "Grupy wymiany wiedzy",
       "knowhowGroupsEmpty": "Nie ma jeszcze żadnych grup.",
       "legalPractice": "Praktyka prawna",
-      "letterheadHint": "Nagłówki i stopki z pliku DOCX, także dla pierwszej strony. Istniejące dokumenty pozostają bez zmian.",
       "localRuns": {
         "description": "Najwięcej, ile czat może zrobić bez pytania: agent programistyczny prowadzący czat na komputerze członka oraz kroki w przeglądarce członka. Niższy limit obowiązuje od następnej wiadomości każdego członka; trwające już uruchomienie zachowuje swoje uprawnienia.",
         "title": "Co czat może zrobić bez pytania",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Zmień nazwę organizacji",
       "renameTypeToConfirm": "Aby potwierdzić, wpisz nową nazwę: {name}",
       "slug": {
-        "change": "Zmień krótką nazwę",
-        "conflict": "Ta krótka nazwa jest już używana przez inną organizację.",
-        "description": "Wybierz nową krótką nazwę lub wygeneruj losową. Poprzednia krótka nazwa przestanie działać.",
-        "opaque": "Wygeneruj losową krótką nazwę",
         "title": "Krótka nazwa"
       },
       "sso": {

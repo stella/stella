@@ -1031,12 +1031,10 @@
         "reorder": "Reorder document type",
         "title": "Document types"
       },
-      "enterSlug": "Enter the organization URL slug.",
       "knowhowGroupNameTaken": "A group with this name already exists.",
       "knowhowGroups": "Knowhow groups",
       "knowhowGroupsEmpty": "No groups yet.",
       "legalPractice": "Legal practice",
-      "letterheadHint": "Headers and footers from a DOCX file, including the first page. Existing documents stay unchanged.",
       "localRuns": {
         "description": "The most chat may do without asking: a coding agent running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",
         "title": "What chat may do without asking",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Rename organization",
       "renameTypeToConfirm": "Type the new name to confirm: {name}",
       "slug": {
-        "change": "Change handle",
-        "conflict": "This handle is already used by another organization.",
-        "description": "Choose a new handle or generate a random one. The previous handle will stop working.",
-        "opaque": "Generate a random handle",
         "title": "Handle"
       },
       "sso": {

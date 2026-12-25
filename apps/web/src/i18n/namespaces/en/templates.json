@@ -536,7 +536,6 @@
       "letterheadName": "Letterhead name",
       "letterheads": "Letterheads",
       "library": "Document design",
-      "manageDefault": "Manage the organization letterhead",
       "missing": "A style or letterhead is no longer available. Choose another option.",
       "none": "No letterhead",
       "organizationDefault": "Use as the default for new documents in this organization",

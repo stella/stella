@@ -381,7 +381,6 @@
     "legislation": "Legislativa",
     "letterhead": {
       "description": "Vyberte soubor DOCX se záhlavím nebo zápatím, včetně případných variant pro první stránku. Stávající dokumenty se nezmění.",
-      "name": "Hlavičkový papír",
       "remove": "Odebrat hlavičkový papír pro budoucí dokumenty a vzory?",
       "replace": "Nahradit DOCX",
       "template": "Přidat hlavičkový papír, pokud vzor nemá záhlaví ani zápatí",
@@ -1068,7 +1067,6 @@
   },
   "validation": {
     "invalidEmail": "Zadejte platnou e-mailovou adresu.",
-    "organizationNameRequired": "Název organizace je povinný",
-    "slugFormat": "Slug smí obsahovat pouze malá písmena, čísla a pomlčky"
+    "organizationNameRequired": "Název organizace je povinný"
   }
 }

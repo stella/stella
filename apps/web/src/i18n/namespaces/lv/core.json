@@ -381,7 +381,6 @@
     "legislation": "Normatīvie akti",
     "letterhead": {
       "description": "Izvēlieties DOCX failu ar galvenēm vai kājenēm, tostarp pirmajai lappusei. Esošie dokumenti nemainīsies.",
-      "name": "Veidlapa",
       "remove": "Vai noņemt veidlapu turpmākajiem dokumentiem un veidnēm?",
       "replace": "Aizstāt DOCX failu",
       "template": "Pievienot veidlapu, ja veidnē nav galveņu un kājeņu",
@@ -1068,7 +1067,6 @@
   },
   "validation": {
     "invalidEmail": "Ievadiet derīgu e-pasta adresi.",
-    "organizationNameRequired": "Organizācijas nosaukums ir obligāts",
-    "slugFormat": "Slug drīkst saturēt tikai mazos burtus, ciparus un defises"
+    "organizationNameRequired": "Organizācijas nosaukums ir obligāts"
   }
 }

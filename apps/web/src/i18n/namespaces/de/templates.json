@@ -536,7 +536,6 @@
       "letterheadName": "Name des Briefpapiers",
       "letterheads": "Briefpapiere",
       "library": "Dokumentdesign",
-      "manageDefault": "Briefpapier der Organisation verwalten",
       "missing": "Ein Stil oder Briefpapier ist nicht mehr verfügbar. Wählen Sie eine andere Option.",
       "none": "Kein Briefpapier",
       "organizationDefault": "Als Standard für neue Dokumente in dieser Organisation verwenden",

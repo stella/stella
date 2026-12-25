@@ -1031,12 +1031,10 @@
         "reorder": "Pārkārtot dokumenta tipu",
         "title": "Dokumentu tipi"
       },
-      "enterSlug": "Ievadiet organizācijas URL identifikatoru.",
       "knowhowGroupNameTaken": "Grupa ar šādu nosaukumu jau pastāv.",
       "knowhowGroups": "Zināšanu apmaiņas grupas",
       "knowhowGroupsEmpty": "Vēl nav nevienas grupas.",
       "legalPractice": "Juridiskā prakse",
-      "letterheadHint": "Galvenes un kājenes no DOCX faila, tostarp pirmajai lappusei. Esošie dokumenti nemainās.",
       "localRuns": {
         "description": "Visvairāk, ko tērzēšana drīkst darīt, nejautājot: programmēšanas aģents, kas palaiž tērzēšanu dalībnieka datorā, un darbības dalībnieka pārlūkā. Zemāks ierobežojums stājas spēkā ar katra dalībnieka nākamo ziņu; jau notiekoša palaišana saglabā savas atļaujas.",
         "title": "Ko tērzēšana drīkst darīt, nejautājot",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Pārdēvēt organizāciju",
       "renameTypeToConfirm": "Lai apstiprinātu, ievadiet jauno nosaukumu: {name}",
       "slug": {
-        "change": "Mainīt īso nosaukumu",
-        "conflict": "Šo īso nosaukumu jau izmanto cita organizācija.",
-        "description": "Izvēlieties jaunu īso nosaukumu vai ģenerējiet nejaušu. Iepriekšējais īsais nosaukums vairs nedarbosies.",
-        "opaque": "Ģenerēt nejaušu īso nosaukumu",
         "title": "Īsais nosaukums"
       },
       "sso": {

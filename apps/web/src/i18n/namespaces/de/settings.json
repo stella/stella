@@ -1031,12 +1031,10 @@
         "reorder": "Dokumentart neu anordnen",
         "title": "Dokumentarten"
       },
-      "enterSlug": "Geben Sie den URL-Kurznamen der Organisation ein.",
       "knowhowGroupNameTaken": "Eine Gruppe mit diesem Namen ist bereits vorhanden.",
       "knowhowGroups": "Know-how-Gruppen",
       "knowhowGroupsEmpty": "Noch keine Gruppen vorhanden.",
       "legalPractice": "Rechtspraxis",
-      "letterheadHint": "Kopf- und Fußzeilen aus einer DOCX-Datei, auch für die erste Seite. Bestehende Dokumente bleiben unverändert.",
       "localRuns": {
         "description": "Wie viel der Chat höchstens ohne Nachfrage tun darf: ein Coding-Agent, der einen Chat auf dem Computer eines Mitglieds ausführt, und Schritte im Browser eines Mitglieds. Ein niedrigeres Limit gilt ab der nächsten Nachricht jedes Mitglieds; ein bereits laufender Durchlauf behält seine Berechtigungen.",
         "title": "Was der Chat ohne Nachfrage tun darf",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Organisation umbenennen",
       "renameTypeToConfirm": "Geben Sie zur Bestätigung den neuen Namen ein: {name}",
       "slug": {
-        "change": "Kurznamen ändern",
-        "conflict": "Dieser Kurzname wird bereits von einer anderen Organisation verwendet.",
-        "description": "Wählen Sie einen neuen Kurznamen oder lassen Sie einen zufälligen erstellen. Der bisherige Kurzname funktioniert danach nicht mehr.",
-        "opaque": "Zufälligen Kurznamen erstellen",
         "title": "Kurzname"
       },
       "sso": {

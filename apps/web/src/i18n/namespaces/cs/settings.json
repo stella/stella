@@ -1031,12 +1031,10 @@
         "reorder": "Změnit pořadí typu dokumentu",
         "title": "Typy dokumentů"
       },
-      "enterSlug": "Zadejte identifikátor organizace pro adresu URL.",
       "knowhowGroupNameTaken": "Skupina s tímto názvem už existuje.",
       "knowhowGroups": "Skupiny pro sdílení know-how",
       "knowhowGroupsEmpty": "Zatím tu nejsou žádné skupiny.",
       "legalPractice": "Právní praxe",
-      "letterheadHint": "Záhlaví a zápatí ze souboru DOCX včetně první stránky. Stávající dokumenty se nezmění.",
       "localRuns": {
         "description": "Nejvíc, co smí chat udělat bez ptaní: programovací agent, který spouští chat v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",
         "title": "Co smí chat bez ptaní",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Přejmenovat organizaci",
       "renameTypeToConfirm": "Pro potvrzení napište nový název: {name}",
       "slug": {
-        "change": "Změnit krátký název",
-        "conflict": "Tento krátký název již používá jiná organizace.",
-        "description": "Zvolte nový krátký název nebo vygenerujte náhodný. Původní krátký název přestane fungovat.",
-        "opaque": "Vygenerovat náhodný krátký název",
         "title": "Krátký název"
       },
       "sso": {

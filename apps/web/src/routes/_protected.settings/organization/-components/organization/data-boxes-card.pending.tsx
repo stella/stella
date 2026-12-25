@@ -4,7 +4,12 @@ import { ButtonFace, InputFace } from "@stll/ui/control-face";
 import { PlusIcon } from "@stll/ui/icons";
 import { SettingsRow } from "@stll/ui/settings";
 
+import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
+import { countryFeatureOffered } from "@/lib/country-feature.logic";
+import type { CountryCode } from "@/lib/jurisdictions";
+import { cachedPracticeJurisdictions } from "@/lib/organization/cached-permissions.logic";
+import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
  * The organization's data boxes (`./data-boxes-card.tsx`): a row for each
@@ -13,6 +18,25 @@ import { PendingText } from "@/components/pending-text";
  * row with its controls' faces (every member who reaches the page may edit
  * the boxes). The boxes themselves join above it once they are read.
  */
+
+/** The countries whose authorities and courts write to a data box. */
+export const DATA_BOX_COUNTRIES = [
+  "CZ",
+] as const satisfies readonly CountryCode[];
+
+/** The data boxes' section, in both phases. */
+export const OrganizationDataBoxesSectionFrame = ({
+  children,
+}: {
+  children: ReactNode;
+}) => (
+  <SettingsSectionPending
+    description="settings.organization.dataBoxes.description"
+    title="settings.organization.dataBoxes.title"
+  >
+    {children}
+  </SettingsSectionPending>
+);
 
 /** The row that adds a box, in both phases. */
 export const AddDataBoxRow = ({
@@ -53,3 +77,21 @@ export const OrganizationDataBoxesCardPending = () => (
     </div>
   </AddDataBoxRow>
 );
+
+/** The section in the page's pending phase: only where the cached settings
+ *  already say the organization gets it, so it never shows and goes again. */
+export const OrganizationDataBoxesSectionPending = () => {
+  const queryClient = usePendingCache();
+  const offered =
+    queryClient !== null &&
+    countryFeatureOffered({
+      countries: DATA_BOX_COUNTRIES,
+      practice: cachedPracticeJurisdictions(queryClient),
+      records: "pending",
+    });
+  return offered ? (
+    <OrganizationDataBoxesSectionFrame>
+      <OrganizationDataBoxesCardPending />
+    </OrganizationDataBoxesSectionFrame>
+  ) : null;
+};

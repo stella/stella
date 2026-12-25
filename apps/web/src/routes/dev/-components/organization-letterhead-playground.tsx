@@ -1,16 +1,15 @@
 import { panic } from "better-result";
 
-import { SettingsSection } from "@stll/ui/settings";
-
-import { LetterheadSettingsRow } from "@/components/letterhead/letterhead-settings-row";
+import { OrganizationLetterheadRowFrame } from "@/routes/knowledge/-member/organization-letterhead-row";
+import { StyleSetList } from "@/routes/knowledge/-member/styles.pending";
 
 const inertAction = () => panic("The stationery preview is read-only");
 
 export const OrganizationLetterheadPlayground = () => (
   <div className="mx-auto flex max-w-3xl flex-col gap-8 p-6" inert>
     {["empty", "configured"].map((revision) => (
-      <SettingsSection key={revision}>
-        <LetterheadSettingsRow
+      <StyleSetList key={revision}>
+        <OrganizationLetterheadRowFrame
           status={{ configured: revision === "configured", revision }}
           failed={false}
           canEdit
@@ -19,7 +18,7 @@ export const OrganizationLetterheadPlayground = () => (
           onUpload={inertAction}
           onRemove={inertAction}
         />
-      </SettingsSection>
+      </StyleSetList>
     ))}
   </div>
 );

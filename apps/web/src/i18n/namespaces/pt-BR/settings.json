@@ -1031,12 +1031,10 @@
         "reorder": "Reordenar tipo de documento",
         "title": "Tipos de documentos"
       },
-      "enterSlug": "Insira o identificador da organização na URL.",
       "knowhowGroupNameTaken": "Já existe um grupo com esse nome.",
       "knowhowGroups": "Grupos de compartilhamento de conhecimento",
       "knowhowGroupsEmpty": "Ainda não há grupos.",
       "legalPractice": "Prática jurídica",
-      "letterheadHint": "Cabeçalhos e rodapés de um arquivo DOCX, incluindo a primeira página. Os documentos existentes não mudam.",
       "localRuns": {
         "description": "O máximo que o chat pode fazer sem perguntar: um agente de programação que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",
         "title": "O que o chat pode fazer sem perguntar",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Renomear organização",
       "renameTypeToConfirm": "Digite o novo nome para confirmar: {name}",
       "slug": {
-        "change": "Alterar nome curto",
-        "conflict": "Este nome curto já está sendo usado por outra organização.",
-        "description": "Escolha um novo nome curto ou gere um aleatório. O nome curto anterior deixará de funcionar.",
-        "opaque": "Gerar um nome curto aleatório",
         "title": "Nome curto"
       },
       "sso": {

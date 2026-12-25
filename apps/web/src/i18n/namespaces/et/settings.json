@@ -1031,12 +1031,10 @@
         "reorder": "Muuda dokumendiliigi järjestust",
         "title": "Dokumendiliigid"
       },
-      "enterSlug": "Sisestage organisatsiooni URL-i lühinimi.",
       "knowhowGroupNameTaken": "Selle nimega rühm on juba olemas.",
       "knowhowGroups": "Teadmiste jagamise rühmad",
       "knowhowGroupsEmpty": "Rühmi veel pole.",
       "legalPractice": "Õiguspraktika",
-      "letterheadHint": "DOCX-faili päised ja jalused, sh esimese lehe omad. Olemasolevad dokumendid ei muutu.",
       "localRuns": {
         "description": "Kõige rohkem, mida vestlus tohib küsimata teha: programmeerimisagent, mis käitab vestlust liikme arvutis, ja sammud liikme brauseris. Madalam piir kehtib iga liikme järgmisest sõnumist; juba käimasolev käivitus säilitab oma õigused.",
         "title": "Mida vestlus tohib küsimata teha",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Nimeta organisatsioon ümber",
       "renameTypeToConfirm": "Kinnitamiseks sisesta uus nimi: {name}",
       "slug": {
-        "change": "Muuda lühinime",
-        "conflict": "See lühinimi on juba teise organisatsiooni kasutusel.",
-        "description": "Valige uus lühinimi või looge juhuslik. Senine lühinimi ei ole enam kasutatav.",
-        "opaque": "Loo juhuslik lühinimi",
         "title": "Lühinimi"
       },
       "sso": {

@@ -536,7 +536,6 @@
       "letterheadName": "Nombre del papel membretado",
       "letterheads": "Papeles membretados",
       "library": "Diseño de documento",
-      "manageDefault": "Gestionar el papel membretado de la organización",
       "missing": "Un estilo o papel membretado ya no está disponible. Elige otra opción.",
       "none": "Sin papel membretado",
       "organizationDefault": "Usar como predeterminado para nuevos documentos de esta organización",

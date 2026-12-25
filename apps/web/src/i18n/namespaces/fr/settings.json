@@ -1031,12 +1031,10 @@
         "reorder": "Réorganiser le type de document",
         "title": "Types de documents"
       },
-      "enterSlug": "Saisissez l’identifiant de l’organisation dans l’URL.",
       "knowhowGroupNameTaken": "Un groupe porte déjà ce nom.",
       "knowhowGroups": "Groupes de partage des connaissances",
       "knowhowGroupsEmpty": "Aucun groupe pour le moment.",
       "legalPractice": "Pratique juridique",
-      "letterheadHint": "En-têtes et pieds de page d’un fichier DOCX, y compris pour la première page. Les documents existants restent inchangés.",
       "localRuns": {
         "description": "Ce que la conversation peut faire au maximum sans demander : un agent de code qui l’exécute sur l’ordinateur d’un membre, et les actions dans le navigateur d’un membre. Une limite plus basse s’applique dès le prochain message de chaque membre ; une exécution déjà en cours conserve ses autorisations.",
         "title": "Ce que la conversation peut faire sans demander",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Renommer l’organisation",
       "renameTypeToConfirm": "Saisissez le nouveau nom pour confirmer : {name}",
       "slug": {
-        "change": "Modifier le nom court",
-        "conflict": "Ce nom court est déjà utilisé par une autre organisation.",
-        "description": "Choisissez un nouveau nom court ou générez-en un aléatoire. L’ancien nom court ne fonctionnera plus.",
-        "opaque": "Générer un nom court aléatoire",
         "title": "Nom court"
       },
       "sso": {

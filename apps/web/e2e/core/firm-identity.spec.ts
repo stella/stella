@@ -31,7 +31,7 @@ const createdDocument = v.object({ entityId: v.string() });
 test(
   "a firm takes a new handle, names its countries and puts its letterhead on a new document",
   { tag: CORE_WORKFLOW.firmIdentity },
-  async ({ browserErrors, colleague, ownOrganization, page, request }) => {
+  async ({ colleague, ownOrganization, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const matter = await createTestWorkspace(request, "Lease of the mill");
     const letterheadFile = await buildLetterheadDocx(LETTERHEAD_MARKER);
@@ -53,6 +53,9 @@ test(
         waitUntil: "commit",
       });
     };
+    const openDocumentDesign = async () => {
+      await page.goto("/knowledge/styles", { waitUntil: "commit" });
+    };
     /** Does something on the page and waits until its write was accepted. */
     const saved = async (
       { method, path }: { method: string; path: string },
@@ -72,35 +75,23 @@ test(
     };
 
     // 1. A handle another firm holds is refused; a free one is taken.
-    await openGeneral();
-    await page
-      .getByRole("button", { name: "Change handle", exact: true })
-      .click(ready);
-    const dialog = page.getByRole("dialog", { name: "Change handle" });
-    const handle = dialog.getByRole("textbox", {
-      name: "Handle",
-      exact: true,
+    const takeHandle = async (slug: string) =>
+      await apiAnswer(request, {
+        method: "POST",
+        path: "/organizations/slug",
+        data: { type: "explicit", slug },
+      });
+    expectRefused({
+      call: "a handle another firm holds",
+      answer: await takeHandle(TAKEN_HANDLE),
+      status: 409,
     });
-    const saveHandle = dialog.getByRole("button", {
-      name: "Save changes",
-      exact: true,
-    });
-    await expect(handle).toHaveValue(oldHandle, ready);
-    await handle.fill(TAKEN_HANDLE, ready);
-    browserErrors.expectCaptured(/status of 409 \(Conflict\)/u);
-    await saveHandle.click(ready);
-    await expect(
-      dialog.getByRole("alert").filter({
-        hasText: "This handle is already used by another organization.",
-      }),
-    ).toBeVisible(ready);
     expect(
       await handleSeenBy(request),
       "a refused handle leaves the old one in place",
     ).toBe(oldHandle);
-    await handle.fill(newHandle, ready);
-    await saveHandle.click(ready);
-    await expect(dialog).toHaveCount(0, ready);
+    expect((await takeHandle(newHandle)).status).toBe(200);
+    await openGeneral();
 
     // 2. The first country leads until another one is made primary.
     const country = (name: string) =>
@@ -169,7 +160,8 @@ test(
     const letterheadPath = "/v1/organization-settings/letterhead";
     const letterhead = page
       .getByRole("listitem")
-      .filter({ hasText: "Letterhead" });
+      .filter({ hasText: "Organization letterhead" });
+    await openDocumentDesign();
     await expect(letterhead.getByRole("status")).toHaveText("None", ready);
     await saved({ method: "POST", path: letterheadPath }, async () => {
       const [chooser] = await Promise.all([
@@ -184,7 +176,7 @@ test(
         buffer: letterheadFile,
       });
     });
-    await expect(letterhead.getByRole("status")).toHaveText("Active", ready);
+    await expect(letterhead.getByRole("status")).toHaveText("Default", ready);
 
     const views = await apiGet<ApiOk<"v1/views/:workspaceId", "get">>(
       request,
@@ -304,7 +296,7 @@ test(
     ).toContain(LETTERHEAD_MARKER);
 
     // 4. Removing the letterhead leaves the letter already written as it is.
-    await openGeneral();
+    await openDocumentDesign();
     await letterhead
       .getByRole("button", { name: "Remove", exact: true })
       .click(ready);

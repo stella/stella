@@ -1031,12 +1031,10 @@
         "reorder": "Keisti dokumento tipo eilės tvarką",
         "title": "Dokumentų tipai"
       },
-      "enterSlug": "Įveskite organizacijos URL identifikatorių.",
       "knowhowGroupNameTaken": "Grupė tokiu pavadinimu jau yra.",
       "knowhowGroups": "Dalijimosi žiniomis grupės",
       "knowhowGroupsEmpty": "Grupių dar nėra.",
       "legalPractice": "Teisinė praktika",
-      "letterheadHint": "DOCX failo puslapinės antraštės ir poraštės, įskaitant pirmojo puslapio. Esami dokumentai nesikeičia.",
       "localRuns": {
         "description": "Daugiausia, ką pokalbis gali daryti neklausdamas: programavimo agentas, vykdantis pokalbį nario kompiuteryje, ir veiksmai nario naršyklėje. Žemesnė riba taikoma nuo kito kiekvieno nario pranešimo; jau vykstantis paleidimas išlaiko savo leidimus.",
         "title": "Ką pokalbis gali daryti neklausdamas",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Pervadinti organizaciją",
       "renameTypeToConfirm": "Norėdami patvirtinti, įveskite naują pavadinimą: {name}",
       "slug": {
-        "change": "Keisti trumpąjį pavadinimą",
-        "conflict": "Šį trumpąjį pavadinimą jau naudoja kita organizacija.",
-        "description": "Pasirinkite naują trumpąjį pavadinimą arba sugeneruokite atsitiktinį. Ankstesnis trumpasis pavadinimas nebeveiks.",
-        "opaque": "Sugeneruoti atsitiktinį trumpąjį pavadinimą",
         "title": "Trumpasis pavadinimas"
       },
       "sso": {

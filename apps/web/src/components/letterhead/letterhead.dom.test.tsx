@@ -23,8 +23,8 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
-const { OrganizationLetterheadCard } =
-  await import("@/routes/_protected.settings/organization/-components/organization/letterhead-card");
+const { OrganizationLetterheadRow } =
+  await import("@/routes/knowledge/-member/organization-letterhead-row");
 const { StyleSetPickerDialog } =
   await import("@/features/style-sets/style-set-picker-dialog");
 
@@ -61,7 +61,7 @@ const mount = (role: "owner" | "member" | "external") => {
       <AuthenticatedUserProvider user={user}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <TooltipProvider>
-            <OrganizationLetterheadCard />
+            <OrganizationLetterheadRow />
             {kind === "template" ? (
               <StyleSetPickerDialog
                 kind="template"
@@ -259,7 +259,7 @@ test("members see status without administration and external collaborators never
     { preconnect: originalFetch.preconnect },
   );
   const { client } = mount("member");
-  await screen.findByText(messages.common.active);
+  await screen.findByText(messages.styleSets.defaultBadge);
   expect(
     screen.queryByRole("button", { name: messages.common.remove }),
   ).toBeNull();

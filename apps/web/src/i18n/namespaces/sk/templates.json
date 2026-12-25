@@ -536,7 +536,6 @@
       "letterheadName": "Názov hlavičkového papiera",
       "letterheads": "Hlavičkové papiere",
       "library": "Návrh dokumentu",
-      "manageDefault": "Spravovať hlavičkový papier organizácie",
       "missing": "Štýl alebo hlavičkový papier už nie je dostupný. Vyberte inú možnosť.",
       "none": "Bez hlavičkového papiera",
       "organizationDefault": "Použiť ako predvolený pre nové dokumenty v organizácii",

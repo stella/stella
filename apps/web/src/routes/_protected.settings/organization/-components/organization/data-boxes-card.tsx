@@ -7,6 +7,7 @@ import {
   DATA_BOX_ID_LENGTH,
   STORED_DATA_BOX_ID_PATTERN,
 } from "@stll/api-contract/data-box";
+import type { OrganizationDataBoxesResponse } from "@stll/api-contract/data-box";
 import { Button } from "@stll/ui/button";
 import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -17,36 +18,80 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { countryFeatureOffered } from "@/lib/country-feature.logic";
+import type { CountryFeatureRecords } from "@/lib/country-feature.logic";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
-import { queryView } from "@/lib/query-view.logic";
+import { queryView, queryViewError } from "@/lib/query-view.logic";
+import type { QueryView } from "@/lib/query-view.logic";
 import { allCorrespondenceQueryRoot } from "@/lib/resource-query-roots.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 import {
   AddDataBoxRow,
+  DATA_BOX_COUNTRIES,
   OrganizationDataBoxesCardPending,
+  OrganizationDataBoxesSectionFrame,
 } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";
 import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 import { organizationDataBoxesOptions } from "@/routes/_protected.settings/organization/-queries/organization-data-boxes";
+
+type DataBoxesView = QueryView<OrganizationDataBoxesResponse, Error>;
+
+const dataBoxRecords = (view: DataBoxesView): CountryFeatureRecords => {
+  if (view.type === "items" && view.items.boxIds.length > 0) {
+    return "some";
+  }
+  if (queryViewError(view) !== undefined) {
+    return "unread";
+  }
+  return view.type === "pending" ? "pending" : "none";
+};
+
+/** The data boxes' section, for an organization that practises where they
+ *  exist or already has one. It follows the saved countries. */
+export const OrganizationDataBoxesSection = () => {
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const settingsView = queryView(
+    useQuery(
+      organizationSettingsOptions({
+        organizationId: activeOrganizationId,
+        userId,
+      }),
+    ),
+  );
+  const view = queryView(
+    useQuery(
+      organizationDataBoxesOptions({ organizationId: activeOrganizationId }),
+    ),
+  );
+  const offered = countryFeatureOffered({
+    countries: DATA_BOX_COUNTRIES,
+    practice:
+      settingsView.type === "items"
+        ? settingsView.items.practiceJurisdictions
+        : undefined,
+    records: dataBoxRecords(view),
+  });
+  return offered ? (
+    <OrganizationDataBoxesSectionFrame>
+      <OrganizationDataBoxesCard view={view} />
+    </OrganizationDataBoxesSectionFrame>
+  ) : null;
+};
 
 /**
  * The organization's own data boxes. A filed data-box message sent from one
  * is outgoing, one sent to one incoming; each change re-derives the direction
  * of messages already filed, so correspondence queries are refreshed too.
  */
-export const OrganizationDataBoxesCard = () => {
+const OrganizationDataBoxesCard = ({ view }: { view: DataBoxesView }) => {
   const t = useTranslations();
   const errorId = useId();
   const queryClient = useQueryClient();
-  const { activeOrganizationId } = useAuthenticatedUser();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
-  const view = queryView(
-    useQuery(
-      organizationDataBoxesOptions({ organizationId: activeOrganizationId }),
-    ),
-  );
   const [draft, setDraft] = useState("");
   const [invalid, setInvalid] = useState(false);
 

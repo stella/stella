@@ -1031,12 +1031,10 @@
         "reorder": "Riordina il tipo di documento",
         "title": "Tipi di documento"
       },
-      "enterSlug": "Inserisci lo slug dell’URL dell’organizzazione.",
       "knowhowGroupNameTaken": "Esiste già un gruppo con questo nome.",
       "knowhowGroups": "Gruppi di condivisione delle conoscenze",
       "knowhowGroupsEmpty": "Non ci sono ancora gruppi.",
       "legalPractice": "Attività legale",
-      "letterheadHint": "Intestazioni e piè di pagina di un file DOCX, inclusa la prima pagina. I documenti esistenti non cambiano.",
       "localRuns": {
         "description": "Il massimo che la chat può fare senza chiedere: un agente di programmazione che esegue una chat sul computer di un membro e i passaggi nel browser di un membro. Un limite più basso si applica dal messaggio successivo di ogni membro; un’esecuzione già in corso mantiene i propri permessi.",
         "title": "Cosa può fare la chat senza chiedere",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Rinomina organizzazione",
       "renameTypeToConfirm": "Digita il nuovo nome per confermare: {name}",
       "slug": {
-        "change": "Cambia identificativo",
-        "conflict": "Questo identificativo è già usato da un’altra organizzazione.",
-        "description": "Scegli un nuovo identificativo o generane uno casuale. Il precedente smetterà di funzionare.",
-        "opaque": "Genera un identificativo casuale",
         "title": "Identificativo"
       },
       "sso": {

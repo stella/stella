@@ -381,7 +381,6 @@
     "legislation": "Législation",
     "letterhead": {
       "description": "Choisissez un fichier DOCX avec des en-têtes ou des pieds de page, y compris ceux de la première page. Les documents existants restent inchangés.",
-      "name": "Papier à en-tête",
       "remove": "Retirer le papier à en-tête pour les futurs documents et modèles ?",
       "replace": "Remplacer le DOCX",
       "template": "Ajouter le papier à en-tête si le modèle n’a ni en-tête ni pied de page",
@@ -1068,7 +1067,6 @@
   },
   "validation": {
     "invalidEmail": "Saisissez une adresse e-mail valide.",
-    "organizationNameRequired": "Le nom de l'organisation est requis",
-    "slugFormat": "Le slug ne doit contenir que des lettres minuscules, des chiffres et des tirets"
+    "organizationNameRequired": "Le nom de l'organisation est requis"
   }
 }

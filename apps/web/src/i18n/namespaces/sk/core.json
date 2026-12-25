@@ -381,7 +381,6 @@
     "legislation": "Legislatíva",
     "letterhead": {
       "description": "Vyberte súbor DOCX s hlavičkou alebo pätou vrátane prípadných variantov pre prvú stranu. Existujúce dokumenty sa nezmenia.",
-      "name": "Hlavičkový papier",
       "remove": "Odstrániť hlavičkový papier pre budúce dokumenty a vzory?",
       "replace": "Nahradiť DOCX",
       "template": "Pridať hlavičkový papier, ak vzor nemá hlavičku ani pätu",
@@ -1068,7 +1067,6 @@
   },
   "validation": {
     "invalidEmail": "Zadajte platnú e-mailovú adresu.",
-    "organizationNameRequired": "Názov organizácie je povinný",
-    "slugFormat": "Slug smie obsahovať iba malé písmená, čísla a pomlčky"
+    "organizationNameRequired": "Názov organizácie je povinný"
   }
 }

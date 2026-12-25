@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { ButtonFace } from "@stll/ui/control-face";
 import { SettingsSection } from "@stll/ui/settings";
 
 import { usePendingCache } from "@/components/pending-cache";
@@ -13,7 +12,7 @@ import { SettingsSectionPending } from "@/routes/_protected.settings/-components
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 import { OrganizationDangerZonePending } from "@/routes/_protected.settings/organization/-components/organization-danger-zone.pending";
 import { CopyControlFace } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
-import { OrganizationDataBoxesCardPending } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";
+import { OrganizationDataBoxesSectionPending } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";
 import { IdentifierRowPending } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 import { OrganizationJurisdictionsCardPending } from "@/routes/_protected.settings/organization/-components/organization/jurisdictions-card.pending";
 import { OrganizationNotificationDetailsCardPending } from "@/routes/_protected.settings/organization/-components/organization/notification-details-card.pending";
@@ -22,9 +21,9 @@ import { OrganizationTimeZoneCardPending } from "@/routes/_protected.settings/or
 
 /*
  * The organization's General page, drawn by both phases: who the
- * organization is (its logo, name, handle, letterhead and id) on one surface
- * under the page's title, then where it practises, its notifications, its
- * data boxes and the danger zone. The page fills the slots with the live
+ * organization is (its logo and name) on one surface under the page's title,
+ * then where it practises, its notifications, its data boxes, its handle and id,
+ * and the danger zone. The page fills the slots with the live
  * rows; the pending phase with their faces, so each row that loads lands in
  * its own box.
  */
@@ -32,17 +31,15 @@ import { OrganizationTimeZoneCardPending } from "@/routes/_protected.settings/or
 type OrganizationGeneralPageShellProps = {
   /** The logo's and the name's rows. */
   profile: ReactNode;
-  /** The handle's row. */
-  slug: ReactNode;
-  /** The organization id's row. */
-  organizationId: ReactNode;
   jurisdictions: ReactNode;
   citationStyle: ReactNode;
   timeZone: ReactNode;
   /** Whether notification emails and alerts name what they are about. */
   notificationDetails: ReactNode;
-  letterhead: ReactNode;
+  /** The data boxes' section, where the organization gets one. */
   dataBoxes: ReactNode;
+  /** The handle's and the organization id's rows. */
+  identifiers: ReactNode;
   dangerZone: ReactNode;
 };
 
@@ -52,11 +49,9 @@ export const OrganizationGeneralPageShell = ({
   dangerZone,
   dataBoxes,
   jurisdictions,
-  letterhead,
   notificationDetails,
-  organizationId,
+  identifiers,
   profile,
-  slug,
   timeZone,
 }: OrganizationGeneralPageShellProps) => (
   <>
@@ -64,12 +59,7 @@ export const OrganizationGeneralPageShell = ({
       layout="sections"
       title={<PendingText id="admin.general" />}
     />
-    <SettingsSection>
-      {profile}
-      {slug}
-      {letterhead}
-      {organizationId}
-    </SettingsSection>
+    <SettingsSection>{profile}</SettingsSection>
     <SettingsSectionPending title="settings.organization.legalPractice">
       {jurisdictions}
       {citationStyle}
@@ -78,19 +68,15 @@ export const OrganizationGeneralPageShell = ({
     <SettingsSectionPending title="notifications.title">
       {notificationDetails}
     </SettingsSectionPending>
-    <SettingsSectionPending
-      description="settings.organization.dataBoxes.description"
-      title="settings.organization.dataBoxes.title"
-    >
-      {dataBoxes}
-    </SettingsSectionPending>
+    {dataBoxes}
+    <SettingsSection>{identifiers}</SettingsSection>
     {dangerZone}
   </>
 );
 
 const OrganizationGeneralPendingView = () => {
   const queryClient = usePendingCache();
-  // Every manager may change the profile, the slug and the settings; only
+  // Every manager may change the profile and the settings; only
   // an owner may delete the organization.
   const isOwner =
     queryClient !== null &&
@@ -100,41 +86,23 @@ const OrganizationGeneralPendingView = () => {
       <OrganizationGeneralPageShell
         citationStyle={<OrganizationCitationStyleCardPending />}
         dangerZone={<OrganizationDangerZonePending isOwner={isOwner} />}
-        dataBoxes={<OrganizationDataBoxesCardPending />}
+        dataBoxes={<OrganizationDataBoxesSectionPending />}
         jurisdictions={<OrganizationJurisdictionsCardPending />}
-        letterhead={
-          <IdentifierRowPending
-            action={
-              <ButtonFace size="sm" variant="ghost">
-                <PendingText barClassName="w-24" id="common.chooseFile" />
-              </ButtonFace>
-            }
-            description="settings.organization.letterheadHint"
-            title="common.letterhead.name"
-          />
-        }
         notificationDetails={<OrganizationNotificationDetailsCardPending />}
-        organizationId={
-          <IdentifierRowPending
-            action={<CopyControlFace />}
-            description="settings.organization.organizationIdHint"
-            title="admin.organizationId"
-          />
+        identifiers={
+          <>
+            <IdentifierRowPending
+              action={<CopyControlFace />}
+              title="settings.organization.slug.title"
+            />
+            <IdentifierRowPending
+              action={<CopyControlFace />}
+              description="settings.organization.organizationIdHint"
+              title="admin.organizationId"
+            />
+          </>
         }
         profile={<OrganizationProfileCardPending />}
-        slug={
-          <IdentifierRowPending
-            action={
-              <ButtonFace size="sm" variant="ghost">
-                <PendingText
-                  barClassName="w-24"
-                  id="settings.organization.slug.change"
-                />
-              </ButtonFace>
-            }
-            title="settings.organization.slug.title"
-          />
-        }
         timeZone={<OrganizationTimeZoneCardPending />}
       />
     </SettingsPagePending>

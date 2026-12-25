@@ -536,7 +536,6 @@
       "letterheadName": "Nazwa papieru firmowego",
       "letterheads": "Papiery firmowe",
       "library": "Układ dokumentu",
-      "manageDefault": "Zarządzaj papierem firmowym organizacji",
       "missing": "Styl lub papier firmowy nie jest już dostępny. Wybierz inną opcję.",
       "none": "Bez papieru firmowego",
       "organizationDefault": "Użyj jako domyślnego dla nowych dokumentów w tej organizacji",

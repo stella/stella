@@ -1031,12 +1031,10 @@
         "reorder": "Dokumentumtípus átrendezése",
         "title": "Dokumentumtípusok"
       },
-      "enterSlug": "Adja meg a szervezet URL-azonosítóját.",
       "knowhowGroupNameTaken": "Már létezik ilyen nevű csoport.",
       "knowhowGroups": "Tudásmegosztó csoportok",
       "knowhowGroupsEmpty": "Még nincsenek csoportok.",
       "legalPractice": "Joggyakorlat",
-      "letterheadHint": "Egy DOCX-fájl élőfejei és élőlábai, az első oldalé is. A meglévő dokumentumok nem változnak.",
       "localRuns": {
         "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
         "title": "Mit tehet a csevegés kérdés nélkül",
@@ -1070,10 +1068,6 @@
       "renameTitle": "Szervezet átnevezése",
       "renameTypeToConfirm": "A megerősítéshez írja be az új nevet: {name}",
       "slug": {
-        "change": "Rövid név módosítása",
-        "conflict": "Ezt a rövid nevet már egy másik szervezet használja.",
-        "description": "Válasszon új rövid nevet, vagy hozzon létre egy véletlenszerűt. A korábbi rövid név nem lesz többé használható.",
-        "opaque": "Véletlenszerű rövid név létrehozása",
         "title": "Rövid név"
       },
       "sso": {

@@ -381,7 +381,6 @@
     "legislation": "Jogszabályok",
     "letterhead": {
       "description": "Válasszon egy DOCX-fájlt élőfejjel vagy élőlábbal, beleértve az első oldalét is. A meglévő dokumentumok nem változnak.",
-      "name": "Levélpapír",
       "remove": "Eltávolítja a levélpapírt a jövőbeli dokumentumokból és sablonokból?",
       "replace": "DOCX cseréje",
       "template": "Levélpapír hozzáadása, ha a sablonnak nincs élőfeje vagy élőlába",
@@ -1068,7 +1067,6 @@
   },
   "validation": {
     "invalidEmail": "Adjon meg egy érvényes e-mail-címet.",
-    "organizationNameRequired": "A szervezet neve kötelező",
-    "slugFormat": "A slug csak kisbetűket, számokat és kötőjeleket tartalmazhat"
+    "organizationNameRequired": "A szervezet neve kötelező"
   }
 }

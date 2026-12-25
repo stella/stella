@@ -536,7 +536,6 @@
       "letterheadName": "Nom du papier à en-tête",
       "letterheads": "Papiers à en-tête",
       "library": "Mise en page du document",
-      "manageDefault": "Gérer le papier à en-tête de l’organisation",
       "missing": "Un style ou un papier à en-tête n’est plus disponible. Choisissez une autre option.",
       "none": "Aucun papier à en-tête",
       "organizationDefault": "Utiliser par défaut pour les nouveaux documents de l’organisation",

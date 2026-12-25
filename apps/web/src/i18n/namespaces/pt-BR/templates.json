@@ -536,7 +536,6 @@
       "letterheadName": "Nome do papel timbrado",
       "letterheads": "Papéis timbrados",
       "library": "Layout do documento",
-      "manageDefault": "Gerenciar o papel timbrado da organização",
       "missing": "Um estilo ou papel timbrado não está mais disponível. Escolha outra opção.",
       "none": "Sem papel timbrado",
       "organizationDefault": "Usar como padrão para novos documentos nesta organização",

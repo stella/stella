@@ -536,7 +536,6 @@
       "letterheadName": "Nome carta intestata",
       "letterheads": "Carte intestate",
       "library": "Layout documento",
-      "manageDefault": "Gestisci la carta intestata dell’organizzazione",
       "missing": "Uno stile o una carta intestata non è più disponibile. Scegli un’altra opzione.",
       "none": "Nessuna carta intestata",
       "organizationDefault": "Usa come predefinito per i nuovi documenti dell’organizzazione",
