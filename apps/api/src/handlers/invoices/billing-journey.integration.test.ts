@@ -23,6 +23,7 @@ import addEntries from "@/api/handlers/invoices/entries/add";
 import removeEntries from "@/api/handlers/invoices/entries/remove";
 import updateLine from "@/api/handlers/invoices/lines/update";
 import transitionInvoice from "@/api/handlers/invoices/transition";
+import splitTimeEntry from "@/api/handlers/time-entries/split";
 import updateTimeEntry from "@/api/handlers/time-entries/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
@@ -95,6 +96,7 @@ const ROUTES = new Map<unknown, ApiRoutePath>([
     "/v1/invoices/:workspaceId/:invoiceId/transition",
   ],
   [updateTimeEntry.handler, "/v1/time-entries/:workspaceId"],
+  [splitTimeEntry.handler, "/v1/time-entries/:workspaceId/split"],
 ]);
 
 const contextFor = <TContext extends SafeHandlerLogContext>(
@@ -195,6 +197,27 @@ const takeOff = async (
       ),
     ),
   ).toEqual({ success: true });
+};
+
+/** Splits an entry into parts of these percentages, and gives them in order. */
+const splitInto = async (
+  timeEntryId: SafeId<"timeEntry">,
+  percentages: readonly number[],
+) => {
+  const result = await splitTimeEntry.handler(
+    contextFor(splitTimeEntry.handler, {
+      id: timeEntryId,
+      splits: percentages.map((percentage) => ({
+        workItemId: ids.entityA1,
+        percentage,
+      })),
+    }),
+  );
+  if (!("entryIds" in result)) {
+    return panic("Expected a split", { result: JSON.stringify(result) });
+  }
+  seededEntries.push(...result.entryIds);
+  return result.entryIds;
 };
 
 const lineOf = async (
@@ -415,4 +438,49 @@ describe("an hour of work through lowering, taking off, billing again, issue and
       ]);
     },
   );
+});
+
+test("an entry split between two invoices, credited and split again never bills more or less than it did", async () => {
+  // Logged as an hour, billed as 25 minutes: 83.33 at 200.00 an hour.
+  const hour = await seedWork(60, "Negotiated the escrow terms");
+  const draft = await invoice({
+    timeEntryIds: [hour],
+    entryAdjustments: [
+      { timeEntryId: hour, billedMinutes: 25, noCharge: false },
+    ],
+  });
+  expect(await billedInTotal([draft])).toBe(8333);
+  await takeOff(draft, hour);
+
+  // 50, 30 and 20 percent of 25 minutes: 13, 7 and 5.
+  const parts = await splitInto(hour, [50, 30, 20]);
+  const [largest = panic("The split has no parts"), ...rest] = parts;
+  const first = await invoice({ timeEntryIds: [largest] });
+  const second = await invoice({ timeEntryIds: rest });
+  await issue(first);
+  await issue(second);
+  expect(await billedInTotal([draft, first, second])).toBe(8333);
+
+  // The largest part is credited, split once more and billed again.
+  const credit = await invoice({
+    documentType: "credit_note",
+    originalInvoiceId: first,
+    creditLines: [{ type: "full", lineId: await lineOf(first, largest) }],
+  });
+  await issue(credit);
+  expect(await billedInTotal([first, credit])).toBe(0);
+  expect(await placeOf(largest)).toEqual(FREE);
+  const halves = await splitInto(largest, [50, 50]);
+  const last = await invoice({ timeEntryIds: halves });
+  await issue(last);
+
+  // The issued invoice keeps what it charged, though its entry is replaced.
+  expect(await billedInTotal([first])).toBe(4333);
+  expect(await billedInTotal([draft, first, second, credit, last])).toBe(8333);
+  expect(await Promise.all([...rest, ...halves].map(placeOf))).toEqual([
+    on(second),
+    on(second),
+    on(last),
+    on(last),
+  ]);
 });
