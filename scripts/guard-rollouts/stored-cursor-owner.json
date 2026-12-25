@@ -1,8 +1,7 @@
 {
   "id": "stored-cursor-owner",
   "rules": ["stored-cursor-owner/stored-cursor-owner"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-30T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",
