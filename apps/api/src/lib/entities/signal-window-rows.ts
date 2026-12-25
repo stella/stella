@@ -48,10 +48,11 @@ const proposalJoin = sql`LEFT JOIN LATERAL (
  * Columns a signal has no meaning for are NULL, which every sort key already
  * orders last (ascending) or first (descending) through its sentinel, and
  * which no filter value matches. The ones that carry meaning:
- * - `kind` is `task` when the signal proposes a task or deadline, else NULL,
- *   so a kind filter keeps the proposals that would become tasks.
- * - `agenda_kind` and `due_date` come from that proposal; an unparseable
- *   `dueAt` reads as no date rather than failing the page.
+ * - `kind` is `task` for every signal: each one waits for a person's decision,
+ *   whether or not it proposes a task. The Inbox opens on tasks and does not
+ *   show that filter, so a signal of no kind would have no place in it.
+ * - `agenda_kind` and `due_date` come from the proposed task or deadline, if
+ *   any; an unparseable `dueAt` reads as no date rather than failing the page.
  * - `status` maps the signal lifecycle onto the task statuses: open while new
  *   or snoozed, done once accepted, cancelled once dismissed.
  * - `name`/`display_name` are the title, `created_by` the author.
@@ -62,7 +63,7 @@ const SIGNAL_ENTITY_COLUMNS = {
   id: sql`${signals.id}`,
   workspaceId: sql`${signals.workspaceId}`,
   entityFeatureGate: sql`NULL::text`,
-  kind: sql`CASE WHEN ${proposalKind} IS NOT NULL THEN 'task'::text END`,
+  kind: sql`'task'::text`,
   listItemType: sql`NULL`,
   parentId: sql`NULL`,
   name: sql`${signals.title}::text`,
