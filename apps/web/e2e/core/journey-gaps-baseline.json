@@ -1,6 +1,5 @@
 {
   "queue:bilingual-translation-runs": "documents",
-  "queue:document-deadline-scouts": "matters",
   "queue:document-descriptions": "documents",
   "queue:document-naming": "documents",
   "queue:push-notifications": "access",
@@ -68,11 +67,7 @@
   "write:sharepoint.conflicts": "access",
   "write:sharepoint.imports": "access",
   "write:sharepoint.links": "access",
-  "write:signals.acceptances": "matters",
-  "write:signals.assignments": "matters",
-  "write:signals.dismissals": "matters",
   "write:signals.requests": "matters",
-  "write:signals.snoozes": "matters",
   "write:skills.drafts": "chat",
   "write:skills.from-url": "chat",
   "write:tasks.entity-links": "matters",
