@@ -1,0 +1,9 @@
+[
+  {
+    "tag": "@core-docx-together",
+    "file": "apps/web/src/components/docx/use-docx-session-finish.ts",
+    "search": "        hasSessionChangesRef.current &&\n        !(await publishCollaborationVersion())",
+    "replace": "        !hasSessionChangesRef.current &&\n        !(await publishCollaborationVersion())",
+    "expect": "leaving saves a version"
+  }
+]
