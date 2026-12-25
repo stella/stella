@@ -325,7 +325,7 @@ export const chatArea = {
       },
     },
     "update-clause": {
-      pattern: /^POST \/v1\/clauses\/(?<clauseId>[^/]+)$/u,
+      pattern: /^POST \/v1\/clauses\/(?<clauseId>[\da-f-]{36})$/u,
       domain: "clauses",
     },
     "sync-template-clauses": {

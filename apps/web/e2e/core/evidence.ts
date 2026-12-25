@@ -271,11 +271,22 @@ const storedUpload = v.pipe(
     ({ finalizedResult: { type, entityId } }) => [type, entityId] as const,
   ),
 );
+type UploadReservation = ApiOk<
+  "v1/uploads/:workspaceId/entity-create/tree",
+  "post"
+>;
+// Every dropped document is reserved here, alone or in a folder.
 const reservedUploads = v.pipe(
   v.object({
-    files: v.pipe(v.array(v.object({ uploadId: identifier })), v.nonEmpty()),
+    ["directories" satisfies keyof UploadReservation]: v.array(v.unknown()),
+    ["files" satisfies keyof UploadReservation]: v.array(
+      v.object({ uploadId: identifier }),
+    ),
   }),
-  v.transform(({ files }) => files.map(({ uploadId }) => uploadId)),
+  v.transform(({ directories, files }) => ({
+    directories: directories.length,
+    uploadIds: files.map(({ uploadId }) => uploadId),
+  })),
 );
 const uploadedTree = v.object({
   items: v.array(v.object({ entityId: v.string() })),
@@ -648,16 +659,20 @@ const bindUpload = ({
 const bindFolder = (
   owner: EvidenceOwner,
   target: Record<string, string>,
-  uploadIds: readonly string[] | undefined,
+  reserved: v.InferOutput<typeof reservedUploads> | undefined,
 ) => {
   if (!matchesTarget(owner, target)) {
     return;
   }
-  if (uploadIds === undefined) {
+  if (reserved === undefined) {
     owner.folderFiles = "unknown";
     return;
   }
-  for (const uploadId of uploadIds) {
+  // Documents dropped without a folder each count once they are stored.
+  if (reserved.directories === 0 || reserved.uploadIds.length === 0) {
+    return;
+  }
+  for (const uploadId of reserved.uploadIds) {
     owner.folderUploads.set(uploadId, "reserved");
   }
   bindWrite(owner, "upload-folder", target);
@@ -720,7 +735,7 @@ const observeBrowserResponse = (
       owner.pending = Promise.all([
         owner.pending,
         responseIdentity(response, reservedUploads),
-      ]).then(([, uploadIds]) => bindFolder(owner, target, uploadIds));
+      ]).then(([, reserved]) => bindFolder(owner, target, reserved));
     } else if (moves) {
       withIdentity(owner, batchIdentities(response, moves.status), (moved) => {
         const id = owner.targets.get(moves.target);

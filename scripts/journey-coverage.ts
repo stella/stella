@@ -42,6 +42,9 @@ import {
 } from "./journey-exceptions";
 import { journeyFreeSurfaces } from "./journey-free-surfaces";
 
+/** Stands for a path parameter; some kinds accept only a stored identifier. */
+const SAMPLE_ID = "00000000-0000-0000-0000-000000000000";
+
 const CATALOG = "docs/capability-coverage.md";
 const ROUTES = "apps/web/src/routes/";
 export const QUEUES = "apps/api/src/bullmq-queue-hosts.ts";
@@ -85,7 +88,7 @@ export const resourceOfPattern = (
   for (const [route, resource] of routes) {
     const parameters = parameterCount(route);
     if (
-      pattern.test(route.replaceAll(/:[^/]+/gu, "0")) &&
+      pattern.test(route.replaceAll(/:[^/]+/gu, () => SAMPLE_ID)) &&
       (owner === undefined || parameters > owner.parameters)
     ) {
       owner = { parameters, resource };

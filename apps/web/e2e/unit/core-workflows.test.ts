@@ -36,6 +36,7 @@ import {
   readDownload,
   SCREEN_ANNOTATION,
   startWorkflow,
+  WRITE_KINDS,
 } from "../core/evidence";
 import { screenOf, webScreens } from "../core/screens";
 import {
@@ -394,6 +395,8 @@ test("a second matter's write cannot finish the first matter's visibility round 
   const workflow =
     startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
   const ok = () => true;
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
   const change = async (id: string) => {
     const url = () => `http://localhost/v1/workspaces/${id}`;
     workflow.response({
@@ -407,14 +410,14 @@ test("a second matter's write cannot finish the first matter's visibility round 
     }));
   };
   try {
-    await change("one");
-    await change("two");
+    await change(first);
+    await change(second);
     expect(annotations.map(({ description }) => description)).toEqual([
       "update-matter",
       "matter",
     ]);
-    await change("one");
-    await change("one");
+    await change(first);
+    await change(first);
     workflow.navigation({ ok, url: () => "http://localhost/app" });
   } finally {
     await workflow.stop();
@@ -1260,7 +1263,10 @@ test("upload evidence follows the finalized document through the tree, stored fi
       { workspaceId, fieldId },
     );
   try {
-    post("entity-create/tree", { files: [{ uploadId: "folder-file" }] });
+    post("entity-create/tree", {
+      directories: [{ key: "folder", entityId: "folder" }],
+      files: [{ uploadId: "folder-file" }],
+    });
     post("presign");
     post("empty/finalize");
     post("upload/finalize", {
@@ -1318,6 +1324,7 @@ test("a folder counts once every reserved file is stored, and one document is mo
     });
   try {
     send("POST", "uploads/m/entity-create/tree", undefined, {
+      directories: [{ key: "folder", entityId: "folder" }],
       files: [{ uploadId: "a" }, { uploadId: "b" }],
     });
     finalize("a", "entity_create");
@@ -1377,7 +1384,123 @@ const folderEvidence = async (
   return annotations.map(({ description }) => description);
 };
 const reservation = (...uploadIds: string[]) => ({
+  directories: [{ key: "folder", entityId: "folder" }],
   files: uploadIds.map((uploadId) => ({ uploadId })),
+});
+
+test("a document dropped without a folder counts as an upload", async () => {
+  expect(
+    await folderEvidence(({ reserve, store }) => {
+      reserve("m", { ...reservation("a"), directories: [] });
+      store("m", "a");
+    }),
+  ).toEqual(["upload"]);
+});
+
+for (const tag of [
+  CORE_WORKFLOW.upload,
+  CORE_WORKFLOW.documentSearch,
+  CORE_WORKFLOW.emailFiling,
+]) {
+  test(`${tag} starts from a dropped document, which its later evidence follows`, async () => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    const post = (path: string, reply: unknown) =>
+      workflow.response({
+        request: () => ({
+          method: () => "POST",
+          url: () => `http://localhost/v1/uploads/m/${path}`,
+        }),
+        json: async () => reply,
+        ok: () => true,
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      });
+    try {
+      post("entity-create/tree", { ...reservation("a"), directories: [] });
+      post("a/finalize", {
+        finalizedResult: { type: "entity_create", entityId: "saved" },
+      });
+      for (const entityId of ["other", "saved"]) {
+        await observeRead("GET", async () => ({
+          response: {
+            ok: () => true,
+            url: () => `http://localhost/v1/entities/m/entity/${entityId}`,
+          },
+          value: { fields: [{ id: "stored", content: { type: "file" } }] },
+        }));
+      }
+    } finally {
+      await workflow.stop();
+    }
+    const evidence = annotations.map(({ description }) => description);
+    expect(evidence).toEqual(["upload", "entity"]);
+    expect(REQUIRED_EVIDENCE[tag].at(0)).toBe("upload");
+  });
+}
+
+test("a template is filled after its fields were read, and only the fill counts", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.templateFill], annotations }) ??
+    panic("Missing observer");
+  const post = (path: string, reply: unknown) =>
+    workflow.response({
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/templates/${path}`,
+      }),
+      json: async () => reply,
+      ok: () => true,
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  try {
+    post("discover", {});
+    post(`${crypto.randomUUID()}/fill-to/m`, { entityId: "filled" });
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "fill-template",
+  ]);
+});
+
+test("no write takes the fixed word of another route for an identifier", async () => {
+  const handlers = nodePath.join(import.meta.dir, "../../../api/src/handlers");
+  const requests: string[] = [];
+  for (const file of new Bun.Glob("**/*route*.ts").scanSync(handlers)) {
+    const source = readFileSync(nodePath.join(handlers, file), "utf-8");
+    const prefixes = [...source.matchAll(/prefix: "(?<prefix>[^"]+)"/gu)].map(
+      ({ groups }) => groups?.["prefix"] ?? panic("A prefix has no name"),
+    );
+    for (const { groups } of source.matchAll(
+      /"(?<path>\/[^"]*)": \{(?<methods>[^}]*)\}/gu,
+    )) {
+      const path = groups?.["path"] ?? panic("A route has no path");
+      const methods =
+        groups?.["methods"]?.match(/\b(?:GET|POST|PUT|PATCH|DELETE)\b/gu) ?? [];
+      for (const method of methods) {
+        for (const prefix of prefixes) {
+          requests.push(`${method} /v1${prefix}${path}`.replace(/\/$/u, ""));
+        }
+      }
+    }
+  }
+  // The files are read as text, so their shape is checked first.
+  expect(requests).toContain("POST /v1/templates/discover");
+  expect(requests).toContain(
+    "POST /v1/uploads/:workspaceId/entity-create/tree",
+  );
+  const taken = Object.entries(WRITE_KINDS).flatMap(([kind, { pattern }]) =>
+    requests
+      .filter((request) =>
+        Object.values(pattern.exec(request)?.groups ?? {}).some(
+          (id) => !id.startsWith(":"),
+        ),
+      )
+      .map((request) => `${kind}: ${request}`),
+  );
+  expect(taken).toEqual([]);
 });
 
 test("an empty folder reservation is no evidence", async () => {

@@ -403,7 +403,7 @@ export const mattersArea = {
       domain: "matters",
     },
     "update-matter": {
-      pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)$/u,
+      pattern: /^POST \/v1\/workspaces\/(?<workspaceId>[\da-f-]{36})$/u,
       domain: "matters",
     },
     "create-matter": {
