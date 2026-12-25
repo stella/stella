@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -10,11 +10,23 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
-import { taskKeys } from "@/lib/workspaces/queries/tasks.logic";
+import {
+  resourceMutation,
+  useResourceMutation,
+} from "@/lib/workspace-realtime";
 
 type TaskRef = { workspaceId: string; taskId: string };
+
+/** The task as a resource write names it. */
+type ChangedTask = { workspaceId: string; entityId: string };
+
+const changed = ({ taskId, workspaceId }: TaskRef): ChangedTask => ({
+  workspaceId,
+  entityId: taskId,
+});
 
 const written = ({ body, mentions }: CommentContent) => ({
   body,
@@ -25,25 +37,26 @@ const written = ({ body, mentions }: CommentContent) => ({
   })),
 });
 
-const useRefreshComments = ({ workspaceId, taskId }: TaskRef) => {
-  const queryClient = useQueryClient();
-  return async () =>
-    await queryClient.invalidateQueries({
-      queryKey: taskKeys.comments(workspaceId, taskId),
-    });
-};
-
 export const useCreateTaskComment = (task: TaskRef) => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const refresh = useRefreshComments(task);
-  return useIdempotentMutation({
-    mutationFn: async (content: CommentContent, replay) =>
+  const queryClient = useQueryClient();
+  const createComment = resourceMutation({
+    mutation: "changeTaskComment",
+    queryClient,
+    mutationFn: async (
+      {
+        content,
+        entityId,
+        workspaceId,
+      }: ChangedTask & { content: CommentContent },
+      replay: IdempotentRequest,
+    ) =>
       await invokeCapability("tasks.comments.create", async (request) =>
         unwrapApiResponse(
           await api
-            .tasks({ workspaceId: toSafeId<"workspace">(task.workspaceId) })({
-              taskId: toSafeId<"entity">(task.taskId),
+            .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })({
+              taskId: toSafeId<"entity">(entityId),
             })
             .comments.post(written(content), {
               ...request,
@@ -54,7 +67,10 @@ export const useCreateTaskComment = (task: TaskRef) => {
             }),
         ),
       ),
-    onSuccess: refresh,
+  });
+  return useIdempotentMutation({
+    mutationFn: async (content: CommentContent, replay) =>
+      await createComment({ ...changed(task), content }, replay),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useCreateTaskComment:failure",
@@ -70,20 +86,24 @@ type CommentEdit = { commentId: SafeId<"comment">; content: CommentContent };
 export const useUpdateTaskComment = (task: TaskRef) => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const refresh = useRefreshComments(task);
-  const { mutateAsync } = useMutation({
-    mutationFn: async ({ commentId, content }: CommentEdit) =>
+  const { mutateAsync } = useResourceMutation({
+    resource: { mutation: "changeTaskComment" },
+    mutationFn: async ({
+      commentId,
+      content,
+      entityId,
+      workspaceId,
+    }: ChangedTask & CommentEdit) =>
       await invokeCapability("tasks.comments.update", async (request) =>
         unwrapApiResponse(
           await api
-            .tasks({ workspaceId: toSafeId<"workspace">(task.workspaceId) })({
-              taskId: toSafeId<"entity">(task.taskId),
+            .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })({
+              taskId: toSafeId<"entity">(entityId),
             })
             .comments({ commentId })
             .patch(written(content), request),
         ),
       ),
-    onSuccess: refresh,
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useUpdateTaskComment:failure",
@@ -93,27 +113,33 @@ export const useUpdateTaskComment = (task: TaskRef) => {
     },
   });
   return async (edit: CommentEdit): Promise<Result<void, unknown>> =>
-    (await Result.tryPromise(async () => await mutateAsync(edit))).map(
-      () => undefined,
-    );
+    (
+      await Result.tryPromise(
+        async () => await mutateAsync({ ...changed(task), ...edit }),
+      )
+    ).map(() => undefined);
 };
 
 /** The confirm dialog names a failure, so this leaves the error to it. */
 export const useDeleteTaskComment = (task: TaskRef) => {
-  const refresh = useRefreshComments(task);
-  const { mutateAsync } = useMutation({
-    mutationFn: async (commentId: SafeId<"comment">) =>
+  const { mutateAsync } = useResourceMutation({
+    resource: { mutation: "changeTaskComment" },
+    mutationFn: async ({
+      commentId,
+      entityId,
+      workspaceId,
+    }: ChangedTask & { commentId: SafeId<"comment"> }) =>
       await invokeCapability("tasks.comments.delete", async (request) =>
         unwrapApiResponse(
           await api
-            .tasks({ workspaceId: toSafeId<"workspace">(task.workspaceId) })({
-              taskId: toSafeId<"entity">(task.taskId),
+            .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })({
+              taskId: toSafeId<"entity">(entityId),
             })
             .comments({ commentId })
             .delete(undefined, request),
         ),
       ),
-    onSuccess: refresh,
   });
-  return mutateAsync;
+  return async (commentId: SafeId<"comment">) =>
+    await mutateAsync({ ...changed(task), commentId });
 };

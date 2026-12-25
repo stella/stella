@@ -356,6 +356,23 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/tasks/:workspaceId",
     },
   ],
+  changeTaskComment: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/tasks/:workspaceId/:taskId/comments",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/tasks/:workspaceId/:taskId/comments/:commentId",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/tasks/:workspaceId/:taskId/comments/:commentId",
+    },
+  ],
   transferEntities: [
     {
       type: "handler-route",
