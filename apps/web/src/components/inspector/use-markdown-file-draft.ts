@@ -40,50 +40,28 @@ type SaveMarkdownDraftOptions = {
   workspaceId: string;
 };
 
-/** Uploads the text as a new version and answers with the version's field. */
-const uploadDraft = async ({
-  entityId,
-  fileName,
-  text,
-  workspaceId,
-}: SaveMarkdownDraftOptions) => {
-  // This path serializes editor text into a fixed Markdown file; it cannot
-  // carry user-supplied DOCX bytes that require attached-template preflight.
-  const file = new File([text], fileName, { type: MARKDOWN_MIME_TYPE });
-  const entitiesApi = api.entities({
-    workspaceId: toSafeId<"workspace">(workspaceId),
+/** Settles the draft over the version just saved from it. */
+const settleSavedDraft = (
+  draft: SaveMarkdownDraftOptions,
+  savedFieldId: string,
+) => {
+  const { replaceFileFieldId } = useInspectorTabsStore.getState();
+  const latest = markdownDraft(draft.fieldId);
+  dropMarkdownDraft(draft.fieldId);
+  replaceFileFieldId(draft.fieldId, {
+    id: savedFieldId,
+    mimeType: MARKDOWN_MIME_TYPE,
+    pdfFileId: null,
+    ...(draft.propertyId ? { propertyId: draft.propertyId } : {}),
   });
-  const response = await entitiesApi["upload-version"].post({
-    entityId: toSafeId<"entity">(entityId),
-    file,
-  });
-  return unwrapApiResponse(response).fieldId;
+  const isOpen = useInspectorTabsStore
+    .getState()
+    .tabs.some(({ id }) => id === savedFieldId);
+  if (isOpen && latest !== undefined && latest !== draft.text) {
+    // Typed during the upload, over the version just saved.
+    keepMarkdownDraft(savedFieldId, latest);
+  }
 };
-
-/**
- * Saves the draft and settles it over the version saved. The page has a save
- * under way until both are done, so nobody is asked about a stored text.
- */
-const saveMarkdownDraft = async (draft: SaveMarkdownDraftOptions) =>
-  await duringPageWork("write", async () => {
-    const savedFieldId = await uploadDraft(draft);
-    const { replaceFileFieldId } = useInspectorTabsStore.getState();
-    const latest = markdownDraft(draft.fieldId);
-    dropMarkdownDraft(draft.fieldId);
-    replaceFileFieldId(draft.fieldId, {
-      id: savedFieldId,
-      mimeType: MARKDOWN_MIME_TYPE,
-      pdfFileId: null,
-      ...(draft.propertyId ? { propertyId: draft.propertyId } : {}),
-    });
-    const isOpen = useInspectorTabsStore
-      .getState()
-      .tabs.some(({ id }) => id === savedFieldId);
-    if (isOpen && latest !== undefined && latest !== draft.text) {
-      // Typed during the upload, over the version just saved.
-      keepMarkdownDraft(savedFieldId, latest);
-    }
-  });
 
 type UseMarkdownFileDraftOptions = {
   filePropertyId: string | undefined;
@@ -125,7 +103,24 @@ export const useMarkdownFileDraft = ({
     mutationKey: saveKey,
     // A paused save would lock the text until the connection is back.
     networkMode: "always",
-    mutationFn: saveMarkdownDraft,
+    // The page has a save under way until the draft is settled too, so nobody
+    // is asked about a stored text.
+    mutationFn: async (saving: SaveMarkdownDraftOptions) =>
+      await duringPageWork("write", async () => {
+        // This path serializes editor text into a fixed Markdown file; it cannot
+        // carry user-supplied DOCX bytes that require attached-template preflight.
+        const file = new File([saving.text], saving.fileName, {
+          type: MARKDOWN_MIME_TYPE,
+        });
+        const entitiesApi = api.entities({
+          workspaceId: toSafeId<"workspace">(saving.workspaceId),
+        });
+        const response = await entitiesApi["upload-version"].post({
+          entityId: toSafeId<"entity">(saving.entityId),
+          file,
+        });
+        settleSavedDraft(saving, unwrapApiResponse(response).fieldId);
+      }),
     onSuccess: async (_, variables) => {
       stellaToast.add({
         title: t("workspaces.files.versionUploaded"),

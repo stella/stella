@@ -140,7 +140,7 @@ export const accessArea = {
     [tags.switchElsewhereDuringUpload]: ["activate", "upload", "tree"],
     [tags.formerPage]: ["activate", "navigation", "session"],
     [tags.switchWithMarkdownText]: [
-      "upload-version",
+      "save-text",
       "activate",
       "navigation",
       "versions",
