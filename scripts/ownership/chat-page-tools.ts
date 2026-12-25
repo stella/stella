@@ -15,7 +15,7 @@ export default {
     specifiers: [
       "@stll/api-contract",
       "@stll/api-contract/browser-control",
-      "packages/api-contract/src/browser-control",
+      "packages/api-contract/src/browser-control.ts",
     ],
     names: [
       "browserControlCommandSchema",
