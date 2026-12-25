@@ -112,6 +112,21 @@ type Save = Pick<ReturnType<typeof useSave>, "mutate">;`,
     }
   });
 
+  test("a mutation held in an object is followed to its hook", () => {
+    const send =
+      "save.mutate(value, { onError: (error) => notifyUserError(error, text) });";
+    const callers = [
+      `const Caller = (props: Props) => { props.${send} };
+type Props = { save: ReturnType<typeof useSave> };`,
+      `const useActions = () => { const save = useSave(); return { save }; };
+const Caller = () => { const actions = useActions(); actions.${send} };`,
+    ];
+    for (const caller of callers) {
+      expect(found(REPORTING, caller)).toHaveLength(1);
+      expect(found(SILENT, caller)).toEqual([]);
+    }
+  });
+
   test("the web app's own hooks are read from their modules", () => {
     const calling = (source: string, hook: string, args = "") =>
       secondNotices(

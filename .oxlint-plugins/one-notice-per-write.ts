@@ -5,8 +5,9 @@
 // Whether a hook notifies is read from its source: the rule follows the
 // mutation to the call that made it, through imports, wrapper hooks and shared
 // options, to an `onError` that reaches the notifier. A prop is followed by its
-// type when that names the hook (`ReturnType<typeof useSave>`); any other
-// mutation it cannot follow is left alone.
+// type when that names the hook (`ReturnType<typeof useSave>`), and a member
+// (`props.save`, `actions.save`) into the object or hook it comes from. Any
+// other mutation it cannot follow is left alone.
 
 import type { Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
@@ -492,8 +493,52 @@ const hookReports = (hook: Located | null, depth: number): boolean =>
   FUNCTION_NODE_TYPES.has(hook.node.type) &&
   returned(hook).some((value) => reportsItself(value, depth + 1));
 
+/** What `actions.save` can be, where `actions` is an object or a hook's result. */
+const membersOf = (from: Located, name: string): Located[] => {
+  const made = resolve(from);
+  let objects: (Located | null)[] = [made];
+  if (made?.node.type === "CallExpression" && isAstNode(made.node.callee)) {
+    const hook = resolve({ module: made.module, node: made.node.callee });
+    objects =
+      hook !== null && FUNCTION_NODE_TYPES.has(hook.node.type)
+        ? returned(hook).map((value) => resolve(value))
+        : [];
+  }
+  return objects.flatMap((object) => {
+    const item = object === null ? null : property(object.node, name);
+    return object !== null && item !== null && isAstNode(item.value)
+      ? [{ module: object.module, node: item.value }]
+      : [];
+  });
+};
+
 /** Whether the mutation this expression makes reports its own failure. */
 const reportsItself = (from: Located, depth = 0): boolean => {
+  if (
+    from.node.type === "MemberExpression" &&
+    from.node.computed !== true &&
+    isAstNode(from.node.object) &&
+    depth <= 8
+  ) {
+    const { module } = from;
+    const { object } = from.node;
+    const name = getPropertyName(from.node.property);
+    if (name === null) {
+      return false;
+    }
+    const binding = isIdentifier(object)
+      ? lookUp({ module, node: object }, object.name)
+      : null;
+    if (binding?.type === "typed" && binding.member === null) {
+      const hook = hookOfType(module, binding.annotation, name);
+      return (
+        hook !== null && hookReports(resolve({ module, node: hook }), depth)
+      );
+    }
+    return membersOf({ module, node: object }, name).some((value) =>
+      reportsItself(value, depth + 1),
+    );
+  }
   if (isIdentifier(from.node)) {
     const binding = lookUp(from, from.node.name);
     if (binding.type === "typed") {

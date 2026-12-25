@@ -547,7 +547,7 @@ an autofix entry names an eligible generator in `scripts/generated-files.ts`.
 
 - [`no-discarded-toast-error`](./no-discarded-toast-error.ts) (`no-discarded-toast-error`): preserves original caught errors through shared notification.
 
-- [`one-notice-per-write`](./one-notice-per-write.ts) (`one-notice-per-write`): rejects a failure notice in the caller of a mutation whose own `onError` already notifies. The rule follows the mutation through imports, wrapper hooks, shared options and props typed by their hook; a hook that decides by its own parameter leaves the choice to the caller. Changed lines only during the first week.
+- [`one-notice-per-write`](./one-notice-per-write.ts) (`one-notice-per-write`): rejects a failure notice in the caller of a mutation whose own `onError` already notifies. The rule follows the mutation through imports, wrapper hooks, shared options, props typed by their hook and objects that hold it (`props.save`); a hook that decides by its own parameter leaves the choice to the caller. Changed lines only during the first week.
 
 - [`no-canonical-money-form-parse`](./no-canonical-money-form-parse.ts) (`no-canonical-money-form-parse`): rejects the canonical dot-only money parser when its argument directly reads a web form value; use the locale-aware money parser. Aliased and computed values are outside this syntactic boundary.
 - [`no-ad-hoc-inline-rename`](./no-ad-hoc-inline-rename.ts) (`no-ad-hoc-inline-rename`): enumerates native and UI input aliases in view/edit owners with blur/keyboard commit handlers and rename bindings or autofocus; requires `@stll/ui/inline-rename`. Permanent, creation, numeric and multiline fields stay outside this detection boundary.
