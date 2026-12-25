@@ -204,6 +204,7 @@ import type {
 import { openFileForLocalRun } from "@/api/handlers/chat/local-run-open-file";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import {
+  refuseAnswerAgainOnComputer,
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
 } from "@/api/handlers/chat/local-run-plan";
@@ -3128,6 +3129,10 @@ export const createSendMessage = (
         body.runTarget,
         validationThreadState.writeAccess,
       );
+      yield* refuseAnswerAgainOnComputer({
+        answersAgain: answerAgain !== null,
+        runTarget: body.runTarget,
+      });
       // Before anything is written: a turn stella's models cannot answer
       // leaves nothing behind, and one on a computer goes on without them.
       const place = yield* Result.await(

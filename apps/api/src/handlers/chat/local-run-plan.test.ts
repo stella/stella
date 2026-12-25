@@ -846,7 +846,7 @@ const placedAt = async <E>(
   (await turnRunTarget(turn)).map(({ runTarget }) => runTarget);
 
 describe("a thread's stored run target", () => {
-  test("a target survives the thread columns, and the default cloud level stores nothing", () => {
+  test("a target survives the thread columns, the default cloud level as a choice of its own", () => {
     for (const approvals of DESKTOP_RUNNER_APPROVAL_MODES) {
       const target: ChatRunTarget = { ...LOCAL, approvals };
       expect(chatRunTargetOf(storedChatRunTarget(target))).toEqual(target);
@@ -861,7 +861,7 @@ describe("a thread's stored run target", () => {
     }
     expect(storedChatRunTarget(CHAT_CLOUD_RUN_TARGET)).toEqual({
       chatLocalRunTarget: null,
-      chatCloudApprovals: null,
+      chatCloudApprovals: CHAT_CLOUD_RUN_TARGET.approvals,
     });
     expect(chatRunTargetOf(NO_STORED_CHAT_RUN_TARGET)).toEqual(
       CHAT_CLOUD_RUN_TARGET,
