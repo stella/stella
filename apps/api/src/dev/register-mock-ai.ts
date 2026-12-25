@@ -216,6 +216,7 @@ async function* consultPartialFailureChunks({
 const EMPTY_COMPLETION_DELAY_MS = 1500;
 const CITE_PASSAGE_FLUSH_CHUNKS = 30;
 const SIMPLE_DOCX_PASSAGE = "Stella E2E test document.";
+const INVENTED_PASSAGE = "The lessee pays a penalty of two monthly rents.";
 
 type JourneyChunksOptions = {
   latestUserText: string;
@@ -305,7 +306,7 @@ async function* journeyReplyChunks({
       } satisfies AdapterYieldChunk;
       return true;
     }
-    const citedAnswer = `The attached agreement states the key provision in [the governing passage](#stella-entity-ref=${entityRef} "${SIMPLE_DOCX_PASSAGE}").`;
+    const citedAnswer = `The attached agreement states the key provision in [the governing passage](#stella-entity-ref=${entityRef} "${SIMPLE_DOCX_PASSAGE}") and a penalty in [a passage it does not hold](#stella-entity-ref=${entityRef} "${INVENTED_PASSAGE}").`;
     // Flush the full cited answer in one SDK batch, then park on the run's
     // abort signal so a reload always rejoins a live turn until Stop settles it.
     for (let index = 0; index < CITE_PASSAGE_FLUSH_CHUNKS; index += 1) {
