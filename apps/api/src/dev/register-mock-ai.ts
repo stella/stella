@@ -28,6 +28,7 @@ import {
   mockAiCancellationSignal,
   mockAiContinuousChunks,
 } from "@/api/dev/mock-ai-cancellation";
+import { mockDeadlines } from "@/api/dev/mock-ai-deadlines";
 import { answerMockTranslation } from "@/api/dev/mock-ai-document-translation";
 import {
   mockClaimGrades,
@@ -1538,6 +1539,12 @@ export const mockStructuredData = (
   );
   if (templateAnswer !== null) {
     return templateAnswer;
+  }
+
+  // inbox.deadline-scout — answered from the request
+  // (apps/api/src/dev/mock-ai-deadlines.ts).
+  if ("deadlines" in properties) {
+    return { deadlines: mockDeadlines(getLatestUserText([...messages])) };
   }
 
   // playbook.verdict — tier-match. Return a plain "deviation" with no `matched`
