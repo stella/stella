@@ -34,6 +34,7 @@ import {
 } from "@/api/lib/chat/thread-access";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import {
+  readExpiredChatQueueHoldOnTx,
   releaseRefusalOfFormerHeadOnTx,
   wasSentOnTx,
 } from "@/api/lib/db/chat-queue-gate";
@@ -136,26 +137,37 @@ const QUEUE_ROW_COLUMNS = {
   createdAt: chatQueuedMessages.createdAt,
 } as const;
 
-/** What holds the thread's queue, if anything. */
+/**
+ * What holds the thread's queue, if anything. A first message whose time for
+ * the computer is up is held as such from that moment, not from when a sweep
+ * stores the hold.
+ */
 export const readChatQueueHoldOnTx = async ({
   threadId,
   tx,
 }: {
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<ChatQueueHold | null> =>
-  (
-    await tx
-      .select({
-        reason: chatQueueHolds.reason,
-        turnId: chatQueueHolds.turnId,
-        queuedMessageId: chatQueueHolds.queuedMessageId,
-        refusalCode: chatQueueHolds.refusalCode,
-      })
-      .from(chatQueueHolds)
-      .where(eq(chatQueueHolds.threadId, threadId))
-      .limit(1)
-  ).at(0) ?? null;
+}): Promise<ChatQueueHold | null> => {
+  const expired = await readExpiredChatQueueHoldOnTx({ threadId, tx });
+  if (expired !== null) {
+    return { ...expired, turnId: null };
+  }
+  return (
+    (
+      await tx
+        .select({
+          reason: chatQueueHolds.reason,
+          turnId: chatQueueHolds.turnId,
+          queuedMessageId: chatQueueHolds.queuedMessageId,
+          refusalCode: chatQueueHolds.refusalCode,
+        })
+        .from(chatQueueHolds)
+        .where(eq(chatQueueHolds.threadId, threadId))
+        .limit(1)
+    ).at(0) ?? null
+  );
+};
 
 /** The thread's queue in order, and what holds it. */
 export const readChatQueueOnTx = async ({
@@ -177,34 +189,32 @@ export const readChatQueueOnTx = async ({
   );
   return {
     items: rows.map(itemOfRow),
-    hold: await readChatQueueHoldOnTx({ threadId, tx }),
+    // A hold stands only while something is queued.
+    hold:
+      rows.length === 0 ? null : await readChatQueueHoldOnTx({ threadId, tx }),
   };
 };
 
-export type EnqueueOutcome =
-  | { type: "queued"; item: ChatQueueItem }
+/** Whether a queued send runs on the sender's computer, as far as it says. */
+const waitsForComputer = ({ runTarget }: QueuedChatSend): boolean =>
+  runTarget?.kind !== CHAT_RUN_TARGET_KIND.cloud;
+
+/** Now, while the thread's queue waits for the computer; null otherwise. */
+const computerAwaySinceNowSql = (threadId: SafeId<"chatThread">) =>
+  sql<Date | null>`(SELECT now() FROM ${chatQueueHolds} WHERE ${chatQueueHolds.threadId} = ${threadId} AND ${chatQueueHolds.reason} = ${CHAT_QUEUE_HOLD_REASON.computerAway})`;
+
+/** Why the queue takes no new row for a message. */
+export type EnqueueRefusal =
   | { type: "already-queued"; item: ChatQueueItem }
   | { type: "not-sender" }
   | { type: "full" }
   | { type: "sender-full" }
   | { type: "sent" };
 
-/**
- * Queue `send` at the end of the thread's queue under `id`, with the chat
- * files its enqueue stored (`uploadedFileIds`). Idempotent on `id` for the
- * member who queued it: a message already queued by the same sender answers as
- * already queued (keeping the files it was queued with), one already queued by
- * another member answers as `not-sender`, and one already sent as sent. The
- * caller holds the thread lock.
- */
-export const enqueueChatMessageOnTx = async ({
-  id,
-  send,
-  senderUserId,
-  threadId,
-  tx,
-  uploadedFileIds,
-}: {
+export type EnqueueOutcome =
+  { type: "queued"; item: ChatQueueItem } | EnqueueRefusal;
+
+type EnqueuedChatMessage = {
   id: SafeId<"chatMessage">;
   send: QueuedChatSend;
   /** Who queues it: the thread's owner or a co-worker; it is sent as them. */
@@ -212,7 +222,24 @@ export const enqueueChatMessageOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
   uploadedFileIds: readonly SafeId<"userFile">[];
-}): Promise<EnqueueOutcome> => {
+};
+
+/**
+ * Whether the queue takes message `id`, and at which position. Idempotent on
+ * `id` for the member who queued it: a message already queued by the same
+ * sender answers as already queued (keeping the files it was queued with), one
+ * already queued by another member answers as `not-sender`, and one already
+ * sent as sent. Writes nothing; the caller holds the thread lock.
+ */
+export const checkEnqueueOnTx = async ({
+  id,
+  senderUserId,
+  threadId,
+  tx,
+}: Pick<
+  EnqueuedChatMessage,
+  "id" | "senderUserId" | "threadId" | "tx"
+>): Promise<{ type: "free"; position: number } | EnqueueRefusal> => {
   const existing = (
     await tx
       .select(QUEUE_ROW_COLUMNS)
@@ -248,6 +275,23 @@ export const enqueueChatMessageOnTx = async ({
   if (bySender >= CHAT_QUEUE_PER_SENDER_LIMIT) {
     return { type: "sender-full" };
   }
+  return { type: "free", position: queued + 1 };
+};
+
+/**
+ * Store `send` at the free `position` at the queue's end that
+ * `checkEnqueueOnTx` answered under the same thread lock, with the chat files
+ * its enqueue stored (`uploadedFileIds`).
+ */
+export const insertQueuedChatMessageOnTx = async ({
+  id,
+  position,
+  send,
+  senderUserId,
+  threadId,
+  tx,
+  uploadedFileIds,
+}: EnqueuedChatMessage & { position: number }): Promise<ChatQueueItem> => {
   // Tenant columns come from the thread, so the row proves the same
   // scope the thread does (RLS checks the pair); the sender is the caller.
   const thread = (
@@ -272,19 +316,34 @@ export const enqueueChatMessageOnTx = async ({
       userId: senderUserId,
       workspaceId: thread.workspaceId,
       threadId,
-      position: queued + 1,
+      position,
       request: send,
       uploadedFileIds: [...uploadedFileIds],
       // One that joins a queue waiting for the computer waits for it from now.
-      computerWaitStartedAt:
-        send.runTarget?.kind === CHAT_RUN_TARGET_KIND.cloud
-          ? null
-          : sql`(SELECT now() FROM ${chatQueueHolds} WHERE ${chatQueueHolds.threadId} = ${threadId} AND ${chatQueueHolds.reason} = ${CHAT_QUEUE_HOLD_REASON.computerAway})`,
+      computerWaitStartedAt: waitsForComputer(send)
+        ? computerAwaySinceNowSql(threadId)
+        : null,
     })
     .returning(QUEUE_ROW_COLUMNS);
   return inserted === undefined
     ? panic("A queued chat message insert returned no row")
-    : { type: "queued", item: itemOfRow(inserted) };
+    : itemOfRow(inserted);
+};
+
+/** Queue a message at the end of the thread's queue, if the queue takes it. */
+export const enqueueChatMessageOnTx = async (
+  message: EnqueuedChatMessage,
+): Promise<EnqueueOutcome> => {
+  const checked = await checkEnqueueOnTx(message);
+  return checked.type === "free"
+    ? {
+        type: "queued",
+        item: await insertQueuedChatMessageOnTx({
+          ...message,
+          position: checked.position,
+        }),
+      }
+    : checked;
 };
 
 export type QueuedMessageChange =
@@ -349,7 +408,8 @@ export const readQueuedChatSendOnTx = async ({
 
 /**
  * Replace a queued message's send, only at the revision the member last saw.
- * The caller holds the thread lock.
+ * One moved to the computer while the queue waits for it starts its wait here;
+ * one moved to stella waits for none. The caller holds the thread lock.
  */
 export const replaceQueuedChatMessageOnTx = async ({
   expectedRevision,
@@ -370,6 +430,11 @@ export const replaceQueuedChatMessageOnTx = async ({
     .set({
       request: send,
       revision: sql`${chatQueuedMessages.revision} + 1`,
+      ...(waitsForComputer(send)
+        ? {
+            computerWaitStartedAt: sql`COALESCE(${chatQueuedMessages.computerWaitStartedAt}, ${computerAwaySinceNowSql(threadId)})`,
+          }
+        : { computerWaitStartedAt: null, computerWaitEndedAt: null }),
     })
     .where(
       and(

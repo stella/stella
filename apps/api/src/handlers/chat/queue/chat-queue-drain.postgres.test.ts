@@ -408,10 +408,11 @@ const startTurn = async ({ organizationId, threadId, userId }: Fixture) =>
       workspaceId: null,
     });
     await tx.insert(chatTurns).values({
+      executionId: Bun.randomUUIDv7(),
       id: createSafeId<"chatTurn">(),
       leaseExpiresAt: sql`now() + interval '1 minute'`,
       organizationId,
-      status: "accepted",
+      status: "running",
       threadId,
       userId,
       userMessageId: messageId,
@@ -464,7 +465,14 @@ const dbTime = async (offsetMs = 0): Promise<Date> => {
  */
 const realDrainer = (
   now: () => Date,
-  { refuse = () => undefined }: { refuse?: () => unknown } = {},
+  {
+    refuse = () => undefined,
+    sent = [],
+  }: {
+    refuse?: () => unknown;
+    /** Where sends are recorded; drainers that share it share its order. */
+    sent?: SafeId<"chatMessage">[];
+  } = {},
 ) => {
   const control = createDesktopRunnerControl({
     db,
@@ -472,7 +480,6 @@ const realDrainer = (
     now,
     requestFolderDiff: async () => await Promise.resolve(null),
   });
-  const sent: SafeId<"chatMessage">[] = [];
   const sentSenders: SafeId<"user">[] = [];
   const sentCommandIds: (string | undefined)[] = [];
   let routeCalls = 0;
@@ -1993,17 +2000,43 @@ if (!databaseUrl || !enabled) {
         );
         const now = await dbTime();
         await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
-        const first = realDrainer(() => now);
-        const second = realDrainer(() => now);
+        const sent: SafeId<"chatMessage">[] = [];
+        const first = realDrainer(() => now, { sent });
+        const second = realDrainer(() => now, { sent });
         for (const _message of waits) {
           await Promise.all([
             first.drainer.drain(fixture.threadId),
             second.drainer.drain(fixture.threadId),
           ]);
         }
-        expect([...first.sent, ...second.sent]).toEqual(
-          waits.map(({ id }) => id),
+        expect(sent).toEqual(waits.map(({ id }) => id));
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a message sent while an interrupted turn holds the queue goes out with it, in order, once the computer connects", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        const waiting = await enqueue(fixture, undefined);
+        await db.insert(chatQueueHolds).values({
+          threadId: fixture.threadId,
+          organizationId: fixture.organizationId,
+          userId: fixture.userId,
+          reason: CHAT_QUEUE_HOLD_REASON.turnInterrupted,
+        });
+        const held = await holdSend(fixture);
+        expect(held.stored.isOk()).toBe(true);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
         );
+
+        const now = await dbTime();
+        await connectRunner({ ...fixture, harnesses: [READY_CODEX], now });
+        const { drainer, sent } = realDrainer(() => now);
+        await drainer.drain(fixture.threadId);
+        await drainer.drain(fixture.threadId);
+        expect(sent).toEqual([waiting, held.id]);
       } finally {
         await fixture.cleanUp();
       }

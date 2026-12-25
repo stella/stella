@@ -43,6 +43,7 @@ import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
   type ChatQueueHoldWrite,
   type DueQueuedChatMessage,
+  expiredComputerWaitHold,
   holdDueChatQueueOnTx,
   type QueuedChatHead,
   readDrainableChatQueueHeadOnTx,
@@ -475,10 +476,7 @@ const sendNextQueuedChatMessage = async ({
   // Whether the computer is back by now does not matter: an expired message
   // goes only on the member's click.
   if (head.computerWait === "expired") {
-    return await hold(
-      refusedHold(head.id, CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired),
-      heldComputerAway,
-    );
+    return await hold(expiredComputerWaitHold(head.id), heldComputerAway);
   }
   const send = parseQueuedChatSend(head.request);
   const loadLocalRunSettings = createLocalRunSettingsLoader(

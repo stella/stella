@@ -4,6 +4,7 @@ import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import {
   CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS,
   CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
@@ -299,6 +300,16 @@ export type ChatQueueHoldWrite =
       refusalCode: string;
     };
 
+/** The hold of a queue whose first message waited out its time. */
+export const expiredComputerWaitHold = (
+  queuedMessageId: SafeId<"chatMessage">,
+) =>
+  ({
+    reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+    queuedMessageId,
+    refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+  }) as const satisfies ChatQueueHoldWrite;
+
 /**
  * Hold the thread's queue, only while it has queued messages. A member's pause
  * replaces a `computer-away` hold so the queue does not send when the computer
@@ -434,9 +445,10 @@ export const releaseChatQueueOnTx = async ({
  * Whether a member's new message may start a turn now: `admitted`, or why it
  * waits. A plain message never replaces a turn that waits on the member, and
  * never goes ahead of messages queued before it that nothing holds (the queue
- * sends those as soon as the thread is free). A held queue does not stop it:
- * the member's message is their next word, so it releases the hold and the
- * queue waits behind its turn.
+ * sends those as soon as the thread is free). A held queue does not stop it,
+ * nor one whose first message waited out its time for the computer: the
+ * member's message is their next word, so it releases the hold and the queue
+ * waits behind its turn.
  */
 export type MemberMessageAdmission =
   "admitted" | "turn-awaiting-member" | "queued-ahead";
@@ -448,6 +460,10 @@ export type MemberMessageAdmission =
  * untouched, so the waiting copy and its files remain in the queue. The
  * caller holds the thread lock and has refused a running turn; a refusal
  * changes nothing.
+ *
+ * The one admission of a message, whether its turn starts now or it first
+ * waits for the member's computer: what it does to a held queue does not
+ * depend on whether a computer is connected.
  */
 export const admitMemberMessageOnTx = async ({
   messageId,
@@ -492,6 +508,8 @@ export const admitMemberMessageOnTx = async ({
         EXISTS (
           SELECT 1 FROM ${chatQueuedMessages}
           WHERE ${chatQueuedMessages.threadId} = ${threadId}
+            AND ${chatQueuedMessages.position} = 1
+            AND ${computerWaitSql} <> 'expired'
         ) AS queued
     `),
   ).at(0);
@@ -612,6 +630,49 @@ export const readChatQueueGateOnTx = async ({
   }
   return { type: "due", head: state.head };
 };
+
+/**
+ * The hold of a queue whose first message waited out its time while the thread
+ * is free, whether or not the drain has stored it yet; null for any other
+ * queue. A hold stored for another reason stands.
+ */
+export const readExpiredChatQueueHoldOnTx = async ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<ReturnType<typeof expiredComputerWaitHold> | null> => {
+  const state = await readDrainableChatQueueHeadOnTx({ threadId, tx });
+  return state.type !== "not-due" && state.head.computerWait === "expired"
+    ? expiredComputerWaitHold(state.head.id)
+    : null;
+};
+
+/** The first message of the queue that waited out its time, if any. */
+export const readFirstExpiredQueuedMessageOnTx = async ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<{ id: SafeId<"chatMessage">; position: number } | null> =>
+  (
+    await tx
+      .select({
+        id: chatQueuedMessages.id,
+        position: chatQueuedMessages.position,
+      })
+      .from(chatQueuedMessages)
+      .where(
+        and(
+          eq(chatQueuedMessages.threadId, threadId),
+          sql`${computerWaitSql} = 'expired'`,
+        ),
+      )
+      .orderBy(asc(chatQueuedMessages.position))
+      .limit(1)
+  ).at(0) ?? null;
 
 /** The queued message the sender read, by id and revision. */
 export type DueQueuedChatMessage = {
