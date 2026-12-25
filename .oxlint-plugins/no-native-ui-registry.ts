@@ -613,8 +613,11 @@ export const NO_NATIVE_UI_REGISTRY = {
       {
         files: [
           "apps/web/src/components/oauth-consent/consent-card-shell.pending.tsx",
-          "apps/web/src/components/route-components.tsx",
+          "apps/web/src/components/page-main.tsx",
           "apps/web/src/components/setup/onboarding-layout.pending.tsx",
+          "apps/web/src/routes/-agent-claim.pending.tsx",
+          "apps/web/src/routes/-auth-frame.pending.tsx",
+          "apps/web/src/routes/-invoice-link.pending.tsx",
           "apps/web/src/routes/dev/-dev.pending.tsx",
         ],
         reason: "a whole page of its own; no shell stands around it",

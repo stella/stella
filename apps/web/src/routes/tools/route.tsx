@@ -18,7 +18,7 @@ import { PublicToolsShell } from "@/routes/tools/-components/public-tools-shell"
 // account, and go once the Knowledge flag is permanent.
 export const Route = createFileRoute("/tools")({
   staticData: {
-    appFrame: APP_FRAME_SCOPE.none,
+    appFrame: APP_FRAME_SCOPE.shell,
     providerScopes: MEMBER_PROVIDER_SCOPES,
   },
   beforeLoad: () => {

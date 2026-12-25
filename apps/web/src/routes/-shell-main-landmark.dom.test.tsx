@@ -2,9 +2,12 @@ import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { RouteComponent } from "@tanstack/react-router";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { panic, TaggedError } from "better-result";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cases" });
 // The build defines these.
@@ -27,7 +30,8 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, render, waitFor } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const {
@@ -35,6 +39,7 @@ const {
   createRootRoute,
   createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
@@ -56,40 +61,32 @@ const { resolveActionCapabilities } =
   await import("@/lib/organization/feature-access/action-capabilities.logic");
 const { KnowledgePublicFrame } =
   await import("@/routes/-knowledge-public-frame");
-const { ContactImportPending } =
-  await import("@/routes/_protected.contacts/-contact-import.pending");
-const { FirstListShell, ListsPending } =
-  await import("@/routes/_protected.workspaces/$workspaceId/-lists.pending");
-const { ReportExportRecoveryPending } =
-  await import("@/routes/_protected.workspaces/$workspaceId/reports/-report-export.pending");
-const { ToolEntryPending } =
-  await import("@/routes/knowledge/-public/tool-entry.pending");
-const { PublicStatutesIndexPending } =
-  await import("@/routes/law/$country/statutes/-index.pending");
-const { DecisionReaderPending } =
-  await import("@/routes/law/-case-detail.pending");
-const { PublicLawHubScroll } =
-  await import("@/routes/law/-components/public-law-hub");
-const { PublicLawHubPending } =
-  await import("@/routes/law/-components/public-law-hub.pending");
 const { PublicLawShell } =
   await import("@/routes/law/-components/public-law-shell");
-const { CaseLawCoveragePending } =
-  await import("@/routes/law/-law-coverage/coverage.pending");
-const { LawHomePending } =
-  await import("@/routes/law/-law-home/law-home.pending");
-const { StatuteReaderPending } =
-  await import("@/routes/law/-statute-detail.pending");
-const { PublicCaseLawIndexPending } =
-  await import("@/routes/law/cases/-case-law-index.pending");
 const { PublicToolsShell } =
   await import("@/routes/tools/-components/public-tools-shell");
-const { ToolContributePending } =
-  await import("@/routes/tools/-contribute.pending");
-const { PublicToolDetailPending } =
-  await import("@/routes/tools/-detail.pending");
-const { PublicToolsIndexPending } =
-  await import("@/routes/tools/-index.pending");
+const { AppFrameHost } = await import("@/routes/-app-frame-host");
+const { APP_FRAME_SCOPE } = await import("@/routes/-app-frame-scope");
+const { AgentClaimShell } = await import("@/routes/-agent-claim.pending");
+const { AuthFrameShell } = await import("@/routes/-auth-frame.pending");
+const { InvoiceLinkShell } = await import("@/routes/-invoice-link.pending");
+const { framePendingView } = await import("@/routes/-pending-view.logic");
+const { ProtectedPendingSkeleton } =
+  await import("@/routes/-protected-pending-skeleton");
+const { RootPendingComponent } = await import("@/routes/-root-pending");
+const { LeafPendingView } = await import("@/routes/-route-pending-view");
+const { DevShell } = await import("@/routes/dev/-dev.pending");
+const { OutcomeScreenPlayground } =
+  await import("@/routes/dev/-components/outcome-screen-playground");
+const { ConsentPending } = await import("@/routes/-consent.pending");
+const { JoinedPending } = await import("@/routes/auth/-joined.pending");
+const { DefaultErrorComponent, DefaultNotFoundComponent, PageNotFound } =
+  await import("@/components/route-components");
+const { noopAnalytics } = await import("@/lib/analytics/noop");
+const { createRouteErrorLifecycleController } =
+  await import("@/lib/analytics/route-error-lifecycle");
+const { RouteErrorLifecycleProvider } =
+  await import("@/lib/analytics/route-error-lifecycle-context");
 
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false } },
@@ -97,6 +94,7 @@ const client = new QueryClient({
 
 afterEach(async () => {
   await act(async () => cleanup());
+  mock.restore();
   client.clear();
 });
 
@@ -107,29 +105,15 @@ afterAll(async () => {
 
 const PAGE_TEST_ID = "page";
 
-type Shell = (page: ReactElement) => ReactElement;
+class TestRouteError extends TaggedError("TestRouteError")<{
+  message: string;
+}> {}
 
-const open = async (shell: Shell, Page: RouteComponent) => {
-  const rootRoute = createRootRoute({
-    component: () =>
-      shell(
-        <div className="contents" data-testid={PAGE_TEST_ID}>
-          <Page />
-        </div>,
-      ),
-  });
-  // The sidebar navigates from this route.
-  const protectedRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    id: "_protected",
-  });
-  const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/law/cases"] }),
-    isServer: false,
-    routeTree: rootRoute.addChildren([protectedRoute]),
-  });
-  await router.load();
-  return render(
+type Frame = (page: ReactElement) => ReactElement;
+
+/** Renders `page` with what the app root provides around every route. */
+const renderInApp = (page: ReactElement) =>
+  render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
@@ -157,7 +141,13 @@ const open = async (shell: Shell, Page: RouteComponent) => {
                   settings: undefined,
                 })}
               >
-                <RouterProvider router={router} />
+                <RouteErrorLifecycleProvider
+                  controller={createRouteErrorLifecycleController(
+                    noopAnalytics,
+                  )}
+                >
+                  {page}
+                </RouteErrorLifecycleProvider>
               </ActionCapabilitiesProvider>
             </PresentationPrefsProvider>
           </TooltipProvider>
@@ -165,61 +155,280 @@ const open = async (shell: Shell, Page: RouteComponent) => {
       </IntlProvider>
     </QueryClientProvider>,
   );
+
+const marked = (Page: RouteComponent) => (
+  <div className="contents" data-testid={PAGE_TEST_ID}>
+    <Page />
+  </div>
+);
+
+const expectOneMain = async (container: HTMLElement, testId = PAGE_TEST_ID) => {
+  await waitFor(() => {
+    const mains = container.querySelectorAll('main, [role="main"]');
+    const page = container.querySelector(`[data-testid="${testId}"]`);
+    expect(page).not.toBeNull();
+    expect(mains).toHaveLength(1);
+    expect(mains.item(0).contains(page)).toBe(true);
+  });
 };
 
-const law: Shell = (page) => <PublicLawShell content={page} />;
-const tools: Shell = (page) => <PublicToolsShell content={page} />;
-const knowledge: Shell = (page) => (
-  <KnowledgePublicFrame>{page}</KnowledgePublicFrame>
-);
-// The member's frame puts its pages in this shell.
-const member: Shell = (page) => (
-  <WorkspaceShell
-    navigation={{ content: <nav />, mode: "responsive" }}
-    topBar={() => <header />}
-  >
-    {page}
-  </WorkspaceShell>
+/** A page with something in it to find. */
+const Plain = () => <p />;
+
+const frames: [string, Frame, RouteComponent][] = [
+  ["law", (page) => <PublicLawShell content={page} />, Plain],
+  ["tools", (page) => <PublicToolsShell content={page} />, Plain],
+  [
+    "public Knowledge",
+    (page) => <KnowledgePublicFrame>{page}</KnowledgePublicFrame>,
+    Plain,
+  ],
+  ["sign-in", (page) => <AuthFrameShell>{page}</AuthFrameShell>, Plain],
+  [
+    "loading around a page",
+    (page) => <ProtectedPendingSkeleton content={page} />,
+    Plain,
+  ],
+  [
+    "invoice link",
+    (page) => <InvoiceLinkShell>{page}</InvoiceLinkShell>,
+    Plain,
+  ],
+  [
+    "agent claim",
+    (page) => <AgentClaimShell form={page} organization={null} />,
+    Plain,
+  ],
+  [
+    "playground",
+    (page) => <DevShell visual="outcome-screen">{page}</DevShell>,
+    OutcomeScreenPlayground,
+  ],
+];
+
+const openFrame = async (frame: Frame, Page: RouteComponent) => {
+  const rootRoute = createRootRoute({ component: () => frame(marked(Page)) });
+  // The sidebar navigates from this route.
+  const protectedRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    id: "_protected",
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: false,
+    routeTree: rootRoute.addChildren([protectedRoute]),
+  });
+  await router.load();
+  return renderInApp(<RouterProvider router={router} />);
+};
+
+test.each(frames)(
+  "the %s frame gives the page its one main landmark",
+  async (_name, frame, Page) => {
+    const { container } = await openFrame(frame, Page);
+    await expectOneMain(container);
+  },
 );
 
-// A page and its loading view draw the same frame, so the loading view stands
-// for both.
-test.each<[string, Shell, RouteComponent]>([
-  ["law: home", law, LawHomePending],
-  ["law: decision", law, DecisionReaderPending],
-  ["law: statute", law, StatuteReaderPending],
-  ["law: decisions", law, PublicCaseLawIndexPending],
-  ["law: statutes", law, PublicStatutesIndexPending],
-  ["law: coverage", law, CaseLawCoveragePending],
-  ["law: hub loading", law, PublicLawHubPending],
-  [
-    "law: hub",
-    law,
-    () => (
-      <PublicLawHubScroll>
-        <p />
-      </PublicLawHubScroll>
-    ),
-  ],
-  ["tools: index", tools, PublicToolsIndexPending],
-  ["tools: entry", tools, PublicToolDetailPending],
-  ["tools: contribute", tools, ToolContributePending],
-  ["knowledge: entry", knowledge, ToolEntryPending],
-  ["member: contacts import", member, ContactImportPending],
-  ["member: lists", member, ListsPending],
-  [
-    "member: first list",
-    member,
-    () => (
-      <FirstListShell>
-        <p />
-      </FirstListShell>
-    ),
-  ],
-  ["member: report export", member, ReportExportRecoveryPending],
-])("%s stands in the shell's one main landmark", async (_name, shell, Page) => {
-  const { container, getByTestId } = await open(shell, Page);
-  const mains = container.querySelectorAll('main, [role="main"]');
-  expect(mains).toHaveLength(1);
-  expect(mains.item(0).contains(getByTestId(PAGE_TEST_ID))).toBe(true);
+test.each<[string, () => ReactElement]>([
+  ["consent", () => <ConsentPending />],
+  ["joined", () => <JoinedPending />],
+  ["member", () => <ProtectedPendingSkeleton />],
+])(
+  "the %s page has its one main landmark while it loads",
+  async (_name, view) => {
+    const { container } = await openFrame((page) => page, view);
+    expect(container.querySelectorAll("main")).toHaveLength(1);
+  },
+);
+
+test.each<[string, Frame]>(
+  frames.flatMap(([name, frame]) =>
+    ["law", "tools", "public Knowledge"].includes(name) ? [[name, frame]] : [],
+  ),
+)("the %s frame lets the keyboard skip to the page", async (_name, frame) => {
+  const { getByRole } = await openFrame(frame, Plain);
+  const link = getByRole("link", { name: messages.common.skipToContent });
+  await act(async () => link.click());
+  expect(document.activeElement).toBe(getByRole("main"));
 });
+
+const LOADING_TEST_ID = "loading";
+const FAILED_TITLE = messages.routeError.title;
+const Loading = () => <p data-testid={LOADING_TEST_ID} />;
+
+/** The part a layout draws around its pages, by the frame its scope names. */
+const layoutOf = (scope: AppFrameScope): RouteComponent => {
+  switch (scope) {
+    case APP_FRAME_SCOPE.shell:
+      return () => (
+        <WorkspaceShell
+          navigation={{ content: <nav />, mode: "responsive" }}
+          topBar={() => <header />}
+        >
+          <Outlet />
+        </WorkspaceShell>
+      );
+    case APP_FRAME_SCOPE.auth:
+    case APP_FRAME_SCOPE.knowledge:
+    case APP_FRAME_SCOPE.member:
+    case APP_FRAME_SCOPE.none:
+      return () => <Outlet />;
+    default: {
+      scope satisfies never;
+      return panic(`Unhandled frame scope: ${String(scope)}`);
+    }
+  }
+};
+
+const bringsItsMain = (scope: AppFrameScope, Page: RouteComponent) =>
+  scope === APP_FRAME_SCOPE.none
+    ? () => (
+        <main>
+          <Page />
+        </main>
+      )
+    : Page;
+
+const never = async () => {
+  await Promise.withResolvers<never>().promise;
+};
+const settled = async () => {
+  await Promise.resolve();
+};
+const fail = (): never => {
+  throw new TestRouteError({ message: "It failed" });
+};
+
+/** What a route may show, by what its guard, its page and the address do. */
+const pageStates = {
+  page: { guard: settled, path: "/layout/page", visit: () => undefined },
+  loading: { guard: never, path: "/layout/page", visit: () => undefined },
+  refused: {
+    guard: async () => {
+      await settled();
+      fail();
+    },
+    path: "/layout/page",
+    visit: () => undefined,
+  },
+  failed: { guard: settled, path: "/layout/page", visit: fail },
+  missing: { guard: settled, path: "/layout/other", visit: () => undefined },
+};
+type PageState = keyof typeof pageStates;
+
+const openRoute = async (
+  scope: AppFrameScope,
+  state: PageState,
+  root: "mounted" | "pending" = "mounted",
+) => {
+  const { guard, path, visit } = pageStates[state];
+  const page = bringsItsMain(scope, () => marked(Plain));
+  const loading = framePendingView(bringsItsMain(scope, Loading));
+  const rootRoute = createRootRoute({
+    beforeLoad: root === "pending" ? never : () => undefined,
+    component: () => (
+      <AppFrameHost>
+        <Outlet />
+      </AppFrameHost>
+    ),
+    notFoundComponent: DefaultNotFoundComponent,
+    pendingComponent: RootPendingComponent,
+  });
+  const layout = createRoute({
+    beforeLoad: guard,
+    component: layoutOf(scope),
+    getParentRoute: () => rootRoute,
+    ...(scope === APP_FRAME_SCOPE.none
+      ? {}
+      : { notFoundComponent: PageNotFound }),
+    path: "/layout",
+    pendingComponent: LeafPendingView,
+    staticData: { appFrame: scope },
+  });
+  const leaf = createRoute({
+    component: () => {
+      visit();
+      return page({});
+    },
+    getParentRoute: () => layout,
+    path: "/page",
+    pendingComponent: loading,
+    // A page of its own names that itself, as its route file does.
+    staticData: scope === APP_FRAME_SCOPE.none ? { appFrame: scope } : {},
+  });
+  const router = createRouter({
+    defaultErrorComponent: DefaultErrorComponent,
+    defaultNotFoundComponent: DefaultNotFoundComponent,
+    defaultPendingMs: 0,
+    history: createMemoryHistory({
+      initialEntries: [path],
+    }),
+    isServer: false,
+    routeTree: rootRoute.addChildren([layout.addChildren([leaf])]),
+  });
+  return await act(async () => renderInApp(<RouterProvider router={router} />));
+};
+
+/** What stands in the landmark then: an element, or words. */
+const shownBy = (
+  scope: AppFrameScope,
+  state: PageState,
+): { selector: string } | { text: string } => {
+  if (state === "refused") {
+    return { text: FAILED_TITLE };
+  }
+  // No session is read here, so a signed-in frame keeps its loading picture.
+  if (
+    state === "loading" ||
+    scope === APP_FRAME_SCOPE.member ||
+    scope === APP_FRAME_SCOPE.knowledge
+  ) {
+    return state === "missing"
+      ? { selector: '[data-slot="pending-main"]' }
+      : { selector: `[data-testid="${LOADING_TEST_ID}"]` };
+  }
+  switch (state) {
+    case "page":
+      return { selector: `[data-testid="${PAGE_TEST_ID}"]` };
+    case "failed":
+      return { text: FAILED_TITLE };
+    case "missing":
+      return { text: messages.errors.api.notFound };
+    default: {
+      state satisfies never;
+      return panic(`Unhandled state: ${String(state)}`);
+    }
+  }
+};
+
+test.each(
+  Object.values(APP_FRAME_SCOPE).flatMap((scope) =>
+    Object.keys(pageStates)
+      .filter((state): state is PageState => state in pageStates)
+      .map((state) => [scope, state] as const),
+  ),
+)("a route in the %s frame has one main landmark: %s", async (scope, state) => {
+  spyOn(console, "error").mockImplementation(() => undefined);
+  spyOn(console, "warn").mockImplementation(() => undefined);
+  const view = await openRoute(scope, state);
+  const shown = shownBy(scope, state);
+  await waitFor(() => {
+    const mains = view.container.querySelectorAll('main, [role="main"]');
+    expect(mains).toHaveLength(1);
+    const found =
+      "text" in shown
+        ? view.getByText(shown.text)
+        : view.container.querySelector(shown.selector);
+    expect(found).not.toBeNull();
+    expect(mains.item(0).contains(found)).toBe(true);
+  });
+});
+
+test.each(Object.values(APP_FRAME_SCOPE))(
+  "the first paint of a page in the %s frame has one main landmark",
+  async (scope) => {
+    const { container } = await openRoute(scope, "page", "pending");
+    await expectOneMain(container, LOADING_TEST_ID);
+  },
+);

@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import nodePath from "node:path";
 
 export type RouteNotFoundCensusEntry = {
   file: string;
@@ -29,18 +30,43 @@ type AssertRouteNotFoundCensusOptions = {
 };
 
 /** A layout below one of these scopes renders inside the app frame's `<main>`. */
-const FRAMED_LAYOUT = /\bappFrame:\s*APP_FRAME_SCOPE\.(?:member|knowledge)\b/u;
+const FRAMED_LAYOUT =
+  /\bappFrame:\s*APP_FRAME_SCOPE\.(?:auth|member|knowledge)\b/u;
+/** Until such a layout draws its shell, its loading view has the landmark. */
+const SHELL_LAYOUT = /\bappFrame:\s*APP_FRAME_SCOPE\.shell\b/u;
 const FRAMED_NOT_FOUND = /\bnotFoundComponent:\s*PageNotFound\b/u;
 
 /** Thrown by a layout itself, this shows the layout's page without its shell. */
-const UNPLACED_NOT_FOUND = /\bnotFound\(\s*\)/u;
+const UNPLACED_NOT_FOUND = /\bnotFound\((?![^()]*\brouteId:\s*rootRouteId\b)/u;
 
-const PAGE_SHELL = "WorkspaceShell";
-const EXPORTED_COMPONENT = /^export (?:const|function) ([A-Z]\w*)/gmu;
+const DECLARED_EXPORT =
+  /^export (?:default )?(?:async )?(?:const|function|class) ([A-Z]\w*)/gmu;
+const EXPORT_LIST = /^export \{([^}]*)\}/gmu;
+const DEFAULT_EXPORT = /^export default\b|^export \{[^}]*\bas default\b/mu;
+const DEFAULT_IMPORT = /^import ([A-Z]\w*)(?:, \{[^}]*\})? from "([^"]+)"/gmu;
+const RENAMED = /\b([A-Z]\w*) as ([A-Z]\w*)/gu;
 
-const rendersOneOf = (source: string, components: ReadonlySet<string>) =>
-  [...source.matchAll(/<([A-Z]\w*)/gu)].some(([, name]) =>
-    components.has(name ?? ""),
+const exportedNames = (source: string): string[] => [
+  ...[...source.matchAll(DECLARED_EXPORT)].map(([, name]) => name ?? ""),
+  ...[...source.matchAll(EXPORT_LIST)].flatMap(([, list = ""]) =>
+    list.split(",").map(
+      (entry) =>
+        entry
+          .trim()
+          .split(/\s+as\s+/u)
+          .at(-1) ?? "",
+    ),
+  ),
+];
+
+const withoutExtension = (file: string) => file.replace(/\.tsx?$/u, "");
+
+/** The file an import names, by its path below `src`. */
+const importedFile = (file: string, specifier: string) =>
+  withoutExtension(
+    specifier.startsWith("@/")
+      ? specifier.slice(2)
+      : nodePath.posix.join(nodePath.posix.dirname(file), specifier),
   );
 
 /**
@@ -50,18 +76,38 @@ const rendersOneOf = (source: string, components: ReadonlySet<string>) =>
 export const filesRenderingShell = (
   sources: ReadonlyMap<string, string>,
 ): ReadonlySet<string> => {
-  const shells = new Set([PAGE_SHELL]);
+  const shells = new Set(["WorkspaceShell", "WorkspaceFrame"]);
+  const defaultShells = new Set<string>();
+  const rendersShell = (file: string, source: string) => {
+    const local = new Set(shells);
+    for (const [, name = "", alias = ""] of source.matchAll(RENAMED)) {
+      if (shells.has(name)) {
+        local.add(alias);
+      }
+    }
+    for (const [, name = "", from = ""] of source.matchAll(DEFAULT_IMPORT)) {
+      if (defaultShells.has(importedFile(file, from))) {
+        local.add(name);
+      }
+    }
+    return [...source.matchAll(/<([A-Z]\w*)/gu)].some(([, name = ""]) =>
+      local.has(name),
+    );
+  };
   const files = new Set<string>();
   let before = -1;
   while (files.size !== before) {
     before = files.size;
     for (const [file, source] of sources) {
-      if (files.has(file) || !rendersOneOf(source, shells)) {
+      if (files.has(file) || !rendersShell(file, source)) {
         continue;
       }
       files.add(file);
-      for (const [, name] of source.matchAll(EXPORTED_COMPONENT)) {
-        shells.add(name ?? PAGE_SHELL);
+      for (const name of exportedNames(source)) {
+        shells.add(name);
+      }
+      if (DEFAULT_EXPORT.test(source)) {
+        defaultShells.add(withoutExtension(file));
       }
     }
   }
@@ -112,6 +158,14 @@ export const assertRouteNotFoundCensus = ({
       (route.rendersShell || FRAMED_LAYOUT.test(route.source));
     if (framed && !FRAMED_NOT_FOUND.test(route.source)) {
       panic(`${route.file} opens a page shell and must declare PageNotFound`);
+    }
+    if (
+      route.hasChildren &&
+      route.rendersShell !== SHELL_LAYOUT.test(route.source)
+    ) {
+      panic(
+        `${route.file} must name the frame scope "shell" exactly when it opens a page shell`,
+      );
     }
     if (route.rendersShell && UNPLACED_NOT_FOUND.test(route.source)) {
       panic(

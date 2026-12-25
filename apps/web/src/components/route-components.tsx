@@ -23,6 +23,11 @@ import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
 import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
 import {
+  InPlaceOfPage,
+  PageMain,
+  UNFRAMED_AFTER_FAILURE,
+} from "@/components/page-main";
+import {
   isNetworkError,
   recoverRouteError,
   resolveRouteErrorRecovery,
@@ -120,7 +125,13 @@ const useNetworkRetry = ({
  * it lacks, or what the boot gate's classifier judges a missing built-in or
  * syntax) says how to update instead of offering a retry that cannot work.
  */
-export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => {
+export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => (
+  <InPlaceOfPage unframed={UNFRAMED_AFTER_FAILURE}>
+    <RouteFailure {...props} />
+  </InPlaceOfPage>
+);
+
+const RouteFailure = (props: DefaultErrorComponentProps) => {
   const { error, className } = props;
   if (BrowserFeatureUnsupportedError.is(error)) {
     return (
@@ -562,7 +573,7 @@ export const PageNotFound = () => {
 
 /** The same where no frame stands around it. */
 export const DefaultNotFoundComponent = () => (
-  <main className="flex min-h-0 flex-1 flex-col">
+  <PageMain>
     <PageNotFound />
-  </main>
+  </PageMain>
 );

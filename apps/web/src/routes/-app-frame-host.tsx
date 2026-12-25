@@ -9,6 +9,7 @@ import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { ProtectedPendingInspectorScopeContext } from "@/components/inspector/protected-pending-inspector-scope";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
+import { PageMain } from "@/components/page-main";
 import { StellaWordmark } from "@/components/stella-wordmark";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import type { ClientAuthStatus } from "@/hooks/use-client-auth-status";
@@ -266,7 +267,8 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
 
   // A guard that failed says so in the page, with the retry that runs it
   // again; the skeleton is for a member who is still being looked up.
-  const pendingOrFailure = guardFailed && !needsAudience ? children : pending;
+  const pendingOrFailure =
+    guardFailed && !needsAudience ? <PageMain>{children}</PageMain> : pending;
 
   if (resetting) {
     return pending;
@@ -324,6 +326,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
         </AuthFrameShell>
       );
     case "none":
+    case "shell":
       return children;
     default: {
       frame satisfies never;

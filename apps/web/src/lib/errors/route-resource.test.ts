@@ -300,6 +300,47 @@ test("a file draws the shell itself or through a component that does", () => {
   ]);
 });
 
+test.each([
+  ["the frame itself", "", "component: () => <WorkspaceFrame topBar={bar} />"],
+  [
+    "a default export",
+    "export default function LawShell() { return <WorkspaceShell /> }",
+    'import Law from "@/law/shell";\ncomponent: () => <Law />',
+  ],
+  [
+    "a default export by name",
+    "const LawShell = () => <WorkspaceShell />;\nexport default LawShell;",
+    'import Law from "./law/shell";\ncomponent: () => <Law />',
+  ],
+  [
+    "an export list",
+    "const LawShell = () => <WorkspaceShell />;\nexport { LawShell };",
+    "component: () => <LawShell />",
+  ],
+  [
+    "a renamed export",
+    "const Shell = () => <WorkspaceShell />;\nexport { Shell as LawShell };",
+    "component: () => <LawShell />",
+  ],
+  [
+    "a renamed import",
+    "export const LawShell = () => <WorkspaceShell />;",
+    'import { LawShell as Law } from "@/law/shell";\ncomponent: () => <Law />',
+  ],
+])(
+  "a layout that opens the shell through %s is found",
+  (_way, shell, layout) => {
+    expect(
+      filesRenderingShell(
+        new Map([
+          ["law.tsx", layout],
+          ["law/shell.tsx", shell],
+        ]),
+      ).has("law.tsx"),
+    ).toBe(true);
+  },
+);
+
 test("the census holds a framed layout to the not-found page without a landmark", () => {
   const census =
     (scope: string, notFound = "", rendersShell = false) =>
@@ -319,7 +360,7 @@ test("the census holds a framed layout to the not-found page without a landmark"
         layoutExemptions: [],
         routerSource: "defaultNotFoundComponent: DefaultNotFoundComponent",
       });
-  for (const scope of ["member", "knowledge"]) {
+  for (const scope of ["auth", "member", "knowledge"]) {
     expect(census(scope)).toThrow(/must declare PageNotFound/u);
     expect(
       census(scope, "notFoundComponent: DefaultNotFoundComponent,"),
@@ -330,13 +371,32 @@ test("the census holds a framed layout to the not-found page without a landmark"
       /must declare PageNotFound/u,
     );
   }
-  expect(census("none", "", true)).toThrow(/must declare PageNotFound/u);
+  expect(census("shell", "", true)).toThrow(/must declare PageNotFound/u);
   expect(
-    census("none", "notFoundComponent: PageNotFound,", true),
+    census("shell", "notFoundComponent: PageNotFound,", true),
   ).not.toThrow();
-  expect(
-    census("none", "notFoundComponent: PageNotFound, throw notFound();", true),
-  ).toThrow(/must name the root/u);
+  expect(census("none", "notFoundComponent: PageNotFound,", true)).toThrow(
+    /must name the frame scope/u,
+  );
+  expect(census("shell")).toThrow(/must name the frame scope/u);
+  for (const refusal of [
+    "throw notFound();",
+    "notFound({ throw: true });",
+    'notFound({ throw: true, routeId: "/law" });',
+    "notFound({\n  data: { reason },\n  throw: true,\n});",
+  ]) {
+    expect(
+      census("shell", `notFoundComponent: PageNotFound, ${refusal}`, true),
+    ).toThrow(/must name the root/u);
+  }
+  for (const refusal of [
+    "throw notFound({ routeId: rootRouteId });",
+    "notFound({ throw: true, routeId: rootRouteId });",
+  ]) {
+    expect(
+      census("shell", `notFoundComponent: PageNotFound, ${refusal}`, true),
+    ).not.toThrow();
+  }
   expect(census("none")).not.toThrow();
   expect(census("none", "notFoundComponent: PageNotFound,")).toThrow(
     /must inherit/u,

@@ -5,7 +5,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { apiPut, E2E_API_ORIGIN } from "../helpers/api";
-import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
+import { LOADED_MAIN, ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import { createTestCorrespondence } from "../helpers/correspondence";
 import {
   E2E_CLEANUP_TARGET_TYPE,
@@ -130,7 +130,7 @@ test.describe("pages fit a phone", () => {
       try {
         await page.goto(def.path(world), { waitUntil: "domcontentloaded" });
         await expect(page).not.toHaveURL(/\/auth(?:\/|$)/u);
-        await expect(page.locator("main").first()).toBeVisible({
+        await expect(page.locator(LOADED_MAIN).first()).toBeVisible({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
         await network.waitForQuiet({
