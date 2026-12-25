@@ -6,7 +6,7 @@ import path from "node:path";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { mutantsOf } from "./mutants";
-import { readReport, runMutants, withFaultLoaderFirst } from "./run";
+import { runMutants, withFaultLoaderFirst } from "./run";
 
 const FILES = {
   // Stands for a package preload that compiles its own sources, as the React
@@ -26,10 +26,17 @@ const FILES = {
   `,
   "subject.ts": `
     export const isAdult = (age: number) => age >= 18;
+    export const greeting = (loud: boolean) => (loud ? "HELLO" : "hello");
+  `,
+  "hangs.ts": `
     export const settle = (ready: boolean) => {
       while (!ready) {}
     };
-    export const greeting = (loud: boolean) => (loud ? "HELLO" : "hello");
+  `,
+  "hangs.test.ts": `
+    import { test } from "bun:test";
+    import { settle } from "./hangs";
+    test("settles", () => settle(true));
   `,
   "unused.ts": "export const limit = 5;",
   "leaves.ts": "if (false) process.exit(0);",
@@ -42,11 +49,10 @@ const FILES = {
   `,
   "subject.test.ts": `
     import { expect, test } from "bun:test";
-    import { greeting, isAdult, settle } from "./subject";
+    import { greeting, isAdult } from "./subject";
     test("adults", () => {
       expect([17, 18].map(isAdult)).toEqual([false, true]);
     });
-    test("settles", () => settle(true));
     test("greets", () => expect(greeting(true)).toBeString());
   `,
   "red.test.ts": `
@@ -66,12 +72,16 @@ afterAll(() => {
   rmSync(cwd, { force: true, recursive: true });
 });
 
-const plant = async (subject: string, tests: string) => {
+const plant = async (
+  subject: string,
+  tests: string,
+  limits: { readonly minTimeoutMs?: number } = {},
+) => {
   const file = path.join(cwd, subject);
   const { results } = await runMutants({
     concurrency: 2,
     cwd,
-    minTimeoutMs: 1000,
+    ...limits,
     mutants: mutantsOf(file, readFileSync(file, "utf-8")),
     tests: [tests],
   });
@@ -87,7 +97,6 @@ test("tells faults the tests notice from those they miss, and leaves the source 
   expect(await plant("subject.ts", "./subject.test.ts")).toEqual([
     [">= to >", ["adults"]],
     ["number plus 1", ["adults"]],
-    ["drop !", "timeout"],
     ["always first branch", "missed"],
     ["always second branch", "missed"],
   ]);
@@ -95,6 +104,13 @@ test("tells faults the tests notice from those they miss, and leaves the source 
     FILES["subject.ts"],
   );
 });
+
+// timeout: the fault hangs its run, and a run that times out is tried again with more time.
+test("a fault that hangs the tests is a timeout and not a noticed fault", async () => {
+  expect(
+    await plant("hangs.ts", "./hangs.test.ts", { minTimeoutMs: 1000 }),
+  ).toEqual([["drop !", "timeout"]]);
+}, 20_000);
 
 test("a module no test loads is not reported as missed", async () => {
   expect(await plant("unused.ts", "./subject.test.ts")).toEqual([
@@ -116,14 +132,6 @@ test.each([
   ['[test]\npreload = ["./a"]', '[test]\npreload = ["/l.ts", "./a"]'],
 ])("the fault loader comes first in %j", (config, expected) => {
   expect(withFaultLoaderFirst(config, "/l.ts")).toBe(expected);
-});
-
-test("reads a test whose name holds a bracket or a quote", () => {
-  expect(
-    readReport(
-      '<testcase name="a > b &quot;c&quot;" file="x.test.ts"><failure /></testcase>',
-    ),
-  ).toEqual({ failed: ["x.test.ts >  > a > b &quot;c&quot;"], passed: [] });
 });
 
 test("nothing is planted while the tests fail unchanged", async () => {

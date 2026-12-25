@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { type JunitTestCase, parseJunitTestCases } from "../junit-test-cases";
 import type { Mutant } from "./mutants";
 import { MUTANT_ENV, type MutantRequest } from "./request";
 
@@ -42,25 +43,14 @@ const MIN_TIMEOUT_MS = 60_000;
 const TIMEOUT_FACTOR = 8;
 const OUTPUT_TAIL = 1500;
 
-/** Reads test names from Bun's JUnit report. */
-export const readReport = (xml: string) => {
-  const failed: string[] = [];
-  const passed: string[] = [];
-  for (const match of xml.matchAll(
-    /<testcase\b((?:[^">]|"[^"]*")*?)(\/>|>([\s\S]*?)<\/testcase>)/gu,
-  )) {
-    const attributes = match[1] ?? "";
-    const body = match[3] ?? "";
-    const attribute = (name: string) =>
-      new RegExp(`\\b${name}="([^"]*)"`, "u").exec(attributes)?.[1] ?? "";
-    const id = `${attribute("file")} > ${attribute("classname")} > ${attribute("name")}`;
-    if (/<(?:failure|error)\b/u.test(body)) {
-      failed.push(id);
-    } else if (!/<skipped\b/u.test(body)) {
-      passed.push(id);
-    }
-  }
-  return { failed, passed };
+const readReport = (xml: string) => {
+  const names = (cases: readonly JunitTestCase[]) =>
+    cases.map(({ file, fullName }) => `${file} > ${fullName}`);
+  const ran = parseJunitTestCases(xml).filter(({ skipped }) => !skipped);
+  return {
+    failed: names(ran.filter(({ failed }) => failed)),
+    passed: names(ran.filter(({ failed }) => !failed)),
+  };
 };
 
 /**
