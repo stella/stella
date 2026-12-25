@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import type { CorrespondenceChannel } from "@stll/api-contract/correspondence";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 
 import { openEntityInInspector } from "@/components/chat/entity-open";
 import type { TranslationKey } from "@/i18n/types";
@@ -58,7 +59,9 @@ export const UploadedSource = ({
   }
   return (
     <section className="space-y-3 rounded-lg border p-4">
-      <h2 className="text-sm font-medium">{t(labels.title)}</h2>
+      <Heading level={2} variant="label">
+        {t(labels.title)}
+      </Heading>
       <span className="block space-y-1 text-xs">
         <span className="block">
           <bdi dir="auto">

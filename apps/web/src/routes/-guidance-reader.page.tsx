@@ -3,6 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
+import { Heading } from "@stll/ui/heading";
 
 import { guidanceDocumentOptions } from "@/lib/legal/guidance-queries";
 
@@ -40,9 +41,9 @@ export function GuidanceReaderPage() {
               .filter((part) => part !== "")
               .join(" · ")}
           </p>
-          <h1 className="text-xl font-semibold text-balance">
+          <Heading level={1} variant="title">
             {guidance.title}
-          </h1>
+          </Heading>
           {guidance.reference !== null && (
             <p className="text-muted-foreground text-sm">
               {guidance.reference}

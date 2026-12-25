@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { LibraryCitationResolutionReason } from "@stll/api-contract/library";
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -119,7 +120,9 @@ export const StatedLinksReport = ({
   }
   return (
     <section className="flex flex-col gap-2 rounded-md border px-3 py-2 text-xs">
-      <h3 className="font-medium">{t("internalLibrary.statedLinksHeading")}</h3>
+      <Heading level={3} variant="note">
+        {t("internalLibrary.statedLinksHeading")}
+      </Heading>
       {telling.map((file) => (
         <div className="flex flex-col gap-1" key={file.fileIndex}>
           {files.length > 1 ? (

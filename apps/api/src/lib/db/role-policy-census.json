@@ -17311,6 +17311,56 @@
   },
   {
     "schema": "public",
+    "table": "waiting_extraction_starts",
+    "policy": "waiting_extraction_starts_no_delete",
+    "command": "DELETE",
+    "roles": ["stella"],
+    "permissive": "RESTRICTIVE",
+    "using": "false",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "waiting_extraction_starts",
+    "policy": "waiting_extraction_starts_no_insert",
+    "command": "INSERT",
+    "roles": ["stella"],
+    "permissive": "RESTRICTIVE",
+    "using": null,
+    "withCheck": "false"
+  },
+  {
+    "schema": "public",
+    "table": "waiting_extraction_starts",
+    "policy": "waiting_extraction_starts_no_update",
+    "command": "UPDATE",
+    "roles": ["stella"],
+    "permissive": "RESTRICTIVE",
+    "using": "false",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "waiting_extraction_starts",
+    "policy": "waiting_extraction_starts_owner",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('waiting_extraction_starts'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('waiting_extraction_starts'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "waiting_extraction_starts",
+    "policy": "waiting_extraction_starts_workspace_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "(\nCASE\n    WHEN (workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n    ELSE (workspace_id IN ( SELECT aw.authorized_workspace_id\n       FROM stella_authorized_workspaces aw))\nEND AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
     "table": "work_obligation_events",
     "policy": "entity_feature_gate_maintenance",
     "command": "ALL",

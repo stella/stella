@@ -121,7 +121,8 @@ testRlsWriteWorkflow(
             code: 400,
             response: { message: "Suggestion is not offered by this signal" },
           },
-          retry: input(SUGGESTION_KIND.CREATE_TASK),
+          retry: () => input(SUGGESTION_KIND.CREATE_TASK),
+          replay: "stored-response",
           seededIds: [signalId, ids.entityA1],
           createdResponse: {
             idIn: ["acceptedResult", "result"],

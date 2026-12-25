@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import type { DataBoxDirectionBasis } from "@stll/api-contract/data-box";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import { Heading } from "@stll/ui/heading";
 import { RefreshCwIcon, Trash2Icon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -149,9 +150,9 @@ const AddressCard = ({ workspaceId }: { workspaceId: string }) => {
   return (
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
       <div className="min-w-0">
-        <h2 className="text-sm font-medium">
+        <Heading level={2} variant="label">
           {t("correspondence.addressTitle")}
-        </h2>
+        </Heading>
         {addressStatus}
       </div>
       <div className="flex flex-wrap gap-2">

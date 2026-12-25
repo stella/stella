@@ -9,7 +9,8 @@ export default {
     "`extraction_runs` admits no tenant writes, so a request that starts a " +
     "workflow records its run on the owner connection. The door exposes only " +
     "the transitions a starter performs before a worker holds the run " +
-    "(create, start, skip, fail); workers pass the store their host built.",
+    "(create, start, skip, fail, or keep it waiting behind another run); " +
+    "workers pass the store their host built.",
   enforcement: {
     kind: "import",
     specifiers: ["@/api/lib/extraction-runs/request-run-store"],

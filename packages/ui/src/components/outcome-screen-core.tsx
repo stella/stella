@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from "react";
 
 import { CheckIcon, XIcon } from "../icons";
 import { cn } from "../lib/utils";
+import { Heading } from "./heading";
 import { StellaMark } from "./stella-mark";
 
 export type OutcomeTone = "success" | "error";
@@ -99,13 +100,15 @@ export const OutcomeContent = ({
     role="status"
   >
     {glyph ?? <OutcomeGlyph tone={tone} />}
-    <h1
-      className="mt-7 text-2xl font-semibold tracking-tight text-balance outline-none"
+    <Heading
+      className="mt-7"
+      level={1}
+      variant="title"
       ref={headingRef}
       tabIndex={headingRef === undefined ? undefined : -1}
     >
       {title}
-    </h1>
+    </Heading>
     {description === undefined ? null : (
       <p className="text-muted-foreground mt-2 max-w-[22rem] text-sm text-pretty">
         {description}

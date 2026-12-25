@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import type { DataBoxDeliveryEvent } from "@stll/api-contract/data-box";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { DownloadIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -81,9 +82,9 @@ export const DataBoxFileViewer = ({
           data-print-root=""
         >
           {data.annotation && (
-            <h2 className="text-base font-medium">
+            <Heading level={2} variant="section">
               <bdi dir="auto">{data.annotation}</bdi>
-            </h2>
+            </Heading>
           )}
           <DataBoxEnvelope
             contacts={null}
@@ -102,9 +103,9 @@ export const DataBoxFileViewer = ({
           />
           {data.kind === "receipt" && data.events.length > 0 && (
             <section className="rounded-lg border p-4">
-              <h2 className="mb-3 text-sm font-medium">
+              <Heading className="mb-3" level={2} variant="label">
                 {t("correspondence.dataBox.deliveryEvents")}
-              </h2>
+              </Heading>
               <ol className="divide-y text-sm">
                 {keyedEvents(data.events).map(
                   ({ key, occurredAt, description }) => (

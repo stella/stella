@@ -19,7 +19,11 @@ import { assertProperty } from "@stll/property-testing";
 import { createSha256 } from "@stll/sha256/node";
 
 import { PILOT_ALWAYS } from "./ci-pr-pilot-plan";
-import { renderResultInputs } from "./ci-result-inputs";
+import {
+  OUTCOME_SCRIPT,
+  readOutcomeScript,
+  renderResultInputs,
+} from "./ci-result-inputs";
 import { contextWithPlanOutputs, evaluate } from "./github-expression";
 import {
   ARMED_LABEL,
@@ -68,10 +72,10 @@ if (!planner || !result) {
 }
 const lookup = planner.steps.find((step) => step.id === "completed-depth")?.with
   ?.script;
-const aggregate = result.steps.find(
-  (step) => step.name === "Evaluate CI outcome",
-)?.run;
-if (!lookup || !aggregate) {
+const aggregate = readOutcomeScript(
+  result.steps.find((step) => step.name === "Evaluate CI outcome")?.run,
+);
+if (!lookup) {
   throw new Error("Missing completion-depth contract");
 }
 const labels: { name: string }[] = [];
@@ -1396,7 +1400,7 @@ test("thin groups require queued code checks regardless of normal PR completion"
           "bash",
           "-e",
           "-c",
-          renderResultInputs(aggregation.run ?? "", {
+          renderResultInputs(readOutcomeScript(aggregation.run), {
             needs: JSON.stringify(needs),
             plan: JSON.stringify(plan),
           }),
@@ -1863,10 +1867,11 @@ test("the patch-id step names the parent only of a merge of the base, with the p
   };
   try {
     git("init", "--quiet", "--initial-branch=main");
-    mkdirSync(nodePath.join(repository, ".github", "workflows"), {
-      recursive: true,
-    });
+    for (const directory of [".github/workflows", "scripts/ci"]) {
+      mkdirSync(nodePath.join(repository, directory), { recursive: true });
+    }
     write(".github/workflows/ci.yml", ["name: CI"]);
+    write(OUTCOME_SCRIPT, ["exit 0"]);
     write("feature.txt", numbered);
     write("unrelated.txt", ["one"]);
     const root = commit("base");
@@ -2065,10 +2070,12 @@ test("the patch-id step lists every queue entry's own patch down to the group ba
     git("init", "--quiet", "--template=", "--initial-branch=main");
     // The repository is its own origin, so ls-remote reads its queue refs.
     git("remote", "add", "origin", repository);
-    // The step identifies the workflow version from the head's own ci.yml.
-    mkdirSync(nodePath.join(repository, ".github", "workflows"), {
-      recursive: true,
-    });
+    // The step identifies the workflow version from the head's own ci.yml and
+    // verdict script.
+    for (const directory of [".github/workflows", "scripts/ci"]) {
+      mkdirSync(nodePath.join(repository, directory), { recursive: true });
+    }
+    writeFileSync(nodePath.join(repository, OUTCOME_SCRIPT), "exit 0\n");
     const base = commit(".github/workflows/ci.yml", "workflow");
     const first = commit("first.txt", "first entry");
     const second = commit("second.txt", "second entry");
@@ -2107,6 +2114,12 @@ test("the patch-id step lists every queue entry's own patch down to the group ba
     expect(batched["entry_base_sha"]).toBe(first);
     expect(batched["tested_tree"]).toBe(git("rev-parse", "HEAD^{tree}"));
     expect(batched["workflow_tree"]).toBe(git("rev-parse", `${second}^{tree}`));
+    const versionAt = (head: string) =>
+      runPatchIdStep({ repository, base, head })["workflow_version"];
+    const verdict = commit(OUTCOME_SCRIPT, "exit 1");
+    expect(versionAt(second)).toBe(versionAt(first));
+    expect(versionAt(verdict)).not.toBe(versionAt(second));
+    git("reset", "--quiet", "--hard", second);
     const retryFailure = nodePath.join(repository, ".git", "retry-failure.sh");
     writeFileSync(retryFailure, "exit 1\n");
     expect(

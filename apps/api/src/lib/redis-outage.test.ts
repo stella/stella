@@ -343,7 +343,10 @@ describe("rate limiting during a Valkey outage", () => {
 describe("workflow run state during a Valkey outage", () => {
   test("a run-state command fails on its own bound rather than being held", async () => {
     const result = await settle(
-      getRootWorkflowRunStateStore().clear(WORKSPACE_ID),
+      getRootWorkflowRunStateStore().endRun({
+        requestId: Bun.randomUUIDv7(),
+        workspaceId: WORKSPACE_ID,
+      }),
     );
 
     // The store's client keeps reconnecting and queues what it is given while

@@ -28,6 +28,7 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 import { formatFileSize } from "@stll/ui/file-size";
+import { Heading } from "@stll/ui/heading";
 import {
   CircleHelpIcon,
   DictateIcon,
@@ -903,7 +904,9 @@ const WindowBar = () => {
           : "flex h-11 shrink-0 items-center border-b px-4"
       }
     >
-      <h1 className="text-sm font-semibold">{t("title")}</h1>
+      <Heading level={1} variant="label">
+        {t("title")}
+      </Heading>
     </header>
   );
 };
@@ -1938,9 +1941,14 @@ const TranscriptView = ({
           className="flex min-h-0 flex-col border-e"
         >
           <div className="flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
-            <h2 className="flex-1 text-sm font-semibold" id={rawTitleId}>
+            <Heading
+              className="flex-1"
+              level={2}
+              variant="label"
+              id={rawTitleId}
+            >
               {t("result.transcriptTitle")}
-            </h2>
+            </Heading>
             <PaneActions
               copyFormat={copyFormat}
               disabledReason={reasons.raw}
@@ -1982,12 +1990,14 @@ const TranscriptView = ({
         >
           <div className="@container flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
-              <h2
-                className="shrink-0 text-sm font-semibold whitespace-nowrap"
+              <Heading
+                className="shrink-0 whitespace-nowrap"
+                level={2}
+                variant="label"
                 id={cleanedTitleId}
               >
                 {t("cleaned.title")}
-              </h2>
+              </Heading>
               <TruncatedText
                 aria-live="polite"
                 className="text-muted-foreground text-xs"

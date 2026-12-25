@@ -9,6 +9,7 @@ import type { PermissionInput } from "@stll/permissions";
 
 import { member } from "@/api/db/auth-schema";
 import type { SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -99,11 +100,18 @@ type OrganizationPermissionReplayOptions =
     memberRole: AuthorizedMemberRole;
   };
 
-/** Replays spend the credential against the member's current organization role. */
-export const authorizeOrganizationPermissionReplay = async (
+type CurrentMember = { tx: Transaction; memberRole: AuthorizedMemberRole };
+
+/**
+ * Replays spend the credential against the member's current organization role.
+ * `check` reads what else the request needs in the same transaction, with that
+ * role, while the member's row is locked.
+ */
+export const authorizeOrganizationPermissionReplayWith = async <T>(
   { scopedDb, session, user, memberRole }: OrganizationPermissionReplayOptions,
   permissions: PermissionInput,
-) =>
+  check: (current: CurrentMember) => Promise<Result<T, HandlerError>>,
+): Promise<Result<T, HandlerError>> =>
   await scopedDb(async (tx) => {
     const current = await lockMemberAccessRow({
       tx,
@@ -111,24 +119,30 @@ export const authorizeOrganizationPermissionReplay = async (
       userId: user.id,
       mode: "share",
     });
-    if (
-      current === undefined ||
-      !isMemberRole(current.role) ||
-      !hasMemberPermission(
-        withCurrentMemberRole({
-          authority: memberRole,
-          role: current.role,
-          billingAccess: current.billingAccess,
-        }),
-        permissions,
-      )
-    ) {
-      return Result.err(
-        new HandlerError({
-          status: 403,
-          message: "Organization permission required",
-        }),
-      );
+    if (current !== undefined && isMemberRole(current.role)) {
+      const currentRole = withCurrentMemberRole({
+        authority: memberRole,
+        role: current.role,
+        billingAccess: current.billingAccess,
+      });
+      if (hasMemberPermission(currentRole, permissions)) {
+        return await check({ tx, memberRole: currentRole });
+      }
     }
-    return Result.ok(undefined);
+    return Result.err(
+      new HandlerError({
+        status: 403,
+        message: "Organization permission required",
+      }),
+    );
   });
+
+export const authorizeOrganizationPermissionReplay = async (
+  options: OrganizationPermissionReplayOptions,
+  permissions: PermissionInput,
+) =>
+  await authorizeOrganizationPermissionReplayWith(
+    options,
+    permissions,
+    async () => await Promise.resolve(Result.ok(undefined)),
+  );

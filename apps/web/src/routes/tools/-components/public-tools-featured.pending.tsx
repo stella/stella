@@ -4,6 +4,7 @@ import type { CatalogueEntry } from "@stll/catalogue/schema";
 import { BidiText } from "@stll/ui/bidi-text";
 import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import {
   ArrowRightIcon,
   BusinessRegistryIcon,
@@ -78,12 +79,9 @@ export function PublicToolsFeaturedFace({
   return (
     <section aria-labelledby="featured-tools-heading" className="pt-8 lg:pt-10">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-        <h2
-          className="text-foreground text-2xl font-semibold tracking-tight text-balance"
-          id="featured-tools-heading"
-        >
+        <Heading level={2} variant="section" id="featured-tools-heading">
           <PendingText id="publicTools.discovery.featuredTitle" />
-        </h2>
+        </Heading>
         {help}
       </div>
 
@@ -97,11 +95,11 @@ export function PublicToolsFeaturedFace({
             <div className="bg-muted/60 flex size-11 items-center justify-center rounded-xl">
               <FileSearchIcon className="text-foreground size-5" />
             </div>
-            <h3 className="text-foreground mt-5 text-xl font-semibold text-balance">
+            <Heading className="mt-5" level={3} variant="section">
               <PendingText
                 id={PUBLIC_TOOL_TASK_LABEL_KEY["review-agreements"]}
               />
-            </h3>
+            </Heading>
             <BidiText
               as="p"
               className="text-muted-foreground mt-1 text-sm font-medium"
@@ -181,9 +179,9 @@ function OutcomeToolCard({
           <Icon className="text-foreground size-5" />
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="text-foreground font-semibold text-balance">
+          <Heading level={3} variant="label">
             <PendingText id={PUBLIC_TOOL_TASK_LABEL_KEY[task]} />
-          </h3>
+          </Heading>
           {renderTruncated({
             className: "text-muted-foreground mt-1 text-sm font-medium",
             children: entry.displayName,

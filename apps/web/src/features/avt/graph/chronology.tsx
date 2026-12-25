@@ -11,6 +11,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -99,12 +100,15 @@ export const Chronology = ({ workspaceId, listId }: ChronologyProps) => {
           />
         ) : (
           <section aria-labelledby="avt-chronology-undated" key="undated">
-            <h3
-              className="text-muted-foreground mb-1 text-xs font-medium"
+            <Heading
+              className="mb-1"
+              level={3}
+              tone="muted"
+              variant="note"
               id="avt-chronology-undated"
             >
               {t("avt.chronology.undated")}
-            </h3>
+            </Heading>
             <ol className="divide-border flex flex-col divide-y">
               {group.rows.map((row) => (
                 <ChronologyItem
@@ -152,12 +156,15 @@ const DatedRows = ({
     <>
       {years.map(({ year, rows: yearRows }) => (
         <section aria-labelledby={`avt-chronology-${year}`} key={year}>
-          <h3
-            className="text-muted-foreground mb-1 text-xs font-medium tabular-nums"
+          <Heading
+            className="mb-1"
+            level={3}
+            tone="muted"
+            variant="note"
             id={`avt-chronology-${year}`}
           >
             {year}
-          </h3>
+          </Heading>
           <ol className="divide-border flex flex-col divide-y">
             {yearRows.map((row) => (
               <ChronologyItem

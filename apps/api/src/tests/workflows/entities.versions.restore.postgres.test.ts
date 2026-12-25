@@ -16,6 +16,7 @@ import restore from "@/api/handlers/entities/versions/restore";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import * as queue from "@/api/lib/document-processing-enqueue";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { withEntityWorkflow } from "@/api/tests/helpers/entity-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { seedWorkflowSourceFile } from "@/api/tests/helpers/workflow-source-file";
@@ -115,7 +116,12 @@ testPostgresWriteWorkflow(
         const enqueue = spyOn(
           queue,
           "enqueueDocumentProcessingRun",
-        ).mockResolvedValue(undefined);
+        ).mockImplementation(
+          committedEnqueue(
+            "enqueueDocumentProcessingRun",
+            async () => await Promise.resolve(),
+          ),
+        );
         try {
           await verify({
             read: async () => ({
