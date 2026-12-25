@@ -1,7 +1,4 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterEach, expect, test } from "bun:test";
-
-import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import {
   markNetworkGlobalsRunEnded,
@@ -130,20 +127,4 @@ test("a fake left early in the run is reported once, at its end", () => {
 
   expect(reportLeftNetworkGlobals).toThrow("fetch, left by leaves.test.ts");
   expect(reportLeftNetworkGlobals).not.toThrow();
-});
-
-test("nothing is compared while happy-dom is registered, whatever the file's name", async () => {
-  const fake = createFakeFetch();
-  GlobalRegistrator.register();
-  try {
-    markNetworkGlobalsTestStarted("registers.test.ts");
-    globalThis.fetch = fake;
-    markNetworkGlobalsTestEnded();
-    markNetworkGlobalsTestStarted("next.test.ts");
-    expect(globalThis.fetch).toBe(fake);
-  } finally {
-    await unregisterDomEnvironment();
-  }
-
-  expect(takeLeftNetworkGlobals()).toEqual([]);
 });

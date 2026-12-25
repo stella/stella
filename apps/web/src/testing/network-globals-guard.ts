@@ -27,10 +27,7 @@ const readNetworkGlobals = () =>
   ]);
 
 const realGlobals = readNetworkGlobals();
-const leftGlobals: string[] = [];
-// A later file may have saved such a fake as the original while loading, and
-// puts it back: it is taken away again, but only the first file is named.
-const namedFakes = new Set<unknown>();
+const leftGlobals: { fake: unknown; report: string }[] = [];
 let runningFile: string | undefined;
 let atFirstTest = realGlobals;
 let atLastTestEnd = realGlobals;
@@ -45,13 +42,16 @@ const closeFile = () => {
       continue;
     }
     Object.assign(globalThis, { [name]: real });
-    if (!namedFakes.has(value)) {
-      namedFakes.add(value);
-      leftGlobals.push(
-        value === atFirstTest.get(name)
-          ? `${name}, already there when ${runningFile} started: it set it while loading, or a file before it did`
-          : `${name}, left by ${runningFile}`,
-      );
+    // A later file may have saved such a fake as the original while loading,
+    // and puts it back: it is taken away again, but only the first is named.
+    if (!leftGlobals.some(({ fake }) => fake === value)) {
+      leftGlobals.push({
+        fake: value,
+        report:
+          value === atFirstTest.get(name)
+            ? `${name}, already there when ${runningFile} started: it set it while loading, or a file before it did`
+            : `${name}, left by ${runningFile}`,
+      });
     }
   }
 };
@@ -80,7 +80,7 @@ export const markNetworkGlobalsRunEnded = closeFile;
  * regression test takes them: it leaves fakes on purpose and asserts on them.
  */
 export const takeLeftNetworkGlobals = (): readonly string[] =>
-  leftGlobals.splice(0);
+  leftGlobals.splice(0).map(({ report }) => report);
 
 /** Fails with every fake recorded since the last report, if any. */
 export const reportLeftNetworkGlobals = () => {

@@ -658,6 +658,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:node:http", "module:node:https"],
   },
   {
+    path: "apps/web/src/testing/network-globals-guard.ts",
+    class: "package-owned-client",
+    reason:
+      "Compares the page's fetch between unit test files and puts the real one back; it sends none.",
+    transports: ["global:fetch"],
+  },
+  {
     path: "apps/web/src/components/ai-suggestions/document-review-proposal-stream.ts",
     class: "operator-configured-infrastructure",
     reason: "Streams review proposals from the configured API.",
