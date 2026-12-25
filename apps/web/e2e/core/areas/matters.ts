@@ -21,6 +21,7 @@ const tags = {
   listVerify: "@core-list-verify",
   columnReview: "@core-column-review",
   workHandover: "@core-work-handover",
+  inboxSignals: "@core-inbox-signals",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -210,6 +211,18 @@ export const mattersArea = {
       "columns",
       "table-rows",
     ],
+    // The reply to the accepted deadline is lost on purpose; the request that
+    // is put off, assigned and accepted counts.
+    [tags.inboxSignals]: [
+      "snooze-signal",
+      "navigation",
+      "signal",
+      "assign-signal",
+      "accept-signal",
+      "dismiss-signal",
+      "navigation",
+      "signal",
+    ],
     // The reply to the first request is lost on purpose; the repeated one
     // counts.
     [tags.matterParties]: [
@@ -235,8 +248,26 @@ export const mattersArea = {
     [tags.listBuild]: { screens: ["/workspaces/$workspaceId/lists"] },
     [tags.listVerify]: { queues: ["legal-list-verification-runs"] },
     [tags.stylesApplied]: { screens: ["/knowledge/styles"] },
+    [tags.inboxSignals]: { queues: ["document-deadline-scouts"] },
   },
   writes: {
+    "snooze-signal": {
+      pattern: /^POST \/v1\/signals\/(?<signalId>[^/]+)\/snoozes$/u,
+      domain: "signals",
+    },
+    "assign-signal": {
+      pattern: /^POST \/v1\/signals\/(?<signalId>[^/]+)\/assignments$/u,
+      domain: "signals",
+    },
+    "accept-signal": {
+      pattern: /^POST \/v1\/signals\/(?<signalId>[^/]+)\/acceptances$/u,
+      domain: "signals",
+    },
+    // Another suggestion than the one the writes above are about.
+    "dismiss-signal": {
+      pattern: /^POST \/v1\/signals\/[^/]+\/dismissals$/u,
+      domain: "signals",
+    },
     "update-work": {
       pattern:
         /^PATCH \/v1\/work-obligations\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)$/u,
@@ -508,6 +539,7 @@ export const mattersArea = {
   },
   asks: {},
   reads: {
+    signal: { pattern: /^GET \/v1\/signals\/(?<signalId>[^/]+)$/u },
     columns: { pattern: /^GET \/v1\/properties\/(?<workspaceId>[^/]+)$/u },
     "table-rows": {
       pattern: /^POST \/v1\/entities\/(?<workspaceId>[^/]+)\/query$/u,
