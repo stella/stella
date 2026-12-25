@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "@core-template-parts",
+    "file": "apps/api/src/lib/template-clause-links.ts",
+    "search": "        .set({ slotName })\n",
+    "replace": "        .set({ slotName: link.slotName })\n",
+    "expect": "the clause follows its slot to the new name"
+  },
+  {
+    "tag": "@core-house-templates",
+    "file": "apps/api/src/handlers/style-sets/from-editor/update.ts",
+    "search": "            body.settings,\n",
+    "replace": "            source.settings,\n",
+    "expect": "the style set keeps its changed margin"
+  }
+]
