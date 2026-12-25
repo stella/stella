@@ -151,4 +151,5 @@ export const REPLAY_CAPABLE_ROUTES = [
   },
   { method: "PUT", path: "/v1/workspaces/:workspaceId/anonymization-terms" },
   { method: "PUT", path: "/v1/workspaces/:workspaceId/contacts" },
+  { method: "PUT", path: "/v1/workspaces/:workspaceId/members" },
 ] as const satisfies readonly RequestReplayRoute[];

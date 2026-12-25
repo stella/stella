@@ -75,7 +75,8 @@ testRlsWriteWorkflow(
         code: 400,
         response: { message: "User is not a member of this organization" },
       },
-      retry: input("owner", colleague),
+      retry: () => input("owner", colleague),
+      replay: "stored-response",
       seededIds: [ids.memberA1wsA1, ids.memberAdminOrg],
       createdResponse: {
         idKey: "id",
