@@ -15,7 +15,7 @@
 // Options are followed through this file's constants.
 // Allowed: `await openDocument(href)`, which settles only when the person
 // stays; a redirect inside the document.
-import type { Context, Plugin } from "@oxlint/plugins";
+import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -129,7 +129,7 @@ export default {
       },
       createOnce(context) {
         let reported = new Set<number>();
-        const report = (node: AstNode) => {
+        const report = (node: Ranged) => {
           const start = node.range[0];
           if (
             !reported.has(start) &&
@@ -155,8 +155,9 @@ export default {
             ) {
               return;
             }
-            const call = node.parent.parent;
+            const call: unknown = node.parent.parent;
             if (
+              !isAstNode(call) ||
               call.type !== "CallExpression" ||
               calledName(context, call.callee) !== "navigate"
             ) {
