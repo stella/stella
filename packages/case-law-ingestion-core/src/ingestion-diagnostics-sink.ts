@@ -7,6 +7,11 @@
  * structured logger once on module load via `registerIngestionDiagnosticsSink`
  * and its failure observer via `registerIngestionFailureObserver`.
  */
+import { registerCourtPdfObserver } from "@stll/case-law-parsers/court-pdf-report";
+
+/** A court PDF whose text differs from the text its file holds. */
+const COURT_PDF_TEXT_EVENT = "case_law.court_pdf.text_follows_page";
+
 export type IngestionDiagnosticsLogFn = (
   message: string,
   attributes?: Record<string, unknown>,
@@ -71,6 +76,14 @@ export const registerIngestionDiagnosticsSink = (
   if (sink.observeFailure !== undefined) {
     activeFailureObserver = sink.observeFailure;
   }
+  registerCourtPdfObserver(({ file, pages }) => {
+    ACTIVE_SINK.warn(COURT_PDF_TEXT_EVENT, {
+      file,
+      pages: pages.map(({ page }) => page).join(","),
+      absent: pages.reduce((sum, { absent }) => sum + absent, 0),
+      unsure: pages.reduce((sum, { unsure }) => sum + unsure, 0),
+    });
+  });
 };
 
 export const registerIngestionFailureObserver = (

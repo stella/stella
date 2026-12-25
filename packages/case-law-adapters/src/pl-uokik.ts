@@ -65,7 +65,10 @@ import {
 } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
-import { courtPdfFailure } from "@stll/case-law-parsers/court-pdf-text";
+import {
+  courtPdfFailure,
+  courtPdfOutcome,
+} from "@stll/case-law-parsers/court-pdf-text";
 import {
   parsePlUokikDocument,
   plUokikDocumentLines,
@@ -2254,29 +2257,37 @@ const reparsePlUokikStoredRaw = async (
         detail: "the stored ruling page states no parent decision identity",
       };
     }
-    return {
-      type: "parsed",
-      result: await assemblePlUokikRuling({
-        entry: read.listing,
-        detailHtml,
-        unid: row.unid,
-        file,
-        fetched: {
-          name: file.name,
-          status:
-            ref.contentType === PDF_MIME_TYPE
-              ? PL_UOKIK_FILE_STATUS.READ
-              : PL_UOKIK_FILE_STATUS.IMAGE,
-          bytes,
-          contentType: ref.contentType,
-        },
-        decision: {
-          sourceDocumentId: row.unid,
-          caseNumber: parent.decision.caseNumber,
-          decisionDate: parent.decision.decisionDate,
-        },
-      }),
-    };
+    const { unid } = row;
+    const ruling = await courtPdfOutcome(
+      async () =>
+        await assemblePlUokikRuling({
+          entry: read.listing,
+          detailHtml,
+          unid,
+          file,
+          fetched: {
+            name: file.name,
+            status:
+              ref.contentType === PDF_MIME_TYPE
+                ? PL_UOKIK_FILE_STATUS.READ
+                : PL_UOKIK_FILE_STATUS.IMAGE,
+            bytes,
+            contentType: ref.contentType,
+          },
+          decision: {
+            sourceDocumentId: unid,
+            caseNumber: parent.decision.caseNumber,
+            decisionDate: parent.decision.decisionDate,
+          },
+        }),
+    );
+    return Result.isError(ruling)
+      ? {
+          type: "rejected",
+          rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+          detail: ruling.error.message,
+        }
+      : { type: "parsed", result: ruling.value };
   }
 
   // Legacy captures without attachment inputs replay from the listing and decision page.

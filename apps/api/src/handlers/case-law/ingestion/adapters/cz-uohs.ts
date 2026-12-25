@@ -52,6 +52,7 @@ import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outb
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
+import { courtPdfFailure } from "@stll/case-law-parsers/court-pdf-text";
 import { createParagraphLineReader } from "@stll/case-law-parsers/document-footnotes";
 import {
   assemblePdfParagraphs,
@@ -1269,7 +1270,7 @@ const readCzUohsFile = async ({
 }): Promise<CzUohsFileRead> => {
   const extracted = await Result.tryPromise({
     try: async () => await readCzUohsDocumentText(bytes, format),
-    catch: String,
+    catch: (thrown) => String(courtPdfFailure(thrown)),
   });
   if (Result.isError(extracted)) {
     return {

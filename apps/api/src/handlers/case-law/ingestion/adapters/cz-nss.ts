@@ -120,7 +120,10 @@ import {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
-import { courtPdfOutcome } from "@stll/case-law-parsers/court-pdf-text";
+import {
+  courtPdfFailure,
+  courtPdfOutcome,
+} from "@stll/case-law-parsers/court-pdf-text";
 import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 import { classifyFailure } from "@stll/errors";
@@ -1255,7 +1258,7 @@ const fetchRegistryDocument = async ({
           detailMetadata: { ...detail },
         },
       }),
-    catch: (cause: unknown) => cause,
+    catch: courtPdfFailure,
   });
   if (Result.isError(parsed)) {
     getIngestionDiagnosticsSink().observeFailure(parsed.error, {
