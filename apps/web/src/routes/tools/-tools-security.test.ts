@@ -245,4 +245,35 @@ describe("public tools security invariants", () => {
       specifier: "@/lib/catalogue-install",
     });
   });
+
+  // Read as text: the catalogue has no in-tree skill, so both routes answer 404
+  // with or without their gate until the catalogue can be passed in.
+  test("the download server route gates on the launch flag", async () => {
+    const source = readFileSync(
+      nodePath.resolve(
+        repoRoot,
+        "apps/web/src/routes/tools/$slug_.download.ts",
+      ),
+      "utf-8",
+    );
+
+    expect(source).toContain("legacyToolsRoutesServed()");
+    expect(source).toContain("return publicToolNotFoundResponse()");
+    expect(source).not.toContain("-queries");
+  });
+
+  test("the Knowledge download serves catalogue slugs only, behind its flag", () => {
+    const source = readFileSync(
+      nodePath.resolve(
+        repoRoot,
+        "apps/web/src/routes/knowledge/tools_.$entry_.download.ts",
+      ),
+      "utf-8",
+    );
+
+    expect(source).toContain("isPublicKnowledgeEnabled()");
+    expect(source).toContain('classifyToolEntry(params.entry) !== "catalogue"');
+    expect(source).toContain("return publicToolNotFoundResponse()");
+    expect(source).not.toContain("-queries");
+  });
 });
