@@ -6,6 +6,7 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { workspaces } from "@/api/db/schema";
 import type { AgentSkillScope } from "@/api/db/schema";
 import type { SkillBinding } from "@/api/lib/agent-skills/binding";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
@@ -107,3 +108,34 @@ export const authorizeSkillBinding = async ({
   }
   return Result.ok(undefined);
 };
+
+type RequestedSkill = {
+  scope: AgentSkillScope;
+  boundClientId?: SafeId<"contact"> | undefined;
+  boundWorkspaceId?: SafeId<"workspace"> | undefined;
+};
+
+export const requestedSkillBinding = ({
+  boundClientId = null,
+  boundWorkspaceId = null,
+}: {
+  boundClientId?: SafeId<"contact"> | null | undefined;
+  boundWorkspaceId?: SafeId<"workspace"> | null | undefined;
+}): SkillBinding => ({ boundClientId, boundWorkspaceId });
+
+/** Whether the caller may create the skill a request describes. */
+export const authorizeRequestedSkill = async ({
+  body,
+  memberRole,
+  safeDb,
+}: {
+  body: RequestedSkill;
+  memberRole: AuthorizedMemberRole;
+  safeDb: SafeDb;
+}) =>
+  await authorizeSkillBinding({
+    binding: requestedSkillBinding(body),
+    memberRole,
+    safeDb,
+    scope: body.scope,
+  });

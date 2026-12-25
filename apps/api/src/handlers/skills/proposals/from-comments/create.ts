@@ -15,7 +15,7 @@ import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
-import { authorizeSkillReplay } from "@/api/lib/agent-skills/replay-authorization";
+import { authorizeSkillWrite } from "@/api/lib/agent-skills/replay-authorization";
 import {
   loadLatestSkillRevision,
   lockSkillForAnchor,
@@ -43,7 +43,6 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -491,8 +490,7 @@ export const createCreateProposalFromComments = (
       return Result.ok(created);
     },
     {
-      authorize: authorizeOrganizationReplay,
-      authorizeReplay: authorizeSkillReplay,
+      authorize: authorizeSkillWrite,
     },
   );
 
