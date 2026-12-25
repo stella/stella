@@ -16,6 +16,7 @@ import { ExternalReferencePanel } from "@/components/inspector/external-referenc
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { FileTabPanel } from "@/components/inspector/file-tab-panel";
 import { useInspectorGroups } from "@/components/inspector/inspector-group-controls";
+import { fileFieldSyncKey } from "@/components/inspector/inspector-panel.logic";
 import { InspectorRail } from "@/components/inspector/inspector-rail";
 import {
   InspectorTabHeader,
@@ -478,7 +479,7 @@ export const InspectorPanel = ({
           />
         )}
 
-        {pdfTabs.map((tab) => (
+        {pdfTabs.map((tab, index) => (
           <CurrentFileFieldSync
             isFieldIdPinned={
               editingDocxTabId === tab.id ||
@@ -486,7 +487,7 @@ export const InspectorPanel = ({
               markdownDraftTabIds.includes(tab.id)
             }
             isActive={!minimized && tab.id === activeId}
-            key={`${tab.workspaceId}:${tab.entityId}:${tab.propertyId ?? tab.id}`}
+            key={fileFieldSyncKey(tab, pdfTabs.slice(0, index))}
             tab={tab}
           />
         ))}

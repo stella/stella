@@ -102,6 +102,7 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
+const { hasMarkdownDraft } = await import("./markdown-drafts");
 const { useMarkdownFileDraft } = await import("./use-markdown-file-draft");
 const { MarkdownFileViewer, MarkdownDraftActions } =
   await import("./markdown-file-viewer");
@@ -602,4 +603,27 @@ test("a closed and reopened panel shows and saves the unsaved draft", async () =
   await startTransport();
   restoreRealTimersWithPendingRequest();
   expect(await requests.at(0)?.file.text()).toBe("Draft B");
+});
+
+test("a panel mounted again during the upload cannot save a second time", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await startTransport();
+  fireEvent.click(view.getByRole("button", { name: "Close" }));
+  await advance(1);
+  fireEvent.click(view.getByRole("button", { name: "Close" }));
+  await advance(1);
+  expect(
+    view.getByRole("button", { name: "Save" }).getAttribute("aria-disabled"),
+  ).toBe("true");
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await advance(1);
+  await advance(1);
+  await advance(1);
+  expect(requests).toHaveLength(1);
+  restoreRealTimersWithPendingRequest();
+  await publish(view.client);
+  expect(hasMarkdownDraft("field")).toBe(false);
 });

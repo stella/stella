@@ -13,9 +13,14 @@ const { act, cleanup, fireEvent, render, waitFor } =
 const { createBrowserHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
-const { useInspectorTabsStore } =
-  await import("@/components/inspector/inspector-tabs-store");
-const { keepMarkdownDraft } =
+const {
+  closeInspectorTabsForEntities,
+  closeInspectorTabsForMatters,
+  useInspectorTabsStore,
+} = await import("@/components/inspector/inspector-tabs-store");
+const { reconcileSharedInspectorTabs } =
+  await import("@/components/inspector/inspector-tabs-slice");
+const { dropMarkdownDraft, keepMarkdownDraft, hasMarkdownDraft } =
   await import("@/components/inspector/markdown-drafts");
 const { MarkdownDraftLeaveConfirmation } =
   await import("./markdown-draft-leave-confirmation");
@@ -117,4 +122,94 @@ test("leaving the page asks while unsaved text is open and not after its tab wen
     }),
   );
   expect(leavesPageUnasked()).toBe(true);
+});
+
+test("the question closes a tab whose file was renamed while it was open", async () => {
+  const view = await mount();
+  act(() => keepMarkdownDraft("first", "Typed"));
+  act(() => store().closeTab("first"));
+  await view.findByText(QUESTION);
+  act(() =>
+    store().updateFileMetadata("first", {
+      label: "new.md",
+      fileName: "new.md",
+    }),
+  );
+  fireEvent.click(view.getByRole("button", { name: LEAVE }));
+  expect(openTabs()).toEqual(["second", "clean"]);
+});
+
+test("the question ends with the unsaved text", async () => {
+  const view = await mount();
+  act(() => keepMarkdownDraft("first", "Typed"));
+  act(() => store().closeTab("first"));
+  await view.findByText(QUESTION);
+  act(() => dropMarkdownDraft("first"));
+  await waitFor(() => expect(view.queryByText(QUESTION) === null).toBe(true));
+  expect(openTabs()).toEqual(["first", "second", "clean"]);
+
+  // Text typed later does not bring the old question back.
+  act(() => keepMarkdownDraft("first", "Typed again"));
+  expect(view.queryByText(QUESTION) === null).toBe(true);
+});
+
+test.each<[string, () => void]>([
+  [
+    "another version is opened",
+    () => {
+      const { type: _type, ...tab } = fileTab("first");
+      store().openFileForEntity({ ...tab, id: "first-v1" });
+    },
+  ],
+  [
+    "the file gets a new version elsewhere",
+    () => store().replaceFileFieldId("first", "first-v2"),
+  ],
+  [
+    "another window moves to a new version",
+    () =>
+      useInspectorTabsStore.setState(
+        reconcileSharedInspectorTabs(store(), [
+          { ...fileTab("first"), id: "first-v2" },
+          fileTab("second"),
+        ]),
+      ),
+  ],
+  [
+    "another window closes every tab",
+    () =>
+      useInspectorTabsStore.setState(reconcileSharedInspectorTabs(store(), [])),
+  ],
+  [
+    "the file is deleted",
+    () => closeInspectorTabsForEntities(["entity-first", "entity-clean"]),
+  ],
+  ["the matter ends", () => closeInspectorTabsForMatters(["matter"])],
+])("a tab keeps its unsaved text when %s", async (_event, happen) => {
+  const view = await mount();
+  act(() => {
+    store().setActive("first");
+    keepMarkdownDraft("first", "Typed");
+  });
+  act(happen);
+  expect(openTabs().filter((id) => id === "first")).toEqual(["first"]);
+  expect(hasMarkdownDraft("first")).toBe(true);
+
+  act(() => store().closeTab("first"));
+  fireEvent.click(await view.findByRole("button", { name: LEAVE }));
+  expect(openTabs()).not.toContain("first");
+  expect(hasMarkdownDraft("first")).toBe(false);
+});
+
+test("a tab without unsaved text follows its file and the other windows", async () => {
+  await mount();
+  const { type: _type, ...tab } = fileTab("first");
+  act(() => store().openFileForEntity({ ...tab, id: "first-v1" }));
+  expect(openTabs()).toEqual(["first-v1", "second", "clean"]);
+  act(() =>
+    useInspectorTabsStore.setState(
+      reconcileSharedInspectorTabs(store(), [fileTab("second")]),
+    ),
+  );
+  expect(openTabs()).toEqual(["second"]);
 });

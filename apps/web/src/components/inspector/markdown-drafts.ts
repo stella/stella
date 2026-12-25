@@ -11,6 +11,9 @@ const useMarkdownDrafts = create<Readonly<Record<string, string>>>(() => ({}));
 export const useMarkdownDraft = (tabId: string): string | undefined =>
   useMarkdownDrafts((drafts) => drafts[tabId]);
 
+export const hasMarkdownDraft = (tabId: string): boolean =>
+  Object.hasOwn(useMarkdownDrafts.getState(), tabId);
+
 export const useMarkdownDraftTabIds = (): readonly string[] =>
   useMarkdownDrafts(useShallow((drafts) => Object.keys(drafts)));
 
@@ -18,24 +21,8 @@ export const keepMarkdownDraft = (tabId: string, text: string) => {
   useMarkdownDrafts.setState({ [tabId]: text });
 };
 
-const retainDrafts = (isKept: (tabId: string) => boolean) => {
-  const drafts = useMarkdownDrafts.getState();
-  const kept = Object.entries(drafts).filter(([tabId]) => isKept(tabId));
-  if (kept.length < Object.keys(drafts).length) {
-    useMarkdownDrafts.setState(Object.fromEntries(kept), true);
-  }
-};
-
-export const dropMarkdownDraft = (tabId: string) =>
-  retainDrafts((id) => id !== tabId);
-
-/** A closed tab takes its draft along, wherever it was closed. */
-export const dropMarkdownDraftsOfMissingTabs = (
-  openTabIds: ReadonlySet<string>,
-) => retainDrafts((id) => openTabIds.has(id));
-
 type MarkdownDraftLeave =
-  { type: "idle" } | { type: "confirm"; proceed: () => void };
+  { type: "idle" } | { type: "confirm"; tabId: string; proceed: () => void };
 
 export const useMarkdownDraftLeave = create<MarkdownDraftLeave>(() => ({
   type: "idle",
@@ -45,6 +32,27 @@ export const endMarkdownDraftLeave = () => {
   useMarkdownDraftLeave.setState({ type: "idle" }, true);
 };
 
+const retainDrafts = (isKept: (tabId: string) => boolean) => {
+  const drafts = useMarkdownDrafts.getState();
+  const kept = Object.entries(drafts).filter(([tabId]) => isKept(tabId));
+  if (kept.length === Object.keys(drafts).length) {
+    return;
+  }
+  useMarkdownDrafts.setState(Object.fromEntries(kept), true);
+  const leave = useMarkdownDraftLeave.getState();
+  if (leave.type === "confirm" && !hasMarkdownDraft(leave.tabId)) {
+    endMarkdownDraftLeave();
+  }
+};
+
+export const dropMarkdownDraft = (tabId: string) =>
+  retainDrafts((id) => id !== tabId);
+
+/** Cleans up after a tab the person agreed to close. */
+export const dropMarkdownDraftsOfMissingTabs = (
+  openTabIds: ReadonlySet<string>,
+) => retainDrafts((id) => openTabIds.has(id));
+
 type RequestMarkdownDraftLeaveArgs = { tabId: string; proceed: () => void };
 
 /** Goes on at once, or after the person agreed to lose the unsaved text. */
@@ -52,9 +60,9 @@ export const requestMarkdownDraftLeave = ({
   tabId,
   proceed,
 }: RequestMarkdownDraftLeaveArgs) => {
-  if (!Object.hasOwn(useMarkdownDrafts.getState(), tabId)) {
+  if (!hasMarkdownDraft(tabId)) {
     proceed();
     return;
   }
-  useMarkdownDraftLeave.setState({ type: "confirm", proceed }, true);
+  useMarkdownDraftLeave.setState({ type: "confirm", tabId, proceed }, true);
 };

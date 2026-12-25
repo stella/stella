@@ -1,6 +1,11 @@
 import { useRef } from "react";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -58,7 +63,11 @@ export const useMarkdownFileDraft = ({
       keepMarkdownDraft(tab.id, next);
     }
   };
-  const saveMutation = useMutation({
+  // Keyed by tab: a panel mounted again during the upload sees it too.
+  const saveKey = ["markdown-draft-save", tab.id];
+  const isSaving = useIsMutating({ mutationKey: saveKey }) > 0;
+  const { mutate: saveDraft } = useMutation({
+    mutationKey: saveKey,
     mutationFn: async ({
       entityId,
       fileName,
@@ -87,6 +96,7 @@ export const useMarkdownFileDraft = ({
       return unwrapApiResponse(response);
     },
     onSuccess: async (response, variables) => {
+      dropMarkdownDraft(variables.fieldId);
       replaceFileFieldId(variables.fieldId, {
         id: response.fieldId,
         mimeType: MARKDOWN_MIME_TYPE,
@@ -116,7 +126,6 @@ export const useMarkdownFileDraft = ({
       });
     },
   });
-  const { isPending: isSaving, mutate: saveDraft } = saveMutation;
 
   const discard = () => {
     if (isSaving) {
@@ -126,7 +135,7 @@ export const useMarkdownFileDraft = ({
     setDraft(text);
   };
   const save = () => {
-    if (isSaving) {
+    if (queryClient.isMutating({ mutationKey: saveKey }) > 0) {
       return;
     }
     const currentTab = useInspectorTabsStore
