@@ -22,7 +22,7 @@ import {
 } from "@/api/mcp/static-tool-definitions";
 import type { McpToolDefinition, McpToolResponse } from "@/api/mcp/tool-types";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
-import { serializeToolResult } from "@/api/mcp/tool-utils";
+import { serializeToolResult, wordToolResponse } from "@/api/mcp/tool-utils";
 import { listMcpTools } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
@@ -71,10 +71,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const errorText = (result: McpToolResponse): string => {
-  if (isMcpEgressPlan(result)) {
+  const worded = wordToolResponse(result, {});
+  if (isMcpEgressPlan(worded)) {
     throw new Error("expected a CallToolResult, got an egress plan");
   }
-  const serialized = serializeToolResult(result);
+  const serialized = serializeToolResult(worded);
   expect(serialized.isError).toBe(true);
   const first = serialized.content[0];
   return first !== undefined && "text" in first ? first.text : "";
@@ -214,7 +215,7 @@ describe("list_audit_log", () => {
       context: createContext("owner"),
     });
     expect(errorMessage(result)).toBe(
-      "resourceType is required when resourceId is provided",
+      "Conflict: `resource_id` (resource_type is required when resource_id is provided).",
     );
   });
 
@@ -320,7 +321,9 @@ describe("search_boe_legislation feature gating", () => {
       args: { block_id: "a1" },
       context: createContext("owner"),
     });
-    expect(errorMessage(result)).toBe("block_id requires law_id");
+    expect(errorMessage(result)).toBe(
+      "Conflict: `block_id` (block_id requires law_id), Provide law_id to read a law, or at least one search filter.",
+    );
   });
 
   test("refuses a context without a third-party outbound permit before any BOE fetch", async () => {
@@ -351,7 +354,7 @@ describe("search_boe_legislation feature gating", () => {
       context: createContext("owner"),
     });
     expect(errorMessage(result)).toBe(
-      "Provide law_id to read a law, or at least one search filter",
+      "Conflict: Provide law_id to read a law, or at least one search filter.",
     );
   });
 
@@ -557,7 +560,7 @@ describe("matter membership and organization settings", () => {
     );
     expect(
       errorMessage(await handler({ args: {}, context: createContext() })),
-    ).toBe("Provide at least one setting to change");
+    ).toBe("Unrecognised: Provide at least one setting to change.");
     expect(
       errorMessage(
         await handler({
@@ -566,7 +569,7 @@ describe("matter membership and organization settings", () => {
         }),
       ),
     ).toBe(
-      "matter_number_pattern and matter_number_padding must be sent together",
+      "Conflict: matter_number_pattern and matter_number_padding must be sent together.",
     );
     expect(
       errorText(

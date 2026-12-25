@@ -53,6 +53,7 @@ import type {
   OnlineMigrationParam,
 } from "@/api/db/online-migration-connection";
 import { allOf, anyOf } from "@/api/db/predicates";
+import { stella } from "@/api/db/rls";
 import type {
   AgentSkillScope,
   caseLawCorpusUploadIntents,
@@ -156,6 +157,7 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
+import type { AggregateLockHolder } from "./aggregate-lock-definition";
 import type { AggregateIdentities } from "./aggregate-lock-entries/identities.gen";
 import aggregateLocks from "./aggregate-lock-entries/registry.gen";
 
@@ -829,6 +831,8 @@ type HeldLock = {
   key: string;
   orderKey: string;
   mode: RowLockMode | `advisory ${AdvisoryLockMode}`;
+  /** Who can take the row; advisory keys are open to every role. */
+  holder?: AggregateLockHolder;
 };
 type OrderingReservation = Pick<HeldLock, "rank" | "key" | "orderKey">;
 /** Stands for matter keys a query chose, whose matters the caller never names. */
@@ -841,6 +845,8 @@ type LockHistory = {
   matterKeys: Set<string | typeof QUERIED_MATTERS>;
   /** Chats whose row a statement of their own locked. */
   chatRows: Set<SafeId<"chatThread">>;
+  /** The role the level switched to; the parent's while it switched to none. */
+  role: string | undefined;
   parent: LockHistory | undefined;
   children: Set<LockHistory>;
 };
@@ -860,11 +866,38 @@ const lockHistory = (tx: object): LockHistory => {
     aliases: new Map(),
     matterKeys: new Set(),
     chatRows: new Set(),
+    role: undefined,
     parent: undefined,
     children: new Set(),
   };
   histories.set(tx, history);
   return history;
+};
+
+/**
+ * The setting that moves `tx` to `role`, for the statement that installs it
+ * with the settings of its scope. It records the role, so a row only the owner
+ * can lock is refused before PostgreSQL is asked. Like `SET LOCAL`, a switch
+ * outlives a released savepoint and ends with one rolled back.
+ */
+export const transactionRole = (tx: object, role: string): SQL => {
+  lockHistory(tx).role = role;
+  return role === stella.name
+    ? sql`set_config('role', '${sql.raw(stella.name)}', true)`
+    : sql`set_config('role', ${role}, true)`;
+};
+
+const runsOnApplicationRole = (history: LockHistory): boolean => {
+  for (
+    let level: LockHistory | undefined = history;
+    level !== undefined;
+    level = level.parent
+  ) {
+    if (level.role !== undefined) {
+      return level.role === stella.name;
+    }
+  }
+  return false;
 };
 const assertIdleHistory = (history: LockHistory): void => {
   switch (history.status) {
@@ -952,6 +985,11 @@ const assertLockOrder = (
   lock: HeldLock,
   wait: "block" | "nowait",
 ): void => {
+  // PostgreSQL refuses the lock, or its policies leave the row out, which
+  // reads as "no such row".
+  if (lock.holder === "owner" && runsOnApplicationRole(history)) {
+    panic("Take a row only the owner can lock in an owner transaction");
+  }
   if (wait === "nowait") {
     return;
   }
@@ -1298,6 +1336,7 @@ export const withExecutorSavepoint = async <T>(
   // Effects requested inside wait for the enclosing COMMIT and drop when the
   // savepoint rolls back, as a driver savepoint's do.
   const effects = openTransactionCommitEffects({ independent: false });
+  const roleBefore = histories.get(tx)?.role;
   let released = false;
   const name = sql.identifier(
     `stella_scope_${Bun.randomUUIDv7().replaceAll("-", "")}`,
@@ -1320,6 +1359,11 @@ export const withExecutorSavepoint = async <T>(
           phase = "cleanup";
           if (outcome.isErr() || outcome.value.type === "rollback") {
             await tx.execute(sql`ROLLBACK TO SAVEPOINT ${name}`);
+            // The scope shares its handle, so its record goes back by hand.
+            const history = histories.get(tx);
+            if (history !== undefined) {
+              history.role = roleBefore;
+            }
           }
           await tx.execute(sql`RELEASE SAVEPOINT ${name}`);
           if (outcome.isErr()) {
@@ -1370,6 +1414,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     aliases: new Map(),
     matterKeys: new Set(),
     chatRows: new Set(),
+    role: undefined,
     parent,
     children: new Set(),
   };
@@ -1389,6 +1434,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
           aliases: history.aliases,
           matterKeys: history.matterKeys,
           chatRows: history.chatRows,
+          role: history.role,
         };
       } finally {
         history.status = "closed";
@@ -1408,6 +1454,9 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     }
     for (const threadId of committed.chatRows) {
       parent.chatRows.add(threadId);
+    }
+    if (committed.role !== undefined) {
+      parent.role = committed.role;
     }
     return committed.value;
   } finally {
@@ -1832,6 +1881,7 @@ const physicalRowLock = ({
     key,
     orderKey: JSON.stringify([aggregate, table, ...values]),
     mode,
+    holder: AGGREGATE_LOCKS[aggregate].holder,
   };
 };
 const rowLock = (options: RowIdentityOptions, mode: RowLockMode): HeldLock => {
