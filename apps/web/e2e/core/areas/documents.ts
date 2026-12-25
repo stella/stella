@@ -507,7 +507,7 @@ export const documentsArea = {
       },
     },
     "update-template": {
-      pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)$/u,
+      pattern: /^POST \/v1\/templates\/(?<templateId>[0-9a-f-]{36})$/u,
       domain: "templates",
     },
     "start-playbook": {

@@ -128,7 +128,7 @@ export const contactsArea = {
       },
     },
     "update-contact": {
-      pattern: /^POST \/v1\/contacts\/(?<contactId>[^/]+)$/u,
+      pattern: /^POST \/v1\/contacts\/(?<contactId>[0-9a-f-]{36})$/u,
       domain: "contacts",
     },
     "delete-contact": {

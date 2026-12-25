@@ -36,6 +36,7 @@ import {
   readDownload,
   SCREEN_ANNOTATION,
   startWorkflow,
+  WRITE_KINDS,
 } from "../core/evidence";
 import { screenOf, webScreens } from "../core/screens";
 import {
@@ -1231,6 +1232,30 @@ test("a synthetic browser write cannot count even when the helper is bypassed", 
     await workflow.stop();
   }
   expect(annotations).toContainEqual({ type: MOCK_ANNOTATION });
+});
+
+test("a write names a record, never a route beside it", () => {
+  const recordId = "019086ce-4321-7000-8000-000000000001";
+  const routes = [
+    ...readFileSync(
+      nodePath.join(
+        import.meta.dirname,
+        "../../../api/src/lib/observability/route-latency-class.ts",
+      ),
+      "utf-8",
+    ).matchAll(/"(?<route>(?:GET|POST|PUT|PATCH|DELETE) \/v1\/[^"]+)"/gu),
+  ].map(({ groups }) =>
+    (groups?.["route"] ?? "").replaceAll(/:[A-Za-z]+/gu, () => recordId),
+  );
+  expect(routes.length).toBeGreaterThan(0);
+  const taken = Object.entries(WRITE_KINDS).flatMap(([kind, { pattern }]) =>
+    routes.flatMap((route) =>
+      Object.values(pattern.exec(route)?.groups ?? {})
+        .filter((id) => id !== recordId)
+        .map((id) => `${kind} reads "${id}" as a record`),
+    ),
+  );
+  expect(taken).toEqual([]);
 });
 
 test("upload evidence follows the finalized document through the tree, stored field and download", async () => {
