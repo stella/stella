@@ -621,158 +621,33 @@ const activeDiscriminatorOf = (
 };
 
 /**
- * Exact `label` arguments passed to `_addIssue` in the installed Valibot
- * runtime (`valibot@1.6.0`), keyed by `issue.type` for every non-schema action.
- * Schema issues always use `"type"`, except object schemas which use `"key"`
- * when the failing path leaf has `origin === "key"`.
+ * Whether Valibot worded this issue itself. Its `_addIssue` builds every
+ * default as `Invalid <label>: [Expected <expected> but r|R]eceived
+ * <received>` from the issue's own fields, so the whole text after the label
+ * is compared with what those fields yield. Any other message is
+ * schema-authored.
  */
-const VALIBOT_ACTION_LABELS = new Map<string, string>(
-  Object.entries({
-    base64: "Base64",
-    bic: "BIC",
-    bytes: "bytes",
-    check: "input",
-    check_items: "item",
-    code_points: "code points",
-    credit_card: "credit card",
-    cuid2: "Cuid2",
-    decimal: "decimal",
-    digits: "digits",
-    domain: "domain",
-    email: "email",
-    emoji: "emoji",
-    empty: "length",
-    ends_with: "end",
-    entries: "entries",
-    every_item: "item",
-    excludes: "content",
-    finite: "finite",
-    graphemes: "graphemes",
-    gt_value: "value",
-    guard: "input",
-    hash: "hash",
-    hex_color: "hex color",
-    hexadecimal: "hexadecimal",
-    imei: "IMEI",
-    includes: "content",
-    integer: "integer",
-    ip: "IP",
-    ipv4: "IPv4",
-    ipv6: "IPv6",
-    isbn: "ISBN",
-    iso_date: "date",
-    iso_date_time: "date-time",
-    iso_date_time_second: "date-time-second",
-    iso_time: "time",
-    iso_time_second: "time-second",
-    iso_timestamp: "timestamp",
-    iso_week: "week",
-    isrc: "ISRC",
-    jws_compact: "JWS compact",
-    ksuid: "KSUID",
-    length: "length",
-    lt_value: "value",
-    mac: "MAC",
-    mac48: "48-bit MAC",
-    mac64: "64-bit MAC",
-    max_bytes: "bytes",
-    max_code_points: "code points",
-    max_entries: "entries",
-    max_graphemes: "graphemes",
-    max_length: "length",
-    max_size: "size",
-    max_value: "value",
-    max_words: "words",
-    mime_type: "MIME type",
-    min_bytes: "bytes",
-    min_code_points: "code points",
-    min_entries: "entries",
-    min_graphemes: "graphemes",
-    min_length: "length",
-    min_size: "size",
-    min_value: "value",
-    min_words: "words",
-    multiple_of: "multiple",
-    nanoid: "Nano ID",
-    non_empty: "length",
-    non_trimmed: "whitespace",
-    not_bytes: "bytes",
-    not_code_points: "code points",
-    not_entries: "entries",
-    not_graphemes: "graphemes",
-    not_length: "length",
-    not_size: "size",
-    not_value: "value",
-    not_values: "value",
-    not_words: "words",
-    octal: "octal",
-    parse_boolean: "boolean",
-    parse_json: "JSON",
-    partial_check: "input",
-    raw_check: "input",
-    raw_transform: "input",
-    regex: "format",
-    rfc_email: "email",
-    safe_integer: "safe integer",
-    size: "size",
-    slug: "slug",
-    some_item: "item",
-    starts_with: "start",
-    stringify_json: "JSON",
-    to_bigint: "bigint",
-    to_date: "date",
-    to_number: "number",
-    to_string: "string",
-    trimmed: "whitespace",
-    ulid: "ULID",
-    url: "URL",
-    uuid: "UUID",
-    value: "value",
-    values: "value",
-    words: "words",
-  }),
-);
-
-const OBJECT_KEY_SCHEMA_TYPES = new Set([
-  "loose_object",
-  "object",
-  "object_with_rest",
-  "strict_object",
-]);
-
-/**
- * Rebuild the exact default message that the installed Valibot `_addIssue`
- * builds for `issue`. A message is schema-authored (ours) if and only if
- * `issue.message` differs from this rebuilt default.
- */
-export const valibotDefaultMessage = (
-  issue: v.BaseIssue<unknown>,
-): string | undefined => {
-  let label: string | undefined;
-  if (issue.kind === "schema") {
-    label =
-      OBJECT_KEY_SCHEMA_TYPES.has(issue.type) &&
-      issue.path?.at(-1)?.origin === "key"
-        ? "key"
-        : "type";
-  } else {
-    label = VALIBOT_ACTION_LABELS.get(issue.type);
-  }
-  if (label === undefined) {
-    return undefined;
-  }
-  return `Invalid ${label}: ${
-    issue.expected ? `Expected ${issue.expected} but r` : "R"
-  }eceived ${issue.received}`;
+export const isValibotDefaultMessage = ({
+  expected,
+  message,
+  received,
+}: Pick<
+  v.BaseIssue<unknown>,
+  "expected" | "message" | "received"
+>): boolean => {
+  const opening = "Invalid ";
+  const statement = `: ${
+    expected ? `Expected ${expected} but r` : "R"
+  }eceived ${received}`;
+  return (
+    message.startsWith(opening) &&
+    message.endsWith(statement) &&
+    !message.slice(opening.length, -statement.length).includes(":")
+  );
 };
 
-const hasDeclaredValibotMessage = (issue: v.BaseIssue<unknown>): boolean => {
-  if (isIssuedCursorCheck(issue)) {
-    return true;
-  }
-  const defaultMessage = valibotDefaultMessage(issue);
-  return defaultMessage !== undefined && issue.message !== defaultMessage;
-};
+const hasDeclaredValibotMessage = (issue: v.BaseIssue<unknown>): boolean =>
+  isIssuedCursorCheck(issue) || !isValibotDefaultMessage(issue);
 
 /**
  * Extract path and closed reason from Valibot issues without carrying raw

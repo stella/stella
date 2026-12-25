@@ -34,7 +34,7 @@ import {
   listStaticMcpToolDefinitions,
 } from "@/api/mcp/static-tool-definitions";
 import {
-  valibotDefaultMessage,
+  isValibotDefaultMessage,
   wordToolValidationError,
 } from "@/api/mcp/tool-utils";
 import { handleMcpToolCall } from "@/api/mcp/tools";
@@ -832,7 +832,7 @@ describe("generated refusals through real dispatch over every served tool and au
     }
   });
 
-  test("valibotDefaultMessage matches the exact default wording of every action used in served schemas", () => {
+  test("isValibotDefaultMessage recognises the default wording of every action used in served schemas", () => {
     const discoveredActionTypes = new Set<string>();
     const collectActions = (node: unknown, seen: Set<unknown>): void => {
       if (!isRecord(node) || seen.has(node)) {
@@ -981,13 +981,14 @@ describe("generated refusals through real dispatch over every served tool and au
       expect(parsed.success, `${name} should fail`).toBe(false);
       if (!parsed.success) {
         const issue = parsed.issues[0];
-        expect(valibotDefaultMessage(issue), `${name} default wording`).toBe(
-          issue.message,
-        );
+        expect(
+          isValibotDefaultMessage(issue),
+          `${name} default wording: ${issue.message}`,
+        ).toBe(true);
       }
     }
 
-    // Custom messages must differ from valibotDefaultMessage.
+    // A schema-authored sentence is never taken for a default.
     const customCheck = v.safeParse(
       v.pipe(
         v.string(),
@@ -1000,9 +1001,7 @@ describe("generated refusals through real dispatch over every served tool and au
     );
     expect(customCheck.success).toBe(false);
     if (!customCheck.success) {
-      expect(valibotDefaultMessage(customCheck.issues[0])).not.toBe(
-        customCheck.issues[0].message,
-      );
+      expect(isValibotDefaultMessage(customCheck.issues[0])).toBe(false);
     }
   });
 
