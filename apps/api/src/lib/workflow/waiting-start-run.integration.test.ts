@@ -62,7 +62,10 @@ import {
   testExtractionStartAuthority,
 } from "@/api/tests/helpers/extraction-start-authority";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  executeRowsDatabase,
+  executeRowsScopedDb,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import { createWorkflowRunRedis } from "@/api/tests/helpers/workflow-run-redis";
@@ -788,6 +791,74 @@ describe("a start kept behind a run", () => {
           .getRootWorkflowRunStateStore()
           .isRunning(matter.workspaceId),
       ).toBe(false);
+    });
+  });
+});
+
+describe("a column", () => {
+  const statusOfColumn = async () =>
+    (
+      await testDb
+        .select({ status: properties.status })
+        .from(properties)
+        .where(eq(properties.id, propertyId))
+    ).map(({ status }) => status);
+
+  /** Start a run as a person does, and work its jobs. */
+  const runOver = async (entityIds?: SafeId<"entity">[]) => {
+    queued = new Map();
+    queueJobs();
+    const actor = actorOf(ids.userA1, createSafeId<"extractionRun">());
+    const started = await startWorkflow({
+      authority: await testExtractionStartAuthority({
+        ...matter,
+        userId: ids.userA1,
+      }),
+      scopedDb: executeRowsScopedDb(
+        asTestRaw<Parameters<typeof executeRowsScopedDb>[0]>(actor.inputDb),
+      ),
+      ...(entityIds && { entityIds }),
+      extractionRunStore: extractionRuns,
+    });
+    const jobs = [...queued.values()];
+    for (const job of jobs) {
+      await work(job);
+    }
+    return { status: started.status, documents: jobs.length };
+  };
+
+  test("filled for one document is not up to date, so a run over all reaches the rest", async () => {
+    await withDocuments(1, async (documents) => {
+      expect(await runOver(documents.slice(0, 1))).toEqual({
+        status: "started",
+        documents: 1,
+      });
+      expect(await statusOfColumn()).toEqual(["stale"]);
+
+      const rest = await runOver();
+
+      expect(rest.status).toBe("started");
+      expect(rest.documents).toBeGreaterThanOrEqual(documents.length);
+      expect(await statusOfColumn()).toEqual(["fresh"]);
+      expect(
+        await testDb.$count(fields, eq(fields.propertyId, propertyId)),
+      ).toBe(rest.documents);
+      expect((await runOver()).status).toBe("skipped");
+    });
+  });
+
+  test("filled for every document by name is up to date", async () => {
+    await withDocuments(1, async () => {
+      const everyDocument = await testDb
+        .select({ id: entities.id })
+        .from(entities)
+        .where(
+          sql`${entities.workspaceId} = ${ids.wsA1} AND ${entities.kind} = 'document'`,
+        );
+      expect((await runOver(everyDocument.map(({ id }) => id))).documents).toBe(
+        everyDocument.length,
+      );
+      expect(await statusOfColumn()).toEqual(["fresh"]);
     });
   });
 });
