@@ -229,7 +229,9 @@ export type DecisionCompletion = CustomerCompletionDeps &
      * generation's own, where that relies on tools a completion has not.
      */
     onComputer?:
-      | (() => Promise<{ system: string | undefined; prompt: string }>)
+      | (() => Promise<
+          Result<{ system: string | undefined; prompt: string }, Error>
+        >)
       | undefined;
   };
 
@@ -812,10 +814,10 @@ const generateDecisionChunk = async ({
       ...(onComputer === undefined
         ? {}
         : {
-            onComputer: async () => {
-              const { system, prompt: context } = await onComputer();
-              return asked(system, [{ role: "user", content: context }]);
-            },
+            onComputer: async () =>
+              (await onComputer()).map(({ system, prompt: context }) =>
+                asked(system, [{ role: "user", content: context }]),
+              ),
           }),
     },
     { generateObject: askCloud, ...deps },

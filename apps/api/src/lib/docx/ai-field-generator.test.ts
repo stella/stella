@@ -1037,7 +1037,7 @@ describe("buildAiConditionDecider decision tier", () => {
           } satisfies StreamChunk;
         },
       };
-      const decision = await decideTemplateConditions({
+      const decided = await decideTemplateConditions({
         fields: [
           {
             path: "is_company",
@@ -1081,7 +1081,7 @@ describe("buildAiConditionDecider decision tier", () => {
       ]);
       expect(requestedSkill).toBe(true);
       expect(loadedSkill).toBe(true);
-      expect(decision.conditions.at(0)?.decision).toEqual({
+      expect(decided.unwrap().conditions.at(0)?.decision).toEqual({
         state: "decided",
         decidedBy: "generative_model",
         value: true,

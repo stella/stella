@@ -48,6 +48,7 @@ import {
   type DesktopRunnerLostReason,
 } from "@/api/lib/desktop-runner/states";
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
+import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import {
   DatabaseError,
@@ -705,7 +706,7 @@ type OwnedOptions = {
    * What the computer is asked instead, for a call whose cloud model has tools
    * a completion has not. Built only once a computer takes the call.
    */
-  onComputer?: (() => Promise<ComputerRequest>) | undefined;
+  onComputer?: (() => Promise<Result<ComputerRequest, Error>>) | undefined;
 } & CallCloudOptions;
 
 /** The text of one completion: its instructions and its messages. */
@@ -726,11 +727,18 @@ const askedOfComputer = async <TOptions extends OwnedOptions>(
   options: TOptions,
 ): Promise<Omit<TOptions, "prompt"> & ComputerRequest> => {
   const { prompt: _prompt, ...rest } = options;
-  const { system, messages } =
-    options.onComputer === undefined
-      ? { system: options.system, messages: completionMessages(options) }
-      : await options.onComputer();
-  return { ...rest, system, messages };
+  if (options.onComputer === undefined) {
+    return {
+      ...rest,
+      system: options.system,
+      messages: completionMessages(options),
+    };
+  }
+  const asked = await options.onComputer();
+  if (Result.isError(asked)) {
+    throw asked.error;
+  }
+  return { ...rest, ...asked.value };
 };
 
 type WhileBusyOptions<T> = {
@@ -909,6 +917,23 @@ type DesktopResult<TValue> = {
 export type CustomerTextResult = {
   text: string;
   execution: AIExecutionRecord;
+};
+
+/**
+ * The refusal of a call nothing can run, as a result: this owner rejects with
+ * it. Any other failure still rejects.
+ */
+export const refusedOr = async <T>(
+  call: () => Promise<Result<T, ActionUnavailableError>>,
+): Promise<Result<T, ActionUnavailableError>> => {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof ActionUnavailableError) {
+      return Result.err(error);
+    }
+    throw error;
+  }
 };
 
 /**

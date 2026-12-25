@@ -57,7 +57,7 @@ import type {
   AiFieldDraft,
   AiFieldGenerator,
 } from "@/api/lib/docx/resolve-ai-fields";
-import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
+import type { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
@@ -197,25 +197,12 @@ const boundedAiSignal = (
 
 const requestForComputer = async (
   options: Parameters<typeof promptWithLinkedSkills>[0],
-): Promise<ComputerRequest> => {
-  const { prompt, system } = await promptWithLinkedSkills(options);
-  return { system, messages: [{ role: "user", content: prompt }] };
-};
-
-/**
- * Why a generation ended without a value, as the person who fills the
- * document reads it. A refusal carries its own reason and what to do next;
- * it is the expected answer of an action nothing can run, not a fault.
- */
-const generationFailureMessage = (
-  error: unknown,
-  aiAnalytics: AiFieldAnalytics | undefined,
-): string | null => {
-  if (error instanceof ActionUnavailableError) {
-    return error.message;
-  }
-  aiAnalytics?.captureError(error);
-  return null;
+): Promise<Result<ComputerRequest, Error>> => {
+  const asked = await promptWithLinkedSkills(options);
+  return asked.map(({ prompt, system }) => ({
+    system,
+    messages: [{ role: "user", content: prompt }],
+  }));
 };
 
 /** Whether a refused condition found nothing to ask, or a computer that failed. */
@@ -502,8 +489,8 @@ Reply with only the text for this field — no preamble, no quotes, no markdown.
       }
       // The cloud's own draft also says why it failed, which its text cannot.
       const cloud: { draft: AiFieldDraft | null } = { draft: null };
-      const written = await calls.run(
-        async ({ deadlineMs, deps, place }) =>
+      const written = await calls.run(async ({ deadlineMs, deps, place }) =>
+        Result.ok(
           await generateCustomerText(
             {
               ...place,
@@ -538,9 +525,14 @@ Reply with only the text for this field — no preamble, no quotes, no markdown.
               ...deps,
             },
           ),
+        ),
       );
       if (Result.isError(written)) {
-        throw written.error;
+        return {
+          type: "failed",
+          reason: "generation-failed",
+          message: written.error.message,
+        };
       }
       return (
         cloud.draft ??
@@ -550,12 +542,11 @@ Reply with only the text for this field — no preamble, no quotes, no markdown.
         })
       );
     } catch (error) {
+      aiAnalytics?.captureError(error);
       return {
         type: "failed",
         reason: "generation-failed",
-        message:
-          generationFailureMessage(error, aiAnalytics) ??
-          AI_FIELD_GENERATION_FAILURE_MESSAGE,
+        message: AI_FIELD_GENERATION_FAILURE_MESSAGE,
       };
     }
   };
@@ -681,8 +672,8 @@ export const buildAiConditionDecider = ({
               }),
             )
           : await calls.run(
-              async ({ cloudAnswers, deadlineMs, deps, place }) => {
-                const owned = await decide({
+              async ({ cloudAnswers, deadlineMs, deps, place }) =>
+                await decide({
                   ...question,
                   generation: {
                     ...generation,
@@ -699,15 +690,13 @@ export const buildAiConditionDecider = ({
                         }),
                     },
                   },
-                });
-                if (Result.isError(owned)) {
-                  throw owned.error;
-                }
-                return owned.value;
-              },
+                }),
             );
       if (Result.isError(answered)) {
-        throw answered.error;
+        return {
+          decidedBy: "undecided",
+          reason: undecidedReasonOf(answered.error),
+        };
       }
       const decided = answered.value;
       if (decided.state === "undecided") {
@@ -722,9 +711,6 @@ export const buildAiConditionDecider = ({
           }
         : { decidedBy: "generative_model", value };
     } catch (error) {
-      if (error instanceof ActionUnavailableError) {
-        return { decidedBy: "undecided", reason: undecidedReasonOf(error) };
-      }
       aiAnalytics?.captureError(error);
       return { decidedBy: "undecided", reason: "failed" };
     }
@@ -886,8 +872,8 @@ export const buildAiOccurrenceAdapter = ({
       const adapted =
         calls === null
           ? Result.ok(await adaptInCloud())
-          : await calls.run(
-              async ({ deadlineMs, deps, place }) =>
+          : await calls.run(async ({ deadlineMs, deps, place }) =>
+              Result.ok(
                 (
                   await generateCustomerObject(
                     {
@@ -923,9 +909,10 @@ export const buildAiOccurrenceAdapter = ({
                     },
                   )
                 ).object,
+              ),
             );
       if (Result.isError(adapted)) {
-        throw adapted.error;
+        return { type: "failed", message: adapted.error.message };
       }
       const { renderings } = adapted.value;
       if (renderings.length !== input.occurrences.length) {
@@ -936,10 +923,8 @@ export const buildAiOccurrenceAdapter = ({
         ? { type: "failed" }
         : { type: "adapted", renderings: trimmed };
     } catch (error) {
-      const message = generationFailureMessage(error, aiAnalytics);
-      return message === null
-        ? { type: "failed" }
-        : { type: "failed", message };
+      aiAnalytics?.captureError(error);
+      return { type: "failed" };
     }
   };
 };

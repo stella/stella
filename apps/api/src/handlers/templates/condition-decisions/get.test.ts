@@ -15,10 +15,7 @@ import type {
   createModelActionAdmitter,
   ModelActionAdmitter,
 } from "@/api/lib/rate-limit/model-action-admission";
-import type {
-  decideTemplateConditions,
-  TemplateConditionDecisions,
-} from "@/api/lib/templates/template-decide-conditions";
+import type { decideTemplateConditions } from "@/api/lib/templates/template-decide-conditions";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -76,10 +73,8 @@ const previewFixture = ({
   const decideConditions = mock(
     async (
       _input: Parameters<typeof decideTemplateConditions>[0],
-    ): Promise<TemplateConditionDecisions> => ({
-      conditions: [],
-      model: "test-generator",
-    }),
+    ): ReturnType<typeof decideTemplateConditions> =>
+      Result.ok({ conditions: [], model: "test-generator" }),
   );
   const handler = createConditionPreviewHandler({
     authorizeUsage,

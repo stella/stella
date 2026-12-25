@@ -202,13 +202,10 @@ export const promptWithLinkedSkills = async ({
   system,
 }: PromptWithLinkedSkillsOptions) => {
   const skills = await linkedSkillsText(instruction, skillContext);
-  if (Result.isError(skills)) {
-    throw skills.error;
-  }
-  return {
+  return skills.map((text) => ({
     system,
-    prompt: skills.value === null ? prompt : `${skills.value}\n\n${prompt}`,
-  };
+    prompt: text === null ? prompt : `${text}\n\n${prompt}`,
+  }));
 };
 
 const CONDITION_SKILL_MAX_STEPS = 4;

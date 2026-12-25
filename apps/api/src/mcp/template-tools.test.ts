@@ -1799,34 +1799,36 @@ describe("MCP template tools", () => {
   );
 
   test("preview_template_conditions answers each condition without filling anything", async () => {
-    decideTemplateConditionsMock.mockResolvedValue({
-      conditions: [
-        {
-          path: "is_consumer",
-          label: "Consumer contract",
-          decision: {
-            state: "decided",
-            decidedBy: "decision_model",
-            value: true,
-            probability: 0.94,
-            confidence: 0.88,
+    decideTemplateConditionsMock.mockResolvedValue(
+      Result.ok({
+        conditions: [
+          {
+            path: "is_consumer",
+            label: "Consumer contract",
+            decision: {
+              state: "decided",
+              decidedBy: "decision_model",
+              value: true,
+              probability: 0.94,
+              confidence: 0.88,
+            },
           },
-        },
-        {
-          path: "has_arbitration",
-          label: "has_arbitration",
-          // The no carries the probability of the no, not of the yes.
-          decision: {
-            state: "decided",
-            decidedBy: "decision_model",
-            value: false,
-            probability: 0.96,
-            confidence: 0.92,
+          {
+            path: "has_arbitration",
+            label: "has_arbitration",
+            // The no carries the probability of the no, not of the yes.
+            decision: {
+              state: "decided",
+              decidedBy: "decision_model",
+              value: false,
+              probability: 0.96,
+              confidence: 0.92,
+            },
           },
-        },
-      ],
-      model: "jev-1.13.0",
-    });
+        ],
+        model: "jev-1.13.0",
+      }),
+    );
 
     templateDecideConditionsLogicMock.mockImplementation(
       invokePreviewDecisions,

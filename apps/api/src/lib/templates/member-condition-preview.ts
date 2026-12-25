@@ -19,7 +19,6 @@ import {
 } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { CONDITION_DECISION_ID } from "@/api/lib/docx/ai-condition-question";
-import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   createModelActionAdmitter,
@@ -34,9 +33,10 @@ import {
 const CLOUD_PREVIEW_TIMEOUT_MS = 10_000;
 /**
  * A coding agent takes longer than a cloud model. The person sees the answer
- * late rather than never; their next change cancels the question.
+ * late rather than never; their next change cancels the question. Shorter
+ * than the budget of the `preview_template_conditions` tool, which waits too.
  */
-const COMPUTER_PREVIEW_TIMEOUT_MS = 20_000;
+const COMPUTER_PREVIEW_TIMEOUT_MS = 14_000;
 
 export type MemberConditionPreviewSeams = {
   authorizeUsage?: typeof authorizeHandlerUsage | undefined;
@@ -128,9 +128,15 @@ export const previewMemberConditions = async ({
         workspaceId: null,
       };
       return await calls.run(async ({ cloudAnswers, deps, place }) => {
-        const deadlineMs = cloudAnswers
-          ? CLOUD_PREVIEW_TIMEOUT_MS
-          : COMPUTER_PREVIEW_TIMEOUT_MS;
+        const { expiry, ...limit } = cloudAnswers
+          ? {
+              timeoutMs: CLOUD_PREVIEW_TIMEOUT_MS,
+              expiry: AbortSignal.timeout(CLOUD_PREVIEW_TIMEOUT_MS),
+            }
+          : {
+              timeoutMs: COMPUTER_PREVIEW_TIMEOUT_MS,
+              expiry: AbortSignal.timeout(COMPUTER_PREVIEW_TIMEOUT_MS),
+            };
         if (cloudAnswers) {
           // The cloud answers within the seconds a computer would only
           // begin in, so a preview does not spend them there first.
@@ -141,12 +147,8 @@ export const previewMemberConditions = async ({
           values,
           orgAIConfig,
           skillContext: { organizationId, userId, safeDb },
-          abortSignal: AbortSignal.any([
-            abortSignal,
-            signal,
-            AbortSignal.timeout(deadlineMs),
-          ]),
-          timeoutMs: deadlineMs,
+          abortSignal: AbortSignal.any([abortSignal, signal, expiry]),
+          ...limit,
           generation: {
             // A deployment with a decision model alone asks it still.
             completion:
@@ -184,13 +186,6 @@ export const previewMemberConditions = async ({
     if (Result.isError(admitted)) {
       return Result.err(modelActionRefusal(admitted.error));
     }
-    const decided = admitted.value;
-    if (Result.isOk(decided)) {
-      return Result.ok(decided.value);
-    }
-    if (decided.error instanceof ActionUnavailableError) {
-      return Result.err(decided.error);
-    }
-    throw decided.error;
+    return admitted.value;
   });
 };

@@ -27,6 +27,7 @@ import {
   type CustomerTextDeps,
   generateCustomerObject,
   ranOnOf,
+  refusedOr,
   REQUEST_ANSWER_MS,
 } from "@/api/lib/ai-execution/customer-completion";
 import {
@@ -38,7 +39,7 @@ import type { MemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readableMattersOfMember } from "@/api/lib/db/member-authority";
 import {
-  ActionUnavailableError,
+  type ActionUnavailableError,
   refusedByCloud,
 } from "@/api/lib/errors/action-unavailable-error";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
@@ -334,10 +335,13 @@ export type MemberCall = {
 
 /** The model calls of one action, on one computer or in the cloud. */
 export type MemberCalls = {
-  /** Make one call; its error is the refusal of a call nothing can run. */
+  /**
+   * Make one call; its error is the refusal of a call nothing can run. Any
+   * other failure rejects, as the owner's does.
+   */
   run: <T>(
-    call: (options: MemberCall) => Promise<T>,
-  ) => Promise<Result<T, unknown>>;
+    call: (options: MemberCall) => Promise<Result<T, ActionUnavailableError>>,
+  ) => Promise<Result<T, ActionUnavailableError>>;
   /** Why the last refused call was refused; null while none was. */
   refusal: () => ActionUnavailableError | null;
 };
@@ -446,9 +450,11 @@ export const openMemberCalls = async ({
   );
   const cloudUsable = cloudSideOfCall(base.readCloud, cloud).type === "usable";
   const state: {
-    first: Promise<unknown> | null;
+    /** Whether a call already settles the place of a background action. */
+    placing: boolean;
     refusal: ActionUnavailableError | null;
-  } = { first: null, refusal: null };
+  } = { placing: false, refusal: null };
+  const placed = Promise.withResolvers<undefined>();
 
   /** Background work whose first answer came from the computer stays there. */
   const pinned = () =>
@@ -484,9 +490,7 @@ export const openMemberCalls = async ({
     }
   };
 
-  const runNow = async <T>(
-    call: (options: MemberCall) => Promise<T>,
-  ): Promise<Result<T, unknown>> => {
+  const runNow: MemberCalls["run"] = async (call) => {
     // Unfinished background work is thrown away: no later call may start.
     if (mode === "background" && state.refusal !== null) {
       return Result.err(state.refusal);
@@ -494,8 +498,8 @@ export const openMemberCalls = async ({
     const stays = pinned();
     const cloudAnswers = cloudUsable && !stays;
     const deadlineMs = deadlineOf(cloudAnswers);
-    const attempted = await Result.tryPromise({
-      try: async () =>
+    const answered = await refusedOr(
+      async () =>
         await call({
           deps,
           place: {
@@ -506,21 +510,16 @@ export const openMemberCalls = async ({
           cloudAnswers,
           deadlineMs,
         }),
-      catch: (error: unknown) => error,
-    });
-    if (Result.isOk(attempted)) {
-      if (mode === "background" && session.ranOn()?.target === "cloud") {
-        // The same place for the rest, whatever a computer reports by then.
-        session.stop({ type: "failed" });
-      }
-      return attempted;
+    );
+    if (Result.isError(answered)) {
+      state.refusal = refusalOfStopped(answered.error, cloudUsable);
+      return Result.err(state.refusal);
     }
-    const { error } = attempted;
-    if (!(error instanceof ActionUnavailableError)) {
-      return attempted;
+    if (mode === "background" && session.ranOn()?.target === "cloud") {
+      // The same place for the rest, whatever a computer reports by then.
+      session.stop({ type: "failed" });
     }
-    state.refusal = refusalOfStopped(error, cloudUsable);
-    return Result.err(state.refusal);
+    return answered;
   };
 
   return {
@@ -532,12 +531,15 @@ export const openMemberCalls = async ({
           return await runNow(call);
         }
         // The first call alone settles the place for those that follow it.
-        if (state.first === null) {
-          const first = runNow(call);
-          state.first = first;
-          return await first;
+        if (!state.placing) {
+          state.placing = true;
+          try {
+            return await runNow(call);
+          } finally {
+            placed.resolve(undefined);
+          }
         }
-        await state.first;
+        await placed.promise;
         return await runNow(call);
       },
     },

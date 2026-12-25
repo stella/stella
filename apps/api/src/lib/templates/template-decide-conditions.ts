@@ -40,6 +40,7 @@ import {
 import { deriveManifestFromDocx } from "@/api/lib/docx/derived-manifest";
 import { discoverContainerFields } from "@/api/lib/docx/discover-template";
 import { resolveClauseSlotSources } from "@/api/lib/docx/resolve-clause-slots";
+import type { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -49,6 +50,7 @@ import type {
   CustomerDecisionGeneration,
   Decision,
   DecisionGenerator,
+  OwnedDecideManyResult,
 } from "@/api/lib/workflow/decisions/decide";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import type { DecisionUsageMetering } from "@/api/lib/workflow/decisions/decision-usage";
@@ -216,8 +218,8 @@ const planTemplateConditions = (
 /**
  * Every AI-decided condition of one manifest, in one call: they share a state
  * (the values), which is how the provider prices a batch and what keeps the
- * form's round trip single. It throws the refusal of an owned question
- * nothing can run.
+ * form's round trip single. An error refuses an owned question nothing can
+ * run.
  */
 export const decideTemplateConditions = async ({
   fields,
@@ -230,10 +232,12 @@ export const decideTemplateConditions = async ({
   skillContext,
   generation,
   generator,
-}: DecideTemplateConditionsOptions): Promise<TemplateConditionDecisions> => {
+}: DecideTemplateConditionsOptions): Promise<
+  Result<TemplateConditionDecisions, ActionUnavailableError>
+> => {
   const plan = planTemplateConditions(fields, values);
   if (plan.type === "complete") {
-    return plan.value;
+    return Result.ok(plan.value);
   }
   const { conditions, supplied, questions } = plan;
   const linkedPrompts = conditions
@@ -243,7 +247,7 @@ export const decideTemplateConditions = async ({
   const skills = await prepareConditionSkills(linkedPrompts, skillContext);
   if (Result.isError(skills)) {
     observeFailure(skills.error, { sink: SKILL_CATALOG_LOAD_SINK });
-    return {
+    return Result.ok({
       conditions: conditions.map(({ path, label }) => {
         const value = supplied.get(path);
         return {
@@ -256,7 +260,7 @@ export const decideTemplateConditions = async ({
         };
       }),
       model: null,
-    };
+    });
   }
 
   const question = {
@@ -273,9 +277,9 @@ export const decideTemplateConditions = async ({
     client,
     usageMetering,
   };
-  const ask = async () => {
+  const ask = async (): Promise<OwnedDecideManyResult<typeof questions>> => {
     if (generation === undefined) {
-      return await decideMany({ ...question, generator });
+      return Result.ok(await decideMany({ ...question, generator }));
     }
     const withSkills = {
       ...generation,
@@ -287,13 +291,15 @@ export const decideTemplateConditions = async ({
     };
     const { completion } = generation;
     if (typeof completion === "string") {
-      return await decideMany({
-        ...question,
-        generation: { ...withSkills, completion },
-        generator,
-      });
+      return Result.ok(
+        await decideMany({
+          ...question,
+          generation: { ...withSkills, completion },
+          generator,
+        }),
+      );
     }
-    const decided = await decideMany({
+    return await decideMany({
       ...question,
       generation: {
         ...withSkills,
@@ -310,14 +316,10 @@ export const decideTemplateConditions = async ({
       },
       generator,
     });
-    if (Result.isError(decided)) {
-      throw decided.error;
-    }
-    return decided.value;
   };
-  const { decisions, model } = await ask();
+  const decided = await ask();
 
-  return {
+  return decided.map(({ decisions, model }) => ({
     conditions: conditions.map(({ path, label }) => {
       const suppliedValue = supplied.get(path);
       if (suppliedValue !== undefined) {
@@ -338,7 +340,7 @@ export const decideTemplateConditions = async ({
       return { path, label, decision: toConditionDecision(decision) };
     }),
     model,
-  };
+  }));
 };
 
 type TemplatePreviewError = HandlerError;

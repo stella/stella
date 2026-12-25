@@ -123,6 +123,7 @@ test("saving a lease asks only for the rent and stores the computed annual amoun
           refusal: {
             code: 400,
             response: {
+              code: "validation_error",
               message: "Missing required template values: rent",
               requiredFields: [
                 {
