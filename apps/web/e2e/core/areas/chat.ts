@@ -240,7 +240,6 @@ export const chatArea = {
     [tags.skillFiles]: [
       "start-skill",
       "publish-skill",
-      "update-skill",
       "skill",
       "add-skill-file",
       "rename-skill-file",
