@@ -15,7 +15,7 @@ import {
 } from "@stll/fetch/body-reader";
 
 import { duringPageWork } from "@/lib/account/page-work";
-import { sessionFetch } from "@/lib/account/session-fetch";
+import { sessionDownloadFetch } from "@/lib/account/session-fetch";
 import {
   browserApiBaseUrl,
   isBrowserApiUrl,
@@ -346,7 +346,7 @@ const readAuthenticatedDownload = async ({
 > => {
   const responseResult = await Result.tryPromise(
     async () =>
-      await sessionFetch(url, {
+      await sessionDownloadFetch(url, {
         ...(jsonBody
           ? {
               method: "POST",
