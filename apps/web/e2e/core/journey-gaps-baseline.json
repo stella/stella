@@ -86,7 +86,6 @@
   "write:organization-settings.billing-drafts": "access",
   "write:organization-settings.correspondence.allowed-senders": "access",
   "write:organization-settings.correspondence.allowed-senders.scope": "access",
-  "write:organization-settings.correspondence.data-boxes": "access",
   "write:organization-settings.sanctions-monitoring": "access",
   "write:reports.builtins": "matters",
   "write:reports.exports": "matters",

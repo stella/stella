@@ -43,7 +43,9 @@ test(
       await observeRead("GET", async () => {
         const response = await page.request.get(
           `${E2E_API_ORIGIN}/api/auth/list-sessions`,
-          { timeout: API_REQUEST_TIMEOUT_MS },
+          {
+            timeout: API_REQUEST_TIMEOUT_MS,
+          },
         );
         expect(response.ok(), await response.text()).toBe(true);
         return { response, value: v.parse(deviceList, await response.json()) };
