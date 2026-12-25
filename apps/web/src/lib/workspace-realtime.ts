@@ -1517,6 +1517,8 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   // Only registered readers (the run, its review history, the graph) hold a
   // verification as reviewers see it; nothing else is refreshed.
   [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION]: [],
+  // Only the open file's or claim's registered reader holds its marks.
+  [RESOURCE_TYPE.LEGAL_READER_ANNOTATION]: [],
   [RESOURCE_TYPE.LEGISLATION_DOCUMENT]: [],
   [RESOURCE_TYPE.LEGISLATION_SOURCE]: [],
   [RESOURCE_TYPE.MCP_CONNECTOR]: [

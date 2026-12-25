@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -12,7 +14,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { recordCorrespondenceAnnouncements } from "@/api/tests/helpers/correspondence-announcements";
+import { recordMatterAnnouncements } from "@/api/tests/helpers/matter-announcements";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -26,13 +28,13 @@ import updateCorrespondence from "./update";
 
 let testDb: TestDatabase;
 let ids: TestIds;
-let announcements: ReturnType<typeof recordCorrespondenceAnnouncements>;
+let announcements: ReturnType<typeof recordMatterAnnouncements>;
 
 beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  announcements = recordCorrespondenceAnnouncements();
+  announcements = recordMatterAnnouncements(RESOURCE_TYPE.CORRESPONDENCE);
   await testDb.execute(
     sql`ALTER TABLE correspondence FORCE ROW LEVEL SECURITY`,
   );

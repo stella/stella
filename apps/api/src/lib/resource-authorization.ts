@@ -21,6 +21,7 @@ type ResourceAuthorizationOwner =
   | "playbooks"
   | "properties"
   | "rates"
+  | "reader_annotations"
   | "reports"
   | "saved_searches"
   | "saved_time_narratives"
@@ -109,6 +110,10 @@ export const RESOURCE_AUTHORIZATION_DISPOSITION = {
   [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION]: {
     type: "domain_policy",
     owner: "legal_lists",
+  },
+  [RESOURCE_TYPE.LEGAL_READER_ANNOTATION]: {
+    type: "domain_policy",
+    owner: "reader_annotations",
   },
   [RESOURCE_TYPE.LEGISLATION_DOCUMENT]: {
     type: "corpus_policy",
