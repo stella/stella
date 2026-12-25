@@ -297,6 +297,8 @@ test(
           .getByRole("button", { name: "Delete", exact: true })
           .click(ready),
     );
+    // The open page read the list again; only the reload reads it from here on.
+    await expect(collection).toHaveCount(0, ready);
     const [listed] = await Promise.all([
       page.waitForResponse(
         (answer) =>
