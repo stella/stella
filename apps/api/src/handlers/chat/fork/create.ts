@@ -57,7 +57,6 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   copyThreadArtefactTitle,
-  THREAD_ARTEFACT_PROVENANCE_FORK_DISPOSITION,
   THREAD_ARTEFACT_PROVENANCE_SELECTION,
 } from "@/api/lib/chat/artefact-provenance";
 import { NO_STORED_CHAT_RUN_TARGET } from "@/api/lib/chat/run-target";
@@ -89,6 +88,10 @@ import { createUserFileKey } from "@/api/lib/files/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 import { isMissingS3ObjectError } from "@/api/lib/s3";
 import {
   copyObject,
@@ -143,129 +146,112 @@ const config = {
 } satisfies HandlerConfig;
 
 /**
- * Every column of `chatThreads` is either written by a fork or listed here as
- * deliberately not copied, with its reason, so adding a column cannot silently
- * drop it from forks.
+ * Columns of `chatThreads` that a fork deliberately leaves to defaults or
+ * source-only state, each with its reason. Every other column must appear in
+ * `buildForkThreadValues` below so adding a column cannot silently drop it
+ * from forks.
  */
-type ChatThreadColumn = keyof typeof chatThreads.$inferSelect;
-type ForkThreadColumnDisposition =
-  | { kind: "copied" }
-  | { kind: "own-only"; reason: string }
-  | { kind: "fresh"; reason: string }
-  | { kind: "not-copied"; reason: string };
+type ChatThreadRow = typeof chatThreads.$inferSelect;
+const UNFORKED_THREAD_COLUMNS = [
+  // A fork starts without the source thread's initial skill binding.
+  "activeSkill",
+  // Disconnect rollback state belongs only to the creating send.
+  "rollbackToken",
+  // Superseded legacy column; run target lives in chatLocalRunTarget and chatCloudApprovals.
+  "chatRunTarget",
+  // Recap cache is derived lazily from the fork's own message window.
+  "recapText",
+  // Recap cache token belongs to the source thread.
+  "recapMessageId",
+  // Recap cache version belongs to the source thread.
+  "recapPromptVersion",
+  // Recap cache timestamp belongs to the source thread.
+  "recapGeneratedAt",
+  // A fork starts with no compaction queue state of its own.
+  "compactionScheduledAt",
+  // Compaction attempt history belongs to the source thread.
+  "compactionAttemptedAt",
+  // Compaction backoff counter belongs to the source thread.
+  "compactionAttempts",
+  // Compaction invalidation epoch starts at 0 for the fork.
+  "compactionEpoch",
+  // The fork's own read cursor starts at insert time.
+  "lastReadAt",
+  // Pin state is per-thread and not inherited on fork.
+  "pinnedAt",
+  // Written only by the chat_turns insert trigger for the fork's own turns.
+  "lastTurnOrdinal",
+  // The fork gets its own creation timestamp.
+  "createdAt",
+  // The fork gets its own update timestamp.
+  "updatedAt",
+] as const satisfies readonly (keyof ChatThreadRow)[];
 
-const FORK_THREAD_COLUMN_DISPOSITION = {
-  id: { kind: "fresh", reason: "Caller-minted id for the new fork." },
-  workspaceId: { kind: "copied" },
-  userId: { kind: "fresh", reason: "The fork belongs to the calling member." },
-  organizationId: {
-    kind: "fresh",
-    reason: "Active organization of the calling member.",
-  },
-  activeSkill: {
-    kind: "not-copied",
-    reason: "A fork starts without the source thread's initial skill binding.",
-  },
-  title: { kind: "copied" },
-  ...THREAD_ARTEFACT_PROVENANCE_FORK_DISPOSITION,
-  titleSource: { kind: "copied" },
-  rollbackToken: {
-    kind: "not-copied",
-    reason: "Disconnect rollback state belongs only to the creating send.",
-  },
-  contextMatterIds: { kind: "copied" },
-  dataWorkspaceIds: { kind: "copied" },
-  webSearchEnabled: { kind: "copied" },
-  chatModel: { kind: "copied" },
-  chatReasoningEffort: { kind: "copied" },
-  chatRunTarget: {
-    kind: "not-copied",
-    reason:
-      "Superseded legacy column; run target lives in chatLocalRunTarget and chatCloudApprovals.",
-  },
-  chatLocalRunTarget: {
-    kind: "own-only",
-    reason:
-      "Copied verbatim on own branches so legacy computer places stay non-null; cleared on copies of shared threads.",
-  },
-  chatCloudApprovals: {
-    kind: "own-only",
-    reason:
-      "Copied verbatim on own branches; cleared on copies of shared threads.",
-  },
-  recapText: {
-    kind: "not-copied",
-    reason: "Recap cache is derived lazily from the fork's own message window.",
-  },
-  recapMessageId: {
-    kind: "not-copied",
-    reason: "Recap cache token belongs to the source thread.",
-  },
-  recapPromptVersion: {
-    kind: "not-copied",
-    reason: "Recap cache version belongs to the source thread.",
-  },
-  recapGeneratedAt: {
-    kind: "not-copied",
-    reason: "Recap cache timestamp belongs to the source thread.",
-  },
-  usedAnonymization: { kind: "copied" },
-  parentThreadId: { kind: "fresh", reason: "Points to the source thread." },
-  forkedFromMessageId: {
-    kind: "fresh",
-    reason: "Points to the boundary assistant message.",
-  },
-  subjectDecisionId: { kind: "copied" },
-  compactionScheduledAt: {
-    kind: "not-copied",
-    reason: "A fork starts with no compaction queue state of its own.",
-  },
-  compactionAttemptedAt: {
-    kind: "not-copied",
-    reason: "Compaction attempt history belongs to the source thread.",
-  },
-  compactionAttempts: {
-    kind: "not-copied",
-    reason: "Compaction backoff counter belongs to the source thread.",
-  },
-  compactionEpoch: {
-    kind: "not-copied",
-    reason: "Compaction invalidation epoch starts at 0 for the fork.",
-  },
-  lastReadAt: {
-    kind: "not-copied",
-    reason: "The fork's own read cursor starts at insert time.",
-  },
-  pinnedAt: {
-    kind: "not-copied",
-    reason: "Pin state is per-thread and not inherited on fork.",
-  },
-  lastTurnOrdinal: {
-    kind: "not-copied",
-    reason:
-      "Written only by the chat_turns insert trigger for the fork's own turns.",
-  },
-  createdAt: {
-    kind: "not-copied",
-    reason: "The fork gets its own creation timestamp.",
-  },
-  updatedAt: {
-    kind: "not-copied",
-    reason: "The fork gets its own update timestamp.",
-  },
-} as const satisfies Record<ChatThreadColumn, ForkThreadColumnDisposition>;
+type BuildForkThreadValuesOptions = {
+  boundaryId: SafeId<"chatMessage">;
+  forkWorkspaceId: SafeId<"workspace"> | null;
+  newThreadId: SafeId<"chatThread">;
+  organizationId: SafeId<"organization">;
+  parentThreadId: SafeId<"chatThread">;
+  runTarget: Pick<ChatThreadRow, "chatLocalRunTarget" | "chatCloudApprovals">;
+  source: Pick<
+    ChatThreadRow,
+    | "chatModel"
+    | "chatReasoningEffort"
+    | "contextMatterIds"
+    | "dataWorkspaceIds"
+    | "generationProvenance"
+    | "subjectDecisionId"
+    | "title"
+    | "titleSource"
+    | "webSearchEnabled"
+  >;
+  usedAnonymization: boolean;
+  userId: SafeId<"user">;
+};
 
-type WrittenForkThreadColumn = {
-  [
-    K in ChatThreadColumn
-  ]: (typeof FORK_THREAD_COLUMN_DISPOSITION)[K]["kind"] extends "not-copied"
-    ? never
-    : K;
-}[ChatThreadColumn];
+const buildForkThreadValues = ({
+  boundaryId,
+  forkWorkspaceId,
+  newThreadId,
+  organizationId,
+  parentThreadId,
+  runTarget,
+  source,
+  usedAnonymization,
+  userId,
+}: BuildForkThreadValuesOptions) =>
+  ({
+    ...runTarget,
+    chatModel: source.chatModel,
+    chatReasoningEffort: source.chatReasoningEffort,
+    contextMatterIds: source.contextMatterIds,
+    dataWorkspaceIds: source.dataWorkspaceIds,
+    forkedFromMessageId: boundaryId,
+    id: newThreadId,
+    organizationId,
+    parentThreadId,
+    ...copyThreadArtefactTitle(source),
+    subjectDecisionId: source.subjectDecisionId,
+    usedAnonymization,
+    userId,
+    webSearchEnabled: source.webSearchEnabled,
+    workspaceId: forkWorkspaceId,
+  }) satisfies typeof chatThreads.$inferInsert;
 
-type ForkThreadInsertValues = Required<
-  Pick<typeof chatThreads.$inferInsert, WrittenForkThreadColumn>
+type ForkThreadInsertValues = ReturnType<typeof buildForkThreadValues>;
+type MissingForkThreadColumn = UnprojectedColumns<
+  ChatThreadRow,
+  ForkThreadInsertValues,
+  (typeof UNFORKED_THREAD_COLUMNS)[number]
 >;
+type UnexpectedForkThreadColumn = UnbackedProjectionKeys<
+  ChatThreadRow,
+  ForkThreadInsertValues,
+  (typeof UNFORKED_THREAD_COLUMNS)[number]
+>;
+true satisfies MissingForkThreadColumn extends never ? true : never;
+true satisfies UnexpectedForkThreadColumn extends never ? true : never;
 
 /**
  * Settings a fork inherits verbatim from its source thread.
@@ -1397,26 +1383,23 @@ export const createForkThread = ({
               workspaceMode: "share",
             }),
           );
+          // Own branches copy chatLocalRunTarget and chatCloudApprovals as
+          // stored so legacy computer places stay non-null; copies of shared
+          // threads clear both via NO_STORED_CHAT_RUN_TARGET.
           const runTarget = copiesSharedThread
             ? NO_STORED_CHAT_RUN_TARGET
             : ownRunTarget;
-          const forkThreadValues = {
-            ...runTarget,
-            chatModel: source.chatModel,
-            chatReasoningEffort: source.chatReasoningEffort,
-            contextMatterIds: source.contextMatterIds,
-            dataWorkspaceIds: source.dataWorkspaceIds,
-            forkedFromMessageId: boundaryId,
-            id: newThreadId,
+          const forkThreadValues = buildForkThreadValues({
+            boundaryId,
+            forkWorkspaceId,
+            newThreadId,
             organizationId: session.activeOrganizationId,
             parentThreadId: params.threadId,
-            ...copyThreadArtefactTitle(source),
-            subjectDecisionId: source.subjectDecisionId,
+            runTarget,
+            source,
             usedAnonymization,
             userId: user.id,
-            webSearchEnabled: source.webSearchEnabled,
-            workspaceId: forkWorkspaceId,
-          } satisfies ForkThreadInsertValues;
+          });
           await tx.insert(chatThreads).values(forkThreadValues);
 
           await consumeInBatches({
