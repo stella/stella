@@ -62,8 +62,8 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { professionalUseOptions, sessionOptions } =
-  await import("@/lib/auth-queries");
+const { professionalUseOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { api } = await import("@/lib/api");
 const { unwrapApiResponse } = await import("@/lib/errors/api");
 const { installSessionChangeListener } =

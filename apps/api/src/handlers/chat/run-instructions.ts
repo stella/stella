@@ -1,9 +1,9 @@
 import { panic } from "better-result";
 
-import { isLocallySynthesizedConsult } from "@stll/api-contract/chat-consult";
-import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import { RUN_OUTPUT_FILE_EXTENSIONS } from "@stll/api-contract/chat-file-types";
 import { DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH } from "@stll/api-contract/desktop-runner";
+
+import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
 
 /**
  * The room a system prompt has. A run on the member's computer takes its
@@ -37,41 +37,22 @@ export const localConsultAnswersMaxChars = (systemChars: number): number =>
  */
 export const CONSULT_ANSWERS_RESERVED_CHARS = 20_000;
 
-/** What reads the turn's system prompt. */
-export type SystemPromptReader =
-  "stella_model" | "local_run" | "local_consult_synthesizer";
-
-type SystemPromptReaderOptions = {
-  consult: ChatConsultRequest | undefined;
-  runsOnComputer: boolean;
-};
-
-export const systemPromptReaderOf = ({
-  consult,
-  runsOnComputer,
-}: SystemPromptReaderOptions): SystemPromptReader => {
-  if (runsOnComputer) {
-    return "local_run";
-  }
-  return isLocallySynthesizedConsult(consult)
-    ? "local_consult_synthesizer"
-    : "stella_model";
-};
-
-export const systemPromptMaxChars = (reader: SystemPromptReader): number => {
-  switch (reader) {
-    case "stella_model":
+/** The room the turn's prompt has with what reads it. */
+export const systemPromptMaxChars = (target: ChatPromptTarget): number => {
+  switch (target.type) {
+    case "cloud":
       return Number.POSITIVE_INFINITY;
     case "local_run":
       return (
         DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH - localRunInstructions("").length
       );
-    case "local_consult_synthesizer":
-      return (
-        DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH - CONSULT_ANSWERS_RESERVED_CHARS
-      );
+    case "consult_answer":
+      return target.writtenOn === "computer"
+        ? DESKTOP_RUNNER_MAX_INSTRUCTIONS_LENGTH -
+            CONSULT_ANSWERS_RESERVED_CHARS
+        : Number.POSITIVE_INFINITY;
     default:
-      reader satisfies never;
-      return panic("Unhandled system prompt reader");
+      target satisfies never;
+      return panic("Unhandled chat prompt target");
   }
 };

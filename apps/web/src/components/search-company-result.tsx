@@ -31,7 +31,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 export const useCompanyRegistrySearch = (
   query: string | null,

@@ -60,7 +60,8 @@ const { setChatConsult, takeChatConsult } =
   await import("@/features/chat/chat-consult-store");
 const { chatKeys } = await import("@/features/chat/chat-query-contract");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { timeTimersOptions } = await import("@/features/time-timers/queries");
 const { contactsKeys } = await import("@/lib/contacts/queries");
 const { notificationsOptions } =

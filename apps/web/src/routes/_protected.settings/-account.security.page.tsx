@@ -10,7 +10,7 @@ import { RowsEmpty, RowsSection } from "@stll/ui/rows";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { sessionsOptions } from "@/lib/account/queries";
 import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";

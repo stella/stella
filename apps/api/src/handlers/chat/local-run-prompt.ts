@@ -72,7 +72,7 @@ const noMatterSection = (tools: LocalRunStellaTools): string => {
   }`;
 };
 
-type LocalRunMatterScope =
+export type LocalRunMatterScope =
   | { type: "no_matter" }
   | { type: "unpinned" }
   | { type: "pinned"; matterIds: readonly SafeId<"workspace">[] };
@@ -282,9 +282,8 @@ type DocumentToReadOptions = {
 };
 
 /**
- * An open document for a reader on the computer that has the prompt and no
- * tool, as a consult's synthesizer: as much of the text as fits, without the
- * rules of tools it cannot call.
+ * An open document for a reader that has the prompt and no tool, as the model
+ * that writes a consult's answer: as much of the text as fits.
  */
 export const buildDocumentToRead = ({
   citationParts = [],
@@ -300,7 +299,7 @@ export const buildDocumentToRead = ({
       `CHANGING IT: ${NO_EDITING_TOOL} ${WORDING_IN_ANSWER}`,
       ...citationParts,
       openText === null
-        ? `The text of the ${noun} is not in this prompt: say so when it could matter, and ask the user for the part they mean.`
+        ? `You see only as much of the ${noun}'s text as this prompt and the user's message hold: say so when it could matter, and ask the user for the part they mean.`
         : openTextPart({
             heading: "OPEN DOCUMENT TEXT",
             listLabel: "Open document blocks",

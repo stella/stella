@@ -599,6 +599,7 @@ export const FAILURE_TAGS = [
   "SearchPageDriftError",
   "SecurityCanaryRedisReplyError",
   "SellerLogoInvalidError",
+  "ServerStartedTurnPlaceChangedError",
   "ServerUrlNotConfiguredError",
   "ServiceClientOperatorError",
   "ServiceClientUnavailableError",

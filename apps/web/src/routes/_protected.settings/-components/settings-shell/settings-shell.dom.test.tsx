@@ -28,7 +28,8 @@ const { IntlProvider } = await import("use-intl");
 const en = (await import("@/i18n/langs/en.json")).default;
 const ar = (await import("@/i18n/langs/ar.json")).default;
 const { env } = await import("@/env");
-const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { supportedLanguages } = await import("@/i18n/i18n-store");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");

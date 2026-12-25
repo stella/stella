@@ -4,7 +4,7 @@ import {
   searchQueryParam,
   toSearchQuery,
 } from "@/components/collection-empty.logic";
-import { groupedChatThreadsOptions } from "@/features/chat/queries";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { pageTitle } from "@/lib/page-title";

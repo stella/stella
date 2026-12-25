@@ -58,6 +58,7 @@ import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { useChatDraftMeta } from "@/features/chat/hooks/use-chat-draft-meta";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
@@ -67,7 +68,6 @@ import {
   startNewThreadCommandHandoff,
 } from "@/features/chat/lib/start-new-thread-command-handoff";
 import {
-  groupedChatThreadsOptions,
   invalidateGroupedChatThreads,
   listChatHistoryItems,
   mergeGroupedChatThreadPages,

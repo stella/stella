@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 
 import { api } from "@/lib/api";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 

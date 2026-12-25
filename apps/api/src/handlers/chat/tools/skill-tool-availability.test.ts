@@ -9,7 +9,9 @@ import { DIRECT_ONLY_CHAT_READ_TOOLS } from "@/api/handlers/chat/tools/execute/c
 import {
   type ChatSkillToolContext,
   chatToolNamesForSkills,
+  chatToolNamesForTurn,
 } from "@/api/handlers/chat/tools/skill-tool-availability";
+import { noModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { resolveSkillToolAvailability } from "@/api/lib/agent-skills/required-tools";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { chatSkillToolContext } from "@/api/tests/helpers/chat-skill-tool-context";
@@ -79,5 +81,19 @@ describe("chat skill availability", () => {
     )) {
       expect(offered.has(read)).toBe(offered.has(directTool));
     }
+  });
+
+  test("turn tool names omit skill-gated tools unless a loaded skill declares them", () => {
+    const context = chatSkillToolContext();
+    const withoutSkills = chatToolNamesForTurn({
+      ...context,
+      skillMetadata: noModelOfferedSkills(),
+    });
+    expect(withoutSkills.has("save_skill_package")).toBe(false);
+    expect(withoutSkills.has("validate_skill_package")).toBe(false);
+    // Availability for skills still treats them as available to a declaring skill.
+    expect(availabilityIn("save_skill_package validate_skill_package")).toEqual(
+      { status: "available" },
+    );
   });
 });

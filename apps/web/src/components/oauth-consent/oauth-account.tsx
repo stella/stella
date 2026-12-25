@@ -8,7 +8,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { OAuthAccountRowFace } from "@/components/oauth-consent/consent-control-faces.pending";
 import { signOutAndRelease } from "@/hooks/use-sign-out";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { getOauthAccountSwitchHref } from "@/lib/oauth-provider";
 

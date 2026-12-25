@@ -146,8 +146,14 @@ const toProposalProjection = ({
 };
 
 export const entityViewsOptions = (organizationId: string, userId: string) =>
-  queryOptions({
-    queryKey: entityViewLayoutsKey(organizationId, userId),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(await api["entity-views"].get({ fetch: { signal } })),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: entityViewLayoutsKey(organizationId, userId),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(await api["entity-views"].get({ fetch: { signal } })),
+    }),
+    {
+      resources: [RESOURCE_TYPE.WORKSPACE_VIEW],
+      scope: { type: "user", userId },
+    },
+  );

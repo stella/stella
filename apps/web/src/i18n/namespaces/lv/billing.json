@@ -596,22 +596,38 @@
       "checkRate": "Pārbaudiet stundas likmi un valūtu."
     },
     "timeReport": {
-      "billableHours": "Apmaksājamās stundas",
-      "billableShare": "Apmaksājamā laika daļa",
-      "change": "Izmaiņas: {value}",
-      "changePoints": "Izmaiņas procentpunktos: {value}",
+      "billableShare": "{share} apmaksājams",
+      "buckets": {
+        "month": "Mēneši",
+        "week": "Nedēļas"
+      },
       "collapse": "Sakļaut {name}",
-      "empty": "Reģistrējiet laiku, lai aizpildītu šo pārskatu.",
+      "columns": "Laika skatījums",
+      "comparison": {
+        "custom": {
+          "less": "par {duration} mazāk nekā iepriekšējās dienās",
+          "more": "par {duration} vairāk nekā iepriekšējās dienās"
+        },
+        "week": {
+          "less": "par {duration} mazāk nekā iepriekšējā nedēļā",
+          "more": "par {duration} vairāk nekā iepriekšējā nedēļā"
+        }
+      },
+      "empty": "Šajā periodā neviens nav reģistrējis laiku.",
       "expand": "Izvērst {name}",
+      "groupBy": "Grupēt laiku pēc",
       "internal": "Iekšējs",
-      "pendingEntries": "Gaida apstiprinājumu",
+      "notInvoiced": "vēl nav iekļauts rēķinā",
       "period": "Periods",
-      "privacy": "Šajā pārskatā tiek izmantoti tikai reģistrētie laika ieraksti. Darbības dati datorā paliek katrā ierīcē.",
+      "privacy": "Tiek rādīts tikai reģistrētais laiks. Datora lietotnes darbības dati paliek katras personas datorā.",
+      "recordedBy": "{count, plural, zero {reģistrēja # cilvēki} one {reģistrēja # cilvēks} other {reģistrēja # cilvēki}}",
+      "review": "{count, plural, zero {Pārskatīt # gaidošos ierakstus} one {Pārskatīt # gaidošo ierakstu} other {Pārskatīt # gaidošos ierakstus}}",
       "title": "Komandas laika pārskats",
       "tooLargeToLoad": "Šis pārskats ir pārāk liels, lai to ielādētu. Saīsiniet periodu vai rādiet kolonnās nedēļas vai mēnešus.",
       "tooManyCells": "Šis pārskats ir pārāk liels, lai to parādītu šeit. Saīsiniet periodu, rādiet kolonnās nedēļas vai mēnešus vai eksportējiet to CSV formātā.",
       "total": "Kopā",
-      "unbilledValue": "Neizrakstītā apmaksājamā summa"
+      "waiting": "{count, plural, zero {# ieraksti gaida apstiprinājumu} one {# ieraksts gaida apstiprinājumu} other {# ieraksti gaida apstiprinājumu}}",
+      "waitingForOthers": "{count, plural, zero {# ieraksti gaida citas personas apstiprinājumu} one {# ieraksts gaida citas personas apstiprinājumu} other {# ieraksti gaida citas personas apstiprinājumu}}"
     },
     "timerActive": "Taimeris darbojas",
     "timesheets": "Darba laika uzskaite",

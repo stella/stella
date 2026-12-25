@@ -20,6 +20,7 @@ import {
   queueChatMessage,
   queuedMessageText,
   queuesInstead,
+  readChatQueue,
   removeQueuedChatMessage,
   steerableQueuedText,
 } from "@/state/chat-queue";
@@ -221,6 +222,120 @@ describe("queueing a message", () => {
   test("is the same message when it is sent after all", async () => {
     const { newMessageId, phone, queue } = openPhone([lost]);
     expect(await queue()).toBe("unknown");
+    const sentAs: string[] = [];
+    await sendChatMessage({
+      ...phone,
+      ...SAID,
+      fetch: async () => new Response("{}", { status: 409 }),
+      newMessageId: newMessageId(),
+      onEvent: () => {},
+      onMessageId: (messageId) => {
+        sentAs.push(messageId);
+      },
+      onTurn: () => {},
+      runId: "run-1",
+      signal: new AbortController().signal,
+    });
+    expect(sentAs).toEqual(["message-1"]);
+  });
+
+  test("an unanswered enqueue that reached a held queue settles when the phone reads the queue, so a later send is a message of its own", async () => {
+    const { newMessageId, phone, queue } = openPhone([lost]);
+    expect(await queue()).toBe("unknown");
+
+    // The turn ended and the queue is held: resending the returned draft goes
+    // out under message-1 and is refused as chat_queued_ahead; while message-1
+    // stays open in the ledger, queuesInstead refuses to auto-queue it.
+    const sentAs: string[] = [];
+    const firstRetry = await sendChatMessage({
+      ...phone,
+      ...SAID,
+      fetch: async () =>
+        Response.json(
+          { code: CHAT_SEND_QUEUES_INSTEAD_CODE.queuedAhead },
+          { status: 409 },
+        ),
+      newMessageId: newMessageId(),
+      onEvent: () => {},
+      onMessageId: (messageId) => {
+        sentAs.push(messageId);
+      },
+      onTurn: () => {},
+      runId: "run-1",
+      signal: new AbortController().signal,
+    });
+    expect(sentAs).toEqual(["message-1"]);
+    expect(Result.isError(firstRetry)).toBe(true);
+    if (Result.isError(firstRetry)) {
+      expect(firstRetry.error.undelivered).toBe("unknown");
+      expect(queuesInstead(firstRetry.error)).toBe(false);
+    }
+
+    // Reading the queue shows message-1 owned by this member and settles it.
+    const queueRead = await readChatQueue({
+      commands: phone.commands,
+      fetch: async () =>
+        Response.json({
+          items: [
+            {
+              id: "message-1",
+              revision: 0,
+              preview: SAID.text,
+              attachmentCount: 0,
+              sendMode: "rawOverride",
+              senderUserId: SESSION.userId,
+            },
+          ],
+          hold: { reason: "member", queuedMessageId: null },
+        }),
+      source: phone.source,
+      threadId: SAID.threadId,
+    });
+    expect(Result.isOk(queueRead)).toBe(true);
+
+    // Sending the returned draft again now goes out under a fresh message id.
+    await sendChatMessage({
+      ...phone,
+      ...SAID,
+      fetch: async () => new Response("{}", { status: 409 }),
+      newMessageId: newMessageId(),
+      onEvent: () => {},
+      onMessageId: (messageId) => {
+        sentAs.push(messageId);
+      },
+      onTurn: () => {},
+      runId: "run-2",
+      signal: new AbortController().signal,
+    });
+    expect(sentAs).toEqual(["message-1", "message-3"]);
+  });
+
+  test("reading a colleague's queued item with the same id settles nothing in the ledger", async () => {
+    const { newMessageId, phone, queue } = openPhone([lost]);
+    expect(await queue()).toBe("unknown");
+
+    const queueRead = await readChatQueue({
+      commands: phone.commands,
+      fetch: async () =>
+        Response.json({
+          items: [
+            {
+              id: "message-1",
+              revision: 0,
+              preview: SAID.text,
+              attachmentCount: 0,
+              sendMode: "rawOverride",
+              senderUserId: "colleague-user",
+            },
+          ],
+          hold: null,
+        }),
+      source: phone.source,
+      threadId: SAID.threadId,
+    });
+    expect(Result.isOk(queueRead)).toBe(true);
+
+    // Still open under message-1 because the queued row belongs to a colleague.
     const sentAs: string[] = [];
     await sendChatMessage({
       ...phone,

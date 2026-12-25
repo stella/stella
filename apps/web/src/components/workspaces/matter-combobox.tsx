@@ -37,10 +37,8 @@ import type {
   MatterOptionGroup,
   MatterOptionGroupKey,
 } from "@/components/workspaces/matter-combobox.logic";
-import {
-  groupedChatThreadsOptions,
-  mergeGroupedChatThreadPages,
-} from "@/features/chat/queries";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
+import { mergeGroupedChatThreadPages } from "@/features/chat/queries";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import { usePinnedStore } from "@/lib/pinned-store";

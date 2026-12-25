@@ -14,7 +14,7 @@ import {
   type GuideTourStatus,
 } from "@/features/guides/guide-types";
 import { api } from "@/lib/api";
-import { sessionOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";

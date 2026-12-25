@@ -28,7 +28,7 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { myTimeEntriesInfiniteOptions } =
   await import("@/lib/workspaces/queries/my-time-entries");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -338,7 +338,9 @@ describe("approving time by person", () => {
     await waitFor(() => {
       expect(
         calls.find(({ path }) => path === "/time-entries/approve")?.body,
-      ).toEqual({ ids: ["adam-1"] });
+      ).toEqual({
+        ids: ["adam-1"],
+      });
     });
     // The unchecked entry is still waiting.
     expect(

@@ -18,7 +18,8 @@ const { AuthenticatedUserProvider } =
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
-const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
+const { groupedChatThreadsOptions } =
+  await import("@/features/chat/grouped-threads-query");
 const { useMarkChatThreadReadWhileOpen } =
   await import("./thread-reader-state");
 

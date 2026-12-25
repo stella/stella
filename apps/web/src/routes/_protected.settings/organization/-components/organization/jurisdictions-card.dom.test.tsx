@@ -89,7 +89,7 @@ const { AuthenticatedUserProvider } =
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { organizationSettingsOptions } =
-  await import("@/lib/organization/settings-queries");
+  await import("@/queries/organization-settings");
 const { OrganizationJurisdictionsCard } = await import("./jurisdictions-card");
 
 afterEach(() => {
