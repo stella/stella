@@ -232,7 +232,9 @@ export const documentsArea = {
       "navigation",
       "update-matter",
       "matter",
-      "upload",
+      // Files dropped together are reserved together, as a folder's are.
+      "upload-folder",
+      "store-folder",
       "tree",
       "suggest-placements",
       "tree",
