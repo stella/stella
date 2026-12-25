@@ -449,7 +449,6 @@
     "addCustom": "Aggiungi personalizzato",
     "addCustomMcp": "Aggiungi integrazione",
     "addCustomSkill": "Aggiungi skill",
-    "by": "Di {author}",
     "configuration": "Configurazione",
     "cost": {
       "free": "Gratuito",
@@ -459,7 +458,6 @@
     "empty": "Nessuna voce corrisponde al filtro corrente.",
     "filter": {
       "mcps": "Integrazioni",
-      "nativeTools": "Sempre disponibili",
       "skills": "Skill"
     },
     "firstParty": "stella",
@@ -1823,46 +1821,9 @@
       "title": "Contribuisci con uno strumento"
     },
     "discovery": {
-      "allBody": "Esplora flussi di lavoro riutilizzabili, fonti di dati pubbliche affidabili e funzionalità incluse in stella.",
-      "allTitle": "Tutti gli strumenti",
-      "aresBody": "Cerca un’organizzazione ceca per nome o IČO nel registro ufficiale ARES.",
-      "contractReviewBody": "Esamina i contratti commerciali clausola per clausola rispetto a un playbook di negoziazione, con scostamenti e modifiche suggerite messi chiaramente in evidenza.",
-      "editorsPick": "Scelte della redazione",
-      "exampleReview": "Esempio di revisione",
-      "featuredTitle": "Inizia da un flusso di lavoro",
-      "fromCommunity": "Dalla community",
-      "groups": {
-        "dataSources": "Fonti di dati e integrazioni",
-        "dataSourcesBody": "Collega registri ufficiali e servizi specializzati quando una pratica richiede informazioni esterne.",
-        "included": "Incluso in stella",
-        "includedBody": "Funzionalità di base pronte all’uso senza aggiungere una skill o un account separati.",
-        "skillsBody": "Flussi di lavoro legali riutilizzabili con istruzioni che puoi ispezionare prima di aggiungerli."
-      },
-      "heroBody": "Cerca per attività, giurisdizione o fonte. Puoi ispezionare ogni strumento prima di aggiungerlo al tuo spazio di lavoro.",
-      "heroTitle": "A che cosa stai lavorando?",
-      "howBody": "Una skill racchiude un metodo legale in istruzioni ispezionabili. Aggiungila una volta, poi riusa lo stesso approccio ogni volta che il compito si ripresenta.",
-      "howTitle": "Che cos’è una skill?",
-      "includedBadge": "Incluso",
-      "jurisRankBody": "Valuta l’autorevolezza dei precedenti della Corte Suprema argentina attraverso l’influenza delle citazioni e l’evoluzione dottrinale.",
-      "noResults": "Nessuno strumento corrisponde a questa ricerca.",
-      "openSkill": "Scopri come funziona",
       "review": {
-        "aligned": "Allineato",
-        "governingLaw": "Legge applicabile",
-        "liabilityCap": "Limite di responsabilità",
-        "missing": "Non indicato",
-        "outsidePlaybook": "Fuori playbook",
-        "termination": "Recesso"
-      },
-      "searchPlaceholder": "Che cosa devi fare?",
-      "tasks": {
-        "prepareDocuments": "Preparare documenti",
-        "protectClientData": "Proteggere i dati dei clienti",
-        "researchPrecedents": "Ricercare precedenti",
-        "reviewAgreements": "Esaminare contratti",
-        "verifyOrganizations": "Verificare un’organizzazione"
-      },
-      "tasksTitle": "Oppure scegli un’attività"
+        "liabilityCap": "Limite di responsabilità"
+      }
     },
     "documentation": "Documentazione",
     "downloadUpstream": "Scarica l’archivio upstream",
@@ -1878,7 +1839,6 @@
     "missingFromCatalogue": "Questo strumento non è nel catalogo della tua organizzazione.",
     "nativeToolInfo": "Questa è una funzionalità integrata di stella. Abilitala dal tuo spazio di lavoro per usarla in chat.",
     "notFound": "Strumento non trovato.",
-    "practiceArea": "Area di attività",
     "practiceAreas": {
       "bankingFinance": "Banking e finanza",
       "capitalMarkets": "Mercati dei capitali",

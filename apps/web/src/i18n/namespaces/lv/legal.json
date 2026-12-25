@@ -449,7 +449,6 @@
     "addCustom": "Pievienot pielāgotu",
     "addCustomMcp": "Pievienot integrāciju",
     "addCustomSkill": "Pievienot prasmi",
-    "by": "Autors: {author}",
     "configuration": "Konfigurācija",
     "cost": {
       "free": "Bezmaksas",
@@ -459,7 +458,6 @@
     "empty": "Nav neviena ieraksta, kas atbilstu pašreizējam filtram.",
     "filter": {
       "mcps": "Integrācijas",
-      "nativeTools": "Iebūvētie rīki",
       "skills": "Prasmes"
     },
     "firstParty": "stella",
@@ -1823,46 +1821,9 @@
       "title": "Pievienot rīku"
     },
     "discovery": {
-      "allBody": "Izpētiet atkārtoti izmantojamas darbplūsmas, uzticamus publiskos datu avotus un stella iekļautās iespējas.",
-      "allTitle": "Visi rīki",
-      "aresBody": "Meklējiet Čehijas organizāciju pēc nosaukuma vai IČO oficiālajā ARES reģistrā.",
-      "contractReviewBody": "Pārbaudiet komerclīgumus klauzulu pa klauzulai atbilstoši sarunu vadlīnijām, skaidri izceļot novirzes un ieteiktos labojumus.",
-      "editorsPick": "Redaktora izvēle",
-      "exampleReview": "Pārbaudes piemērs",
-      "featuredTitle": "Sāciet ar darbplūsmu",
-      "fromCommunity": "No kopienas",
-      "groups": {
-        "dataSources": "Datu avoti un integrācijas",
-        "dataSourcesBody": "Pievienojiet autoritatīvus reģistrus un specializētus pakalpojumus, kad lietai vajadzīga ārēja informācija.",
-        "included": "Iekļauts stella",
-        "includedBody": "Pamatiespējas, kas ir gatavas lietošanai bez atsevišķas prasmes vai konta pievienošanas.",
-        "skillsBody": "Atkārtoti izmantojamas juridiskās darbplūsmas ar norādījumiem, kurus varat pārskatīt pirms pievienošanas."
-      },
-      "heroBody": "Meklējiet pēc uzdevuma, jurisdikcijas vai avota. Katru rīku varat pārskatīt, pirms pievienojat to savai darbvietai.",
-      "heroTitle": "Pie kā jūs strādājat?",
-      "howBody": "Prasme pārvērš juridisku metodi pārskatāmos norādījumos. Pievienojiet to vienreiz un izmantojiet to pašu pieeju ikreiz, kad rodas attiecīgais uzdevums.",
-      "howTitle": "Kas ir prasme?",
-      "includedBadge": "Iekļauts",
-      "jurisRankBody": "Novērtējiet Argentīnas Augstākās tiesas precedentu autoritāti pēc citēšanas ietekmes un doktrīnas attīstības.",
-      "noResults": "Šim meklējumam pagaidām neatbilst neviens rīks.",
-      "openSkill": "Skatīt, kā tas darbojas",
       "review": {
-        "aligned": "Atbilst",
-        "governingLaw": "Piemērojamās tiesības",
-        "liabilityCap": "Atbildības ierobežojums",
-        "missing": "Nav norādīts",
-        "outsidePlaybook": "Neatbilst pārbaudes ceļvedim",
-        "termination": "Līguma izbeigšana"
-      },
-      "searchPlaceholder": "Kas jums jāpaveic?",
-      "tasks": {
-        "prepareDocuments": "Sagatavot dokumentus",
-        "protectClientData": "Aizsargāt klientu datus",
-        "researchPrecedents": "Izpētīt precedentus",
-        "reviewAgreements": "Pārbaudīt līgumus",
-        "verifyOrganizations": "Pārbaudīt organizāciju"
-      },
-      "tasksTitle": "Vai izvēlieties uzdevumu"
+        "liabilityCap": "Atbildības ierobežojums"
+      }
     },
     "documentation": "Dokumentācija",
     "downloadUpstream": "Lejupielādēt avota arhīvu",
@@ -1878,7 +1839,6 @@
     "missingFromCatalogue": "Šis rīks nav iekļauts jūsu organizācijas katalogā.",
     "nativeToolInfo": "Šī ir stella iebūvēta iespēja. Iespējojiet to savā darbvietā, lai izmantotu tērzēšanā.",
     "notFound": "Rīks nav atrasts.",
-    "practiceArea": "Tiesību joma",
     "practiceAreas": {
       "bankingFinance": "Banku un finanšu tiesības",
       "capitalMarkets": "Kapitāla tirgi",

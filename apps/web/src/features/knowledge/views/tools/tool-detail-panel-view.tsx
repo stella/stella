@@ -35,6 +35,8 @@ import type { KnowledgeToolDetail } from "@/features/knowledge/views/tools/tools
 type ToolDetailPanelViewProps = {
   tool: KnowledgeToolDetail;
   onClose: () => void;
+  /** `h1` where the tool is the page, not a panel beside one. */
+  titleLevel?: 1 | 2 | undefined;
   /** Long-form content after the summary, e.g. a tool's full documentation. */
   body?: ReactNode;
   /** The panel's actions; the footer bar renders only when given. */
@@ -46,6 +48,7 @@ type ToolDetailPanelViewProps = {
 export const ToolDetailPanelView = ({
   tool,
   onClose,
+  titleLevel = 2,
   body,
   footer,
   children,
@@ -144,7 +147,12 @@ export const ToolDetailPanelView = ({
       footer={footer}
       header={
         <>
-          <Heading className="min-w-0" level={2} variant="label" dir="auto">
+          <Heading
+            className="min-w-0"
+            level={titleLevel}
+            variant="label"
+            dir="auto"
+          >
             <TruncatedText>
               {labelKey ? t(labelKey) : tool.displayName}
             </TruncatedText>

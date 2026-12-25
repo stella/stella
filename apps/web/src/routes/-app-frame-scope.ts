@@ -1,8 +1,22 @@
+/**
+ * What a route declares (`staticData.appFrame`) about the frame around it;
+ * the nearest declaration from the leaf up wins.
+ *
+ * - `auth`: the sign-in frame.
+ * - `none`: the route renders its own shell.
+ * - `member`: signed-in pages.
+ * - `knowledge`: pages that depend on who is visiting, so the server sends
+ *   only their loading view.
+ * - `published`: Knowledge pages that show the same to every visitor. The
+ *   server sends them in full. A route may declare it only if nothing its
+ *   server render shows depends on the session.
+ */
 export const APP_FRAME_SCOPE = {
   auth: "auth",
   none: "none",
   member: "member",
   knowledge: "knowledge",
+  published: "published",
 } as const;
 
 export type AppFrameScope =

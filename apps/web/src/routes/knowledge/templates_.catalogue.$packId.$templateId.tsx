@@ -16,6 +16,7 @@ import {
 import { pageTitle } from "@/lib/page-title";
 import { createPublicHead } from "@/lib/public-seo";
 import { ensureRouteQueryData } from "@/lib/react-query";
+import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import { routePresentation } from "@/routes/-route-presentation";
 import { CatalogueTemplatePage } from "@/routes/knowledge/-catalogue-template.page";
 import { CatalogueTemplatePending } from "@/routes/knowledge/-catalogue-template.pending";
@@ -60,6 +61,7 @@ export const Route = createFileRoute(
   "/knowledge/templates_/catalogue/$packId/$templateId",
 )({
   staticData: {
+    appFrame: APP_FRAME_SCOPE.published,
     presentation: routePresentation(
       { type: "knowledge-detail", detail: "templates" },
       {

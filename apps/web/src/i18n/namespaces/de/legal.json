@@ -449,7 +449,6 @@
     "addCustom": "Eigenes hinzufügen",
     "addCustomMcp": "Integration hinzufügen",
     "addCustomSkill": "Skill hinzufügen",
-    "by": "Von {author}",
     "configuration": "Konfiguration",
     "cost": {
       "free": "Kostenlos",
@@ -459,7 +458,6 @@
     "empty": "Keine Einträge entsprechen dem aktuellen Filter.",
     "filter": {
       "mcps": "Integrationen",
-      "nativeTools": "Integrierte Tools",
       "skills": "Skills"
     },
     "firstParty": "stella",
@@ -1823,46 +1821,9 @@
       "title": "Werkzeug beitragen"
     },
     "discovery": {
-      "allBody": "Entdecken Sie wiederverwendbare Arbeitsabläufe, vertrauenswürdige öffentliche Datenquellen und in stella enthaltene Funktionen.",
-      "allTitle": "Alle Werkzeuge",
-      "aresBody": "Suchen Sie im amtlichen ARES-Register anhand des Namens oder der IČO nach einer tschechischen Organisation.",
-      "contractReviewBody": "Prüfen Sie Handelsverträge Klausel für Klausel anhand eines Verhandlungs-Playbooks und lassen Sie Abweichungen sowie Änderungsvorschläge übersichtlich anzeigen.",
-      "editorsPick": "Empfehlungen der Redaktion",
-      "exampleReview": "Beispielprüfung",
-      "featuredTitle": "Mit einem Arbeitsablauf beginnen",
-      "fromCommunity": "Aus der Community",
-      "groups": {
-        "dataSources": "Datenquellen und Integrationen",
-        "dataSourcesBody": "Binden Sie maßgebliche Register und Fachdienste ein, wenn eine Akte externe Informationen benötigt.",
-        "included": "In stella enthalten",
-        "includedBody": "Kernfunktionen, die ohne einen separaten Skill oder ein weiteres Konto einsatzbereit sind.",
-        "skillsBody": "Wiederverwendbare juristische Arbeitsabläufe mit Anweisungen, die Sie vor dem Hinzufügen einsehen können."
-      },
-      "heroBody": "Suchen Sie nach Aufgabe, Jurisdiktion oder Quelle. Sie können jedes Werkzeug prüfen, bevor Sie es Ihrem Arbeitsbereich hinzufügen.",
-      "heroTitle": "Woran arbeiten Sie?",
-      "howBody": "Ein Skill bündelt eine juristische Methode in nachvollziehbaren Anweisungen. Fügen Sie ihn einmal hinzu und verwenden Sie denselben Ansatz bei jeder entsprechenden Aufgabe erneut.",
-      "howTitle": "Was ist ein Skill?",
-      "includedBadge": "Enthalten",
-      "jurisRankBody": "Bewerten Sie die Autorität von Präzedenzfällen des argentinischen Obersten Gerichtshofs anhand ihres Zitationseinflusses und der Entwicklung der Rechtslehre.",
-      "noResults": "Noch entsprechen keine Werkzeuge dieser Suche.",
-      "openSkill": "So funktioniert es",
       "review": {
-        "aligned": "Konform",
-        "governingLaw": "Anwendbares Recht",
-        "liabilityCap": "Haftungsbegrenzung",
-        "missing": "Nicht angegeben",
-        "outsidePlaybook": "Außerhalb des Playbooks",
-        "termination": "Kündigung"
-      },
-      "searchPlaceholder": "Was möchten Sie erledigen?",
-      "tasks": {
-        "prepareDocuments": "Dokumente erstellen",
-        "protectClientData": "Mandantendaten schützen",
-        "researchPrecedents": "Präzedenzfälle recherchieren",
-        "reviewAgreements": "Verträge prüfen",
-        "verifyOrganizations": "Organisation prüfen"
-      },
-      "tasksTitle": "Oder wählen Sie eine Aufgabe"
+        "liabilityCap": "Haftungsbegrenzung"
+      }
     },
     "documentation": "Dokumentation",
     "downloadUpstream": "Upstream-Archiv herunterladen",
@@ -1878,7 +1839,6 @@
     "missingFromCatalogue": "Dieses Werkzeug ist im Katalog Ihrer Organisation nicht aufgeführt.",
     "nativeToolInfo": "Dies ist eine integrierte Funktion von stella. Aktivieren Sie sie in Ihrem Arbeitsbereich, um sie im Chat zu verwenden.",
     "notFound": "Werkzeug nicht gefunden.",
-    "practiceArea": "Rechtsgebiet",
     "practiceAreas": {
       "bankingFinance": "Bank- und Finanzrecht",
       "capitalMarkets": "Kapitalmarktrecht",

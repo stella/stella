@@ -7,7 +7,6 @@ import {
   PUBLIC_CASE_LAW_PAGE_COUNTRIES,
   toCaseLawCountryParam,
 } from "@/features/case-law/case-law-jurisdiction";
-import { toolsCataloguePathOf } from "@/lib/knowledge/public-tools-catalogue-path";
 import type { FileRouteTypes } from "@/routeTree.gen";
 
 import {
@@ -25,8 +24,6 @@ const crawlRoutes = PUBLIC_CRAWL_ROUTES satisfies readonly {
 const options = {
   publicKnowledgeCrawlAllowed: true,
   publicLawCrawlAllowed: true,
-  publicToolsCrawlAllowed: true,
-  toolsBasePath: "/knowledge/tools",
 } as const satisfies PublicCrawlOptions;
 
 describe("public crawl policy", () => {
@@ -47,13 +44,7 @@ describe("public crawl policy", () => {
     expect(new Set(crawlRoutes.map(({ path }) => path)).size).toBe(
       crawlRoutes.length,
     );
-    for (const { path, scope } of crawlRoutes) {
-      if (
-        scope === "catalogue" &&
-        path !== toolsCataloguePathOf(options.toolsBasePath)
-      ) {
-        continue;
-      }
+    for (const { path } of crawlRoutes) {
       expect(isPublicCrawlPath(path, options)).toBe(true);
     }
   });
@@ -95,30 +86,23 @@ describe("public crawl policy", () => {
     expect(isPublicCrawlPath("/law/coverage", options)).toBe(false);
   });
 
-  test.each(["/tools", "/knowledge/tools"])(
-    "enumerates the published tool pages under %s",
-    (toolsBasePath) => {
-      const enabled = { ...options, toolsBasePath };
-      const rules = createPublicCrawlRules(enabled).filter(({ path }) =>
-        path.startsWith(toolsBasePath),
-      );
-      expect(rules).toEqual([
-        { path: toolsCataloguePathOf(toolsBasePath), scope: "exact" },
-        { path: `${toolsBasePath}/contribute`, scope: "exact" },
-        ...loadCatalogue().map(
-          ({ slug }) =>
-            ({
-              path: `${toolsBasePath}/${slug}`,
-              scope: "exact",
-            }) as const,
-        ),
-      ]);
-      for (const { path } of rules) {
-        expect(isPublicCrawlPath(path, enabled)).toBe(true);
-        expect(isPublicCrawlPath(`${path}/download`, enabled)).toBe(false);
-      }
-    },
-  );
+  test("enumerates the published tool pages", () => {
+    const rules = createPublicCrawlRules(options).filter(({ path }) =>
+      path.startsWith("/knowledge/tools"),
+    );
+    expect(rules).toEqual([
+      { path: "/knowledge/tools/catalogue", scope: "exact" },
+      { path: "/knowledge/tools/contribute", scope: "exact" },
+      ...loadCatalogue().map(
+        ({ slug }) =>
+          ({ path: `/knowledge/tools/${slug}`, scope: "exact" }) as const,
+      ),
+    ]);
+    for (const { path } of rules) {
+      expect(isPublicCrawlPath(path, options)).toBe(true);
+      expect(isPublicCrawlPath(`${path}/download`, options)).toBe(false);
+    }
+  });
 
   test("keeps an organization's own Knowledge pages out of the crawl", () => {
     expect(isPublicCrawlPath("/knowledge/tools/catalogue", options)).toBe(true);
@@ -138,29 +122,18 @@ describe("public crawl policy", () => {
   test("requires permission for each declared surface", () => {
     for (const publicKnowledgeCrawlAllowed of [false, true]) {
       for (const publicLawCrawlAllowed of [false, true]) {
-        for (const publicToolsCrawlAllowed of [false, true]) {
-          const enabled = {
-            ...options,
-            publicKnowledgeCrawlAllowed,
-            publicLawCrawlAllowed,
-            publicToolsCrawlAllowed,
-          };
-          const permissions = {
-            knowledge: publicKnowledgeCrawlAllowed,
-            law: publicLawCrawlAllowed,
-            tools: publicToolsCrawlAllowed,
-          };
-          for (const entry of crawlRoutes) {
-            if (
-              entry.scope === "catalogue" &&
-              entry.path !== toolsCataloguePathOf(options.toolsBasePath)
-            ) {
-              continue;
-            }
-            expect(isPublicCrawlPath(entry.path, enabled)).toBe(
-              permissions[entry.permission],
-            );
-          }
+        const enabled = {
+          publicKnowledgeCrawlAllowed,
+          publicLawCrawlAllowed,
+        };
+        const permissions = {
+          knowledge: publicKnowledgeCrawlAllowed,
+          law: publicLawCrawlAllowed,
+        };
+        for (const entry of crawlRoutes) {
+          expect(isPublicCrawlPath(entry.path, enabled)).toBe(
+            permissions[entry.permission],
+          );
         }
       }
     }

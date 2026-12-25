@@ -56,7 +56,10 @@ import type {
   InspectorRailIconProps,
   InspectorViewRenderProps,
 } from "@/components/inspector/view-registry";
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   TemplateForm,
@@ -1235,6 +1238,7 @@ const TemplateStudioRailIcon = (
 ) => <LayoutTemplateIcon size={SIDE_RAIL_TAB_ICON_SIZE_PX} />;
 
 registerInspectorView<TemplateStudioPayload>({
+  audience: INSPECTOR_VIEW_AUDIENCE.member,
   railIcon: TemplateStudioRailIcon,
   render: TemplateStudioInspectorView,
   type: TEMPLATE_STUDIO_VIEW,

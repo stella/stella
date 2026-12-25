@@ -449,7 +449,6 @@
     "addCustom": "Dodaj własne",
     "addCustomMcp": "Dodaj integrację",
     "addCustomSkill": "Dodaj umiejętność",
-    "by": "Autor: {author}",
     "configuration": "Konfiguracja",
     "cost": {
       "free": "Bezpłatne",
@@ -459,7 +458,6 @@
     "empty": "Żadne wpisy nie odpowiadają bieżącemu filtrowi.",
     "filter": {
       "mcps": "Integracje",
-      "nativeTools": "Wbudowane narzędzia",
       "skills": "Umiejętności"
     },
     "firstParty": "stella",
@@ -1823,46 +1821,9 @@
       "title": "Dodaj narzędzie"
     },
     "discovery": {
-      "allBody": "Poznaj procedury wielokrotnego użytku, zaufane publiczne źródła danych i funkcje dostępne w stella.",
-      "allTitle": "Wszystkie narzędzia",
-      "aresBody": "Wyszukaj czeską organizację według nazwy lub numeru IČO w oficjalnym rejestrze ARES.",
-      "contractReviewBody": "Sprawdzaj umowy handlowe klauzula po klauzuli na podstawie wytycznych negocjacyjnych, z wyraźnie wskazanymi odstępstwami i sugerowanymi zmianami.",
-      "editorsPick": "Wybór redakcji",
-      "exampleReview": "Przykładowa analiza",
-      "featuredTitle": "Zacznij od przepływu pracy",
-      "fromCommunity": "Od społeczności",
-      "groups": {
-        "dataSources": "Źródła danych i integracje",
-        "dataSourcesBody": "Podłącz wiarygodne rejestry i specjalistyczne usługi, gdy sprawa wymaga informacji zewnętrznych.",
-        "included": "Dostępne w stella",
-        "includedBody": "Podstawowe funkcje gotowe do użycia bez dodawania osobnej umiejętności ani konta.",
-        "skillsBody": "Prawnicze procedury wielokrotnego użytku z instrukcjami, które można sprawdzić przed ich dodaniem."
-      },
-      "heroBody": "Wyszukuj według zadania, jurysdykcji lub źródła. Każde narzędzie możesz sprawdzić, zanim dodasz je do swojego obszaru roboczego.",
-      "heroTitle": "Nad czym pracujesz?",
-      "howBody": "Umiejętność zapisuje metodę prawniczą w postaci instrukcji, które można przejrzeć. Dodaj ją raz, a potem stosuj to samo podejście za każdym razem, gdy pojawi się dane zadanie.",
-      "howTitle": "Czym jest umiejętność?",
-      "includedBadge": "W zestawie",
-      "jurisRankBody": "Oceń rangę precedensów argentyńskiego Sądu Najwyższego na podstawie wpływu cytowań i rozwoju doktryny.",
-      "noResults": "Żadne narzędzie nie pasuje jeszcze do tego wyszukiwania.",
-      "openSkill": "Zobacz, jak to działa",
       "review": {
-        "aligned": "Zgodne",
-        "governingLaw": "Prawo właściwe",
-        "liabilityCap": "Limit odpowiedzialności",
-        "missing": "Nie podano",
-        "outsidePlaybook": "Poza wytycznymi",
-        "termination": "Rozwiązanie umowy"
-      },
-      "searchPlaceholder": "Co chcesz zrobić?",
-      "tasks": {
-        "prepareDocuments": "Przygotuj dokumenty",
-        "protectClientData": "Chroń dane klientów",
-        "researchPrecedents": "Zbadaj orzecznictwo",
-        "reviewAgreements": "Przeanalizuj umowy",
-        "verifyOrganizations": "Zweryfikuj organizację"
-      },
-      "tasksTitle": "Albo wybierz zadanie"
+        "liabilityCap": "Limit odpowiedzialności"
+      }
     },
     "documentation": "Dokumentacja",
     "downloadUpstream": "Pobierz archiwum źródłowe",
@@ -1878,7 +1839,6 @@
     "missingFromCatalogue": "Tego narzędzia nie ma w katalogu Twojej organizacji.",
     "nativeToolInfo": "To wbudowana funkcja stella. Włącz ją w swoim obszarze roboczym, aby używać jej na czacie.",
     "notFound": "Nie znaleziono narzędzia.",
-    "practiceArea": "Dziedzina prawa",
     "practiceAreas": {
       "bankingFinance": "Prawo bankowe i finansowe",
       "capitalMarkets": "Rynki kapitałowe",

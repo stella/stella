@@ -1,8 +1,11 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 
 import { DocumentRailReference } from "@stll/ui/document-identity-badge";
 
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import type {
   InspectorRailIconProps,
   InspectorViewRenderProps,
@@ -37,16 +40,13 @@ const ProvisionRailIcon = ({
 
 const ProvisionView = (
   props: InspectorViewRenderProps<ProvisionViewPayload>,
-) => (
-  <Suspense fallback={<div className="bg-background flex-1" />}>
-    <LazyProvisionInspectorView {...props} />
-  </Suspense>
-);
+) => <LazyProvisionInspectorView {...props} />;
 
 // A provision tab outlives the reader it was opened from: a reader who
 // follows a citing decision and comes back finds the tab where it was.
 registerInspectorView<ProvisionViewPayload>({
   type: PROVISION_VIEW,
+  audience: INSPECTOR_VIEW_AUDIENCE.public,
   render: ProvisionView,
   railIcon: ProvisionRailIcon,
   railIconInactive: "legible",

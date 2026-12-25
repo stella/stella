@@ -449,7 +449,6 @@
     "addCustom": "Egyéni hozzáadása",
     "addCustomMcp": "Integráció hozzáadása",
     "addCustomSkill": "Készség hozzáadása",
-    "by": "Készítette: {author}",
     "configuration": "Konfiguráció",
     "cost": {
       "free": "Ingyenes",
@@ -459,7 +458,6 @@
     "empty": "Nincs az aktuális szűrőnek megfelelő bejegyzés.",
     "filter": {
       "mcps": "Integrációk",
-      "nativeTools": "Beépített eszközök",
       "skills": "Készségek"
     },
     "firstParty": "stella",
@@ -1823,46 +1821,9 @@
       "title": "Eszköz beküldése"
     },
     "discovery": {
-      "allBody": "Fedezze fel az újrafelhasználható munkafolyamatokat, a megbízható nyilvános adatforrásokat és a stella beépített lehetőségeit.",
-      "allTitle": "Minden eszköz",
-      "aresBody": "Keressen egy cseh szervezetet név vagy IČO alapján a hivatalos ARES nyilvántartásban.",
-      "contractReviewBody": "Vesse össze a kereskedelmi megállapodások minden záradékát a tárgyalási útmutatóval; az eltérések és a javasolt módosítások jól láthatóan jelennek meg.",
-      "editorsPick": "Szerkesztői válogatás",
-      "exampleReview": "Mintaellenőrzés",
-      "featuredTitle": "Kezdjen egy munkafolyamattal",
-      "fromCommunity": "A közösségből",
-      "groups": {
-        "dataSources": "Adatforrások és integrációk",
-        "dataSourcesBody": "Csatlakoztassa a hiteles nyilvántartásokat és a szakszolgálatokat, ha egy ügynek külső információra van szüksége.",
-        "included": "A stella része",
-        "includedBody": "Külön készség vagy fiók hozzáadása nélkül azonnal használható alapfunkciók.",
-        "skillsBody": "Újrafelhasználható jogi munkafolyamatok olyan utasításokkal, amelyeket hozzáadás előtt áttekinthet."
-      },
-      "heroBody": "Keressen feladat, joghatóság vagy forrás alapján. Minden eszközt áttekinthet, mielőtt hozzáadná a munkaterületéhez.",
-      "heroTitle": "Min dolgozik?",
-      "howBody": "A készség ellenőrizhető utasításokba foglal egy jogi módszert. Elég egyszer hozzáadni, majd ugyanazt a megközelítést használhatja minden alkalommal, amikor erre a feladatra kerül sor.",
-      "howTitle": "Mi az a készség?",
-      "includedBadge": "Alapból elérhető",
-      "jurisRankBody": "Értékelje az Argentin Legfelsőbb Bíróság precedenseinek súlyát a hivatkozási hatás és a doktrinális fejlődés alapján.",
-      "noResults": "Ennek a keresésnek még nincs megfelelő eszköz.",
-      "openSkill": "Működés megtekintése",
       "review": {
-        "aligned": "Összhangban",
-        "governingLaw": "Irányadó jog",
-        "liabilityCap": "Felelősségi korlát",
-        "missing": "Nincs megadva",
-        "outsidePlaybook": "Eltér az útmutatótól",
-        "termination": "Felmondás"
-      },
-      "searchPlaceholder": "Milyen feladatot szeretne elvégezni?",
-      "tasks": {
-        "prepareDocuments": "Dokumentumok előkészítése",
-        "protectClientData": "Az ügyféladatok védelme",
-        "researchPrecedents": "Precedensek kutatása",
-        "reviewAgreements": "A megállapodások felülvizsgálata",
-        "verifyOrganizations": "Szervezet ellenőrzése"
-      },
-      "tasksTitle": "Vagy válasszon feladatot"
+        "liabilityCap": "Felelősségi korlát"
+      }
     },
     "documentation": "Dokumentáció",
     "downloadUpstream": "Forrásarchívum letöltése",
@@ -1878,7 +1839,6 @@
     "missingFromCatalogue": "Ez az eszköz nem szerepel szervezete katalógusában.",
     "nativeToolInfo": "Ez a stella beépített funkciója. A csevegésben való használathoz engedélyezze a munkaterületen.",
     "notFound": "Az eszköz nem található.",
-    "practiceArea": "Jogi szakterület",
     "practiceAreas": {
       "bankingFinance": "Bank- és pénzügyi jog",
       "capitalMarkets": "Tőkepiaci jog",

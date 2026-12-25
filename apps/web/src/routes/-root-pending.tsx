@@ -61,7 +61,6 @@ export function RootPendingComponent() {
   const leaf = matches.at(-1)?.staticData;
   const frame = selectAppFrame({
     scope: matchedAppFrameScope(matches),
-    routeIds: matches.map((match) => match.routeId),
     // No guard has run yet: a member page answers with the frame it
     // shows while the session is read.
     hasRouteUser: false,

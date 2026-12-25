@@ -22,7 +22,6 @@ import type { MatterChromeStyle } from "@stll/ui/matter-colors";
 import { Menu, MenuAnchor, MenuPopup } from "@stll/ui/menu";
 import { Separator } from "@stll/ui/separator";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "@stll/ui/sheet";
-import { Skeleton } from "@stll/ui/skeleton";
 import { TOAST_RIGHT_OFFSET_VAR } from "@stll/ui/toast";
 import { useViewportWidth } from "@stll/ui/use-viewport-width";
 import { cn } from "@stll/ui/utils";
@@ -33,12 +32,7 @@ import { ApiVersionMismatchReporter } from "@/components/api-version-mismatch-re
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
 import { AppSidebar } from "@/components/app-sidebar";
 import { appSidebarSurfaceOf } from "@/components/app-sidebar-surface";
-import "@/features/case-law/case-decision-details-inspector-registration";
-import "@/features/case-law/case-decision-inspector-registration";
-import "@/features/inbox/signal-inspector-registration";
-import "@/features/knowledge/playbook-editor/playbook-draft-view-registration";
-import "@/features/statutes/provision-inspector-registration";
-import "@/features/statutes/statute-inspector-registration";
+import "@/components/inspector/workspace-inspector-views";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { AppBreadcrumbs } from "@/components/breadcrumbs/app-breadcrumbs";
@@ -49,7 +43,6 @@ import { DocxEditorHost } from "@/components/docx/docx-editor-host";
 import { DragAndDropLiveRegion } from "@/components/drag-and-drop-live-region";
 import { resolveInspectorDockVisibility } from "@/components/inspector/inspector-dock-visibility";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
-import { InspectorTabHeaderPending } from "@/components/inspector/inspector-tab-header-frame";
 import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
 import { getInspectorTabWorkspaceId } from "@/components/inspector/inspector-tab-workspace";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -57,8 +50,13 @@ import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { MarkdownDraftLeaveConfirmation } from "@/components/inspector/markdown-draft-leave-confirmation";
 import { newChatMatterScope } from "@/components/inspector/new-chat-scope";
 import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-storage";
-import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
+import { InspectorPanelPending } from "@/components/inspector/registered-inspector-view";
+import {
+  DeclineInspectorPaneContext,
+  useRouteInspectorReservation,
+} from "@/components/inspector/route-inspector-entry";
 import { useCloseEndedMatterTabs } from "@/components/inspector/use-close-ended-matter-tabs";
+import { useInspectorScopeAttached } from "@/components/inspector/use-inspector-scope-attached";
 import { useInspectorTabPersistence } from "@/components/inspector/use-inspector-tab-persistence";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
@@ -158,19 +156,6 @@ const InspectorRailFallback = () => {
   );
 };
 
-// The phone sheet while the panel chunk loads. Its header is the tab header in
-// its pending phase, so the header does not move when the panel replaces it.
-const MobileInspectorFallback = () => (
-  <div className="bg-background flex h-full min-w-0 flex-col">
-    <InspectorTabHeaderPending />
-    <div className="space-y-3 px-4 py-4">
-      <Skeleton className="h-7 w-2/3" />
-      <Skeleton className="h-8 w-full" />
-      <Skeleton className="h-8 w-full" />
-    </div>
-  </div>
-);
-
 /**
  * The signed-in app chrome: sidebar, inspector dock, chat providers and the
  * header. `_protected` renders it around its routes; any other route tree
@@ -265,12 +250,15 @@ const ProtectedAppFrameInner = ({
   // A page that opens the pane on entry has it reserved until the inspector
   // holds a tab (the page opens its own after mounting); from then on the
   // tabs, and the member minimizing them, decide as anywhere else.
-  const routeOpensInspector = useLeafRouteInspectorEntry() === "opens-page-tab";
-  const hasInspectorTabs = useInspectorTabsStore(
-    (state) => state.tabs.length > 0,
-  );
-  const reserveInspectorPane =
-    reserveRestoredPane || (routeOpensInspector && !hasInspectorTabs);
+  const inspectorTabsRestored = useInspectorScopeAttached({
+    organizationId: inspectorBroadcastOrganizationId,
+    userId: inspectorBroadcastUserId,
+  });
+  const holdsTabs = useInspectorTabsStore((state) => state.tabs.length > 0);
+  const hasInspectorTabs = inspectorTabsRestored && holdsTabs;
+  const { decline: declineInspectorPane, reserved: reservedForPage } =
+    useRouteInspectorReservation({ hasTabs: hasInspectorTabs });
+  const reserveInspectorPane = reserveRestoredPane || reservedForPage;
   const inspectorPaneOpen = useInspectorTabsStore(
     (state) => state.tabs.length > 0 && !state.minimized,
   );
@@ -342,7 +330,9 @@ const ProtectedAppFrameInner = ({
                   skipToContentLabel={t("common.skipToContent")}
                   topBar={() => <ProtectedContent />}
                 >
-                  {children}
+                  <DeclineInspectorPaneContext value={declineInspectorPane}>
+                    {children}
+                  </DeclineInspectorPaneContext>
                 </WorkspaceFrame>
                 {/* Above both the outlet and the inspector: the DOCX editor
                     moves between their two slots instead of being rebuilt
@@ -717,11 +707,8 @@ function WorkspaceInspectorSidePanel({
         }}
         open={sheetOpen}
       >
-        {/* The sheet's default edge width leaves the page peeking past the
-            backdrop, as the sidebar sheet does, so a tap outside dismisses
-            it from either edge. */}
         <SheetPopup
-          className="h-dvh md:hidden"
+          className="h-dvh w-full max-w-none md:hidden"
           showCloseButton={false}
           side="inline-end"
           style={routeMatterChromeStyle}
@@ -729,7 +716,7 @@ function WorkspaceInspectorSidePanel({
           <SheetHeader className="sr-only">
             <SheetTitle>{t("inspector.title")}</SheetTitle>
           </SheetHeader>
-          <Suspense fallback={<MobileInspectorFallback />}>
+          <Suspense fallback={<InspectorPanelPending />}>
             <LazyInspectorPanel
               routeMatterColor={routeMatterColor}
               workspaceId={activeWorkspaceId}

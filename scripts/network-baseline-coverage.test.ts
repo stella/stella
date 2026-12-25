@@ -484,6 +484,6 @@ test("public visitor declarations resolve tools only when the tool route needs t
   expect(routes[2]).toEqual({
     path: "/knowledge/tools/contract-review",
     heading: "Contract review",
-    level: 2,
+    level: 1,
   });
 });

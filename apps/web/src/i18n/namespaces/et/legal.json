@@ -449,7 +449,6 @@
     "addCustom": "Lisa kohandatud",
     "addCustomMcp": "Lisa integratsioon",
     "addCustomSkill": "Lisa oskus",
-    "by": "Autor: {author}",
     "configuration": "Konfiguratsioon",
     "cost": {
       "free": "Tasuta",
@@ -459,7 +458,6 @@
     "empty": "Praegusele filtrile ei vasta ükski kirje.",
     "filter": {
       "mcps": "Integratsioonid",
-      "nativeTools": "Sisseehitatud tööriistad",
       "skills": "Oskused"
     },
     "firstParty": "stella",
@@ -1823,46 +1821,9 @@
       "title": "Lisage tööriist"
     },
     "discovery": {
-      "allBody": "Avasta korduvkasutatavaid töövooge, usaldusväärseid avalikke andmeallikaid ja rakendusega stella kaasas olevaid võimalusi.",
-      "allTitle": "Kõik tööriistad",
-      "aresBody": "Otsige ametlikust ARES registrist üles Tšehhi organisatsioon nime või IČO järgi.",
-      "contractReviewBody": "Võrdle kaubanduslepingute iga klauslit läbirääkimisjuhendiga; kõrvalekalded ja soovitatud muudatused tuuakse selgelt esile.",
-      "editorsPick": "Toimetaja valikud",
-      "exampleReview": "Näidisülevaade",
-      "featuredTitle": "Alusta töövooga",
-      "fromCommunity": "Kogukonnast",
-      "groups": {
-        "dataSources": "Andmeallikad ja integratsioonid",
-        "dataSourcesBody": "Ühenda usaldusväärsed registrid ja eriteenused, kui toimik vajab välist teavet.",
-        "included": "Sisaldub rakenduses stella",
-        "includedBody": "Põhivõimalused, mis on kasutamiseks valmis ilma eraldi oskusi või kontot lisamata.",
-        "skillsBody": "Korduvkasutatavad juriidilised töövood koos juhistega, mida saate enne lisamist kontrollida."
-      },
-      "heroBody": "Otsi ülesande, jurisdiktsiooni või allika järgi. Iga tööriista saad enne tööruumi lisamist üle vaadata.",
-      "heroTitle": "Millega te tegelete?",
-      "howBody": "Oskus esitab õigusmeetodi kontrollitavate juhistena. Lisa see üks kord ja kasuta sama lähenemist alati, kui ülesanne kordub.",
-      "howTitle": "Mis on oskus?",
-      "includedBadge": "Kaasas",
-      "jurisRankBody": "Hinnake Argentina ülemkohtu pretsedentide autoriteeti tsiteerimise mõju ja õpetusliku arengu kaudu.",
-      "noResults": "Sellele otsingule ei vasta veel ükski tööriist.",
-      "openSkill": "Vaata, kuidas see töötab",
       "review": {
-        "aligned": "Kooskõlas",
-        "governingLaw": "Kohaldatav õigus",
-        "liabilityCap": "Vastutuse ülempiir",
-        "missing": "Puudub",
-        "outsidePlaybook": "Ei vasta playbookile",
-        "termination": "Lepingu lõpetamine"
-      },
-      "searchPlaceholder": "Mida te tegema peate?",
-      "tasks": {
-        "prepareDocuments": "Valmistage ette dokumendid",
-        "protectClientData": "Kaitske kliendi andmeid",
-        "researchPrecedents": "Uuri pretsedente",
-        "reviewAgreements": "Vaata lepingud üle",
-        "verifyOrganizations": "Kontrolli organisatsiooni"
-      },
-      "tasksTitle": "Või vali ülesanne"
+        "liabilityCap": "Vastutuse ülempiir"
+      }
     },
     "documentation": "Dokumentatsioon",
     "downloadUpstream": "Laadi alla lähtearhiiv",
@@ -1878,7 +1839,6 @@
     "missingFromCatalogue": "Seda tööriista ei ole teie organisatsiooni kataloogis.",
     "nativeToolInfo": "See on sisseehitatud stella võimalus. Lubage see oma tööruumis, et seda vestluses kasutada.",
     "notFound": "Tööriista ei leitud.",
-    "practiceArea": "Õigusvaldkond",
     "practiceAreas": {
       "bankingFinance": "Pangandus ja rahandus",
       "capitalMarkets": "Kapitaliturud",

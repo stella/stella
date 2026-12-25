@@ -65,6 +65,7 @@ export function PublicToolDetail({
           "public-tool-detail.close",
         );
       }}
+      titleLevel={1}
       tool={toKnowledgeToolDetail(entry)}
     />
   );

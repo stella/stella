@@ -146,12 +146,12 @@ describe("inspector tab persistence ownership", () => {
   // them opens every document on a fresh, empty chat instead.
   test("every member shell restores the member's tabs through one hook", () => {
     expect(filesMatching(/\buseInspectorTabPersistence\(/u)).toEqual([
+      "components/public-member-inspector.tsx",
       "routes/-protected-app.tsx",
-      "routes/law/-components/public-law-inspector.tsx",
     ]);
     expect(filesMatching(/\buseCloseEndedMatterTabs\(/u)).toEqual([
+      "components/public-member-inspector.tsx",
       "routes/-protected-app.tsx",
-      "routes/law/-components/public-law-inspector.tsx",
     ]);
     // Calls, not the definition: the hook is the only place that starts it.
     expect(filesMatching(/\binitializeInspectorTabBroadcast\(/u)).toEqual([

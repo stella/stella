@@ -449,7 +449,6 @@
     "addCustom": "Adicionar personalizado",
     "addCustomMcp": "Adicionar integração",
     "addCustomSkill": "Adicionar habilidade",
-    "by": "Por {author}",
     "configuration": "Configuração",
     "cost": {
       "free": "Grátis",
@@ -459,7 +458,6 @@
     "empty": "Nenhuma entrada corresponde ao filtro atual.",
     "filter": {
       "mcps": "Integrações",
-      "nativeTools": "Ferramentas integradas",
       "skills": "Habilidades"
     },
     "firstParty": "stella",
@@ -1823,46 +1821,9 @@
       "title": "Contribuir com uma ferramenta"
     },
     "discovery": {
-      "allBody": "Explore fluxos de trabalho reutilizáveis, fontes públicas confiáveis e recursos incluídos na stella.",
-      "allTitle": "Todas as ferramentas",
-      "aresBody": "Pesquise uma organização tcheca por nome ou IČO no registro oficial ARES.",
-      "contractReviewBody": "Revise contratos comerciais cláusula por cláusula com base em um roteiro de negociação, destacando claramente desvios e alterações sugeridas.",
-      "editorsPick": "Escolhas da equipe editorial",
-      "exampleReview": "Exemplo de revisão",
-      "featuredTitle": "Comece com um fluxo de trabalho",
-      "fromCommunity": "Da comunidade",
-      "groups": {
-        "dataSources": "Fontes de dados e integrações",
-        "dataSourcesBody": "Conecte registros oficiais e serviços especializados quando um caso precisar de informações externas.",
-        "included": "Incluído na stella",
-        "includedBody": "Recursos essenciais prontos para uso, sem precisar adicionar outra habilidade ou conta.",
-        "skillsBody": "Fluxos de trabalho jurídicos reutilizáveis, com instruções que você pode analisar antes de adicioná-los."
-      },
-      "heroBody": "Pesquise por tarefa, jurisdição ou fonte. Você pode examinar cada ferramenta antes de adicioná-la ao seu espaço de trabalho.",
-      "heroTitle": "No que você está trabalhando?",
-      "howBody": "Uma habilidade transforma um método jurídico em instruções que podem ser examinadas. Adicione-a uma vez e reutilize a mesma abordagem sempre que a tarefa surgir.",
-      "howTitle": "O que é uma habilidade?",
-      "includedBadge": "Incluído",
-      "jurisRankBody": "Avalie a autoridade dos precedentes da Suprema Corte argentina pela influência das citações e pela evolução doutrinária.",
-      "noResults": "Nenhuma ferramenta corresponde a esta busca ainda.",
-      "openSkill": "Veja como funciona",
       "review": {
-        "aligned": "Alinhado",
-        "governingLaw": "Legislação aplicável",
-        "liabilityCap": "Limite de responsabilidade",
-        "missing": "Não informado",
-        "outsidePlaybook": "Fora das diretrizes",
-        "termination": "Rescisão"
-      },
-      "searchPlaceholder": "O que você precisa fazer?",
-      "tasks": {
-        "prepareDocuments": "Preparar documentos",
-        "protectClientData": "Proteger dados de clientes",
-        "researchPrecedents": "Pesquisar precedentes",
-        "reviewAgreements": "Revisar contratos",
-        "verifyOrganizations": "Verificar uma organização"
-      },
-      "tasksTitle": "Ou escolha uma tarefa"
+        "liabilityCap": "Limite de responsabilidade"
+      }
     },
     "documentation": "Documentação",
     "downloadUpstream": "Baixar arquivo da origem",
@@ -1878,7 +1839,6 @@
     "missingFromCatalogue": "Esta ferramenta não consta no catálogo da sua organização.",
     "nativeToolInfo": "Este é um recurso nativo da stella. Habilite-o no seu espaço de trabalho para usá-lo no chat.",
     "notFound": "Ferramenta não encontrada.",
-    "practiceArea": "Área de atuação",
     "practiceAreas": {
       "bankingFinance": "Direito bancário e financeiro",
       "capitalMarkets": "Mercado de capitais",

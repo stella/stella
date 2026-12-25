@@ -449,7 +449,6 @@
     "addCustom": "Ajouter personnalisé",
     "addCustomMcp": "Ajouter une intégration",
     "addCustomSkill": "Ajouter une compétence",
-    "by": "Par {author}",
     "configuration": "Configuration",
     "cost": {
       "free": "Gratuit",
@@ -459,7 +458,6 @@
     "empty": "Aucune entrée ne correspond au filtre actuel.",
     "filter": {
       "mcps": "Intégrations",
-      "nativeTools": "Outils intégrés",
       "skills": "Compétences"
     },
     "firstParty": "stella",
@@ -1823,46 +1821,9 @@
       "title": "Contribuer un outil"
     },
     "discovery": {
-      "allBody": "Explorez les flux de travail réutilisables, les sources de données publiques fiables et les fonctionnalités incluses avec stella.",
-      "allTitle": "Tous les outils",
-      "aresBody": "Recherchez une organisation tchèque par son nom ou IČO dans le registre officiel ARES.",
-      "contractReviewBody": "Examinez les accords commerciaux clause par clause selon un guide de négociation, avec les écarts et les modifications proposées clairement signalés.",
-      "editorsPick": "Choix de la rédaction",
-      "exampleReview": "Exemple d’analyse",
-      "featuredTitle": "Commencer par un flux de travail",
-      "fromCommunity": "De la communauté",
-      "groups": {
-        "dataSources": "Sources de données et intégrations",
-        "dataSourcesBody": "Connectez les registres faisant autorité et les services spécialisés lorsqu’une affaire nécessite des informations externes.",
-        "included": "Inclus dans stella",
-        "includedBody": "Des fonctionnalités de base prêtes à être utilisées sans ajouter de compétence ou de compte distinct.",
-        "skillsBody": "Des flux de travail juridiques réutilisables, avec des instructions que vous pouvez consulter avant de les ajouter."
-      },
-      "heroBody": "Recherchez par tâche, juridiction ou source. Vous pouvez examiner chaque outil avant de l’ajouter à votre espace de travail.",
-      "heroTitle": "Sur quoi travaillez-vous ?",
-      "howBody": "Une compétence présente une méthode juridique sous forme d’instructions consultables. Ajoutez-la une fois, puis réutilisez la même approche chaque fois que cette tâche se présente.",
-      "howTitle": "Qu’est-ce qu’une compétence ?",
-      "includedBadge": "Inclus",
-      "jurisRankBody": "Évaluer l'autorité des précédents de la Cour suprême argentine à travers l'influence des citations et l'évolution doctrinale.",
-      "noResults": "Aucun outil ne correspond encore à cette recherche.",
-      "openSkill": "Voir le fonctionnement",
       "review": {
-        "aligned": "Conforme",
-        "governingLaw": "Loi applicable",
-        "liabilityCap": "Plafond de responsabilité",
-        "missing": "Non fourni",
-        "outsidePlaybook": "Hors du guide",
-        "termination": "Résiliation"
-      },
-      "searchPlaceholder": "Que devez-vous faire ?",
-      "tasks": {
-        "prepareDocuments": "Préparer les documents",
-        "protectClientData": "Protéger les données des clients",
-        "researchPrecedents": "Rechercher des précédents",
-        "reviewAgreements": "Examiner les accords",
-        "verifyOrganizations": "Vérifier une organisation"
-      },
-      "tasksTitle": "Ou choisissez une tâche"
+        "liabilityCap": "Plafond de responsabilité"
+      }
     },
     "documentation": "Documentation",
     "downloadUpstream": "Télécharger l’archive source",
@@ -1878,7 +1839,6 @@
     "missingFromCatalogue": "Cet outil ne figure pas dans le catalogue de votre organisation.",
     "nativeToolInfo": "Cette fonctionnalité est intégrée à stella. Activez-la depuis votre espace de travail pour l’utiliser dans les conversations.",
     "notFound": "Outil introuvable.",
-    "practiceArea": "Domaine juridique",
     "practiceAreas": {
       "bankingFinance": "Banque et finance",
       "capitalMarkets": "Marchés des capitaux",

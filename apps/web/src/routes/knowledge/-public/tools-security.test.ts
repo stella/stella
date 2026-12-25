@@ -4,19 +4,16 @@ import nodePath from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
-const repoRoot = nodePath.resolve(import.meta.dir, "../../../../..");
+const repoRoot = nodePath.resolve(import.meta.dir, "../../../../../..");
 const webSrc = nodePath.resolve(repoRoot, "apps/web/src");
 
-// SSR entry modules under /tools. Each is server-rendered for anonymous
+// SSR entry modules of the published tools. Each is server-rendered for anonymous
 // visitors; the walker below follows their static imports transitively
 // and asserts the reachable graph never pulls an authed query module,
-// the auth client, or the install path into SSR module scope.
+// the auth client, or the install path into SSR module scope. Their parent,
+// `routes/knowledge/route.tsx`, resolves the audience and serves members too,
+// so it holds the session guard and is not one of them.
 const SSR_ENTRY_MODULES = [
-  "apps/web/src/routes/tools/route.tsx",
-  "apps/web/src/routes/tools/index.tsx",
-  "apps/web/src/routes/tools/$slug.tsx",
-  "apps/web/src/routes/tools/contribute.tsx",
-  "apps/web/src/routes/tools/$slug_.download.ts",
   "apps/web/src/routes/knowledge/tools_.$entry.tsx",
   "apps/web/src/routes/knowledge/tools_.$entry_.download.ts",
   "apps/web/src/routes/knowledge/tools_.contribute.tsx",
@@ -24,6 +21,7 @@ const SSR_ENTRY_MODULES = [
   "apps/web/src/routes/knowledge/tools_.catalogue.tsx",
   "apps/web/src/routes/knowledge/-public/tools-catalogue.page.tsx",
   "apps/web/src/routes/knowledge/-public/tool-entry.page.tsx",
+  "apps/web/src/routes/knowledge/-public/tool-contribute.page.tsx",
   "apps/web/src/lib/public-tools-data.ts",
   "apps/web/src/lib/public-tools-github-content.ts",
   "apps/web/src/lib/public-tools-sitemap.ts",
@@ -123,7 +121,10 @@ type WalkResult = {
   violations: readonly Violation[];
 };
 
-const walkSsrGraph = (entries: readonly string[]): WalkResult => {
+const walkSsrGraph = (
+  entries: readonly string[],
+  forbidden: readonly RegExp[] = FORBIDDEN_IMPORT_PATTERNS,
+): WalkResult => {
   const visited = new Set<string>();
   const violations: Violation[] = [];
   const stack = [...entries];
@@ -137,9 +138,7 @@ const walkSsrGraph = (entries: readonly string[]): WalkResult => {
 
     const source = readFileSync(file, "utf-8");
     for (const specifier of collectStaticImportSpecifiers({ source, file })) {
-      if (
-        FORBIDDEN_IMPORT_PATTERNS.some((pattern) => pattern.test(specifier))
-      ) {
+      if (forbidden.some((pattern) => pattern.test(specifier))) {
         violations.push({
           module: repoRelativePath(repoRoot, file),
           specifier,
@@ -193,13 +192,16 @@ describe("public tools security invariants", () => {
   test.each(["@/styles/app.css", "@/i18n/langs/en.json"])(
     "treats %s as a non-script asset",
     (specifier) => {
-      const file = nodePath.resolve(webSrc, "routes/tools/index.tsx");
+      const file = nodePath.resolve(
+        webSrc,
+        "routes/knowledge/tools_.$entry.tsx",
+      );
       expect(existsSync(nodePath.resolve(webSrc, specifier.slice(2)))).toBe(
         true,
       );
       expect(resolveLocalImport(specifier, file)).toBeNull();
       expect(resolveLocalImport("./route", file)).toBe(
-        nodePath.resolve(webSrc, "routes/tools/route.tsx"),
+        nodePath.resolve(webSrc, "routes/knowledge/route.tsx"),
       );
     },
   );
@@ -215,19 +217,43 @@ describe("public tools security invariants", () => {
     const { visited, violations } = walkSsrGraph(entries);
 
     // Guard against a silent no-op: the walker must actually traverse
-    // beyond the entry modules, into the pages that offer the install button.
-    for (const page of [
-      "routes/tools/-detail.page.tsx",
-      "routes/knowledge/-public/public-tool-detail.tsx",
-    ]) {
-      expect(visited).toContain(nodePath.resolve(webSrc, page));
-    }
+    // beyond the entry modules, into the page that offers the install button.
+    expect(visited).toContain(
+      nodePath.resolve(
+        webSrc,
+        "routes/knowledge/-public/public-tool-detail.tsx",
+      ),
+    );
 
     // Reported as readable "module -> specifier" strings so a regression
     // names the exact static import chain that reached a forbidden module.
     expect(
       violations.map(({ module, specifier }) => `${module} -> ${specifier}`),
     ).toEqual([]);
+  });
+
+  // A visitor downloads the shells with the page, so what only a member's
+  // inspector uses stays behind their dynamic imports.
+  test("no public shell statically imports the member's inspector", () => {
+    const memberDock = nodePath.resolve(
+      webSrc,
+      "components/public-member-dock.tsx",
+    );
+    for (const shell of [
+      "routes/law/-components/public-law-shell.tsx",
+      "routes/-knowledge-public-frame.tsx",
+    ]) {
+      const { visited, violations } = walkSsrGraph(
+        [nodePath.resolve(webSrc, shell)],
+        [
+          /\/public-member-inspector$/u,
+          /\/public-session-inspector$/u,
+          /-leave-confirmation$/u,
+        ],
+      );
+      expect(visited).toContain(memberDock);
+      expect(violations).toEqual([]);
+    }
   });
 
   // The pages above load the install button lazily. This is what the walk
@@ -246,23 +272,8 @@ describe("public tools security invariants", () => {
     });
   });
 
-  // Read as text: the catalogue has no in-tree skill, so both routes answer 404
-  // with or without their gate until the catalogue can be passed in.
-  test("the download server route gates on the launch flag", async () => {
-    const source = readFileSync(
-      nodePath.resolve(
-        repoRoot,
-        "apps/web/src/routes/tools/$slug_.download.ts",
-      ),
-      "utf-8",
-    );
-
-    expect(source).toContain("legacyToolsRoutesServed()");
-    expect(source).toContain("return publicToolNotFoundResponse()");
-    expect(source).not.toContain("-queries");
-  });
-
   test("the Knowledge download serves catalogue slugs only, behind its flag", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the catalogue has no in-tree skill, so the route answers 404 with or without its gate until the catalogue can be passed in
     const source = readFileSync(
       nodePath.resolve(
         repoRoot,

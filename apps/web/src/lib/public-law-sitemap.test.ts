@@ -623,7 +623,6 @@ describe("public law sitemap", () => {
     const robots = createRobotsTxt({
       publicKnowledgeCrawlAllowed: false,
       publicLawCrawlAllowed: true,
-      publicToolsCrawlAllowed: false,
       seoIndexable: true,
     });
     const allowed = (path: string): boolean =>
@@ -909,7 +908,6 @@ describe("public law sitemap", () => {
   test("robots default-denies the whole host when indexable without crawl permission", () => {
     const robots = createRobotsTxt({
       publicLawCrawlAllowed: false,
-      publicToolsCrawlAllowed: false,
       seoIndexable: true,
     });
     const lines = robots.split("\n");
@@ -961,35 +959,18 @@ describe("public law sitemap", () => {
     expect(lines).toContain("Sitemap: http://localhost:3000/sitemap.xml");
   });
 
-  test("robots allow-lists public tools independently of public law", () => {
-    const robots = createRobotsTxt({
-      publicLawCrawlAllowed: false,
-      publicToolsCrawlAllowed: true,
-      seoIndexable: true,
-    });
-    const allowLines = robots
-      .split("\n")
-      .filter((line) => line.startsWith("Allow:"));
-
-    expect(allowLines).toEqual([
-      ...publicToolCrawlPaths("/tools").map((path) => `Allow: ${path}$`),
-      ...renderAssetAllowLines,
-    ]);
-    expect(robots).toContain("Disallow: /");
-  });
-
-  test("robots opens the published Knowledge catalogues only behind the Knowledge crawl switch", () => {
+  test("robots opens the published Knowledge catalogues, tools included, only behind the Knowledge crawl switch", () => {
     const allowLinesFor = (publicKnowledgeCrawlAllowed: boolean) =>
       createRobotsTxt({
         publicKnowledgeCrawlAllowed,
         publicLawCrawlAllowed: false,
-        publicToolsCrawlAllowed: false,
         seoIndexable: true,
       })
         .split("\n")
         .filter((line) => line.startsWith("Allow:"));
 
     expect(allowLinesFor(true)).toEqual([
+      ...publicToolCrawlPaths().map((path) => `Allow: ${path}$`),
       "Allow: /knowledge/templates/catalogue/",
       "Allow: /knowledge/templates/catalogue$",
       "Allow: /knowledge/playbooks/catalogue$",
@@ -1001,11 +982,11 @@ describe("public law sitemap", () => {
 
   test("robots always default-denies for every flag combination", () => {
     for (const publicLawCrawlAllowed of [false, true]) {
-      for (const publicToolsCrawlAllowed of [false, true]) {
+      for (const publicKnowledgeCrawlAllowed of [false, true]) {
         for (const seoIndexable of [false, true]) {
           const robots = createRobotsTxt({
+            publicKnowledgeCrawlAllowed,
             publicLawCrawlAllowed,
-            publicToolsCrawlAllowed,
             seoIndexable,
           });
           expect(robots.split("\n")).toContain("Disallow: /");

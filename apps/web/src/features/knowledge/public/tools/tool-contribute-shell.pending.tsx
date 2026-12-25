@@ -63,9 +63,7 @@ const ContributeFieldFace = ({
   </div>
 );
 
-/** The contribute page before its form is interactive; both the
- *  `/knowledge/tools/contribute` and the legacy `/tools/contribute` routes
- *  draw it. */
+/** The contribute page before its form is interactive. */
 export const ToolContributeFormPending = () => (
   <ToolContributeShell>
     <ContributeFormShell>

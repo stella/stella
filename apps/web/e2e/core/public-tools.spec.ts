@@ -10,6 +10,7 @@ import { readDownload } from "./evidence";
 import { CORE_WORKFLOW } from "./workflows";
 
 const TOOL_SLUG = "contract-review-anthropic";
+const TOOL_PATH = `/knowledge/tools/${TOOL_SLUG}`;
 const TOOL_HEADING = "Contract Review";
 const OTHER_TOOL = /^JurisRank/u;
 
@@ -32,8 +33,8 @@ test(
     await expect(
       page.getByRole("heading", { level: 1, name: "Tools", exact: true }),
     ).toBeVisible(ready);
-    const tool = page.getByRole("button", { name: TOOL_HEADING, exact: true });
-    const otherTool = page.getByRole("button", { name: OTHER_TOOL });
+    const tool = page.getByRole("link", { name: TOOL_HEADING, exact: true });
+    const otherTool = page.getByRole("link", { name: OTHER_TOOL });
     await expect(tool).toBeVisible(ready);
     await expect(otherTool).toBeVisible(ready);
 
@@ -51,14 +52,9 @@ test(
     }).toPass({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_15_SECONDS_MS });
 
     await tool.click(ready);
-    await expect(page).toHaveURL(
-      new RegExp(`/knowledge/tools/${TOOL_SLUG}$`, "u"),
-      ready,
-    );
+    await expect(page).toHaveURL(new RegExp(`${TOOL_PATH}$`, "u"), ready);
     await expect(
-      page
-        .getByRole("heading", { level: 2, name: TOOL_HEADING, exact: true })
-        .first(),
+      page.getByRole("heading", { level: 1, name: TOOL_HEADING, exact: true }),
     ).toBeVisible(ready);
 
     // Verify the download affordance is rendered with a real GitHub archive link.
@@ -75,22 +71,19 @@ test(
     // Reload the tool page directly and confirm it renders the same content signed out.
     await page.reload({ waitUntil: "commit" });
     await expect(
-      page
-        .getByRole("heading", { level: 2, name: TOOL_HEADING, exact: true })
-        .first(),
+      page.getByRole("heading", { level: 1, name: TOOL_HEADING, exact: true }),
     ).toBeVisible(ready);
     await expect(downloadLink).toBeVisible(ready);
 
     // Independent readback of the public tool document without any session cookie.
     const bytes = await readDownload(
-      async () =>
-        await request.get(`${e2eEnv.webOrigin}/knowledge/tools/${TOOL_SLUG}`),
+      async () => await request.get(`${e2eEnv.webOrigin}${TOOL_PATH}`),
     );
     const html = bytes.toString("utf-8");
     const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
     // The name can stand in an element of its own inside the heading.
     expect(main, "the tool stands in the page's main part").toMatch(
-      new RegExp(`<h2\\b[^>]*>(?:<[^>]+>)*${TOOL_HEADING}<`, "u"),
+      new RegExp(`<h1\\b[^>]*>(?:<[^>]+>)*${TOOL_HEADING}<`, "u"),
     );
   },
 );

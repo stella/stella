@@ -449,7 +449,6 @@
     "addCustom": "Pridėti pasirinktinį",
     "addCustomMcp": "Pridėti integraciją",
     "addCustomSkill": "Pridėti įgūdį",
-    "by": "Autorius: {author}",
     "configuration": "Konfigūracija",
     "cost": {
       "free": "Nemokama",
@@ -459,7 +458,6 @@
     "empty": "Pagal dabartinį filtrą nėra įrašų.",
     "filter": {
       "mcps": "Integracijos",
-      "nativeTools": "Integruoti įrankiai",
       "skills": "Įgūdžiai"
     },
     "firstParty": "stella",
@@ -1823,46 +1821,9 @@
       "title": "Pridėkite įrankį"
     },
     "discovery": {
-      "allBody": "Ištirkite daugkartinio naudojimo darbo eigas, patikimus viešuosius duomenų šaltinius ir galimybes, įtrauktas į stella.",
-      "allTitle": "Visi įrankiai",
-      "aresBody": "Ieškokite Čekijos organizacijos pagal pavadinimą arba IČO oficialiame ARES registre.",
-      "contractReviewBody": "Peržiūrėkite komercinių sutarčių sąlygas pagal derybų gaires; nukrypimai ir siūlomi pakeitimai bus aiškiai pažymėti.",
-      "editorsPick": "Redaktoriaus pasirinkimai",
-      "exampleReview": "Apžvalgos pavyzdys",
-      "featuredTitle": "Pradėkite nuo darbo eigos",
-      "fromCommunity": "Iš bendruomenės",
-      "groups": {
-        "dataSources": "Duomenų šaltiniai ir integracijos",
-        "dataSourcesBody": "Prijunkite autoritetingus registrus ir specializuotas tarnybas, kai reikalui reikia išorinės informacijos.",
-        "included": "Įtraukta į stella",
-        "includedBody": "Pagrindinės galimybės, kurias galima naudoti nepridedant atskirų įgūdžių ar paskyros.",
-        "skillsBody": "Daugkartinio naudojimo teisinės darbo eigos su instrukcijomis, kurias galite peržiūrėti prieš pridėdami."
-      },
-      "heroBody": "Ieškokite pagal užduotį, jurisdikciją arba šaltinį. Kiekvieną įrankį galite peržiūrėti prieš pridėdami jį prie savo darbo srities.",
-      "heroTitle": "Prie ko dirbate?",
-      "howBody": "Įgūdis pateikia teisinį metodą kaip peržiūrimas instrukcijas. Pridėkite jį vieną kartą ir tą patį metodą taikykite kaskart prireikus.",
-      "howTitle": "Kas yra įgūdis?",
-      "includedBadge": "Įtraukta",
-      "jurisRankBody": "Įvertinkite Argentinos Aukščiausiojo Teismo precedentų autoritetą pasitelkdami citavimo įtaką ir doktrinos raidą.",
-      "noResults": "Dar nėra įrankių, atitinkančių šią paiešką.",
-      "openSkill": "Kaip tai veikia",
       "review": {
-        "aligned": "Atitinka",
-        "governingLaw": "Taikytina teisė",
-        "liabilityCap": "Atsakomybės viršutinė riba",
-        "missing": "Nepateikta",
-        "outsidePlaybook": "Neatitinka peržiūros vadovo",
-        "termination": "Nutraukimas"
-      },
-      "searchPlaceholder": "Ką reikia daryti?",
-      "tasks": {
-        "prepareDocuments": "Ruošti dokumentus",
-        "protectClientData": "Apsaugokite kliento duomenis",
-        "researchPrecedents": "Tirti precedentus",
-        "reviewAgreements": "Peržiūrėkite susitarimus",
-        "verifyOrganizations": "Patvirtinkite organizaciją"
-      },
-      "tasksTitle": "Arba pasirinkite užduotį"
+        "liabilityCap": "Atsakomybės viršutinė riba"
+      }
     },
     "documentation": "Dokumentacija",
     "downloadUpstream": "Atsisiųsti šaltinio archyvą",
@@ -1878,7 +1839,6 @@
     "missingFromCatalogue": "Šio įrankio nėra jūsų organizacijos kataloge.",
     "nativeToolInfo": "Tai integruota stella funkcija. Įjunkite ją savo darbo srityje, kad galėtumėte naudoti pokalbyje.",
     "notFound": "Įrankis nerastas.",
-    "practiceArea": "Teisės sritis",
     "practiceAreas": {
       "bankingFinance": "Bankininkystė ir finansai",
       "capitalMarkets": "Kapitalo rinkos",

@@ -12,10 +12,12 @@ import type { AppFrameScope } from "./-app-frame-scope";
  * - `public`: the shell for visitors without an account.
  * - `checking`: a neutral skeleton while the session is still being read;
  *   neither frame mounts, so nothing fetches.
- * - `neutral`: the same skeleton around a page that shows the same to every
- *   visitor (a published catalogue entry), so it renders, on the server too,
- *   before the visitor is known; also around a redirect into the member
- *   frame, which shows its target's pending view there.
+ * - `published`: the shell for visitors around a page that shows the same to
+ *   everyone, so it renders, on the server too, before the visitor is known.
+ *   It turns into the member's in place, so the page it opened with stays
+ *   mounted when the session answers.
+ * - `neutral`: the same skeleton as `checking` around a redirect into the
+ *   member frame, which shows its target's pending view there.
  * - `auth`: the shared sign-in header, introduction and form column.
  * - `none`: the route renders its own shell (public law, …), so
  *   the root adds nothing.
@@ -23,7 +25,14 @@ import type { AppFrameScope } from "./-app-frame-scope";
  *   ask again with `audience`.
  */
 export type AppFrame =
-  "auth" | "none" | "member" | "public" | "checking" | "neutral" | "unresolved";
+  | "auth"
+  | "none"
+  | "member"
+  | "public"
+  | "published"
+  | "checking"
+  | "neutral"
+  | "unresolved";
 
 /** Who is visiting, as far as the frame is concerned. A member has a
  *  session and an active organization; anyone else is anonymous, and a
@@ -31,23 +40,16 @@ export type AppFrame =
 export type AppFrameAudience =
   "checking" | "anonymous" | "unavailable" | "member";
 
-// Pages that show the same to every visitor: published catalogue entries.
-const VISITOR_INDEPENDENT_ROUTE_IDS: readonly string[] = [
-  "/knowledge/templates_/catalogue/$packId/$templateId",
-  "/knowledge/tools_/$entry",
-  "/knowledge/tools_/contribute",
-];
-
 type SelectAppFrameInput = {
   scope: AppFrameScope;
-  /** Ids of the matched routes, root first. */
-  routeIds: readonly string[];
   /** Whether a matched route has put the signed-in user in its context. */
   hasRouteUser: boolean;
   /** Whether Knowledge is readable without an account. */
   publicKnowledge: boolean;
   /** Who is visiting; `undefined` until the session has been asked for. */
   audience?: AppFrameAudience | undefined;
+  /** Whether the page on screen was opened before the session answered. */
+  openedBeforeSession?: boolean | undefined;
   /**
    * For a leaf route that only redirects, the frame of the page it leads to
    * (`leafRedirectFrameScope`); `undefined` for a leaf with its own page.
@@ -57,10 +59,10 @@ type SelectAppFrameInput = {
 
 export const selectAppFrame = ({
   scope,
-  routeIds,
   hasRouteUser,
   publicKnowledge,
   audience,
+  openedBeforeSession = false,
   redirectScope,
 }: SelectAppFrameInput): AppFrame => {
   switch (scope) {
@@ -79,6 +81,7 @@ export const selectAppFrame = ({
     case APP_FRAME_SCOPE.member:
       return hasRouteUser ? "member" : "checking";
     case APP_FRAME_SCOPE.knowledge:
+    case APP_FRAME_SCOPE.published:
       if (!publicKnowledge) {
         return hasRouteUser ? "member" : "checking";
       }
@@ -93,16 +96,16 @@ export const selectAppFrame = ({
     case undefined:
       return "unresolved";
     case "checking":
-      return routeIds.some((id) => VISITOR_INDEPENDENT_ROUTE_IDS.includes(id))
-        ? "neutral"
-        : "checking";
+      return scope === APP_FRAME_SCOPE.published ? "published" : "checking";
     // An unreadable session is not a member's: the visitors' shell shows only
     // what is published, and its sign-in is how the session recovers.
     case "anonymous":
     case "unavailable":
       return "public";
     case "member":
-      return "member";
+      return scope === APP_FRAME_SCOPE.published && openedBeforeSession
+        ? "published"
+        : "member";
     default: {
       audience satisfies never;
       return panic(`Unhandled audience: ${String(audience)}`);
@@ -121,6 +124,7 @@ export const frameVisitor = (
 ): string | null => {
   switch (frame) {
     case "member":
+    case "published":
       return member === undefined
         ? null
         : `member:${member.userId}:${member.organizationId}`;

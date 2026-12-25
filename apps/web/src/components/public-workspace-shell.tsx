@@ -26,7 +26,11 @@ import {
 import { resolveFeedbackChannel } from "@/components/feedback-dialog.logic";
 import { FeedbackSidebarItem } from "@/components/feedback-sidebar-item";
 import { MemberSidebarLoading } from "@/components/member-sidebar-loading";
-import { PublicInspectorRail } from "@/components/public-inspector-rail";
+import {
+  PUBLIC_RAIL_STATUS,
+  PublicInspectorRail,
+} from "@/components/public-inspector-rail";
+import { PublicMemberDock } from "@/components/public-member-dock";
 import { PublicSignInRequestContext } from "@/components/public-sign-in-request";
 import {
   Sidebar,
@@ -59,7 +63,6 @@ import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { HOTKEYS } from "@/lib/hotkeys";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
-import { isPublicToolsRouteEnabled } from "@/lib/public-tools-launch";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 
 const SignInDialog = lazy(async () => {
@@ -99,9 +102,9 @@ type PublicWorkspaceShellProps = {
    */
   content?: ReactElement | undefined;
   /**
-   * The surface's own inspector dock. It replaces the anonymous rail, so a
-   * surface that supplies one owns the whole right column, sign-in
-   * affordances included.
+   * The surface's own inspector dock. It replaces the default (a member's
+   * inspector, the anonymous rail for anyone else), so a surface that supplies
+   * one owns the whole right column, sign-in affordances included.
    */
   inspector?: ReactElement | undefined;
   topBar: ReactElement;
@@ -109,7 +112,7 @@ type PublicWorkspaceShellProps = {
 
 /**
  * Shared chrome for the public, selectively-SSR'd surfaces (`/law`,
- * `/tools`). Owns the sidebar, the anonymous inspector rail, the
+ * `/knowledge`). Owns the sidebar, the anonymous inspector rail, the
  * sign-in round-trip, and the authenticated-user context; each surface
  * supplies its own breadcrumb `topBar`.
  */
@@ -127,26 +130,6 @@ export const PublicWorkspaceShell = ({
   const requestAuth = (redirectTo: string) => {
     setAuthRedirectTo(redirectTo);
   };
-  const navigate = useNavigate();
-  const openChat = () => {
-    if (!authStatus.isAuthenticated) {
-      requestAuth("/chat/new");
-      return;
-    }
-
-    navigate({ to: "/chat/new" }).catch((error: unknown) => {
-      getAnalytics().captureError(error, {
-        fingerprintKey: "PublicWorkspaceShell.openChat:failure",
-        scope: {
-          type: "handler",
-          handlerId: "PublicWorkspaceShell.openChat:failure",
-        },
-      });
-    });
-  };
-
-  const defaultInspector = <PublicInspectorRail onActivate={openChat} />;
-
   // Always mounted, for every audience: the session answers while the page is
   // on screen, and a provider added then would replace all of it.
   return (
@@ -159,7 +142,15 @@ export const PublicWorkspaceShell = ({
             <SidebarProvider>
               <SidebarToggleHotkey />
               <WorkspaceShell
-                endDock={inspector ?? defaultInspector}
+                endDock={
+                  inspector ?? (
+                    <DefaultInspector
+                      audience={audience}
+                      authStatus={authStatus}
+                      requestAuth={requestAuth}
+                    />
+                  )
+                }
                 navigation={{
                   content: (
                     <PublicShellSidebar
@@ -200,17 +191,37 @@ export const PublicWorkspaceShell = ({
   );
 };
 
-type PublicShellSidebarProps = {
+type PublicShellPanelProps = {
   audience: PublicAudience;
   authStatus: ReturnType<typeof useClientAuthStatus>;
   requestAuth: (redirectTo: string) => void;
+};
+
+/** The inspector of a surface that brings none of its own. */
+const DefaultInspector = ({
+  audience,
+  authStatus,
+  requestAuth,
+}: PublicShellPanelProps) => {
+  if (audience.type === "member") {
+    return <PublicMemberDock user={audience.user} />;
+  }
+  if (authStatus.status === "checking") {
+    return <PublicInspectorRail status={PUBLIC_RAIL_STATUS.pending} />;
+  }
+  return (
+    <PublicInspectorRail
+      onActivate={() => requestAuth("/chat/new")}
+      status={PUBLIC_RAIL_STATUS.ready}
+    />
+  );
 };
 
 const PublicShellSidebar = ({
   audience,
   authStatus,
   requestAuth,
-}: PublicShellSidebarProps) => {
+}: PublicShellPanelProps) => {
   switch (audience.type) {
     case "visitor":
       return (
@@ -260,7 +271,6 @@ const PublicSidebar = ({
   const primaryNavItems = getWorkspacePrimaryNavItems({
     includeInbox: inboxEntryEnabled,
     includePublicLaw: isPublicLawEnabled(),
-    includePublicTools: isPublicToolsRouteEnabled(),
     includeTimesheets: false,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });

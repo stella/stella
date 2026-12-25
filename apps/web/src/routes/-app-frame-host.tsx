@@ -18,7 +18,11 @@ import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { resetAuthTransition, showMemberPage } from "@/lib/session-cache-guard";
-import { matchedAppFrameScope } from "@/routes/-app-frame-scope";
+import {
+  APP_FRAME_SCOPE,
+  matchedAppFrameScope,
+} from "@/routes/-app-frame-scope";
+import type { AppFrameScope } from "@/routes/-app-frame-scope";
 import {
   failedBeforeMember,
   frameVisitor,
@@ -32,6 +36,7 @@ import {
   AuthFrameShell,
   AuthPickersPending,
 } from "@/routes/-auth-frame.pending";
+import { LazyKnowledgePublicFrame } from "@/routes/-knowledge-public-frame.lazy";
 import { ProtectedPendingSkeleton } from "@/routes/-protected-pending-skeleton";
 import {
   useLeafPendingView,
@@ -46,19 +51,10 @@ const LazyProtectedAppFrame = lazy(async () => {
   return { default: module.ProtectedAppFrame };
 });
 
-// Only visitors without an account see this shell, so its chunk loads on
-// their first Knowledge page and never for members.
-const LazyKnowledgePublicFrame = lazy(async () => {
-  const module = await import("@/routes/-knowledge-public-frame");
-  return { default: module.KnowledgePublicFrame };
-});
-
 const AuthFramePickers = lazy(async () => {
   const module = await import("@/routes/-auth-frame-pickers");
   return { default: module.AuthFramePickers };
 });
-
-const ROUTE_ID_SEPARATOR = "\n";
 
 const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser =>
   typeof value === "object" &&
@@ -134,6 +130,43 @@ const mountDeferredBrowserExtensionBridge = () => {
   };
 };
 
+type OpenedBeforeSessionInput = {
+  audience: AppFrameAudience | undefined;
+  /** Whether a frame was already shown to someone in this tab. */
+  hasShownVisitor: boolean;
+  scope: AppFrameScope;
+};
+
+/**
+ * Whether the published page on screen was opened before its visitor was
+ * known. Until they leave it, a member keeps the frame it opened in: their own
+ * would mount the page again, and what was typed or opened on it would go.
+ * Whoever signs in on the page is a new visitor: their page mounts anew
+ * whatever its frame, so it is in their own.
+ */
+const useOpenedBeforeSession = ({
+  audience,
+  hasShownVisitor,
+  scope,
+}: OpenedBeforeSessionInput): boolean => {
+  const pagePath = useRouterState({
+    select: (state) => state.matches.at(-1)?.pathname ?? null,
+  });
+  const [openedPath, setOpenedPath] = useState<string | null>(null);
+  const opensNow =
+    scope === APP_FRAME_SCOPE.published &&
+    audience === "checking" &&
+    !hasShownVisitor;
+  const staysOpen =
+    openedPath === pagePath &&
+    (audience === "checking" || audience === "member");
+  const nextOpenedPath = opensNow || staysOpen ? pagePath : null;
+  if (openedPath !== nextOpenedPath) {
+    setOpenedPath(nextOpenedPath);
+  }
+  return nextOpenedPath !== null;
+};
+
 export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   // The one owner of the browser extension bridge: it sits above every frame,
   // including routes with no frame, so each chat send path sees the pairing.
@@ -141,10 +174,6 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   useMountEffect(mountDeferredBrowserExtensionBridge);
   const MemberFrame = frames?.member ?? LazyProtectedAppFrame;
   const PublicFrame = frames?.public ?? LazyKnowledgePublicFrame;
-  const routeIdKey = useRouterState({
-    select: (state) =>
-      state.matches.map((match) => match.routeId).join(ROUTE_ID_SEPARATOR),
-  });
   const scope = useRouterState({
     select: (state) => matchedAppFrameScope(state.matches),
   });
@@ -157,12 +186,10 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   const guardFailed = useRouterState({
     select: (state) => failedBeforeMember(state.matches, hasMatchUser),
   });
-  const routeIds = routeIdKey.split(ROUTE_ID_SEPARATOR);
   const publicKnowledge = isPublicKnowledgeEnabled();
   const needsAudience =
     selectAppFrame({
       scope,
-      routeIds,
       hasRouteUser: routeUser !== undefined,
       publicKnowledge,
       redirectScope,
@@ -171,12 +198,18 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   // the requests they make today.
   const authStatus = useClientAuthStatus({ enabled: needsAudience });
   const audience = needsAudience ? audienceOf(authStatus) : undefined;
+  const [shownVisitor, setShownVisitor] = useState<string | null>(null);
+  const openedBeforeSession = useOpenedBeforeSession({
+    audience,
+    hasShownVisitor: shownVisitor !== null,
+    scope,
+  });
   const frame = selectAppFrame({
     scope,
-    routeIds,
     hasRouteUser: routeUser !== undefined,
     publicKnowledge,
     audience,
+    openedBeforeSession,
     redirectScope,
   });
   const routeMemberUser =
@@ -228,7 +261,6 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
   const [prevInitialVisitor, setPrevInitialVisitor] = useState<string | null>(
     null,
   );
-  const [shownVisitor, setShownVisitor] = useState<string | null>(null);
   const resetting = visitorChanged({ publicKnowledge, shownVisitor, visitor });
   // The first visitor the frame is shown to is recorded as it renders.
   if (prevInitialVisitor !== initialVisitor) {
@@ -293,7 +325,9 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
           </Suspense>
         </ProtectedPendingInspectorScopeContext.Provider>
       );
+    // One position for both, so the session's answer keeps the page mounted.
     case "public":
+    case "published":
       return (
         <Suspense fallback={pending}>
           <PublicFrame>{children}</PublicFrame>
@@ -306,8 +340,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
       // fetch) mounts.
       return pending;
     case "neutral":
-      // A page the same for every visitor shows inside the skeleton, so it
-      // is there in the server render before either frame mounts.
+      // A redirect draws its target's pending view inside the skeleton.
       return <ProtectedPendingSkeleton content={children} />;
     case "auth":
       return (

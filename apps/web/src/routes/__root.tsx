@@ -75,11 +75,9 @@ import {
   isPublicKnowledgeCrawlAllowed,
   isPublicKnowledgeEnabled,
 } from "@/lib/knowledge/public-knowledge-launch";
-import { publicToolsBasePath } from "@/lib/knowledge/public-tools-path";
 import { sweepStaleRedirectRequests } from "@/lib/mcp-oauth-channel";
 import { isPublicLawCrawlAllowed } from "@/lib/public-law-launch";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
-import { isPublicToolsCrawlAllowed } from "@/lib/public-tools-launch";
 import { requireFreshDocument } from "@/lib/session-cache-guard";
 import { documentResponsePolicyHeaders } from "@/route-response-policy";
 import { AppFrameHost } from "@/routes/-app-frame-host";
@@ -176,8 +174,6 @@ export const Route = createRootRouteWithContext<{
       crawl: {
         publicKnowledgeCrawlAllowed: isPublicKnowledgeCrawlAllowed(),
         publicLawCrawlAllowed: isPublicLawCrawlAllowed(),
-        publicToolsCrawlAllowed: isPublicToolsCrawlAllowed(),
-        toolsBasePath: publicToolsBasePath(),
       },
     }),
   pendingComponent: RootPendingComponent,

@@ -4,7 +4,6 @@ import { expect, test } from "bun:test";
 import { declareRouteShellProviderFixture } from "@/__fixtures__/route-shell/route-shell-provider-fixture";
 
 const fixture = await declareRouteShellProviderFixture({
-  mode: "public-knowledge",
   suite: "chat-composer",
 });
 const { Route } = await import("@/routes/_protected.chat/index");

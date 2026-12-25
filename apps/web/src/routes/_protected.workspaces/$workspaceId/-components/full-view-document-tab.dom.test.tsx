@@ -129,6 +129,44 @@ test("opening a document brings the tab it already has forward", async () => {
   expect(activeTab()).toBe("letter-v1");
 });
 
+const isPanelOpen = () => !useInspectorTabsStore.getState().minimized;
+const showPanel = (open: boolean) => {
+  act(() => useInspectorTabsStore.getState().setMinimized(!open));
+};
+const onPhone = () => {
+  const matchMedia = window.matchMedia.bind(window);
+  spyOn(window, "matchMedia").mockImplementation(() =>
+    matchMedia("(max-width: 1px)"),
+  );
+};
+
+test("on a phone an opened document is not covered by its panel", async () => {
+  onPhone();
+  const { open } = await loadWindow("navigate", LETTER);
+  expect(isPanelOpen()).toBe(false);
+  await open(CONTRACT);
+  expect(isPanelOpen()).toBe(false);
+
+  // Followed from the panel: the document it leads to comes forward.
+  showPanel(true);
+  await open(LETTER);
+  expect(isPanelOpen()).toBe(false);
+});
+
+test("on a phone a new file of the open document keeps the panel as it is", async () => {
+  onPhone();
+  const { open } = await loadWindow("navigate", LETTER);
+  showPanel(true);
+  await open(at("letter", "letter-v2"));
+  expect(isPanelOpen()).toBe(true);
+});
+
+test("beside the page an opened document shows its panel", async () => {
+  showPanel(false);
+  await loadWindow("navigate", LETTER);
+  expect(isPanelOpen()).toBe(true);
+});
+
 test("a new page load opens its document", async () => {
   const { open } = await loadWindow("navigate", LETTER);
   await open(CONTRACT);

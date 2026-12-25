@@ -6,21 +6,23 @@ import {
   PUBLIC_CASE_LAW_PAGE_COUNTRIES,
   toCaseLawCountryParam,
 } from "./features/case-law/case-law-jurisdiction";
-import { toolsCataloguePathOf } from "./lib/knowledge/public-tools-catalogue-path";
-import type { PublicToolsBasePath } from "./lib/knowledge/public-tools-catalogue-path";
+import {
+  PUBLIC_TOOLS_CATALOGUE_PATH,
+  PUBLIC_TOOLS_CONTRIBUTE_PATH,
+  publicToolPath,
+} from "./lib/knowledge/public-tools-path";
 
 type PublicCrawlRoute = {
   path: `/${string}`;
   route: `/${string}`;
   /**
-   * `catalogue`: the published tools' list, with their pages beside it, when
-   * the tools live where this list does.
+   * `catalogue`: the published tools' list, with their pages beside it.
    * `jurisdictions`: the path itself, plus a subtree per jurisdiction whose
    * pages are public. A country whose pages are not public stays outside the
    * crawl, whatever it may serve.
    */
   scope: "exact" | "subtree" | "catalogue" | "jurisdictions";
-  permission: "law" | "tools" | "knowledge";
+  permission: "law" | "knowledge";
   format: "html" | "xml";
 };
 
@@ -55,20 +57,13 @@ export const PUBLIC_CRAWL_ROUTES = [
     permission: "law",
     format: "xml",
   },
-  {
-    path: "/tools",
-    route: "/tools",
-    scope: "catalogue",
-    permission: "tools",
-    format: "html",
-  },
   // The published tools' list; `/knowledge/tools` is an organization's own
   // page and stays closed.
   {
-    path: "/knowledge/tools/catalogue",
-    route: "/knowledge/tools/catalogue",
+    path: PUBLIC_TOOLS_CATALOGUE_PATH,
+    route: PUBLIC_TOOLS_CATALOGUE_PATH,
     scope: "catalogue",
-    permission: "tools",
+    permission: "knowledge",
     format: "html",
   },
   {
@@ -107,8 +102,6 @@ export const PUBLIC_CRAWL_RENDER_ASSETS = [
 export type PublicCrawlOptions = {
   publicKnowledgeCrawlAllowed: boolean;
   publicLawCrawlAllowed: boolean;
-  publicToolsCrawlAllowed: boolean;
-  toolsBasePath: PublicToolsBasePath;
 };
 
 export type PublicCrawlRule = {
@@ -131,25 +124,18 @@ const catalogueToolSlugs = createServerOnlyFn((): readonly string[] =>
   loadCatalogue().map(({ slug }) => slug),
 );
 
-export const publicToolCrawlPaths = (
-  toolsBasePath: PublicCrawlOptions["toolsBasePath"],
-): readonly `/${string}`[] => [
-  toolsCataloguePathOf(toolsBasePath),
-  `${toolsBasePath}/contribute`,
-  ...catalogueToolSlugs().map(
-    (slug): `/${string}` => `${toolsBasePath}/${slug}`,
-  ),
+export const publicToolCrawlPaths = (): readonly `/${string}`[] => [
+  PUBLIC_TOOLS_CATALOGUE_PATH,
+  PUBLIC_TOOLS_CONTRIBUTE_PATH,
+  ...catalogueToolSlugs().map(publicToolPath),
 ];
 
 export const createPublicCrawlRules = ({
   publicKnowledgeCrawlAllowed,
   publicLawCrawlAllowed,
-  publicToolsCrawlAllowed,
-  toolsBasePath,
 }: PublicCrawlOptions): readonly PublicCrawlRule[] => {
   const permissions = {
     law: publicLawCrawlAllowed,
-    tools: publicToolsCrawlAllowed,
     knowledge: publicKnowledgeCrawlAllowed,
   } satisfies Record<PublicCrawlRoute["permission"], boolean>;
   const rules: PublicCrawlRule[] = [];
@@ -165,10 +151,8 @@ export const createPublicCrawlRules = ({
       continue;
     }
     if (entry.scope === "catalogue") {
-      if (entry.path === toolsCataloguePathOf(toolsBasePath)) {
-        for (const path of publicToolCrawlPaths(toolsBasePath)) {
-          rules.push({ path, scope: "exact" });
-        }
+      for (const path of publicToolCrawlPaths()) {
+        rules.push({ path, scope: "exact" });
       }
       continue;
     }
@@ -202,8 +186,6 @@ export const isPublicLawPathIndexable = (
   isPublicCrawlPath(path, {
     publicKnowledgeCrawlAllowed: false,
     publicLawCrawlAllowed,
-    publicToolsCrawlAllowed: false,
-    toolsBasePath: "/tools",
   });
 
 const CRAWL_URL_BASE = "https://crawl.invalid";

@@ -165,7 +165,6 @@ import { NAV_KEY } from "@/lib/hotkeys";
 import { inboxCountOptions } from "@/lib/inbox/queries";
 import { knowledgeSections } from "@/lib/knowledge/navigation";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
-import { publicToolsCataloguePath } from "@/lib/knowledge/public-tools-path";
 import { localISODate } from "@/lib/local-iso-date";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
@@ -287,9 +286,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const primaryNavItems = getWorkspacePrimaryNavItems({
     includeInbox: inboxPreviewEnabled,
     includePublicLaw: publicLawEnabled,
-    // The public /tools catalogue stays out of the authenticated app
-    // nav; signed-in users manage tools via /knowledge/tools instead.
-    includePublicTools: false,
     includeTimesheets: timeChromeVisible,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
@@ -620,15 +616,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     caseLaw: {
       action: () => {
         detached(navigate({ to: "/law/cases" }), "app-sidebar.navigate");
-      },
-      contextMenu: {},
-    },
-    tools: {
-      action: () => {
-        detached(
-          navigate({ to: publicToolsCataloguePath() }),
-          "app-sidebar.navigate",
-        );
       },
       contextMenu: {},
     },

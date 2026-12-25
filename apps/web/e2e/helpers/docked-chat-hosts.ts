@@ -505,12 +505,10 @@ const scanDockedChatHosts = (): DockedChatCensus => {
     if (routeId === undefined) {
       throw new Error(`No route id in ${file}`);
     }
-    const routeIds = ["__root__", routeId];
     const surfaces = new Set(discover(file));
     const memberFrame =
       selectAppFrame({
         scope: scopeForRoute(symbol),
-        routeIds,
         hasRouteUser: true,
         publicKnowledge: true,
         audience: "member",

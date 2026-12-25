@@ -449,7 +449,6 @@
     "addCustom": "Pridať vlastné",
     "addCustomMcp": "Pridať integráciu",
     "addCustomSkill": "Pridať zručnosť",
-    "by": "Od {author}",
     "configuration": "Konfigurácia",
     "cost": {
       "free": "Zadarmo",
@@ -459,7 +458,6 @@
     "empty": "Žiadne položky nezodpovedajú aktuálnemu filtru.",
     "filter": {
       "mcps": "Integrácie",
-      "nativeTools": "Vstavané nástroje",
       "skills": "Zručnosti"
     },
     "firstParty": "stella",
@@ -1823,46 +1821,9 @@
       "title": "Pridať nástroj"
     },
     "discovery": {
-      "allBody": "Preskúmajte opakovane použiteľné pracovné postupy, dôveryhodné verejné zdroje údajov a funkcie zahrnuté v aplikácii stella.",
-      "allTitle": "Všetky nástroje",
-      "aresBody": "Vyhľadajte českú organizáciu podľa názvu alebo IČO v oficiálnom registri ARES.",
-      "contractReviewBody": "Kontrolujte obchodné zmluvy ustanovenie po ustanovení podľa rokovacích usmernení s jasne vyznačenými odchýlkami a navrhovanými úpravami.",
-      "editorsPick": "Výber redakcie",
-      "exampleReview": "Ukážka kontroly",
-      "featuredTitle": "Začnite pracovným postupom",
-      "fromCommunity": "Od komunity",
-      "groups": {
-        "dataSources": "Zdroje údajov a integrácie",
-        "dataSourcesBody": "Pripojte dôveryhodné registre a špecializované služby, keď spis vyžaduje externé informácie.",
-        "included": "Súčasť stella",
-        "includedBody": "Základné funkcie pripravené na použitie bez pridania samostatnej zručnosti alebo účtu.",
-        "skillsBody": "Opakovane použiteľné právne pracovné postupy s pokynmi, ktoré si môžete pred pridaním skontrolovať."
-      },
-      "heroBody": "Vyhľadávajte podľa úlohy, jurisdikcie alebo zdroja. Každý nástroj si môžete pozrieť skôr, ako ho pridáte do svojho pracovného priestoru.",
-      "heroTitle": "Na čom pracujete?",
-      "howBody": "Zručnosť spracúva právnu metódu do podoby pokynov, ktoré si môžete prezrieť. Pridajte ju raz a rovnaký postup opakovane použite vždy, keď sa daná úloha objaví.",
-      "howTitle": "Čo je zručnosť?",
-      "includedBadge": "Zahrnuté",
-      "jurisRankBody": "Posúďte autoritu precedensov argentínskeho Najvyššieho súdu podľa vplyvu citácií a vývoja právnej doktríny.",
-      "noResults": "Tomuto vyhľadávaniu zatiaľ nezodpovedá žiadny nástroj.",
-      "openSkill": "Ako to funguje",
       "review": {
-        "aligned": "V súlade",
-        "governingLaw": "Rozhodné právo",
-        "liabilityCap": "Obmedzenie zodpovednosti",
-        "missing": "Neuvedené",
-        "outsidePlaybook": "Mimo usmernení",
-        "termination": "Ukončenie zmluvy"
-      },
-      "searchPlaceholder": "Čo potrebujete urobiť?",
-      "tasks": {
-        "prepareDocuments": "Pripraviť dokumenty",
-        "protectClientData": "Chrániť údaje klientov",
-        "researchPrecedents": "Preskúmať precedensy",
-        "reviewAgreements": "Skontrolovať zmluvy",
-        "verifyOrganizations": "Overiť organizáciu"
-      },
-      "tasksTitle": "Alebo si vyberte úlohu"
+        "liabilityCap": "Obmedzenie zodpovednosti"
+      }
     },
     "documentation": "Dokumentácia",
     "downloadUpstream": "Stiahnuť zdrojový archív",
@@ -1878,7 +1839,6 @@
     "missingFromCatalogue": "Tento nástroj nie je v katalógu vašej organizácie.",
     "nativeToolInfo": "Toto je vstavaná funkcia stella. Ak ju chcete používať v chate, povoľte ju vo svojom pracovnom priestore.",
     "notFound": "Nástroj sa nenašiel.",
-    "practiceArea": "Právna oblasť",
     "practiceAreas": {
       "bankingFinance": "Bankové a finančné právo",
       "capitalMarkets": "Kapitálové trhy",

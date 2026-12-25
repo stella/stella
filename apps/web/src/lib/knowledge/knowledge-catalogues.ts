@@ -1,4 +1,4 @@
-import { toolsCataloguePathOf } from "@/lib/knowledge/public-tools-catalogue-path";
+import { PUBLIC_TOOLS_CATALOGUE_PATH } from "@/lib/knowledge/public-tools-path";
 
 /**
  * Where each Knowledge section's published catalogue lives. The section's own
@@ -9,7 +9,7 @@ import { toolsCataloguePathOf } from "@/lib/knowledge/public-tools-catalogue-pat
 export const KNOWLEDGE_CATALOGUE_PATHS = {
   templates: "/knowledge/templates/catalogue",
   playbooks: "/knowledge/playbooks/catalogue",
-  tools: toolsCataloguePathOf("/knowledge/tools"),
+  tools: PUBLIC_TOOLS_CATALOGUE_PATH,
 } as const;
 
 export type KnowledgeCataloguePath =

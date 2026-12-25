@@ -5,7 +5,11 @@ import { panic } from "better-result";
 
 import type { InspectorEntityTabInactiveIcon } from "@stll/ui/inspector";
 
-import type { InspectorOwnerRouteId } from "@/components/inspector/inspector-store-types";
+import type {
+  GenericTab,
+  InspectorOwnerRouteId,
+  InspectorTab,
+} from "@/components/inspector/inspector-store-types";
 
 /**
  * Module-global registry of inspector view kinds. Each route (or
@@ -101,8 +105,22 @@ export type InspectorRailLabelProps<P> = {
   renderLabel: (label: string) => ReactElement;
 };
 
+/**
+ * Whom a kind of tab may be drawn for. `public` kinds show published material
+ * and nothing of an account; `member` kinds are never drawn without a session,
+ * whatever the store still holds.
+ */
+export const INSPECTOR_VIEW_AUDIENCE = {
+  member: "member",
+  public: "public",
+} as const;
+
+type InspectorViewAudience =
+  (typeof INSPECTOR_VIEW_AUDIENCE)[keyof typeof INSPECTOR_VIEW_AUDIENCE];
+
 export type InspectorViewRegistration<P = unknown> = {
   type: InspectorViewKind;
+  audience: InspectorViewAudience;
   render: (props: InspectorViewRenderProps<P>) => ReactNode;
   railIcon: (props: InspectorRailIconProps<P>) => ReactNode;
   railLabel?: ((props: InspectorRailLabelProps<P>) => ReactNode) | undefined;
@@ -281,5 +299,19 @@ export const registerInspectorView = <P>(
 export const getInspectorView = (
   type: InspectorViewKind,
 ): StoredRegistration | undefined => registry.get(type);
+
+/** The view of a kind an account is not needed for; undefined for any other. */
+export const getPublicInspectorView = (
+  type: InspectorViewKind,
+): StoredRegistration | undefined => {
+  const registration = registry.get(type);
+  return registration?.audience === INSPECTOR_VIEW_AUDIENCE.public
+    ? registration
+    : undefined;
+};
+
+/** Whether a dock shown to a visitor may draw the tab. */
+export const isPublicInspectorTab = (tab: InspectorTab): tab is GenericTab =>
+  tab.type === "view" && getPublicInspectorView(tab.viewType) !== undefined;
 
 export const getInspectorViews = () => registry.values();
