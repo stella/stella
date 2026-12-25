@@ -17,6 +17,7 @@ import type {
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
   EllipsisIcon,
@@ -658,9 +659,9 @@ export const ContributorsField = ({
       aria-labelledby={headingId}
       className="flex min-w-0 flex-col gap-2"
     >
-      <h3 className="text-sm font-medium" id={headingId}>
+      <Heading level={3} variant="label" id={headingId}>
         {t("internalLibrary.contributors.people")}
-      </h3>
+      </Heading>
       <div className="rounded-md border">
         {shown.some(({ name }) => name.type === "person") ? (
           <ColumnHeadings hasHandles={people.length > 1} />

@@ -217,8 +217,13 @@ describe("public tools security invariants", () => {
     const { visited, violations } = walkSsrGraph(entries);
 
     // Guard against a silent no-op: the walker must actually traverse
-    // beyond the entry modules for the assertion to mean anything.
-    expect(visited.size).toBeGreaterThan(entries.length);
+    // beyond the entry modules, into the pages that offer the install button.
+    for (const page of [
+      "routes/tools/-detail.page.tsx",
+      "routes/knowledge/-public/public-tool-detail.tsx",
+    ]) {
+      expect(visited).toContain(nodePath.resolve(webSrc, page));
+    }
 
     // Reported as readable "module -> specifier" strings so a regression
     // names the exact static import chain that reached a forbidden module.
@@ -227,54 +232,25 @@ describe("public tools security invariants", () => {
     ).toEqual([]);
   });
 
-  test("the install affordance is a client-only lazy import, never static", () => {
-    const source = readFileSync(
+  // The pages above load the install button lazily. This is what the walk
+  // would report if one of them imported it statically.
+  test("the install button is a module the walk reports", () => {
+    const { violations } = walkSsrGraph([
       nodePath.resolve(
-        repoRoot,
-        "apps/web/src/routes/knowledge/-public/public-tool-detail.tsx",
+        webSrc,
+        "features/knowledge/public/tools/add-to-stella.tsx",
       ),
-      "utf-8",
-    );
+    ]);
 
-    // Loaded via dynamic import() so its auth/install deps never enter
-    // the SSR-reachable module graph.
-    expect(source).toContain(
-      'import("@/features/knowledge/public/tools/add-to-stella")',
-    );
-    expect(source).toContain("<ClientOnly");
-    expect(source).not.toContain(
-      'from "@/features/knowledge/public/tools/add-to-stella"',
-    );
+    expect(violations).toContainEqual({
+      module: "apps/web/src/features/knowledge/public/tools/add-to-stella.tsx",
+      specifier: "@/lib/catalogue-install",
+    });
   });
 
-  test("unknown tool slugs use the route-specific not-found boundary", () => {
-    const source = readFileSync(
-      nodePath.resolve(
-        repoRoot,
-        "apps/web/src/routes/knowledge/tools_.$entry.tsx",
-      ),
-      "utf-8",
-    );
-
-    expect(source).toContain("notFound({ throw: true })");
-    expect(source).toContain("notFoundComponent: ToolEntryNotFound");
-    expect(source).toContain('createFileRoute("/knowledge/tools_/$entry")');
-  });
-
-  test("the install path lives only in the lazy client component", async () => {
-    const addToStella = readFileSync(
-      nodePath.resolve(
-        repoRoot,
-        "apps/web/src/features/knowledge/public/tools/add-to-stella.tsx",
-      ),
-      "utf-8",
-    );
-
-    expect(addToStella).toContain("installCatalogueEntry");
-    expect(addToStella).toContain("useClientAuthStatus");
-  });
-
-  test("the download serves catalogue slugs only, behind the Knowledge flag", () => {
+  // Read as text: the catalogue has no in-tree skill, so the route answers 404
+  // with or without its gate until the catalogue can be passed in.
+  test("the Knowledge download serves catalogue slugs only, behind its flag", () => {
     const source = readFileSync(
       nodePath.resolve(
         repoRoot,

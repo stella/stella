@@ -4,6 +4,8 @@
 // `<!-- guide: … -->` coaching comments, is edited as-is: the hybrid editor
 // shows HTML comments in place, so no lossy rewrite is needed.
 
+import { markdownFrontmatterEnd } from "@stll/skills/frontmatter-fence";
+
 type SplitBody = {
   /** Frontmatter block including the closing `---` and trailing newline, or "". */
   frontmatter: string;
@@ -13,17 +15,14 @@ type SplitBody = {
 
 export const splitFrontmatter = (raw: string): SplitBody => {
   // Normalize CRLF so the fence detection works for files authored on Windows.
-  // The editor emits LF, so the normalized form is also what gets stored back.
+  // The editor emits LF, so an edited text is stored back in that form.
   const lf = raw.replaceAll("\r\n", "\n");
-  if (!lf.startsWith("---\n")) {
-    return { frontmatter: "", content: lf };
-  }
-  const end = lf.indexOf("\n---", 4);
-  if (end === -1) {
+  const end = markdownFrontmatterEnd(lf);
+  if (end === null) {
     return { frontmatter: "", content: lf };
   }
   // Include the closing fence line and the blank line after it, when present.
-  let cut = end + "\n---".length;
+  let cut = end;
   if (lf[cut] === "\n") {
     cut += 1;
   }
@@ -33,14 +32,20 @@ export const splitFrontmatter = (raw: string): SplitBody => {
   return { frontmatter: lf.slice(0, cut), content: lf.slice(cut) };
 };
 
-/** Stored markdown → what the editor opens: frontmatter stripped. */
+/** Stored markdown → what the editor opens and a page shows: no frontmatter. */
 export const toEditorMarkdown = (raw: string): string =>
   splitFrontmatter(raw).content;
 
 /**
  * Editor markdown → stored markdown: original frontmatter re-prepended. It is
  * preserved verbatim because the authoritative metadata lives in DB columns
- * (edited via the form fields), not in the body.
+ * (edited via the form fields), not in the body. An unchanged text stays as it
+ * is stored, line ends included.
  */
-export const toStoredMarkdown = (editorMarkdown: string, raw: string): string =>
-  `${splitFrontmatter(raw).frontmatter}${editorMarkdown}`;
+export const toStoredMarkdown = (
+  editorMarkdown: string,
+  raw: string,
+): string => {
+  const { content, frontmatter } = splitFrontmatter(raw);
+  return editorMarkdown === content ? raw : `${frontmatter}${editorMarkdown}`;
+};

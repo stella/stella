@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
+import { Heading } from "@stll/ui/heading";
 import {
   BanknoteIcon,
   CogIcon,
@@ -35,7 +36,7 @@ type ToolDetailPanelViewProps = {
   tool: KnowledgeToolDetail;
   onClose: () => void;
   /** `h1` where the tool is the page, not a panel beside one. */
-  titleElement?: "h1" | "h2" | undefined;
+  titleLevel?: 1 | 2 | undefined;
   /** Long-form content after the summary, e.g. a tool's full documentation. */
   body?: ReactNode;
   /** The panel's actions; the footer bar renders only when given. */
@@ -47,7 +48,7 @@ type ToolDetailPanelViewProps = {
 export const ToolDetailPanelView = ({
   tool,
   onClose,
-  titleElement: Title = "h2",
+  titleLevel = 2,
   body,
   footer,
   children,
@@ -146,14 +147,16 @@ export const ToolDetailPanelView = ({
       footer={footer}
       header={
         <>
-          <Title
-            className="text-foreground min-w-0 text-sm font-semibold"
+          <Heading
+            className="min-w-0"
+            level={titleLevel}
+            variant="label"
             dir="auto"
           >
             <TruncatedText>
               {labelKey ? t(labelKey) : tool.displayName}
             </TruncatedText>
-          </Title>
+          </Heading>
           {homepageUrl && (
             <a
               aria-label={t("catalogue.openHomepage")}

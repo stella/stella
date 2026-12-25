@@ -8233,6 +8233,27 @@
         }
       ]
     },
+    "./heading": {
+      "type": "module",
+      "file": "./src/components/heading.d.ts",
+      "exports": [
+        {
+          "name": "HEADING_VARIANT_CLASS_NAMES",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "Heading",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "HeadingVariant",
+          "kind": "type",
+          "space": "type"
+        }
+      ]
+    },
     "./hex-color-picker": {
       "type": "module",
       "file": "./src/components/hex-color-picker.d.ts",
@@ -14737,6 +14758,7 @@
     "./src/components/fluted-glass.d.ts": "declare const VARIANTS: {\n    readonly calm: {\n        readonly mask: \"linear-gradient(to right, var(--foreground) 0%, var(--foreground) 14%, transparent 43%, transparent 62%, var(--foreground) 88%, var(--foreground) 100%)\";\n        readonly opacity: \"opacity-25\";\n    };\n    readonly heavy: {\n        readonly mask: \"none\";\n        readonly opacity: \"opacity-64 dark:opacity-50\";\n    };\n};\nexport type FlutedGlassVariant = keyof typeof VARIANTS;\ntype FlutedGlassProps = {\n    placement?: number;\n    variant?: FlutedGlassVariant;\n};\nexport declare const FlutedGlass: ({ placement, variant, }: FlutedGlassProps) => import(\"react\").JSX.Element;\nexport {};\n",
     "./src/components/form.d.ts": "import { Form as FormPrimitive } from \"@base-ui/react/form\";\nimport type { FormArrangement } from \"./field-classes\";\ntype FormErrors = NonNullable<FormPrimitive.Props[\"errors\"]>;\ntype FormProps = Omit<FormPrimitive.Props, \"className\" | \"render\" | \"style\"> & FormArrangement & {\n    className?: string | undefined;\n    dirty?: boolean;\n    onDiscard?: (() => void) | undefined;\n};\ndeclare const Form: (props: FormProps) => import(\"react\").JSX.Element;\nexport { Form };\nexport type { FormErrors, FormProps };\n",
     "./src/components/frame.d.ts": "import type * as React from \"react\";\ndeclare const Frame: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\ndeclare const FramePanel: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\ndeclare const FrameHeader: ({ className, ...props }: React.ComponentProps<\"header\">) => React.JSX.Element;\ntype FrameTitleTone = \"default\" | \"destructive\";\ndeclare const FrameTitle: ({ className, tone, ...props }: React.ComponentProps<\"div\"> & {\n    tone?: FrameTitleTone | undefined;\n}) => React.JSX.Element;\ndeclare const FrameDescription: ({ className, ...props }: React.ComponentProps<\"div\">) => React.JSX.Element;\ndeclare const FrameFooter: ({ className, ...props }: React.ComponentProps<\"footer\">) => React.JSX.Element;\nexport { Frame, FramePanel, FrameHeader, FrameTitle, FrameDescription, FrameFooter, };\n",
+    "./src/components/heading.d.ts": "import type { ComponentProps } from \"react\";\nexport declare const HEADING_VARIANT_CLASS_NAMES: {\n    readonly display: \"text-3xl font-light tracking-tight\";\n    readonly label: \"text-sm font-medium\";\n    readonly note: \"text-xs font-medium\";\n    readonly section: \"text-base font-medium\";\n    readonly title: \"text-2xl font-light tracking-tight\";\n};\nexport type HeadingVariant = keyof typeof HEADING_VARIANT_CLASS_NAMES;\ndeclare const TONE_CLASS_NAMES: {\n    readonly default: \"text-foreground\";\n    readonly muted: \"text-muted-foreground\";\n};\ntype HeadingProps = ComponentProps<\"h2\"> & {\n    level: 1 | 2 | 3 | 4 | 5 | 6;\n    tone?: keyof typeof TONE_CLASS_NAMES;\n    variant: HeadingVariant;\n};\nexport declare const Heading: ({ className, level, tone, variant, ...props }: HeadingProps) => import(\"react\").JSX.Element;\nexport {};\n",
     "./src/components/hex-color-picker.d.ts": "import type * as React from \"react\";\ntype HexColorPickerLabels = {\n    area: string;\n    areaValue: (value: {\n        brightness: number;\n        saturation: number;\n    }) => string;\n    hue: string;\n};\ntype HexColorPickerProps = {\n    className?: string;\n    color?: string | undefined;\n    labels: HexColorPickerLabels;\n    onChange?: (hex: string) => void;\n};\ndeclare const HexColorPicker: ({ color, onChange, className, labels, }: HexColorPickerProps) => React.JSX.Element;\nexport { HexColorPicker, type HexColorPickerLabels, type HexColorPickerProps };\n",
     "./src/components/highlighted-textarea.d.ts": "import type * as React from \"react\";\ndeclare const HighlightedTextarea: ({ className, id, name, disabled, value, dir, highlightedContent, onScroll, ...props }: HighlightedTextareaProps) => React.JSX.Element;\ntype HighlightedTextareaProps = Omit<React.ComponentProps<\"textarea\">, \"children\" | \"className\" | \"defaultValue\" | \"dir\" | \"style\" | \"value\" | \"wrap\"> & {\n    className?: string;\n    dir?: \"ltr\" | \"rtl\";\n    highlightedContent: React.ReactNode;\n    value: string;\n};\nexport { HighlightedTextarea, type HighlightedTextareaProps };\n",
     "./src/components/horizontal-scroller.d.ts": "import type { ComponentProps } from \"react\";\ntype ScrollDirection = \"ltr\" | \"rtl\";\ntype HorizontalScrollerProps = ComponentProps<\"div\"> & {\n    contentClassName?: string;\n    nextLabel: string;\n    previousLabel: string;\n    viewportClassName?: string;\n};\ntype ScrollState = {\n    canScrollEnd: boolean;\n    canScrollStart: boolean;\n};\nexport declare const HorizontalScroller: ({ children, className, nextLabel, previousLabel, contentClassName, viewportClassName, ...props }: HorizontalScrollerProps) => import(\"react\").JSX.Element;\nexport declare const scrollState: (scrollLeft: number, scrollWidth: number, clientWidth: number, direction: ScrollDirection) => ScrollState;\nexport declare const fitsRow: (scrollWidth: number, rowWidth: number) => boolean;\nexport declare const wheelDeltaPixels: (event: Pick<WheelEvent, \"deltaMode\" | \"deltaY\">, node: Pick<HTMLElement, \"clientWidth\">) => number;\nexport {};\n",

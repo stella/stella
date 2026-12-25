@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { Heading } from "@stll/ui/heading";
 import { IconRow } from "@stll/ui/icon-row";
 import { CpuIcon, GlobeIcon } from "@stll/ui/icons";
 import { ListItemDescription, ListItemMedia } from "@stll/ui/list";
@@ -85,9 +86,9 @@ const FirmSettings = () => {
   }
   return (
     <section className="mt-6 flex flex-col gap-2">
-      <h2 className="text-muted-foreground text-xs font-medium">
+      <Heading level={2} tone="muted" variant="note">
         {t("firmSettings")}
-      </h2>
+      </Heading>
       <div className="bg-card divide-y overflow-hidden rounded-xl border">
         {countries.length === 0 ? null : (
           <IconRow

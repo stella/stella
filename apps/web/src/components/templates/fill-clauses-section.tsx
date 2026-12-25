@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { AiRewriteControl } from "@/components/ai-rewrite-control";
@@ -62,9 +63,9 @@ export const FillClausesSection = ({
   return (
     <section className="flex flex-col gap-2">
       <QueryViewFeedback view={dataView} />
-      <h3 className="text-foreground text-sm font-semibold">
+      <Heading level={3} variant="label">
         {t("common.clauses")}
-      </h3>
+      </Heading>
       <ul className="flex flex-col gap-2">
         {slots.map((slot) => (
           <ClauseFillItem

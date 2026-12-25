@@ -103,17 +103,17 @@ describe("tools catalogue controls", () => {
 
 describe("tool detail panel", () => {
   test("names the tool once, at the level its place gives it", () => {
-    const titled = (titleElement?: "h1") =>
+    const titled = (titleLevel?: 1) =>
       render(
         <ToolDetailPanelView
           onClose={() => undefined}
-          titleElement={titleElement}
+          titleLevel={titleLevel}
           tool={DETAIL}
         />,
       );
     expect(titled()).toMatch(/<h2[^>]*>.*Registry.*<\/h2>/u);
     expect(titled()).not.toContain("<h1");
-    expect(titled("h1")).toMatch(/<h1[^>]*>.*Registry.*<\/h1>/u);
+    expect(titled(1)).toMatch(/<h1[^>]*>.*Registry.*<\/h1>/u);
   });
 
   test("shows long-form content and the footer only when given", () => {
