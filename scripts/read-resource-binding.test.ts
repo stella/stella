@@ -599,6 +599,24 @@ describe("a read declaration against its handler", () => {
     ).toEqual([]);
   });
 
+  test("a reason stands for the organization's events of a type the matter hears itself", () => {
+    const declared = (resource: string, reads: string) => `
+  // Organization events left out for ${resource}: the client is shown as it was filed.
+  { resources: [RESOURCE_TYPE.ENTITY, ${reads}], scope: { type: "workspace", workspaceId: id } },`;
+    expect(
+      problemsOf(declared("contact", "RESOURCE_TYPE.CONTACT"), [
+        "entities",
+        "contacts",
+      ]),
+    ).toEqual([]);
+    expect(problemsOf(declared("contact", ""), ["entities"])).toEqual([
+      "stale organization contact",
+    ]);
+    expect(
+      problemsOf(declared("user", "RESOURCE_TYPE.USER"), ["entities", "user"]),
+    ).toEqual(["unheard user", "stale organization user"]);
+  });
+
   test("an announcement whose type cannot be read is refused", () => {
     expect(() =>
       audiencesOf({

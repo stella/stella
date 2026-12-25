@@ -7,6 +7,11 @@
 //
 //   // Not refreshed by contact: the list names the client as it was filed.
 //
+// Some types are announced to a matter and to the organization, each for its
+// own saves. A matter's read the organization's saves leave as it is says:
+//
+//   // Organization events left out for workspace: no matter's status is shown.
+//
 // Naming a type no table stands for is fine; so is one more than needed.
 import type { AnnouncedAudiences } from "./announced-audiences";
 import type { HandlerReads } from "./handler-table-reads";
@@ -30,6 +35,8 @@ export type ReadDeclaration = {
   routes: readonly string[];
   /** Resource type to the reason written beside the declaration. */
   gaps: ReadonlyMap<string, string>;
+  /** The same for the organization's events of a type the matter's carry too. */
+  organizationGaps: ReadonlyMap<string, string>;
 };
 
 export type BindingProblem = {
@@ -51,20 +58,35 @@ export const NOT_REFRESHED = /\/\/ Not refreshed by (\w+): ([^\n]*\S)/gu;
 
 /** A resource type named in a list the events that carry it never reach. */
 const unheardProblems = (
-  matterReads: readonly MatterReads[],
+  {
+    matterReads,
+    organizationGaps,
+  }: Pick<ReadDeclaration, "matterReads" | "organizationGaps">,
   audiences: AnnouncedAudiences,
 ): BindingProblem[] => {
   const problems = new Map<string, BindingProblem>();
+  const explained = new Set<string>();
   const unheard = (resource: string, message: string) => {
     const key = `unheard ${resource}`;
     problems.set(key, { key, message });
   };
   for (const { organizationReads, resources } of matterReads) {
     for (const resource of resources.difference(organizationReads)) {
-      if (audiences.get(resource)?.has("wider") === true) {
+      const audience = audiences.get(resource);
+      if (audience?.has("wider") !== true) {
+        continue;
+      }
+      if (!audience.has("matter")) {
         unheard(
           resource,
-          `names ${resource} in \`resources\` alone, but the organization's events carry it too: name it in \`organizationReads\``,
+          `names ${resource} in \`resources\`, but only the organization's events carry it: name it in \`organizationReads\``,
+        );
+      } else if (organizationGaps.has(resource)) {
+        explained.add(resource);
+      } else {
+        unheard(
+          resource,
+          `names ${resource} in \`resources\` alone, but the organization's events carry it too: name it in \`organizationReads\` as well`,
         );
       }
     }
@@ -77,8 +99,20 @@ const unheardProblems = (
       }
     }
   }
+  for (const resource of organizationGaps.keys()) {
+    if (!explained.has(resource)) {
+      const key = `stale organization ${resource}`;
+      problems.set(key, {
+        key,
+        message: `leaves out the organization's events for ${resource}, which it does not hear from the matter alone; remove that comment`,
+      });
+    }
+  }
   return [...problems.values()];
 };
+
+export const ORGANIZATION_LEFT_OUT =
+  /\/\/ Organization events left out for (\w+): ([^\n]*\S)/gu;
 
 type ReadBindingProblemsOptions<THandler> = {
   declaration: ReadDeclaration;
@@ -91,12 +125,13 @@ type ReadBindingProblemsOptions<THandler> = {
 
 export const readBindingProblems = <THandler>({
   audiences,
-  declaration: { gaps, matterReads, resources, routes },
+  declaration,
   handlers,
   readsOf,
   tables,
 }: ReadBindingProblemsOptions<THandler>): BindingProblem[] => {
-  const problems = unheardProblems(matterReads, audiences);
+  const { gaps, resources, routes } = declaration;
+  const problems = unheardProblems(declaration, audiences);
   const lacking = new Map<string, string[]>();
   for (const route of routes) {
     const handler = handlers.get(route);

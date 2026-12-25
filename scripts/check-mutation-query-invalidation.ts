@@ -44,6 +44,7 @@ import {
 import {
   type MatterReads,
   NOT_REFRESHED,
+  ORGANIZATION_LEFT_OUT,
   readBindingProblems,
   type ReadDeclaration,
   routeKey,
@@ -3671,6 +3672,15 @@ const namedMatterReads = (config: Node): MatterReads[] => {
 
 type PlacedReadDeclaration = ReadDeclaration & { lines: number[] };
 
+/** Resource type to reason, from the comments of one form in a declaration. */
+const reasonsIn = (text: string, form: RegExp): Map<string, string> =>
+  new Map(
+    [...text.matchAll(form)].map(([, resource = "", reason = ""]) => [
+      resource,
+      reason,
+    ]),
+  );
+
 /** Every declared read of the web app with the routes its reader calls. */
 export const readDeclarations = (
   census: MutationQueryCensus,
@@ -3736,12 +3746,8 @@ export const readDeclarations = (
         resources: new Set([...resources].map((name) => name.toLowerCase())),
         matterReads: namedMatterReads(reads),
         routes: [...new Set(routes)],
-        gaps: new Map(
-          [...text.matchAll(NOT_REFRESHED)].map(([, resource, reason]) => [
-            resource ?? "",
-            reason ?? "",
-          ]),
-        ),
+        gaps: reasonsIn(text, NOT_REFRESHED),
+        organizationGaps: reasonsIn(text, ORGANIZATION_LEFT_OUT),
         lines: linesOf(module, [reads]),
       });
     };
