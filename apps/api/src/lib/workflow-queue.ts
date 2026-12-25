@@ -90,7 +90,7 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { broadcast } from "@/api/lib/sse";
-import { collectWorkflowTargetIds } from "@/api/lib/workflow-target-queries";
+import { collectWorkflowTargets } from "@/api/lib/workflow-target-queries";
 import {
   authorizeExtractionStart,
   extractionStartIdentity,
@@ -143,7 +143,10 @@ import {
   WORKFLOW_ENTITY_JOB_ATTEMPTS,
   WORKFLOW_ENTITY_JOB_BACKOFF_DELAY_MS,
 } from "@/api/lib/workflow/run-logic";
-import { requireWorkflowFinalizationManifest } from "@/api/lib/workflow/run-state-store";
+import {
+  coveredPropertyIds,
+  requireWorkflowFinalizationManifest,
+} from "@/api/lib/workflow/run-state-store";
 import { runWaitingStarts } from "@/api/lib/workflow/run-waiting-starts";
 import type { PartialAnswerUpdate } from "@/api/lib/workflow/streaming-answer";
 import { prepareBatch } from "@/api/lib/workflow/utils";
@@ -628,15 +631,21 @@ const settledStart = async ({
   }
 };
 
+type EarlierWork = {
+  documents: ReadonlySet<string>;
+  /** The columns every document of the run has been queued for so far. */
+  propertyIds: ReadonlySet<SafeId<"property">>;
+};
+
 /** What a run that is continued has done; null before it queued anything. */
-const readDoneDocuments = async ({
+const readEarlierWork = async ({
   requestId,
   runStateStore,
   workspaceId,
 }: Pick<
   PlanAndEnqueueWorkflowOptions,
   "requestId" | "runStateStore" | "workspaceId"
->): Promise<ReadonlySet<string> | null> => {
+>): Promise<EarlierWork | null> => {
   // The record can be an earlier run's until this one wrote its own manifest.
   const own = await runStateStore.readFinalizationState({
     requestId,
@@ -645,9 +654,13 @@ const readDoneDocuments = async ({
   if (Result.isError(own)) {
     throw own.error;
   }
-  return own.value.status === "available"
-    ? await runStateStore.readCompletedEntityIds(workspaceId)
-    : null;
+  if (own.value.status !== "available") {
+    return null;
+  }
+  return {
+    documents: await runStateStore.readCompletedEntityIds(workspaceId),
+    propertyIds: new Set(coveredPropertyIds(own.value.manifest)),
+  };
 };
 
 /**
@@ -663,20 +676,21 @@ const closePartQueuedRun = async ({
   "extractionRunStore" | "runStateStore"
 > & { runKey: ExtractionRunKey }): Promise<StartWorkflowResult> => {
   const { id: requestId, workspaceId } = runKey;
-  const done = await readDoneDocuments({
+  const earlier = await readEarlierWork({
     requestId,
     runStateStore,
     workspaceId,
   });
-  if (done === null) {
+  if (earlier === null) {
     return { status: "failed" };
   }
+  const total = earlier.documents.size;
   await runStateStore.setTotal({
     runLockTtlSec: RUNNING_LOCK_TTL_SEC,
-    total: done.size,
+    total,
     workspaceId,
   });
-  await extractionRunStore.start({ ...runKey, total: done.size });
+  await extractionRunStore.start({ ...runKey, total });
   return { status: "started" };
 };
 
@@ -834,7 +848,7 @@ const planAndEnqueueWorkflow = async (
     );
     await runStateStore.extendPlanningLease({ runLockTtlSec, workspaceId });
 
-    const targetEntityIds = await collectWorkflowTargetIds({
+    const { freshnessScope, targetEntityIds } = await collectWorkflowTargets({
       inputEntityIds,
       inputOrder,
       scopedDb,
@@ -851,26 +865,29 @@ const planAndEnqueueWorkflow = async (
     const planPropertyIds = executionPlan.flatMap((level) =>
       level.flatMap((batch) => batch.properties.map((p) => p.id)),
     );
-    const isCellScopedRun =
-      inputPropertyIds &&
-      inputPropertyIds.length > 0 &&
-      inputEntityIds &&
-      inputEntityIds.length > 0;
-    const done =
+    const earlier =
       claim === "held"
-        ? await readDoneDocuments({ requestId, runStateStore, workspaceId })
+        ? await readEarlierWork({ requestId, runStateStore, workspaceId })
         : null;
+    // A column added since is missing from the documents already queued, so it
+    // stays stale for the start that asks for it.
+    const uncoveredPropertyIds =
+      earlier === null
+        ? []
+        : planPropertyIds.filter((id) => !earlier.propertyIds.has(id));
     const entityIdsToQueue = targetEntityIds.filter(
-      (entityId) => done?.has(entityId) !== true,
+      (entityId) => earlier?.documents.has(entityId) !== true,
     );
-    const targetCount = (done?.size ?? 0) + entityIdsToQueue.length;
+    const targetCount =
+      (earlier?.documents.size ?? 0) + entityIdsToQueue.length;
     await runStateStore.initializeCompletion({
-      continued: done !== null,
+      continued: earlier !== null,
       manifest: {
         version: 1,
         requestId,
-        freshnessScope: isCellScopedRun ? "cells" : "workspace",
+        freshnessScope,
         propertyIds: planPropertyIds,
+        ...(uncoveredPropertyIds.length > 0 && { uncoveredPropertyIds }),
         serviceTier,
       },
       runLockTtlSec,
@@ -1225,6 +1242,12 @@ export const startWaitingWorkflows = async (
     workspaceId,
     waitingStarts: extractionRuns.waitingStarts,
     announce: () => broadcastWorkflowStatus(workspaceId),
+    releaseMatter: async ({ id }) => {
+      await getRootWorkflowRunStateStore().endRun({
+        requestId: id,
+        workspaceId,
+      });
+    },
     aiSettingsOf: requesterAISettings,
     requesterOf: (waiting) =>
       createRootRunActor(
@@ -1735,6 +1758,8 @@ const failEntity = async ({
     actor,
     extractionRuns,
     entityId: brandPersistedEntityId(data.entityId),
+    // Not read to its end, so its columns stay for the next run.
+    readVersionId: null,
     runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
   });
 };
@@ -1793,6 +1818,8 @@ export const processWorkflowEntityRun = async ({
       actor,
       extractionRuns,
       entityId: brandedEntityId,
+      // Noted with the completion this repeats.
+      readVersionId: null,
       runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
     });
     return;
@@ -1808,7 +1835,29 @@ export const processWorkflowEntityRun = async ({
     return;
   }
 
-  for (let level = 0; level < executionPlan.length; level++) {
+  // One version for the whole document: every level reads and fills it, and it
+  // is what the run says it has read. One that becomes current meanwhile is for
+  // the next run.
+  const document = await actor.inputDb((tx) =>
+    tx.query.entities.findFirst({
+      columns: { currentVersionId: true },
+      where: { id: { eq: brandedEntityId } },
+    }),
+  );
+  const entityVersionId = document?.currentVersionId ?? null;
+  if (entityVersionId === null) {
+    // The document was deleted, so there is nothing to read.
+    await onEntityCompleted({
+      actor,
+      extractionRuns,
+      entityId: brandedEntityId,
+      readVersionId: null,
+      runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
+    });
+    return;
+  }
+
+  for (const [level, batches] of executionPlan.entries()) {
     const isStillCurrentRequest = await isCurrentWorkflowRequest({
       requestId: actor.runId,
       workspaceId: actor.workspaceId,
@@ -1822,8 +1871,7 @@ export const processWorkflowEntityRun = async ({
     // start a new batch (or call onEntityCompleted) after the abort.
     signal.throwIfAborted();
 
-    const batches = executionPlan[level];
-    if (!batches || batches.length === 0) {
+    if (batches.length === 0) {
       continue;
     }
 
@@ -1851,6 +1899,7 @@ export const processWorkflowEntityRun = async ({
           actor,
           admission,
           entityId: brandedEntityId,
+          entityVersionId,
           batch,
           level,
           signal: batchSignal,
@@ -1876,6 +1925,7 @@ export const processWorkflowEntityRun = async ({
     actor,
     extractionRuns,
     entityId: brandedEntityId,
+    readVersionId: entityVersionId,
     runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
   });
 };
@@ -1884,6 +1934,7 @@ type ProcessOneBatchArgs = {
   actor: WorkflowRunActor;
   admission: ModelDispatchAdmission;
   entityId: SafeId<"entity">;
+  entityVersionId: SafeId<"entityVersion">;
   batch: PropertyBatch;
   level: number;
   signal: AbortSignal;
@@ -1970,6 +2021,7 @@ const processOneBatch = async ({
   actor,
   admission,
   entityId,
+  entityVersionId,
   batch: rawBatch,
   level,
   signal,
@@ -1988,18 +2040,21 @@ const processOneBatch = async ({
     return;
   }
 
-  const entityRow = await actor.inputDb((tx) =>
-    tx.query.entities.findFirst({
-      columns: { currentVersionId: true },
-      where: { id: { eq: entityId } },
+  const version = await actor.inputDb((tx) =>
+    tx.query.entityVersions.findFirst({
+      columns: { id: true },
+      where: {
+        id: { eq: entityVersionId },
+        entityId: { eq: entityId },
+        deletedAt: { isNull: true },
+      },
     }),
   );
 
-  if (!entityRow?.currentVersionId) {
-    return; // Entity deleted mid-workflow
+  if (!version) {
+    return; // The document, or this version of it, was deleted mid-workflow
   }
 
-  const entityVersionId = entityRow.currentVersionId;
   const propertyIds = rawBatch.properties.map((p) => p.id);
 
   // Get existing field content for skip logic
@@ -2531,6 +2586,8 @@ type OnEntityCompletedArgs = {
   actor: WorkflowRunActor;
   extractionRuns: ExtractionRunStore;
   entityId: SafeId<"entity">;
+  /** The version read to its end; null where the document was not. */
+  readVersionId: SafeId<"entityVersion"> | null;
   runLockTtlSec: number;
 };
 
@@ -2538,6 +2595,7 @@ const onEntityCompleted = async ({
   actor,
   extractionRuns,
   entityId,
+  readVersionId,
   runLockTtlSec,
 }: OnEntityCompletedArgs) => {
   const { workspaceId, organizationId, runId: requestId } = actor;
@@ -2553,6 +2611,7 @@ const onEntityCompleted = async ({
   // the run to finalize while an entity is still mid-flight.
   const result = await runStateStore.recordEntityCompletion({
     entityId,
+    readVersionId,
     requestId,
     runLockTtlSec,
     workspaceId,
@@ -2745,24 +2804,32 @@ const finishWorkflow = async (
   }
 
   const manifest = manifestResult.value;
-  // Scope gates freshening and nothing else. A cell-scoped run computed one
-  // column for a few entities, so declaring that column workspace-wide fresh
-  // would hide every cell it did not touch from the next sweep.
+  // Scope gates freshening and nothing else. A run for some of the documents
+  // must not declare its columns fresh for the whole matter: that would hide
+  // every cell it did not touch from the next sweep.
   const wasScopedRun = manifest.freshnessScope === "cells";
   const { propertyIds: planPropertyIds } = manifest;
 
   if (!wasScopedRun) {
     // Freshen only the properties that were part of this workflow's
     // plan. Properties created mid-workflow are not in the snapshot, so they
-    // stay stale for the start that asks for them.
+    // stay stale for the start that asks for them, and so does the plan when a
+    // document or a version came after the run read the matter.
     try {
-      await actor.writeDb(async (tx) => {
-        await markPropertiesFresh({
-          tx,
-          workspaceId,
-          propertyIds: planPropertyIds,
-        });
+      const readVersionIds = await runStateStore.readReadVersionIds({
+        requestId,
+        workspaceId,
       });
+      if (readVersionIds !== null) {
+        await actor.writeDb(async (tx) => {
+          await markPropertiesFresh({
+            tx,
+            workspaceId,
+            propertyIds: coveredPropertyIds(manifest),
+            readVersionIds,
+          });
+        });
+      }
     } catch (error: unknown) {
       captureError(
         error,

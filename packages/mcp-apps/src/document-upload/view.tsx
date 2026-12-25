@@ -6,6 +6,7 @@ import { IntlProvider, useTranslations } from "use-intl";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { FileInput } from "@stll/ui/file-input";
+import { Heading } from "@stll/ui/heading";
 import { Label } from "@stll/ui/label";
 import { cn } from "@stll/ui/utils";
 
@@ -32,9 +33,9 @@ const Content = ({ runtime }: DocumentUploadProps) => {
       aria-labelledby="title"
       className="bg-background text-foreground grid gap-3 p-4"
     >
-      <h1 id="title" className="text-base font-semibold">
+      <Heading id="title" level={1} variant="section">
         {t("uploadTitle")}
-      </h1>
+      </Heading>
       <p id="target" className="text-muted-foreground text-sm">
         <BidiText>{snapshot.targetLabel}</BidiText>
       </p>
