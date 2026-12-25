@@ -458,9 +458,7 @@ export const countrySpellingPhrase = ({
 }): string => {
   const includesEu = admitted?.includes(SUPRANATIONAL_REGION) === true;
   const onlyEu =
-    includesEu &&
-    admitted !== undefined &&
-    admitted.every((code) => code === SUPRANATIONAL_REGION);
+    includesEu && admitted.every((code) => code === SUPRANATIONAL_REGION);
   if (onlyEu) {
     return '"EU" (or "European Union")';
   }

@@ -30,25 +30,26 @@ const FORBIDDEN_VALIDATOR_WORDS = [
   "undefined",
 ] as const;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** Validate a normalized object against a simple property JSON Schema. */
 const matchesJsonSchema = (
   schema: Record<string, unknown>,
   value: unknown,
 ): boolean => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     return false;
   }
   const props = schema["properties"];
   if (typeof props !== "object" || props === null) {
     return true;
   }
-  const record = value as Record<string, unknown>;
-  for (const [key, propSchema] of Object.entries(props)) {
-    if (typeof propSchema !== "object" || propSchema === null) {
+  for (const [key, prop] of Object.entries(props)) {
+    if (!isRecord(prop)) {
       continue;
     }
-    const prop = propSchema as Record<string, unknown>;
-    const entry = record[key];
+    const entry = value[key];
     if (Array.isArray(prop["enum"]) && !prop["enum"].includes(entry)) {
       return false;
     }
@@ -191,7 +192,9 @@ describe("wordSchemaRefusal properties", () => {
                 true,
               );
               expect<readonly unknown[]>(admitted).toContain(
-                (normalized.value as Record<string, unknown>)["country"],
+                isRecord(normalized.value)
+                  ? normalized.value["country"]
+                  : undefined,
               );
             }
           }
@@ -210,7 +213,9 @@ describe("wordSchemaRefusal properties", () => {
                 true,
               );
               expect<readonly unknown[]>(admitted).toContain(
-                (normalized.value as Record<string, unknown>)["country"],
+                isRecord(normalized.value)
+                  ? normalized.value["country"]
+                  : undefined,
               );
             }
           }

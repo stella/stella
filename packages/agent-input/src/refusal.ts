@@ -316,6 +316,15 @@ const unknownParameterDetails = (
   };
 };
 
+/** The sentence without the marks that end it. */
+const withoutEndMarks = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && ".!?".includes(text.charAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};
+
 const endSentence = (text: string): string => {
   const trimmed = text.trim();
   if (trimmed.length === 0) {
@@ -574,12 +583,13 @@ const formatUnionTypeSpec = (
   }
   const literals = nonNull.map(singleLiteralOf);
   if (nonNull.length > 0 && literals.every((l) => l.has)) {
-    return `one of: ${formatCappedList(literals, (l) => (l.has ? formatLiteral(l.value) : ""))}`;
+    return `one of: ${formatCappedList(literals, (l) => formatLiteral(l.value))}`;
   }
   if (nonNull.length > 0 && nonNull.every((b) => b["type"] === "object")) {
     const shapes = nonNull.map(formatObjectBranchShape);
-    if (shapes.length === 2) {
-      return `either ${shapes[0]} or ${shapes[1]}`;
+    const [first, second, ...others] = shapes;
+    if (first !== undefined && second !== undefined && others.length === 0) {
+      return `either ${first} or ${second}`;
     }
     return `one of: ${formatCappedList(shapes, (s) => s, 4).replaceAll(", ", " | ")}`;
   }
@@ -826,7 +836,7 @@ const refusalIssueTarget = (issue: RefusalInputIssue): string => {
     issue.reason !== AGENT_INPUT_REFUSAL_REASON.unknownParameter &&
     issue.declaredMessage !== undefined &&
     issue.declaredMessage.trim().length > 0
-      ? issue.declaredMessage.trim().replace(/[.!?]+$/u, "")
+      ? withoutEndMarks(issue.declaredMessage.trim())
       : undefined;
   if (issue.path.length > 0) {
     if (declared !== undefined) {

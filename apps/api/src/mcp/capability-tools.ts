@@ -140,6 +140,7 @@ import {
   featureDisabledHint,
   getWorkspaceStatus,
   invalidCursorResult,
+  issuePathKeys,
   MAX_LIST_LIMIT,
   MAX_TOOL_NAME_CHARS,
   MCP_INTERNAL_ERROR_HINT,
@@ -711,13 +712,7 @@ const issuesAt = async ({
       const issuePath = joinDot(path, v.getDotPath(issue) ?? "");
       if (isUnknownKeyIssue(issue)) {
         const rel = relativePartPath(issuePath, part);
-        const rawKeys = (issue.path ?? [])
-          .map((item) => item.key)
-          .filter(
-            (key): key is string | number =>
-              typeof key === "string" || typeof key === "number",
-          )
-          .map(String);
+        const rawKeys = issuePathKeys(issue);
         const unknownKey = rawKeys.at(-1) ?? rel;
         const parentPath = rawKeys.slice(0, -1).join(".");
         const worded = wordSchemaRefusal(advertised, [

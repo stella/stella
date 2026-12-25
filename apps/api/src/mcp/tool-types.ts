@@ -596,7 +596,7 @@ export type InternalToolErrorResult = {
  * dispatch boundary that owns the tool's served input schema must word it
  * through `wordToolResponse` / `wordToolValidationError` first.
  */
-export type InternalToolUnwordedValidationError = {
+type InternalToolUnwordedValidationError = {
   type: "unworded_validation";
   issues: RefusalInputIssues;
   extraHint?: string | undefined;

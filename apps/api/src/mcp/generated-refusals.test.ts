@@ -68,7 +68,7 @@ const readEnvelope = (
 ): ToolErrorEnvelope => {
   expect(result.isError).toBe(true);
   const first = result.content.at(0);
-  if (first === undefined || first.type !== "text") {
+  if (first?.type !== "text") {
     throw new Error("Expected a text error envelope");
   }
   const parsed: unknown = JSON.parse(first.text);

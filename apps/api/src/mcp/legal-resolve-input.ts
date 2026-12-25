@@ -90,25 +90,15 @@ export const resolveLawArgsSchema = nullAsAbsent(
 );
 
 /**
- * Each resolver reads a country itself so an unsupported or unrecognized one
- * still answers `country_unavailable`, while the annotation carries the
- * admitted list from `PUBLIC_COUNTRY_CAPABILITIES` for generated refusals.
+ * The resolver reads a country itself, so an unsupported or unrecognized one
+ * still answers `country_unavailable`; the annotation names the admitted ones
+ * for generated refusals.
  */
 export const RESOLVE_DECISION_INPUT_NORMALIZATION = {
   country: {
     ...countryNormalization({
       spelling: "alpha-3",
       admitted: publicCountriesFor("caseLaw", "identity"),
-    }),
-    invalidValueDisposition: "handler-owned",
-  },
-} as const;
-
-export const RESOLVE_LAW_INPUT_NORMALIZATION = {
-  country: {
-    ...countryNormalization({
-      spelling: "alpha-3",
-      admitted: publicCountriesFor("legislation", "search"),
     }),
     invalidValueDisposition: "handler-owned",
   },

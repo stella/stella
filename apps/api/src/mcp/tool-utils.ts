@@ -649,6 +649,20 @@ export const isValibotDefaultMessage = ({
 const hasDeclaredValibotMessage = (issue: v.BaseIssue<unknown>): boolean =>
   isIssuedCursorCheck(issue) || !isValibotDefaultMessage(issue);
 
+/** The keys on an issue's path, outermost first. */
+export const issuePathKeys = ({ path }: v.BaseIssue<unknown>): string[] => {
+  const keys: string[] = [];
+  if (path === undefined) {
+    return keys;
+  }
+  for (const { key } of path) {
+    if (typeof key === "string" || typeof key === "number") {
+      keys.push(String(key));
+    }
+  }
+  return keys;
+};
+
 /**
  * Extract path and closed reason from Valibot issues without carrying raw
  * validator text. Any issue whose message differs from the exact default
@@ -661,15 +675,7 @@ export const extractValibotIssues = (
   pathAliases: Readonly<Record<string, string>> = {},
 ): RefusalInputIssues => {
   const toIssue = (issue: v.BaseIssue<unknown>): RefusalInputIssue => {
-    const pathItems = issue.path ?? [];
-    const rawKeys = pathItems
-      .map((item) => item.key)
-      .filter(
-        (key): key is string | number =>
-          typeof key === "string" || typeof key === "number",
-      )
-      .map(String);
-    const [firstKey, ...restKeys] = rawKeys;
+    const [firstKey, ...restKeys] = issuePathKeys(issue);
     const aliasedFirst =
       firstKey === undefined ? undefined : (pathAliases[firstKey] ?? firstKey);
     const aliasedKeys =

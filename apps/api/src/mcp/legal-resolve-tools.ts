@@ -15,9 +15,9 @@ import type { resolveLawCitation } from "@/api/handlers/legal-resolve/law";
 import { LAW_READ_SCOPE } from "@/api/handlers/legal-resolve/scope";
 import { mcpCaseLawReadingLanguages } from "@/api/mcp/case-law-reading-languages";
 
+import { countryNormalization } from "./input-schemas";
 import {
   RESOLVE_DECISION_INPUT_NORMALIZATION,
-  RESOLVE_LAW_INPUT_NORMALIZATION,
   resolveDecisionArgsSchema,
   resolveLawArgsSchema,
 } from "./legal-resolve-input";
@@ -61,9 +61,9 @@ const defaultResolveLawCitation: typeof resolveLawCitation = async (...input) =>
     await import("@/api/handlers/legal-resolve/law")
   ).resolveLawCitation(...input);
 
-const supportedLawCountries = PUBLIC_COUNTRIES.filter(
+const admittedLawCountries = PUBLIC_COUNTRIES.filter(
   (country) => PUBLIC_COUNTRY_CAPABILITIES[country].legislation === "admitted",
-).join(", ");
+);
 
 const common = {
   consumesServices: false,
@@ -105,10 +105,16 @@ const LEGAL_RESOLVE_TOOL_DEFINITIONS = [
       readOnlyHint: true,
       openWorldHint: false,
     },
-    description: `Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: ${supportedLawCountries}; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.`,
+    description: `Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: ${admittedLawCountries.join(", ")}; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.`,
     inputSchema: resolveLawArgsSchema,
     inputNormalization: {
-      ...RESOLVE_LAW_INPUT_NORMALIZATION,
+      country: {
+        ...countryNormalization({
+          spelling: "alpha-3",
+          admitted: admittedLawCountries,
+        }),
+        invalidValueDisposition: "handler-owned",
+      },
       as_of: { kind: AGENT_INPUT_NORMALIZATION_KIND.date, bound: "start" },
     },
   }),
