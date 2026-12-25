@@ -2015,16 +2015,6 @@ export const createApprovalHarness = ({
         } finally {
           fetchInstallation.restore();
           provider.restore();
-          handlers.clear();
-          recordings.clear();
-          bufferedViews.clear();
-          delivered.clear();
-          runSettlements.clear();
-          // Under `bun --smol` JSC's collector lags behind PGlite wire-buffer
-          // and QuickJS typed-array backing stores across back-to-back
-          // conversations (see `property-run-reclaim.ts`); reclaim before the
-          // next test allocates another conversation.
-          Bun.gc(true);
         }
         if (turnSettlementFailures.size > 0) {
           panic(
