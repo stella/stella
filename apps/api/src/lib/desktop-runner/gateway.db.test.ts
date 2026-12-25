@@ -2301,6 +2301,67 @@ describe("runs whose access ended", () => {
     expect((await back.receive("welcome")).resume).toEqual([]);
     await back.close();
   });
+
+  test("ending access and run.finished from the app store one outcome in either order", async () => {
+    // App ends first: run.finished(cancelled) arrives before the server ends access.
+    const appFirst = await newMember();
+    const firstComputer = await computerAtWork(
+      appFirst.account,
+      appFirst.credential,
+    );
+    firstComputer.desktop.send({
+      type: "run.finished",
+      runId: firstComputer.runId,
+      seq: 2,
+      outcome: "cancelled",
+      harnessSessionId: null,
+    });
+    await firstComputer.desktop.receive("ack", ofRun(firstComputer.runId));
+    await turnOff(appFirst.account);
+    await first.gateway.sweep();
+    expect(await runState(firstComputer.runId, appFirst.account)).toMatchObject(
+      {
+        state: "finished",
+        outcome: "cancelled",
+        lostReason: null,
+      },
+    );
+    await firstComputer.desktop.close();
+
+    // Server ends first: endRunsWithoutAccess marks lost, and an in-flight
+    // run.finished(cancelled) before the socket closes does not overwrite it.
+    const serverFirst = await newMember();
+    const secondComputer = await computerAtWork(
+      serverFirst.account,
+      serverFirst.credential,
+    );
+    await turnOff(serverFirst.account);
+    await endRunsWithoutAccess({
+      db: gatewayDb,
+      doorbell: {
+        ...createLocalDoorbell(),
+        ring: () => {},
+      },
+      runBell: undefined,
+      owner: serverFirst.account,
+      now: now(),
+    });
+    secondComputer.desktop.send({
+      type: "run.finished",
+      runId: secondComputer.runId,
+      seq: 2,
+      outcome: "cancelled",
+      harnessSessionId: null,
+    });
+    await secondComputer.desktop.closed;
+    expect(
+      await runState(secondComputer.runId, serverFirst.account),
+    ).toMatchObject({
+      state: "lost",
+      outcome: null,
+      lostReason: "turned_off_by_member",
+    });
+  });
 });
 
 /** Fake timers that remember which handles are still scheduled. */

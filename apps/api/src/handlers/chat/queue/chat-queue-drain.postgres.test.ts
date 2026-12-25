@@ -496,6 +496,48 @@ if (!databaseUrl || !enabled) {
       }
     });
 
+    test("a message held as computer-away leaves that hold for a refusal once agents are turned off", async () => {
+      const fixture = await seedThread(CODEX, "full_auto", "on");
+      try {
+        await enqueue(fixture, undefined);
+        const first = drainerWith(NO_COMPUTER);
+        await first.drainer.drain(fixture.threadId);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.computerAway,
+        );
+
+        await db
+          .delete(featureEnrolments)
+          .where(eq(featureEnrolments.organizationId, fixture.organizationId));
+
+        const routed: ChatLocalRunTarget[] = [];
+        const sent: unknown[] = [];
+        const drainer = createChatQueueDrainer({
+          send: asTestRaw<ChatQueueDrainDependencies["send"]>(async () => {
+            sent.push("refused");
+            return await Promise.resolve(
+              status(403, { code: "feature_disabled" }),
+            );
+          }),
+          routeLocalRun: async ({ target }) => {
+            routed.push(target);
+            return await Promise.resolve(Result.ok(ROUTED));
+          },
+          signal: new AbortController().signal,
+        });
+
+        await drainer.drain(fixture.threadId);
+
+        expect(routed).toEqual([]);
+        expect(sent).toEqual(["refused"]);
+        expect(await holdOf(fixture.threadId)).toBe(
+          CHAT_QUEUE_HOLD_REASON.sendRefused,
+        );
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
     test("a message queued for stella runs there on a thread that runs on a computer", async () => {
       const fixture = await seedThread(CODEX);
       try {

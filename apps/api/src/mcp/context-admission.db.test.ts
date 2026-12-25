@@ -10,6 +10,7 @@ import {
 import { and, eq } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { createTestClock } from "@stll/test-kit";
 
 import { member, organizationTwoFactorPolicy } from "@/api/db/auth-schema";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -36,6 +37,7 @@ beforeAll(async () => {
 });
 afterAll(async () => await releaseAgentAuthTestDb());
 
+const clock = createTestClock();
 const unique = () => Bun.randomUUIDv7().replaceAll("-", "");
 
 const authenticateSession = async ({
@@ -151,9 +153,21 @@ describe("resolveMcpSessionContext database admission", () => {
       orgName: `Run Law ${unique()}`,
       orgSlugPrefix: "run-law",
     });
+    const departing = await createHumanSession({
+      email: `run-member-${unique()}@stella.dev`,
+      orgName: `Departing Law ${unique()}`,
+      orgSlugPrefix: "departing-law",
+    });
     const request = new Request("http://localhost/mcp", { method: "POST" });
     const organizationId = toSafeId<"organization">(owner.organizationId);
-    const userId = toSafeId<"user">(owner.userId);
+    const userId = toSafeId<"user">(departing.userId);
+    await db.insert(member).values({
+      id: `member-${unique()}`,
+      organizationId,
+      userId,
+      role: "member",
+      createdAt: new Date(clock.now()),
+    });
     // The token a computer holds for its run: nothing takes it back.
     const { token } = await mintAgentRunToken({
       kind: "desktop_chat",

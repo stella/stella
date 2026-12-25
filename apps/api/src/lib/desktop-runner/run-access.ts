@@ -32,6 +32,7 @@ import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import { featurePrerequisiteClosure } from "@/api/lib/feature-access/prerequisites";
 import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 /**
  * A run works on a member's computer only while the member is in the
@@ -65,8 +66,8 @@ type ComputersWithOpenRunsOptions = {
 const computersWithOpenRuns = async (
   db: Pick<DesktopRunnerDb, "select">,
   { owner, after = null, limit }: ComputersWithOpenRunsOptions,
-) =>
-  await db
+) => {
+  const rows = await db
     .select({
       userId: runner.userId,
       organizationId: runner.organizationId,
@@ -129,6 +130,11 @@ const computersWithOpenRuns = async (
       asc(runner.deviceJkt),
     )
     .limit(limit);
+  return rows.map((row) => ({
+    ...row,
+    userId: brandPersistedUserId(row.userId),
+  }));
+};
 
 type ComputerAccess = Awaited<ReturnType<typeof computersWithOpenRuns>>[number];
 

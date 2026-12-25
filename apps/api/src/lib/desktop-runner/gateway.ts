@@ -358,10 +358,10 @@ const buildSessionContext = (
     random,
     timing,
   }: {
-    limits: typeof DESKTOP_RUNNER_LIMITS;
+    limits: DesktopRunnerLimits;
     now: () => Date;
     random: () => number;
-    timing: typeof DESKTOP_RUNNER_TIMING;
+    timing: DesktopRunnerTiming;
   },
 ) => ({
   db: options.db,

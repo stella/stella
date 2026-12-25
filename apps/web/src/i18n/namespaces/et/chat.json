@@ -560,7 +560,7 @@
       "errorToolsUnavailable": "Teie arvutis töötav programmeerimisagent ei saanud ühendust rakenduse stella tööriistadega, seega seda vastust ei käivitatud. Veenduge, et teie arvuti saab ühenduse rakendusega stella, ning proovige uuesti.",
       "errorTurnedOff": "Valik „Agendid teie arvutis“ lülitati välja, seega agent peatus. Lülitage see seadetes sisse ja proovige uuesti.",
       "errorUnavailable": "Teie arvuti lõpetas selle vastuse töötlemise. Veenduge, et stella desktop on avatud ja ühendatud, ning proovige uuesti.",
-      "errorUnlinked": "Teie arvuti ühendus stellaga katkestati, seega sealne agent peatus. Ühendage arvuti stella desktopis uuesti ja proovige uuesti.",
+      "errorUnlinked": "Teie arvuti ühendus rakendusega stella katkestati, seega sealne agent peatus. Ühendage arvuti stella desktopis uuesti ja proovige uuesti.",
       "filesNotShared": "Failid, mida ei õnnestunud jagada, jäävad teie arvutisse: {fileNames}",
       "folderApprovalDescription": "Lubage agendil {harness} töötada teie arvuti kaustas „{folder}“. See saab seal faile lugeda, muuta ja kustutada ning manustatud failid kopeeritakse sinna.",
       "folderApprove": "Luba kaustas {folder}",
