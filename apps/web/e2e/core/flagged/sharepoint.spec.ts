@@ -25,6 +25,7 @@ import {
 import { test } from "../../helpers/own-organization-test";
 import type { ApiOk } from "../../helpers/route-mock";
 import { openSavedView } from "../../helpers/saved-views";
+import { expectSharepointOff } from "../../helpers/sharepoint-off";
 import { allowOnlyStackRequests } from "../../helpers/stack-only-network";
 import { expect } from "../../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../../helpers/wait-budgets";
@@ -152,6 +153,7 @@ test(
   "a SharePoint file is imported, kept up to date, never overwritten, and closed off by disconnecting",
   { tag: CORE_WORKFLOW.sharepoint },
   async ({ browserErrors, page, request }) => {
+    expectSharepointOff(browserErrors);
     const matter = await createTestWorkspace(request, "sharepoint-sync-matter");
     const matterPath = `/workspaces/${matter.id}/${matter.viewId}`;
     const stoppedOrigins = await allowOnlyStackRequests(page.context(), {

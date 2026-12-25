@@ -19,6 +19,7 @@ import {
 } from "../../helpers/folio-collaboration";
 import { test } from "../../helpers/own-organization-test";
 import { openBrowserOf } from "../../helpers/people";
+import { expectSharepointOff } from "../../helpers/sharepoint-off";
 import { expect } from "../../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../../helpers/wait-budgets";
 import { createTestWorkspace } from "../../helpers/workspace";
@@ -46,6 +47,7 @@ test(
   "two people write one document, one of them offline, and leave one version",
   { tag: CORE_WORKFLOW.editTogether },
   async ({ browser, browserErrors, colleague, page, request }) => {
+    expectSharepointOff(browserErrors);
     const matter = await createTestWorkspace(request, "edit-together", {
       memberUserIds: [colleague.userId],
     });

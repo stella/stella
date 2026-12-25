@@ -7,6 +7,7 @@ import { readOrganizationSession } from "../../helpers/member-test";
 import { test } from "../../helpers/own-organization-test";
 import { openBrowserOf } from "../../helpers/people";
 import type { ApiOk } from "../../helpers/route-mock";
+import { expectSharepointOff } from "../../helpers/sharepoint-off";
 import { nameSignedInUser } from "../../helpers/sign-in";
 import { expect } from "../../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../../helpers/wait-budgets";
@@ -24,6 +25,7 @@ test(
   "work with a hard deadline passes to a colleague, who confirms it, and each change keeps its reason",
   { tag: CORE_WORKFLOW.workHandover },
   async ({ browser, browserErrors, colleague, page, request }) => {
+    expectSharepointOff(browserErrors);
     await nameSignedInUser(colleague.api, COLLEAGUE);
     const { user: owner } = await readOrganizationSession(request);
     const matter = await createTestWorkspace(request, "defence-filing", {

@@ -8,6 +8,7 @@ import { test } from "../../helpers/own-organization-test";
 import { readPdfPages } from "../../helpers/pdf";
 import type { ApiOk } from "../../helpers/route-mock";
 import { openSavedView } from "../../helpers/saved-views";
+import { expectSharepointOff } from "../../helpers/sharepoint-off";
 import { openSubmenu } from "../../helpers/submenu";
 import { expect } from "../../helpers/test";
 import {
@@ -29,7 +30,8 @@ const LETTER = Buffer.from(
 test(
   "a letter no browser can show becomes readable through its PDF copy, and the original stays",
   { tag: CORE_WORKFLOW.filePdfCopy },
-  async ({ page, request }) => {
+  async ({ browserErrors, page, request }) => {
+    expectSharepointOff(browserErrors);
     // timeout: a background worker converts the letter between two visits
     test.setTimeout(120_000);
     const matter = await createTestWorkspace(request, "spare-keys");
