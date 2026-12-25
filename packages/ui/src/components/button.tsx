@@ -13,6 +13,7 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { panic } from "better-result";
 
+import { CornerDownLeftIcon } from "../icons";
 import {
   blockDisabledActivation,
   blockDisabledKeyActivation,
@@ -294,6 +295,13 @@ type ButtonProps = Omit<ButtonContract, "children" | "disabled"> & {
   layout?: keyof typeof BUTTON_LAYOUT_CLASS_NAMES;
   tooltip?: ReactNode;
   /**
+   * Whether Enter in the field beside the button sends what is written there
+   * now: pass whether the field holds something to send. The button then ends
+   * in the Enter arrow and says so to assistive technology, except while it
+   * cannot act.
+   */
+  enterSends?: boolean | undefined;
+  /**
    * Why the button cannot act right now, in the reader's terms ("Type a
    * message to send it."). While `disabled`, it is the button's tooltip, in
    * place of `tooltip`, and the button stays hoverable and focusable
@@ -383,6 +391,7 @@ const Button = (buttonProps: ButtonProps) => {
     icon,
     children,
     disabled,
+    enterSends,
     disabledReason,
     pressableWhenDisabled,
     tooltip,
@@ -418,6 +427,12 @@ const Button = (buttonProps: ButtonProps) => {
   const isAccessibleDisabled =
     disposition === BUTTON_DISPOSITION.accessibleDisabled;
   const isActivationPreservingDisabled = accessibleDisabled !== undefined;
+  const enterKey = enterKeyParts({
+    disabled,
+    disposition,
+    enterSends,
+    loading,
+  });
   const blocksActivation =
     isAccessibleDisabled &&
     (pressableWhenDisabled !== true || loading === true);
@@ -429,9 +444,14 @@ const Button = (buttonProps: ButtonProps) => {
   const defaultProps = {
     children: buttonContent({
       icon,
-      label: cutsLabel({ layout, size, variant })
-        ? containedLabel(children)
-        : children,
+      label: (
+        <>
+          {cutsLabel({ layout, size, variant })
+            ? containedLabel(children)
+            : children}
+          {enterKey.arrow}
+        </>
+      ),
       loading,
     }),
     className: cn(
@@ -453,6 +473,7 @@ const Button = (buttonProps: ButtonProps) => {
     "data-slot": "button",
     "data-pressed": selected === true ? "" : undefined,
     "aria-busy": loading || undefined,
+    "aria-keyshortcuts": enterKey.shortcut,
     ...(isAccessibleDisabled || isActivationPreservingDisabled
       ? { "aria-disabled": true, "data-disabled": "", tabIndex: 0 }
       : { disabled: disposition === BUTTON_DISPOSITION.nativeDisabled }),
@@ -495,6 +516,39 @@ const Button = (buttonProps: ButtonProps) => {
     </>
   );
 };
+
+/** Hidden where there is no keyboard to press it on. */
+const ENTER_ARROW = (
+  <CornerDownLeftIcon
+    aria-hidden
+    className="opacity-70 pointer-coarse:hidden"
+    data-slot="button-enter-arrow"
+  />
+);
+
+/**
+ * How a button says that Enter presses it. The arrow stays while loading, so
+ * the button holds its width; the shortcut is announced only while it acts.
+ */
+function enterKeyParts({
+  disabled,
+  disposition,
+  enterSends,
+  loading,
+}: {
+  disabled: boolean | undefined;
+  disposition: ReturnType<typeof resolveButtonDisposition>;
+  enterSends: boolean | undefined;
+  loading: boolean | undefined;
+}) {
+  if (enterSends !== true || (disabled === true && loading !== true)) {
+    return { arrow: null, shortcut: undefined };
+  }
+  return {
+    arrow: ENTER_ARROW,
+    shortcut: disposition === BUTTON_DISPOSITION.enabled ? "Enter" : undefined,
+  };
+}
 
 /**
  * What the button shows. Loading never changes its width: with an `icon`,
@@ -585,6 +639,7 @@ type ButtonTextRunProps = Omit<
   ButtonProps,
   | "children"
   | "className"
+  | "enterSends"
   | "focusRing"
   | "icon"
   | "loading"
@@ -693,6 +748,7 @@ const ButtonTextRun = ({
     <Button
       {...props}
       className={BUTTON_TEXT_RUN_TARGET_CLASS}
+      enterSends={false}
       focusRing="outside"
       icon={undefined}
       loading={false}

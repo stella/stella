@@ -276,6 +276,51 @@ describe("Button disabled disposition", () => {
   });
 });
 
+describe("Button Enter arrow", () => {
+  const ARROW = 'data-slot="button-enter-arrow"';
+  const SHORTCUT = 'aria-keyshortcuts="Enter"';
+
+  test("shows and announces Enter only while Enter would send", () => {
+    const ready = renderToStaticMarkup(<Button enterSends>Comment</Button>);
+    expect(ready).toContain(ARROW);
+    expect(ready).toContain(SHORTCUT);
+
+    for (const idle of [
+      <Button enterSends={false} key="empty">
+        Comment
+      </Button>,
+      <Button disabled disabledReason="Saving" enterSends key="disabled">
+        Comment
+      </Button>,
+    ]) {
+      const markup = renderToStaticMarkup(idle);
+      expect(markup).not.toContain(ARROW);
+      expect(markup).not.toContain(SHORTCUT);
+    }
+  });
+
+  test("keeps the arrow's place while loading, without announcing it", () => {
+    for (const busy of [
+      <Button enterSends key="loading" loading>
+        Comment
+      </Button>,
+      <Button
+        disabled
+        disabledReason="Saving"
+        enterSends
+        key="disabled"
+        loading
+      >
+        Comment
+      </Button>,
+    ]) {
+      const markup = renderToStaticMarkup(busy);
+      expect(markup).toContain(ARROW);
+      expect(markup).not.toContain(SHORTCUT);
+    }
+  });
+});
+
 describe("Button loading icon", () => {
   const RetryIcon = () => <svg data-testid="retry-icon" />;
 
