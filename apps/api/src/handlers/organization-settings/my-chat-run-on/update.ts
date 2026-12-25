@@ -14,10 +14,9 @@ const config = {
     "Remember where you last chose to run your chats in this organization: " +
     "stella's models, or an agent on your computer. A new chat starts there " +
     "while it can answer.",
-  // permissions-exempt: the write reaches nothing but the caller's own
-  // preference row (user + organization RLS), so workspace:read is the grant,
-  // not a floor under a missing one.
-  permissions: { workspace: ["read"] },
+  // What reading a new chat's start asks for: whoever is offered a place can
+  // have it remembered.
+  permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   aggregateMutation: {
     type: "independent",
