@@ -153,6 +153,8 @@ const assembleDecision = (
 type ParsedDocument =
   | ({ status: "parsed" } & ReadDocument)
   | { status: "no-text" }
+  /** The PDF's pages do not settle its text; a person has to look. */
+  | { status: "unsettled"; detail: string }
   | { status: "rejected"; detail: string };
 
 const parseDocument = async (
@@ -177,7 +179,7 @@ const parseDocument = async (
       ),
   );
   if (Result.isError(read)) {
-    return { status: "rejected", detail: read.error.message };
+    return { status: "unsettled", detail: read.error.message };
   }
   const parsed = read.value;
   if (Result.isError(parsed)) {
@@ -248,6 +250,7 @@ export const buildSkNssIndexDecision = async (
           message: "The PDF holds no readable text",
         }),
       );
+    case "unsettled":
     case "rejected":
       return Result.err(
         new SkNssIndexIncompleteError({
@@ -325,6 +328,11 @@ const reparseDecision = async (
       return rejected(
         STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
         "The stored PDF parsed without document layout",
+      );
+    case "unsettled":
+      return rejected(
+        STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+        parsed.detail,
       );
     case "rejected":
       return rejected(STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT, parsed.detail);

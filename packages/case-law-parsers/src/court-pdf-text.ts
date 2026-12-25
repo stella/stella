@@ -241,14 +241,18 @@ type ReadPageResult = {
 
 type ReadPageOptions = { pdf: PdfDocument; index: number; mostWork: number };
 
+/** One page, or null where it needs more than the work left. */
 const readPage = ({
   pdf,
   index,
   mostWork,
-}: ReadPageOptions): ReadPageResult => {
+}: ReadPageOptions): ReadPageResult | null => {
   using page = pdf.styledPage(index);
   const { fonts, glyphs } = page;
   const shown = lettersOnPage({ pdf, index, page, mostWork });
+  if (shown.status === "overWork") {
+    return null;
+  }
   if (shown.status === "tooComplex") {
     // Not drawn, so none of its letters is settled and the file is refused.
     const unsure = Math.max(1, page.text.length);
@@ -384,6 +388,9 @@ const textPagesOf = async (pdf: PdfDocument, pdfBytes: Uint8Array) => {
     // oxlint-disable-next-line no-await-in-loop -- one page at a time by design
     await setImmediate();
     const page = readPage({ pdf, index, mostWork: left });
+    if (page === null) {
+      break;
+    }
     read.push(page);
     left -= Math.max(LEAST_PAGE_WORK, page.work);
   }
@@ -394,7 +401,7 @@ const textPagesOf = async (pdf: PdfDocument, pdfBytes: Uint8Array) => {
     reportCourtPdf({ file: sha256Hex(pdfBytes), pages });
   }
   const unsettled = pages.filter(({ unsure }) => unsure > 0);
-  if (unsettled.length === 0 && read.length < pdf.pageCount) {
+  if (read.length < pdf.pageCount) {
     return Result.err(
       new UnreadableCourtPdfError({
         message: `The file is too large to read whole: ${read.length} of ${pdf.pageCount} pages read`,

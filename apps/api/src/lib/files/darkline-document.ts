@@ -109,7 +109,7 @@ const readGlyphGroups = <Group>(
     page,
     mostWork: Number.POSITIVE_INFINITY,
   });
-  if (read.status === "tooComplex") {
+  if (read.status !== "read") {
     return Result.err(
       new PdfEngineError({
         message: "The page holds more letters than one check may read",

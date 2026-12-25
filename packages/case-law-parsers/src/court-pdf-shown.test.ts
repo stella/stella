@@ -165,6 +165,25 @@ describe("the text of a page follows what the page shows", () => {
     });
   });
 
+  test("a page that needs more than the work left ends the file there", async () => {
+    const fixture = new PdfFixture();
+    for (let page = 0; page < 1499; page += 1) {
+      fixture.addPage({ width: 20, height: 20 });
+    }
+    // One million of work is left, and a printed page needs four.
+    for (let page = 0; page < 3; page += 1) {
+      fixture.addPage().drawText("Reasoning", { x: 72, y: 700, size: 12 });
+    }
+    const failure = await readPdfTextPages(fixture.bytes()).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure instanceof Error ? failure.cause : undefined).toMatchObject({
+      cause: "over_work_limit",
+      message: "The file is too large to read whole: 1499 of 1502 pages read",
+    });
+  });
+
   test("other work gets its turn between the pages of one file", async () => {
     const fixture = new PdfFixture();
     for (let page = 0; page < 20; page += 1) {

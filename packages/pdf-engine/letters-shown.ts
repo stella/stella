@@ -423,18 +423,27 @@ type LettersOnPageOptions = {
   mostWork: number;
 };
 
-/** Judge every letter of one page by the page's own drawing. */
+/**
+ * Judge every letter of one page by the page's own drawing.
+ *
+ * - `tooComplex`: the page holds more letters than any page may.
+ * - `overWork`: the page needs more than `mostWork`.
+ */
 export const lettersOnPage = ({
   pdf,
   index,
   page,
   mostWork,
-}: LettersOnPageOptions): LettersOnPage | { status: "tooComplex" } => {
+}: LettersOnPageOptions):
+  LettersOnPage | { status: "tooComplex" | "overWork" } => {
   const canvas = canvasOf(pdf, index);
   const held = letterPixels(page, canvas);
   let work = drawingWork(canvas) + held;
-  if (held > LETTERS_BUDGET || work > mostWork) {
+  if (held > LETTERS_BUDGET) {
     return { status: "tooComplex" };
+  }
+  if (work > mostWork) {
+    return { status: "overWork" };
   }
   const { area, pageHeight, scale } = canvas;
   const { withText, without } = drawingsOf(pdf, index, canvas);
@@ -514,16 +523,19 @@ export const lettersOnPage = ({
     // seems to hold more ink than it does.
     const looked = Math.max(LEAST_COST, width * height * CLOSE_SCALE ** 2);
     closerPixels += looked;
-    if (closerPixels > LETTERS_BUDGET || work + looked > mostWork) {
+    if (closerPixels > LETTERS_BUDGET) {
       return false;
     }
     work += looked;
+    if (work > mostWork) {
+      return false;
+    }
     if (closer === undefined) {
       const closeCanvas = canvasOf(pdf, index, CLOSE_SCALE);
-      if (work + drawingWork(closeCanvas) > mostWork) {
+      work += drawingWork(closeCanvas);
+      if (work > mostWork) {
         return false;
       }
-      work += drawingWork(closeCanvas);
       closer = {
         canvas: closeCanvas,
         drawings: drawingsOf(pdf, index, closeCanvas),
@@ -595,6 +607,9 @@ export const lettersOnPage = ({
       );
     }
     at += 1;
+  }
+  if (work > mostWork) {
+    return { status: "overWork" };
   }
   return withoutShape > FEW_LINES
     ? { status: "read", letters, absent, unsure: unsure + withoutShape, work }
