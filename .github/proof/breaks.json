@@ -1,0 +1,16 @@
+[
+  {
+    "tag": "@core-email-unsubscribe",
+    "file": "apps/api/src/handlers/email-unsubscribe/unsubscribe.ts",
+    "search": "NOTIFICATION_CHANNEL.EMAIL,",
+    "replace": "NOTIFICATION_CHANNEL.IN_APP,",
+    "expect": "the app itself still tells about assigned tasks"
+  },
+  {
+    "tag": "@core-fact-list",
+    "file": "apps/api/src/handlers/lists/generation-candidates/acceptance/create.ts",
+    "search": "scoring: candidate.scoring ?? \"included\",",
+    "replace": "scoring: \"included\",",
+    "expect": "the witness account waits for a reviewer"
+  }
+]
