@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { isPanic, Result } from "better-result";
 import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -21,7 +21,12 @@ const VERSION_DIFF_STATS_SCOPES = ["text"] as const;
  * the write stores the same count for the same two files.
  */
 const STEP_RETRY = {
-  retry: { times: 5, delayMs: 500, backoff: "exponential" as const },
+  retry: {
+    times: 3,
+    delayMs: 500,
+    backoff: "exponential" as const,
+    shouldRetry: (cause: unknown) => !isPanic(cause),
+  },
 };
 
 const repeated = async <T>(step: () => Promise<T>): Promise<T> => {

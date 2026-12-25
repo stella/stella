@@ -347,7 +347,7 @@ describe("delete-version chain-of-custody guard", () => {
       },
     };
     const VERSION_UPDATE =
-      /\.update\(\s*entityVersions\s*\)|UPDATE\s+(?:ONLY\s+)?(?:\$\{entityVersions\}|"?entity_versions"?)/gu;
+      /\.update\(\s*entityVersions\s*\)|UPDATE\s+(?:ONLY\s+)?(?:"?public"?\.)?(?:\$\{entityVersions\}|"?entity_versions\b"?)/giu;
 
     const writers: Record<string, number> = {};
     const unlocked: string[] = [];
