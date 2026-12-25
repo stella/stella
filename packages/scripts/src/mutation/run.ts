@@ -66,7 +66,7 @@ export const withFaultLoaderFirst = (config: string, loader: string) => {
   if (list.test(config)) {
     return config.replace(list, (start) => `${start}${first}`);
   }
-  if (/^\s*preload\b/mu.test(config)) {
+  if (/^[ \t]*preload\b/mu.test(config)) {
     return panic("bunfig.toml: preload must be a list");
   }
   const table = /^\[test\][^\n]*$/mu;
@@ -117,6 +117,8 @@ const runTests = async ({
     const child = Bun.spawn(
       [
         process.execPath,
+        // As the packages' own test runners: several of these run side by side.
+        "--smol",
         ...(request ? [`--config=${config}`] : []),
         "test",
         // Later than the process's own deadline, so a test that hangs ends as
