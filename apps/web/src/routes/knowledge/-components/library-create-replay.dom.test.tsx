@@ -5,7 +5,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { isControlDisabled } from "@/testing/control-state";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, fireEvent, render, screen, waitFor } =
@@ -87,7 +87,7 @@ test.each(creates)(
     fireEvent.click(save());
     await waitFor(() => {
       expect(sent).toHaveLength(1);
-      expect(isControlDisabled(save())).toBe(false);
+      expect(isDisabledControl(save())).toBe(false);
     });
     expect(closed).toEqual([]);
     fireEvent.click(save());

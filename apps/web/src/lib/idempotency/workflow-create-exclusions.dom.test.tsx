@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
-import { isControlDisabled } from "@/testing/control-state";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { act, cleanup, fireEvent, render, renderHook, waitFor } =
@@ -319,7 +319,7 @@ test("the organizer creates folders before move rename and delete without a repl
   );
   await waitFor(() =>
     expect(
-      isControlDisabled(
+      isDisabledControl(
         rendered.getByRole("button", {
           name: messages.workspaces.importOrganizer.apply,
         }),
