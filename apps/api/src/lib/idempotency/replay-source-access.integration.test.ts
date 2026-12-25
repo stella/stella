@@ -20,6 +20,7 @@ import createPlaybook from "@/api/handlers/playbooks/create";
 import createPlaybookFromRun from "@/api/handlers/playbooks/from-run/create";
 import createSavedSearch from "@/api/handlers/saved-searches/create";
 import createSkill from "@/api/handlers/skills/create";
+import saveSkillDraft from "@/api/handlers/skills/drafts/save";
 import createFromBlueprint from "@/api/handlers/skills/from-blueprint/create";
 import uploadSkill from "@/api/handlers/skills/upload";
 import { HttpStatusResponse } from "@/api/http/status";
@@ -400,6 +401,28 @@ describe("a new skill", () => {
   }: Awaited<ReturnType<typeof twoMatters>>) =>
     await testDb.$count(agentSkills, eq(agentSkills.organizationId, ids.orgA));
 
+  /** The author with a role that can change on the way. */
+  const asManager = async ({
+    ids,
+    testDb,
+  }: Awaited<ReturnType<typeof twoMatters>>) => {
+    let role: "admin" | "member" = "admin";
+    const become = async (next: typeof role) => {
+      role = next;
+      await testDb
+        .update(member)
+        .set({ role })
+        .where(
+          and(
+            eq(member.organizationId, ids.orgA),
+            eq(member.userId, ids.userAdmin),
+          ),
+        );
+    };
+    await become("admin");
+    return { become, role: () => role };
+  };
+
   test("repeats its answer while its matter is open to the author", async () => {
     const matters = await twoMatters();
     const { ids, leave, request, testDb } = matters;
@@ -450,21 +473,8 @@ describe("a new skill", () => {
 
   test("for the team repeats its answer while the author manages team skills", async () => {
     const matters = await twoMatters();
-    const { ids, request, testDb } = matters;
-    let role: "admin" | "member" = "admin";
-    const become = async (next: typeof role) => {
-      role = next;
-      await testDb
-        .update(member)
-        .set({ role })
-        .where(
-          and(
-            eq(member.organizationId, ids.orgA),
-            eq(member.userId, ids.userAdmin),
-          ),
-        );
-    };
-    await become("admin");
+    const { request, testDb } = matters;
+    const { become, role } = await asManager(matters);
     await expectAnswerFollowsAccess({
       subject: uploadSkill,
       input: () =>
@@ -472,7 +482,7 @@ describe("a new skill", () => {
           by: "lawyer",
           method: "POST",
           route: "/v1/skills/upload",
-          memberRole: sessionMemberRole(role),
+          memberRole: sessionMemberRole(role()),
           body: {
             scope: "team",
             file: new File(
@@ -493,4 +503,161 @@ describe("a new skill", () => {
       },
     });
   });
+
+  test("for a client repeats its answer while the author may bind skills to clients", async () => {
+    const matters = await twoMatters();
+    const { ids, request, testDb } = matters;
+    const { become, role } = await asManager(matters);
+    await expectAnswerFollowsAccess({
+      subject: createSkill,
+      input: () =>
+        request(createSkill, {
+          by: "lawyer",
+          method: "POST",
+          route: "/v1/skills",
+          memberRole: sessionMemberRole(role()),
+          body: {
+            scope: "team",
+            name: "Client notices",
+            description: "Check a notice of this client.",
+            body: "Check the delivery address.",
+            boundClientId: ids.contactA2,
+          },
+        }),
+      close: async () => await become("member"),
+      testDb,
+      stored: async () => await skillsOf(matters),
+      refusal: {
+        code: 403,
+        message: "Only admins and owners can bind a skill to a client",
+      },
+    });
+  });
+
+  const markdown =
+    "---\nname: filing-review\ndescription: Review a filing.\n---\n\nCheck the deadline.\n";
+  type Actors = Awaited<ReturnType<typeof twoMatters>>;
+  type Send = (matters: Actors, key: string) => Promise<unknown>;
+  const keyed = <Sent extends { request: Request }>(
+    sent: Sent,
+    key: string,
+  ): Sent => {
+    sent.request.headers.set("Idempotency-Key", key);
+    return sent;
+  };
+  const creates: { create: string; send: Send }[] = [
+    {
+      create: "written",
+      send: async ({ request }, key) =>
+        await createSkill.handler(
+          keyed(
+            request(createSkill, {
+              by: "lawyer",
+              method: "POST",
+              route: "/v1/skills",
+              body: {
+                scope: "private",
+                name: "Notice review",
+                description: "Check a notice before it is served.",
+                body: "Check the delivery address.",
+              },
+            }),
+            key,
+          ),
+        ),
+    },
+    {
+      create: "made from a blueprint",
+      send: async ({ request }, key) =>
+        await createFromBlueprint.handler(
+          keyed(
+            request(createFromBlueprint, {
+              by: "lawyer",
+              method: "POST",
+              route: "/v1/skills/from-blueprint",
+              body: { scope: "private", blueprintId: BLUEPRINTS[0].id },
+            }),
+            key,
+          ),
+        ),
+    },
+    {
+      create: "uploaded",
+      send: async ({ request }, key) =>
+        await uploadSkill.handler(
+          keyed(
+            request(uploadSkill, {
+              by: "lawyer",
+              method: "POST",
+              route: "/v1/skills/upload",
+              body: {
+                scope: "private",
+                file: new File([markdown], "SKILL.md", {
+                  type: "text/markdown",
+                }),
+              },
+            }),
+            key,
+          ),
+        ),
+    },
+    {
+      create: "saved from a chat draft",
+      send: async ({ request }, key) =>
+        await saveSkillDraft.handler(
+          keyed(
+            request(saveSkillDraft, {
+              by: "lawyer",
+              method: "POST",
+              route: "/v1/skills/drafts/save",
+              body: { markdown, resources: [], approvedNames: [] },
+            }),
+            key,
+          ),
+        ),
+    },
+  ];
+
+  test.each(creates)(
+    "$create repeats its answer only while the skill exists",
+    async ({ send }) => {
+      const matters = await twoMatters();
+      const { ids, testDb } = matters;
+      const existing = await testDb
+        .select({ id: agentSkills.id })
+        .from(agentSkills)
+        .where(eq(agentSkills.organizationId, ids.orgA));
+      const known = new Set(existing.map(({ id }) => id));
+      const key = Bun.randomUUIDv7();
+      await send(matters, key);
+      const rows = await testDb
+        .select({ id: agentSkills.id })
+        .from(agentSkills)
+        .where(eq(agentSkills.organizationId, ids.orgA));
+      const made = rows.filter(({ id }) => !known.has(id));
+      expect(made).toHaveLength(1);
+      const [skill] = made;
+      if (skill === undefined) {
+        return expect.unreachable("The create stored no skill");
+      }
+      const repeated = await send(matters, key);
+      if (!(repeated instanceof Response)) {
+        return panic("The repeated request must answer from its receipt");
+      }
+      expect(await repeated.text()).toContain(skill.id);
+
+      await testDb.delete(agentSkills).where(eq(agentSkills.id, skill.id));
+      const refused = await send(matters, key);
+      if (!(refused instanceof HttpStatusResponse)) {
+        return panic("A repeat must not name a skill that is gone");
+      }
+      expect(refused.code).toBe(404);
+      expect(refused.response).toMatchObject({ message: "Skill not found" });
+      expect(JSON.stringify(refused.response)).not.toContain(skill.id);
+      // The request itself is still allowed: under a new key it creates again.
+      await send(matters, Bun.randomUUIDv7());
+      expect(await skillsOf(matters)).toBe(existing.length + 1);
+      return undefined;
+    },
+  );
 });
