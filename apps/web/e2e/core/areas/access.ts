@@ -107,6 +107,9 @@ export const accessArea = {
       screens: ["/auth/handoff", "/auth/reauth"],
     },
     [tags.signInRecovery]: { screens: ["/auth/error"] },
+    [tags.signUp]: { screens: ["/auth/otp", "/onboarding"] },
+    [tags.organizationLogin]: { screens: ["/auth/organization"] },
+    [tags.professionalUse]: { screens: ["/auth/professional-use"] },
   },
   required: {
     [tags.accountDeletion]: ["send", "delete-account", "navigation", "task"],
