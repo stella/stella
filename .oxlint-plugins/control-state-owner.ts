@@ -150,8 +150,8 @@ export default {
             "A Button that says why it is off has aria-disabled and no disabled attribute; others have disabled alone. Ask isDisabledControl, or press with pressWhenEnabled, from @/__fixtures__/disabled-control. A test about the native form reads matches(':disabled').",
         },
       },
-      create(context) {
-        const file = filenameForContext(context);
+      createOnce(context) {
+        let file = "";
         // First-week rollout: only reads on lines this change touched
         // (scripts/guard-rollouts/control-state-owner.json).
         const report = (
@@ -164,6 +164,9 @@ export default {
           }
         };
         return {
+          before() {
+            file = filenameForContext(context);
+          },
           CallExpression(node) {
             if (!isAstNode(node)) {
               return;
