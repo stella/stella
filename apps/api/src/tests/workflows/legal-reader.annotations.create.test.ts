@@ -56,7 +56,10 @@ testRlsWriteWorkflow(
       refused: input(theirs),
       refusal: {
         code: 409,
-        response: { message: "Annotation request ID was already used" },
+        response: {
+          code: "annotation_request_id_used",
+          message: "Annotation request ID was already used",
+        },
       },
       retry: () => input(),
       replay: "stored-response",
