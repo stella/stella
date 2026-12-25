@@ -29,6 +29,7 @@ const tags = {
   agentApproval: "@core-agent-approval",
   linkedPage: "@core-linked-page",
   signInRecovery: "@core-sign-in-recovery",
+  toolCatalogue: "@core-tool-catalogue",
 } as const;
 
 const listedDevices = v.array(v.object({ id: v.string() }));
@@ -110,6 +111,15 @@ export const accessArea = {
     [tags.signUp]: { screens: ["/auth/otp", "/onboarding"] },
     [tags.organizationLogin]: { screens: ["/auth/organization"] },
     [tags.professionalUse]: { screens: ["/auth/professional-use"] },
+    [tags.toolCatalogue]: {
+      screens: [
+        "/knowledge/tools",
+        "/knowledge/tools/catalogue",
+        "/knowledge/tools/$entry",
+        "/knowledge/tools/contribute",
+        "/mcp/oauth-callback",
+      ],
+    },
   },
   required: {
     [tags.accountDeletion]: ["send", "delete-account", "navigation", "task"],
@@ -316,6 +326,7 @@ export const accessArea = {
       "sign-in-by-code",
       "matter",
     ],
+    [tags.toolCatalogue]: ["switch-tool", "navigation", "tools"],
   },
   writes: {
     "delete-account": {
