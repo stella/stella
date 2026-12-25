@@ -63,6 +63,20 @@ const passing = Object.values(CORE_WORKFLOW).map((tag) => ({
 const openedScreens = (tag: WorkflowTag) =>
   requiredAnnotations(tag).filter(({ type }) => type === SCREEN_ANNOTATION);
 
+// A chat page opens before the server has stored its chat; the helper asks
+// again until it has. A refused read goes through `apiAnswer` instead.
+test("journeys read a chat's messages through the chat history helper", () => {
+  const core = nodePath.join(import.meta.dirname, "../core");
+  const direct = readdirSync(core)
+    .filter((file) => file.endsWith(".spec.ts"))
+    .filter((file) =>
+      readFileSync(nodePath.join(core, file), "utf-8").includes(
+        '"v1/chat/threads/:threadId/messages"',
+      ),
+    );
+  expect(direct).toEqual([]);
+});
+
 test("no area replaces a name, a tag or a request that another area registers", () => {
   const areas: Record<string, WorkflowArea> = {
     access: accessArea,
