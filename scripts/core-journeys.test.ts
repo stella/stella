@@ -679,10 +679,16 @@ const stepsSchema = v.array(
   }),
 );
 const partJobSchema = v.object({ name: v.string(), steps: stepsSchema });
+const journeyPartSchema = v.object({ part: v.number(), select: v.string() });
 const { jobs } = v.parse(
   v.object({
     jobs: v.object({
-      journeys: partJobSchema,
+      journeys: v.object({
+        ...partJobSchema.entries,
+        strategy: v.object({
+          matrix: v.object({ include: v.array(journeyPartSchema) }),
+        }),
+      }),
       "local-runs": v.object({
         name: v.string(),
         uses: v.string(),
@@ -721,9 +727,20 @@ test("the workflow keeps every journey failure visible", () => {
   const { steps } = jobs.journeys;
   const first = steps.find(({ id }) => id === "first-run");
   expect(first?.["continue-on-error"]).toBeUndefined();
-  expect(first?.run).toMatch(
-    /--shard=\$\{\{ matrix\.part \}\}\/\$\{\{ strategy\.job-total \}\}/u,
-  );
+  expect(first?.run).toContain(`\${{ matrix.select }}`);
+  // Parts that share a selection are its shards, each once and none missing.
+  const parts = jobs.journeys.strategy.matrix.include;
+  expect(parts.map(({ part }) => part)).toEqual(parts.map((_, at) => at + 1));
+  const shards = new Map<string, string[]>();
+  for (const { select } of parts) {
+    const [projects = "", shard = "1/1"] = select.split(" --shard=");
+    shards.set(projects, [...(shards.get(projects) ?? []), shard]);
+  }
+  for (const [projects, found] of shards) {
+    expect(found, projects).toEqual(
+      found.map((_, at) => `${String(at + 1)}/${String(found.length)}`),
+    );
+  }
   // The verdict finds a part by its job name, and its reports by attempt.
   expect(partsNamed(jobs.journeys.name, PART_SUITES.journeys)).toEqual(
     PART_TWO,
