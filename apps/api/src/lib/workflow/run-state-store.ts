@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { declareFingerprintFields } from "@stll/errors";
 import type { ValkeySend } from "@stll/redis-config/commands";
 import {
@@ -40,10 +41,24 @@ const RUNNING_LOCK_SCAN_COUNT = "200";
 // if no time passed between claiming and releasing, and this path runs after a
 // Valkey failure — long enough for the lock's TTL to lapse and a replacement
 // run to claim the workspace, whose claim the DEL would then drop.
-const RELEASE_CLAIM_SCRIPT = `
+export const RELEASE_CLAIM_SCRIPT = `
 local current = redis.call("GET", KEYS[1])
 if current == ARGV[1] then
   return redis.call("DEL", KEYS[1])
+end
+return 0
+`;
+// Ends one run's state, and only that run's: whoever ends a run second must not
+// clear the state of the run that followed it. The lock names its run, except
+// one the preceding release took, which only `request-id` tells apart.
+// KEYS[1] = running, KEYS[2] = request-id, the rest are the other keys of a
+// run; ARGV[1] = requestId, ARGV[2] = transitional running-lock value.
+export const END_RUN_SCRIPT = `
+local running = redis.call("GET", KEYS[1])
+if running == ARGV[1] or
+  (running == ARGV[2] and redis.call("GET", KEYS[2]) == ARGV[1]) then
+  redis.call("DEL", unpack(KEYS))
+  return 1
 end
 return 0
 `;
@@ -145,7 +160,7 @@ type WorkflowRunStateRedis = {
 
 type WorkflowRunStateField = (typeof WORKFLOW_RUN_STATE_FIELDS)[number];
 
-// The workspace is the colocation unit: `clear`, `initializeCompletion` and
+// The workspace is the colocation unit: `endRun`, `initializeCompletion` and
 // COMPLETE_ENTITY_SCRIPT each touch several of these keys in one command, and
 // a cluster rejects a multi-key command whose keys span slots. Hashtagging the
 // workspace id keeps every field of one run on one node while distinct
@@ -181,18 +196,40 @@ class WorkflowRunStateReplyError extends TaggedError(
   reply: unknown;
 }> {}
 
-const parseOptionalStringReply = (reply: unknown): string | null => {
-  if (reply === null || typeof reply === "string") {
-    return reply;
+type RedisReply = { command: string; reply: unknown };
+
+const parseReply = <T>(
+  schema: v.GenericSchema<unknown, T>,
+  { command, reply }: RedisReply,
+): T => {
+  const parsed = v.safeParse(schema, reply);
+  if (parsed.success) {
+    return parsed.output;
   }
   throw new WorkflowRunStateReplyError({
-    message: "Redis GET returned a non-string workflow value",
+    message: `Redis ${command} returned an unexpected workflow value`,
     reply,
   });
 };
 
+const optionalStringSchema = v.nullable(v.string());
+const stringSetSchema = v.array(v.string());
+const countSchema = v.pipe(v.number(), v.safeInteger());
+
 const isUnknownArray = (value: unknown): value is readonly unknown[] =>
   Array.isArray(value);
+
+/** RESP3 answers a set as a `Set`, RESP2 as an array. */
+const parseStringSetReply = ({
+  command,
+  reply,
+}: RedisReply): ReadonlySet<string> =>
+  new Set(
+    parseReply(stringSetSchema, {
+      command,
+      reply: reply instanceof Set ? [...reply] : reply,
+    }),
+  );
 
 export const parseWorkflowFinalizationManifest = ({
   expectedRequestId,
@@ -320,9 +357,10 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
     workspaceId: SafeId<"workspace">,
     field: WorkflowRunStateField,
   ): Promise<string | null> =>
-    parseOptionalStringReply(
-      await redis.send("GET", [workflowKey(workspaceId, field)]),
-    );
+    parseReply(optionalStringSchema, {
+      command: "GET",
+      reply: await redis.send("GET", [workflowKey(workspaceId, field)]),
+    });
 
   const readFinalizationState = async ({
     requestId,
@@ -384,13 +422,29 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
   };
 
   return {
-    clear: async (workspaceId: SafeId<"workspace">): Promise<void> => {
-      await redis.send(
-        "DEL",
-        WORKFLOW_RUN_STATE_FIELDS.map((field) =>
-          workflowKey(workspaceId, field),
+    /** Free the matter of this run; false when the run does not hold it. */
+    endRun: async ({
+      requestId,
+      workspaceId,
+    }: {
+      requestId: string;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<boolean> => {
+      const keys = [
+        "running" as const,
+        "request-id" as const,
+        ...WORKFLOW_RUN_STATE_FIELDS.filter(
+          (field) => field !== "running" && field !== "request-id",
         ),
-      );
+      ].map((field) => workflowKey(workspaceId, field));
+      const reply = await redis.send("EVAL", [
+        END_RUN_SCRIPT,
+        String(keys.length),
+        ...keys,
+        requestId,
+        TRANSITIONAL_RUNNING_LOCK_VALUE,
+      ]);
+      return parseReply(countSchema, { command: "EVAL", reply }) === 1;
     },
 
     extendPlanningLease: async ({
@@ -428,24 +482,97 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
     ): Promise<string | null> =>
       await getOptionalString(workspaceId, "running"),
 
+    /** The documents the current run has done. */
+    readCompletedEntityIds: async (
+      workspaceId: SafeId<"workspace">,
+    ): Promise<ReadonlySet<string>> =>
+      parseStringSetReply({
+        command: "SMEMBERS",
+        reply: await redis.send("SMEMBERS", [
+          workflowKey(workspaceId, "completed-entities"),
+        ]),
+      }),
+
+    /** Whether the run this matter is held for has done this document. */
+    hasCompletedEntity: async ({
+      entityId,
+      workspaceId,
+    }: {
+      entityId: SafeId<"entity">;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<boolean> =>
+      parseReply(countSchema, {
+        command: "SISMEMBER",
+        reply: await redis.send("SISMEMBER", [
+          workflowKey(workspaceId, "completed-entities"),
+          entityId,
+        ]),
+      }) === 1,
+
+    /** Whether the run has done as many documents as it counts. */
+    hasCompletedAll: async ({
+      requestId,
+      workspaceId,
+    }: {
+      requestId: string;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<boolean> => {
+      const [currentRequestId, totalToken, reply] = await Promise.all([
+        getOptionalString(workspaceId, "request-id"),
+        getOptionalString(workspaceId, "total"),
+        redis.send("SCARD", [workflowKey(workspaceId, "completed-entities")]),
+      ]);
+      const total = parseIntegerToken(totalToken, { min: 1, sign: "unsigned" });
+      return (
+        currentRequestId === requestId &&
+        Result.isOk(total) &&
+        parseReply(countSchema, { command: "SCARD", reply }) >= total.value
+      );
+    },
+
+    /** The run has no more documents than these. */
+    setTotal: async ({
+      runLockTtlSec,
+      total,
+      workspaceId,
+    }: {
+      runLockTtlSec: number;
+      total: number;
+      workspaceId: SafeId<"workspace">;
+    }): Promise<void> => {
+      await redis.send(
+        "SET",
+        coordinationSetArguments({
+          key: workflowKey(workspaceId, "total"),
+          value: String(total),
+          ttl: { unit: "seconds", value: runLockTtlSec },
+        }),
+      );
+    },
+
+    /** `continued`: the run goes on, so what it has done stays recorded. */
     initializeCompletion: async ({
+      continued = false,
       manifest,
       runLockTtlSec,
       targetCount,
       workspaceId,
     }: {
+      continued?: boolean;
       manifest: WorkflowFinalizationManifest;
       runLockTtlSec: number;
       targetCount: number;
       workspaceId: SafeId<"workspace">;
     }): Promise<void> => {
-      await resetCompletionState({
-        redis,
-        completedEntitiesKey: workflowKey(workspaceId, "completed-entities"),
-        transitionalCompletedKey: workflowKey(workspaceId, "completed"),
-        setModeKey: workflowKey(workspaceId, "set-mode"),
-        runStateTtlSec: runLockTtlSec,
-      });
+      if (!continued) {
+        await resetCompletionState({
+          redis,
+          completedEntitiesKey: workflowKey(workspaceId, "completed-entities"),
+          transitionalCompletedKey: workflowKey(workspaceId, "completed"),
+          setModeKey: workflowKey(workspaceId, "set-mode"),
+          runStateTtlSec: runLockTtlSec,
+        });
+      }
       await redis.send(
         "DEL",
         TRANSITIONAL_FINALIZATION_FIELDS.map((field) =>
@@ -586,7 +713,7 @@ export const createWorkflowRunStateStore = (redis: WorkflowRunStateRedis) => {
      * Give up a claim this request made and never got to use. Answers whether
      * the claim was still ours: `false` means the lock had already moved on
      * (its TTL lapsed, or a reconciler reserved it), which is why the delete
-     * is conditional rather than a `clear`.
+     * is conditional.
      *
      * Only the `running` key: a request that never started wrote nothing else,
      * and the request-id write it was attempting carries the same TTL.

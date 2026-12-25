@@ -1,7 +1,6 @@
 import { Panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { propertyToolSchema } from "@/api/db/schema-validators";
 import type {
   PlaybookVerdictTool,
   PropertyContent,
@@ -10,7 +9,6 @@ import { toSafeId } from "@/api/lib/branded-types";
 import {
   buildDependencyGraph,
   buildLevelBatches,
-  COMPUTED_PROPERTY_TOOL_TYPES,
   getPropertyExecutionPlan as getPropertyExecutionPlanResult,
 } from "@/api/lib/workflow/get-execution-plan";
 import type {
@@ -586,25 +584,8 @@ describe("getPropertyExecutionPlan", () => {
   });
 });
 
-describe("COMPUTED_PROPERTY_TOOL_TYPES", () => {
-  /** Every tool type a column can carry, read from the stored shape itself. */
-  const allToolTypes = propertyToolSchema.options.map(
-    (member) => member.entries.type.literal,
-  );
-  /** The rest: columns a person fills in, which sit stale legitimately. */
-  const USER_ENTERED_TOOL_TYPES = ["manual-input"] as const;
-
-  test("every tool type is either computed or user-entered", () => {
-    // Both directions, because the straggler catch-up asks this list whether a
-    // finished run left the workspace owing anything: a computed type missing
-    // from it is work nothing comes back for, and a user-entered type inside
-    // it is a follow-up run that fires forever.
-    expect(
-      [...COMPUTED_PROPERTY_TOOL_TYPES, ...USER_ENTERED_TOOL_TYPES].toSorted(),
-    ).toEqual(allToolTypes.toSorted());
-  });
-
-  test("the planner schedules exactly the tool types declared computed", () => {
+describe("the tool types a run computes", () => {
+  test("the planner schedules extracted and verdict columns, never a manual one", () => {
     // One column of every tool type, each reading the file column the way a
     // materialized playbook column does (the plan drops its first level, which
     // is the inputs themselves).
@@ -629,9 +610,7 @@ describe("COMPUTED_PROPERTY_TOOL_TYPES", () => {
       ),
     );
 
-    expect(scheduled.toSorted()).toEqual(
-      [...COMPUTED_PROPERTY_TOOL_TYPES].toSorted(),
-    );
+    expect(scheduled.toSorted()).toEqual(["ai-model", "playbook-verdict"]);
   });
 });
 

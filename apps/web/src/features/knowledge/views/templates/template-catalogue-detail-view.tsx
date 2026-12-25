@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { Heading } from "@stll/ui/heading";
 
 import { KnowledgeStatusMessage } from "@/features/knowledge/views/knowledge-status-message";
 import {
@@ -93,12 +94,14 @@ export const TemplateCatalogueDetailView = ({
 
       {template.fields.length > 0 && (
         <section aria-labelledby="catalogue-template-fields">
-          <h2
-            className="mb-3 text-base font-semibold"
+          <Heading
+            className="mb-3"
+            level={2}
+            variant="section"
             id="catalogue-template-fields"
           >
             {t("templates.fields")}
-          </h2>
+          </Heading>
           <ul className="flex flex-wrap gap-1.5">
             {template.fields.map((field) => (
               <li

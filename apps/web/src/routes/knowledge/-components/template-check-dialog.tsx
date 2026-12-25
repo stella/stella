@@ -15,6 +15,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@stll/ui/dialog";
+import { Heading } from "@stll/ui/heading";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -229,9 +230,9 @@ const FindingGroup = ({
 
   return (
     <section className="grid gap-2">
-      <h3 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
+      <Heading level={3} tone="muted" variant="note">
         {t(headingKey, { count: findings.length })}
-      </h3>
+      </Heading>
       <ul className="grid gap-2">
         {findings.map((finding) => (
           <FindingRow

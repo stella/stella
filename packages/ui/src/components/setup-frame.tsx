@@ -8,6 +8,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { keyedClausesOf } from "../lib/clauses";
 import { cn } from "../lib/utils";
 import { FlutedGlass } from "./fluted-glass";
+import { Heading } from "./heading";
 
 type SetupStageProps = ComponentProps<typeof FlutedGlass> & {
   children: ReactNode;
@@ -59,9 +60,9 @@ export const SetupHeading = ({
   title: ReactNode;
 }) => (
   <div className={className}>
-    <h1 className="text-foreground text-3xl font-light tracking-tight text-balance">
+    <Heading level={1} variant="display">
       {typeof title === "string" ? <Clauses text={title} /> : title}
-    </h1>
+    </Heading>
     <p className="text-muted-foreground mt-1 text-sm leading-relaxed text-pretty">
       {reason}
     </p>

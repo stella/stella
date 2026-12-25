@@ -1,6 +1,7 @@
 import type { PropsWithChildren, ReactNode, Ref } from "react";
 
 import { FaceLabelPending, SelectTriggerFace } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { PendingText } from "@/components/pending-text";
@@ -104,7 +105,9 @@ export const CoverageHeading = ({
   title,
 }: PropsWithChildren<{ title: ReactNode }>) => (
   <header className="flex flex-wrap items-baseline justify-between gap-2">
-    <h1 className="text-lg font-semibold">{title}</h1>
+    <Heading level={1} variant="title">
+      {title}
+    </Heading>
     {children}
   </header>
 );

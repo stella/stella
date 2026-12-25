@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
@@ -12,7 +13,6 @@ import type { WorkspaceGroup } from "@/lib/workspaces/types";
 import {
   CLIENT_GROUP_BAND_CLASS,
   CLIENT_GROUP_COUNT_CLASS,
-  CLIENT_GROUP_TITLE_CLASS,
 } from "@/routes/_protected.workspaces/-components/client-group-section.pending";
 
 type ClientGroupHeaderProps = {
@@ -70,7 +70,7 @@ export const ClientGroupHeader = ({
             icon={ChevronRightIcon}
           />
         </Button>
-        <h3 className={CLIENT_GROUP_TITLE_CLASS}>
+        <Heading level={3} variant="label">
           {group.type === "personal" ? (
             <span>{personalLabel}</span>
           ) : (
@@ -82,7 +82,7 @@ export const ClientGroupHeader = ({
               <BidiText>{group.clientName}</BidiText>
             </Link>
           )}
-        </h3>
+        </Heading>
         <span className={CLIENT_GROUP_COUNT_CLASS}>
           {format.number(matterCount)}
         </span>

@@ -16,6 +16,7 @@ import {
 } from "@stll/ui/dialog";
 import { isEditableEventTarget } from "@stll/ui/editable-target";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { PencilIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
@@ -82,12 +83,15 @@ const ShortcutGroupSection = ({ group }: ShortcutGroupSectionProps) => {
       {/* Rendered as authored: a category can name the brand, which is
           always lowercase, and CSS casing would also override each locale's
           own capitalization. */}
-      <h3
-        className="text-muted-foreground mb-2 text-xs font-medium"
+      <Heading
+        className="mb-2"
+        level={3}
+        tone="muted"
+        variant="note"
         id={headingId}
       >
         {t(group.categoryKey)}
-      </h3>
+      </Heading>
       <ul className="flex flex-col gap-1">
         {group.shortcuts.map((shortcut) => (
           <ShortcutRow

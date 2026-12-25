@@ -1,6 +1,7 @@
 import { useTranslations } from "use-intl";
 
 import type { TimeEntrySuggestion } from "@stll/api-contract/time-entry-types";
+import { Heading } from "@stll/ui/heading";
 
 import {
   TimeSuggestionRow,
@@ -31,9 +32,9 @@ export const TimeSuggestionsLane = ({
       className="flex flex-col gap-2 rounded-lg border border-dashed p-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="text-sm font-medium" id="time-suggestions-title">
+        <Heading level={2} variant="label" id="time-suggestions-title">
           {t("title")}
-        </h2>
+        </Heading>
         <span className="text-muted-foreground text-xs tabular-nums">
           {t("activeVsLogged", {
             active: formatMinutes(activeMinutes),

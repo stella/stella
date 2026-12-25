@@ -10,6 +10,7 @@ import {
   type ChatMessageRewriteMark,
 } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -168,7 +169,9 @@ const RewriteVersions = ({
   const [rewriteIds, setRewriteIds] = useState([firstRewriteId]);
   return (
     <div className="space-y-3">
-      <h2 className="text-sm font-medium">{t("chat.share.earlierVersions")}</h2>
+      <Heading level={2} variant="label">
+        {t("chat.share.earlierVersions")}
+      </Heading>
       <ScrollArea className="max-h-96">
         <div className="space-y-3">
           {rewriteIds.map((rewriteId, index) => (

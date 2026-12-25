@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -110,12 +111,14 @@ export const GraphList = ({
         return (
           <section aria-labelledby={headingId} key={statement.id}>
             <div className="mb-2 flex items-baseline justify-between gap-3">
-              <h3
-                className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]"
+              <Heading
+                className="min-w-0 [overflow-wrap:anywhere]"
+                level={3}
+                variant="label"
                 id={headingId}
               >
                 <BidiText>{statement.name}</BidiText>
-              </h3>
+              </Heading>
               <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
                 {t("avt.graph.claimCount", { count: statement.claimCount })}
               </span>
@@ -165,12 +168,14 @@ export const GraphList = ({
       {unlinked.length > 0 && (
         <section aria-labelledby="avt-graph-unlinked">
           <div className="mb-2 flex items-baseline justify-between gap-3">
-            <h3
-              className="text-muted-foreground text-sm font-medium"
+            <Heading
+              level={3}
+              tone="muted"
+              variant="label"
               id="avt-graph-unlinked"
             >
               {t("avt.graph.unlinked")}
-            </h3>
+            </Heading>
             <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
               {format.number(unlinked.length)}
             </span>

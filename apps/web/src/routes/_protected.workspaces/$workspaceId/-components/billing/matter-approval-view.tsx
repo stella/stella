@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { ReturnSelected } from "@/features/time-review/return-selected";
@@ -221,9 +222,9 @@ const TimeApprovals = ({
         ))}
       </MatterTimeApprovalRows>
       {approved.length > 0 && (
-        <h3 className="text-muted-foreground text-xs font-medium">
+        <Heading level={3} tone="muted" variant="note">
           {t("billing.statuses.approved")}
-        </h3>
+        </Heading>
       )}
       <MatterTimeApprovalRows>
         {approved.map((row) => (
@@ -273,7 +274,9 @@ const ExpenseApprovals = ({
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium">{t("common.expenses")}</h2>
+      <Heading level={2} variant="label">
+        {t("common.expenses")}
+      </Heading>
       {expenses.map((expense) => (
         <div
           className="flex items-center gap-3 rounded-md border p-3"

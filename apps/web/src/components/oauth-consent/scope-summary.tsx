@@ -9,6 +9,7 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ChevronRightIcon, TriangleAlertIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
@@ -136,7 +137,9 @@ export const ScopeSummary = ({ scopes }: { scopes: readonly string[] }) => {
               {Object.values(SCOPE_GROUP_LABELS).map(({ group, label }) =>
                 groups[group].length > 0 ? (
                   <section key={group} className="flex flex-col gap-2">
-                    <h2 className="font-medium">{t(label)}</h2>
+                    <Heading level={2} variant="label">
+                      {t(label)}
+                    </Heading>
                     <ul className="flex flex-col gap-2">
                       {groups[group].map((entry) => (
                         <li

@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { STYLE_SET_EDITOR_LIMITS } from "@stll/api-contract/limits";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Field, FieldLabel } from "@stll/ui/field";
+import { Heading } from "@stll/ui/heading";
 import { Input } from "@stll/ui/input";
 import { NumberInput } from "@stll/ui/number-input";
 import {
@@ -265,7 +266,9 @@ const ControlSection = ({
   children,
 }: PropsWithChildren<{ title: string }>) => (
   <section className="space-y-3">
-    <h3 className="text-sm font-semibold">{title}</h3>
+    <Heading level={3} variant="label">
+      {title}
+    </Heading>
     <div className="grid grid-cols-2 gap-3">{children}</div>
   </section>
 );

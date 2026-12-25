@@ -11,6 +11,7 @@ import { useTranslations } from "use-intl";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ArrowLeftIcon, PlayIcon, TriangleAlertIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -83,9 +84,14 @@ export const VerificationDetail = ({
           {t("avt.runs.back")}
         </Button>
         {documentName !== null && (
-          <h2 className="min-w-0 flex-1 text-base font-semibold" dir="auto">
+          <Heading
+            className="min-w-0 flex-1"
+            level={2}
+            variant="section"
+            dir="auto"
+          >
             <TruncatedText>{documentName}</TruncatedText>
-          </h2>
+          </Heading>
         )}
         {run !== undefined && <ScopeMark scope={run.scope} />}
         {run !== undefined && (
@@ -165,7 +171,9 @@ const RunBody = ({
     case "failed": {
       return (
         <div className="space-y-3 rounded-lg border p-4">
-          <h3 className="text-sm font-semibold">{t("avt.runs.failedTitle")}</h3>
+          <Heading level={3} variant="label">
+            {t("avt.runs.failedTitle")}
+          </Heading>
           <p className="text-muted-foreground text-sm">
             {t(RUN_ERROR_KEYS[run.errorCode ?? "internal"])}
           </p>

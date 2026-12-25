@@ -17,10 +17,14 @@ generates consistent, on-brand output.
 **Keywords:** crystal-clear, subtle, detail-oriented, high-precision.
 
 Stella is a legal workspace. The aesthetic is closer to a well-typeset
-legal brief than a consumer SaaS dashboard. Surfaces should feel like
-frosted glass: clean, translucent, precise. Every pixel of chrome
+legal brief than a consumer SaaS dashboard. Every pixel of chrome
 should recede so the user's content (documents, matters, deadlines)
 is the loudest thing on screen.
+
+**Two surfaces.** Everything people read or work in is solid: pages,
+panels, menus, tabs and the chat box. The brand's glass is the fluted
+one (`FlutedGlass`), and it appears only at an opening, in setup and on
+a page not used yet. No control imitates glass.
 
 **Reference products:** Linear, Notion, Clio (clarity, not flash).
 
@@ -154,9 +158,23 @@ uses it. Legal document content renders in document-specific fonts.
 ### Text Sizes (Tailwind Scale)
 
 The app primarily uses `text-xs` through `text-xl`. Most UI text
-is `text-sm`; headings step up to `text-base` or `text-lg`. The
-full Tailwind type scale is available but sizes above `text-xl`
-are rare outside of marketing pages.
+is `text-sm`.
+
+A heading is `Heading` (`@stll/ui/heading`); its `variant` says what it
+does and sets the size, and `level` sets its place in the outline. The
+`heading-owner` lint rejects a heading styled by hand. Documents, legal
+readers and email show their own headings.
+
+| Variant   | Use                                                  | Look        |
+| --------- | ---------------------------------------------------- | ----------- |
+| `display` | The one line of a screen that opens or closes a flow | 30px light  |
+| `title`   | The one line any other screen is about               | 24px light  |
+| `section` | A group of content                                   | 16px medium |
+| `label`   | A card, a row group, a page's name in its top bar    | 14px medium |
+| `note`    | A group in a menu or a dense panel                   | 12px medium |
+
+At most one `display` or `title` leads a screen. Hierarchy comes from size
+and space: no heading is bold, uppercase or coloured.
 
 Two tokens extend the scale downwards for badges, counts, and
 captions: `text-2xs` (11px) and `text-3xs` (10px). Use them instead
@@ -418,6 +436,8 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `FlutedGlass` `variant`: `calm`, `heavy`
 - `FormFace` `role`: `search`
 - `FrameTitle`, `ListGroupTitle`, `SettingsSection` `tone`: `default`, `destructive`
+- `Heading` `tone`: `default`, `muted`
+- `Heading` `variant`: `display`, `label`, `note`, `section`, `title`
 - `HighlightedTextarea` `dir`: `ltr`, `rtl`
 - `InlineDropIndicator` `position`: `after`, `before`
 - `InputGroupAddon` `align`: `block-end`, `block-start`, `inline-end`, `inline-start`
@@ -606,6 +626,8 @@ mobile browser chrome.
 
 - Animations should be felt, not noticed. Linear is the reference.
 - Simpler is better; when in doubt, skip it.
+- What people press all day answers at once: a tab, a switch or a menu row
+  never swells, bounces or makes the reader wait.
 - GPU-only: animate `transform` and `opacity` exclusively.
   Never animate `width`, `height`, `top`, `left`, `padding`,
   or `margin`.

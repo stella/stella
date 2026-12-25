@@ -29,6 +29,7 @@ import {
   extractionRuns as extractionRunsTable,
   fields,
   properties,
+  waitingExtractionStarts,
   workspaceMembers,
 } from "@/api/db/schema";
 import * as aiConfigLoader from "@/api/lib/ai-config-loader";
@@ -36,6 +37,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
 import type { ExtractionRunDb } from "@/api/lib/extraction-runs/store";
+import type { WaitingStart } from "@/api/lib/extraction-runs/waiting-starts";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedExtractionRunId } from "@/api/lib/safe-id-boundaries";
 import {
@@ -46,8 +48,11 @@ import * as batchGenerator from "@/api/lib/workflow/generate-batch-provider";
 import type { ExecutionLevel } from "@/api/lib/workflow/get-execution-plan";
 import { WORKFLOW_QUEUE_CLASSES } from "@/api/lib/workflow/queue-topology";
 import * as rootRunStateStore from "@/api/lib/workflow/root-run-state-store";
-import * as stragglerCatchUp from "@/api/lib/workflow/straggler-catchup";
-import type { StragglerRunStarter } from "@/api/lib/workflow/straggler-catchup";
+import * as waitingStarts from "@/api/lib/workflow/run-waiting-starts";
+import {
+  extractionOrgSettings,
+  testExtractionStartAuthority,
+} from "@/api/tests/helpers/extraction-start-authority";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
@@ -78,6 +83,8 @@ if (!originalOrganizationMember || !originalMatterMember) {
   panic("Workflow run fixture is incomplete");
 }
 
+/** Who asks for a second extraction while the first one runs. */
+const secondMatterMember = { workspaceId: ids.wsA1, userId: ids.userA2 };
 const extractedPropertyId = createSafeId<"property">();
 const extractedTool = {
   version: 1,
@@ -119,24 +126,33 @@ type BatchGenerator = ReturnType<typeof batchGenerator.getBatchGenerator>;
 
 const generateSpy = mock<BatchGenerator>();
 let generatorSpy: Mock<typeof batchGenerator.getBatchGenerator>;
-const runActualStragglerCatchUp = stragglerCatchUp.startStragglerCatchUp;
-let stragglerSpy: Mock<typeof stragglerCatchUp.startStragglerCatchUp>;
+const runActualWaitingStarts = waitingStarts.runWaitingStarts;
+let waitingSpy: Mock<typeof waitingStarts.runWaitingStarts>;
 let runStateSpy: Mock<typeof rootRunStateStore.getRootWorkflowRunStateStore>;
 const clearedWorkspaceIds: string[] = [];
+/** What was started once the run in hand had ended. */
+let successors: WaitingStart[] = [];
+let waitingRuns: Promise<void>[] = [];
+const successorsStarted = async () => {
+  await Promise.all(waitingRuns);
+  return successors;
+};
 const createdRunIds: string[] = [];
 
 beforeEach(() => {
   settingsSpy = spyOn(aiConfigLoader, "loadOrgAISettings");
   generatorSpy = spyOn(batchGenerator, "getBatchGenerator");
-  stragglerSpy = spyOn(stragglerCatchUp, "startStragglerCatchUp");
+  waitingSpy = spyOn(waitingStarts, "runWaitingStarts");
   runStateSpy = spyOn(rootRunStateStore, "getRootWorkflowRunStateStore");
 
   settingsSpy.mockReset();
   generateSpy.mockReset();
   generatorSpy.mockReset();
-  stragglerSpy.mockReset();
+  waitingSpy.mockReset();
   runStateSpy.mockReset();
   clearedWorkspaceIds.length = 0;
+  successors = [];
+  waitingRuns = [];
   settingsSpy.mockImplementation(async () =>
     Result.ok({
       orgAIConfig: null,
@@ -144,20 +160,43 @@ beforeEach(() => {
       managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,
     }),
   );
-  // Reaching the model or a successor start is a failure unless a test opts
-  // in, so a stop that happens later than it should cannot pass unnoticed.
+  // Reaching the model is a failure unless a test opts in, so a stop that
+  // happens later than it should cannot pass unnoticed.
   generateSpy.mockImplementation(() =>
     panic("the model must not be called for this run"),
   );
   generatorSpy.mockImplementation(() => generateSpy);
-  stragglerSpy.mockImplementation(() =>
-    panic("no successor run may start for this run"),
-  );
+  waitingSpy.mockImplementation(async (args) => {
+    const run = runActualWaitingStarts({
+      ...args,
+      aiSettingsOf: async () => await Promise.resolve(extractionOrgSettings),
+      requesterOf: ({ id, organizationId, userId, workspaceId }) =>
+        createRootRunActor(
+          { organizationId, workspaceId, userId, runId: id },
+          brandPersistedExtractionRunId,
+          database,
+        ),
+      start: async (successor) => {
+        successors.push(successor);
+        return await Promise.resolve("started");
+      },
+    });
+    waitingRuns.push(run);
+    await run;
+  });
 });
 
 afterEach(async () => {
   mock.restore();
   await testDb.delete(fields).where(eq(fields.propertyId, extractedPropertyId));
+  await testDb
+    .delete(workspaceMembers)
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, secondMatterMember.workspaceId),
+        eq(workspaceMembers.userId, secondMatterMember.userId),
+      ),
+    );
   for (const runId of createdRunIds.splice(0)) {
     // db-await-in-loop: test cleanup of at most one run per test.
     await testDb
@@ -177,11 +216,29 @@ afterEach(async () => {
 afterAll(async () => {
   settingsSpy.mockRestore();
   generatorSpy.mockRestore();
-  stragglerSpy.mockRestore();
+  waitingSpy.mockRestore();
   runStateSpy.mockRestore();
   await testDb.delete(properties).where(eq(properties.id, extractedPropertyId));
   await releaseRlsFixture();
 });
+
+const answerEveryProperty = (
+  batch: Parameters<BatchGenerator>[0]["batch"],
+): Awaited<ReturnType<BatchGenerator>> =>
+  Result.ok({
+    aiResults: batch.properties.map((property) => ({
+      fieldId: createSafeId<"field">(),
+      propertyId: property.id,
+      content: { version: 1, type: "text", value: EXTRACTED_VALUE },
+    })),
+    aiJustifications: [],
+    skippedPropertyIds: [],
+    unsupportedPropertyIds: [],
+    withheld: [],
+    settlements: new Map(
+      batch.properties.map((property) => [property.id, "answered" as const]),
+    ),
+  });
 
 /** A queued run of one entity whose completion finalizes the run. */
 const queueRun = async (
@@ -219,9 +276,10 @@ const queueRun = async (
             },
           }),
         ),
-      clear: async (workspaceId: string) => {
+      hasCompletedEntity: async () => await Promise.resolve(false),
+      endRun: async ({ workspaceId }: { workspaceId: string }) => {
         clearedWorkspaceIds.push(workspaceId);
-        await Promise.resolve();
+        return await Promise.resolve(true);
       },
     }),
   );
@@ -285,7 +343,7 @@ const expectStoppedBeforeReading = async (serviceTier: "standard" | "flex") => {
   expect((await readRun(runId))?.finishedAt).not.toBeNull();
   expect(await readCells()).toEqual([]);
   expect(generateSpy).not.toHaveBeenCalled();
-  expect(stragglerSpy).not.toHaveBeenCalled();
+  expect(await successorsStarted(), "nobody else asked for a run").toEqual([]);
   expect(clearedWorkspaceIds).toEqual([ids.wsA1]);
 };
 
@@ -296,26 +354,7 @@ describe.each(WORKFLOW_QUEUE_CLASSES)("%s queue class", (queueClass) => {
     const { actor, run, runId } = await queueRun(serviceTier);
     generateSpy.mockImplementation(async ({ batch }) => {
       await Promise.resolve();
-      return Result.ok({
-        aiResults: batch.properties.map((property) => ({
-          fieldId: createSafeId<"field">(),
-          propertyId: property.id,
-          content: { version: 1, type: "text", value: EXTRACTED_VALUE },
-        })),
-        aiJustifications: [],
-        skippedPropertyIds: [],
-        unsupportedPropertyIds: [],
-        withheld: [],
-        settlements: new Map(
-          batch.properties.map((property) => [
-            property.id,
-            "answered" as const,
-          ]),
-        ),
-      });
-    });
-    stragglerSpy.mockImplementation(async () => {
-      await Promise.resolve();
+      return answerEveryProperty(batch);
     });
 
     await run();
@@ -335,19 +374,13 @@ describe.each(WORKFLOW_QUEUE_CLASSES)("%s queue class", (queueClass) => {
       },
     ]);
     expect(await readRun(runId)).toMatchObject({ status: "completed" });
-    // The successor run starts as the same requester and plans through the
-    // requester's current access.
-    expect(stragglerSpy).toHaveBeenCalledTimes(1);
-    expect(stragglerSpy.mock.calls.at(0)?.at(0)).toMatchObject({
-      userId: ids.userA1,
-      scopedDb: actor.inputDb,
+    expect(waitingSpy).toHaveBeenCalledTimes(1);
+    expect(waitingSpy.mock.calls.at(0)?.at(0)).toMatchObject({
+      workspaceId: ids.wsA1,
     });
   });
 
   test("terminal empty outcomes persist and a rerun replaces the settlement", async () => {
-    stragglerSpy.mockImplementation(async () => {
-      await Promise.resolve();
-    });
     for (const outcome of ["notStated", "refused"] as const) {
       const first = await queueRun(serviceTier);
       generateSpy.mockImplementation(async ({ batch }) =>
@@ -419,7 +452,6 @@ describe.each(WORKFLOW_QUEUE_CLASSES)("%s queue class", (queueClass) => {
 
   test("an input-skipped property does not violate the settlement invariant", async () => {
     const { run, runId } = await queueRun(serviceTier);
-    stragglerSpy.mockImplementation(async () => await Promise.resolve());
     generateSpy.mockImplementation(async ({ batch }) =>
       Result.ok({
         aiResults: [],
@@ -468,7 +500,6 @@ describe.each(WORKFLOW_QUEUE_CLASSES)("%s queue class", (queueClass) => {
       plan,
       () => times.shift() ?? panic("settlement clock exhausted"),
     );
-    stragglerSpy.mockImplementation(async () => await Promise.resolve());
     generateSpy.mockImplementation(async ({ batch }) =>
       Result.ok({
         aiResults: [],
@@ -555,89 +586,76 @@ describe.each(WORKFLOW_QUEUE_CLASSES)("%s queue class", (queueClass) => {
     expect(generateSpy).not.toHaveBeenCalled();
   });
 
-  test("completing a cell-scoped run starts catch-up for a column whose start was deferred", async () => {
-    const { actor, run, runId } = await queueRun(serviceTier);
-    const deferredPropertyId = createSafeId<"property">();
-    const successors: Parameters<StragglerRunStarter>[0][] = [];
-    stragglerSpy.mockImplementation(
-      async (args) =>
-        await runActualStragglerCatchUp({
-          ...args,
-          startWorkflow: async (successor) => {
-            successors.push(successor);
-            return { status: "started" };
-          },
-        }),
+  test("completing a cell-scoped run leaves the rest of its column to the person", async () => {
+    const { run, runId } = await queueRun(serviceTier);
+    generateSpy.mockImplementation(async ({ batch }) =>
+      answerEveryProperty(batch),
     );
+
+    await run();
+
+    expect(await readRun(runId)).toMatchObject({ status: "completed" });
+    expect(waitingSpy).toHaveBeenCalledTimes(1);
+    expect(
+      await testDb
+        .select({ status: properties.status })
+        .from(properties)
+        .where(eq(properties.id, extractedPropertyId)),
+      "one document's answer leaves the column stale for the others",
+    ).toEqual([{ status: "stale" }]);
+    expect(
+      await successorsStarted(),
+      "nobody asked for the documents outside the run",
+    ).toEqual([]);
+  });
+
+  test("a start refused during a run is started as asked once the run has ended", async () => {
+    const { actor, run, runId } = await queueRun(serviceTier);
+    await testDb.insert(workspaceMembers).values(secondMatterMember);
+    // The other tier than the finished run's, so inheriting it would show.
+    const askedTier = serviceTier === "flex" ? "standard" : "flex";
     generateSpy.mockImplementation(async ({ batch }) => {
-      // A playbook materializes its new column before asking the busy matter
-      // to start it. The active cell run's plan does not contain that column.
-      await testDb.insert(properties).values({
-        id: deferredPropertyId,
-        workspaceId: ids.wsA1,
-        name: "Deferred governing law",
-        content: { version: 1, type: "text" },
-        tool: extractedTool,
-        status: "stale",
-      });
       expect(
         await startWorkflow({
-          organizationId: ids.orgA,
-          workspaceId: ids.wsA1,
-          userId: ids.userA1,
+          authority: await testExtractionStartAuthority({
+            organizationId: ids.orgA,
+            serviceTier: askedTier,
+            userId: ids.userA2,
+            workspaceId: ids.wsA1,
+          }),
           scopedDb: actor.inputDb,
           extractionRunStore: extractionRuns,
           runStateStore: asTestRaw<
             NonNullable<Parameters<typeof startWorkflow>[0]["runStateStore"]>
-          >({ tryClaim: async () => false }),
+          >({ tryClaim: async () => await Promise.resolve(false) }),
+          entityIds: [ids.entityA1],
         }),
       ).toEqual({ status: "already-running" });
       expect(successors).toEqual([]);
-      return Result.ok({
-        aiResults: batch.properties.map((property) => ({
-          fieldId: createSafeId<"field">(),
-          propertyId: property.id,
-          content: { version: 1, type: "text", value: EXTRACTED_VALUE },
-        })),
-        aiJustifications: [],
-        skippedPropertyIds: [],
-        unsupportedPropertyIds: [],
-        withheld: [],
-        settlements: new Map(
-          batch.properties.map((property) => [
-            property.id,
-            "answered" as const,
-          ]),
-        ),
-      });
+      return answerEveryProperty(batch);
     });
 
-    try {
-      await run();
-      expect(generateSpy).toHaveBeenCalledTimes(1);
-      expect(await readRun(runId)).toMatchObject({ status: "completed" });
-      expect(successors).toHaveLength(1);
-      expect(successors.at(0)).toMatchObject({
-        workspaceId: ids.wsA1,
+    await run();
+
+    expect(generateSpy).toHaveBeenCalledTimes(1);
+    expect(await readRun(runId)).toMatchObject({ status: "completed" });
+    expect(clearedWorkspaceIds).toEqual([ids.wsA1]);
+    expect(await successorsStarted()).toEqual([
+      {
+        id: expect.any(String),
+        leaseId: expect.any(String),
         organizationId: ids.orgA,
-        userId: ids.userA1,
-        serviceTier,
-      });
-      expect(successors.at(0)?.scopedDb).toBe(actor.inputDb);
-      expect(
-        await actor.inputDb((tx) =>
-          tx
-            .select({ status: properties.status })
-            .from(properties)
-            .where(eq(properties.id, deferredPropertyId)),
-        ),
-      ).toEqual([{ status: "stale" }]);
-      expect(clearedWorkspaceIds).toEqual([ids.wsA1]);
-    } finally {
-      await testDb
-        .delete(properties)
-        .where(eq(properties.id, deferredPropertyId));
-    }
+        workspaceId: ids.wsA1,
+        userId: ids.userA2,
+        serviceTier: askedTier,
+        propertyIds: null,
+        entityIds: [ids.entityA1],
+      },
+    ]);
+    expect(
+      await testDb.$count(waitingExtractionStarts),
+      "accepted, so no longer waiting",
+    ).toBe(0);
   });
 
   test("a run stops when its requester no longer has access to the matter", async () => {
@@ -659,23 +677,7 @@ describe.each(WORKFLOW_QUEUE_CLASSES)("%s queue class", (queueClass) => {
       await testDb
         .delete(workspaceMembers)
         .where(eq(workspaceMembers.id, ids.memberA1wsA1));
-      return Result.ok({
-        aiResults: batch.properties.map((property) => ({
-          fieldId: createSafeId<"field">(),
-          propertyId: property.id,
-          content: { version: 1, type: "text", value: EXTRACTED_VALUE },
-        })),
-        aiJustifications: [],
-        skippedPropertyIds: [],
-        unsupportedPropertyIds: [],
-        withheld: [],
-        settlements: new Map(
-          batch.properties.map((property) => [
-            property.id,
-            "answered" as const,
-          ]),
-        ),
-      });
+      return answerEveryProperty(batch);
     });
 
     await run();
@@ -685,6 +687,8 @@ describe.each(WORKFLOW_QUEUE_CLASSES)("%s queue class", (queueClass) => {
       status: "failed",
       errorCode: "ExtractionRunInputsUnavailable",
     });
-    expect(stragglerSpy).not.toHaveBeenCalled();
+    expect(await successorsStarted(), "nobody else asked for a run").toEqual(
+      [],
+    );
   });
 });
