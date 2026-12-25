@@ -184,8 +184,10 @@ export const InspectorTabHeader = ({
                   </span>
                   {/* On one line the matter keeps its own width (up to half
                       the row) and the name gives way, so a long file name
-                      never squeezes the matter down to its first letter. */}
-                  <span className="flex max-w-full min-w-0 md:max-w-1/2 md:shrink-0">
+                      never squeezes the matter down to its first letter.
+                      Under the name, its text starts where the name does: the
+                      press area's padding hangs outside. */}
+                  <span className="-ms-1.5 flex max-w-full min-w-0 md:ms-0 md:max-w-1/2 md:shrink-0">
                     {matter}
                   </span>
                 </>

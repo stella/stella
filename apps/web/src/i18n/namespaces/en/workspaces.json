@@ -988,7 +988,6 @@
     "importOrganizer": {
       "action": "Organize files",
       "actionSelected": "Organize selected ({count, number})",
-      "aiUnavailable": "AI suggestions could not be generated. Check AI configuration and try again.",
       "apply": "Apply changes",
       "applying": "Reorganizing files…",
       "collapseFolder": "Collapse folder",
@@ -1110,6 +1109,7 @@
       "addingMember": "Adding the member…",
       "alreadyOnMatter": "Already on this matter",
       "noMembersFound": "No members found",
+      "noOneLeftToAdd": "There is no one else in your organization to add.",
       "removeMemberConfirm": "Remove this member from the matter?",
       "selectMemberToAdd": "Select a member to add."
     },

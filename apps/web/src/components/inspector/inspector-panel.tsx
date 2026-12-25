@@ -41,6 +41,7 @@ import { useDocxTabEditSession } from "@/components/inspector/use-docx-tab-edit-
 import { useFileFullViewNavigation } from "@/components/inspector/use-file-full-view-navigation";
 import { useFileTabRename } from "@/components/inspector/use-file-tab-rename";
 import { usePdfTabZoom } from "@/components/inspector/use-pdf-tab-zoom";
+import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { useTabContextMenu } from "@/components/inspector/use-tab-context-menu";
 import { getInspectorView } from "@/components/inspector/view-registry";
 import { RenderStormRegion } from "@/components/render-storm-canary";
@@ -178,6 +179,11 @@ export const InspectorPanel = ({
           },
         }
       : null;
+  // The page and the sidebar already name the matter in the URL, so the
+  // header names one only when the document belongs to another.
+  const routeWorkspaceId = useRouteWorkspaceId();
+  const foreignMatterOrigin =
+    workspaceId === routeWorkspaceId ? null : matterOrigin;
 
   const currentView = useCurrentWorkspaceView();
 
@@ -441,20 +447,22 @@ export const InspectorPanel = ({
             <InspectorTabHeader
               label={t("workspaces.matterInfo")}
               matter={
-                <MatterOriginLink
-                  color={activeTab.color ?? null}
-                  id={activeTab.workspaceId}
-                  name={activeTab.label}
-                  onClick={() => {
-                    detached(
-                      navigate({
-                        to: "/workspaces/$workspaceId",
-                        params: { workspaceId: activeTab.workspaceId },
-                      }),
-                      "inspector-panel.navigate",
-                    );
-                  }}
-                />
+                activeTab.workspaceId === routeWorkspaceId ? undefined : (
+                  <MatterOriginLink
+                    color={activeTab.color ?? null}
+                    id={activeTab.workspaceId}
+                    name={activeTab.label}
+                    onClick={() => {
+                      detached(
+                        navigate({
+                          to: "/workspaces/$workspaceId",
+                          params: { workspaceId: activeTab.workspaceId },
+                        }),
+                        "inspector-panel.navigate",
+                      );
+                    }}
+                  />
+                )
               }
               onClose={() => handleCloseTab(activeTab.id)}
             />
@@ -510,7 +518,7 @@ export const InspectorPanel = ({
             handleWheelZoom={handleWheelZoom}
             handleZoom={handleZoom}
             key={tab.renderId ?? tab.id}
-            matterOrigin={matterOrigin}
+            matterOrigin={foreignMatterOrigin}
             minimized={minimized}
             mountedPdfIds={mountedPdfIds}
             documentReviewPaneFieldId={documentReviewPaneFieldId}

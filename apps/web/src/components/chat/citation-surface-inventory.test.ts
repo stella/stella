@@ -13,6 +13,7 @@ const TRAY_BODY = '<div className="contents" data-chat-answer-citations>';
 
 /** Renders `element` inside the source tray and appends `declarations` to its module. */
 const trayWith = (element: string, declarations: readonly string[]) => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the file is the input this census is tried on, with a fault added
   const sourceText = readFileSync(SOURCE_TRAY, "utf-8");
   expect(sourceText).toContain(TRAY_BODY);
   return new Map([

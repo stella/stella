@@ -236,7 +236,7 @@ describe("createEntityVersionFromBuffer", () => {
     flushSearchRepairsMock.mockResolvedValue({ failed: 0, repaired: 0 });
     pdfDerivativeMock.mockResolvedValue(undefined);
     thumbnailDerivativeMock.mockResolvedValue(undefined);
-    diffStatsMock.mockResolvedValue(undefined);
+    diffStatsMock.mockResolvedValue(Result.ok(undefined));
     persistenceEvents = [];
     intentStatuses = [];
     putsAtIntentReservation = [];

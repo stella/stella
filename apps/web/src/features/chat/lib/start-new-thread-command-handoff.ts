@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
-import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import { findChatRequestError } from "@/features/chat/chat-request-error";
 import type { ChatMessageStartError } from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
@@ -33,14 +33,11 @@ export const notifyNewThreadHandoffError = (
 type StartNewThreadCommandHandoffArgs = {
   activeOrganizationId: string;
   /**
-   * `getRunTarget` is required: a surface that starts a thread from its
-   * composer hands over where that composer's turns run (its
-   * `useChatComposerModels` getter), so the new thread starts there; one
-   * whose turns always run on stella states `undefined`.
+   * A surface that starts a thread from its composer hands over where that
+   * composer's turns run (its `useChatComposerModels` getter), so the new
+   * thread starts there; one whose turns always run on stella names stella.
    */
-  context: ChatThreadOptionsContext & {
-    getRunTarget: ChatThreadOptionsContext["getRunTarget"];
-  };
+  context: ChatSurfaceContext;
   files: ChatDraftAttachment[];
   html: string;
   queryClient: QueryClient;
@@ -61,7 +58,7 @@ export const readHandoffThread = async ({
   threadRef,
 }: {
   activeOrganizationId: string;
-  context: ChatThreadOptionsContext;
+  context: ChatSurfaceContext;
   queryClient: QueryClient;
   threadRef: ChatThreadRef;
 }) => {
@@ -71,11 +68,7 @@ export const readHandoffThread = async ({
     key: threadRef,
   });
   const data = await queryClient.query({ ...options, staleTime: "static" });
-  const runTarget = context.getRunTarget?.();
-  if (runTarget === undefined) {
-    return data;
-  }
-  const seeded = { ...data, runTarget };
+  const seeded = { ...data, runTarget: context.getRunTarget() };
   queryClient.setQueryData(options.queryKey, seeded);
   return seeded;
 };
