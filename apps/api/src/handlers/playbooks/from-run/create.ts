@@ -14,21 +14,28 @@ import * as v from "valibot";
 
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { documentReviewRuns, entities } from "@/api/db/schema";
 import { createPlaybookDefinitionHandler } from "@/api/handlers/playbooks/create-shared";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import type { ReviewPerspective } from "@/api/lib/document-review/contract";
 import {
   readableReferenceWorkspaces,
   referenceWorkspacesByPosition,
 } from "@/api/lib/document-review/reference-visibility";
+import type { DocumentReviewRunBasis } from "@/api/lib/document-review/run-contract";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import {
+  authorizeMatterReplay,
+  replayCheckError,
+} from "@/api/lib/idempotency/organization-replay-authorization";
 import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import type { PlaybookScope } from "@/api/lib/workflow/playbook-positions";
+import { assertPositionSourcesReadable } from "@/api/lib/workflow/playbook-positions-validation";
 
 const fromRunBodySchema = v.object({
   workspaceId: resourceIdSchema("workspace"),
@@ -96,6 +103,88 @@ const scopePerspectiveForRun = (
  *  default is built from a document name that may itself be that long. */
 const PLAYBOOK_NAME_MAX_LENGTH = 256;
 
+const reviewRunNotFound = () =>
+  new HandlerError({
+    status: 404,
+    code: "not_found",
+    message: "Review run not found",
+  });
+
+type ReviewRunSource = {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  runId: SafeId<"documentReviewRun">;
+};
+
+const readReviewRun = async function* ({
+  safeDb,
+  organizationId,
+  workspaceId,
+  runId,
+}: ReviewRunSource) {
+  const runs = yield* Result.await(
+    safeDb((tx) =>
+      tx
+        .select({
+          status: documentReviewRuns.status,
+          basis: documentReviewRuns.basis,
+          // The reviewed document's current name, for the default playbook
+          // name. Left-joined: a run outlives the document it judged.
+          targetName: entities.name,
+        })
+        .from(documentReviewRuns)
+        .leftJoin(
+          entities,
+          and(
+            eq(entities.id, documentReviewRuns.entityId),
+            eq(entities.workspaceId, documentReviewRuns.workspaceId),
+          ),
+        )
+        .where(
+          and(
+            eq(documentReviewRuns.id, runId),
+            eq(documentReviewRuns.workspaceId, workspaceId),
+            eq(documentReviewRuns.organizationId, organizationId),
+          ),
+        )
+        .limit(1),
+    ),
+  );
+  const run = runs.at(0);
+  if (run === undefined) {
+    return yield* Result.err(reviewRunNotFound());
+  }
+  return run;
+};
+
+const requireReadableReferences = async function* ({
+  safeDb,
+  basis,
+}: {
+  safeDb: SafeDb;
+  basis: DocumentReviewRunBasis;
+}) {
+  // Positions derived from reference documents are written in those
+  // documents' terms, so the saved playbook is built only by a reader who
+  // can open every matter the positions were derived from.
+  const readable = yield* readableReferenceWorkspaces({
+    safeDb,
+    basis,
+  });
+  const derivedFrom = [...referenceWorkspacesByPosition(basis).values()].flat();
+  if (derivedFrom.some((id) => !readable.has(id))) {
+    return yield* Result.err(
+      new HandlerError({
+        status: 403,
+        message:
+          "Saving this review as a playbook needs access to every reference document it used.",
+      }),
+    );
+  }
+  return undefined;
+};
+
 const createPlaybookFromRun = createSafeRootHandler(
   config,
   async function* ({
@@ -119,46 +208,16 @@ const createPlaybookFromRun = createSafeRootHandler(
     const workspace = yield* Result.await(
       Result.tryPromise(async () => await getWorkspaceAccess(workspaceId)),
     );
-    const notFound = new HandlerError({
-      status: 404,
-      message: "Review run not found",
-    });
     if (!workspaceAcceptsWrites(workspace?.status)) {
-      return Result.err(notFound);
+      return Result.err(reviewRunNotFound());
     }
 
-    const runs = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            status: documentReviewRuns.status,
-            basis: documentReviewRuns.basis,
-            // The reviewed document's current name, for the default playbook
-            // name. Left-joined: a run outlives the document it judged.
-            targetName: entities.name,
-          })
-          .from(documentReviewRuns)
-          .leftJoin(
-            entities,
-            and(
-              eq(entities.id, documentReviewRuns.entityId),
-              eq(entities.workspaceId, documentReviewRuns.workspaceId),
-            ),
-          )
-          .where(
-            and(
-              eq(documentReviewRuns.id, runId),
-              eq(documentReviewRuns.workspaceId, workspace.id),
-              eq(documentReviewRuns.organizationId, organizationId),
-            ),
-          )
-          .limit(1),
-      ),
-    );
-    const run = runs.at(0);
-    if (run === undefined) {
-      return Result.err(notFound);
-    }
+    const run = yield* readReviewRun({
+      safeDb,
+      organizationId,
+      workspaceId: workspace.id,
+      runId,
+    });
     // Only a finished review has a position list worth keeping: a queued or
     // failed run's snapshot was never actually exercised against a document.
     if (run.status !== "completed") {
@@ -180,25 +239,7 @@ const createPlaybookFromRun = createSafeRootHandler(
       );
     }
 
-    // Positions derived from reference documents are written in those
-    // documents' terms, so the saved playbook is built only by a reader who
-    // can open every matter the positions were derived from.
-    const readable = yield* readableReferenceWorkspaces({
-      safeDb,
-      basis: run.basis,
-    });
-    const derivedFrom = [
-      ...referenceWorkspacesByPosition(run.basis).values(),
-    ].flat();
-    if (derivedFrom.some((id) => !readable.has(id))) {
-      return Result.err(
-        new HandlerError({
-          status: 403,
-          message:
-            "Saving this review as a playbook needs access to every reference document it used.",
-        }),
-      );
-    }
+    yield* requireReadableReferences({ safeDb, basis: run.basis });
 
     const perspective = scopePerspectiveForRun(run.basis.perspective);
     const scope: PlaybookScope | undefined =
@@ -247,7 +288,41 @@ const createPlaybookFromRun = createSafeRootHandler(
 
     return Result.ok({ id: created.id });
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    // Before the receipt is looked up, so that a refusal never says whether
+    // the key was used.
+    authorize: async ({
+      body: { runId, workspaceId },
+      getActiveWorkspaceIds,
+      getWorkspaceAccess,
+      safeDb,
+      session: { activeOrganizationId: organizationId },
+    }) =>
+      (
+        await Result.gen(async function* () {
+          yield* Result.await(
+            authorizeMatterReplay({
+              getWorkspaceAccess,
+              workspaceId,
+              refusal: reviewRunNotFound(),
+            }),
+          );
+          const { basis } = yield* readReviewRun({
+            safeDb,
+            organizationId,
+            workspaceId,
+            runId,
+          });
+          yield* requireReadableReferences({ safeDb, basis });
+          return await assertPositionSourcesReadable({
+            safeDb,
+            accessibleWorkspaceIds: await getActiveWorkspaceIds(),
+            positions: basis.playbook.definitionSnapshot.positions,
+            storedPositions: null,
+          });
+        })
+      ).mapError(replayCheckError),
+  },
 );
 
 export default createPlaybookFromRun;
