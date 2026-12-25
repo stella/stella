@@ -389,6 +389,7 @@ export type StructuralApiRefusalCode =
   | "contact_export_too_large"
   | "conflict"
   | "consult_local_target_conflict"
+  | "copy_outcome_unknown"
   | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "credit_note_released_work"

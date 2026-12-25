@@ -38,6 +38,11 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
+const OUTCOME_UNKNOWN = {
+  code: 500,
+  response: { code: "copy_outcome_unknown" },
+};
+
 /** Duplicate the seeded matter with its document, with one fault on the way. */
 const duplicateWith = async (fault: CommitFault) => {
   const fake = startFakeS3();
@@ -177,14 +182,14 @@ test("a write that fails inside its transaction gives the copied files back", as
   expect(deleted).toEqual(copiedKeys);
 });
 
-test("an unproven commit reports the failure and leaves the files to their cleanup intents", async () => {
+test("an unproven commit says the copy may be saved and leaves the files to their cleanup intents", async () => {
   const unread = await duplicateWith("commit-answer-and-read-lost");
   expect(unread.created).toHaveLength(1);
-  expect(unread.response).toMatchObject({ code: 500 });
+  expect(unread.response).toMatchObject(OUTCOME_UNKNOWN);
   expect(unread.deleted).toEqual([]);
 
   const absent = await duplicateWith("commit-lost");
   expect(absent.created).toEqual([]);
-  expect(absent.response).toMatchObject({ code: 500 });
+  expect(absent.response).toMatchObject(OUTCOME_UNKNOWN);
   expect(absent.deleted).toEqual([]);
 });

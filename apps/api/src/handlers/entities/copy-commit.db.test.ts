@@ -254,13 +254,19 @@ test.each(cases)(
         break;
       case "commit-answer-and-read-lost":
         expect(created).toHaveLength(1);
-        expect(response).toMatchObject({ code: 500 });
+        expect(response).toMatchObject({
+          code: 500,
+          response: { code: "copy_outcome_unknown" },
+        });
         expect(deleted).toEqual([]);
         expect(ownedByIntents).toEqual([]);
         break;
       case "commit-lost":
         expect(created).toEqual([]);
-        expect(response).toMatchObject({ code: 500 });
+        expect(response).toMatchObject({
+          code: 500,
+          response: { code: "copy_outcome_unknown" },
+        });
         expect(deleted).toEqual([]);
         // The sweeper owns what no stored row refers to.
         expect(ownedByIntents).toEqual(copiedKeys);

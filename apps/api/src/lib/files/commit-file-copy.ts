@@ -8,7 +8,7 @@ import type {
   SafeDbRetryConfig,
 } from "@/api/db/safe-db-types";
 import type { Transaction } from "@/api/db/types";
-import type { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 type CommitFileCopyOptions<R extends Result<unknown, unknown>> = {
   safeDb: SafeDb;
@@ -21,6 +21,15 @@ type CommitFileCopyOptions<R extends Result<unknown, unknown>> = {
   retry?: SafeDbRetryConfig;
 };
 
+const copyOutcomeUnknown = (cause: unknown) =>
+  new HandlerError({
+    status: 500,
+    code: "copy_outcome_unknown",
+    message: "The copy may already be saved.",
+    hint: "Look for the copy before you copy again.",
+    cause,
+  });
+
 /**
  * Commit the rows that own files copied beforehand, and settle those files.
  * `write` holds the files' cleanup intents and retires them
@@ -32,7 +41,8 @@ type CommitFileCopyOptions<R extends Result<unknown, unknown>> = {
  * commit whose answer was lost, so the rows are looked up in a fresh
  * transaction, and finding them is success. Not finding them proves nothing,
  * because the commit may still be under way: the files stay for their cleanup
- * intents, which a commit has retired and a rollback has not.
+ * intents, which a commit has retired and a rollback has not, and the answer
+ * says that the copy may be saved.
  */
 export function commitFileCopy<R extends Result<unknown, unknown>>(
   write: (tx: Transaction) => Promise<R>,
@@ -71,5 +81,7 @@ export async function commitFileCopy(
   }
   const { written } = outcome;
   const stored = await safeDb(async (tx) => await isStored(tx, written));
-  return stored.isOk() && stored.value ? Result.ok(written) : result;
+  return stored.isOk() && stored.value
+    ? Result.ok(written)
+    : Result.err(copyOutcomeUnknown(result.error));
 }
