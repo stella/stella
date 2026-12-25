@@ -597,6 +597,7 @@ export type StructuralApiRefusalCode =
   | "previous_version_not_found"
   | "professional_use_statement_outdated"
   | "properties_limit_reached"
+  | "provider_already_exists"
   | "provider_error"
   | "provider_key_rejected"
   | "provider_not_found"
