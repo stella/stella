@@ -10,7 +10,7 @@ import { Loader } from "@stll/ui/loader";
 import { detached } from "@/lib/detached";
 import type { QueryView } from "@/lib/query-view.logic";
 
-type QueryViewFeedbackProps<TData, TError> = {
+export type QueryViewFeedbackProps<TData, TError> = {
   view: QueryView<TData, TError>;
   /** Names what failed ("Templates didn't load."), where the region holds
    *  more than one read; the generic line otherwise. */
