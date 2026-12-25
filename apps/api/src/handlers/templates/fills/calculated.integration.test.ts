@@ -21,7 +21,7 @@ import { verifyWrite } from "@/api/tests/helpers/write-workflow";
 
 const withTemplate = templateFillFixture("matter");
 
-test("saving a lease asks only for the rent and stores the computed annual amount", async () => {
+test("saving a lease asks only for the rent and stores the computed annual amount once", async () => {
   await verifyWrite(create, async (verify) => {
     await withTemplate(
       async ({
@@ -43,6 +43,11 @@ test("saving a lease asks only for the rent and stores the computed annual amoun
         const request = (values: Record<string, number>) =>
           createTestHandlerContext<Parameters<typeof create.handler>[0]>({
             ...context,
+            request: new Request(
+              `https://example.test/v1/templates/${templateId}/fill-to/${workspaceId}`,
+              { method: "POST" },
+            ),
+            route: "/v1/templates/:templateId/fill-to/:workspaceId",
             params: v.parse(create.config.params, { workspaceId, templateId }),
             body: v.parse(create.config.body, { values, name: fileName }),
           });
@@ -134,7 +139,8 @@ test("saving a lease asks only for the rent and stores the computed annual amoun
               ],
             },
           },
-          retry: request({ rent: 300 }),
+          retry: () => request({ rent: 300 }),
+          replay: "stored-response",
           seededIds: [],
           createdResponse: {
             idKey: "entityId",
