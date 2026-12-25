@@ -296,6 +296,47 @@ describe("isOrgAIConfig", () => {
     ).toBe(true);
   });
 
+  test("a key's id is read back with every kind of provider", async () => {
+    const organizationId = toSafeId<"organization">("org_key_ids");
+    const key = { apiKey: "test-key", apiKeyId: "key-id" };
+    const config = {
+      providers: [
+        { ...key, provider: "anthropic", region: "global" },
+        { ...key, provider: "google", region: "global" },
+        {
+          ...key,
+          provider: "azure_foundry",
+          baseURL: "https://example.openai.azure.com/openai",
+          deployments: [{ name: "chat-prod", family: "openai" }],
+        },
+        {
+          ...key,
+          provider: "openai_compatible",
+          baseURL: "https://models.example.com/v1",
+          models: [
+            {
+              id: "local-chat",
+              toolCalling: "supported",
+              replyStart: "answer",
+              contextWindowTokens: 32_768,
+            },
+          ],
+        },
+      ],
+      overrideModels: null,
+      decision: {
+        ...key,
+        provider: "openai",
+        region: "eu",
+        modelId: "gpt-6-luna",
+      },
+    } satisfies OrgAIConfig;
+    const { ciphertext, iv } = await encryptAIConfig(organizationId, config);
+    expect(
+      (await decryptAIConfig(organizationId, ciphertext, iv)).unwrap(),
+    ).toEqual(config);
+  });
+
   test("accepts Mistral org AI config", () => {
     expect(
       isOrgAIConfig({

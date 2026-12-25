@@ -355,6 +355,7 @@ describe("Anthropic workspace settings", () => {
         {
           provider: "anthropic",
           apiKey: "sk-ant-usr-fixture",
+          apiKeyId: expect.any(String),
           anthropicWorkspaceId: "wrk_fixture",
           region: "global",
         },
@@ -897,6 +898,7 @@ describe("decision credential dependencies on settings save", () => {
         expect(saved.decision).toEqual({
           ...openaiDecision,
           apiKey: "separate-key",
+          ...(keyMode === "new" ? { apiKeyId: expect.any(String) } : {}),
         });
         expect(fetch).toHaveBeenCalledTimes(keyMode === "new" ? 1 : 0);
         if (keyMode === "new") {
@@ -1044,6 +1046,7 @@ describe("Azure AI Foundry settings", () => {
         {
           provider: "azure_foundry",
           apiKey: "azure-fixture-key",
+          apiKeyId: expect.any(String),
           baseURL: "https://example.openai.azure.com/openai",
           deployments: [
             { ...CHAT, servedModel: SERVED_OPENAI },

@@ -25,6 +25,7 @@ const resolveDecisionConfig = (
 const stored: OrgDecisionModelConfig = {
   provider: "typesafe",
   apiKey: "stored-key",
+  apiKeyId: "stored-key-id",
   modelId: "jev-1.13",
 };
 
@@ -64,6 +65,8 @@ describe("resolving the decision model an AI-config update stores", () => {
       decision: {
         provider: "typesafe",
         apiKey: "new-key",
+        // The id names the new entry, never the one it replaces.
+        apiKeyId: expect.not.stringMatching(/^stored-key-id$/u),
         modelId: "jev-1.14",
       },
       needsProbe: true,
@@ -81,6 +84,7 @@ describe("resolving the decision model an AI-config update stores", () => {
       decision: {
         provider: "typesafe",
         apiKey: "stored-key",
+        apiKeyId: "stored-key-id",
         modelId: "jev-1.14",
       },
       needsProbe: true,
@@ -135,6 +139,7 @@ describe("resolving the decision model an AI-config update stores", () => {
       decision: {
         provider: "typesafe",
         apiKey: "new-key",
+        apiKeyId: expect.any(String),
         modelId: "jev-1.14",
       },
       needsProbe: true,

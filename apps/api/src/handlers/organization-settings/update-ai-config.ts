@@ -18,6 +18,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { organizationSettings } from "@/api/db/schema";
 import {
   aiConfigRevision,
+  aiConfigRevisionSchema,
   lockAIConfig,
   storeAIConfig,
 } from "@/api/handlers/organization-settings/ai-config-revision";
@@ -74,7 +75,7 @@ import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contrac
 
 import { resolveDecisionConfig } from "./ai-config-decision";
 import { resolveAIConfigDefaults } from "./ai-config-defaults";
-import { revisionSchema } from "./letterhead/common";
+import { keyToStore } from "./ai-config-key";
 
 const BYOK_PROVIDER_VALUES = ORGANIZATION_AI_PROVIDERS;
 type BYOKProvider = OrganizationAIProvider;
@@ -143,7 +144,7 @@ const overrideModelsBodyEntries = {
 
 const updateAIConfigBody = v.object({
   /** The `revision` of the configuration the save was made from. */
-  revision: revisionSchema,
+  revision: aiConfigRevisionSchema,
   providers: v.pipe(v.array(providerBody), v.minLength(1), v.maxLength(32)),
   overrideModels: v.optional(v.nullable(v.object(overrideModelsBodyEntries))),
   decision: v.optional(v.nullable(decisionBody)),
@@ -582,15 +583,14 @@ const resolveOpenAICompatibleConfig = ({
       error: "Add at least one model for openai_compatible",
     };
   }
-  const apiKey =
-    providerInput.apiKey === null
-      ? undefined
-      : providerInput.apiKey?.trim() || existing?.apiKey;
   return {
     valid: true,
     config: {
       provider: "openai_compatible",
-      ...(apiKey === undefined ? {} : { apiKey }),
+      ...keyToStore({
+        entered: providerInput.apiKey,
+        stored: existing ?? {},
+      }),
       baseURL: normalized.baseURL,
       models: [...models],
     },
@@ -617,13 +617,13 @@ type AzureFoundryProviderConfig = Extract<
 >;
 
 type ResolveAzureFoundryConfigOptions = {
-  apiKey: string;
+  key: { apiKey: string; apiKeyId?: string };
   existingProvider: OrgAIProviderConfig | undefined;
   providerInput: ProviderConfigInput;
 };
 
 const resolveAzureFoundryConfig = ({
-  apiKey,
+  key,
   existingProvider,
   providerInput,
 }: ResolveAzureFoundryConfigOptions):
@@ -666,7 +666,7 @@ const resolveAzureFoundryConfig = ({
     valid: true,
     config: {
       provider: "azure_foundry",
-      apiKey,
+      ...key,
       baseURL: normalized.baseURL,
       deployments,
     },
@@ -781,10 +781,12 @@ const resolveProviderConfig = ({
       error: "Models are listed only for an OpenAI-compatible server",
     };
   }
-  const apiKey =
-    (providerInput.apiKey ?? undefined)?.trim() || existingProvider?.apiKey;
-
-  if (!apiKey) {
+  const key = keyToStore({
+    // Only an OpenAI-compatible server is stored without a key.
+    entered: providerInput.apiKey ?? undefined,
+    stored: existingProvider ?? {},
+  });
+  if (key === null) {
     return {
       valid: false,
       error: `API key is required for ${providerInput.provider}`,
@@ -813,7 +815,7 @@ const resolveProviderConfig = ({
       };
     }
     const resolved = resolveAzureFoundryConfig({
-      apiKey,
+      key,
       existingProvider,
       providerInput,
     });
@@ -848,7 +850,7 @@ const resolveProviderConfig = ({
       valid: true,
       config: {
         provider: "anthropic",
-        apiKey,
+        ...key,
         region,
         anthropicWorkspaceId,
       },
@@ -864,7 +866,7 @@ const resolveProviderConfig = ({
     valid: true,
     config: {
       provider: providerInput.provider,
-      apiKey,
+      ...key,
       region,
     },
   };

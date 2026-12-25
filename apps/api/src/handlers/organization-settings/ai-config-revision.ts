@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import {
   ABSENT_AI_CONFIG_REVISION,
@@ -15,6 +16,15 @@ import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+
+import { revisionSchema } from "./letterhead/common";
+
+/**
+ * The `revision` a change names. A page from before changes named one sends
+ * none: the stand-in matches no stored state, so it is answered as any other
+ * stale change is, with the request to reload.
+ */
+export const aiConfigRevisionSchema = v.fallback(revisionSchema, "");
 
 /**
  * Names the stored AI configuration, or its absence, for a client that will

@@ -53,6 +53,7 @@ type AIConfigResult = {
         providers: {
           provider: OrgAIConfig["providers"][number]["provider"];
           apiKeyMasked?: string | undefined;
+          apiKeyId?: string | undefined;
           anthropicWorkspaceId?: string | undefined;
           endpoint?: string | undefined;
           deployments?: AzureFoundryDeploymentsResponse | undefined;

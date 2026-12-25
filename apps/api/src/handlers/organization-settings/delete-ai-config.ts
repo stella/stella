@@ -2,14 +2,13 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import {
+  aiConfigRevisionSchema,
   lockAIConfig,
   storeAIConfig,
 } from "@/api/handlers/organization-settings/ai-config-revision";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
-
-import { revisionSchema } from "./letterhead/common";
 
 const config = {
   effect: "write",
@@ -23,7 +22,7 @@ const config = {
   },
   mcp: { type: "internal", reason: "provider_secret" },
   /** The `revision` of the configuration the member removes. */
-  body: v.strictObject({ revision: revisionSchema }),
+  body: v.strictObject({ revision: aiConfigRevisionSchema }),
 } satisfies HandlerConfig;
 
 /**

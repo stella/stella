@@ -11,6 +11,7 @@ import {
   test,
 } from "bun:test";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import "@/api/tests/setup-env";
 
@@ -28,7 +29,9 @@ import { createSafeDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import deleteAIConfig from "@/api/handlers/organization-settings/delete-ai-config";
 import readAIConfig from "@/api/handlers/organization-settings/read-ai-config";
-import updateAIConfig from "@/api/handlers/organization-settings/update-ai-config";
+import updateAIConfig, {
+  updateAIConfigConfig,
+} from "@/api/handlers/organization-settings/update-ai-config";
 import { HttpStatusResponse } from "@/api/http/status";
 import { decryptAIConfig } from "@/api/lib/ai-config-crypto";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
@@ -253,5 +256,60 @@ describe("a save names the AI configuration it was made from", () => {
     expect(await save({ revision, providers: [GOOGLE, OPENAI] })).toMatchObject(
       { providers: [{ provider: "google" }, { provider: "openai" }] },
     );
+  });
+
+  test("a stored key keeps its id until a key is entered again", async () => {
+    const keyIds = async () => {
+      const config = await read();
+      return config.configured
+        ? config.providers.map(({ apiKeyId }) => apiKeyId)
+        : panic("No AI configuration is stored");
+    };
+    await save({ revision: ABSENT_AI_CONFIG_REVISION, providers: [GOOGLE] });
+    const [first] = await keyIds();
+    expect(first).toEqual(expect.any(String));
+
+    await save({
+      revision: (await read()).revision,
+      providers: [{ provider: "google" }, OPENAI],
+    });
+    const [kept, added] = await keyIds();
+    expect(kept).toBe(first);
+    expect(added).not.toBe(first);
+
+    // The same secret entered again is a new entry, and its mask tells
+    // nothing of that.
+    const saved = await save({
+      revision: (await read()).revision,
+      providers: [GOOGLE, { provider: "openai" }],
+    });
+    const [replaced, untouched] = await keyIds();
+    expect(replaced).not.toBe(first);
+    expect(untouched).toBe(added);
+    expect(saved).toMatchObject({
+      providers: [
+        { apiKeyId: replaced, apiKeyMasked: "****" },
+        { apiKeyId: added, apiKeyMasked: "****" },
+      ],
+    });
+    expect(JSON.stringify(await read())).not.toContain(GOOGLE.apiKey);
+  });
+
+  test("a change that names no revision is refused with the request to reload", async () => {
+    await save({ revision: ABSENT_AI_CONFIG_REVISION, providers: [GOOGLE] });
+    const refused = {
+      ...REFUSED,
+      response: {
+        ...REFUSED.response,
+        message:
+          "AI configuration changed while it was being edited; reload and try again",
+      },
+    };
+    expect(
+      await save(v.parse(updateAIConfigConfig.body, { providers: [OPENAI] })),
+    ).toMatchObject(refused);
+    const { revision } = v.parse(deleteAIConfig.config.body, {});
+    expect(await remove(revision)).toMatchObject(refused);
+    expect(await storedKeys()).toEqual([GOOGLE]);
   });
 });

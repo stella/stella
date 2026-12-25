@@ -6,6 +6,8 @@ import type {
   OrgDecisionModelConfig,
 } from "@/api/lib/ai-config";
 
+import { keyToStore } from "./ai-config-key";
+
 type DecisionConfigInput = {
   provider: DecisionModelProvider;
   apiKey?: string | null | undefined;
@@ -51,25 +53,25 @@ export const resolveDecisionConfig = ({
       error: "A model is required for the decision model",
     };
   }
-  const storedKey =
-    existing?.provider === selection.provider ? existing.apiKey : undefined;
-  const apiKey =
-    input?.apiKey === null ? undefined : selection.apiKey?.trim() || storedKey;
+  const key = keyToStore({
+    entered: input?.apiKey,
+    stored: existing?.provider === selection.provider ? existing : {},
+  });
   let decision: OrgDecisionModelConfig;
   switch (selection.provider) {
     case "typesafe":
-      if (!apiKey) {
+      if (key === null) {
         return {
           valid: false,
           error: "API key is required for the decision model",
         };
       }
-      decision = { provider: "typesafe", apiKey, modelId };
+      decision = { provider: "typesafe", ...key, modelId };
       break;
     case "openai":
       decision = {
         provider: "openai",
-        ...(apiKey ? { apiKey } : {}),
+        ...key,
         region:
           input?.region ??
           (existing?.provider === "openai" ? existing.region : "eu"),
