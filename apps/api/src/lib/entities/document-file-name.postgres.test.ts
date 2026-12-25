@@ -4,7 +4,13 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { auditLogs, entities, fields, properties } from "@/api/db/schema";
+import {
+  auditLogs,
+  entities,
+  fields,
+  properties,
+  searchProjectionRepairQueue,
+} from "@/api/db/schema";
 import { renameEntityHandler } from "@/api/handlers/entities/rename-operation";
 import { deleteEntityVersionHandler } from "@/api/handlers/entities/versions/delete";
 import { readVersionsHandler } from "@/api/handlers/entities/versions/list";
@@ -14,6 +20,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import {
+  keepDocumentName,
   nameDocumentFile,
   readDocumentFile,
 } from "@/api/lib/entities/document-file-name";
@@ -350,6 +357,68 @@ describe.skipIf(!enabled)("one document name on PostgreSQL", () => {
       });
     },
   );
+
+  test("an upload called like the document is recorded, and shown once the document is renamed", async () => {
+    await withDocument(async (lease) => {
+      const { base, database, scopedDb, target, workspaceId } = lease;
+      const written = await lease.write({ fileName: DOCUMENT_NAME });
+      const uploadedName = async () => {
+        const listed = await Result.gen(() =>
+          readVersionsHandler({
+            safeDb: base.safeDb,
+            workspaceId,
+            entityId: target.id,
+            before: undefined,
+            filePropertyId: lease.documentPropertyId,
+          }),
+        );
+        return Result.unwrap(listed).versions.at(0)?.file?.uploadedFileName;
+      };
+      const repairs = async () =>
+        await database
+          .select()
+          .from(searchProjectionRepairQueue)
+          .where(eq(searchProjectionRepairQueue.sourceId, target.id));
+      expect(await lease.read()).toMatchObject({
+        fileName: DOCUMENT_NAME,
+        uploadedFileName: DOCUMENT_NAME,
+      });
+      expect(await uploadedName()).toBeNull();
+
+      // Recording it is no rename.
+      const marked = await repairs();
+      const events: unknown[] = [];
+      await scopedDb(async (tx) => {
+        await keepDocumentName(tx, {
+          workspaceId,
+          entityId: target.id,
+          previousVersionId: target.currentVersionId,
+          uploaded: { fieldId: written.fieldId, fileName: DOCUMENT_NAME },
+          recordAuditEvent: async (_tx, event) => {
+            events.push(event);
+          },
+        });
+      });
+      expect(events).toEqual([]);
+      expect(await repairs()).toEqual(marked);
+
+      const renamed = await Result.gen(() =>
+        renameEntityHandler({
+          safeDb: base.safeDb,
+          workspaceId,
+          recordAuditEvent: base.audit,
+          body: { entityId: target.id, name: "Other" },
+        }),
+      );
+      expect(Result.isOk(renamed)).toBe(true);
+      expect(await lease.read()).toMatchObject({
+        name: "Other",
+        fileName: "Other.docx",
+        uploadedFileName: DOCUMENT_NAME,
+      });
+      expect(await uploadedName()).toBe(DOCUMENT_NAME);
+    });
+  });
 
   test("a rename keeps the PDF published while it waited for the file's row", async () => {
     await withDocument(async (lease) => {

@@ -4,6 +4,7 @@ import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "./desktop-edit-file-types";
 import {
   documentFormat,
   documentFormatExtension,
+  isSameFormatExtension,
   RECOGNISED_DOCUMENT_FORMATS,
   signatureFormatCandidate,
 } from "./document-format";
@@ -17,6 +18,20 @@ import { EML_MIME_TYPE, MSG_MIME_TYPE } from "./mime-types";
 
 const kindOf = (mimeType: string | null, fileName?: string) =>
   documentFormat(mimeType, fileName).kind;
+
+describe("isSameFormatExtension", () => {
+  test.each([
+    [".jpg", ".JPEG", true],
+    [".dwg", ".DWG", true],
+    [".jpg", ".png", false],
+    [".doc", ".docx", false],
+    [".dwg", ".dxf", false],
+    ["", ".pdf", false],
+  ])("%p and %p: %p", (first, second, same) => {
+    expect(isSameFormatExtension(first, second)).toBe(same);
+    expect(isSameFormatExtension(second, first)).toBe(same);
+  });
+});
 
 describe("documentFormatExtension", () => {
   test.each([

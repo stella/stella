@@ -328,6 +328,21 @@ const formatOf = (entry: RecognisedDocumentFormat): DocumentFormat => ({
   label: entry.label,
 });
 
+/** Whether two extensions name one format, as ".jpg" and ".jpeg" do. */
+export const isSameFormatExtension = (
+  first: string,
+  second: string,
+): boolean => {
+  const a = first.toLowerCase();
+  const b = second.toLowerCase();
+  return (
+    a === b ||
+    RECOGNISED_DOCUMENT_FORMATS.some(
+      ({ extensions }) => extensions.includes(a) && extensions.includes(b),
+    )
+  );
+};
+
 /** A media type without its parameters, in the form the table holds. */
 const mediaTypeOf = (mimeType: string | null | undefined): string =>
   mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";

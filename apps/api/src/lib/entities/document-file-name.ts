@@ -4,6 +4,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import {
   documentFormat,
   documentFormatExtension,
+  isSameFormatExtension,
 } from "@stll/api-contract/document-format";
 
 import { entities, fields, properties } from "@/api/db/schema";
@@ -41,7 +42,7 @@ const isExtensionOfFormat = (
   fileExtension: string,
 ): boolean =>
   extension !== "" &&
-  (extension.toLowerCase() === fileExtension.toLowerCase() ||
+  (isSameFormatExtension(extension, fileExtension) ||
     documentFormat(null, `file${extension}`).kind !== "file");
 
 /**
@@ -81,7 +82,7 @@ export const documentNameForFile = ({
   const named = extensionOf(name);
   if (
     extension === "" ||
-    named.toLowerCase() === extension.toLowerCase() ||
+    isSameFormatExtension(named, extension) ||
     !isExtensionOfFormat(named, previousExtension)
   ) {
     return name;
@@ -163,12 +164,14 @@ export const nameDocumentFile = async (
     name,
     fileExtensionOf(documentFile.content),
   );
-  if (fileName !== documentFile.content.fileName) {
+  const arrivedAs =
+    uploaded?.fieldId === documentFile.fieldId ? uploaded.fileName : undefined;
+  // An upload records its name also where the document's is the same: a later
+  // rename takes the stored one.
+  if (arrivedAs !== undefined || fileName !== documentFile.content.fileName) {
     const names = {
       fileName,
-      ...(uploaded?.fieldId === documentFile.fieldId && {
-        uploadedFileName: uploaded.fileName,
-      }),
+      ...(arrivedAs !== undefined && { uploadedFileName: arrivedAs }),
     };
     // Only the names: a derivative is published on the same row without the
     // entity's lock, and may have been since the content was read.
@@ -238,15 +241,14 @@ export const keepDocumentName = async (
           workspaceId,
           entityVersionId: previousVersionId,
         });
-  const name = normalizeEntityName(
-    documentNameForFile({
-      name: entity.name,
-      previousExtension:
-        previousFile === null ? "" : fileExtensionOf(previousFile.content),
-      extension: fileExtensionOf(documentFile.content),
-    }),
-  );
-  if (name !== entity.name) {
+  const nameForFile = documentNameForFile({
+    name: entity.name,
+    previousExtension:
+      previousFile === null ? "" : fileExtensionOf(previousFile.content),
+    extension: fileExtensionOf(documentFile.content),
+  });
+  if (nameForFile !== entity.name) {
+    const name = normalizeEntityName(nameForFile);
     await tx
       .update(entities)
       .set({ name, updatedAt: new Date() })
@@ -266,7 +268,7 @@ export const keepDocumentName = async (
   return await nameDocumentFile(tx, {
     workspaceId,
     entityVersionId,
-    name,
+    name: nameForFile,
     uploaded,
   });
 };

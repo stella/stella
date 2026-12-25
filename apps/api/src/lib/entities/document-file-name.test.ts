@@ -87,6 +87,9 @@ describe("documentNameForFile", () => {
     ["Lease.DOCX", ".docx", ".docx", "Lease.DOCX"],
     ["Lease.docx", ".docx", ".pdf", "Lease.pdf"],
     ["Site plan.dwg", ".dwg", ".pdf", "Site plan.pdf"],
+    // Two extensions of one format.
+    ["Photo.jpeg", ".jpeg", ".jpg", "Photo.jpeg"],
+    ["Photo.JPG", ".jpg", ".jpeg", "Photo.JPG"],
     // The name and the file it replaces already disagreed.
     ["Lease.docx", ".pdf", ".pdf", "Lease.pdf"],
     ["Lease", ".docx", ".pdf", "Lease"],
@@ -100,6 +103,33 @@ describe("documentNameForFile", () => {
       );
     },
   );
+
+  test("document-name-stays-within-one-format", () => {
+    const extensions = fc.constantFrom(
+      ...RECOGNISED_DOCUMENT_FORMATS.map((format) => format.extensions).filter(
+        (group) => group.length > 0,
+      ),
+    );
+    assertProperty(
+      "document-name-stays-within-one-format",
+      fc.property(
+        fc.string({ minLength: 1, maxLength: 40 }),
+        extensions.chain((group) =>
+          fc.record({
+            named: fc.constantFrom(...group),
+            previousExtension: fc.constantFrom(...group),
+            extension: fc.constantFrom(...group),
+          }),
+        ),
+        (stem, { named, previousExtension, extension }) => {
+          const name = `${stem}${named}`;
+          expect(
+            documentNameForFile({ name, previousExtension, extension }),
+          ).toBe(name);
+        },
+      ),
+    );
+  });
 
   test("document-name-settles-in-one-step", () => {
     const stem = fc.string({ minLength: 1, maxLength: 40 });
