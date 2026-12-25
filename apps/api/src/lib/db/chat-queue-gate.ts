@@ -718,15 +718,15 @@ export const readExpiredChatQueueHoldOnTx = async ({
   tx: Transaction;
 }): Promise<ReturnType<typeof expiredComputerWaitHold> | null> => {
   const state = await readQueueHeadHoldAndActiveOnTx({ threadId, tx });
-  if (state === null || state.head.computerWait !== "expired") {
+  if (state?.head.computerWait !== "expired") {
     return null;
   }
   const { head, hold } = state;
-  return hold === undefined ||
-    hold.reason === CHAT_QUEUE_HOLD_REASON.computerAway ||
-    hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
-    ? expiredComputerWaitHold(head.id)
-    : null;
+  const isHeldForAnotherReason =
+    hold !== undefined &&
+    hold.reason !== CHAT_QUEUE_HOLD_REASON.computerAway &&
+    hold.refusalCode !== CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired;
+  return isHeldForAnotherReason ? null : expiredComputerWaitHold(head.id);
 };
 
 /** The queued message the sender read, by id and revision. */
