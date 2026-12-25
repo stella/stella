@@ -188,21 +188,23 @@ test(
       ).toBeVisible(ready);
     }
 
-    // 3. Folders are suggested. The first answer never arrives.
-    let replyLost = false;
+    // 3. Folders are suggested. No answer arrives, the app's own repeats
+    // included, until the person has read the message.
+    let connected = false;
+    let repliesLost = 0;
     await page.route(
       ({ pathname }) =>
         pathname.replace(/\/$/u, "") ===
         `/v1/entities/${matter.id}/organize-suggestions`,
       async (route) => {
-        if (replyLost || route.request().method() !== "POST") {
+        if (connected || route.request().method() !== "POST") {
           await route.fallback();
           return;
         }
         const reply = await route.fetch(ready);
         expect(reply.ok()).toBe(true);
         await route.abort("connectionreset");
-        replyLost = true;
+        repliesLost += 1;
       },
     );
     await page
@@ -219,7 +221,8 @@ test(
       ),
       "the person hears that no suggestion came",
     ).toBeVisible(ready);
-    expect(replyLost).toBe(true);
+    expect(repliesLost).toBeGreaterThan(0);
+    connected = true;
     await dialog
       .getByRole("button", { name: "Retry", exact: true })
       .click(ready);
