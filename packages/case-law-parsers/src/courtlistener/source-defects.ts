@@ -4,18 +4,63 @@ import { panic } from "better-result";
 
 import type { ValidationResult } from "@stll/case-law-parsers/validate-ast";
 
-import { conservesText } from "./blocks";
+import { blockText, conservesText } from "./blocks";
 import { markupResidueMatchesIn } from "./markup-residue";
 import type { ParsedOpinionText } from "./outcome";
 
-/** Literal markup on the publisher's text axis, preserved without another decode. */
+/** What the publisher's own text gets wrong, preserved without another decode. */
 export type PublishedTextDefect = {
   readonly type:
     | "entity-reference"
+    | "letter-spaced"
     | "literal-tag"
     | "repeated-glyph"
     | "malformed-identifier";
   readonly anchorId: string;
+};
+
+/** A shorter block may be a list of initials. */
+const LETTER_SPACED_WORDS = 20;
+/** Share of one-letter words; ordinary prose holds about one in thirty. */
+const LETTER_SPACED_SHARE = 0.3;
+const LETTER_APART = /(?<!\S)\p{L}\s+\p{L}(?!\S)/u;
+/** Bare: "N. L. R. B." is a name, and a list of citations is full of them. */
+const SINGLE_LETTER = /^\p{L}$/u;
+
+const lettersIn = (text: string) => text.replace(/\s/gu, "").length;
+
+/**
+ * Blocks the publisher prints as "t h e  c o u r t". Where one word ends and
+ * the next begins is lost, so the text is kept as read and marked. Each block
+ * answers for itself: a spaced heading or quotation marks no other. A block
+ * may hold the letters closed up, so the spaces are read off its stretch of
+ * the source, which prints the same letters in the same order.
+ */
+const letterSpacedDefects = (
+  text: ParsedOpinionText,
+): PublishedTextDefect[] => {
+  const source = text.validationParagraphs.join("\n");
+  if (!LETTER_APART.test(source) || !conservesText(source, text.units)) {
+    return [];
+  }
+  const words = source.match(/\S+/gu) ?? [];
+  const defects: PublishedTextDefect[] = [];
+  let [at, read, due] = [0, 0, 0];
+  for (const block of text.units.flatMap(({ blocks }) => [...blocks])) {
+    due += lettersIn(blockText(block));
+    const from = at;
+    let single = 0;
+    for (; read < due && at < words.length; at += 1) {
+      const word = words[at] ?? "";
+      read += word.length;
+      single += SINGLE_LETTER.test(word) ? 1 : 0;
+    }
+    const count = at - from;
+    if (count >= LETTER_SPACED_WORDS && single >= count * LETTER_SPACED_SHARE) {
+      defects.push({ type: "letter-spaced", anchorId: block.anchorId });
+    }
+  }
+  return defects;
 };
 
 /** Null means parser failure or actual unsupported markup, rather than a faithful literal. */
@@ -23,8 +68,9 @@ export const publishedTextDefects = (
   text: ParsedOpinionText,
   validation: ValidationResult,
 ): PublishedTextDefect[] | null => {
+  const letterSpaced = letterSpacedDefects(text);
   if (validation.ok) {
-    return [];
+    return letterSpaced;
   }
   if (
     validation.issues.some(
@@ -99,5 +145,5 @@ export const publishedTextDefects = (
       defects.push({ type, anchorId });
     }
   }
-  return defects;
+  return [...defects, ...letterSpaced];
 };

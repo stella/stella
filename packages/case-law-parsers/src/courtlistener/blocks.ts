@@ -906,7 +906,7 @@ export const sourceTextOf = (
   return { paragraphs, paginationCharacters, backlinkCharacters };
 };
 
-const blockText = (block: Block): string => {
+export const blockText = (block: Block): string => {
   switch (block.type) {
     case "table":
       return block.rows

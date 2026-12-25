@@ -12217,7 +12217,7 @@ describe("OpenAI-compatible MCP tools", () => {
         items: [
           {
             decision: {
-              text: "29 Cdo 123/2024\n\nThe court dismissed the appeal.\n\n[Other edition]\n\nReporter\n\n¶ 12 Rehearing was denied.",
+              text: "29 Cdo 123/2024\n\nThe court dismissed the appeal.\n\n[Further text of this decision from the source]\n\nReporter\n\n¶ 12 Rehearing was denied.",
             },
           },
         ],

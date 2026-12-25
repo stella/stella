@@ -1429,7 +1429,7 @@
   "caseLaw.reader.expandProvisions": "Expand provisions",
   "caseLaw.reader.headMatter": "Case information",
   "caseLaw.reader.imagePlaceholder": "[Image]",
-  "caseLaw.reader.otherEdition": "Other edition",
+  "caseLaw.reader.otherEdition": "Further text of this decision from the source",
   "caseLaw.reader.searchAdaptation": "The text was adapted for search.",
   "caseLaw.reader.sourceAttribution": "The source data is freely available at <link>{source}</link>.",
   "caseLaw.research.answering": "{count, plural, one {Answering # cell…} other {Answering # cells…}}",

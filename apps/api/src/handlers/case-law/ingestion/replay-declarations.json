@@ -1771,5 +1771,11 @@
     "parserVersion": 16,
     "type": "pending-enrolment-wave",
     "wave": "austrian-embedded-files"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 33,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
   }
 ]
