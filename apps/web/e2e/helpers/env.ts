@@ -11,6 +11,10 @@ export const e2eEnv = {
     return new URL(process.env["VITE_COLLAB_URL"] ?? "ws://localhost:3002")
       .origin;
   },
+  /** Signs the payment provider's events; a run makes its own. */
+  get usageProviderSecret() {
+    return process.env["HOSTED_USAGE_WEBHOOK_SECRET"];
+  },
   /** `off`, `report` or `enforce`: see ./storm-watch.ts. */
   get stormWatch() {
     return process.env["STELLA_STORM_WATCH"];

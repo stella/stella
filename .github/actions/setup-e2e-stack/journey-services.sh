@@ -13,6 +13,8 @@ shift
 workspace=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 
 ocr_models=/tmp/ocr-models
+usage_secret=/tmp/usage-provider-secret
+usage_plans=$workspace/apps/web/e2e/core/flagged/usage-plans.json
 
 api_script() {
   (cd "$workspace/apps/api" && NODE_ENV=development STELLA_LOCAL_DEV=1 bun "$@")
@@ -97,6 +99,23 @@ for service in "$@"; do
     compose:features | prepare:features) ;;
     environment:features) api_script scripts/journey-feature-flags.ts ;;
     start:features) ;;
+
+    # A plan to subscribe to, and a payment provider whose events the journeys
+    # sign with a secret made for this run. The web build also needs
+    # VITE_FEATURE_USAGE=true.
+    compose:usage | start:usage) ;;
+    prepare:usage)
+      secret=$(openssl rand -hex 32)
+      echo "::add-mask::$secret"
+      (umask 077 && echo "$secret" > "$usage_secret")
+      STELLA_USAGE_POLICY_SEEDS=$(tr -d '\n' < "$usage_plans") \
+        api_script scripts/seed-usage-policies.ts
+      ;;
+    environment:usage)
+      echo "FEATURE_USAGE=true"
+      echo "HOSTED_USAGE_WEBHOOK_SECRET=$(cat "$usage_secret")"
+      echo "STELLA_USAGE_POLICY_SEEDS=$(tr -d '\n' < "$usage_plans")"
+      ;;
 
     *)
       echo "::error::Unknown journey service or command: $command $service" >&2
