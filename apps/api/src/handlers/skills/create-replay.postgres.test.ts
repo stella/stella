@@ -14,6 +14,8 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import * as catalogueSource from "@/api/handlers/catalogue/catalogue-skill-package";
+import installCatalogueSkill from "@/api/handlers/catalogue/install";
 import createComment from "@/api/handlers/skills/comments/create";
 import createSkill from "@/api/handlers/skills/create";
 import deleteSkill from "@/api/handlers/skills/delete";
@@ -35,6 +37,10 @@ import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
 import { withSkillEditWorkflow } from "@/api/tests/helpers/skill-edit-workflow";
+import {
+  NOTICE_SKILL,
+  NOTICE_SKILL_SOURCE,
+} from "@/api/tests/helpers/skill-library-workflow";
 import { verifyStoredResponse } from "@/api/tests/helpers/write-workflow";
 import { seedSkillExportScaling } from "@/api/tests/read-scaling/skill-export";
 
@@ -277,6 +283,54 @@ describe.skipIf(!enabled)("skill creates sent twice (postgres)", () => {
         resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
       });
     });
+  });
+
+  test("a catalogue skill, whose repeat is not told that the skill is there", async () => {
+    const slug = NOTICE_SKILL.name;
+    const fetched = spyOn(
+      catalogueSource,
+      "resolveCatalogueSkillPackage",
+    ).mockImplementation(
+      async () =>
+        await Promise.resolve(
+          catalogueSource
+            .parseInTreeCatalogueSkill({
+              body: NOTICE_SKILL_SOURCE,
+              resourceFiles: [],
+              slug,
+            })
+            .map((parsed) => ({ installSlug: slug, package: parsed })),
+        ),
+    );
+    try {
+      await withPublishedSkill(async (fixture) => {
+        const before = await storedSkills(fixture);
+        const send = async (key: string) =>
+          await installCatalogueSkill.handler(
+            createTestHandlerContext<
+              Parameters<typeof installCatalogueSkill.handler>[0]
+            >({
+              ...fixture.context,
+              ...keyed(key),
+              route: "/v1/catalogue/install-skill",
+              body: { scope: "private", slug },
+            }),
+          );
+        const { value } = unwrapStatus(await send("first-attempt"));
+        expect(value).toMatchObject({ slug });
+        await verifyStoredResponse(await send("first-attempt"), { value });
+        expect(fetched).toHaveBeenCalledTimes(1);
+        expect(await storedSkills(fixture)).toHaveLength(before.length + 1);
+
+        // Another request for the same skill still learns that it is there.
+        expect(unwrapStatus(await send("second-intent"))).toMatchObject({
+          code: 409,
+        });
+        expect(await storedSkills(fixture)).toHaveLength(before.length + 1);
+      });
+    } finally {
+      fetched.mockRestore();
+    }
   });
 
   test("a reviewed draft from a chat", async () => {
