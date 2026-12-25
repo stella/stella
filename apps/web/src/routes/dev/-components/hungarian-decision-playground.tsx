@@ -6,6 +6,7 @@ import { formatNationalDecision } from "@stll/citations/national-decision";
 import type { ReaderDecision } from "@stll/decision-reader/reader-types";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { Heading } from "@stll/ui/heading";
 
 import { WebDecisionReader } from "@/components/legal-reader/web-decision-reader";
 import { parseDecisionDate } from "@/lib/decision-date";
@@ -17,7 +18,7 @@ export const HungarianDecisionPlayground = () => (
     lang="hu"
     dir="ltr"
   >
-    <h1 className="mb-8 text-xl font-medium">
+    <Heading className="mb-8" level={1} variant="title">
       <bdi>
         {formatNationalDecision({
           ...HUNGARIAN_DECISION_FIXTURE,
@@ -29,7 +30,7 @@ export const HungarianDecisionPlayground = () => (
           pincite: null,
         })}
       </bdi>
-    </h1>
+    </Heading>
     <WebDecisionReader
       decision={HUNGARIAN_DECISION_FIXTURE}
       decisionId={HUNGARIAN_DECISION_FIXTURE.id}
