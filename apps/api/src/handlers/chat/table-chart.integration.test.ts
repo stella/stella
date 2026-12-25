@@ -10,6 +10,9 @@ import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { TableChartDecisionCaller } from "@/api/handlers/chat/table-chart-plan";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
+import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -111,11 +114,13 @@ const runTableChart = async ({
   threadId,
   userId = ids.userA1,
   completionDeps,
+  orgAIConfigStatus = ORG_AI_CONFIG_STATUS.ok,
 }: {
   decide: TableChartDecisionCaller;
   threadId: SafeId<"chatThread">;
   userId?: SafeId<"user">;
   completionDeps?: Parameters<typeof createTableChart>[0]["completionDeps"];
+  orgAIConfigStatus?: OrgAIConfigStatus;
 }) =>
   await createTableChart({ decide, completionDeps }).handler(
     asTestRaw<TableChartCtx>({
@@ -125,7 +130,10 @@ const runTableChart = async ({
       getAccessibleWorkspaces: async () => [],
       getWorkspaceAccess: async () => null,
       memberRole: sessionMemberRole("owner"),
-      getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
+      getOrgAISettings: createTestOrgAISettingsGetter({
+        orgAIConfig,
+        orgAIConfigStatus,
+      }),
       recordAuditEvent: noopAuditRecorder,
       request: new Request("http://localhost/v1/chat/table-chart"),
       route: "/v1/chat/table-chart" satisfies ApiRoutePath,
@@ -198,6 +206,33 @@ describe("table chart planning", () => {
       response: { code: AI_FAILURE_CODES.local_runner_no_computer },
     });
   });
+
+  test.each([
+    { place: "stella's models", chatLocalRunTarget: null },
+    { place: "the member's computer", chatLocalRunTarget: COMPUTER_TARGET },
+  ])(
+    "a member without AI access is refused before any model in a chat on $place",
+    async ({ chatLocalRunTarget }) => {
+      const threadId = await seedThread({ chatLocalRunTarget });
+      let decideCalls = 0;
+      const result = await runTableChart({
+        threadId,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
+        decide: async () => {
+          decideCalls += 1;
+          return await Promise.resolve(
+            Result.ok({ decisions: {}, model: null }),
+          );
+        },
+      });
+
+      expect(decideCalls).toBe(0);
+      expect(result).toMatchObject({
+        code: 403,
+        response: { code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE },
+      });
+    },
+  );
 
   test("an anonymized chat returns unavailable without calling any model", async () => {
     const threadId = await seedThread({ usedAnonymization: true });
