@@ -265,6 +265,7 @@ export const startNewPageLoadForTest = (): void => {
     pageLoad.settleTimer = null;
   }
   pageLoad = createPageLoad();
+  failedPersistenceScope = null;
 };
 
 /* oxlint-disable unicorn/require-post-message-target-origin -- BroadcastChannel.postMessage does not accept targetOrigin. */
