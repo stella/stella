@@ -52,6 +52,7 @@ const INPUT_ID: &str = "0192f3a0-6b1c-7d2e-8f30-0000000000c3";
 const MODELS: &[&str] = &[
   "gpt-test",
   "wait",
+  "background-wait",
   "interruptible",
   "approve",
   "ask",
@@ -1804,6 +1805,10 @@ async fn until_type(connection: &mut Connection, kind: &str) -> Value {
     if message["type"] == kind {
       return message;
     }
+    assert_ne!(
+      message["type"], "run.rejected",
+      "unexpected run.rejected while waiting for {kind}: {message}"
+    );
   }
 }
 

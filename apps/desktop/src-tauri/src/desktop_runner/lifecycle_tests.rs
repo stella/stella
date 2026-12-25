@@ -120,6 +120,13 @@ impl Computer for Arc<Fake> {
 pub(super) struct Owned {
   computer: Arc<Fake>,
   pub(super) agents: Arc<Agents>,
+  owner: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Owned {
+  fn drop(&mut self) {
+    self.owner.abort();
+  }
 }
 
 impl Owned {
@@ -138,8 +145,14 @@ impl Owned {
     let agents = Arc::new(Agents::default());
     let owned = (Arc::clone(&computer), Arc::clone(&agents));
     let orders = agents.orders.subscribe();
-    tokio::spawn(async move { follow(&owned.0, orders, &owned.1.phase).await });
-    Self { computer, agents }
+    let owner = tokio::spawn(async move {
+      follow(&owned.0, orders, &owned.1.phase).await;
+    });
+    Self {
+      computer,
+      agents,
+      owner,
+    }
   }
 
   pub(super) fn decide(&self, access: &AgentAccess) {
