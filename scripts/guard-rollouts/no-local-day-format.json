@@ -14,6 +14,8 @@
     "all",
     "--deny",
     "calendar-day/no-local-day-format",
-    "apps/web/src"
+    "apps/web/src",
+    "apps/mobile/src",
+    "apps/desktop/src"
   ]
 }
