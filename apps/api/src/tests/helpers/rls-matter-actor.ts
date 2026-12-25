@@ -6,12 +6,7 @@ import { auditLogs, searchProjectionRepairQueue } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import type { getRlsFixture } from "@/api/tests/security/rls-fixture";
-
-type MatterFixture = Pick<
-  Awaited<ReturnType<typeof getRlsFixture>>,
-  "ids" | "testDb"
->;
+import type { ActorFixture } from "@/api/tests/helpers/postgres-actor-workflow";
 
 type MatterRequest = {
   method: string;
@@ -20,7 +15,7 @@ type MatterRequest = {
 };
 
 /** A member of the fixture's organization, writing in the matter they hold. */
-export const matterActor = ({ testDb, ids }: MatterFixture) => {
+export const matterActor = ({ testDb, ids }: ActorFixture) => {
   const { orgA: organizationId, userA1: userId, wsA1: workspaceId } = ids;
   const matter = { id: workspaceId, status: WORKSPACE_STATUS.active };
   const context = ({ method, route }: MatterRequest) => {
