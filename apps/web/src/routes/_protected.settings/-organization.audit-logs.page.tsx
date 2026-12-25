@@ -917,7 +917,10 @@ export function AuditActionSentence({
   log: { action, changes, resource },
 }: {
   log: Pick<AuditLogItem, "action" | "changes" | "resource">;
-}) {
+  // Explicit ReactNode: `t.rich` widens the inferred return to a type
+  // containing React 19's Promise<AwaitedReactNode> member, which
+  // promise-function-async would otherwise flag on this sync component.
+}): ReactNode {
   const t = useTranslations();
   const name = resource.name ?? auditRecordedName(changes);
   const sentence = findAuditSentence(action, resource.kind);
