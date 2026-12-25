@@ -7,6 +7,7 @@ import {
   CHAT_LOCAL_RUN_WEB_SEARCH,
 } from "@stll/api-contract/chat-run-target";
 
+import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
 import {
   AUTOMATIC_EDIT_BINDING,
   type BoundActiveFile,
@@ -28,6 +29,8 @@ import type { LocalRunStellaTools } from "@/api/handlers/chat/local-run-prompt";
 import { resolveChatDocumentClients } from "@/api/handlers/chat/tools/chat-document-clients";
 import { chatToolNamesForSkills } from "@/api/handlers/chat/tools/skill-tool-availability";
 import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availability";
+import { UNBOUND } from "@/api/lib/agent-skills/binding";
+import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -599,21 +602,21 @@ describe("a prompt names only the tools of its place", () => {
 
   test("a consult answer prompt omits MCP and tool-output wording", () => {
     const activeSkill = {
+      binding: UNBOUND,
       body: "Check notice periods.",
+      description: "Reviews a lease.",
       displayName: "Lease Review",
       documentedChatReads: [],
       editable: false,
       excludedChatTools: [],
-      hasDraft: false,
-      published: true,
+      id: null,
+      origin: CHAT_SKILL_SOURCE.builtIn,
       requiredTools: [],
-      resources: [{ path: "checklist.md", summary: "Clauses" }],
-      skillId: toSafeId<"skill">("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
-      slug: "lease-review",
-      source: "organization" as const,
+      resources: [{ path: "checklist.md" }],
+      source: CHAT_SKILL_SOURCE.builtIn,
       toolName: "lease-review",
       version: "1.0.0",
-    };
+    } as const satisfies ActiveChatSkillContext;
     for (const writtenOn of ["computer", "stella"] as const) {
       const promptTarget = { type: "consult_answer", writtenOn } as const;
       const skillSection = buildActiveSkillSection(
@@ -628,6 +631,7 @@ describe("a prompt names only the tools of its place", () => {
       const globalPrompt = buildGlobalPromptParts({
         documentedChatReads: [],
         promptTarget,
+        userContext: null,
       }).fullPrompt;
       expect(globalPrompt).not.toContain("from tool outputs");
     }
@@ -640,9 +644,7 @@ describe("a prompt names only the tools of its place", () => {
       return Promise.resolve(
         Result.ok({
           connectors: [],
-          hasMore: false,
-          nextAfterSlug: null,
-          totalCount: 0,
+          continuation: { type: "complete" as const },
         }),
       );
     };
@@ -660,7 +662,7 @@ describe("a prompt names only the tools of its place", () => {
         type: "cloud",
         tools: cloudToolAvailability({
           activeSkillContext: null,
-          context: cloudContext({}),
+          context: { ...cloudContext({}), activeFile: undefined },
           offeredToolNames: () => new Set(),
         }),
       },
