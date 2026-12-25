@@ -1,5 +1,7 @@
+import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -13,8 +15,11 @@ import { createTestWorkspace } from "../helpers/workspace";
 import { CORE_WORKFLOW } from "./workflows";
 
 const COLUMN_NAME = "Notice period";
-const GENERATED_ANSWER = "Thirty days written notice required.";
+// The stand-in ends every answer with a reading of its own.
+const GENERATED_ANSWER =
+  /^Thirty days written notice required\. Reading \S+\.$/u;
 const CORRECTED_ANSWER = "Sixty days written notice by registered mail.";
+const AGENT_ANSWER = "Ninety days written notice to the registered office.";
 
 type EntityResponse = {
   fields: {
@@ -49,6 +54,17 @@ test(
       matter.filePropertyId,
       {
         name: "Addendum One.docx",
+        mimeType: DOCX_MIME_TYPE,
+        buffer,
+      },
+    );
+
+    const third = await apiUploadDocx(
+      request,
+      matter.id,
+      matter.filePropertyId,
+      {
+        name: "Addendum Two.docx",
         mimeType: DOCX_MIME_TYPE,
         buffer,
       },
@@ -97,6 +113,25 @@ test(
         trigger(),
       ]);
       expect(started.ok()).toBe(true);
+      expect(
+        v.parse(v.object({ status: v.string() }), await started.json()).status,
+      ).toBe("started");
+    };
+    const readWorkflow = async () =>
+      await apiGet<ApiOk<"v1/workspaces/:workspaceId/workflow", "get">>(
+        request,
+        `/workspaces/${matter.id}/workflow`,
+      );
+    /** Starts a run and waits until that run, not an earlier one, is done. */
+    const rerun = async (start: () => Promise<void>) => {
+      const earlier = (await readWorkflow()).run?.id;
+      await start();
+      await expect
+        .poll(async () => {
+          const { run, running } = await readWorkflow();
+          return { isNew: run?.id !== earlier, running, status: run?.status };
+        }, ready)
+        .toEqual({ isNew: true, running: false, status: "completed" });
     };
 
     await page
@@ -114,12 +149,41 @@ test(
     await page.goto(tableUrl, { waitUntil: "commit" });
     await openSavedView(page, "Table", ready);
 
+    // The first run of a new column is followed by one over the whole matter,
+    // which answers again; only then is the column up to date.
     await expect
-      .poll(async () => await readCellValue(first.entityId), ready)
-      .toBe(GENERATED_ANSWER);
-    await expect
-      .poll(async () => await readCellValue(second.entityId), ready)
-      .toBe(GENERATED_ANSWER);
+      .poll(
+        async () => {
+          const columns = await apiGet<
+            ApiOk<"v1/properties/:workspaceId", "get">
+          >(request, `/properties/${matter.id}`);
+          return {
+            column: columns.find(({ id }) => id === property.id)?.status,
+            running: (await readWorkflow()).running,
+          };
+        },
+        { ...ready, message: "the new column is up to date" },
+      )
+      .toEqual({ column: "fresh", running: false });
+    for (const { entityId } of [first, second, third]) {
+      expect(await readCellValue(entityId)).toMatch(GENERATED_ANSWER);
+    }
+    const firstReading = await readCellValue(second.entityId);
+    if (firstReading === undefined) {
+      panic("The second row has no answer");
+    }
+
+    // An agent corrects the third row without a browser.
+    await apiWrite(request, {
+      method: "post",
+      path: "v1/fields/:workspaceId",
+      params: { workspaceId: matter.id },
+      body: {
+        entityId: third.entityId,
+        propertyId: property.id,
+        content: { version: 1, type: "text", value: AGENT_ANSWER },
+      },
+    });
 
     // Manually correct the first row's cell.
     const firstRow = page
@@ -127,7 +191,6 @@ test(
       .filter({ hasText: "Master Supply Agreement.docx" });
     const cell = firstRow.getByRole("button", {
       name: GENERATED_ANSWER,
-      exact: true,
     });
     await expect(cell).toBeVisible(ready);
     await cell.click(ready);
@@ -149,41 +212,71 @@ test(
     await expect
       .poll(async () => await readCellValue(first.entityId), ready)
       .toBe(CORRECTED_ANSWER);
-    // Wait for the manual edit's cell lock and any automatic post-edit workflow
-    // to settle so the column popover shows the enabled rerun action.
+    await expect
+      .poll(async () => (await readWorkflow()).running, ready)
+      .toBe(false);
+    // The reloaded table shows the stored locks, not what the page assumed.
+    await page.reload({ waitUntil: "commit" });
+    await openSavedView(page, "Table", ready);
+    const unlock = { name: "Unlock cell", exact: true };
     await expect(
-      firstRow.getByRole("button", { name: "Unlock cell", exact: true }),
+      firstRow.getByRole("button", unlock),
       "a corrected cell is locked against a rerun",
     ).toBeVisible(ready);
-    await expect
-      .poll(async () => {
-        const status = await apiGet<
-          ApiOk<"v1/workspaces/:workspaceId/workflow", "get">
-        >(request, `/workspaces/${matter.id}/workflow`);
-        return status.running;
-      }, ready)
-      .toBe(false);
+    await expect(
+      page
+        .getByRole("row")
+        .filter({ hasText: "Addendum Two.docx" })
+        .getByRole("button", unlock),
+      "a cell corrected outside the table is locked too",
+    ).toBeVisible(ready);
 
-    // Rerun the AI column; wait for POST /workflow/start to commit, then wait
-    // for the job to finish before reading back.
     await page
       .getByRole("button", { name: COLUMN_NAME, exact: true })
       .first()
       .click(ready);
-    await waitForWorkflowStart(async () => {
-      await page
-        .getByRole("button", { name: "Rerun column (this page)", exact: true })
-        .click(ready);
-    });
+    await rerun(
+      async () =>
+        await waitForWorkflowStart(async () => {
+          await page
+            .getByRole("button", {
+              name: "Rerun column (this page)",
+              exact: true,
+            })
+            .click(ready);
+        }),
+    );
+    const secondReading = await readCellValue(second.entityId);
+    expect(secondReading).toMatch(GENERATED_ANSWER);
+    expect(secondReading, "the rerun answers an open cell again").not.toBe(
+      firstReading,
+    );
+    expect(
+      await readCellValue(first.entityId),
+      "manually corrected cell must survive a column rerun",
+    ).toBe(CORRECTED_ANSWER);
 
-    await expect
-      .poll(async () => {
-        const status = await apiGet<
-          ApiOk<"v1/workspaces/:workspaceId/workflow", "get">
-        >(request, `/workspaces/${matter.id}/workflow`);
-        return status.running;
-      }, ready)
-      .toBe(false);
+    // The table leaves locked cells out of its own request. A run asked for
+    // the whole matter names no document, so the server must leave them out.
+    await rerun(async () => {
+      const { status } = await apiWrite(request, {
+        method: "post",
+        path: "v1/workspaces/:workspaceId/workflow/start",
+        params: { workspaceId: matter.id },
+        body: { propertyIds: [property.id] },
+      });
+      expect(status).toBe("started");
+    });
+    const thirdReading = await readCellValue(second.entityId);
+    expect(thirdReading).toMatch(GENERATED_ANSWER);
+    expect(thirdReading).not.toBe(secondReading);
+    expect(
+      [
+        await readCellValue(first.entityId),
+        await readCellValue(third.entityId),
+      ],
+      "corrected cells must survive a run of the whole matter",
+    ).toEqual([CORRECTED_ANSWER, AGENT_ANSWER]);
 
     await page.reload({ waitUntil: "commit" });
     await openSavedView(page, "Table", ready);
@@ -191,10 +284,5 @@ test(
       firstRow.getByText(CORRECTED_ANSWER, { exact: true }),
       "manually corrected cell must survive a column rerun",
     ).toBeVisible(ready);
-    expect(
-      await readCellValue(first.entityId),
-      "manually corrected cell must survive a column rerun",
-    ).toBe(CORRECTED_ANSWER);
-    expect(await readCellValue(second.entityId)).toBe(GENERATED_ANSWER);
   },
 );
