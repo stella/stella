@@ -152,13 +152,13 @@ test(
     const notes = await readNotes();
     expect(
       notes.map(({ anchorText, body, resolvedAt }) => ({
-        anchorText,
+        anchorText: anchorText.trimEnd(),
         body,
         settled: resolvedAt !== null,
       })),
     ).toEqual([
-      // Three clicks take the line with its end.
-      { anchorText: `${PASSAGE}\n`, body: NOTE, settled: false },
+      // Three clicks also take the line ends that follow.
+      { anchorText: PASSAGE, body: NOTE, settled: false },
       { anchorText: OTHER_PASSAGE, body: COLLEAGUE_NOTE, settled: true },
     ]);
 
