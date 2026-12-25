@@ -15,6 +15,9 @@
  * `no-unnamed-refusal`: `expect(response.ok()).toBe(false)` and a status of at
  * least 400 also hold for a failing server or a malformed request. A journey
  * names the refusal it expects through `expectRefused`.
+ *
+ * `no-empty-list-pass`: `[].every(…)` is true and `[].some(…)` is false, so a
+ * check for either also holds when the list came back empty.
  */
 import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 
@@ -154,6 +157,31 @@ const isUnnamedRefusal = (call: AstNode) => {
   );
 };
 
+/** `every` expected true or `some` expected false: an empty list passes. */
+const passesOnEmptyList = (call: AstNode) => {
+  const expectation = readExpectation(call);
+  if (expectation === null) {
+    return false;
+  }
+  const { name, negated, actual, expected } = expectation;
+  const member =
+    actual?.type === "CallExpression" ? calledMember(actual) : null;
+  const question = member && getPropertyName(member.property);
+  if (question !== "every" && question !== "some") {
+    return false;
+  }
+  const answerOfEmpty = question === "every";
+  if (EQUALITY.has(name)) {
+    return (
+      typeof expected === "boolean" && (expected !== negated) === answerOfEmpty
+    );
+  }
+  const truthy = name === "toBeTruthy";
+  return (
+    (truthy || name === "toBeFalsy") && (truthy !== negated) === answerOfEmpty
+  );
+};
+
 /** A step after which the page is as empty as before. */
 const drawsNothing = (statement: AstNode) => {
   const awaited = everyNode(statement).filter(
@@ -185,7 +213,7 @@ const assertionsIn = (branch: unknown) =>
       node.type === "CallExpression" && isIdentifier(node.callee, "expect"),
   );
 
-type Guard = "e2e-named-refusal" | "e2e-proven-presence";
+type Guard = "e2e-named-refusal" | "e2e-nonempty-list" | "e2e-proven-presence";
 
 /** The rules judge what a change touched until their rollout ends. */
 const enforced = (
@@ -282,6 +310,27 @@ export default {
               enforced(context, node, "e2e-named-refusal")
             ) {
               context.report({ node, messageId: "nameIt" });
+            }
+          },
+        };
+      },
+    },
+    "no-empty-list-pass": {
+      meta: {
+        type: "problem",
+        messages: {
+          compareList:
+            "An empty list passes this too. Compare the list itself (expect(items.map(…)).toEqual([…])), or assert its length first and then each value.",
+        },
+      },
+      createOnce(context) {
+        return {
+          CallExpression(node) {
+            if (
+              passesOnEmptyList(node) &&
+              enforced(context, node, "e2e-nonempty-list")
+            ) {
+              context.report({ node, messageId: "compareList" });
             }
           },
         };
