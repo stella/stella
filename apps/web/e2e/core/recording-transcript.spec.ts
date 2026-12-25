@@ -96,6 +96,11 @@ test(
     );
     await retry.click(ready);
     const response = await answered;
+    expect(startKeys).toHaveLength(2);
+    expect(startKeys.at(0), "a start carries its request key").toBeTruthy();
+    expect(startKeys.at(1), "the retry repeats the same start").toBe(
+      startKeys.at(0),
+    );
     expect(response.ok(), "the second start is accepted").toBe(true);
     const {
       runId,
@@ -103,9 +108,6 @@ test(
       "v1/workspaces/:workspaceId/recording-transcriptions/runs",
       "post"
     > = await response.json();
-    expect(startKeys).toHaveLength(2);
-    expect(startKeys.at(0), "a start carries its request key").toBeTruthy();
-    expect(startKeys.at(1)).toBe(startKeys.at(0));
 
     await expect(
       page.getByText(`Transcript saved as ${TRANSCRIPT_NAME}`, { exact: true }),
