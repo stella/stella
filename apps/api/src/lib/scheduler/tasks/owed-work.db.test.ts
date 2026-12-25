@@ -65,6 +65,7 @@ import {
   OWED_WORKS,
   RUN_OWED_WORK_TASK,
 } from "@/api/lib/scheduler/tasks/owed-work";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { grantedFeatureSnapshot } from "@/api/tests/helpers/feature-grants";
@@ -334,7 +335,7 @@ test("a version gets its word counts later", async () => {
 });
 
 test("work outlives the person who caused it only where it is the matter's", async () => {
-  const departed = createSafeId<"user">();
+  const departed = mintAuthProviderId<"user">();
   await testDb.insert(user).values({
     id: departed,
     name: "Departed",
