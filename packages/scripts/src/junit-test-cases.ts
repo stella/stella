@@ -88,6 +88,14 @@ const numberAttribute = (
   return Number.isFinite(value) ? value : undefined;
 };
 
+/**
+ * Whether a failure is the test's own time limit. The message counts too: code
+ * under test may throw an error named `TimeoutError`, which is a real answer.
+ */
+const ranOutOfTime = (attributes: string): boolean =>
+  attribute(attributes, "type") === "TimeoutError" &&
+  attribute(attributes, "message") === "test timed out";
+
 // Bun escapes `<` and `>` inside attribute values and text, so every literal
 // `<` starts a tag and every literal `>` ends one.
 const TAG = /<(\/?)(testsuite|testcase|skipped|failure|error)\b([^>]*)>/gu;
@@ -130,16 +138,14 @@ export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
         open = testCase;
       }
     } else if (open !== undefined && closing === "") {
-      open =
-        tag === "skipped"
-          ? { ...open, skipped: true }
-          : {
-              ...open,
-              failure:
-                attribute(rest, "type") === "TimeoutError"
-                  ? "timeout"
-                  : "error",
-            };
+      if (tag === "skipped") {
+        open = { ...open, skipped: true };
+      } else if (!ranOutOfTime(rest)) {
+        open = { ...open, failure: "error" };
+      } else {
+        // An error the test also reported says more than its time limit.
+        open = { ...open, failure: open.failure ?? "timeout" };
+      }
     }
   }
   return cases;

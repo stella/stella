@@ -49,6 +49,19 @@ const FILES = {
       expect(await settled(true)).toBe(1);
     }, 500);
   `,
+  "gives-up.ts": `
+    export const read = (late: boolean) =>
+      late
+        ? Promise.reject(new DOMException("too late", "TimeoutError"))
+        : Promise.resolve("read");
+  `,
+  "gives-up.test.ts": `
+    import { expect, test } from "bun:test";
+    import { read } from "./gives-up";
+    test("reads in time", async () => {
+      expect(await read(false)).toBe("read");
+    });
+  `,
   "unused.ts": "export const limit = 5;",
   "branches.ts": [
     "export const fee = (hours: number) => {",
@@ -143,6 +156,13 @@ test("a test that runs into its own limit has not noticed the fault", async () =
     ["always first branch", "missed"],
     ["always second branch", "timeout"],
     ["number plus 1", ["settles within its own limit"]],
+  ]);
+});
+
+test("a timeout error the module itself throws is noticed", async () => {
+  expect(await plant("gives-up.ts", "./gives-up.test.ts")).toEqual([
+    ["always first branch", ["reads in time"]],
+    ["always second branch", "missed"],
   ]);
 });
 
