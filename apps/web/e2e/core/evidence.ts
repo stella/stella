@@ -594,7 +594,8 @@ const bindWrite = (
   if (matchesTarget(owner, fields)) {
     if (kind === "upload") {
       owner.uploaded = { status: "stored", fields: new Set() };
-    } else if (kind === "delete-file") {
+    } else if (kind === "delete-file" && owner.folderUploads.size === 0) {
+      // Of a dropped folder's files, one can go while the others stay.
       owner.uploaded = { status: "deleted" };
     }
     for (const [name, id] of Object.entries(fields)) {
