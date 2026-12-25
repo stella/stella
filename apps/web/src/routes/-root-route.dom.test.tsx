@@ -7,11 +7,12 @@ import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/first" });
 const INSTALLED_VERSION = "1.2.0";
-for (const [name, value] of [
-  ["__APP_VERSION__", INSTALLED_VERSION],
-  ["__APP_COMMIT_SHA__", "test"],
-]) {
-  Object.defineProperty(globalThis, name ?? "", { configurable: true, value });
+const BUILD_CONSTANTS = {
+  __APP_VERSION__: INSTALLED_VERSION,
+  __APP_COMMIT_SHA__: "test",
+};
+for (const [name, value] of Object.entries(BUILD_CONSTANTS)) {
+  Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 
 const originalFetch = globalThis.fetch;
@@ -48,7 +49,12 @@ afterEach(() => {
   }
   globalThis.fetch = originalFetch;
 });
-afterAll(unregisterDomEnvironment);
+afterAll(async () => {
+  for (const name of Object.keys(BUILD_CONSTANTS)) {
+    Reflect.deleteProperty(globalThis, name);
+  }
+  await unregisterDomEnvironment();
+});
 
 const FIRST_PAGE = "First page";
 const NEXT_PAGE = "Next page";

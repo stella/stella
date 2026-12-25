@@ -1,5 +1,4 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { plugin } from "bun";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -10,15 +9,6 @@ import type {
 } from "./anonymize-chat-worker-protocol";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
-plugin({
-  name: "worker-url",
-  setup(build) {
-    build.onLoad({ filter: /\?worker&url$/u }, () => ({
-      contents: 'export default "/worker.js";',
-      loader: "js",
-    }));
-  },
-});
 
 const { act, cleanup, render, waitFor } =
   await import("@testing-library/react");

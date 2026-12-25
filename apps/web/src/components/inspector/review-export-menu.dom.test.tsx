@@ -29,10 +29,12 @@ const RUN = "00000000-0000-4000-8000-000000000082";
 const FIELD = "00000000-0000-4000-8000-000000000083";
 const STORED_FILE = "https://storage.stella.test/file";
 const EXPORT = `/v1/workspaces/${MATTER}/document-reviews/runs/${RUN}/export`;
-const CONTRACT: CounterpartyExportTarget = {
+// `Required` makes a new field, optional ones included, fail typecheck here:
+// it may describe the document, never what the review found.
+const CONTRACT = {
   fileFieldId: FIELD,
   fileName: "Lease agreement.pdf",
-};
+} as const satisfies Required<CounterpartyExportTarget>;
 
 /** Opens the menu against a fake API that serves a contract and a memo. */
 const openMenu = (

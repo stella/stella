@@ -20,12 +20,16 @@ const { cleanup, fireEvent, render, waitFor } =
 const { ToastProvider } = await import("@stll/ui/toast");
 const { PROFESSIONAL_USE_STATEMENT_VERSION } =
   await import("@stll/api-contract/professional-use");
+const { DEV_QUICK_START_STORAGE } =
+  await import("@stll/api-contract/browser-storage");
+const { deviceStorage } = await import("@/lib/account/browser-storage");
 const { devQuickStartRuntime } = await import("./dev-quick-start-runtime");
 const { DevQuickStartContinuation } = await import("./dev-quick-start-button");
 
 afterEach(() => {
   cleanup();
   mock.restore();
+  deviceStorage("session").removeItem(DEV_QUICK_START_STORAGE.key);
   globalThis.fetch = originalFetch;
 });
 afterAll(unregisterDomEnvironment);
@@ -156,30 +160,32 @@ test.each([
   {
     refused: STATEMENT,
     status: 403,
-    reason: "The professional-use statement could not be accepted. (403: ",
+    message:
+      "The professional-use statement could not be accepted. (403: You do not have permission to do this.)",
     importsSent: 0,
   },
   {
     refused: IMPORT,
     status: 409,
-    reason:
-      "An import is already running. Wait for it to finish and try again. (409: ",
+    message:
+      "An import is already running. Wait for it to finish and try again. (409: The request conflicts with the current state.)",
     importsSent: 1,
   },
   {
     refused: IMPORT,
     status: 500,
-    reason: "The Harvey LAB import could not start. (500: ",
+    message:
+      "The Harvey LAB import could not start. (500: The server could not complete the request. Please try again.)",
     importsSent: 1,
   },
 ])(
-  "a $status from $refused names the server's reason, and starting again continues in the same organization",
-  async ({ refused, status, reason, importsSent }) => {
+  "a $status from $refused says what was refused and why, and starting again continues in the same organization",
+  async ({ refused, status, message, importsSent }) => {
     const { opened, sent, view } = continueQuickStart(SIGNED_IN, {
       [refused]: Response.json({ message: "Refused" }, { status }),
     });
 
-    await view.findByText((text) => text.startsWith(reason));
+    await view.findByText(message);
     expect(opened).not.toHaveBeenCalled();
     expect(sent(IMPORT)).toHaveLength(importsSent);
 
