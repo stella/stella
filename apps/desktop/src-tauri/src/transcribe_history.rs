@@ -1313,6 +1313,7 @@ fn sweep_now(app: &AppHandle) {
 pub(crate) fn start_retention_sweep(app: AppHandle) {
   tauri::async_runtime::spawn(async move {
     let mut interval = tokio::time::interval(SWEEP_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
       interval.tick().await;
       sweep_now(&app);

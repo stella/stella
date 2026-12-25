@@ -60,6 +60,8 @@ const UNFOLLOWED_GATE_MODULES = {
   "scripts/generate-mobile-folio-fonts.ts": "Loads the font catalogue.",
   "scripts/generate-online-migration-entries.ts": "Loads migration entries.",
   "scripts/lambda/bootstrap.ts": "Loads the function's own bundle.",
+  "scripts/mutation-query-census.ts":
+    "Loads the query library the web app installed.",
   "scripts/pr-regeneration.ts": "Loads the generated-file registry.",
   "scripts/record-eu-provision-reference.ts": "Loads a recorded baseline.",
 } as const satisfies Record<string, string>;

@@ -122,6 +122,7 @@ const TABLE_CLASSIFICATIONS = {
   agentSkillComments: FORMAT_SCOPE_EXCLUSION,
   agentSkillDraftFiles: FORMAT_SCOPE_EXCLUSION,
   agentSkillDrafts: FORMAT_SCOPE_EXCLUSION,
+  agentSkillLawCallDays: FORMAT_SCOPE_EXCLUSION,
   agentSkillLawJobs: FORMAT_SCOPE_EXCLUSION,
   agentSkillOriginalCleanupRequests: FORMAT_SCOPE_EXCLUSION,
   agentSkillProposals: FORMAT_SCOPE_EXCLUSION,

@@ -3,6 +3,8 @@ import * as p from "drizzle-orm/pg-core";
 import {
   agentSkillCitationPolicies,
   denyStellaAccessPolicies,
+  organizationCheck,
+  stella,
 } from "@/api/db/rls";
 
 import {
@@ -591,6 +593,38 @@ export const agentSkillCitations = p.pgTable(
 );
 
 const skillLawJobOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_law_jobs'::regclass)`;
+
+const skillLawCallDayOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_law_call_days'::regclass)`;
+
+/** The latest UTC day an organization's law suggestions started model calls on, and how many. */
+export const agentSkillLawCallDays = p.pgTable(
+  "agent_skill_law_call_days",
+  {
+    organizationId: safeOrganizationId("organization_id")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    day: p.date("day").notNull(),
+    startedCalls: p.integer("started_calls").notNull(),
+  },
+  (t) => [
+    p.check(
+      "agent_skill_law_call_days_started_calls_check",
+      sql`${t.startedCalls} > 0`,
+    ),
+    p.pgPolicy("agent_skill_law_call_days_owner", {
+      for: "all",
+      to: "public",
+      using: skillLawCallDayOwner,
+      withCheck: skillLawCallDayOwner,
+    }),
+    // The settings say when the day is used up; only the worker counts.
+    p.pgPolicy("agent_skill_law_call_days_select", {
+      for: "select",
+      to: stella,
+      using: organizationCheck,
+    }),
+  ],
+);
 
 /** A signal waits for its draft, then only dated proposals need a wake-up. */
 export const agentSkillLawJobs = p.pgTable(

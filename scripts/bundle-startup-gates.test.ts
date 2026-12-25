@@ -651,6 +651,55 @@ describe("deferred boot modules at startup", () => {
       },
     ]);
   });
+
+  test("flags the API contract's index and allows the subpaths startup needs", () => {
+    const contract = "packages/api-contract/src";
+    const offending = graphOf([
+      chunk("vendor-a.js", {
+        [`../../${contract}/index.ts`]: 7000,
+        [`../../${contract}/resource-ref.ts`]: 2400,
+      }),
+    ]);
+
+    expect(startupDeferredModules(offending)).toEqual([
+      {
+        target: `${contract}/index.ts`,
+        kind: "deferred-module",
+        bytes: 7000,
+      },
+    ]);
+  });
+
+  test("a deferred package may enter startup only through its leaf modules", () => {
+    const startup = (modules: Record<string, number>) =>
+      startupDeferredModules(graphOf([chunk("vendor-a.js", modules)]));
+
+    expect(
+      startup({
+        "../../packages/legal-ast/src/document-window-budget.ts": 60,
+        "../../packages/money/src/cents.ts": 120,
+        "../../packages/money/src/minor-unit-amount.ts": 60,
+      }),
+    ).toEqual([]);
+    expect(
+      startup({
+        "../../packages/legal-ast/src/document-ast.ts": 6500,
+        "../../packages/legal-ast/src/inline.ts": 3200,
+        "../../packages/money/src/format.ts": 6100,
+        "../../node_modules/.bun/@noble+hashes@2.5.0/node_modules/@noble/hashes/legacy.js": 3700,
+        "../../packages/api-contract/src/statute-identity.ts": 8000,
+      }),
+    ).toEqual([
+      { target: "@stll/legal-ast", kind: "deferred-module", bytes: 9700 },
+      {
+        target: "packages/api-contract/src/statute-identity.ts",
+        kind: "deferred-module",
+        bytes: 8000,
+      },
+      { target: "@stll/money", kind: "deferred-module", bytes: 6100 },
+      { target: "@noble/hashes", kind: "deferred-module", bytes: 3700 },
+    ]);
+  });
 });
 
 describe("pending layer ratchet", () => {

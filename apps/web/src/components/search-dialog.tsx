@@ -182,6 +182,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { FILE_OPEN_TARGET, resolveFileOpenTarget } from "@/lib/file-open.logic";
+import { writesText } from "@/lib/hotkeys";
 import {
   CapabilityAction,
   useActionCapabilities,
@@ -1831,6 +1832,11 @@ export const SearchDialog = ({
     event: ReactKeyboardEvent<HTMLDivElement>,
   ) => {
     if (hasVisibleSearch) {
+      return;
+    }
+    if (writesText(event) || event.key === "Backspace") {
+      // The browser types into whatever holds the focus once this returns.
+      searchInputRef.current?.focus();
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {

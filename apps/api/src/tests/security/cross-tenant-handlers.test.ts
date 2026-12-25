@@ -6218,56 +6218,35 @@ describe("cross-tenant handler isolation", () => {
         name: "Withdrawal isolation fixture",
         enabled: false,
       });
-      const [originalDecision] = await testDb
-        .select()
-        .from(caseLawDecisions)
-        .where(eq(caseLawDecisions.id, ids.caseLawDecisionB))
-        .limit(1);
-      try {
-        await testDb
-          .insert(caseLawDecisions)
-          .values({
-            id: ids.caseLawDecisionB,
-            sourceId,
-            sourceDocumentId: ids.caseLawDecisionB,
-            caseNumber: "Fixture",
-            court: "Fixture court",
-            country: "POL",
-            language: "pl",
+      await testDb
+        .insert(caseLawDecisions)
+        .values({
+          id: ids.caseLawDecisionB,
+          sourceId,
+          sourceDocumentId: ids.caseLawDecisionB,
+          caseNumber: "Fixture",
+          court: "Fixture court",
+          country: "POL",
+          language: "pl",
+          redactedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: caseLawDecisions.id,
+          set: {
             redactedAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: caseLawDecisions.id,
-            set: {
-              redactedAt: new Date(),
-              fulltext: null,
-              contentHash: null,
-              sections: null,
-              documentAst: null,
-            },
-          });
-        const afterA = await testCase.runAAgainstB(createIsolationContext());
-        const afterB = await testCase.runBPositive(createIsolationContext());
-        expect(getStatusCode(afterA)).toBeNull();
-        expect(getStatusCode(afterB)).toBeNull();
-        expect(identities(afterA)).toEqual(identities(beforeA));
-        expect(identities(afterB)).toEqual(identities(beforeB));
-        expect(JSON.stringify(afterB)).toContain("Withdrawn by publisher");
-      } finally {
-        if (originalDecision !== undefined) {
-          await testDb
-            .update(caseLawDecisions)
-            .set(originalDecision)
-            .where(eq(caseLawDecisions.id, ids.caseLawDecisionB));
-        } else {
-          await testDb
-            .delete(caseLawDecisions)
-            .where(eq(caseLawDecisions.id, ids.caseLawDecisionB));
-        }
-        await testDb
-          .delete(caseLawSources)
-          .where(eq(caseLawSources.id, sourceId));
-      }
+            fulltext: null,
+            contentHash: null,
+            sections: null,
+            documentAst: null,
+          },
+        });
+      const afterA = await testCase.runAAgainstB(createIsolationContext());
+      const afterB = await testCase.runBPositive(createIsolationContext());
+      expect(getStatusCode(afterA)).toBeNull();
+      expect(getStatusCode(afterB)).toBeNull();
+      expect(identities(afterA)).toEqual(identities(beforeA));
+      expect(identities(afterB)).toEqual(identities(beforeB));
+      expect(JSON.stringify(afterB)).toContain("Withdrawn by publisher");
     },
   );
   for (const testCase of isolationCases) {
