@@ -218,6 +218,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "entity_views",
   "extracted_content",
   "extraction_runs",
+  "waiting_extraction_starts",
   "file_chat_threads",
   "file_comparison_uploads",
   "flow_definitions",
@@ -282,7 +283,6 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "time_timer_confirmations",
   "time_timers",
   "vat_rates",
-  "waiting_extraction_starts",
   "workspace_contacts",
   "workspace_search_document_preview_passages",
   "workspace_search_documents",
@@ -321,6 +321,8 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
       "document_review_parties",
       "document_review_reference_passages",
     ],
+    // Table runs and the starts waiting for one: neither references the other.
+    ["extraction_runs", "waiting_extraction_starts"],
     // A desktop's presence and its runner rows: device bookkeeping the owner
     // removes directly, with the runs' commands and events by cascade.
     [
