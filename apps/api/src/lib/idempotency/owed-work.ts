@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, getColumns, sql } from "drizzle-orm";
+import { and, eq, getColumns, isNull, lte, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -76,8 +76,6 @@ const OWED_WORK_PAYLOADS = {
       clientSecretEncrypted: v.nullable(encryptedSchema),
       clientSecretIv: v.nullable(encryptedSchema),
     }),
-    /** Set once the person or the connector is gone: the row is removed then, tried or not. */
-    keepUntil: v.optional(v.string()),
   }),
   task_assigned: v.strictObject({
     /** Tells one write's news from the next one about the same assignment. */
@@ -397,12 +395,12 @@ export const limitTokenRevocations = async (
       eq(owedWork.kind, "mcp_token_revocation"),
       revocationsLeft(left),
       // The first limit stands when more is removed later.
-      sql`${owedWork.payload} ->> 'keepUntil' IS NULL`,
+      isNull(owedWork.keepUntil),
     ),
     {
       type: "set",
       values: {
-        payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() + make_interval(hours => ${LEFT_TOKENS_HOURS}::int))`,
+        keepUntil: sql`now() + make_interval(hours => ${LEFT_TOKENS_HOURS}::int)`,
       },
     },
   );
@@ -441,14 +439,9 @@ export const takeTokenRevocations = async (
 const removeExpired = async (
   db: Pick<SchedulerDb, "delete" | "update">,
 ): Promise<number> => {
-  const expired = await settleRows(
-    db,
-    and(
-      eq(owedWork.kind, "mcp_token_revocation"),
-      sql`(${owedWork.payload} ->> 'keepUntil')::timestamptz <= now()`,
-    ),
-    { type: "remove" },
-  );
+  const expired = await settleRows(db, lte(owedWork.keepUntil, sql`now()`), {
+    type: "remove",
+  });
   for (const { kind } of expired) {
     observeFailure(
       new OwedWorkAbandonedError({ message: "The row's time was up" }),

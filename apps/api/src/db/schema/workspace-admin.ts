@@ -269,6 +269,8 @@ export const owedWork = p.pgTable(
     attempts: p.integer("attempts").notNull().default(0),
     /** When the scheduler may claim it: past the holder's time, or a retry. */
     runAt: timestamptz("run_at").notNull(),
+    /** The row's last moment: it is removed then, tried or not. */
+    keepUntil: timestamptz("keep_until"),
   },
   (table) => [
     p.primaryKey({
@@ -279,6 +281,10 @@ export const owedWork = p.pgTable(
     p
       .index("owed_work_turn_idx")
       .on(table.organizationId, table.runAt, table.kind, table.sourceId),
+    p
+      .index("owed_work_keep_until_idx")
+      .on(table.keepUntil)
+      .where(sql`${table.keepUntil} IS NOT NULL`),
     p.check(
       "owed_work_kind_check",
       sql`${table.kind} IN (${sql.join(

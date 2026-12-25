@@ -133,7 +133,7 @@ test("a removed connector leaves every member's tokens for revocation, once", as
   expect(
     await testDb.$count(
       owedWork,
-      sql`(${owedWork.payload} ->> 'keepUntil')::timestamptz BETWEEN now() + interval '23 hours' AND now() + interval '24 hours'`,
+      sql`${owedWork.keepUntil} BETWEEN now() + interval '23 hours' AND now() + interval '24 hours'`,
     ),
   ).toBe(connections.length);
 
@@ -176,9 +176,9 @@ test("a removed connector's tokens leave when their time is up", async () => {
     recordAuditEvent: async () => await Promise.resolve(),
   });
   expect(await testDb.$count(owedWork)).toBe(1);
-  await testDb.update(owedWork).set({
-    payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() - interval '1 second')`,
-  });
+  await testDb
+    .update(owedWork)
+    .set({ keepUntil: sql`now() - interval '1 second'` });
 
   let asked = 0;
   await drainOwedWork({

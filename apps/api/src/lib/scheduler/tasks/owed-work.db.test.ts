@@ -712,9 +712,9 @@ test("a deleted account's tokens are revoked later, and leave when their time is
     { kind: "mcp_token_revocation", attempts: 1 },
   ]);
 
-  await testDb.update(owedWork).set({
-    payload: sql`${owedWork.payload} || jsonb_build_object('keepUntil', now() - interval '1 second')`,
-  });
+  await testDb
+    .update(owedWork)
+    .set({ keepUntil: sql`now() - interval '1 second'` });
   await runDue(task);
   expect(asked).toHaveLength(1);
   expect(await owed(connectionId)).toEqual([]);
