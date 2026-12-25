@@ -16,7 +16,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { groupAuditLogDays, resolveAuditResourceTypeFilter } =
+const { groupAuditLogDays, groupAuditLogRuns, resolveAuditResourceTypeFilter } =
   await import("./-organization.audit-logs.logic");
 const { AuditActionSentence, AuditLogRow, AuditResourceLabel } =
   await import("./-organization.audit-logs.page");
@@ -46,23 +46,30 @@ const slugChange = {
   createdAt: "2026-11-04T09:30:00.000Z",
 } as const satisfies AuditLogItem;
 
-const renderRow = (log: AuditLogItem) =>
+const renderRow = (...run: [AuditLogItem, ...AuditLogItem[]]) =>
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <ul>
-          <AuditLogRow log={log} />
+          <AuditLogRow run={run} />
         </ul>
       </FormattingProvider>
     </IntlProvider>,
   );
 
 test("a closed row says who changed what, and when", () => {
-  const view = renderRow(slugChange);
+  const view = renderRow({
+    ...slugChange,
+    changes: {
+      slug: { old: "old-slug", new: "new-slug" },
+      status: { old: "before", new: "after" },
+    },
+  });
 
   const row = view.getByRole("button", { expanded: false });
   expect(row.textContent).toContain("Dana Example");
-  expect(row.textContent).toContain("before → after");
+  expect(row.textContent).toContain("Status: before → after");
+  expect(row.textContent).not.toContain("old-slug");
   expect(row.textContent).toContain("9:30");
   expect(row.textContent).not.toContain("resource_1234567890");
 });
@@ -77,6 +84,9 @@ test("an opened row gives the complete ids and the recorded kind", () => {
   const labels = messages.settings.organization;
   expect(detail(labels.auditLogsResourceId)).toBe("resource_1234567890");
   expect(detail(labels.auditLogsActorId)).toBe("user_1234567890");
+  expect(detail(labels.auditLogsEntryId)).toBe(slugChange.id);
+  expect(view.getByRole("cell", { name: "before" })).not.toBeNull();
+  expect(view.getByRole("cell", { name: "after" })).not.toBeNull();
   expect(view.getByText("retired_record_kind")).not.toBeNull();
   expect(view.getByText(labels.auditLogsUnknownResource)).not.toBeNull();
 });
@@ -86,6 +96,78 @@ test("an entry without changes shows no empty change", () => {
 
   expect(view.getByRole("button").textContent).not.toContain("→");
   expect(view.queryByText("-")).toBeNull();
+});
+
+test("a created item shows its values only in the opened row", () => {
+  const view = renderRow({
+    ...slugChange,
+    action: "create",
+    resourceType: "agent_skill",
+    resource: {
+      kind: "agent_skill",
+      id: "resource_1234567890",
+      name: null,
+      available: true,
+    },
+    changes: { created: { old: null, new: { slug: "draft-default" } } },
+  });
+
+  const row = view.getByRole("button", { expanded: false });
+  expect(row.textContent).toContain("Created a skill");
+  expect(row.textContent).not.toContain("draft-default");
+  fireEvent.click(row);
+  expect(view.getByRole("cell", { name: "draft-default" })).not.toBeNull();
+});
+
+test("entries alike in a row are one row that lists each of them", () => {
+  const entry = (minute: string, n: number) =>
+    ({
+      ...slugChange,
+      id: toSafeId<"auditLog">(`0198c000-0000-7000-8000-00000000000${n}`),
+      changes: { status: { old: `s${n - 1}`, new: `s${n}` } },
+      createdAt: `2026-11-04T09:${minute}:00.000Z`,
+    }) satisfies AuditLogItem;
+  const view = renderRow(entry("45", 3), entry("40", 2), entry("30", 1));
+
+  const row = view.getByRole("button", { expanded: false });
+  expect(row.textContent).toContain("3 times");
+  expect(row.textContent).toContain("9:30");
+  expect(row.textContent).toContain("9:45");
+  fireEvent.click(row);
+  const ids = view
+    .getAllByText(messages.settings.organization.auditLogsEntryId, {
+      selector: "dt",
+    })
+    .map((term) => term.nextElementSibling?.textContent);
+  expect(ids).toEqual([
+    "0198c000-0000-7000-8000-000000000003",
+    "0198c000-0000-7000-8000-000000000002",
+    "0198c000-0000-7000-8000-000000000001",
+  ]);
+  expect(view.getAllByRole("table")).toHaveLength(3);
+});
+
+test("runs join only neighbours alike and keep every entry in order", () => {
+  const base = {
+    action: "access",
+    actor: "Dana Example",
+    performerType: "user",
+    resourceId: "log",
+    resourceType: "audit_log",
+    userId: "u1",
+  };
+  const entries = [
+    base,
+    base,
+    { ...base, userId: "u2" },
+    { ...base, action: "download" },
+    { ...base, resourceId: "other" },
+    { ...base, performerType: "service" },
+    base,
+  ];
+  const runs = groupAuditLogRuns(entries);
+  expect(runs.map((run) => run.length)).toEqual([2, 1, 1, 1, 1, 1]);
+  expect(runs.flat()).toEqual(entries);
 });
 
 test("the days keep the log's order and every entry", () => {
@@ -108,8 +190,7 @@ test("an action the log does not recognise stays visible", () => {
   const view = render(
     <IntlProvider locale="en" messages={messages}>
       <AuditActionSentence
-        action="contact.retired_action"
-        resource={resource}
+        log={{ action: "contact.retired_action", changes: null, resource }}
       />
     </IntlProvider>,
   );
@@ -127,13 +208,15 @@ test("a deleted resource without a name says deleted once", () => {
   const view = render(
     <IntlProvider locale="en" messages={messages}>
       <p data-testid="sentence">
-        <AuditActionSentence action="delete" resource={resource} />
+        <AuditActionSentence
+          log={{ action: "delete", changes: null, resource }}
+        />
       </p>
       <AuditResourceLabel action="delete" resource={resource} />
     </IntlProvider>,
   );
 
-  expect(view.getByTestId("sentence").textContent).toBe("Deleted contact.");
+  expect(view.getByTestId("sentence").textContent).toBe("Deleted a contact");
   expect(view.getByText("deleted contact")).not.toBeNull();
 });
 
@@ -167,4 +250,42 @@ test("resource type filter translates matter and localized labels to internal re
   expect(resolveAuditResourceTypeFilter("no such kind")).toEqual({
     type: "unmatched",
   });
+});
+
+test("a sentence names the item when the entry carries its name", () => {
+  const sentence = (log: Parameters<typeof AuditActionSentence>[0]["log"]) => {
+    const view = render(
+      <IntlProvider locale="en" messages={messages}>
+        <p data-testid="sentence">
+          <AuditActionSentence log={log} />
+        </p>
+      </IntlProvider>,
+    );
+    const text = view.getByTestId("sentence").textContent;
+    cleanup();
+    return text;
+  };
+  const resource = { id: "r1", name: null, available: true } as const;
+
+  expect(
+    sentence({
+      action: "access",
+      changes: null,
+      resource: { ...resource, kind: "audit_log" },
+    }),
+  ).toBe("Opened the activity logs");
+  expect(
+    sentence({
+      action: "create",
+      changes: { created: { old: null, new: { name: "Lease review" } } },
+      resource: { ...resource, kind: "playbook" },
+    }),
+  ).toBe("Created the playbook Lease review");
+  expect(
+    sentence({
+      action: "delete",
+      changes: { deleted: { old: { name: "Standard" }, new: null } },
+      resource: { ...resource, kind: "rate_table" },
+    }),
+  ).toBe("Deleted: rate table Standard");
 });

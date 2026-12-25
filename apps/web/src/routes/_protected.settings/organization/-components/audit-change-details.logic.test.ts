@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 
+import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
+
 import {
+  auditChangeHighlight,
   auditChangeRows,
+  auditRecordedName,
   formatAuditValue,
-  formatAuditValueInline,
 } from "./audit-change-details.logic";
 
 test("field diffs become before and after rows", () => {
@@ -105,5 +108,32 @@ test("values read as text: empty is absent, structures are pretty-printed", () =
   expect(formatAuditValue(false)).toBe("false");
   expect(formatAuditValue(12.5)).toBe("12.5");
   expect(formatAuditValue({ a: 1 })).toBe('{\n  "a": 1\n}');
-  expect(formatAuditValueInline({ a: 1 })).toBe('{"a":1}');
+});
+
+test("the highlight is the first plain change of a field with a name", () => {
+  expect(
+    auditChangeHighlight({
+      action: "update",
+      changes: {
+        ownerUserId: { old: "u1", new: "u2" },
+        notes: { old: { a: 1 }, new: { a: 2 } },
+        due_date: { old: null, new: "2026-02-01" },
+      },
+      changesStatus: AUDIT_CHANGES_STATUS.visible,
+    }),
+  ).toEqual({
+    label: "tasks.dueDate",
+    before: null,
+    after: "2026-02-01",
+    more: 2,
+  });
+});
+
+test("the recorded name is the new one, or a deleted item's last", () => {
+  expect(auditRecordedName({ name: { old: "A", new: "B" } })).toBe("B");
+  expect(
+    auditRecordedName({ deleted: { old: { title: "Lease" }, new: null } }),
+  ).toBe("Lease");
+  expect(auditRecordedName({ slug: { old: null, new: "lease" } })).toBeNull();
+  expect(auditRecordedName(null)).toBeNull();
 });

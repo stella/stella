@@ -18,45 +18,62 @@ afterAll(async () => await unregisterDomEnvironment());
 
 type MountOptions = { locale: string; localizedMessages: typeof messages };
 const DEFAULT_MOUNT_OPTIONS = { locale: "en", localizedMessages: messages };
-type Props = Parameters<typeof AuditChangeSummary>[0];
+type Props = Parameters<typeof AuditChangeDetails>[0];
 
 const mountSummary = (
-  props: Props,
+  { action = "update", ...props }: Props & { action?: string },
   { locale, localizedMessages }: MountOptions = DEFAULT_MOUNT_OPTIONS,
 ) =>
   render(
     <IntlProvider locale={locale} messages={localizedMessages}>
       <div data-testid="summary">
-        <AuditChangeSummary {...props} />
+        <AuditChangeSummary action={action} {...props} />
       </div>
     </IntlProvider>,
   );
 
-const mountDetails = (props: Props) =>
+const mountDetails = (
+  props: Props,
+  { locale, localizedMessages }: MountOptions = DEFAULT_MOUNT_OPTIONS,
+) =>
   render(
-    <IntlProvider locale="en" messages={messages}>
+    <IntlProvider locale={locale} messages={localizedMessages}>
       <div data-testid="details">
         <AuditChangeDetails {...props} />
       </div>
     </IntlProvider>,
   );
 
-test("unavailable audit details show a muted label distinct from no changes", () => {
-  const view = mountSummary({
+test("unavailable audit details show a label distinct from no changes", () => {
+  const view = mountDetails({
     changes: null,
     changesStatus: AUDIT_CHANGES_STATUS.featureUnavailable,
   });
-  expect(view.getByTestId("summary").textContent).toBe(
+  expect(view.getByTestId("details").textContent).toBe(
     messages.common.detailsHiddenFeatureUnavailable,
   );
 });
 
-test("visible entries without changes keep their empty marker", () => {
-  const view = mountSummary({
-    changes: null,
-    changesStatus: AUDIT_CHANGES_STATUS.visible,
-  });
-  expect(view.getByTestId("summary").textContent).toBe("-");
+test("the summary says nothing where no named field changed", () => {
+  for (const props of [
+    { changes: null },
+    { changes: { slug: { old: "a", new: "b" }, ownerId: { old: 1, new: 2 } } },
+    {
+      changes: { created: { old: null, new: { name: "N" } } },
+      action: "create",
+    },
+    {
+      changes: { deleted: { old: { name: "N" }, new: null } },
+      action: "delete",
+    },
+  ]) {
+    const view = mountSummary({
+      ...props,
+      changesStatus: AUDIT_CHANGES_STATUS.visible,
+    });
+    expect(view.getByTestId("summary").textContent).toBe("");
+    cleanup();
+  }
 });
 
 test("the summary reads the first change as before and after, then counts the rest", () => {
@@ -89,14 +106,6 @@ test("the details list every field with both sides, empty sides labelled", () =>
 });
 
 test("changes for an unrecognized resource show a withheld note", () => {
-  const summary = mountSummary({
-    changes: null,
-    changesStatus: AUDIT_CHANGES_STATUS.unrecognizedResource,
-  });
-  expect(summary.getByTestId("summary").textContent).toBe(
-    messages.common.detailsHiddenUnrecognizedResource,
-  );
-  cleanup();
   const details = mountDetails({
     changes: null,
     changesStatus: AUDIT_CHANGES_STATUS.unrecognizedResource,
@@ -131,11 +140,11 @@ test("the details keep the recorded changes behind an explicit disclosure", () =
 });
 
 test("unavailable label uses the selected locale", () => {
-  const view = mountSummary(
+  const view = mountDetails(
     { changes: null, changesStatus: AUDIT_CHANGES_STATUS.featureUnavailable },
     { locale: "cs", localizedMessages: czechMessages },
   );
-  expect(view.getByTestId("summary").textContent).toBe(
+  expect(view.getByTestId("details").textContent).toBe(
     czechMessages.common.detailsHiddenFeatureUnavailable,
   );
 });

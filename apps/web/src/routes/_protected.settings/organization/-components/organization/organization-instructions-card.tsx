@@ -151,6 +151,9 @@ const OrganizationInstructionsEditor = ({
             onOpenLink={openIsolatedWindow}
             onMarkdownChange={setDraft}
             changeEmission="immediate"
+            placeholder={
+              canEdit ? t("organization.aiInstructions.placeholder") : undefined
+            }
             readOnly={!canEdit || mutation.isPending}
           />
         }

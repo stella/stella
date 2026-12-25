@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
@@ -55,18 +55,26 @@ import {
   AUDIT_LOG_PAGE_LIMIT,
   DEFAULT_PERFORMER_FILTER,
   groupAuditLogDays,
+  groupAuditLogRuns,
   resolveAuditResourceTypeFilter,
   toPerformerChoice,
 } from "@/routes/_protected.settings/-organization.audit-logs.logic";
-import type { PerformerChoice } from "@/routes/_protected.settings/-organization.audit-logs.logic";
+import type {
+  AuditLogRun,
+  PerformerChoice,
+} from "@/routes/_protected.settings/-organization.audit-logs.logic";
 import {
   AuditChangeDetails,
   AuditChangeSummary,
 } from "@/routes/_protected.settings/organization/-components/audit-change-details";
-import { auditChangeRows } from "@/routes/_protected.settings/organization/-components/audit-change-details.logic";
+import {
+  auditChangeRows,
+  auditRecordedName,
+} from "@/routes/_protected.settings/organization/-components/audit-change-details.logic";
 import {
   AUDIT_ACTION_PROJECTIONS,
   AUDIT_RESOURCE_PROJECTIONS,
+  findAuditSentence,
   isAuditAction,
   projectAuditResourceLabel,
 } from "@/routes/_protected.settings/organization/-components/audit-display-projection";
@@ -615,6 +623,7 @@ export function AuditLogsPage() {
             <DateRangeFilter
               className="col-span-2"
               orientation="horizontal"
+              variant="field"
               from={filterFrom}
               to={filterTo}
               onFromChange={(date) => handleFilterChange(setFilterFrom, date)}
@@ -681,11 +690,11 @@ function AuditLogEntries({
         return empty;
       }
       return groupAuditLogDays(state.items, ({ createdAt }) =>
-        format.dateTime(new Date(createdAt).getTime(), { dateStyle: "full" }),
+        format.dateTime(new Date(createdAt).getTime(), { dateStyle: "long" }),
       ).map(({ day, entries }) => (
         <AuditLogDay date={day} key={day}>
-          {entries.map((log) => (
-            <AuditLogRow key={log.id} log={log} />
+          {groupAuditLogRuns(entries).map((run) => (
+            <AuditLogRow key={run[0].id} run={run} />
           ))}
         </AuditLogDay>
       ));
@@ -703,10 +712,14 @@ const showsChanges = ({
   changesStatus !== AUDIT_CHANGES_STATUS.visible ||
   auditChangeRows(changes).length > 0;
 
-export function AuditLogRow({ log }: { log: AuditLogItem }) {
+/** One row: what was done, by whom and when; opened, every entry behind it. */
+export function AuditLogRow({ run }: { run: AuditLogRun<AuditLogItem> }) {
   const t = useTranslations();
   const format = useFormatter();
-  const isAutomation = log.performerType === "service";
+  // The log lists the latest entry first.
+  const [latest] = run;
+  const earliest = run.at(-1) ?? latest;
+  const isRepeated = run.length > 1;
 
   return (
     <li className="min-w-0">
@@ -723,34 +736,42 @@ export function AuditLogRow({ log }: { log: AuditLogItem }) {
           <span className="hover:bg-muted/50 flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start">
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-foreground text-sm font-medium wrap-anywhere">
-                <AuditActionSentence
-                  action={log.action}
-                  resource={log.resource}
-                />
+                <AuditActionSentence log={latest} />
               </span>
               <span className="text-muted-foreground flex min-w-0 flex-wrap gap-x-2 text-xs">
                 <span className="wrap-anywhere">
-                  <bdi>{log.actor}</bdi>
+                  <bdi>{latest.actor}</bdi>
                 </span>
-                {isAutomation && (
+                {latest.performerType === "service" && (
                   <span>
                     {t("workspaces.overview.activity.filters.automation")}
                   </span>
                 )}
-                {showsChanges(log) && (
-                  <span className="min-w-0">
-                    <AuditChangeSummary
-                      changes={log.changes}
-                      changesStatus={log.changesStatus}
-                    />
+                {isRepeated ? (
+                  <span>
+                    {t("settings.organization.auditLogsRepeated", {
+                      count: run.length,
+                    })}
                   </span>
+                ) : (
+                  <AuditChangeSummary
+                    action={latest.action}
+                    changes={latest.changes}
+                    changesStatus={latest.changesStatus}
+                  />
                 )}
               </span>
             </span>
             <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-              {format.dateTime(new Date(log.createdAt).getTime(), {
-                timeStyle: "short",
-              })}
+              {isRepeated
+                ? format.dateTimeRange(
+                    new Date(earliest.createdAt),
+                    new Date(latest.createdAt),
+                    { timeStyle: "short" },
+                  )
+                : format.dateTime(new Date(latest.createdAt), {
+                    timeStyle: "short",
+                  })}
             </span>
             <ChevronDownIcon
               aria-hidden="true"
@@ -761,30 +782,30 @@ export function AuditLogRow({ log }: { log: AuditLogItem }) {
         <CollapsiblePanel>
           <div className="flex flex-col gap-3 px-4 pt-2 pb-4 text-xs">
             <DetailsGrid variant="list">
-              <DetailsItem label={t("settings.organization.auditLogsTime")}>
-                {formatFullTimestamp(log.createdAt)}
-              </DetailsItem>
               <DetailsItem
                 label={t("settings.organization.auditLogsResourceType")}
               >
                 <AuditResourceLabel
-                  action={log.action}
-                  resource={log.resource}
+                  action={latest.action}
+                  resource={latest.resource}
                 />
               </DetailsItem>
               <DetailsItem
                 label={t("settings.organization.auditLogsResourceId")}
               >
-                <bdi className="font-mono wrap-anywhere">{log.resourceId}</bdi>
+                <bdi className="font-mono wrap-anywhere">
+                  {latest.resourceId}
+                </bdi>
               </DetailsItem>
               <DetailsItem label={t("settings.organization.auditLogsActorId")}>
-                <bdi className="font-mono wrap-anywhere">{log.userId}</bdi>
+                <bdi className="font-mono wrap-anywhere">{latest.userId}</bdi>
               </DetailsItem>
             </DetailsGrid>
-            <AuditChangeDetails
-              changes={log.changes}
-              changesStatus={log.changesStatus}
-            />
+            <ul className="divide-y border-t">
+              {run.map((log) => (
+                <AuditLogEntryDetails key={log.id} log={log} />
+              ))}
+            </ul>
           </div>
         </CollapsiblePanel>
       </Collapsible>
@@ -792,28 +813,67 @@ export function AuditLogRow({ log }: { log: AuditLogItem }) {
   );
 }
 
+/** What is one entry's own: its time, its id and what it changed. */
+function AuditLogEntryDetails({ log }: { log: AuditLogItem }) {
+  const t = useTranslations();
+  return (
+    <li className="flex min-w-0 flex-col gap-3 py-3 last:pb-0">
+      <DetailsGrid variant="list">
+        <DetailsItem label={t("settings.organization.auditLogsTime")}>
+          {formatFullTimestamp(log.createdAt)}
+        </DetailsItem>
+        <DetailsItem label={t("settings.organization.auditLogsEntryId")}>
+          <bdi className="font-mono wrap-anywhere">{log.id}</bdi>
+        </DetailsItem>
+      </DetailsGrid>
+      {showsChanges(log) && (
+        <AuditChangeDetails
+          changes={log.changes}
+          changesStatus={log.changesStatus}
+        />
+      )}
+    </li>
+  );
+}
+
+const renderName = (name: ReactNode) => <bdi>{name}</bdi>;
+
+/** What was done, as one sentence; it names the item when the entry does. */
 export function AuditActionSentence({
-  action,
-  resource,
+  log: { action, changes, resource },
 }: {
-  action: string;
-  resource: AuditLogResource;
+  log: Pick<AuditLogItem, "action" | "changes" | "resource">;
 }) {
   const t = useTranslations();
-  const label = useAuditResourceLabel(action, resource, "sentence");
-  if (!isAuditAction(action)) {
-    // Keep the recorded action visible so retired or newer actions stay
-    // distinguishable in the log.
-    return (
-      <>
-        {t("settings.organization.auditLogsSentenceActivity", {
-          resource: label,
-        })}{" "}
-        <bdi className="text-muted-foreground font-mono">{action}</bdi>
-      </>
-    );
+  const name = resource.name ?? auditRecordedName(changes);
+  const sentence = findAuditSentence(action, resource.kind);
+  if (sentence !== undefined) {
+    return name !== null && "named" in sentence
+      ? t.rich(sentence.named, { item: renderName, name })
+      : t(sentence.plain);
   }
-  return t(AUDIT_ACTION_PROJECTIONS[action], { resource: label });
+
+  const kind =
+    resource.kind === "unknown"
+      ? t("settings.organization.auditLogsUnknownResource")
+      : t(AUDIT_RESOURCE_PROJECTIONS[resource.kind]);
+  const item =
+    name === null
+      ? kind
+      : t("settings.organization.auditLogsNamedResource", { kind, name });
+  if (isAuditAction(action)) {
+    return t(AUDIT_ACTION_PROJECTIONS[action], { resource: item });
+  }
+  // Keep the recorded action visible so retired or newer actions stay
+  // distinguishable in the log.
+  return (
+    <>
+      {t("settings.organization.auditLogsSentenceActivity", {
+        resource: item,
+      })}{" "}
+      <bdi className="text-muted-foreground font-mono">{action}</bdi>
+    </>
+  );
 }
 
 export function AuditResourceLabel({
@@ -852,16 +912,7 @@ export function AuditResourceLabel({
 
 type AuditLogResource = AuditResource;
 
-/**
- * `sentence` is for the object of an action sentence, which already says the
- * resource was deleted ("Deleted contact."); a standalone label says it itself
- * ("deleted contact").
- */
-function useAuditResourceLabel(
-  action: string,
-  resource: AuditLogResource,
-  placement: "label" | "sentence" = "label",
-) {
+function useAuditResourceLabel(action: string, resource: AuditLogResource) {
   const t = useTranslations();
   if (resource.kind === "unknown") {
     return t("settings.organization.auditLogsUnknownResource");
@@ -870,9 +921,7 @@ function useAuditResourceLabel(
     action,
     resource,
     deletedLabel: (kind) =>
-      placement === "sentence"
-        ? kind
-        : t("settings.organization.auditLogsDeletedResource", { kind }),
+      t("settings.organization.auditLogsDeletedResource", { kind }),
     kind: t(AUDIT_RESOURCE_PROJECTIONS[resource.kind]),
     unavailableLabel: (kind) =>
       t("settings.organization.auditLogsUnavailableResource", { kind }),

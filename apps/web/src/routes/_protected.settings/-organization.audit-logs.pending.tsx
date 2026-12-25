@@ -2,9 +2,8 @@ import type { ReactNode } from "react";
 
 import { ButtonFace, InputFace, LabelFace } from "@stll/ui/control-face";
 import { FIELD_TRIGGER_CLASS_NAME } from "@stll/ui/field-trigger";
-import { Heading } from "@stll/ui/heading";
 import { CalendarIcon, ChevronsUpDownIcon, SearchIcon } from "@stll/ui/icons";
-import { ListItemSkeleton } from "@stll/ui/list-shell";
+import { ListDayHeading, ListItemSkeleton } from "@stll/ui/list-shell";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { InlineSkeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
@@ -33,7 +32,7 @@ export const AuditLogFiltersLayout = ({
 }) => (
   <SettingsPanel>
     <div
-      className="grid grid-cols-2 items-end gap-x-2 gap-y-3 md:grid-cols-4"
+      className="grid grid-cols-2 items-start gap-x-2 gap-y-3 md:grid-cols-4"
       data-slot="audit-log-filters"
     >
       {children}
@@ -50,11 +49,7 @@ export const AuditLogDay = ({
   date: ReactNode;
 }) => (
   <li className="min-w-0">
-    <div className="px-4 pt-4 pb-1">
-      <Heading level={2} tone="muted" variant="note">
-        {date}
-      </Heading>
-    </div>
+    <ListDayHeading>{date}</ListDayHeading>
     <ul className="divide-y">{children}</ul>
   </li>
 );
@@ -129,16 +124,19 @@ const FilterFace = ({
 );
 
 const DateFilterFace = ({ label }: { label: ReactNode }) => (
-  <div className="flex min-w-0 flex-col gap-2">
-    <span className="text-muted-foreground text-xs font-medium">{label}</span>
+  <FilterFace label={label}>
     <span
       aria-hidden="true"
-      className="text-muted-foreground flex min-h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm opacity-64"
+      className={cn(
+        FIELD_TRIGGER_CLASS_NAME,
+        "text-muted-foreground min-w-0 justify-start gap-1.5",
+      )}
+      data-disabled=""
     >
       <CalendarIcon className="size-3.5 shrink-0" />
       <PendingText id="common.selectDate" />
     </span>
-  </div>
+  </FilterFace>
 );
 
 const AuditLogFilterFaces = () => (
