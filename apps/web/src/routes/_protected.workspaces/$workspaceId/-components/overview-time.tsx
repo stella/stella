@@ -258,7 +258,7 @@ const TeamWeekList = ({
         <ListItem>
           <ListItemContent>
             <span className="text-muted-foreground text-sm">
-              {t("workspaces.overview.otherPeople", {
+              {t("common.otherPeople", {
                 count: people.length - shown.length,
               })}
             </span>

@@ -428,6 +428,7 @@
     "organization": "Szervezet",
     "organizationName": "Szervezet neve",
     "organizations": "Szervezetek",
+    "otherPeople": "és {count, plural, one {még # személy} other {még # személy}}",
     "outOfDate": "Elavult",
     "outlineCollapse": "{entry} összecsukása",
     "outlineExpand": "{entry} kibontása",

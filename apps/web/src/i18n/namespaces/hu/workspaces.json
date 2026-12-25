@@ -343,7 +343,6 @@
         "assignedOnly": "Csak az ügyhöz hozzárendelt személyek nyithatják meg."
       },
       "description": "Mindenki, aki meg tudja nyitni ezt az ügyet, olvashatja majd az itteni fájlokat, azok is, akiknek a SharePoint nem engedi megnyitni őket.",
-      "more": "és {count, plural, one {még # személy} other {még # személy}}",
       "readers": "Önön kívül:",
       "title": "Ki olvashatja majd ezeket a fájlokat?"
     },
@@ -1233,7 +1232,6 @@
       "membersCount": "{count, plural, one {# tag} other {# tag}}",
       "noRecentDocuments": "Mostanában nem változott dokumentum",
       "noUpcomingTasks": "Nincsenek közelgő feladatok",
-      "otherPeople": "és {count, plural, one {még # személy} other {még # személy}}",
       "recentActivity": "Legutóbbi tevékenység",
       "runningWorkflows": "{count, plural, one {# futó munkafolyamat} other {# futó munkafolyamat}}",
       "timeAndTeam": "Idő és csapat",

@@ -428,6 +428,7 @@
     "organization": "المؤسسة",
     "organizationName": "اسم المؤسسة",
     "organizations": "المؤسسات",
+    "otherPeople": "{count, plural, zero {ولا أحد غيرهم} one {وشخص آخر} two {وشخصان آخران} few {و# أشخاص آخرون} many {و# شخصًا آخر} other {و# شخص آخر}}",
     "outOfDate": "غير محدَّث",
     "outlineCollapse": "طي {entry}",
     "outlineExpand": "توسيع {entry}",

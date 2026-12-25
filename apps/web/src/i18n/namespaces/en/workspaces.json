@@ -343,7 +343,6 @@
         "assignedOnly": "Only the people assigned to this matter can open it."
       },
       "description": "Everyone who can open this matter will be able to read the files here, even people SharePoint does not let open them.",
-      "more": "and {count, plural, one {# other person} other {# other people}}",
       "readers": "Besides you:",
       "title": "Who will be able to read these files?"
     },
@@ -1233,7 +1232,6 @@
       "membersCount": "{count, plural, one {# member} other {# members}}",
       "noRecentDocuments": "No document has changed lately",
       "noUpcomingTasks": "No upcoming tasks",
-      "otherPeople": "and {count, plural, one {# other person} other {# other people}}",
       "recentActivity": "Recent activity",
       "runningWorkflows": "{count, plural, one {# workflow running} other {# workflows running}}",
       "timeAndTeam": "Time & Team",

@@ -40,6 +40,8 @@
 }
 
 :root {
+  /* Shared parts pick a colour with light-dark(), which reads this. */
+  color-scheme: light;
   --radius: 0.625rem;
   --background: #ffffff;
   --foreground: #1c1917;
@@ -162,6 +164,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --option-blue: #50a0d9;
   --option-blue-soft: #1c4c6c;
   --option-violet: #8a63be;

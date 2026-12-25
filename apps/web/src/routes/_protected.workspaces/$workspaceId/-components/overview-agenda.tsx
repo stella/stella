@@ -254,14 +254,15 @@ const AgendaRow = ({
       ]}
       label={label}
     >
-      <ListItem className="relative" surface="pressable">
+      <ListItem className="relative isolate" surface="pressable">
         {canUpdate ? (
           <Tooltip
             content={t("tasks.markDone")}
             render={
               <Button
                 aria-label={t("tasks.markDone")}
-                className="group/done relative"
+                // Above the title's click area, which covers the whole row.
+                className="group/done relative z-10"
                 onClick={complete}
                 size="icon"
                 variant="ghost"

@@ -343,7 +343,6 @@
         "assignedOnly": "Somente as pessoas atribuídas a este caso podem abri-lo."
       },
       "description": "Todas as pessoas que podem abrir este caso poderão ler os arquivos aqui, mesmo as que não têm permissão para abri-los no SharePoint.",
-      "more": "e {count, plural, one {mais # pessoa} many {mais # pessoas} other {mais # pessoas}}",
       "readers": "Além de você:",
       "title": "Quem poderá ler estes arquivos?"
     },
@@ -1233,7 +1232,6 @@
       "membersCount": "{count, plural, one {# membro} many {# membros} other {# membros}}",
       "noRecentDocuments": "Nenhum documento mudou recentemente",
       "noUpcomingTasks": "Nenhuma tarefa prevista",
-      "otherPeople": "e {count, plural, one {mais # pessoa} many {mais # pessoas} other {mais # pessoas}}",
       "recentActivity": "Atividade recente",
       "runningWorkflows": "{count, plural, one {# fluxo de trabalho em andamento} many {# fluxos de trabalho em andamento} other {# fluxos de trabalho em andamento}}",
       "timeAndTeam": "Tempo e equipe",

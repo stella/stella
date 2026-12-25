@@ -343,7 +343,6 @@
         "assignedOnly": "To var atvērt tikai šai lietai piešķirtie cilvēki."
       },
       "description": "Visi, kas var atvērt šo lietu, varēs lasīt šeit esošos failus, arī tie, kuriem SharePoint neļauj tos atvērt.",
-      "more": "un vēl {count, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
       "readers": "Izņemot jūs:",
       "title": "Kas varēs lasīt šos failus?"
     },
@@ -1233,7 +1232,6 @@
       "membersCount": "{count, plural, zero {# dalībnieku} one {# dalībnieks} other {# dalībnieki}}",
       "noRecentDocuments": "Pēdējā laikā nav mainīts neviens dokuments",
       "noUpcomingTasks": "Nav gaidāmu uzdevumu",
-      "otherPeople": "un vēl {count, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
       "recentActivity": "Pēdējā aktivitāte",
       "runningWorkflows": "{count, plural, zero {# aktīvu darbplūsmu} one {# aktīva darbplūsma} other {# aktīvas darbplūsmas}}",
       "timeAndTeam": "Laiks un komanda",

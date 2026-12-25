@@ -117,6 +117,9 @@ describe("the sky palette", () => {
       ).matchAll(/"(--option-[a-z]+)"/gu),
     ].flatMap(([, name]) => (name === undefined ? [] : [name]));
     expect(previewColors.length).toBeGreaterThan(0);
+    // A matter's tile picks its letter with light-dark().
+    expect(css).toMatch(/:root \{[^}]*color-scheme: light;/u);
+    expect(css).toMatch(/\.dark \{[^}]*color-scheme: dark;/u);
     for (const [selector, selectors] of [
       [":root", THEME_SCHEMES.light],
       [".dark", THEME_SCHEMES.dark],

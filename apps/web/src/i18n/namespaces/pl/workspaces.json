@@ -343,7 +343,6 @@
         "assignedOnly": "Mogą ją otworzyć tylko osoby przypisane do tej sprawy."
       },
       "description": "Wszyscy, którzy mogą otworzyć tę sprawę, będą mogli czytać znajdujące się tu pliki, nawet osoby, którym SharePoint nie pozwala ich otwierać.",
-      "more": "i {count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
       "readers": "Oprócz Ciebie:",
       "title": "Kto będzie mógł czytać te pliki?"
     },
@@ -1233,7 +1232,6 @@
       "membersCount": "{count, plural, one {# członek} few {# członkowie} many {# członków} other {# członków}}",
       "noRecentDocuments": "Ostatnio nie zmienił się żaden dokument",
       "noUpcomingTasks": "Brak nadchodzących zadań",
-      "otherPeople": "i {count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
       "recentActivity": "Ostatnia aktywność",
       "runningWorkflows": "{count, plural, one {# trwający przepływ pracy} few {# trwające przepływy pracy} many {# trwających przepływów pracy} other {# trwającego przepływu pracy}}",
       "timeAndTeam": "Czas i zespół",

@@ -343,7 +343,6 @@
         "assignedOnly": "Seda saavad avada ainult sellesse toimikusse määratud inimesed."
       },
       "description": "Kõik, kes saavad seda toimikut avada, saavad siinseid faile lugeda, ka need, kellel SharePoint ei luba neid avada.",
-      "more": "ja {count, plural, one {veel # inimene} other {veel # inimest}}",
       "readers": "Peale teie:",
       "title": "Kes saavad neid faile lugeda?"
     },
@@ -1233,7 +1232,6 @@
       "membersCount": "{count, plural, one {# liige} other {# liiget}}",
       "noRecentDocuments": "Ühtegi dokumenti pole hiljuti muudetud",
       "noUpcomingTasks": "Tulevasi ülesandeid pole",
-      "otherPeople": "ja {count, plural, one {veel # inimene} other {veel # inimest}}",
       "recentActivity": "Viimane tegevus",
       "runningWorkflows": "{count, plural, one {# käimasolev töövoog} other {# käimasolevat töövoogu}}",
       "timeAndTeam": "Aeg ja meeskond",

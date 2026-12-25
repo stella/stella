@@ -428,6 +428,7 @@
     "organization": "Organisatsioon",
     "organizationName": "Organisatsiooni nimi",
     "organizations": "Organisatsioonid",
+    "otherPeople": "ja {count, plural, one {veel # inimene} other {veel # inimest}}",
     "outOfDate": "Aegunud",
     "outlineCollapse": "Ahenda {entry}",
     "outlineExpand": "Laienda {entry}",

@@ -428,6 +428,7 @@
     "organization": "Organisation",
     "organizationName": "Organisationsname",
     "organizations": "Organisationen",
+    "otherPeople": "und {count, plural, one {# weitere Person} other {# weitere Personen}}",
     "outOfDate": "Veraltet",
     "outlineCollapse": "{entry} einklappen",
     "outlineExpand": "{entry} ausklappen",

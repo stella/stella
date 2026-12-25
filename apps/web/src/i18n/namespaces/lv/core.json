@@ -428,6 +428,7 @@
     "organization": "Organizācija",
     "organizationName": "Organizācijas nosaukums",
     "organizations": "Organizācijas",
+    "otherPeople": "un vēl {count, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
     "outOfDate": "Novecojis",
     "outlineCollapse": "Sakļaut {entry}",
     "outlineExpand": "Izvērst {entry}",

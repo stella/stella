@@ -343,7 +343,6 @@
         "assignedOnly": "Ją gali atidaryti tik prie šios bylos priskirti žmonės."
       },
       "description": "Visi, kurie gali atidaryti šią bylą, galės skaityti čia esančius failus, net ir tie, kuriems SharePoint neleidžia jų atidaryti.",
-      "more": "ir dar {count, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
       "readers": "Be jūsų:",
       "title": "Kas galės skaityti šiuos failus?"
     },
@@ -1233,7 +1232,6 @@
       "membersCount": "{count, plural, one {# narys} few {# nariai} other {# narių} many {# narių}}",
       "noRecentDocuments": "Pastaruoju metu nepasikeitė nė vienas dokumentas",
       "noUpcomingTasks": "Nėra artėjančių užduočių",
-      "otherPeople": "ir dar {count, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
       "recentActivity": "Naujausia veikla",
       "runningWorkflows": "{count, plural, one {# vykdoma darbo eiga} few {# vykdomos darbo eigos} many {# vykdomos darbo eigos} other {# vykdomų darbo eigų}}",
       "timeAndTeam": "Laikas ir komanda",

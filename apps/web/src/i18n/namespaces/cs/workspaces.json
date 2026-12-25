@@ -343,7 +343,6 @@
         "assignedOnly": "Otevřít ho mohou pouze lidé přiřazení k tomuto spisu."
       },
       "description": "Soubory zde budou moci číst všichni, kdo mohou otevřít tento spis, i lidé, kterým je SharePoint otevřít nedovolí.",
-      "more": "a {count, plural, one {# další osoba} few {# další osoby} many {# další osoby} other {# dalších osob}}",
       "readers": "Kromě vás:",
       "title": "Kdo bude moci tyto soubory číst?"
     },
@@ -1233,7 +1232,6 @@
       "membersCount": "{count, plural, one {# člen} few {# členové} other {# členů} many {# člena}}",
       "noRecentDocuments": "V poslední době se nezměnil žádný dokument",
       "noUpcomingTasks": "Žádné nadcházející úkoly",
-      "otherPeople": "a {count, plural, one {# další osoba} few {# další osoby} many {# další osoby} other {# dalších osob}}",
       "recentActivity": "Nedávná aktivita",
       "runningWorkflows": "{count, plural, one {# běžící pracovní postup} few {# běžící pracovní postupy} many {# běžícího pracovního postupu} other {# běžících pracovních postupů}}",
       "timeAndTeam": "Čas a tým",

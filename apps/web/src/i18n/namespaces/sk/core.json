@@ -428,6 +428,7 @@
     "organization": "Organizácia",
     "organizationName": "Názov organizácie",
     "organizations": "Organizácie",
+    "otherPeople": "a {count, plural, one {# ďalšia osoba} few {# ďalšie osoby} many {# ďalšej osoby} other {# ďalších osôb}}",
     "outOfDate": "Neaktuálne",
     "outlineCollapse": "Zbaliť oddiel {entry}",
     "outlineExpand": "Rozbaliť oddiel {entry}",

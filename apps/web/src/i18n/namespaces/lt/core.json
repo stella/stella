@@ -428,6 +428,7 @@
     "organization": "Organizacija",
     "organizationName": "Organizacijos pavadinimas",
     "organizations": "Organizacijos",
+    "otherPeople": "ir dar {count, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
     "outOfDate": "Pasenusi",
     "outlineCollapse": "Suskleisti „{entry}“",
     "outlineExpand": "Išskleisti „{entry}“",

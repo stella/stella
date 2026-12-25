@@ -343,7 +343,6 @@
         "assignedOnly": "Nur die dieser Akte zugewiesenen Personen können sie öffnen."
       },
       "description": "Alle, die diese Akte öffnen können, werden die Dateien hier lesen können, auch Personen, denen SharePoint das Öffnen nicht erlaubt.",
-      "more": "und {count, plural, one {# weitere Person} other {# weitere Personen}}",
       "readers": "Außer Ihnen:",
       "title": "Wer kann diese Dateien lesen?"
     },
@@ -1233,7 +1232,6 @@
       "membersCount": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
       "noRecentDocuments": "Zuletzt wurde kein Dokument geändert",
       "noUpcomingTasks": "Keine anstehenden Aufgaben",
-      "otherPeople": "und {count, plural, one {# weitere Person} other {# weitere Personen}}",
       "recentActivity": "Letzte Aktivität",
       "runningWorkflows": "{count, plural, one {# Workflow läuft} other {# Workflows laufen}}",
       "timeAndTeam": "Zeit & Team",
