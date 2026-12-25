@@ -4759,7 +4759,8 @@
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": ["CZE", "EU", "HUN", "POL", "SVK"]
             },
             "invalidValueDisposition": "handler-owned"
           }
@@ -5229,7 +5230,8 @@
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": ["CZE", "SVK"]
             },
             "invalidValueDisposition": "handler-owned"
           }
