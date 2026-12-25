@@ -32,6 +32,7 @@ const tags = {
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
   playbookLibrary: "@core-playbook-library",
+  newDocument: "@core-document-new",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -213,6 +214,14 @@ export const documentsArea = {
       "tree",
       "versions",
       "download",
+      "download",
+    ],
+    [tags.newDocument]: [
+      "create-blank-document",
+      "navigation",
+      "tree",
+      "entity",
+      "versions",
       "download",
     ],
   },
