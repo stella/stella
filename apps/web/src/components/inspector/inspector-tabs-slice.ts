@@ -1643,11 +1643,17 @@ export const closeTabsForDeletedEntities = (
   return closeTabsWhere(
     state,
     (tab) =>
-      (tab.type === "pdf" && deleted.has(tab.entityId)) ||
+      (tab.type === "pdf" &&
+        deleted.has(tab.entityId) &&
+        !hasMarkdownDraft(tab.id)) ||
       (tab.type === "task" && deleted.has(tab.id)),
   );
 };
 
+/**
+ * Closes a tab with unsaved text too: the text is the whole document, and the
+ * member can no longer open its matter.
+ */
 export const closeTabsForMatters = (
   state: ClosableTabsState,
   workspaceIds: readonly string[],
@@ -1658,10 +1664,8 @@ export const closeTabsForMatters = (
 
 const closeTabsWhere = (
   state: ClosableTabsState,
-  shouldClose: (tab: InspectorTab) => boolean,
+  isClosing: (tab: InspectorTab) => boolean,
 ) => {
-  const isClosing = (tab: InspectorTab) =>
-    shouldClose(tab) && !hasMarkdownDraft(tab.id);
   const activeIndex = state.tabs.findIndex((tab) => tab.id === state.activeId);
   const activeTab = state.tabs[activeIndex];
   const activeId =

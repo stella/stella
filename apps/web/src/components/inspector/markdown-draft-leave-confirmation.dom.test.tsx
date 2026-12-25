@@ -184,7 +184,6 @@ test.each<[string, () => void]>([
     "the file is deleted",
     () => closeInspectorTabsForEntities(["entity-first", "entity-clean"]),
   ],
-  ["the matter ends", () => closeInspectorTabsForMatters(["matter"])],
 ])("a tab keeps its unsaved text when %s", async (_event, happen) => {
   const view = await mount();
   act(() => {
@@ -199,6 +198,17 @@ test.each<[string, () => void]>([
   fireEvent.click(await view.findByRole("button", { name: LEAVE }));
   expect(openTabs()).not.toContain("first");
   expect(hasMarkdownDraft("first")).toBe(false);
+});
+
+test("a matter closed to the member takes its unsaved text along", async () => {
+  const view = await mount();
+  act(() => keepMarkdownDraft("first", "Typed"));
+  act(() => store().closeTab("first"));
+  await view.findByText(QUESTION);
+  act(() => closeInspectorTabsForMatters(["matter"]));
+  expect(openTabs()).toEqual([]);
+  expect(hasMarkdownDraft("first")).toBe(false);
+  await waitFor(() => expect(view.queryByText(QUESTION) === null).toBe(true));
 });
 
 test("a tab without unsaved text follows its file and the other windows", async () => {
