@@ -442,8 +442,10 @@ export const documentsArea = {
         ),
       },
     },
+    // Requests such as `templates/discover` have the same shape. An id starts
+    // with a digit, a fixed address never does.
     "update-template": {
-      pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)$/u,
+      pattern: /^POST \/v1\/templates\/(?<templateId>\d[^/]*)$/u,
       domain: "templates",
     },
     propose: {
