@@ -72,7 +72,7 @@ import type { HarnessStepOutput } from "../harness/step-output";
 import { harnessEventsToChunks } from "../harness/stream-chunks";
 import { harnessTranscriptSchema } from "../harness/transcript-handoff";
 import type { ProtocolLog } from "../protocol-log";
-import { copyAttachments } from "./attachments";
+import { copyAttachments, stagingFolderOf } from "./attachments";
 import {
   browserDownloadFiler,
   keepLocalInPlan,
@@ -2028,7 +2028,14 @@ export class SidecarHost {
     const copied = await copyAttachments(
       message.attachments,
       message.workspaceDir,
-      { signal: run.stopCopying.signal },
+      {
+        signal: run.stopCopying.signal,
+        stagingFolder: await stagingFolderOf({
+          // Beside the chat's own folder, also for a run in a linked one.
+          runsFolder: path.dirname(message.stepOutputDir),
+          workspaceDir: message.workspaceDir,
+        }),
+      },
     );
     if (run.stop !== RUN_STOP.none) {
       // Stopped during the copy: no harness starts for a run nobody wants now.

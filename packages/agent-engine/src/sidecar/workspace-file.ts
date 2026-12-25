@@ -148,12 +148,31 @@ const segmentsOf = (relativePath: string): string[] | null => {
     : null;
 };
 
-/** The run's folder without links, as this process reaches it. */
-const resolvedRoot = async (workspaceDir: string) =>
-  await Result.tryPromise({
-    try: async () => await realpath(workspaceDir),
+type ResolvedRootOptions = {
+  guard?: LinkGuard;
+  resolve?: (folder: string) => Promise<string>;
+};
+
+/**
+ * The run's folder without links, as this process reaches it. Some Windows
+ * drives (network and substituted ones) cannot say; the folder is then taken
+ * as named, which `checked_first` can work with and the other guards cannot.
+ */
+export const resolvedRoot = async (
+  folder: string,
+  {
+    guard = linkGuardOf(process.platform),
+    resolve = realpath,
+  }: ResolvedRootOptions = {},
+) => {
+  const resolved = await Result.tryPromise({
+    try: async () => await resolve(folder),
     catch: () => ({ reason: "unreadable" as const }),
   });
+  return Result.isError(resolved) && guard === "checked_first"
+    ? Result.ok(path.resolve(folder))
+    : resolved;
+};
 
 /** A path to `name` inside the folder `folder` holds open (Linux). */
 const procPath = (folder: FileHandle, name: string) =>
@@ -399,7 +418,11 @@ const removalOf = (
 /** `AT_FDCWD` and `AT_SYMLINK_NOFOLLOW_ANY` in macOS's `sys/fcntl.h`. */
 const DARWIN_AT_FDCWD = -2;
 const DARWIN_AT_SYMLINK_NOFOLLOW_ANY = 0x08_00;
-/** `RENAME_EXCL` and `RENAME_NOFOLLOW_ANY` in macOS's `sys/stdio.h`. */
+/**
+ * `RENAME_EXCL` and `RENAME_NOFOLLOW_ANY` in macOS's `sys/stdio.h`. The second
+ * exists from macOS 12, below the 13 this process itself needs; a kernel
+ * without it refuses the call (`EINVAL`), so a link is never followed.
+ */
 const DARWIN_RENAME_EXCL = 0x04;
 const DARWIN_RENAME_NOFOLLOW_ANY = 0x10;
 

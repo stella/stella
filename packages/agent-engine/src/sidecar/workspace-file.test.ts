@@ -22,6 +22,7 @@ import {
   openInWorkspace,
   readWorkspaceFile,
   removeWorkspaceFile,
+  resolvedRoot,
   workspaceOpenFlags,
 } from "./workspace-file";
 
@@ -216,6 +217,18 @@ describe("how each platform refuses a link on the way", () => {
     expect(linkGuardOf("linux")).toBe("folder_walk");
     expect(linkGuardOf("win32")).toBe("checked_first");
     expect(linkGuardOf("freebsd")).toBe("checked_first");
+  });
+
+  test("a drive that cannot resolve a path is used as named, only where links are checked first", async () => {
+    const folder = path.resolve("drive", "chat");
+    const resolve = async () =>
+      await Promise.reject(new Error("the drive cannot say"));
+    const rootFor = async (platform: NodeJS.Platform) =>
+      await resolvedRoot(folder, { guard: linkGuardOf(platform), resolve });
+
+    expect((await rootFor("win32")).unwrapOr(null)).toBe(folder);
+    expect((await rootFor("darwin")).unwrapOr(null)).toBeNull();
+    expect((await rootFor("linux")).unwrapOr(null)).toBeNull();
   });
 
   test("macOS's no-link-at-any-segment flag is never combined with O_NOFOLLOW, which it refuses", () => {

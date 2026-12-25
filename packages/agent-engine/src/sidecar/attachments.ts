@@ -1,6 +1,6 @@
 import { Result, TaggedError } from "better-result";
 import { lstatSync } from "node:fs";
-import { open, rm } from "node:fs/promises";
+import { open, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 import type { DesktopRunnerAttachment } from "@stll/api-contract/desktop-runner";
@@ -32,6 +32,8 @@ type CopyOptions = {
   fetch?: Fetcher;
   /** Ends a copy in progress when the run is stopped. */
   signal?: AbortSignal;
+  /** Where the files arrive; beside the run's folder without one. */
+  stagingFolder?: string;
 };
 
 /**
@@ -148,7 +150,36 @@ type PlaceFileOptions = {
   /** Told of each piece as it reaches the disk. */
   onWritten?: (bytes: number) => void;
   seams?: PlaceFileSeams;
+  /** Where the file arrives; beside `workspaceDir` without one. */
+  stagingFolder?: string | undefined;
   workspaceDir: string;
+};
+
+const deviceOf = async (folder: string) => (await stat(folder)).dev;
+
+type StagingFolderOptions = {
+  /** The app's own folder of runs, which it clears of files left arriving. */
+  runsFolder: string;
+  workspaceDir: string;
+  deviceOf?: (folder: string) => Promise<number>;
+};
+
+/**
+ * Where files for a run's folder arrive: the app's own folder of runs. A
+ * folder the member linked on another disk takes them beside it, as a file
+ * is moved in whole only within one disk.
+ */
+export const stagingFolderOf = async ({
+  deviceOf: device = deviceOf,
+  runsFolder,
+  workspaceDir,
+}: StagingFolderOptions): Promise<string> => {
+  const sameDisk = await Result.tryPromise(
+    async () => (await device(runsFolder)) === (await device(workspaceDir)),
+  );
+  return Result.isOk(sameDisk) && sameDisk.value
+    ? runsFolder
+    : path.dirname(workspaceDir);
 };
 
 /** Downloads one file to its place: the whole file, or nothing at all. */
@@ -159,10 +190,11 @@ export const placeFile = async ({
   path: relativePath,
   seams = {},
   signal,
+  stagingFolder,
   workspaceDir,
 }: PlaceFileOptions): Promise<Result<void, AttachmentCopyFailed>> => {
   const staged = path.join(
-    path.dirname(workspaceDir),
+    stagingFolder ?? path.dirname(workspaceDir),
     `${SIDECAR_STAGED_FILE_PREFIX}${crypto.randomUUID()}`,
   );
   const copied = await Result.gen(async function* () {
@@ -205,7 +237,7 @@ export const holdsFile = (workspaceDir: string, relativePath: string) =>
 export const copyAttachments = async (
   attachments: readonly DesktopRunnerAttachment[],
   workspaceDir: string,
-  { fetch: fetcher, signal }: CopyOptions = {},
+  { fetch: fetcher, signal, stagingFolder }: CopyOptions = {},
 ): Promise<Result<string[], AttachmentCopyFailed>> =>
   await Result.gen(async function* () {
     const copiedPaths: string[] = [];
@@ -228,6 +260,7 @@ export const copyAttachments = async (
             }),
           path: attachment.path,
           signal,
+          stagingFolder,
           workspaceDir,
         }),
       );
