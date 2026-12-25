@@ -9,16 +9,35 @@ import { Button } from "@stll/ui/button";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
+  DownloadIcon,
   EditPagesIcon,
+  FileDownIcon,
+  FileIcon,
   PrinterIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "@stll/ui/menu";
 import { Separator } from "@stll/ui/separator";
 import { ToolbarIconAction } from "@stll/ui/toolbar-icon-action";
 
-import { DownloadSplitButton } from "@/components/inspector/download-rendition-menu";
+import {
+  DownloadRenditionMenuItems,
+  DownloadSplitButton,
+} from "@/components/inspector/download-rendition-menu";
 import { downloadTabFile } from "@/components/inspector/file-download-service";
-import type { DownloadRendition } from "@/components/inspector/file-download-service.logic";
+import {
+  type DownloadRendition,
+  type DownloadVariant,
+  getPrimaryDownloadVariant,
+} from "@/components/inspector/file-download-service.logic";
 import { PdfSignButton } from "@/components/inspector/pdf-sign-action";
 import type { PdfSignTarget } from "@/components/inspector/pdf-sign-action";
 import {
@@ -63,7 +82,12 @@ type PdfViewerControlsProps = {
   file: PdfViewerControlsFile | null;
   currentPage: number;
   downloadRenditions: readonly DownloadRendition[];
-  variant?: "row" | "inline" | undefined;
+  /**
+   * `row` is the PDF viewer's own bar. `inline` and `menu` add the file's
+   * actions to a toolbar that already zooms; `menu` folds them behind one
+   * button, and `extraControls` are then menu items.
+   */
+  variant?: "row" | "inline" | "menu" | undefined;
   showFileActions?: boolean | undefined;
   onPrint?: (() => void) | undefined;
   printDisabled?: boolean | undefined;
@@ -71,6 +95,70 @@ type PdfViewerControlsProps = {
   /** The current PDF the viewer may sign; `null` offers no signing. */
   pdfSignTarget?: PdfSignTarget | null | undefined;
   extraControls?: ReactNode | undefined;
+};
+
+type FileActionsMenuProps = {
+  /** `null` while there is no file to download. */
+  download: ((variant: DownloadVariant) => void) | null;
+  downloadRenditions: readonly DownloadRendition[];
+  extraItems: ReactNode;
+  print: () => void;
+  printDisabled: boolean;
+};
+
+/** The open file's actions behind one toolbar button. */
+const FileActionsMenu = ({
+  download,
+  downloadRenditions,
+  extraItems,
+  print,
+  printDisabled,
+}: FileActionsMenuProps) => {
+  const t = useTranslations();
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <ToolbarIconAction
+            density="toolbar"
+            icon={<FileIcon className="size-3.5" />}
+            label={t("common.actions")}
+          />
+        }
+      />
+      <MenuPopup align="end">
+        {download !== null && (
+          <MenuItem
+            onClick={() =>
+              download(getPrimaryDownloadVariant(downloadRenditions))
+            }
+          >
+            <DownloadIcon />
+            {t("common.download")}
+          </MenuItem>
+        )}
+        {download !== null && downloadRenditions.length > 0 && (
+          <MenuSub>
+            <MenuSubTrigger>
+              <FileDownIcon />
+              {t("workspaces.files.downloadAs")}
+            </MenuSubTrigger>
+            <MenuSubPopup>
+              <DownloadRenditionMenuItems
+                onSelect={download}
+                renditions={downloadRenditions}
+              />
+            </MenuSubPopup>
+          </MenuSub>
+        )}
+        <MenuItem disabled={printDisabled} onClick={print}>
+          <PrinterIcon />
+          {t("common.print")}
+        </MenuItem>
+        {extraItems}
+      </MenuPopup>
+    </Menu>
+  );
 };
 
 export const PdfViewerControls = ({
@@ -162,6 +250,25 @@ export const PdfViewerControls = ({
       setIsPrinting(false);
     }
   };
+
+  const print = () => detached(handlePrint(), "pdf-viewer-controls.print");
+
+  const download =
+    file !== null && fieldId.length > 0
+      ? (downloadVariant: DownloadVariant) =>
+          detached(
+            downloadTabFile({
+              fieldId,
+              fileName: file.fileName,
+              variant: downloadVariant,
+              workspaceId,
+              onError: (message, error) => {
+                notifyUserError(error, message);
+              },
+            }),
+            "pdf-viewer-controls.download",
+          )
+      : null;
 
   const primaryControls = (
     <div className="flex items-center gap-1">
@@ -291,22 +398,9 @@ export const PdfViewerControls = ({
             {pdfSignTarget !== null && pdfSignTarget !== undefined && (
               <PdfSignButton target={pdfSignTarget} />
             )}
-            {file !== null && fieldId.length > 0 && (
+            {download !== null && (
               <DownloadSplitButton
-                onDownload={(downloadVariant) =>
-                  detached(
-                    downloadTabFile({
-                      fieldId,
-                      fileName: file.fileName,
-                      variant: downloadVariant,
-                      workspaceId,
-                      onError: (message, error) => {
-                        notifyUserError(error, message);
-                      },
-                    }),
-                    "pdf-viewer-controls.download",
-                  )
-                }
+                onDownload={download}
                 renditions={downloadRenditions}
               />
             )}
@@ -314,9 +408,7 @@ export const PdfViewerControls = ({
               aria-label={t("common.print")}
               disabled={printDisabled || isPrinting || fieldId.length === 0}
               disabledReason={resolvePrintDisabledReason()}
-              onClick={() => {
-                detached(handlePrint(), "pdf-viewer-controls.print");
-              }}
+              onClick={print}
               size="icon-xs"
               variant="ghost"
             >
@@ -328,17 +420,26 @@ export const PdfViewerControls = ({
       </div>
     ) : null;
 
+  if (variant === "menu") {
+    return (
+      <FileActionsMenu
+        download={download}
+        downloadRenditions={downloadRenditions}
+        extraItems={extraControls}
+        print={print}
+        printDisabled={isPrinting || fieldId.length === 0}
+      />
+    );
+  }
+
   if (variant === "inline") {
+    if (fileActions === null) {
+      return null;
+    }
     return (
       <div className="flex min-w-0 items-center gap-1">
         <Separator className="mx-1 h-4" orientation="vertical" />
-        {primaryControls}
-        {fileActions !== null && (
-          <>
-            <Separator className="mx-1 h-4" orientation="vertical" />
-            {fileActions}
-          </>
-        )}
+        {fileActions}
       </div>
     );
   }
