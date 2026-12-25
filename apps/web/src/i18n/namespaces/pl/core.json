@@ -381,6 +381,7 @@
     "legislation": "Legislacja",
     "letterhead": {
       "description": "Wybierz plik DOCX z nagłówkami lub stopkami, w tym dla pierwszej strony. Istniejące dokumenty pozostaną bez zmian.",
+      "name": "Papier firmowy",
       "remove": "Usunąć papier firmowy dla nowych dokumentów i szablonów?",
       "replace": "Zastąp plik DOCX",
       "template": "Dodaj papier firmowy, jeśli szablon nie ma nagłówków ani stopek",

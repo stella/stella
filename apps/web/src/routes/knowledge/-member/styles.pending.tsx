@@ -66,21 +66,33 @@ export const StyleSetRow = ({
   name,
   placeholder = false,
   trailing,
+  trailingLine = "shared",
 }: {
   description: ReactNode;
   name: ReactNode;
   /** A row standing in for one that loads: hidden from assistive tech. */
   placeholder?: boolean | undefined;
   trailing: ReactNode;
+  /** Where a phone puts the actions: beside the words, or on a line of their
+   *  own under them. */
+  trailingLine?: "own" | "shared" | undefined;
 }) => (
   <li
     aria-hidden={placeholder || undefined}
-    className="flex items-center gap-3 px-6 py-4"
+    className={cn(
+      "flex items-center gap-3 px-6 py-4",
+      trailingLine === "own" && "max-sm:flex-wrap",
+    )}
   >
     <div className="bg-muted hidden size-10 shrink-0 items-center justify-center rounded-lg sm:flex">
       <FileTextIcon className="text-muted-foreground size-5" />
     </div>
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div
+      className={cn(
+        "flex min-w-0 flex-1 flex-col",
+        trailingLine === "own" && "max-sm:basis-full",
+      )}
+    >
       {name}
       {description}
     </div>

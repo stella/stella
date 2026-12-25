@@ -381,6 +381,7 @@
     "legislation": "Normatīvie akti",
     "letterhead": {
       "description": "Izvēlieties DOCX failu ar galvenēm vai kājenēm, tostarp pirmajai lappusei. Esošie dokumenti nemainīsies.",
+      "name": "Veidlapa",
       "remove": "Vai noņemt veidlapu turpmākajiem dokumentiem un veidnēm?",
       "replace": "Aizstāt DOCX failu",
       "template": "Pievienot veidlapu, ja veidnē nav galveņu un kājeņu",

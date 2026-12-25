@@ -1,9 +1,9 @@
 import type { ComponentProps, ReactNode } from "react";
 
-import { ButtonFace } from "@stll/ui/control-face";
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { SettingsRow } from "@stll/ui/settings";
 
-import { PendingText } from "@/components/pending-text";
+import { PendingText, useIntlMounted } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
@@ -70,19 +70,23 @@ export const ServiceKeyFrame = ({
   control?: ComponentProps<typeof SettingsRow>["control"];
   /** A failed read or save of this key. */
   footer?: ReactNode;
-}) => (
-  <SettingsRow
-    control={control}
-    description={
-      <PendingText barClassName="w-64 max-w-full" id={copy.description} />
-    }
-    footer={footer}
-    id={copy.id}
-    title={copy.name}
-  >
-    {children}
-  </SettingsRow>
-);
+}) => {
+  // The name comes with the row's other words, not before them.
+  const named = useIntlMounted();
+  return (
+    <SettingsRow
+      control={control}
+      description={
+        <PendingText barClassName="w-64 max-w-full" id={copy.description} />
+      }
+      footer={footer}
+      id={copy.id}
+      title={named ? copy.name : <FaceLabelPending className="w-14" />}
+    >
+      {children}
+    </SettingsRow>
+  );
+};
 
 /** One service's row while its stored key is read. */
 export const ServiceKeyPending = ({ copy }: { copy: ServiceKeyCopy }) => (

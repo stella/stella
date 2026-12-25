@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { SwitchFace } from "@stll/ui/control-face";
 import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
@@ -9,9 +10,8 @@ import { SettingsSectionPending } from "@/routes/_protected.settings/-components
  * Document verification (`VerificationDecisionModelControl`): the switch's
  * caption and quiet line at the start, the switch at the end. It saves as
  * soon as it is flipped, so it stands apart from the rows that wait for the
- * page's save. The page's pending phase leaves the section out: it is there
- * only where the organization has a decision model, which nothing cached
- * tells, and it joins once read.
+ * page's save. The page's pending phase draws it where the cached settings
+ * admit the feature.
  */
 
 /** Names the row's caption, line and switch (`settingsRowIds`). */
@@ -51,4 +51,9 @@ export const VerificationDecisionModelFrame = ({
       {control}
     </SettingsRow>
   </SettingsSectionPending>
+);
+
+/** The section while the setting is read. */
+export const VerificationDecisionModelSectionPending = () => (
+  <VerificationDecisionModelFrame control={<SwitchFace />} />
 );

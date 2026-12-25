@@ -381,6 +381,7 @@
     "legislation": "Legislatíva",
     "letterhead": {
       "description": "Vyberte súbor DOCX s hlavičkou alebo pätou vrátane prípadných variantov pre prvú stranu. Existujúce dokumenty sa nezmenia.",
+      "name": "Hlavičkový papier",
       "remove": "Odstrániť hlavičkový papier pre budúce dokumenty a vzory?",
       "replace": "Nahradiť DOCX",
       "template": "Pridať hlavičkový papier, ak vzor nemá hlavičku ani pätu",

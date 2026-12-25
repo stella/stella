@@ -13,6 +13,7 @@ import {
 } from "./ai-toggle-card.pending";
 import { OrganizationInstructionsCardPending } from "./organization-instructions-card.pending";
 import { OtherServicesSectionPending } from "./other-services-section.pending";
+import { VerificationDecisionModelSectionPending } from "./verification-decision-model-card.pending";
 
 /*
  * The AI provider settings (`AIConfigForm`), beside its pending phase: the
@@ -67,26 +68,31 @@ export const AIConfigFormLayout = ({
 
 /**
  * The AI provider settings while the configuration is read. Memory
- * extraction is drawn where the organization settings the cache already holds
- * admit it, as the loaded form shows it; on a cold load, with nothing cached,
- * it joins once read, as document verification always does.
+ * extraction and document verification are drawn where the organization
+ * settings the cache already holds admit them; on a cold load, with nothing
+ * cached, they join once read.
  */
 export const AIConfigCardPending = () => {
   const queryClient = usePendingCache();
-  const hasMemory =
-    queryClient !== null && cachedCallerFeatureEnabled(queryClient, "aiMemory");
+  const admits = (feature: "aiMemory" | "verification") =>
+    queryClient !== null && cachedCallerFeatureEnabled(queryClient, feature);
   return (
     <AIConfigFormLayout
       documentProcessing={<AIToggleCardPending {...DOCUMENT_PROCESSING_CARD} />}
       instructions={<OrganizationInstructionsCardPending />}
       memoryExtraction={
-        hasMemory ? (
+        admits("aiMemory") ? (
           <AIToggleCardPending {...MEMORY_EXTRACTION_CARD} />
         ) : undefined
       }
       promptCaching={<AIToggleCardPending {...PROMPT_CACHING_CARD} />}
       providers={<AIProviderRowsPending />}
       services={<OtherServicesSectionPending />}
+      verification={
+        admits("verification") ? (
+          <VerificationDecisionModelSectionPending />
+        ) : undefined
+      }
     />
   );
 };

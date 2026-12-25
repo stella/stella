@@ -65,23 +65,32 @@ export const OrganizationLetterheadRowFrame = ({
   onRemove,
 }: OrganizationLetterheadRowFrameProps) => {
   const t = useTranslations();
+  const muted = (text: string) => (
+    <span className="text-muted-foreground text-sm">{text}</span>
+  );
   const state = () => {
     if (status === null) {
-      return t("common.loading");
+      return muted(t("common.loading"));
     }
     return status.configured ? (
       <StyleSetDefaultBadge>{t("styleSets.defaultBadge")}</StyleSetDefaultBadge>
     ) : (
-      t("common.none")
+      muted(t("common.none"))
     );
   };
   return (
     <StyleSetRow
       description={
-        canEdit && (
-          <span className="text-muted-foreground text-xs">
-            {t("common.letterhead.description")}
+        failed ? (
+          <span className="text-destructive text-xs" role="alert">
+            {t("common.somethingWentWrong")}
           </span>
+        ) : (
+          canEdit && (
+            <span className="text-muted-foreground text-xs">
+              {t("common.letterhead.description")}
+            </span>
+          )
         )
       }
       name={
@@ -90,25 +99,18 @@ export const OrganizationLetterheadRowFrame = ({
         </span>
       }
       trailing={
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1 max-sm:ms-auto">
           {failed ? (
-            <>
-              <span className="text-destructive text-sm" role="alert">
-                {t("common.somethingWentWrong")}
-              </span>
-              <Button
-                onClick={() => detached(retry(), "letterhead.refetch")}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                {t("common.retry")}
-              </Button>
-            </>
+            <Button
+              onClick={() => detached(retry(), "letterhead.refetch")}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              {t("common.retry")}
+            </Button>
           ) : (
-            <span className="text-muted-foreground text-sm" role="status">
-              {state()}
-            </span>
+            <span role="status">{state()}</span>
           )}
           {!failed && status !== null && canEdit && (
             <>
@@ -146,6 +148,7 @@ export const OrganizationLetterheadRowFrame = ({
           )}
         </div>
       }
+      trailingLine="own"
     />
   );
 };

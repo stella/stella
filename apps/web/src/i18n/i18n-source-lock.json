@@ -3081,6 +3081,7 @@
   "common.legalDatabase": "Legal database",
   "common.legislation": "Legislation",
   "common.letterhead.description": "Choose a DOCX file with headers or footers, including any for the first page. Existing documents stay unchanged.",
+  "common.letterhead.name": "Letterhead",
   "common.letterhead.remove": "Remove the letterhead for future documents and templates?",
   "common.letterhead.replace": "Replace DOCX",
   "common.letterhead.template": "Add letterhead if the template has no headers or footers",

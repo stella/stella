@@ -381,6 +381,7 @@
     "legislation": "Legislation",
     "letterhead": {
       "description": "Choose a DOCX file with headers or footers, including any for the first page. Existing documents stay unchanged.",
+      "name": "Letterhead",
       "remove": "Remove the letterhead for future documents and templates?",
       "replace": "Replace DOCX",
       "template": "Add letterhead if the template has no headers or footers",

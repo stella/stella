@@ -381,6 +381,7 @@
     "legislation": "Gesetzgebung",
     "letterhead": {
       "description": "Wählen Sie eine DOCX-Datei mit Kopf- oder Fußzeilen, auch für die erste Seite. Bestehende Dokumente bleiben unverändert.",
+      "name": "Briefpapier",
       "remove": "Briefpapier für zukünftige Dokumente und Vorlagen entfernen?",
       "replace": "DOCX ersetzen",
       "template": "Briefpapier hinzufügen, wenn die Vorlage keine Kopf- oder Fußzeilen hat",
