@@ -8,7 +8,10 @@ import { apiPost, apiUploadDocx } from "../helpers/api";
 import { readEntity } from "../helpers/docx";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
 import { openGlobalSearch, searchTitles } from "../helpers/global-search";
-import { dropNativeFiles } from "../helpers/native-file-drop";
+import {
+  dropNativeFiles,
+  waitForStoredUploads,
+} from "../helpers/native-file-drop";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
@@ -73,11 +76,14 @@ test(
     await openSavedView(page, "Files", ready);
     const area =
       (await shell.boundingBox()) ?? panic("The Files view has no size");
-    await dropNativeFiles(
-      page,
-      { x: area.x + area.width / 2, y: area.y + area.height - 16 },
-      { dragOperationsMask: 1, files: [file], items: [] },
-    );
+    await Promise.all([
+      waitForStoredUploads(page, { ...ready, count: 1 }),
+      dropNativeFiles(
+        page,
+        { x: area.x + area.width / 2, y: area.y + area.height - 16 },
+        { dragOperationsMask: 1, files: [file], items: [] },
+      ),
+    ]);
     const files = async () => {
       const { items } = await apiPost<
         ApiOk<"v1/entities/:workspaceId/filesystem-tree", "post">

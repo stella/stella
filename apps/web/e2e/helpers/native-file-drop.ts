@@ -51,3 +51,35 @@ export const dropNativeFiles = async (
   });
   await cdp.send("Input.dispatchDragEvent", { type: "drop", ...point, data });
 };
+
+type StoredUploadsOptions = {
+  count: number;
+  timeout: number;
+};
+
+/**
+ * Waits until the page has the answer that each of `count` uploads is stored.
+ * The server lists a file shortly before that answer arrives, so a listing
+ * alone does not show that the upload has ended. Start it before the drop.
+ */
+export const waitForStoredUploads = async (
+  page: Page,
+  { count, timeout }: StoredUploadsOptions,
+) => {
+  let stored = 0;
+  await page.waitForResponse(
+    (response) => {
+      if (
+        response.ok() &&
+        response.request().method() === "POST" &&
+        /^\/v1\/uploads\/[^/]+\/[^/]+\/finalize\/?$/u.test(
+          new URL(response.url()).pathname,
+        )
+      ) {
+        stored += 1;
+      }
+      return stored === count;
+    },
+    { timeout },
+  );
+};

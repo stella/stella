@@ -9,7 +9,11 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { apiDownloadFileField, apiPost, apiUploadDocx } from "../helpers/api";
 import { docxWithParagraphs } from "../helpers/docx-fixture";
 import { readOrganizationSession } from "../helpers/member-test";
-import { dropNativeFiles, nextFrames } from "../helpers/native-file-drop";
+import {
+  dropNativeFiles,
+  nextFrames,
+  waitForStoredUploads,
+} from "../helpers/native-file-drop";
 import { closeNotice } from "../helpers/notice";
 import { storedObjectStatus } from "../helpers/object-storage";
 import type { ApiOk } from "../helpers/route-mock";
@@ -175,29 +179,22 @@ test(
       });
       await openFiles();
 
-      // The page sends each file to the store itself; that names the store.
-      const sentFile = page.waitForRequest(
-        (outgoing) =>
-          outgoing.method() === "PUT" &&
-          /\/tmp\/[^/]+$/u.test(new URL(outgoing.url()).pathname),
-        ready,
-      );
       const area = await shell.boundingBox();
       if (area === null) {
         panic("The Files view has no size");
       }
-      await dropNativeFiles(
-        page,
-        { x: area.x + area.width / 2, y: area.y + area.height - 16 },
-        {
-          dragOperationsMask: 1,
-          files: [path.join(disk, FOLDER)],
-          items: [],
-        },
-      );
-      const store = new URL((await sentFile).url());
-      const bucket =
-        store.pathname.split("/").at(1) ?? panic("The store names no bucket");
+      await Promise.all([
+        waitForStoredUploads(page, { ...ready, count: contents.size }),
+        dropNativeFiles(
+          page,
+          { x: area.x + area.width / 2, y: area.y + area.height - 16 },
+          {
+            dragOperationsMask: 1,
+            files: [path.join(disk, FOLDER)],
+            items: [],
+          },
+        ),
+      ]);
       await expectPaths(matter.id, [
         NEIGHBOUR,
         FOLDER,
@@ -282,10 +279,7 @@ test(
         "the repeated copy makes one file",
       );
 
-      const object = new URL(
-        `/${bucket}/${session.activeOrganizationId}/${matter.id}/${agreement.fileId}.docx`,
-        store.origin,
-      );
+      const object = `${session.activeOrganizationId}/${matter.id}/${agreement.fileId}.docx`;
       expect(await storedObjectStatus(request, object)).toBe(200);
       await chooseAction(fileRow(AGREEMENT), "Delete");
       await page
