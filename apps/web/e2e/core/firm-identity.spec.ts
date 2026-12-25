@@ -13,6 +13,8 @@ import { findFileFieldForProperty, readEntity } from "../helpers/docx";
 import { buildLetterheadDocx } from "../helpers/letterhead";
 import { readOrganizations } from "../helpers/organization";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -212,6 +214,70 @@ test(
     );
     const { entityId } = v.parse(createdDocument, await answer.json());
     await expect(composer).toHaveCount(0, ready);
+
+    // A colleague without the right changes none of it.
+    const readFirm = async () => ({
+      handle: await handleSeenBy(request),
+      countries: (
+        await apiGet<ApiOk<"v1/organization-settings", "get">>(
+          request,
+          "/organization-settings",
+        )
+      ).practiceJurisdictions,
+      letterhead: await apiGet<
+        ApiOk<"v1/organization-settings/letterhead", "get">
+      >(request, "/organization-settings/letterhead"),
+    });
+    const firm = await readFirm();
+    expect(firm.letterhead.configured).toBe(true);
+    const { revision } = firm.letterhead;
+    expectRefused({
+      call: "a colleague's change of the handle",
+      answer: await apiAnswer(colleague.api, {
+        method: "POST",
+        path: "/organizations/slug",
+        data: { type: "explicit", slug: `${oldHandle}-annex` },
+      }),
+      status: 403,
+    });
+    expectRefused({
+      call: "a colleague's change of the countries",
+      answer: await apiAnswer(colleague.api, {
+        method: "POST",
+        path: "/organization-settings/practice-jurisdictions",
+        data: { add: ["AT"], remove: ["DE"], primary: "AT" },
+      }),
+      status: 403,
+    });
+    expectRefused({
+      call: "a colleague's new letterhead",
+      answer: await apiAnswer(colleague.api, {
+        method: "POST",
+        path: "/organization-settings/letterhead",
+        multipart: {
+          revision,
+          file: {
+            name: "another-letterhead.docx",
+            mimeType: DOCX_MIME_TYPE,
+            buffer: await buildLetterheadDocx("Another letterhead"),
+          },
+        },
+      }),
+      status: 403,
+    });
+    expectRefused({
+      call: "a colleague's removal of the letterhead",
+      answer: await apiAnswer(colleague.api, {
+        method: "DELETE",
+        path: "/organization-settings/letterhead",
+        data: { revision },
+      }),
+      status: 403,
+    });
+    expect(
+      await readFirm(),
+      "the firm keeps what the owner chose after the refusals",
+    ).toEqual(firm);
 
     const readHeaders = async () => {
       const entity = await readEntity(request, matter.id, entityId);
