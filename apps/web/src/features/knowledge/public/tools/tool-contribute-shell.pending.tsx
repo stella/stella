@@ -8,7 +8,7 @@ import { PendingText, type PendingTextKey } from "@/components/pending-text";
 export const DEFAULT_SKILL_LICENSE = "MIT";
 
 export const ToolContributeShell = ({ children }: { children: ReactNode }) => (
-  <main className="min-h-0 flex-1 overflow-y-auto">
+  <div className="min-h-0 flex-1 overflow-y-auto">
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-6">
       <div className="flex flex-col gap-2">
         <Heading level={1} variant="title">
@@ -23,7 +23,7 @@ export const ToolContributeShell = ({ children }: { children: ReactNode }) => (
       </div>
       {children}
     </div>
-  </main>
+  </div>
 );
 
 export const ContributeFormShell = ({ children }: { children: ReactNode }) => (

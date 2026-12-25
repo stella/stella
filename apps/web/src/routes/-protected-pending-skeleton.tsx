@@ -364,7 +364,7 @@ function ProtectedPendingSkeletonContent({
         {content === undefined ? (
           <PendingPageBody body={body} />
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col">{content}</div>
+          <main className="flex min-h-0 flex-1 flex-col">{content}</main>
         )}
       </div>
 

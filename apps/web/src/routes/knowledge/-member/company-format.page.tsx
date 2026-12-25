@@ -1,7 +1,7 @@
 import { getRouteApi } from "@tanstack/react-router";
 
 import { CompanyRegistryPreview } from "@/components/company-registry-preview";
-import { DefaultNotFoundComponent } from "@/components/route-components";
+import { PageNotFound } from "@/components/route-components";
 import { isLookupRegistry } from "@/components/templates/template-field-manifest";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
 import {
@@ -21,7 +21,7 @@ const CompanyFormat = () => {
     }),
   });
   if (!isLookupRegistry(registry)) {
-    return <DefaultNotFoundComponent />;
+    return <PageNotFound />;
   }
   return (
     <CompanyFormatShell>

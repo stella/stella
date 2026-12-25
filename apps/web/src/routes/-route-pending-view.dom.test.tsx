@@ -23,6 +23,15 @@ const { LeafPendingView, redirectRouteComponent } =
   await import("@/routes/-route-pending-view");
 const { ProtectedPendingSkeleton } =
   await import("@/routes/-protected-pending-skeleton");
+const { PageNotFound } = await import("@/components/route-components");
+const { ToolEntryNotFound } =
+  await import("@/routes/knowledge/-tool-entry-not-found");
+const { ToolEntryPending } =
+  await import("@/routes/knowledge/-public/tool-entry.pending");
+const { ToolContributePending } =
+  await import("@/routes/knowledge/-public/tool-contribute.pending");
+const { CatalogueTemplatePending } =
+  await import("@/routes/knowledge/-catalogue-template.pending");
 const { rememberTimeBillingAccess } =
   await import("@/lib/workspaces/time-billing-access-memory");
 const { initializeBrowserPresentationPrefs, PresentationPrefsProvider } =
@@ -326,6 +335,39 @@ test("the server's paint of the frame's nav follows the presentation cookie", ()
   };
   expect(serverNav(true)).toContain('data-nav-item="timesheets"');
   expect(serverNav(false)).not.toContain('data-nav-item="timesheets"');
+});
+
+test("a page in the server's frame stands in its one main landmark", () => {
+  const root = router.createRootRoute();
+  const appRouter = router.createRouter({
+    history: router.createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: true,
+    routeTree: root,
+  });
+  for (const Content of [
+    ToolEntryPending,
+    ToolEntryNotFound,
+    ToolContributePending,
+    CatalogueTemplatePending,
+    PageNotFound,
+  ]) {
+    const markup = renderToStaticMarkup(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <router.RouterContextProvider router={appRouter}>
+          <ProtectedPendingSkeleton
+            content={
+              <>
+                <Page />
+                <Content />
+              </>
+            }
+          />
+        </router.RouterContextProvider>
+      </IntlProvider>,
+    );
+    expect(markup.match(/<main\b/gu)).toHaveLength(1);
+    expect(markup).toMatch(/<main\b[^>]*><p data-testid="page"><\/p>/u);
+  }
 });
 
 test("code-split lazyRouteComponent pending views still render inside the cold-load frame", async () => {
