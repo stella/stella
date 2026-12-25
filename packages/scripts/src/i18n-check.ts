@@ -304,8 +304,6 @@ const ALLOWED_IDENTICAL = new Set<string>([
   "BIC/SWIFT",
   "CLI & MCP",
   "Kanban",
-  "Flexoki",
-  "Nord",
   "InfoSoud",
   "IČO",
   "Sp. zn.",

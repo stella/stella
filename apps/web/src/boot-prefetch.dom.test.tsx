@@ -500,6 +500,7 @@ describe("boot session read", () => {
       return await answer();
     };
     installSessionChangeListener(new QueryClient(), {
+      endPage: () => undefined,
       listen: (onSignal) => {
         signalChange = () => {
           onSignal(SESSION_CHANGE.updated);

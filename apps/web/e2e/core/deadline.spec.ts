@@ -6,6 +6,7 @@ import { Temporal } from "@stll/time";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiPost, apiPut } from "../helpers/api";
+import { matterAgenda } from "../helpers/matter-page";
 import { readOrganizationSession, test } from "../helpers/member-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -115,12 +116,7 @@ test(
 
       // Assign the confirmed deadline task to the colleague in the matter UI.
       await page.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
-      const upcoming = page.locator("section").filter({
-        has: page.getByRole("heading", {
-          name: "Upcoming agenda",
-          exact: true,
-        }),
-      });
+      const upcoming = matterAgenda(page);
       const agendaItem = upcoming.getByRole("button", {
         name: DEADLINE_LABEL,
       });

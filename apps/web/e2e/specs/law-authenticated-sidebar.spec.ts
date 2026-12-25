@@ -180,7 +180,7 @@ for (const theme of ["light", "dark"] as const) {
     await setPresentationPrefs({
       context: page.context(),
       url: baseURL,
-      patch: { theme, palette: "flexoki" },
+      patch: { theme },
     });
     const inner = page.locator(
       '[data-slot="sidebar"] [data-slot="sidebar-inner"]',

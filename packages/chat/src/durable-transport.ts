@@ -2,7 +2,11 @@ import "./zod-jitless";
 
 import { EventType } from "@ag-ui/core";
 import { fetchServerSentEvents } from "@tanstack/ai-client";
-import type { ChatClientPersistence, UIMessage } from "@tanstack/ai-client";
+import type {
+  ChatClientPersistence,
+  ResumableConnectConnectionAdapter,
+  UIMessage,
+} from "@tanstack/ai-client";
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
@@ -405,29 +409,31 @@ export const createDurableChatTransport = <TMessages extends UIMessage[]>({
     reconnectStartedAt = undefined;
     attempt = 0;
   };
-  return {
-    connection: {
-      async *connect(...args: Parameters<typeof upstream.connect>) {
-        for await (const chunk of upstream.connect(...args)) {
-          progress();
-          yield chunk;
-        }
-      },
-      async *joinRun(runId: string, signal?: AbortSignal) {
-        // Any chunk clears the SDK's first-event deadline. A run lifecycle
-        // event would register the delivery-log id as a provider run, which
-        // the replay's provider terminal event cannot settle.
-        yield {
-          type: EventType.CUSTOM,
-          name: REJOIN_ATTACHED_EVENT,
-          value: { runId, threadId },
-        } as const;
-        for await (const chunk of upstream.joinRun(runId, signal)) {
-          progress();
-          yield chunk;
-        }
-      },
+  // Named, so the published declarations need only the declared SDK package.
+  const connection: ResumableConnectConnectionAdapter = {
+    async *connect(...args) {
+      for await (const chunk of upstream.connect(...args)) {
+        progress();
+        yield chunk;
+      }
     },
+    async *joinRun(runId, signal) {
+      // Any chunk clears the SDK's first-event deadline. A run lifecycle
+      // event would register the delivery-log id as a provider run, which
+      // the replay's provider terminal event cannot settle.
+      yield {
+        type: EventType.CUSTOM,
+        name: REJOIN_ATTACHED_EVENT,
+        value: { runId, threadId },
+      };
+      for await (const chunk of upstream.joinRun(runId, signal)) {
+        progress();
+        yield chunk;
+      }
+    },
+  };
+  return {
+    connection,
     persistence,
   };
 };

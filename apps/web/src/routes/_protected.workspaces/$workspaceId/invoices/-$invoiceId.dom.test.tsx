@@ -5,6 +5,7 @@ import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { toSafeId } from "@/lib/safe-id";
 import type { InvoiceSends } from "@/lib/workspaces/queries/invoices";
 import type { OrganizationSettings } from "@/queries/organization-settings";
@@ -1144,7 +1145,7 @@ const enabledControls = (page: HTMLElement): string[] => [
     .filter(
       (control) =>
         control.getAttribute("aria-disabled") !== "true" &&
-        !control.hasAttribute("disabled") &&
+        !isDisabledControl(control) &&
         control.getAttribute("aria-busy") !== "true",
     )
     .map(
@@ -1152,7 +1153,7 @@ const enabledControls = (page: HTMLElement): string[] => [
     ),
   ...within(page)
     .queryAllByRole("textbox")
-    .filter((control) => !control.hasAttribute("disabled"))
+    .filter((control) => !isDisabledControl(control))
     .map((control) => control.getAttribute("aria-label") ?? ""),
 ];
 
