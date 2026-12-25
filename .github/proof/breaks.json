@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-notifications",
+    "file": "apps/api/src/handlers/notifications/read-state/update.ts",
+    "search": ".set({ readAt: new Date() })",
+    "replace": ".set({ readAt: null })",
+    "expect": "the opened notification is read and the others are not"
+  },
+  {
+    "tag": "@core-notifications",
+    "file": "apps/api/src/lib/notifications/notifications.ts",
+    "search": "    if (channels.includes(NOTIFICATION_CHANNEL.EMAIL)) {",
+    "replace": "    if (row.inInbox && channels.includes(NOTIFICATION_CHANNEL.EMAIL)) {",
+    "expect": "a task kept out of the app is still announced by email"
+  },
+  {
+    "tag": "@core-notifications",
+    "file": "apps/api/src/lib/notifications/notifications.ts",
+    "search": "            inInbox: channels.includes(NOTIFICATION_CHANNEL.IN_APP),",
+    "replace": "            inInbox: true,",
+    "expect": "a kind turned off in the app stays out of the list"
+  }
+]
