@@ -18,7 +18,10 @@ import {
   type OrgAIConfigStatus,
 } from "@/api/lib/ai-config-loader-core";
 import type { ComputerAccess } from "@/api/lib/ai-execution/action-place";
-import { readNewChatStart } from "@/api/lib/chat/new-chat-start";
+import {
+  agentOnComputer,
+  readNewChatStart,
+} from "@/api/lib/chat/new-chat-start";
 import type { MemberRunner } from "@/api/lib/desktop-runner/store";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -178,6 +181,66 @@ type StartCase = StartOptions & {
   runTarget: ReturnType<typeof on> | typeof IN_CLOUD;
   source: "last_choice" | "available";
 };
+
+describe("the agent a message was shown, with no model named", () => {
+  const { approvals: _level, ...lastClaude } = LAST_CLAUDE_TARGET;
+  const { approvals: _asks, ...codexDefault } = on("codex");
+  const { approvals: _ask, ...claudeDefault } = on("claude-code");
+  test.each<{
+    name: string;
+    options: Parameters<typeof agentOnComputer>[0];
+    agent: ReturnType<typeof agentOnComputer>;
+  }>([
+    {
+      name: "runs the last choice of it",
+      options: {
+        harness: "claude-code",
+        lastChoice: LAST_CLAUDE,
+        runners: BOTH,
+      },
+      agent: lastClaude,
+    },
+    {
+      name: "runs its default when another agent was chosen last",
+      options: { harness: "codex", lastChoice: LAST_CLAUDE, runners: BOTH },
+      agent: codexDefault,
+    },
+    {
+      name: "runs its default when the chosen model is gone",
+      options: {
+        harness: "claude-code",
+        lastChoice: { ...LAST_CLAUDE, model: "claude-code-gone" },
+        runners: BOTH,
+      },
+      agent: claudeDefault,
+    },
+    {
+      name: "is read from a computer that is away",
+      options: {
+        harness: "codex",
+        lastChoice: null,
+        runners: [computer(signedOut("codex")), away(ready("codex"))],
+      },
+      agent: codexDefault,
+    },
+    {
+      name: "keeps the last choice while it is signed out",
+      options: {
+        harness: "claude-code",
+        lastChoice: LAST_CLAUDE,
+        runners: [computer(signedOut("claude-code"))],
+      },
+      agent: lastClaude,
+    },
+    {
+      name: "is not known where no computer ever offered it",
+      options: { harness: "codex", lastChoice: LAST_CLAUDE, runners: [] },
+      agent: null,
+    },
+  ])("$name", ({ agent, options }) => {
+    expect(agentOnComputer(options)).toEqual(agent);
+  });
+});
 
 describe("where a new chat starts", () => {
   test.each<StartCase>([

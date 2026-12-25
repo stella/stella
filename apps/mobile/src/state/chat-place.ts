@@ -96,23 +96,26 @@ const messagePlace = ({ runTarget, source }: ReadChatPlace): MessagePlace => {
   }
 };
 
-type QueuedRunTargetOptions = {
+type QueuedShownPlaceOptions = {
   /** The place shown as the message was queued. */
   readonly shown: ReadChatPlace;
   readonly seat: ChatThreadSeat["type"];
 };
 
 /**
- * Where a message queued from here runs once its turn comes: the place shown
- * now, named also for a thread that has one of its own, which may move before
- * then. A server that takes no place gets none, and in a colleague's thread
- * the place is theirs to choose.
+ * Where a message queued from here was shown to run, for the thread may move
+ * before its turn comes. The place alone: the thread shows no level, model or
+ * folder, so the message takes those from the thread as it is then. A server
+ * that takes no place gets none, and in a colleague's thread the place is
+ * theirs to choose.
  */
-export const queuedRunTarget = ({
+export const queuedShownPlace = ({
   shown: { runTarget, source },
   seat,
-}: QueuedRunTargetOptions): ChatRunTarget | undefined =>
-  source === PLACE_NOT_TAKEN || seat !== "owner" ? undefined : runTarget;
+}: QueuedShownPlaceOptions): ChatRunPlace | undefined =>
+  source === PLACE_NOT_TAKEN || seat !== "owner"
+    ? undefined
+    : chatRunPlaceOf(runTarget);
 
 type SendToPlaceOptions = {
   readonly place: ChatPlace;

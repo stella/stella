@@ -4166,8 +4166,7 @@ const SEND_FIELD_WHEN_QUEUED = {
   runMode: "kept",
   runTarget: "kept",
   sendMode: "kept",
-  // A queued message runs where the chat runs once its turn comes.
-  shownPlace: "left_out",
+  shownPlace: "kept",
   threadId: "left_out",
   toolScope: "kept",
   truncateAfterMessageId: "not_queued",

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
+import { chatRunPlaceOf } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_STEERING } from "@stll/api-contract/chat-send-intent";
 import {
   registerDomEnvironment,
@@ -320,13 +321,16 @@ test.each(
     })),
   ),
 )(
-  "a message queued by $by names the $place its thread shows, wherever the thread runs by then",
+  "a message queued by $by names the $place its thread shows, and no level or model it does not show",
   async ({ asks, runTarget }) => {
     answerSend = () =>
       Response.json({ code: "chat_turn_running" }, { status: 409 });
     const thread = await open({ type: "read", runTarget, source: "chat" });
     await thread.does(asks);
-    expect(sent.at(-1)).toMatchObject({ send: { runTarget } });
+    expect(sent.at(-1)).toMatchObject({
+      send: { shownPlace: chatRunPlaceOf(runTarget) },
+    });
+    expect(sent.at(-1)).not.toHaveProperty("send.runTarget");
   },
 );
 
@@ -337,6 +341,7 @@ test("a message queued in a colleague's thread names no place", async () => {
   expect(sent).toHaveLength(1);
   expect(sent.at(0)).toHaveProperty("send");
   expect(sent.at(0)).not.toHaveProperty("send.runTarget");
+  expect(sent.at(0)).not.toHaveProperty("send.shownPlace");
 });
 
 /** The place of a thread as a server that names no source says it. */

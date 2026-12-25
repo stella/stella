@@ -679,14 +679,15 @@ const turnScope = ({
 /**
  * A message the server keeps queued until the thread is free: what a send
  * forwards, without its thread and run, under the same message id. It names
- * where it runs (`queuedRunTarget`): the thread may run elsewhere by then.
+ * the place it was shown (`queuedShownPlace`): the thread may run elsewhere by
+ * then.
  */
 export const queuedChatSend = ({
   anonymized,
   files = [],
   matterId,
   messageId,
-  runTarget,
+  shownPlace,
   text,
 }: {
   readonly anonymized: boolean;
@@ -694,11 +695,11 @@ export const queuedChatSend = ({
   readonly matterId: string | undefined;
   readonly messageId: string;
   /** Undefined only where the message may name none. */
-  readonly runTarget: ChatRunTarget | undefined;
+  readonly shownPlace: ChatRunPlace | undefined;
   readonly text: string;
 }) => ({
   ...sendScope({ anonymized, matterId }),
-  ...(runTarget === undefined ? {} : { runTarget }),
+  ...(shownPlace === undefined ? {} : { shownPlace }),
   message: userMessage({ files, messageId, text }),
 });
 

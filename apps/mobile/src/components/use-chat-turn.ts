@@ -49,7 +49,7 @@ import {
   type ChatPlace,
   isShownStale,
   type MessagePlace,
-  queuedRunTarget,
+  queuedShownPlace,
   sendToPlace,
 } from "@/state/chat-place";
 import { queueChatMessage, queuesInstead } from "@/state/chat-queue";
@@ -658,7 +658,7 @@ function useTurnQueue({
           fetch,
           matterId,
           newMessageId: randomUUID(),
-          runTarget: queuedRunTarget({ shown, seat }),
+          shownPlace: queuedShownPlace({ shown, seat }),
           source,
           threadId,
         }),

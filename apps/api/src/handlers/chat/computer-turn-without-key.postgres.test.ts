@@ -17,10 +17,13 @@ import { harnessEventsToChunks, harnessSessionId } from "@stll/agent-engine";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
+import { CHAT_QUEUE_HOLD_REASON } from "@stll/api-contract/chat-queue";
 import {
   CHAT_CLOUD_RUN_TARGET,
   chatCloudRunTarget,
   type ChatLocalRunTarget,
+  type ChatRunPlace,
+  chatRunPlaceOf,
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -43,6 +46,7 @@ import { rootDb } from "@/api/db/root";
 import {
   CHAT_TITLE_SOURCE,
   chatMessages,
+  chatQueueHolds,
   chatThreads,
   chatThreadSearchDocuments,
   chatTurns,
@@ -66,6 +70,7 @@ import {
   AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
 } from "@/api/lib/ai-config-response";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
 import {
   chatRunTargetOf,
   storedChatRunTarget,
@@ -405,15 +410,23 @@ const send = async (
   } satisfies v.InferInput<typeof agUiSendMessageBodySchema>);
 };
 
-/** Queues a message as the phone does: it names no target. */
+/**
+ * Queues a message as the phone does: it names no target, but the place its
+ * thread showed.
+ */
 const queueMessage = async (
   member: Member,
-  { threadId, text }: Pick<Send, "threadId" | "text">,
+  {
+    threadId,
+    text,
+    shownPlace,
+  }: Pick<Send, "threadId" | "text"> & { shownPlace: ChatRunPlace },
 ) => {
   const queued = await post(member, `/threads/${threadId}/queue`, {
     send: {
       message: userMessage(text),
       sendMode: CHAT_SEND_MODE.rawOverride,
+      shownPlace,
     },
   } satisfies { send: v.InferInput<typeof queuedChatSendSchema> });
   expect(queued.status, await queued.clone().text()).toBe(200);
@@ -711,6 +724,7 @@ describe.skipIf(!runPostgresTests)(
         await queueMessage(member, {
           threadId,
           text: "And who pays the deposit?",
+          shownPlace: chatRunPlaceOf(CODEX),
         });
         await computer.answerNextRun("The tenant pays the deposit.");
         await turnsAnswered(member, 2);
@@ -841,7 +855,10 @@ describe.skipIf(!runPostgresTests)(
             computer.answerNextRun("The lease ends on 30 April 2027."),
             via === "sent"
               ? sendAnswered(member, question)
-              : queueMessage(member, question),
+              : queueMessage(member, {
+                  ...question,
+                  shownPlace: chatRunPlaceOf(picked),
+                }),
           ]);
           expect(asked).toMatchObject({ policy: { approvals: "ask" } });
           await turnsAnswered(member, 1);
@@ -851,6 +868,79 @@ describe.skipIf(!runPostgresTests)(
         expect(await storedTargetOf(threadId)).toEqual(picked);
       },
     );
+
+    test.each<{ runsOn: ChatRunTarget }>([
+      { runsOn: CODEX },
+      { runsOn: chatCloudRunTarget("full_auto") },
+    ])(
+      "asks first for a queued message shown on the computer, and the chat keeps what its member chose since ($runsOn.kind)",
+      async ({ runsOn }) => {
+        const member = await signInMember();
+        const computer = await connectComputer(member);
+        const picked: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+        const threadId = await seedThread(member, picked);
+        await queueMessage(member, {
+          threadId,
+          text: "When does the lease end?",
+          shownPlace: chatRunPlaceOf(picked),
+        });
+        await rootDb
+          .update(chatThreads)
+          .set(storedChatRunTarget(runsOn))
+          .where(eq(chatThreads.id, threadId));
+
+        const stopSender = startChatQueueSender();
+        try {
+          ringChatQueue(threadId);
+          expect(
+            await computer.answerNextRun("The lease ends on 30 April 2027."),
+          ).toMatchObject({ policy: { approvals: "ask" } });
+          await turnsAnswered(member, 1);
+        } finally {
+          stopSender();
+        }
+        expect(await storedTargetOf(threadId)).toEqual(runsOn);
+      },
+    );
+
+    test("holds a queued message shown on stella rather than run it on the computer its chat moved to", async () => {
+      const member = await signInMember();
+      await connectComputer(member);
+      const threadId = await seedThread(member, CHAT_CLOUD_RUN_TARGET);
+      await queueMessage(member, {
+        threadId,
+        text: "When does the lease end?",
+        shownPlace: chatRunPlaceOf(CHAT_CLOUD_RUN_TARGET),
+      });
+      const movedTo: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+      await rootDb
+        .update(chatThreads)
+        .set(storedChatRunTarget(movedTo))
+        .where(eq(chatThreads.id, threadId));
+
+      const stopSender = startChatQueueSender();
+      try {
+        ringChatQueue(threadId);
+        // No key: stella's models refuse it, and nothing asks the computer.
+        expect(
+          await waitForExternalState({
+            description: "the queue was held",
+            timeoutMs: 30_000,
+            read: async () =>
+              (
+                await rootDb
+                  .select({ reason: chatQueueHolds.reason })
+                  .from(chatQueueHolds)
+                  .where(eq(chatQueueHolds.threadId, threadId))
+              ).at(0)?.reason,
+          }),
+        ).toBe(CHAT_QUEUE_HOLD_REASON.sendRefused);
+      } finally {
+        stopSender();
+      }
+      expect((await storedRows(member)).turns).toEqual([]);
+      expect(await storedTargetOf(threadId)).toEqual(movedTo);
+    });
 
     test("answers an edited question and answers it again on the computer", async () => {
       const member = await signInMember();

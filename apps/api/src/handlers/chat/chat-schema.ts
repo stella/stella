@@ -434,14 +434,14 @@ const nativeAssistantContinuationBodySchema = v.strictObject({
  * A send as the member queues it: a new user message with everything the send
  * carries except its thread, its run (minted when it is sent) and the
  * history changes a queued message never makes (edit, regenerate, answering
- * a question again).
+ * a question again). `shownPlace` says where the member saw that it goes: once
+ * its turn comes it runs there (`queuedTurnRunTarget`), and is not refused
+ * for a chat that moved since, as a send is.
  */
 export const queuedChatSendSchema = v.strictObject({
   ...v.omit(noResumeBodySchema, [
     "threadId",
     "runId",
-    // A queued message runs where the chat runs once its turn comes.
-    "shownPlace",
     "answerAgain",
     "truncateAfterMessageId",
     "turnIntent",

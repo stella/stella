@@ -16,6 +16,7 @@ import {
 import {
   defaultModelOf,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+  type DesktopRunnerHarnessReport,
 } from "@stll/api-contract/desktop-runner";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -98,6 +99,81 @@ const localTarget = ({
   reasoningEffort,
 });
 
+type ReadyHarnessReport = Extract<
+  DesktopRunnerHarnessReport,
+  { state: "ready" }
+>;
+type LastChoiceOnComputer = Extract<ChatLastRunOn, { kind: "local" }>;
+
+/** The last choice as its harness offers it now; null: its model is gone. */
+const offeredLastChoice = (
+  { models }: Pick<ReadyHarnessReport, "models">,
+  last: LastChoiceOnComputer,
+): LastChoiceOnComputer | null => {
+  const offered = models.find(({ id }) => id === last.model);
+  return offered === undefined
+    ? null
+    : {
+        ...last,
+        reasoningEffort:
+          last.reasoningEffort !== null &&
+          offered.reasoningEfforts.includes(last.reasoningEffort)
+            ? last.reasoningEffort
+            : null,
+      };
+};
+
+type AgentOnComputerOptions = {
+  harness: ChatLocalRunHarness;
+  lastChoice: ChatLastRunOn | null;
+  /** Most recently seen first. */
+  runners: readonly MemberRunner[];
+};
+
+/**
+ * `harness` with the model a turn that names only the harness runs: the
+ * member's last choice of it, else its default, on a connected computer
+ * before any other. While no computer offers it, their last choice stands, so
+ * routing says what keeps the turn. Null when neither names a model.
+ */
+export const agentOnComputer = ({
+  harness,
+  lastChoice,
+  runners,
+}: AgentOnComputerOptions): LastChoiceOnComputer | null => {
+  const last =
+    lastChoice?.kind === CHAT_RUN_TARGET_KIND.local &&
+    lastChoice.harness === harness
+      ? lastChoice
+      : null;
+  const ready = [true, false]
+    .flatMap((isConnected) =>
+      runners
+        .filter(({ connected }) => connected === isConnected)
+        .flatMap(({ harnesses }) => harnesses),
+    )
+    .find(
+      (report): report is ReadyHarnessReport =>
+        report.id === harness && report.state === "ready",
+    );
+  if (ready === undefined) {
+    return last;
+  }
+  const offered = last === null ? null : offeredLastChoice(ready, last);
+  const model = defaultModelOf(ready.models);
+  return (
+    offered ??
+    (model === undefined
+      ? null
+      : {
+          kind: CHAT_RUN_TARGET_KIND.local,
+          harness,
+          model: model.id,
+          reasoningEffort: null,
+        })
+  );
+};
+
 type ChooseOnComputerOptions = {
   /** Most recently seen first. */
   runners: readonly MemberRunner[];
@@ -116,20 +192,11 @@ const chooseOnComputer = ({
   const last =
     lastChoice?.kind === CHAT_RUN_TARGET_KIND.local ? lastChoice : null;
   if (last !== null) {
-    const chosen = readyHarness(runners, last.harness)?.models.find(
-      ({ id }) => id === last.model,
-    );
-    if (chosen !== undefined) {
+    const report = readyHarness(runners, last.harness);
+    const chosen = report === null ? null : offeredLastChoice(report, last);
+    if (chosen !== null) {
       return {
-        runTarget: localTarget({
-          harness: last.harness,
-          model: chosen.id,
-          reasoningEffort:
-            last.reasoningEffort !== null &&
-            chosen.reasoningEfforts.includes(last.reasoningEffort)
-              ? last.reasoningEffort
-              : null,
-        }),
+        runTarget: localTarget(chosen),
         runTargetSource: CHAT_RUN_TARGET_SOURCE.lastChoice,
       };
     }

@@ -13,6 +13,7 @@ import {
   CHAT_LOCAL_RUN_REFUSAL,
   chatCloudRunTarget,
   type ChatLocalRunApprovalCeiling,
+  chatRunPlaceOf,
   type ChatRunTarget,
   chatRunTargetSchema,
   isApprovalModeWithin,
@@ -41,6 +42,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import {
   chatRunTargetOf,
   NO_STORED_CHAT_RUN_TARGET,
+  queuedTurnRunTarget,
   storedChatRunTarget,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
@@ -964,6 +966,90 @@ describe("a thread's stored run target", () => {
         }),
       ).toEqual(Result.ok(LOCAL));
     }
+  });
+
+  test("a queued message runs in its shown place, never with more than its thread allows now", async () => {
+    const AGENT = {
+      kind: "local",
+      harness: LOCAL.harness,
+      model: `${MODEL}-default`,
+      reasoningEffort: null,
+    } as const;
+    const levels = DESKTOP_RUNNER_APPROVAL_MODES;
+    for (const shown of [CHAT_CLOUD_RUN_TARGET, LOCAL]) {
+      for (const mode of levels) {
+        for (const thread of [
+          chatCloudRunTarget(mode),
+          { ...LOCAL, approvals: mode },
+        ] satisfies ChatRunTarget[]) {
+          for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
+            const placement = (
+              await queuedTurnRunTarget({
+                readAgentOnComputer: async () =>
+                  await Promise.resolve(Result.ok(AGENT)),
+                readApprovalCeiling: async () =>
+                  await Promise.resolve(Result.ok(ceiling)),
+                send: {},
+                shownPlace: chatRunPlaceOf(shown),
+                thread,
+              })
+            ).unwrap();
+            const target = placement?.runTarget;
+            const stayed = shown.kind === thread.kind;
+            const most = stayed ? ceiling : "ask";
+            const approvals = isApprovalModeWithin(mode, most) ? mode : most;
+            const moved =
+              shown.kind === "cloud"
+                ? chatCloudRunTarget(approvals)
+                : { ...AGENT, approvals };
+            expect(target).toEqual(stayed ? { ...thread, approvals } : moved);
+            // Under the lock it holds to the thread as it is by then.
+            for (const later of levels) {
+              for (const now of [
+                chatCloudRunTarget(later),
+                { ...LOCAL, approvals: later },
+              ] satisfies ChatRunTarget[]) {
+                expect(placement?.matchesThread(now)).toBe(
+                  now.kind === thread.kind &&
+                    isApprovalModeWithin(approvals, later),
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test("a queued message that names its target, or is a consult, is placed as a send", async () => {
+    for (const send of [{ runTarget: LOCAL }, { consult: CONSULT }, SANDBOX]) {
+      const turn = {
+        readApprovalCeiling: async () =>
+          await Promise.resolve(Result.ok("ask" as const)),
+        send,
+        thread: { ...LOCAL, approvals: "full_auto" },
+      } as const;
+      const queued = (
+        await queuedTurnRunTarget({
+          ...turn,
+          readAgentOnComputer: () => panic("Its shown place decides nothing"),
+          shownPlace: chatRunPlaceOf(CHAT_CLOUD_RUN_TARGET),
+        })
+      ).unwrap();
+      expect(queued?.runTarget).toEqual((await placedAt(turn)).unwrap());
+    }
+  });
+
+  test("a queued message whose shown agent no model is known of is not placed", async () => {
+    expect(
+      await queuedTurnRunTarget({
+        readAgentOnComputer: async () => await Promise.resolve(Result.ok(null)),
+        readApprovalCeiling: () => panic("Nothing to hold to a ceiling"),
+        send: {},
+        shownPlace: chatRunPlaceOf(LOCAL),
+        thread: CHAT_CLOUD_RUN_TARGET,
+      }),
+    ).toEqual(Result.ok(null));
   });
 
   test("only the rule places a turn the server starts", () => {
