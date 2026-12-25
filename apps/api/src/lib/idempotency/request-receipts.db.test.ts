@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, TransactionRollbackError } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -51,6 +51,11 @@ let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
 beforeAll(async () => {
   fixture = await getRlsFixture();
 });
+// The sweep reads every receipt, and the tests name their request keys.
+beforeEach(async () => {
+  await fixture.testDb.delete(receipts);
+});
+
 afterAll(releaseRlsFixture);
 
 test("state-specific retention drains bounded mixed expiry batches and leaves the replay window intact", async () => {
