@@ -16,6 +16,7 @@ use std::{
 use futures_util::{SinkExt, StreamExt, future::BoxFuture};
 use serde_json::{Value, json};
 use tokio::{
+  io::{AsyncReadExt, AsyncWriteExt},
   net::{TcpListener, TcpStream},
   sync::watch,
   task::JoinHandle,
@@ -114,6 +115,28 @@ impl Gateway {
     }
   }
 
+  /// Answer the next upgrade with `status` instead.
+  async fn refuse_with(&self, status: u16, extra_headers: &str, body: &str) {
+    let (mut stream, _) = tokio::time::timeout(WAIT, self.listener.accept())
+      .await
+      .expect("the runner connects")
+      .unwrap();
+    let mut request = Vec::new();
+    while !request.ends_with(b"\r\n\r\n") {
+      request.push(stream.read_u8().await.unwrap());
+    }
+    let length = body.len();
+    stream
+      .write_all(
+        format!(
+          "HTTP/1.1 {status} Refused\r\ncontent-length: {length}\r\n{extra_headers}\r\n{body}"
+        )
+        .as_bytes(),
+      )
+      .await
+      .unwrap();
+  }
+
   /// No upgrade arrives within `quiet`.
   async fn stays_quiet(&self, quiet: Duration) {
     assert!(
@@ -182,7 +205,7 @@ impl Connection {
   }
 
   /// The runner went away; the close code it sent, if any.
-  async fn closed(&mut self) -> Option<u16> {
+  pub(super) async fn closed(&mut self) -> Option<u16> {
     loop {
       match tokio::time::timeout(WAIT, self.socket.next())
         .await
@@ -322,10 +345,15 @@ impl HarnessHost for RecordingHost {
   }
 }
 
+/// The account every fixture runner serves unless a test names another.
+pub(super) const ACCOUNT: &str = "fixture-account";
+
 struct FixtureAuth {
   base_url: String,
   device_key: DeviceKey,
   signed_in: bool,
+  account: String,
+  refusals: watch::Sender<usize>,
 }
 
 impl RunnerAuth for FixtureAuth {
@@ -335,10 +363,14 @@ impl RunnerAuth for FixtureAuth {
         api_base_url: self.base_url.clone(),
         bearer: zeroize::Zeroizing::new(BEARER.to_owned()),
         device_key: self.device_key.clone(),
-        namespace: "fixture-account".to_owned(),
+        namespace: self.account.clone(),
         lease: None,
       }))
     })
+  }
+
+  fn refused(&self) {
+    self.refusals.send_modify(|refusals| *refusals += 1);
   }
 }
 
@@ -359,10 +391,10 @@ impl JournalOpener for DirectoryJournals {
 }
 
 pub(super) struct Started {
-  state: watch::Receiver<RunnerState>,
-  stop: watch::Sender<bool>,
+  pub(super) state: watch::Receiver<RunnerState>,
+  pub(super) stop: watch::Sender<bool>,
   wake: watch::Sender<u64>,
-  task: JoinHandle<()>,
+  pub(super) task: JoinHandle<()>,
 }
 
 impl Started {
@@ -391,6 +423,9 @@ pub(super) struct Setup {
   pub(super) device_key: DeviceKey,
   pub(super) desktop_id: Uuid,
   pub(super) signed_in: bool,
+  pub(super) account: String,
+  /// How often a runner heard that the API refused it.
+  pub(super) refusals: watch::Sender<usize>,
   /// Shared by every runner this setup starts, as the app shares it.
   pub(super) journal: Arc<SharedJournal>,
 }
@@ -406,6 +441,8 @@ impl Setup {
       device_key: DeviceKey::fixture(),
       desktop_id: Uuid::new_v4(),
       signed_in: true,
+      account: ACCOUNT.to_owned(),
+      refusals: watch::channel(0).0,
       journal: Arc::new(SharedJournal::default()),
     }
   }
@@ -426,6 +463,8 @@ impl Setup {
         base_url: gateway.base_url(),
         device_key: self.device_key.clone(),
         signed_in: self.signed_in,
+        account: self.account.clone(),
+        refusals: self.refusals.clone(),
       }),
       journals: Arc::new(DirectoryJournals(self.journal_dir.clone())),
       journal: Arc::clone(&self.journal),
@@ -653,6 +692,8 @@ async fn unacknowledged_messages_are_resent_from_welcome_resume_across_reconnect
     device_key: setup.device_key.clone(),
     desktop_id: setup.desktop_id,
     signed_in: true,
+    account: ACCOUNT.to_owned(),
+    refusals: watch::channel(0).0,
     // A new app process opens the journal from disk again.
     journal: Arc::new(SharedJournal::default()),
   };
@@ -840,6 +881,8 @@ async fn duplicate_commands_reach_the_host_once_also_after_a_restart_and_only_a_
     device_key: setup.device_key.clone(),
     desktop_id: setup.desktop_id,
     signed_in: true,
+    account: ACCOUNT.to_owned(),
+    refusals: watch::channel(0).0,
     // A new app process opens the journal from disk again.
     journal: Arc::new(SharedJournal::default()),
   };
@@ -932,6 +975,8 @@ async fn only_a_newer_website_approval_set_reaches_the_host_and_a_restart_hands_
     device_key: setup.device_key.clone(),
     desktop_id: setup.desktop_id,
     signed_in: true,
+    account: ACCOUNT.to_owned(),
+    refusals: watch::channel(0).0,
     // A new app process opens the journal from disk again.
     journal: Arc::new(SharedJournal::default()),
   };
@@ -1166,6 +1211,88 @@ async fn a_revoked_credential_signs_the_runner_out_instead_of_backing_off() {
   runner
     .reaches(|state| *state == RunnerState::SignedOut)
     .await;
+  assert_eq!(*setup.refusals.borrow(), 1);
+  runner.stop().await;
+}
+
+#[tokio::test]
+async fn an_api_that_refuses_the_account_has_the_decision_asked_for_and_a_failing_one_has_not()
+ {
+  let gateway = Gateway::bind().await;
+  let setup = Setup::new(Arc::new(UnavailableHarnessHost::new("1.4.0".to_owned())));
+  let runner = setup.start(&gateway);
+  let mut refusals = 0;
+  let server_refusal = format!(
+    r#"{{"message":"{}"}}"#,
+    crate::account::credential_refused_message()
+  );
+  let cases: [(u16, &str, &str, bool); 5] = [
+    (403, "", "", true),
+    (503, "", "", false),
+    (401, "", "", false),
+    (401, "", &server_refusal, true),
+    (429, "retry-after: 1\r\n", "", false),
+  ];
+  for (status, headers, body, refuses) in cases {
+    gateway.refuse_with(status, headers, body).await;
+    // The next attempt comes only after this one was dealt with.
+    let mut connection = gateway.accept().await;
+    refusals += usize::from(refuses);
+    assert_eq!(*setup.refusals.borrow(), refusals, "HTTP {status}");
+    connection.hello().await;
+    connection.close(1011, "internal_error").await;
+  }
+  let mut connection = gateway.accept().await;
+  assert_eq!(*setup.refusals.borrow(), refusals);
+  connection.hello().await;
+  connection.close(4009, "feature_disabled").await;
+  gateway.accept().await;
+  assert_eq!(*setup.refusals.borrow(), refusals + 1);
+  runner.stop().await;
+}
+
+#[tokio::test]
+async fn a_run_the_api_dropped_stays_held_until_its_stop_was_taken() {
+  let gateway = Gateway::bind().await;
+  let host = Arc::new(RecordingHost::default());
+  let setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
+  let runner = setup.start(&gateway);
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  connection.welcome(&[]).await;
+  connection
+    .send(run_start(RUN, "2026-10-28T13:00:00.000Z"))
+    .await;
+  connection.receive_type("run.accepted").await;
+  connection.close(1011, "internal_error").await;
+
+  host.refusing.store(true, Ordering::SeqCst);
+  for _ in 0..2 {
+    let mut connection = gateway.accept().await;
+    assert_eq!(
+      connection.hello().await["activeRuns"],
+      json!([{"runId": RUN, "lastSeq": 0}])
+    );
+    connection.welcome(&[]).await;
+    connection.closed().await;
+  }
+  host.refusing.store(false, Ordering::SeqCst);
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  connection.welcome(&[]).await;
+  connection.close(1011, "internal_error").await;
+  let mut connection = gateway.accept().await;
+  assert_eq!(connection.hello().await["activeRuns"], json!([]));
+  let refused = format!("refused cancel {RUN}");
+  assert_eq!(
+    host.calls(),
+    [
+      format!("start {RUN}"),
+      refused.clone(),
+      refused,
+      format!("cancel {RUN}")
+    ]
+  );
   runner.stop().await;
 }
 
@@ -1332,25 +1459,4 @@ async fn stopping_closes_the_socket_normally_and_reports_off() {
   runner.stop().await;
   assert_eq!(connection.closed().await, Some(1000));
   assert_eq!(*state.borrow_and_update(), RunnerState::Off);
-}
-
-#[test]
-fn a_task_that_ends_releases_the_runner_unless_a_newer_start_holds_it() {
-  let mut tasks = super::Tasks::default();
-  let (first, _first_stop) = tasks.begin().expect("the runner is free");
-  assert!(
-    tasks.begin().is_none(),
-    "one task holds the runner at a time"
-  );
-  // A task that ended without being stopped (its setup failed).
-  tasks.ended(first);
-  let (second, second_stop) = tasks.begin().expect("an ended task releases it");
-  tasks.stop();
-  assert!(*second_stop.borrow());
-  let (third, _third_stop) = tasks.begin().expect("a stopped task releases it");
-  // The stopped task ends after the newer start; the newer one keeps it.
-  tasks.ended(second);
-  assert!(tasks.begin().is_none());
-  tasks.ended(third);
-  assert!(tasks.begin().is_some());
 }

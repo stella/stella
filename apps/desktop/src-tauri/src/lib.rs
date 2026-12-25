@@ -138,6 +138,8 @@ mod local_skill_folders;
 mod local_store;
 mod local_window;
 mod logging;
+#[cfg(target_os = "macos")]
+mod macos_quit;
 mod managed_policy;
 mod marker_file;
 mod menu_bar_icons;
@@ -154,6 +156,7 @@ mod proxy_notice;
 mod recording_cleanup;
 mod registry;
 mod runner_protocol;
+mod server_answer;
 mod session_manager;
 mod session_store;
 mod sse;
@@ -412,10 +415,25 @@ pub fn run() {
       activity::start(handle.clone(), Arc::clone(&activity_manager), Arc::clone(&sampler_health));
       transcribe_history::start_retention_sweep(handle.clone());
       {
+        desktop_runner::follow_decisions(
+          &handle,
+          Box::new(|app, on| {
+            harness_commands::apply_feature_gate(app, on);
+            chatgpt_auth_commands::apply_feature_gate(app, on);
+            claude_code_auth_commands::apply_feature_gate(app, on);
+            if !on {
+              dictation_local_cleanup::cool(app);
+            }
+            dictation::publish(app);
+          }),
+        );
         let manager = Arc::clone(&manager);
         feature_access::start(
           handle.clone(),
-          Arc::new(activity_capture::decision_installed),
+          Arc::new(|app, gates| {
+            activity_capture::decision_installed(app, gates);
+            desktop_runner::decision_installed(app);
+          }),
           Arc::new(dictation_local_cleanup::ai_use_changed),
           Arc::new(move |app, feature, enabled| match feature {
             feature_gate::DesktopFeature::ActivityTimeline => {
@@ -442,16 +460,8 @@ pub fn run() {
             | feature_gate::DesktopFeature::DictationRetainingModels => {
               dictation::apply_cloud_gate(app);
             }
-            feature_gate::DesktopFeature::LocalAgents => {
-              harness_commands::apply_feature_gate(app, enabled);
-              chatgpt_auth_commands::apply_feature_gate(app, enabled);
-              desktop_runner::apply_feature_gate(app, enabled);
-              claude_code_auth_commands::apply_feature_gate(app, enabled);
-              if !enabled {
-                dictation_local_cleanup::cool(app);
-              }
-              dictation::publish(app);
-            }
+            // Their owner follows the decision itself (`follow_decisions`).
+            feature_gate::DesktopFeature::LocalAgents => {}
           }),
         );
       }
@@ -490,7 +500,10 @@ pub fn run() {
       }
 
       #[cfg(target_os = "macos")]
-      tray::name_status_icon(&handle);
+      {
+        tray::name_status_icon(&handle);
+        macos_quit::install(&handle);
+      }
 
       // Verify the linked account's picture once per start.
       account_avatar::refresh(&handle);
@@ -507,17 +520,7 @@ pub fn run() {
 
           tauri::async_runtime::spawn(async move {
             match menu_action {
-              tray::MenuAction::Quit => {
-                let Some(exit) =
-                  app_exit::ready(&handle, app_exit::Asker::Speaker).await
-                else {
-                  return;
-                };
-                let mgr = manager.lock().await;
-                mgr.persist_sessions_public().await;
-                drop(mgr);
-                app_exit::exit(&handle, &exit, 0);
-              }
+              tray::MenuAction::Quit => app_exit::quit(&handle),
               tray::MenuAction::OpenPreferences(tab) => {
                 ensure_main_window(&handle, tab);
               }
@@ -721,6 +724,7 @@ pub fn run() {
         }
       }
       tauri::RunEvent::Exit => {
+        app_exit::exiting(app);
         keep_awake::global().release_for_exit();
         // Sound a dictation lowered or paused comes back.
         dictation_media::restore();

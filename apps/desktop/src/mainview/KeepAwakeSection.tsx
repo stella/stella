@@ -10,6 +10,7 @@ import {
 import { Switch } from "@stll/ui/switch";
 
 import { useSettingChanges } from "../shared/use-setting-changes";
+import { RUNNER_STATE_EVENT } from "./agents-phase";
 import { useNativeStatus } from "./AgentSubscriptionsSection";
 
 /**
@@ -102,10 +103,6 @@ const KeepAwakeRows = ({
     </SettingsSection>
   );
 };
-
-/** Sent whenever the runner starts or stops, as the local agents feature
- *  turns on or off (`desktop_runner::STATE_EVENT`). */
-const RUNNER_STATE_EVENT = "desktop-runner-state-changed";
 
 /** The native side's settings (`keep_awake::KeepAwakeSettings`). */
 export type KeepAwakeSettings = {

@@ -36,30 +36,32 @@
 use std::{
   collections::{HashMap, HashSet},
   num::NonZeroU32,
-  path::PathBuf,
-  sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
+  path::{Path, PathBuf},
+  sync::{Arc, Mutex, MutexGuard, Once, PoisonError, Weak},
   time::{Duration, SystemTime},
 };
 
 use futures_util::future::BoxFuture;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use super::harness::{
   EmitError, FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports,
-  JournaledRun, NotForwarded, RunOutput, RunSink,
+  JournaledRun, NotForwarded, RunOutput, RunSink, ServedAccount,
 };
 use super::journal::SharedJournal;
 use super::run_folders;
 use crate::harness_sidecar::{
   self, BackgroundTasks, DictatedJson, DictationOutcome, DictationWarm, DiffOutcome,
   HarnessLaunchSettings, HarnessProbe, HarnessProcess, HarnessSidecar, KeptReport,
-  ProbeError, RestoreOutcome, ResumeError, SidecarCompletionStart, SidecarDelivery,
-  SidecarFolderDiff, SidecarFolderRestore, SidecarRunOutput, SidecarRunSession,
-  SidecarRunStart, SidecarSettings, SkillFolderRef,
+  ProbeError, RestoreOutcome, ResumeError, Shutdown, SidecarCompletionStart,
+  SidecarDelivery, SidecarFolderDiff, SidecarFolderRestore, SidecarRunOutput,
+  SidecarRunSession, SidecarRunStart, SidecarSettings, SkillFolderRef,
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
+use crate::local_store;
 use crate::runner_protocol::{
   ApprovalMode, CompletionRunStart, FolderDiff, FolderDiffOutcome, FolderRestore,
   FolderRestoreOutcome, Harness, HarnessCapability, HarnessReport,
@@ -191,6 +193,68 @@ struct HostRun {
   _awake: crate::keep_awake::WorkHold,
 }
 
+/// The supervisor this host hands commands to.
+enum Slot {
+  /// None yet; the next connection makes one.
+  Open,
+  Serving(Serving),
+  /// What it held is ending or ended: nothing starts here until a runner is
+  /// started again.
+  Closed,
+}
+
+struct Serving {
+  /// The API origin its holder's proxy forwards to.
+  origin: String,
+  sidecar: HarnessSidecar,
+}
+
+/// Whose agents the holders run, on disk from before the first one starts
+/// until all have ended, so the next app knows what an earlier one left.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HeldFor {
+  account: String,
+  api_origin: String,
+}
+
+const HELD_FOR_FILE: &str = "held-for.json";
+
+impl HeldFor {
+  fn read(holder_root: &Path) -> Option<Self> {
+    let bytes = std::fs::read(holder_root.join(HELD_FOR_FILE)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+  }
+
+  fn write(&self, holder_root: &Path) {
+    let written = local_store::create_private_dir(holder_root)
+      .map_err(|error| error.to_string())
+      .and_then(|()| serde_json::to_vec(self).map_err(|error| error.to_string()))
+      .and_then(|bytes| {
+        local_store::write_private_atomic(&holder_root.join(HELD_FOR_FILE), &bytes)
+      });
+    if let Err(error) = written {
+      tracing::error!(target: LOG_TARGET, error = %error, "the holders' account was not recorded");
+    }
+  }
+
+  fn forget(holder_root: &Path) {
+    match local_store::remove_private(&holder_root.join(HELD_FOR_FILE)) {
+      Ok(()) => {}
+      Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+      Err(error) => {
+        tracing::warn!(target: LOG_TARGET, kind = ?error.kind(), "the holders' account was not forgotten");
+      }
+    }
+  }
+}
+
+/// The account whose agents the holders under `holder_root` run or ran, when
+/// one is recorded.
+pub(crate) fn held_for(holder_root: &Path) -> Option<String> {
+  HeldFor::read(holder_root).map(|held| held.account)
+}
+
 /// The Claude Code that waits for a dictation, as this host last asked for it.
 /// Starting and ending one is sent to the holder under this lock, so the
 /// holder hears of them in the order they were decided here.
@@ -209,8 +273,9 @@ struct Shared {
   /// to send while a socket is up and again after each `welcome`.
   journal: Arc<SharedJournal>,
   harnesses: Arc<dyn LocalHarnesses>,
-  /// The supervisor, with the API origin its holder's proxy forwards to.
-  sidecar: Mutex<Option<(String, HarnessSidecar)>>,
+  sidecar: Mutex<Slot>,
+  /// Starts what looks at this computer once, for every supervisor.
+  watching: Once,
   cache: Mutex<Vec<(Harness, Cached)>>,
   /// The linked folders as last looked at.
   linked_folders: Mutex<Vec<LinkedFolderReport>>,
@@ -243,7 +308,7 @@ struct Shared {
 }
 
 /// One per app: the supervisor and its holder connection outlive runner
-/// sockets, which come and go with the network and the feature gate.
+/// sockets, which come and go with the network.
 #[derive(Clone)]
 pub(crate) struct SidecarHarnessHost {
   shared: Arc<Shared>,
@@ -286,7 +351,10 @@ impl SidecarHarnessHost {
   /// Hands every later command to `sidecar`.
   #[cfg(all(test, unix))]
   pub(crate) fn connect_to(&self, sidecar: HarnessSidecar) {
-    *locked(&self.shared.sidecar) = Some((String::new(), sidecar));
+    *locked(&self.shared.sidecar) = Slot::Serving(Serving {
+      origin: String::new(),
+      sidecar,
+    });
   }
 
   /// How many restore requests the host was handed, repeats included.
@@ -314,7 +382,8 @@ impl SidecarHarnessHost {
         observed: watch::channel(0).0,
         settings,
         harnesses,
-        sidecar: Mutex::new(None),
+        sidecar: Mutex::new(Slot::Open),
+        watching: Once::new(),
         cache: Mutex::new(Vec::new()),
         linked_folders: Mutex::new(Vec::new()),
         linked_folders_changed: Notify::new(),
@@ -328,22 +397,52 @@ impl SidecarHarnessHost {
     }
   }
 
-  /// Stop every run and let the holders exit. The app never does: its runs
-  /// outlive it. The development stand-in computer does when it stops.
-  #[cfg(all(feature = "dev-runner-stand-in", unix))]
-  pub(crate) async fn stop_holders(&self) {
-    let sidecar = self.shared.sidecar();
-    if let Some(sidecar) = sidecar {
-      sidecar.shutdown().await;
+  /// A runner starts: its connection may start a holder again.
+  pub(crate) fn open(&self) {
+    let mut slot = locked(&self.shared.sidecar);
+    if matches!(*slot, Slot::Closed) {
+      *slot = Slot::Open;
     }
+  }
+
+  /// End every run, what finished runs left at work, and the holders
+  /// themselves, ones an earlier app left included; every run ends through
+  /// its sink. Nothing starts here afterwards until [`Self::open`].
+  pub(crate) async fn end(&self) -> Shutdown {
+    let shared = &self.shared;
+    shared.cool_dictation(None);
+    let slot = std::mem::replace(&mut *locked(&shared.sidecar), Slot::Closed);
+    let holder_root = &shared.settings.sidecar.holder_root;
+    let sidecar = match slot {
+      Slot::Serving(serving) => serving.sidecar,
+      Slot::Open | Slot::Closed => {
+        let mut settings = shared.settings.sidecar.clone();
+        if let Some(held) = HeldFor::read(holder_root) {
+          settings.api_origin = held.api_origin;
+        }
+        HarnessSidecar::spawn(settings)
+      }
+    };
+    let shutdown = sidecar.shutdown().await;
+    // What was found through the ended holder; the next one asks again.
+    locked(&shared.cache).clear();
+    shared
+      .changes
+      .send_modify(|version| *version = version.wrapping_add(1));
+    if shutdown == Shutdown::Ended {
+      HeldFor::forget(holder_root);
+    }
+    shutdown
   }
 }
 
 impl Shared {
   fn sidecar(&self) -> Option<HarnessSidecar> {
-    locked(&self.sidecar)
-      .as_ref()
-      .map(|(_origin, sidecar)| sidecar.clone())
+    let slot = locked(&self.sidecar);
+    match &*slot {
+      Slot::Serving(serving) => Some(serving.sidecar.clone()),
+      Slot::Open | Slot::Closed => None,
+    }
   }
 
   fn cached(&self, harness: Harness) -> Option<Cached> {
@@ -1083,6 +1182,7 @@ async fn refresh_reports(shared: Arc<Shared>, sidecar: HarnessSidecar) {
     tokio::select! {
       () = tokio::time::sleep(wait) => {}
       () = shared.refresh.notified() => {}
+      () = sidecar.stopping() => return,
     }
   }
 }
@@ -1158,7 +1258,7 @@ async fn probe(
     // harness that has none yet is unavailable, never missing.
     Err(error) => {
       tracing::warn!(target: LOG_TARGET, ?error, "a harness could not be probed");
-      if shared.cached(harness).is_none() {
+      if !sidecar.is_stopping() && shared.cached(harness).is_none() {
         shared.store(harness, Cached::new(probe_pending(harness), credentials));
       }
       ProbeResult {
@@ -1296,20 +1396,29 @@ impl HarnessHost for SidecarHarnessHost {
     self.shared.settings.sidecar.sidecar_version.clone()
   }
 
-  fn connecting(&self, api_base_url: &str) {
-    let Some(origin) = api_origin(api_base_url) else {
+  fn connecting(&self, account: ServedAccount<'_>) {
+    let Some(origin) = api_origin(account.api_base_url) else {
       tracing::warn!(target: LOG_TARGET, "the API base URL has no http(s) origin");
       return;
     };
     let mut slot = locked(&self.shared.sidecar);
-    if let Some((serving, _sidecar)) = slot.as_ref() {
-      if *serving != origin {
-        // The holder's MCP proxy forwards to one origin; runs for another
-        // API would be refused there, so the app keeps the first.
-        tracing::warn!(target: LOG_TARGET, "the runner connects to another API than the harness holder serves");
+    match &*slot {
+      Slot::Open => {}
+      Slot::Serving(serving) => {
+        if serving.origin != origin {
+          // The holder's MCP proxy forwards to one origin; runs for another
+          // API would be refused there, so the app keeps the first.
+          tracing::warn!(target: LOG_TARGET, "the runner connects to another API than the harness holder serves");
+        }
+        return;
       }
-      return;
+      Slot::Closed => return,
     }
+    HeldFor {
+      account: account.namespace.to_owned(),
+      api_origin: origin.clone(),
+    }
+    .write(&self.shared.settings.sidecar.holder_root);
     let mut settings = self.shared.settings.sidecar.clone();
     settings.api_origin.clone_from(&origin);
     let sidecar = HarnessSidecar::spawn(settings);
@@ -1337,16 +1446,18 @@ impl HarnessHost for SidecarHarnessHost {
         );
       }
     }
+    self.shared.watching.call_once(|| {
+      tokio::spawn(watch_linked_folders(Arc::clone(&self.shared)));
+      // A CLI installed or updated after the app started, or a sign-in or
+      // sign-out, is reported without waiting for the next periodic probe.
+      let shared = Arc::clone(&self.shared);
+      self
+        .shared
+        .harnesses
+        .on_install_settled(Arc::new(move || shared.refresh.notify_one()));
+    });
     tokio::spawn(refresh_reports(Arc::clone(&self.shared), sidecar.clone()));
-    tokio::spawn(watch_linked_folders(Arc::clone(&self.shared)));
-    // A CLI installed or updated after the app started, or a sign-in or
-    // sign-out, is reported without waiting for the next periodic probe.
-    let shared = Arc::clone(&self.shared);
-    self
-      .shared
-      .harnesses
-      .on_install_settled(Arc::new(move || shared.refresh.notify_one()));
-    *slot = Some((origin, sidecar));
+    *slot = Slot::Serving(Serving { origin, sidecar });
   }
 
   fn reattach(&self, runs: Vec<JournaledRun>) {

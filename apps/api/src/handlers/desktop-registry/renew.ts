@@ -16,6 +16,7 @@ import {
   probeDesktopCredential,
   renewDesktopCredential,
 } from "@/api/lib/business-registries/desktop/renewal";
+import { DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE } from "@/api/lib/business-registries/desktop/request-contract";
 import { userIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -66,8 +67,8 @@ const renewDesktopAccount = createSafeBoundedPublicHandler(
     if (!authorization?.startsWith("Bearer ")) {
       return Result.err(
         new HandlerError({
-          status: 401,
-          message: "Reconnect desktop to your account",
+          status: DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE.status,
+          message: DESKTOP_REGISTRY_UNKNOWN_TOKEN_RESPONSE.body.message,
         }),
       );
     }

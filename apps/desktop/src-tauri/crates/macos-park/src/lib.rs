@@ -217,6 +217,16 @@ pub use process_identity::parent_process_id;
 #[cfg(target_os = "windows")]
 pub use process_identity::{create_owner_only_pipe, named_pipe_client_process_id};
 
+#[cfg(target_os = "macos")]
+mod quit_event;
+#[cfg(target_os = "macos")]
+pub use quit_event::observe_quit_events;
+
+#[cfg(target_os = "windows")]
+mod windows_process_job;
+#[cfg(target_os = "windows")]
+pub use windows_process_job::{contain_process, end_contained};
+
 /// Why the operating system could not decode a recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemAudioError {
@@ -291,7 +301,8 @@ mod activation;
 #[cfg(target_os = "macos")]
 pub use activation::{
   ActivationRequest, ActivationReturn, EditingWindow, EditingWindowActivation,
-  InputActivationMonitor, install_input_activation, return_activation,
+  InputActivationMonitor, activate_for_dialog, install_input_activation,
+  return_activation,
 };
 
 #[cfg(target_os = "macos")]
