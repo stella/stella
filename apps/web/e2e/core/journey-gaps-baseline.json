@@ -1,5 +1,4 @@
 {
-  "queue:account-deletion-cleanup": "access",
   "queue:bilingual-translation-runs": "documents",
   "queue:document-deadline-scouts": "matters",
   "queue:document-descriptions": "documents",
