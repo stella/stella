@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import { classifyFailure, readFailureBrand } from "@stll/errors";
 
 import { LOCAL_RUN_MCP_MODE } from "@/api/handlers/chat/local-run-plan";
@@ -16,6 +17,7 @@ import {
   loadOfferedStaticMcpToolDefinitions,
   usableStaticMcpToolNames,
 } from "@/api/mcp/gateway/static-tool-visibility";
+import { plannedRunDocument } from "@/api/mcp/run-document-calls";
 
 /** One skill a run on the member's computer can load, as its prompt lists it. */
 export type LocalRunSkillTool = {
@@ -35,6 +37,8 @@ export type LocalRunMcpTools = {
 
 type LoadLocalRunMcpToolsOptions = {
   organizationId: SafeId<"organization">;
+  /** The document the turn's run may suggest changes to, once it starts. */
+  openDocument: ChatLocalRunDocument | null;
   /** The chat run the turn belongs to; it names the session, nothing is audited. */
   runId: string;
   userId: SafeId<"user">;
@@ -50,6 +54,7 @@ type LoadLocalRunMcpToolsOptions = {
  * tool or skill its MCP server would refuse.
  */
 export const loadLocalRunMcpTools = async ({
+  openDocument,
   organizationId,
   runId,
   userId,
@@ -88,7 +93,11 @@ export const loadLocalRunMcpTools = async ({
         stellaTools: usableStaticMcpToolNames(
           await loadOfferedStaticMcpToolDefinitions({
             audience: "model",
-            context,
+            // The run has no row yet, so what it will be bound to is told here.
+            context: {
+              ...context,
+              runDocumentCalls: plannedRunDocument(openDocument),
+            },
             mode: LOCAL_RUN_MCP_MODE,
             scopes: session.scopes,
           }),

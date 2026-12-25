@@ -24,6 +24,7 @@ import {
   listGatewayMcpToolDefinitions,
   toMcpTools,
 } from "@/api/mcp/gateway/list-tools";
+import { plannedRunDocument } from "@/api/mcp/run-document-calls";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
   DOCUMENTS_MCP_TOOL_DEFINITIONS,
@@ -485,6 +486,11 @@ describe("a tool served to agent runs beyond the published surface", () => {
           ...contextWith(["ares"]),
           featureAccessSnapshot: everyFeatureSnapshot,
           grantedScopes: STATIC_SCOPES,
+          runDocumentCalls: plannedRunDocument({
+            workspaceId: "018f0000-0000-7000-8000-000000000001",
+            entityId: "018f0000-0000-7000-8000-000000000002",
+            fileFieldId: "018f0000-0000-7000-8000-000000000003",
+          }),
           sessionCredentialType,
         });
         const listed = new Set(
@@ -544,6 +550,7 @@ describe("a tool served to agent runs beyond the published surface", () => {
       "remember",
       "search_library",
       "search_memory",
+      "suggest_changes",
     ]);
   });
 });

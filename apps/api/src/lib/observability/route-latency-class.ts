@@ -763,6 +763,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/chat/threads/:threadId/turns/:turnId/steer": "crud",
   "POST /v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer":
     "crud",
+  "POST /v1/chat/threads/:threadId/document-calls/:callId/answer": "crud",
+  "POST /v1/chat/threads/:threadId/document-calls/:callId/claim": "crud",
   "POST /v1/chat/tool-grants": "crud",
   "POST /v1/chat/browser-site-grants": "crud",
   "POST /v1/chat/workspaces/:workspaceId/file-thread": "crud",

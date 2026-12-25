@@ -184,6 +184,8 @@ import type { McpChatTurn, ReadRunChatScope } from "@/api/mcp/chat-facts";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
 import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
+import { createRunDocumentCalls } from "@/api/mcp/run-document-calls";
+import type { RunDocumentCalls } from "@/api/mcp/run-document-calls";
 import type {
   claimTemplatePersistenceRequest,
   fingerprintTemplatePersistenceRequest,
@@ -412,6 +414,8 @@ export type McpRequestContext = {
   readRunChatScope?: ReadRunChatScope | undefined;
   /** Whether that run may make a call its member approves (`memberApproval`). */
   admitRunCall?: AdmitAgentRunCall | undefined;
+  /** Changes to the document that run has open, made by the page showing it. */
+  runDocumentCalls?: RunDocumentCalls | undefined;
   /** The run such a call was admitted for, set for its handler alone. */
   runCall?: AdmittedAgentRunCall | undefined;
   /**
@@ -1082,6 +1086,11 @@ export const resolveMcpSessionContext = async (
           }),
           admitRunCall: async (call) =>
             await getDesktopRunnerControl().control.admitRunCall(call),
+          runDocumentCalls: createRunDocumentCalls({
+            ...getDesktopRunnerControl(),
+            owner: { organizationId, userId },
+            runId: session.credential.runId,
+          }),
           toolConfirmation: TOOL_CONFIRMATION.unavailable,
         }
       : {}),

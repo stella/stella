@@ -23,6 +23,7 @@ import {
   CHAT_TOOL_EXECUTOR,
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
 } from "@stll/api-contract/chat";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
   type ChatLocalRunNotice,
@@ -221,6 +222,8 @@ export type LocalRunContext = {
   /** Workspaces the run's MCP token may reach. */
   workspaceIds: readonly SafeId<"workspace">[];
   mcp: { serverName: string; url: string };
+  /** The document the turn's run may suggest changes to, if any. */
+  openDocument?: ChatLocalRunDocument | null;
   /** How long a reader waits for a ring before it reads again. */
   pollMs?: number;
   /**
@@ -290,6 +293,10 @@ export type LocalChatRun = {
   /** The same run, copying these files into its folder before it starts. */
   readonly withAttachments: (
     attachments: readonly LocalRunAttachment[],
+  ) => LocalChatRun;
+  /** The same run, able to suggest changes to this document. */
+  readonly withOpenDocument: (
+    document: ChatLocalRunDocument | null,
   ) => LocalChatRun;
   /** The same run, showing apps the turn's origin mints and accepts. */
   readonly withResourceOrigin: (origin: LocalRunAppIssuer) => LocalChatRun;
@@ -2978,6 +2985,7 @@ async function* startLocalRun({
     workspaceIds: context.workspaceIds,
     linkedFolderId: destination.linkedFolderId,
     chat: { threadId: context.chatThreadId, turnId: input.chatTurnId },
+    openDocument: context.openDocument ?? null,
   };
   const toWireMessages = (messages: readonly ModelMessage[]) =>
     // Copied to plain objects: the wire schema reads them as records.
@@ -3155,6 +3163,8 @@ const localChatRun = (
 ): LocalChatRun => ({
   harness: plan.type === "start" ? plan.target.harness : plan.harness,
   withAttachments: (next) => localChatRun(context, plan, next),
+  withOpenDocument: (openDocument) =>
+    localChatRun({ ...context, openDocument }, plan, attachments),
   withResourceOrigin: (resourceOrigin) =>
     localChatRun({ ...context, resourceOrigin }, plan, attachments),
   stream: (input) => {

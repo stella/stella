@@ -151,6 +151,7 @@ import {
 import type {
   LocalRunEditorText,
   LocalRunMatterScope,
+  LocalRunStellaTools,
 } from "@/api/handlers/chat/local-run-prompt";
 import type {
   LocalRunMcpTools,
@@ -174,6 +175,10 @@ import {
   scriptReadName,
   scriptReadRefParam,
 } from "@/api/handlers/chat/tools/execute/script-function-name";
+import {
+  SUGGEST_CHANGES_TOOL_NAME,
+  withoutTextRangeOperations,
+} from "@/api/handlers/chat/tools/folio-agent-tools";
 import type {
   RegistryReadToolName,
   RegistryWriteToolName,
@@ -2698,22 +2703,31 @@ const editableTextNotice = ({
 const editableBlockList = (label: string, { blocks }: EditableText): string =>
   [`${label}:`, "```json", promptJson(blocks), "```"].join("\n");
 
-/** The open document's text for a reader that has no edit operation to pin a
- *  block's hash, style or label to. */
-const localRunOpenText = ({ blockCount, blocks }: EditableText) => ({
-  blocks: blocks.map(({ blockId, kind, text }) => ({ blockId, kind, text })),
+/** The open document's text for a reader of it; what an edit operation pins a
+ *  block by is there only for a run that has one. */
+const localRunOpenText = (
+  { blockCount, blocks }: EditableText,
+  use: "read" | "suggest_changes" = "read",
+) => ({
+  blocks:
+    use === "suggest_changes"
+      ? blocks
+      : blocks.map(({ blockId, kind, text }) => ({ blockId, kind, text })),
   blockCount,
   blockTextMaxChars: ACTIVE_DOCX_EDIT_BLOCK_TEXT_MAX_CHARS,
 });
 
-const localRunEditorText = ({
-  docxEditSnapshot,
-  supportsDocxEdits,
-}: ActiveFilePromptContext): LocalRunEditorText => {
+const localRunEditorText = (
+  { docxEditSnapshot, supportsDocxEdits }: ActiveFilePromptContext,
+  tools: LocalRunStellaTools,
+): LocalRunEditorText => {
   if (docxEditSnapshot !== undefined) {
     return {
       type: "listed",
-      text: localRunOpenText(editableText(docxEditSnapshot)),
+      text: localRunOpenText(
+        editableText(docxEditSnapshot),
+        tools.has(SUGGEST_CHANGES_TOOL_NAME) ? "suggest_changes" : "read",
+      ),
     };
   }
   return { type: supportsDocxEdits === true ? "unseen" : "none" };
@@ -2829,12 +2843,6 @@ type BuildActiveDocxEditPromptProps = {
   toolAvailability: ChatToolAvailability;
 };
 
-/** They take a text range only the open file's `find_text` tool returns. */
-const TEXT_RANGE_OPERATION_TYPES: ReadonlySet<string> = new Set([
-  "replaceRange",
-  "commentOnRange",
-]);
-
 /** What `suggest_changes` queues, less the operations this turn cannot aim. */
 const describeQueuedDocxOperations = ({
   folioAgentDocTools,
@@ -2844,14 +2852,7 @@ const describeQueuedDocxOperations = ({
       DOCX_SUGGESTION_SURFACE.fileOverlay
     ];
   return describeSuggestChangesCapabilities(
-    folioAgentDocTools
-      ? options
-      : {
-          ...options,
-          operationTypes: options.operationTypes.filter(
-            (type) => !TEXT_RANGE_OPERATION_TYPES.has(type),
-          ),
-        },
+    folioAgentDocTools ? options : withoutTextRangeOperations(options),
   );
 };
 
@@ -5099,11 +5100,12 @@ export const buildActiveFileSection = ({
     case "local_run":
       return buildLocalRunActiveFilePrompt({
         citationParts: activeFileCitationParts(activeFile, "reads_files"),
-        editor: localRunEditorText(activeFile),
+        editor: localRunEditorText(activeFile, promptTarget.stellaTools),
         entityId: activeFile.entityId,
         fileName: activeFile.fileName,
         maxChars,
         openFile: promptTarget.openFile ?? null,
+        stellaWrites: promptTarget.stellaWrites,
         tools: promptTarget.stellaTools,
         workspaceId,
       });

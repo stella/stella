@@ -213,6 +213,7 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
     // reads them.
     const { skillTools, stellaTools } = (
       await loadLocalRunMcpTools({
+        openDocument: null,
         organizationId,
         runId,
         userId,

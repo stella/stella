@@ -187,6 +187,24 @@ export const createFolioAgentDocTools = () => {
 export const HARD_PAGE_BREAK_RULE =
   'An insert with `hardPageBreak` still needs `text`, set to "".';
 
+/** They take a text range only the open file's `find_text` tool returns. */
+const TEXT_RANGE_OPERATION_TYPES: ReadonlySet<string> = new Set([
+  "replaceRange",
+  "commentOnRange",
+]);
+
+/** A surface's operations for a caller that has no `find_text`. */
+export const withoutTextRangeOperations = <TType extends string>(options: {
+  operationTypes: readonly TType[];
+  reviewMeta: "required" | "optional";
+  maxOperations: number;
+}) => ({
+  ...options,
+  operationTypes: options.operationTypes.filter(
+    (type) => !TEXT_RANGE_OPERATION_TYPES.has(type),
+  ),
+});
+
 /**
  * The `suggest_changes` tool shaped for one review surface. Queue-only on
  * both client surfaces (the bridge never writes), hence no approval gate:
@@ -194,10 +212,16 @@ export const HARD_PAGE_BREAK_RULE =
  * approval click. `chat-tools.ts` relaxes the contract's `mutation` policy
  * to `internal` for exactly this registration.
  */
-export const createSuggestChangesTools = (surface: DocxSuggestionSurface) => {
-  const definitions = getFolioToolDefinitions({
-    suggestChanges: DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface],
-  });
+export const createSuggestChangesTools = (
+  surface: DocxSuggestionSurface,
+  { textRanges = "offered" }: { textRanges?: "offered" | "withheld" } = {},
+) => {
+  const surfaceOptions = DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface];
+  const suggestChanges =
+    textRanges === "offered"
+      ? surfaceOptions
+      : withoutTextRangeOperations(surfaceOptions);
+  const definitions = getFolioToolDefinitions({ suggestChanges });
 
   const definition = requireFolioToolDefinition(
     definitions,
@@ -217,7 +241,7 @@ export const createSuggestChangesTools = (surface: DocxSuggestionSurface) => {
     [SUGGEST_CHANGES_TOOL_NAME]: toolDefinition({
       name: SUGGEST_CHANGES_TOOL_NAME,
       description: `Propose edits to the document body only for human review. Copy block ids and precondition.blockContentHash from the latest document snapshot. Nothing is applied until accepted.
-${describeSuggestChangesCapabilities(DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface])}${surface === DOCX_SUGGESTION_SURFACE.fileOverlay ? `\n${HARD_PAGE_BREAK_RULE}` : ""}`,
+${describeSuggestChangesCapabilities(suggestChanges)}${surface === DOCX_SUGGESTION_SURFACE.fileOverlay ? `\n${HARD_PAGE_BREAK_RULE}` : ""}`,
       inputSchema: {
         ...inputSchema,
         properties: {

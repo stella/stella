@@ -6,6 +6,8 @@ import deleteBrowserSiteNote from "@/api/handlers/chat/browser-site-notes/delete
 import listBrowserSiteNotes from "@/api/handlers/chat/browser-site-notes/list";
 import deleteBrowserSiteNotesSite from "@/api/handlers/chat/browser-site-notes/sites/delete";
 import getDecisionChatThread from "@/api/handlers/chat/decision-threads/get";
+import answerDocumentCall from "@/api/handlers/chat/document-calls/answer";
+import claimDocumentCall from "@/api/handlers/chat/document-calls/claim";
 import createMessageExport from "@/api/handlers/chat/export/create";
 import forkThread from "@/api/handlers/chat/fork/create";
 import getModelOptions from "@/api/handlers/chat/get-model-options";
@@ -170,6 +172,12 @@ export const chatRoute = routes(
     "/threads/:threadId/turns/:turnId/steer": { POST: steerTurn },
     "/threads/:threadId/turns/:turnId/requests/:requestId/answer": {
       POST: answerTurnRequest,
+    },
+    "/threads/:threadId/document-calls/:callId/claim": {
+      POST: claimDocumentCall,
+    },
+    "/threads/:threadId/document-calls/:callId/answer": {
+      POST: answerDocumentCall,
     },
     "/threads/:threadId/messages/:messageId/local-files/undo": {
       GET: readLocalFilesUndo,

@@ -731,6 +731,15 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "stream",
   },
+  // Keyed by the page's claim: a repeat gets the same call, or is told taken.
+  "POST /v1/chat/threads/:threadId/document-calls/:callId/claim": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/chat/threads/:threadId/document-calls/:callId/answer": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   // An answer is keyed by its request: a repeat replays its receipt.
   "POST /v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer": {
     type: "non-replay",

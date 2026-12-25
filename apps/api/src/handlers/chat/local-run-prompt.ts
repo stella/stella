@@ -5,6 +5,10 @@ import {
   CHAT_ENTITY_HREF_TEMPLATE,
   CHAT_WORKSPACE_HREF_TEMPLATE,
 } from "@stll/api-contract";
+import {
+  CHAT_LOCAL_RUN_STELLA_WRITES,
+  type ChatLocalRunStellaWrites,
+} from "@stll/api-contract/chat-run-target";
 import { desktopRunnerAttachmentPath } from "@stll/api-contract/desktop-runner";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 
@@ -222,6 +226,21 @@ const NO_EDITING_TOOL =
   "You have no tool here that changes it, puts suggestions or tracked changes into the editor, or adds comments. Never say or imply that you did.";
 const WORDING_IN_ANSWER =
   "When the user asks for a change, give the exact wording in your answer: for each place, quote the current text and write the text to replace it with, dependent places included (totals, defined names, dates, cross-references), so that the user can make the change in the editor.";
+const COPY_BESIDE_SUGGESTIONS =
+  "Only when the user asks for a separate file, make it in the outputs/ folder and say that it is a copy.";
+
+/** How a run that is served `suggest_changes` changes the open document. */
+const suggestChangesSection = (
+  suggestChanges: string,
+  stellaWrites: ChatLocalRunStellaWrites,
+) => `Call ${suggestChanges} when the user asks for a change to it (edit, rewrite, correct, redline, proofread, comment on a passage) or confirms one you proposed. A question, or a request for findings or an opinion, gets an answer in text and no call.
+Aim each operation at a \`blockId\` from OPEN DOCUMENT TEXT below and pass its \`blockContentHash\` as \`precondition.blockContentHash\`, both verbatim. You cannot change a paragraph that is not listed. Of one whose listed text is cut, change only words you can see, never the whole paragraph. Put all changes of one request in one call, dependent places included (totals, defined names, dates, cross-references).
+${
+  stellaWrites === CHAT_LOCAL_RUN_STELLA_WRITES.asks
+    ? "The user is asked to allow the call. stella then puts"
+    : "The call runs without asking the user first. stella puts"
+} the changes into the review list beside the document, where the user accepts or rejects each: accepted ones become tracked changes and comments. So say that suggestions wait for review, never that the document was changed, and only when the call returned \`waiting_for_review\` (or, for a part, \`partly_waiting_for_review\`); name the operations the editor skipped. When the call is refused, tell the user why and do what its hint says.
+You have no tool here that reads the document's existing tracked changes or comments, answers comments, or accepts changes: say so when asked. Editing the file in your folder does not change the open document.`;
 const COPY_IN_OUTPUTS =
   "When the user wants a changed file, make it as a separate file in the outputs/ folder and say that it is a copy: the open document stays as it is.";
 
@@ -415,6 +434,7 @@ type LocalRunActiveFileOptions = {
   maxChars: number;
   /** Null when the run gets no version of it (`openFileForLocalRun`). */
   openFile: LocalRunOpenFile | null;
+  stellaWrites: ChatLocalRunStellaWrites;
   tools: LocalRunStellaTools;
   workspaceId: SafeId<"workspace">;
 };
@@ -426,12 +446,14 @@ export const buildLocalRunActiveFilePrompt = ({
   fileName,
   maxChars,
   openFile,
+  stellaWrites,
   tools,
   workspaceId,
 }: LocalRunActiveFileOptions): string => {
   const readContent = servedTool(tools, "read_content_across_matters");
   const listDocuments = servedTool(tools, "list_documents");
   const searchMatters = servedTool(tools, "search_across_matters");
+  const suggestChanges = servedTool(tools, "suggest_changes");
   return fitPromptParts({
     maxChars,
     parts: [
@@ -442,7 +464,11 @@ export const buildLocalRunActiveFilePrompt = ({
       'DEFAULT SCOPE: While an active file is set, treat it as the sole subject of any open-ended question ("what\'s going on", "summarize this", "what does it say", "explain", and similar), and answer ONLY from that file. For an e-mail, its attachments are part of this scope: when the answer depends on one, read it by the document id the e-mail\'s read returned and cite that document for its contents.',
       joinLines(openFileLines({ editor, entityId, openFile, readContent })),
       ...citationParts,
-      `CHANGING THE OPEN DOCUMENT: ${NO_EDITING_TOOL} ${WORDING_IN_ANSWER} ${COPY_IN_OUTPUTS}`,
+      `CHANGING THE OPEN DOCUMENT: ${
+        suggestChanges === null || editor.type !== "listed"
+          ? `${NO_EDITING_TOOL} ${WORDING_IN_ANSWER} ${COPY_IN_OUTPUTS}`
+          : `${suggestChangesSection(suggestChanges, stellaWrites)} ${COPY_BESIDE_SUGGESTIONS}`
+      }`,
       listDocuments === null || readContent === null
         ? ""
         : `Do NOT read the matter's other files for these open-ended questions. Widen the scope to the rest of the matter ONLY when the user explicitly asks (e.g., "compare with the other contracts", "search across the matter", or names another document). Then call ${listDocuments} with \`${MATTER_ID}: "${workspaceId}"\` (paginated) to find the other files, and read each with ${readContent}.${

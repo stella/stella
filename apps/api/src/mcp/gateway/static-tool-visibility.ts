@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { BoundedLruCache } from "@stll/collation";
 
+import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import {
   hasLawReadScope,
   LAW_READ_SCOPE,
@@ -228,6 +229,16 @@ export const listOfferedStaticMcpToolDefinitions = ({
     : staticDefinitions;
 };
 
+/** The tool that changes a run's open document is offered to a run with one. */
+const withoutUnboundDocumentTool = async (
+  { runDocumentCalls }: McpRequestResources,
+  offered: readonly McpToolDefinition[],
+): Promise<readonly McpToolDefinition[]> =>
+  !offered.some(({ name }) => name === SUGGEST_CHANGES_TOOL_NAME) ||
+  ((await runDocumentCalls?.readDocument())?.unwrap() ?? null) !== null
+    ? offered
+    : offered.filter(({ name }) => name !== SUGGEST_CHANGES_TOOL_NAME);
+
 /**
  * {@link listOfferedStaticMcpToolDefinitions} for a live session: the
  * organization's reachable registries are loaded (settings read and credential
@@ -237,7 +248,10 @@ export const listOfferedStaticMcpToolDefinitions = ({
 export const loadOfferedStaticMcpToolDefinitions = async (
   options: OfferedStaticMcpToolOptions,
 ): Promise<readonly McpToolDefinition[]> => {
-  const offered = listOfferedStaticMcpToolDefinitions(options);
+  const offered = await withoutUnboundDocumentTool(
+    options.context,
+    listOfferedStaticMcpToolDefinitions(options),
+  );
   if (
     options.mode !== "default" ||
     !offered.some(
