@@ -664,3 +664,73 @@ test("encrypted configuration schema accepts catalog defaults without custom ove
     }),
   ).toBe(true);
 });
+
+describe("the id of a stored key", () => {
+  const key = { apiKey: "fixture-key", apiKeyId: "fixture-id" };
+  const providers = [
+    ...(["google", "openrouter", "openai", "bedrock", "mistral"] as const).map(
+      (provider) => ({ ...key, provider, region: "global" as const }),
+    ),
+    { ...key, provider: "anthropic", region: "global" },
+    {
+      ...key,
+      provider: "azure_foundry",
+      baseURL: "https://example.openai.azure.com/openai",
+      deployments: [{ name: "chat-prod", family: "openai" }],
+    },
+    {
+      ...key,
+      provider: "openai_compatible",
+      baseURL: "https://models.example.com/v1",
+      models: [
+        {
+          id: "local-chat",
+          toolCalling: "supported",
+          replyStart: "answer",
+          contextWindowTokens: 32_768,
+        },
+      ],
+    },
+    {
+      ...key,
+      provider: "huggingface",
+      baseURL: "https://endpoint.example.com/v1",
+    },
+  ] satisfies OrgAIConfig["providers"];
+  const decisions = [
+    { ...key, provider: "typesafe", modelId: "decision-model" },
+    { ...key, provider: "openai", region: "eu", modelId: "gpt-6-luna" },
+  ] satisfies OrgAIConfig["decision"][];
+
+  test("is read with every provider and decision model", async () => {
+    const organizationId = toSafeId<"organization">("org_stored_key_ids");
+    for (const decision of decisions) {
+      const config = { providers, overrideModels: null, decision };
+      const { ciphertext, iv } = await encryptAIConfig(organizationId, config);
+      expect(
+        (await decryptAIConfig(organizationId, ciphertext, iv)).unwrap(),
+      ).toEqual(config);
+    }
+  });
+
+  test("opens no provider or decision model to another field", () => {
+    for (const provider of providers) {
+      expect(
+        isOrgAIConfig({
+          providers: [{ ...provider, keyId: "fixture-id" }],
+          overrideModels: null,
+          decision: null,
+        }),
+      ).toBe(false);
+    }
+    for (const decision of decisions) {
+      expect(
+        isOrgAIConfig({
+          providers,
+          overrideModels: null,
+          decision: { ...decision, keyId: "fixture-id" },
+        }),
+      ).toBe(false);
+    }
+  });
+});
