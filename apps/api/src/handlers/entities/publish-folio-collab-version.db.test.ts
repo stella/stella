@@ -27,6 +27,7 @@ import { createTestClock, settledWithin } from "@stll/test-kit";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
+  desktopEditSessions,
   entities,
   entityVersions,
   fields,
@@ -74,6 +75,7 @@ import type {
   TestDatabaseTransaction,
 } from "@/api/tests/security/test-utils";
 
+import { openDesktopEditSessionHandler } from "./open-desktop-edit-session";
 import publishFolioCollabVersion from "./publish-folio-collab-version";
 import restoreVersion from "./versions/restore";
 import uploadVersion from "./versions/upload";
@@ -951,6 +953,136 @@ describe("a new version of a document edited together", () => {
 
     expect((await readDocument(room)).versions).toHaveLength(2);
     expect((await readRoom(room)).generation).toBe(GENERATION);
+  });
+});
+
+const openDraft = async (room: Room, onExpiry?: "finalize") =>
+  await Result.gen(() =>
+    openDesktopEditSessionHandler({
+      ...memberOf(room),
+      body: {
+        entityId: room.entityId,
+        onExpiry,
+        propertyId: room.propertyId,
+      },
+      source: { kind: "background", reason: "shared edit test" },
+    }),
+  );
+
+const openInWord = async (room: Room) => await openDraft(room);
+
+const readSessions = async ({ entityId }: Room) =>
+  await testDb
+    .select({
+      baseVersionId: desktopEditSessions.baseVersionId,
+      status: desktopEditSessions.status,
+    })
+    .from(desktopEditSessions)
+    .where(eq(desktopEditSessions.entityId, entityId));
+
+const joinNow = async ({ roomId }: Room) => {
+  await testDb
+    .update(folioCollabRooms)
+    .set({ lastActivityAt: sql`now()` })
+    .where(eq(folioCollabRooms.id, roomId));
+};
+
+describe("opening in Word a document edited together", () => {
+  test.each([
+    {
+      message: expect.stringContaining("active edit session"),
+      prepare: async (room: Room) => {
+        await leaveUnsavedText(room);
+        await joinNow(room);
+      },
+      state: "someone is typing in",
+    },
+    {
+      message: expect.stringContaining("unsaved changes"),
+      prepare: leaveUnsavedText,
+      state: "holds unsaved text",
+    },
+  ])(
+    "is refused while the shared edit $state, which can still save",
+    async ({ message, prepare }) => {
+      const room = await openRoom();
+      const neighbour = await openRoom();
+      await publish(room, Bun.randomUUIDv7());
+      await saveCheckpoint(room, laterBytes);
+      await prepare(room);
+      const before = await readRoom(room);
+
+      expect(await openInWord(room)).toMatchObject({
+        error: { code: "edit_session_open", message, status: 409 },
+      });
+
+      expect(await readSessions(room)).toEqual([]);
+      expect(await readRoom(room)).toEqual(before);
+      expect(await openInWord(neighbour)).toMatchObject({ status: "ok" });
+      expect(
+        await publish(room, Bun.randomUUIDv7(), {
+          expectedSha256Hex: sha256Hex(laterBytes),
+        }),
+      ).toMatchObject({ versionNumber: 3 });
+    },
+  );
+
+  test("goes ahead over a saved shared edit, which stays as it is until the draft is saved", async () => {
+    const room = await openRoom();
+    await publish(room, Bun.randomUUIDv7());
+    await saveUnchangedText(room);
+    const before = await readRoom(room);
+
+    expect(await openInWord(room)).toMatchObject({
+      status: "ok",
+      value: { baseVersionNumber: 2 },
+    });
+
+    expect(await readSessions(room)).toEqual([
+      { baseVersionId: (await readDocument(room)).current, status: "open" },
+    ]);
+    expect(await readRoom(room)).toEqual(before);
+  });
+
+  test("a draft left open is picked up again only once the shared edit is saved", async () => {
+    const room = await openRoom();
+    await publish(room, Bun.randomUUIDv7());
+    const { current } = await readDocument(room);
+    const draftId = createSafeId<"desktopEditSession">();
+    await testDb.insert(desktopEditSessions).values({
+      id: draftId,
+      workspaceId: room.workspaceId,
+      entityId: room.entityId,
+      propertyId: room.propertyId,
+      baseVersionId: current,
+      createdBy: ids.userA1,
+      fileType: "docx",
+      fileName: UPLOADED_NAME,
+      checkpointFileId: createSafeId<"userFile">(),
+      checkpointSha256Hex: sha256Hex(uploadedBytes),
+      checkpointSizeBytes: uploadedBytes.byteLength,
+      checkpointUpdatedAt: new Date("2026-11-01T00:00:00Z"),
+      onExpiry: "finalize",
+      sessionTokenHash: "0".repeat(64),
+      tokenExpiresAt: new Date("2026-11-01T00:02:00Z"),
+    });
+    const text = await leaveUnsavedText(room);
+
+    expect(await openDraft(room, "finalize")).toMatchObject({
+      error: { code: "edit_session_open", status: 409 },
+    });
+    expect(await readSessions(room)).toEqual([
+      { baseVersionId: current, status: "open" },
+    ]);
+
+    await testDb
+      .update(folioCollabRooms)
+      .set({ savedSnapshotCut: { versionId: current, sha256Hex: text } })
+      .where(eq(folioCollabRooms.id, room.roomId));
+    expect(await openDraft(room, "finalize")).toMatchObject({
+      status: "ok",
+      value: { resumedFromCheckpoint: true, sessionId: draftId },
+    });
   });
 });
 

@@ -1172,7 +1172,7 @@ type DecideFolioCollabRoomsOnReplaceOptions = {
   currentVersionId: SafeId<"entityVersion"> | null;
 };
 
-type FolioCollabRoomsOnReplace =
+export type FolioCollabRoomsOnReplace =
   | { type: "editing" }
   | { type: "unsaved" }
   | { type: "replaceable"; move: SavedFolioCollabRoom[] };
