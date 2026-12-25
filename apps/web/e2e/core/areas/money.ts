@@ -17,8 +17,12 @@ const tags = {
   invoiceClientLink: "@core-invoice-client-link",
   draftInvoiceEdit: "@core-draft-invoice-edit",
   timeTimer: "@core-time-timer",
+  timeCosts: "@core-time-costs",
 } as const;
 
+const reportedMatters = v.object({
+  rows: v.array(v.object({ rowId: v.string() })),
+});
 const expenseList = v.object({ items: v.array(v.object({ id: v.string() })) });
 
 export const moneyArea = {
@@ -38,6 +42,9 @@ export const moneyArea = {
     [tags.invoiceClientLink]: { screens: ["/invoice-link"] },
     [tags.draftInvoiceEdit]: {
       screens: ["/workspaces/$workspaceId/invoices"],
+    },
+    [tags.timeCosts]: {
+      screens: ["/workspaces/$workspaceId/expenses", "/time/report"],
     },
   },
   required: {
@@ -178,6 +185,20 @@ export const moneyArea = {
       "navigation",
       "time-entry",
     ],
+    // Two first replies are lost, so their replays stand for them.
+    [tags.timeCosts]: [
+      "accept-suggestion",
+      "navigation",
+      "time-entry",
+      "navigation",
+      "record-expense",
+      "expenses",
+      "update-expense",
+      "navigation",
+      "expenses",
+      "navigation",
+      "time-report",
+    ],
   },
   writes: {
     "log-time": {
@@ -187,6 +208,25 @@ export const moneyArea = {
         target: "timeEntryId",
         id: responseId(
           "id" satisfies keyof ApiOk<"v1/time-entries/:workspaceId", "put">,
+        ),
+      },
+    },
+    // Only an accepted suggestion becomes a time entry, which its reply names.
+    "accept-suggestion": {
+      pattern:
+        /^POST \/v1\/time-entries\/(?<workspaceId>[^/]+)\/suggestions\/decisions$/u,
+      domain: "time-entries",
+      body: v.pipe(
+        v.object({ decision: v.object({ type: v.literal("accept") }) }),
+        v.transform(() => ({})),
+      ),
+      creates: {
+        target: "timeEntryId",
+        id: responseId(
+          "timeEntryId" satisfies keyof ApiOk<
+            "v1/time-entries/:workspaceId/suggestions/decisions",
+            "post"
+          >,
         ),
       },
     },
@@ -398,6 +438,18 @@ export const moneyArea = {
     "time-entry": {
       pattern:
         /^GET \/v1\/time-entries\/(?<workspaceId>[^/]+)\/(?<timeEntryId>[^/]+)$/u,
+    },
+    "time-report": {
+      pattern: /^GET \/v1\/time-entries\/report$/u,
+      accepts: ({ value, targets }) => {
+        const report = v.safeParse(reportedMatters, value);
+        return (
+          report.success &&
+          report.output.rows.some(
+            ({ rowId }) => rowId === targets.get("workspaceId"),
+          )
+        );
+      },
     },
     invoice: {
       pattern:
