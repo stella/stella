@@ -69,10 +69,7 @@ export type CalendarTask = Awaited<
   ReturnType<typeof fetchCalendarTasks>
 >[number];
 
-export const calendarTasksOptions = (
-  key: CalendarTasksKey,
-  organizationId: string,
-) =>
+export const calendarTasksOptions = (key: CalendarTasksKey) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: calendarTasksKeys.range(key),
@@ -87,6 +84,6 @@ export const calendarTasksOptions = (
         RESOURCE_TYPE.PROPERTY,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
-      organizationReads: { organizationId, resources: [RESOURCE_TYPE.USER] },
+      organizationReads: [RESOURCE_TYPE.USER],
     },
   );

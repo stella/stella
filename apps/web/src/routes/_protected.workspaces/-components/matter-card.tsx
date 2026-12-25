@@ -30,7 +30,6 @@ import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { TeamAvatars } from "@/features/workspaces/team-avatars";
 import { useFormatter } from "@/i18n/formatting-context";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { draggable } from "@/lib/drag-and-drop/element-registration";
 import { useOrganizationCalendar } from "@/lib/organization/organization-today";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
@@ -77,7 +76,6 @@ export const MatterCard = ({
   hideClientName,
 }: MatterCardProps) => {
   const t = useTranslations();
-  const user = useAuthenticatedUser();
   const showMatterNumber = useMatterNumberingEnabled();
   const cardRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -87,11 +85,10 @@ export const MatterCard = ({
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const previewQuery = useQuery({
-    ...overviewOptions({
-      workspaceId: workspace.id,
-      organizationId: user.activeOrganizationId,
-    }),
-    enabled: matterCardPreviewEnabled(workspace.status, previewEnabled),
+    ...overviewOptions(workspace.id),
+    // Only while it is on screen: a change must not read every card again
+    // whose preview was once open.
+    enabled: matterCardPreviewEnabled(workspace.status, previewOpen),
   });
   const previewView = queryView(previewQuery);
   const preview = previewView.type === "items" ? previewView.items : undefined;

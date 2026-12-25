@@ -308,9 +308,6 @@ export const legalListActivityOptions = ({
       resources: [RESOURCE_TYPE.LEGAL_LIST, RESOURCE_TYPE.ENTITY],
       scope: { type: "workspace", workspaceId },
       // Each entry names who acted.
-      organizationReads: {
-        organizationId: viewer.organizationId,
-        resources: [RESOURCE_TYPE.USER],
-      },
+      organizationReads: [RESOURCE_TYPE.USER],
     },
   );

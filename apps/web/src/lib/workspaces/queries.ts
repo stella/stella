@@ -127,11 +127,9 @@ export type MatterActivityActor = Awaited<
 const getInitialMatterActivityActorCursor = (): string | undefined => undefined;
 
 export const overviewActivityActorsOptions = ({
-  organizationId,
   search,
   workspaceId,
 }: {
-  organizationId: string;
   search: string;
   workspaceId: string;
 }) =>
@@ -166,14 +164,11 @@ export const overviewActivityActorsOptions = ({
         RESOURCE_TYPE.WORKSPACE,
       ],
       scope: { type: "workspace", workspaceId },
-      organizationReads: {
-        organizationId,
-        resources: [
-          RESOURCE_TYPE.CONTACT,
-          RESOURCE_TYPE.USER,
-          RESOURCE_TYPE.WORKSPACE,
-        ],
-      },
+      organizationReads: [
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
     },
   );
 
@@ -343,10 +338,7 @@ export const workspaceActivityOptions = ({
         RESOURCE_TYPE.CHAT_THREAD,
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
-      organizationReads: {
-        organizationId: activeOrganizationId,
-        resources: [RESOURCE_TYPE.CHAT_THREAD],
-      },
+      organizationReads: [RESOURCE_TYPE.CHAT_THREAD],
     },
   );
 
@@ -363,13 +355,7 @@ export const invalidateWorkspaceActivity = async (
     }),
   ]);
 
-export const overviewOptions = ({
-  workspaceId,
-  organizationId,
-}: {
-  workspaceId: string;
-  organizationId: string;
-}) =>
+export const overviewOptions = (workspaceId: string) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: workspacesKeys.overview(workspaceId),
@@ -390,10 +376,7 @@ export const overviewOptions = ({
         RESOURCE_TYPE.FIELD,
       ],
       scope: { type: "workspace", workspaceId },
-      organizationReads: {
-        organizationId,
-        resources: [RESOURCE_TYPE.USER],
-      },
+      organizationReads: [RESOURCE_TYPE.USER],
     },
   );
 
@@ -441,13 +424,10 @@ export const overviewActivityOptions = ({
         RESOURCE_TYPE.WORKSPACE,
       ],
       scope: { type: "workspace", workspaceId },
-      organizationReads: {
-        organizationId: viewer.organizationId,
-        resources: [
-          RESOURCE_TYPE.CONTACT,
-          RESOURCE_TYPE.USER,
-          RESOURCE_TYPE.WORKSPACE,
-        ],
-      },
+      organizationReads: [
+        RESOURCE_TYPE.CONTACT,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
     },
   );

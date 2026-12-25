@@ -71,21 +71,17 @@ const taskReaders = () => {
     taskDetailOptions({
       workspaceId,
       taskId,
-      organizationId: "organization-a",
     }),
   );
-  const calendar = observe(
-    calendarTasksOptions(calendarInput(workspaceId), "organization-a"),
-  );
+  const calendar = observe(calendarTasksOptions(calendarInput(workspaceId)));
   const otherDetail = observe(
     taskDetailOptions({
       workspaceId: otherWorkspaceId,
       taskId,
-      organizationId: "organization-a",
     }),
   );
   const otherCalendar = observe(
-    calendarTasksOptions(calendarInput(otherWorkspaceId), "organization-a"),
+    calendarTasksOptions(calendarInput(otherWorkspaceId)),
   );
   const invoice = observe(
     invoiceByIdOptions(ownerGrant(BILLING_MATTER_READ_PERMISSION), {
@@ -236,16 +232,13 @@ for (const { name, read } of [
         taskDetailOptions({
           workspaceId,
           taskId,
-          organizationId: "organization-a",
         }),
       ),
   },
   {
     name: "calendar",
     read: async (client: QueryClient) =>
-      await client.query(
-        calendarTasksOptions(calendarInput(workspaceId), "organization-a"),
-      ),
+      await client.query(calendarTasksOptions(calendarInput(workspaceId))),
   },
 ]) {
   test(`cancelling the ${name} query aborts its actual API transport`, async () => {

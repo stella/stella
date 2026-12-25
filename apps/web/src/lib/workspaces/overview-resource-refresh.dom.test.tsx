@@ -50,6 +50,8 @@ Object.assign(globalThis, { EventSource: OverviewEventSource });
 const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { CancelledError, QueryClient, QueryClientProvider, QueryObserver } =
   await import("@tanstack/react-query");
+const { captureSessionQueryOwner } =
+  await import("@/lib/account/auth-query-owner");
 const { updateUserResource } = await import("@/lib/account/update-user");
 const { rootKeys } = await import("@/lib/auth-query-options");
 const { ROUTE_QUERY_STALE_TIME_MS } = await import("@/lib/react-query");
@@ -106,10 +108,15 @@ const fixture = (
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  client.setQueryData(rootKeys.session, {
-    user: { id: USER },
-    session: { activeOrganizationId: ORGANIZATION },
-  });
+  const enter = (organizationId: string) => {
+    client.setQueryData(rootKeys.session, {
+      user: { id: USER },
+      session: { activeOrganizationId: organizationId },
+    });
+    expect(captureSessionQueryOwner(client)?.organizationId).toBe(
+      organizationId,
+    );
+  };
   const subscriptions: (() => void)[] = [];
   const reads = new Map<string, number>();
   let name = "Before";
@@ -147,15 +154,13 @@ const fixture = (
   );
   const observe = ({
     workspaceId,
-    organizationId,
     active = true,
   }: {
     workspaceId: string;
-    organizationId: string;
     active?: boolean;
   }) => {
     const options = {
-      ...overviewOptions({ workspaceId, organizationId }),
+      ...overviewOptions(workspaceId),
       initialData: snapshot("Before"),
       staleTime: Infinity,
     };
@@ -172,22 +177,16 @@ const fixture = (
       stale: () => client.getQueryState(options.queryKey)?.isInvalidated,
     };
   };
+  // Read while the same person was in another organization.
+  enter("foreign-organization");
+  const foreign = observe({ workspaceId: FOREIGN_WORKSPACE });
+  enter(ORGANIZATION);
   return {
     client,
-    own: observe({ workspaceId: WORKSPACE, organizationId: ORGANIZATION }),
-    sameOrganization: observe({
-      workspaceId: OTHER_WORKSPACE,
-      organizationId: ORGANIZATION,
-    }),
-    foreign: observe({
-      workspaceId: FOREIGN_WORKSPACE,
-      organizationId: "foreign-organization",
-    }),
-    inactive: observe({
-      workspaceId: INACTIVE_WORKSPACE,
-      organizationId: ORGANIZATION,
-      active: false,
-    }),
+    own: observe({ workspaceId: WORKSPACE }),
+    sameOrganization: observe({ workspaceId: OTHER_WORKSPACE }),
+    foreign,
+    inactive: observe({ workspaceId: INACTIVE_WORKSPACE, active: false }),
     change: () => {
       name = "After";
     },
@@ -329,10 +328,7 @@ test.each(["entity", "reconnect"])(
 );
 
 test("overview identity, freshness and transport cancellation stay unchanged", async () => {
-  const options = overviewOptions({
-    workspaceId: WORKSPACE,
-    organizationId: ORGANIZATION,
-  });
+  const options = overviewOptions(WORKSPACE);
   expect([...options.queryKey]).toEqual(workspacesKeys.overview(WORKSPACE));
   expect(options.staleTime).toBe(ROUTE_QUERY_STALE_TIME_MS);
   const client = new QueryClient({

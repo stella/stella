@@ -117,14 +117,11 @@ export const entityViewRowsOptions = ({
       ],
       // A row names its assignees while they are members. Every
       // window lists signals, which change through the organization.
-      organizationReads: {
-        organizationId,
-        resources: [
-          RESOURCE_TYPE.USER,
-          RESOURCE_TYPE.ORGANIZATION,
-          RESOURCE_TYPE.SIGNAL,
-        ],
-      },
+      organizationReads: [
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.ORGANIZATION,
+        RESOURCE_TYPE.SIGNAL,
+      ],
       scope:
         scope.type === "matter"
           ? { type: "workspace", workspaceId: scope.matterId }

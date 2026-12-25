@@ -252,8 +252,7 @@ const TaskTabLabel = ({
   tab: Extract<InspectorTab, { type: "task" }>;
 }) => {
   const t = useTranslations();
-  const organizationId = useAuthenticatedUser().activeOrganizationId;
-  const taskQuery = useQuery(taskTabDetailOptions(tab, organizationId));
+  const taskQuery = useQuery(taskTabDetailOptions(tab));
   const taskView = queryView(taskQuery);
   useQueryViewError(taskView, "TaskTabLabel:query");
   const name = taskView.type === "items" ? taskView.items.name : tab.label;

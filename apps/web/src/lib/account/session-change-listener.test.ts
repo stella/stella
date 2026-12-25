@@ -1,7 +1,8 @@
-import { QueryClient } from "@tanstack/react-query";
-import { afterAll, afterEach, describe, expect } from "bun:test";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { afterAll, afterEach, describe, expect, mock } from "bun:test";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
   PROFESSIONAL_USE_STATEMENT_VERSION,
   PROFESSIONAL_USE_TERMS_VERSION,
@@ -17,6 +18,7 @@ import type { HeardSessionChange } from "@/lib/account/session-signal";
 
 // The session the server reports; changed by "another tab".
 let signedIn: string | null = "user-a";
+let activeOrganizationId = "org-x";
 let sessionReads = 0;
 /** How the session read fails, when it does. */
 let sessionFailure: (() => Response) | null = null;
@@ -37,7 +39,7 @@ globalThis.fetch = Object.assign(
         member === null
           ? null
           : {
-              session: { userId: member, activeOrganizationId: "org-x" },
+              session: { userId: member, activeOrganizationId },
               user: { id: member, email: "member@example.test", name: "" },
             },
       );
@@ -62,6 +64,14 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
+const { captureSessionQueryOwner } =
+  await import("@/lib/account/auth-query-owner");
+const { WORKSPACE_REALTIME_QUERY_ACTION, organizationResourceQueryActions } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
+const { workspaceMembersOptions } =
+  await import("@/lib/workspaces/queries/workspace-members");
 const { professionalUseOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { api } = await import("@/lib/api");
@@ -74,6 +84,7 @@ const { installUserScopedStorage } =
 
 afterEach(() => {
   sessionFailure = null;
+  activeOrganizationId = "org-x";
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -248,6 +259,62 @@ describe("a tab told that the session changed elsewhere", () => {
     await settle();
 
     expect(tab.reloads).toEqual([]);
+  });
+
+  test("a matter read before another tab switched the organization is not refreshed for the new one", async () => {
+    signedIn = "user-a";
+    const tab = await createTab();
+    const uninstall = installSessionCacheGuard(tab.queryClient, {
+      isAuthFlowPage: () => false,
+      reloadDocument: () => undefined,
+      reloadDocumentAt: () => undefined,
+    });
+    const { meta, queryKey } = workspaceMembersOptions(
+      "00000000-0000-7000-8000-000000000063",
+    );
+    const read = mock(async () => await Promise.resolve("read again"));
+    const observer = new QueryObserver(tab.queryClient, {
+      queryKey,
+      meta,
+      initialData: "as first read",
+      staleTime: Infinity,
+      queryFn: read,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    const hear = async (organizationId: string) => {
+      applyWorkspaceRealtimeQueryActions(
+        tab.queryClient,
+        organizationResourceQueryActions({
+          queryClient: tab.queryClient,
+          organizationId,
+          resources: [RESOURCE_TYPE.USER],
+          owner: captureSessionQueryOwner(tab.queryClient),
+        }).map((action) => ({
+          type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
+          ...action,
+        })),
+      );
+      await settle();
+    };
+    await hear("org-x");
+    expect(read).toHaveBeenCalledTimes(1);
+
+    activeOrganizationId = "org-y";
+    // Before this tab learns of the switch.
+    await hear("org-y");
+    expect(read).toHaveBeenCalledTimes(1);
+
+    tab.receive();
+    await waitFor(
+      () =>
+        captureSessionQueryOwner(tab.queryClient)?.organizationId === "org-y",
+      { description: "the tab to learn of the switch" },
+    );
+    await hear("org-y");
+    await hear("org-x");
+    expect(read).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    uninstall();
   });
 
   test("a different user signed in elsewhere resets the tab once, through the session cache guard", async () => {

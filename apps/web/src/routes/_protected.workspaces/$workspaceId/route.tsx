@@ -137,14 +137,7 @@ export const Route = createFileRoute("/_protected/workspaces/$workspaceId")({
             return;
           }
           detached(
-            prefetchRouteQuery(
-              qc,
-              overviewOptions({
-                workspaceId: wsId,
-                organizationId: context.user.activeOrganizationId,
-              }),
-              onPrefetchError,
-            ),
+            prefetchRouteQuery(qc, overviewOptions(wsId), onPrefetchError),
             "workspaces.prefetch",
           );
         },

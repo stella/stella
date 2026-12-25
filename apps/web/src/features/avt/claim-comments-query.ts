@@ -62,9 +62,6 @@ export const claimCommentsOptions = (key: ClaimCommentsKey) =>
       resources: [RESOURCE_TYPE.LEGAL_READER_ANNOTATION],
       scope: { type: "workspace", workspaceId: key.workspaceId },
       // Each names its author, who is listed while a member.
-      organizationReads: {
-        organizationId: key.viewer.organizationId,
-        resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
-      },
+      organizationReads: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
     },
   );

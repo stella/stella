@@ -91,10 +91,7 @@ export const documentAnnotationsOptions = (key: DocumentAnnotationsKey) =>
       ],
       scope: { type: "workspace", workspaceId: key.workspaceId },
       // Each names its author, who is listed while a member.
-      organizationReads: {
-        organizationId: key.viewer.organizationId,
-        resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
-      },
+      organizationReads: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
     },
   );
 

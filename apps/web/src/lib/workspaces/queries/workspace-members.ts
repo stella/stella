@@ -12,15 +12,7 @@ const workspaceMembersKeys = {
   all: workspaceMembersQueryRoot,
 };
 
-type WorkspaceMembersOptions = {
-  workspaceId: string;
-  organizationId: string;
-};
-
-export const workspaceMembersOptions = ({
-  workspaceId,
-  organizationId,
-}: WorkspaceMembersOptions) =>
+export const workspaceMembersOptions = (workspaceId: string) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: workspaceMembersKeys.all(workspaceId),
@@ -38,9 +30,6 @@ export const workspaceMembersOptions = ({
       scope: { type: "workspace", workspaceId },
       // Who joins or leaves a matter is told to the organization, and a
       // member's name and picture are the person's own.
-      organizationReads: {
-        organizationId,
-        resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.USER],
-      },
+      organizationReads: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.USER],
     },
   );

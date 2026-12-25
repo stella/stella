@@ -33,6 +33,7 @@ import {
   captureSessionQueryOwner,
   hasCurrentAuthQueryOwner,
   isObservedSessionQueryOwner,
+  organizationOfRead,
 } from "@/lib/account/auth-query-owner";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
@@ -1883,14 +1884,14 @@ const registeredResourceQueryActions = ({
         }
         // An organization's write also reaches a matter's reader that names
         // the organization's resource beside its own.
-        const organization = reads.organizationReads;
         if (
           scope.type === "organization" &&
-          organization?.resources.some((resource) =>
+          reads.organizationReads?.some((resource) =>
             resources.includes(resource),
           ) === true &&
           isObservedSessionQueryOwner(queryClient, owner) &&
-          organization.organizationId === owner.organizationId
+          owner.organizationId !== null &&
+          organizationOfRead(query) === owner.organizationId
         ) {
           return true;
         }
@@ -1928,8 +1929,9 @@ const registeredResourceQueryActions = ({
           },
     );
 
-/** Secondary dependencies name their owning organization independently of a
- * query's workspace. They never inherit the legacy organization-wide match. */
+/** Secondary dependencies belong to the organization the cached read was made
+ * in, whatever the query's workspace. They never inherit the legacy
+ * organization-wide match. */
 export const organizationResourceQueryActions = ({
   queryClient,
   organizationId,
@@ -1950,14 +1952,13 @@ export const organizationResourceQueryActions = ({
         if (!reads || "type" in reads) {
           return false;
         }
-        const organization = reads.organizationReads;
         return (
           isObservedSessionQueryOwner(queryClient, owner) &&
           owner.organizationId === organizationId &&
-          ((organization?.organizationId === organizationId &&
-            organization.resources.some((resource) =>
+          ((organizationOfRead(query) === organizationId &&
+            reads.organizationReads?.some((resource) =>
               resources.includes(resource),
-            )) ||
+            ) === true) ||
             (((reads.scope.type === "organization" &&
               reads.scope.organizationId === organizationId) ||
               (reads.scope.type === "user" &&

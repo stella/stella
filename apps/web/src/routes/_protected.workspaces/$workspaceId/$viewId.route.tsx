@@ -120,13 +120,7 @@ export const Route = createFileRoute(
 
       const rolePromise = ensureRouteQueryData(queryClient, roleOptions);
       const [, timeBillingEnabled, role] = await Promise.all([
-        ensureRouteQueryData(
-          queryClient,
-          overviewOptions({
-            workspaceId,
-            organizationId: context.user.activeOrganizationId,
-          }),
-        ),
+        ensureRouteQueryData(queryClient, overviewOptions(workspaceId)),
         isTimeBillingRouteEnabled(queryClient, {
           userId: context.user.id,
           organizationId: context.user.activeOrganizationId,

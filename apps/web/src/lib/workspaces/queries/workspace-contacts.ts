@@ -11,15 +11,7 @@ const workspaceContactsKeys = {
   all: workspaceContactsQueryRoot,
 };
 
-type WorkspaceContactsOptions = {
-  workspaceId: string;
-  organizationId: string;
-};
-
-export const workspaceContactsOptions = ({
-  workspaceId,
-  organizationId,
-}: WorkspaceContactsOptions) =>
+export const workspaceContactsOptions = (workspaceId: string) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: workspaceContactsKeys.all(workspaceId),
@@ -35,6 +27,6 @@ export const workspaceContactsOptions = ({
       resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.CONTACT],
       scope: { type: "workspace", workspaceId },
       // Each party shows its contact's name, which belongs to the organization.
-      organizationReads: { organizationId, resources: [RESOURCE_TYPE.CONTACT] },
+      organizationReads: [RESOURCE_TYPE.CONTACT],
     },
   );

@@ -869,10 +869,10 @@ export const fileChatThreadOptions = ({
       resources: [RESOURCE_TYPE.CHAT_THREAD],
       scope: { type: "workspace", workspaceId: key.workspaceId },
       // Whether the chat may search the web is the organization's choice.
-      organizationReads: {
-        organizationId: activeOrganizationId,
-        resources: [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.ORGANIZATION],
-      },
+      organizationReads: [
+        RESOURCE_TYPE.CHAT_THREAD,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
     },
   );
 
@@ -1282,14 +1282,11 @@ export const chatThreadOptions = ({
       : {
           resources: [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.CHAT_MESSAGE],
           scope: { type: "workspace", workspaceId: key.workspaceId },
-          organizationReads: {
-            organizationId: activeOrganizationId,
-            resources: [
-              RESOURCE_TYPE.CHAT_THREAD,
-              RESOURCE_TYPE.USER,
-              RESOURCE_TYPE.ORGANIZATION,
-            ],
-          },
+          organizationReads: [
+            RESOURCE_TYPE.CHAT_THREAD,
+            RESOURCE_TYPE.USER,
+            RESOURCE_TYPE.ORGANIZATION,
+          ],
           keptCurrentBy: [
             "forkChatThread",
             "leaveChatThread",
@@ -1536,10 +1533,10 @@ export const chatDraftMetaOptions = ({
       : {
           resources: [RESOURCE_TYPE.CHAT_THREAD],
           scope: { type: "workspace", workspaceId: threadRef.workspaceId },
-          organizationReads: {
-            organizationId: activeOrganizationId,
-            resources: [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.ORGANIZATION],
-          },
+          organizationReads: [
+            RESOURCE_TYPE.CHAT_THREAD,
+            RESOURCE_TYPE.ORGANIZATION,
+          ],
           keptCurrentBy: [
             "forkChatThread",
             "leaveChatThread",
@@ -1594,10 +1591,7 @@ export const chatThreadTitleOptions = ({
       : {
           resources: [RESOURCE_TYPE.CHAT_THREAD],
           scope: { type: "workspace", workspaceId: key.workspaceId },
-          organizationReads: {
-            organizationId: activeOrganizationId,
-            resources: [RESOURCE_TYPE.CHAT_THREAD],
-          },
+          organizationReads: [RESOURCE_TYPE.CHAT_THREAD],
         },
   );
 

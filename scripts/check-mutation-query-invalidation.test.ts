@@ -1650,7 +1650,7 @@ test("core auth update ownership follows the canonical client and rejects unprov
   }
 });
 
-test("secondary organization dependencies require an explicit owner and valid resources", () => {
+test("organization dependencies are a list of resources, never an id handed over", () => {
   const sourcesFor = (organizationReads: string) =>
     validSources.map((source) => ({
       ...source,
@@ -1663,16 +1663,13 @@ test("secondary organization dependencies require an explicit owner and valid re
             )
           : source.text,
     }));
-  expect(
-    violations(
-      sourcesFor("{ organizationId, resources: [RESOURCE_TYPE.ENTITY] }"),
-    ),
-  ).toEqual([]);
+  expect(violations(sourcesFor("[RESOURCE_TYPE.ENTITY]"))).toEqual([]);
   for (const invalid of [
+    "{ organizationId, resources: [RESOURCE_TYPE.ENTITY] }",
     "{ resources: [RESOURCE_TYPE.ENTITY] }",
-    "{ organizationId, resources: [] }",
-    "{ organizationId, resources: [RESOURCE_TYPE.MISSING] }",
-    "{ organizationId, resources: [RESOURCE_TYPE.ENTITY], wildcard: true }",
+    "[]",
+    "[RESOURCE_TYPE.MISSING]",
+    "[...RESOURCES]",
   ]) {
     assertInvalidCannotBeBaselined(violations(sourcesFor(invalid)));
   }

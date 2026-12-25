@@ -385,10 +385,7 @@ describe("deleted entity query ownership", () => {
       enabled: false,
     });
     const overviewObserver = new QueryObserver(queryClient, {
-      ...overviewOptions({
-        workspaceId: WORKSPACE_ID,
-        organizationId: ORGANIZATION_ID,
-      }),
+      ...overviewOptions(WORKSPACE_ID),
       enabled: false,
     });
     const workflowObserver = new QueryObserver(queryClient, {

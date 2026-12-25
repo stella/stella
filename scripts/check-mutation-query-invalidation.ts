@@ -1015,32 +1015,21 @@ const isResourceTypeMember = (
   );
 };
 
+/** A literal, non-empty list of `RESOURCE_TYPE` members. */
 const isValidResourceList = (
   module: ModuleIndex,
-  options: Node | undefined,
+  list: Node | undefined,
   names: ReadonlySet<string>,
 ): boolean => {
-  if (
-    !options ||
-    unwrap(options).type !== "ObjectExpression" ||
-    !hasExactProperty(options, "resources")
-  ) {
-    return false;
-  }
-  const resources = objectProperty(options, "resources");
-  if (!resources) {
-    return false;
-  }
-  const elements = arrayElements(unwrap(resources));
-  if (
-    !elements ||
-    elements.length === 0 ||
-    elements.some((element) => element?.type === "SpreadElement")
-  ) {
-    return false;
-  }
-  return elements.every((element) =>
-    isResourceTypeMember(module, element, names),
+  const elements = list && arrayElements(unwrap(list));
+  return (
+    elements !== undefined &&
+    elements.length > 0 &&
+    elements.every(
+      (element) =>
+        element?.type !== "SpreadElement" &&
+        isResourceTypeMember(module, element, names),
+    )
   );
 };
 
@@ -1184,11 +1173,11 @@ const isValidHelperConfig = (
   return (
     hasExactProperties(config, fields) &&
     (!keptCurrent || keptCurrentByNames(config) !== undefined) &&
+    // A list only: the organization is the cached read's own, and an id handed
+    // over by a caller could name another.
     (!organizationReads ||
-      (hasExactProperties(organizationReads, ["organizationId", "resources"]) &&
-        objectProperty(organizationReads, "organizationId") !== undefined &&
-        isValidResourceList(module, organizationReads, names))) &&
-    isValidResourceList(module, config, names) &&
+      isValidResourceList(module, organizationReads, names)) &&
+    isValidResourceList(module, objectProperty(config, "resources"), names) &&
     isValidScopeObject(objectProperty(config, "scope"))
   );
 };
@@ -3638,15 +3627,11 @@ const collectReaderFindings = (
 };
 
 /** The resource types a list names, by their name in `RESOURCE_TYPE`. */
-const listedResources = (options: Node | undefined): string[] => {
-  const list = options && objectProperty(options, "resources");
-  return (list ? (arrayElements(unwrap(list)) ?? []) : []).flatMap(
-    (element) => {
-      const value = element && unwrap(element);
-      return value && isPropertyAccess(value) ? [accessName(value)] : [];
-    },
-  );
-};
+const listedResources = (list: Node | undefined): string[] =>
+  (list ? (arrayElements(unwrap(list)) ?? []) : []).flatMap((element) => {
+    const value = element && unwrap(element);
+    return value && isPropertyAccess(value) ? [accessName(value)] : [];
+  });
 
 /**
  * The resource types a declaration names on every branch; undefined when a
@@ -3667,7 +3652,7 @@ const namedResources = (config: Node): Set<string> | undefined => {
     return kind.value === "independent" ? new Set() : undefined;
   }
   return new Set([
-    ...listedResources(config),
+    ...listedResources(objectProperty(config, "resources")),
     ...listedResources(objectProperty(config, "organizationReads")),
   ]);
 };
@@ -3698,11 +3683,11 @@ const namedMatterReads = (config: Node): MatterReads[] => {
   if (scope === undefined || !mayBeMatterScope(scope)) {
     return [];
   }
-  const named = (options: Node | undefined) =>
-    new Set(listedResources(options).map((name) => name.toLowerCase()));
+  const named = (list: Node | undefined) =>
+    new Set(listedResources(list).map((name) => name.toLowerCase()));
   return [
     {
-      resources: named(value),
+      resources: named(objectProperty(value, "resources")),
       organizationReads: named(objectProperty(value, "organizationReads")),
     },
   ];

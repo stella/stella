@@ -71,13 +71,10 @@ export const workspaceMemberPreviewsOptions = ({
     {
       resources: [RESOURCE_TYPE.WORKSPACE],
       scope: { type: "workspace-set", workspaceIds },
-      organizationReads: {
-        organizationId,
-        resources: [
-          RESOURCE_TYPE.WORKSPACE,
-          RESOURCE_TYPE.USER,
-          RESOURCE_TYPE.ORGANIZATION,
-        ],
-      },
+      organizationReads: [
+        RESOURCE_TYPE.WORKSPACE,
+        RESOURCE_TYPE.USER,
+        RESOURCE_TYPE.ORGANIZATION,
+      ],
     },
   );

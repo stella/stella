@@ -94,10 +94,7 @@ export const Route = createFileRoute(
         detached(
           prefetchRouteQuery(
             queryClient,
-            workspaceMembersOptions({
-              workspaceId,
-              organizationId: context.user.activeOrganizationId,
-            }),
+            workspaceMembersOptions(workspaceId),
             (error: unknown) => {
               getAnalytics().captureError(error, {
                 fingerprintKey:
@@ -113,13 +110,7 @@ export const Route = createFileRoute(
           "workspace-view-index.prefetch",
         );
         await Promise.all([
-          ensureRouteQueryData(
-            queryClient,
-            overviewOptions({
-              workspaceId,
-              organizationId: context.user.activeOrganizationId,
-            }),
-          ),
+          ensureRouteQueryData(queryClient, overviewOptions(workspaceId)),
           ensureRouteInfiniteQueryData(
             queryClient,
             overviewActivityOptions({

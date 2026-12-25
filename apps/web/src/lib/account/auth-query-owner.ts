@@ -17,6 +17,50 @@ type AuthQueryBinding = {
 const owners = new WeakMap<QueryClient, AuthQueryOwner>();
 const bindings = new WeakMap<Query, AuthQueryBinding>();
 const cacheOwners = new WeakMap<Query, AuthQueryOwner>();
+/** The organization each cached read was made in. */
+const readOrganizations = new WeakMap<Query, string>();
+const trackedClients = new WeakSet<QueryClient>();
+
+const recordReadOrganization = (
+  query: Query,
+  owner: AuthQueryOwner | undefined,
+) => {
+  if (
+    owner !== undefined &&
+    owner.organizationId !== null &&
+    !readOrganizations.has(query)
+  ) {
+    readOrganizations.set(query, owner.organizationId);
+  }
+};
+
+/**
+ * Ties every cached read to the organization that was active when it was
+ * made, for as long as it is cached. One made before the session was known
+ * belongs to the first organization observed.
+ */
+const recordReadOrganizations = (
+  queryClient: QueryClient,
+  owner: AuthQueryOwner,
+) => {
+  const cache = queryClient.getQueryCache();
+  for (const query of cache.getAll()) {
+    recordReadOrganization(query, owner);
+  }
+  if (trackedClients.has(queryClient)) {
+    return;
+  }
+  trackedClients.add(queryClient);
+  cache.subscribe((event) => {
+    if (event.type === "added") {
+      recordReadOrganization(event.query, observeAuthQueryOwner(queryClient));
+    }
+  });
+};
+
+/** The organization a cached read was made in; undefined while unknown. */
+export const organizationOfRead = (query: Query): string | undefined =>
+  readOrganizations.get(query);
 
 /** Called by the session cache guard on successful session observations.
  * Same-owner refreshes retain their snapshot; leaving and returning does not. */
@@ -41,6 +85,7 @@ export const observeAuthQueryOwner = (
       ? { userId, organizationId: null, end: SESSION_END.observed }
       : { userId, organizationId };
   owners.set(queryClient, owner);
+  recordReadOrganizations(queryClient, owner);
   return owner;
 };
 

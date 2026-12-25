@@ -32,15 +32,12 @@ type LeadSectionProps = {
 
 export const LeadSection = ({ workspaceId }: LeadSectionProps) => {
   const t = useTranslations();
-  const { id: userId, activeOrganizationId: organizationId } =
-    useAuthenticatedUser();
+  const { id: userId } = useAuthenticatedUser();
   const canUpdateMatters = usePermissions({ workspace: ["update"] });
   const roleView = queryView(useQuery(roleOptions));
   useQueryViewError(roleView, "LeadSection:role");
   const workspaceView = queryView(useQuery(workspaceOptions(workspaceId)));
-  const membersView = queryView(
-    useQuery(workspaceMembersOptions({ workspaceId, organizationId })),
-  );
+  const membersView = queryView(useQuery(workspaceMembersOptions(workspaceId)));
   const content = leadSectionContent({
     workspace: workspaceView,
     members: membersView,

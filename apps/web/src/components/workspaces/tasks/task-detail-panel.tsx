@@ -140,7 +140,7 @@ const TaskDetailPanelContent = ({
   const handleClose = () => closeTab(taskId);
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
-  const { id: userId, activeOrganizationId } = useAuthenticatedUser();
+  const { id: userId } = useAuthenticatedUser();
   const isPast = useIsPastOrganizationDay();
 
   const {
@@ -148,10 +148,7 @@ const TaskDetailPanelContent = ({
     error: taskError,
     isLoading,
   } = useQuery(
-    taskTabDetailOptions(
-      { creationStatus, id: taskId, workspaceId },
-      activeOrganizationId,
-    ),
+    taskTabDetailOptions({ creationStatus, id: taskId, workspaceId }),
   );
 
   useExternalSyncEffect(() => {
@@ -444,7 +441,6 @@ const TaskDetailPanelContent = ({
     const { queryKey } = taskDetailOptions({
       workspaceId,
       taskId,
-      organizationId: activeOrganizationId,
     });
     // The returned promise, not a per-call `onSuccess`: that one is dropped
     // when the panel closes or another edit starts, and the toast with it. A

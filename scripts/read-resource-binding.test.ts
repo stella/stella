@@ -521,7 +521,7 @@ describe("a read declaration against its handler", () => {
   test("a resource named for the organization counts", () => {
     expect(
       problemsOf(
-        `{ resources: [RESOURCE_TYPE.ENTITY], ${scope}, organizationReads: { organizationId: id, resources: [RESOURCE_TYPE.CONTACT] } },`,
+        `{ resources: [RESOURCE_TYPE.ENTITY], ${scope}, organizationReads: [RESOURCE_TYPE.CONTACT] },`,
         ["entities", "contacts"],
       ),
     ).toEqual([]);
@@ -550,8 +550,7 @@ describe("a read declaration against its handler", () => {
   test("a matter's read names what only the organization's events carry for the organization", () => {
     const matter = 'scope: { type: "workspace", workspaceId: id }';
     const matters = 'scope: { type: "workspace-set", workspaceIds: [id] }';
-    const people =
-      "organizationReads: { organizationId: id, resources: [RESOURCE_TYPE.USER] }";
+    const people = "organizationReads: [RESOURCE_TYPE.USER]";
     const either =
       'scope: id ? { type: "workspace", workspaceId: id } : { type: "organization", organizationId: id }';
     for (const place of [matter, matters, either]) {
@@ -578,8 +577,7 @@ describe("a read declaration against its handler", () => {
 
   test("a matter's read names a type carried by both kinds of event in both lists", () => {
     const matter = 'scope: { type: "workspace", workspaceId: id }';
-    const contacts =
-      "organizationReads: { organizationId: id, resources: [RESOURCE_TYPE.CONTACT] }";
+    const contacts = "organizationReads: [RESOURCE_TYPE.CONTACT]";
     const read = ["entities", "contacts"];
     expect(
       problemsOf(

@@ -593,10 +593,7 @@ test("cache invalidation failures preserve every registered mutation's committed
           scope: { type: "workspace", workspaceId: WORKSPACE_ID },
           ...(mutation === "updateUser"
             ? {
-                organizationReads: {
-                  organizationId: "profile-organization",
-                  resources: [RESOURCE_TYPE.USER],
-                },
+                organizationReads: [RESOURCE_TYPE.USER],
               }
             : {}),
         },

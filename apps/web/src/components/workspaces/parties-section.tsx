@@ -45,7 +45,6 @@ import { MATTER_INFO_ICON_SLOT_CLASS } from "@/components/workspaces/matter-info
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { useCreateContact } from "@/lib/contacts/mutations";
 import { contactsKeys } from "@/lib/contacts/queries";
@@ -230,13 +229,9 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
 
 const PartiesList = ({ workspaceId }: PartiesSectionProps) => {
   const t = useTranslations();
-  const { activeOrganizationId: organizationId } = useAuthenticatedUser();
-  const view = queryView(
-    useQuery(workspaceContactsOptions({ workspaceId, organizationId })),
-    {
-      isEmpty: ({ contacts, overflow }) => contacts.length === 0 && !overflow,
-    },
-  );
+  const view = queryView(useQuery(workspaceContactsOptions(workspaceId)), {
+    isEmpty: ({ contacts, overflow }) => contacts.length === 0 && !overflow,
+  });
   switch (view.type) {
     case "pending":
       return (

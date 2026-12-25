@@ -356,7 +356,6 @@ const ActivityAdvancedFilters = ({
   workspaceId: string;
 }) => {
   const t = useTranslations();
-  const organizationId = useAuthenticatedUser().activeOrganizationId;
   const [open, setOpen] = useState(false);
   const [actorSearch, setActorSearch] = useState("");
   const [selectedActorDetails, setSelectedActorDetails] =
@@ -364,7 +363,6 @@ const ActivityAdvancedFilters = ({
   const debouncedSetActorSearch = useDebouncedCallback(setActorSearch, 300);
   const actorsQuery = useInfiniteQuery({
     ...overviewActivityActorsOptions({
-      organizationId,
       search: actorSearch,
       workspaceId,
     }),

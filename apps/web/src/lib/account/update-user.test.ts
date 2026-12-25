@@ -11,6 +11,7 @@ import { setImmediate as nextMacrotask } from "node:timers/promises";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { installSessionChangeListener } from "@/lib/account/session-change-listener";
 import {
   SESSION_CHANGE,
@@ -44,7 +45,6 @@ const createReaders = () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  client.setQueryData(rootKeys.session, sessionFor(userId, organizationId));
   let name = "Zulu";
   const read = async () => name;
   const unsubscribes: (() => void)[] = [];
@@ -67,25 +67,8 @@ const createReaders = () => {
     unsubscribes.push(observer.subscribe(() => undefined));
     return { queryKey, value: () => observer.getCurrentResult().data };
   };
-  const detailOptions = taskDetailOptions({
-    workspaceId,
-    taskId,
-    organizationId,
-  });
-  const detail = observe(detailOptions);
-  const calendar = observe(
-    calendarTasksOptions(
-      {
-        workspaceId,
-        dateFrom: "2026-11-01",
-        dateTo: "2026-11-30",
-        datePropertyIds: ["_due-date"],
-        filters: [],
-        sorts: [],
-      },
-      organizationId,
-    ),
-  );
+  // Read while the same person was in another organization.
+  client.setQueryData(rootKeys.session, sessionFor(userId, "organization-b"));
   const foreignOrganization = observe(
     resourceQueryOptions(
       queryOptions({
@@ -97,12 +80,28 @@ const createReaders = () => {
       {
         resources: [RESOURCE_TYPE.ENTITY],
         scope: { type: "workspace", workspaceId },
-        organizationReads: {
-          organizationId: "organization-b",
-          resources: [RESOURCE_TYPE.USER],
-        },
+        organizationReads: [RESOURCE_TYPE.USER],
       },
     ),
+  );
+  expect(captureSessionQueryOwner(client)?.organizationId).toBe(
+    "organization-b",
+  );
+  client.setQueryData(rootKeys.session, sessionFor(userId, organizationId));
+  const detailOptions = taskDetailOptions({
+    workspaceId,
+    taskId,
+  });
+  const detail = observe(detailOptions);
+  const calendar = observe(
+    calendarTasksOptions({
+      workspaceId,
+      dateFrom: "2026-11-01",
+      dateTo: "2026-11-30",
+      datePropertyIds: ["_due-date"],
+      filters: [],
+      sorts: [],
+    }),
   );
   const foreignResource = observe(
     resourceQueryOptions(
@@ -112,10 +111,7 @@ const createReaders = () => {
       {
         resources: [RESOURCE_TYPE.ENTITY],
         scope: { type: "workspace", workspaceId },
-        organizationReads: {
-          organizationId,
-          resources: [RESOURCE_TYPE.CONTACT],
-        },
+        organizationReads: [RESOURCE_TYPE.CONTACT],
       },
     ),
   );

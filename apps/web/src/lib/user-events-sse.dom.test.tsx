@@ -88,6 +88,8 @@ const { resourceQueryOptions } =
   await import("@/lib/workspaces/resource-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
+const { captureSessionQueryOwner, observeAuthQueryOwner } =
+  await import("@/lib/account/auth-query-owner");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { readQueryResult } = await import("@/lib/errors/query-result");
 
@@ -114,6 +116,21 @@ const createStreamClient = (
   const client = new QueryClient(options);
   client.setQueryData(sessionOptions.queryKey, STREAM_SESSION);
   return client;
+};
+
+/** The person's active organization changes, and this tab has seen it. */
+const enterOrganization = (
+  client: InstanceType<typeof QueryClient>,
+  organizationId: string,
+) => {
+  client.setQueryData(sessionOptions.queryKey, {
+    ...STREAM_SESSION,
+    session: {
+      ...STREAM_SESSION.session,
+      activeOrganizationId: organizationId,
+    },
+  });
+  expect(captureSessionQueryOwner(client)?.organizationId).toBe(organizationId);
 };
 
 const mount = () => {
@@ -569,7 +586,6 @@ test.each(["event", "reconnect"])(
     const base = taskDetailOptions({
       workspaceId: "00000000-0000-4000-8000-000000000001",
       taskId: "00000000-0000-4000-8000-000000000002",
-      organizationId: ORGANIZATION,
     });
     let name = "Before";
     const subscriptions: (() => void)[] = [];
@@ -585,7 +601,8 @@ test.each(["event", "reconnect"])(
       subscriptions.push(observer.subscribe(() => undefined));
       return () => observer.getCurrentResult().data;
     };
-    const own = observe(base);
+    // Read while the same person was in another organization.
+    enterOrganization(client, "organization-two");
     const wrongOrganization = observe(
       resourceQueryOptions(
         {
@@ -600,13 +617,12 @@ test.each(["event", "reconnect"])(
         {
           resources: [RESOURCE_TYPE.ENTITY],
           scope: { type: "workspace", workspaceId: "same-workspace" },
-          organizationReads: {
-            organizationId: "organization-two",
-            resources: [RESOURCE_TYPE.USER],
-          },
+          organizationReads: [RESOURCE_TYPE.USER],
         },
       ),
     );
+    enterOrganization(client, ORGANIZATION);
+    const own = observe(base);
     const contactProjection = observe(
       resourceQueryOptions(
         {
@@ -621,10 +637,7 @@ test.each(["event", "reconnect"])(
         {
           resources: [RESOURCE_TYPE.ENTITY],
           scope: { type: "workspace", workspaceId: "same-workspace" },
-          organizationReads: {
-            organizationId: ORGANIZATION,
-            resources: [RESOURCE_TYPE.CONTACT],
-          },
+          organizationReads: [RESOURCE_TYPE.CONTACT],
         },
       ),
     );
@@ -757,6 +770,14 @@ test.each(["event", "reconnect"])(
         reads: () => reads,
       };
     };
+    enterOrganization(client, "organization-two");
+    const otherOrganization = observe({
+      organizationId: "organization-two",
+      userId: USER,
+      workspaceIds: [workspaceId],
+      active: true,
+    });
+    enterOrganization(client, ORGANIZATION);
     const own = observe({
       organizationId: ORGANIZATION,
       userId: USER,
@@ -775,12 +796,6 @@ test.each(["event", "reconnect"])(
       userId: "previous-user",
       workspaceIds: [workspaceId],
       active: false,
-    });
-    const otherOrganization = observe({
-      organizationId: "organization-two",
-      userId: USER,
-      workspaceIds: [workspaceId],
-      active: true,
     });
     const view = renderHook(
       () =>
@@ -865,8 +880,6 @@ test.each([
     if (initialSession !== "confirmed") {
       // The retained-owner case models a previously installed app guard.
       if (initialSession === "recovering") {
-        const { observeAuthQueryOwner } =
-          await import("@/lib/account/auth-query-owner");
         observeAuthQueryOwner(client);
       }
       const outcome = await client

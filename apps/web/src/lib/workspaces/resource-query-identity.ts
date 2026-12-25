@@ -34,7 +34,7 @@ const isUntouchedBy = (query: Query, changed: ResourceType): boolean => {
     reads !== undefined &&
     !("type" in reads) &&
     !reads.resources.includes(changed) &&
-    reads.organizationReads?.resources.includes(changed) !== true
+    reads.organizationReads?.includes(changed) !== true
   );
 };
 

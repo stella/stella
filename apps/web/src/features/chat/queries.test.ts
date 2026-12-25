@@ -365,10 +365,7 @@ describe("chat thread fetch failures", () => {
     expect(resourceReads("ws_test")).toEqual({
       resources: [RESOURCE_TYPE.CHAT_THREAD],
       scope: { type: "workspace", workspaceId: "ws_test" },
-      organizationReads: {
-        organizationId: "org_test",
-        resources: [RESOURCE_TYPE.CHAT_THREAD],
-      },
+      organizationReads: [RESOURCE_TYPE.CHAT_THREAD],
     });
   });
 

@@ -147,9 +147,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
   const navigate = useNavigate({ from: "/workspaces/$workspaceId" });
   const user = useAuthenticatedUser();
   const userId = user.id;
-  const { data } = useSuspenseQuery(
-    overviewOptions({ workspaceId, organizationId: user.activeOrganizationId }),
-  );
+  const { data } = useSuspenseQuery(overviewOptions(workspaceId));
   const [, handleCreateFileEntities] = useCreateFileEntities(workspaceId);
   const openUploadPicker = () =>
     openFilePicker({

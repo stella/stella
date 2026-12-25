@@ -40,9 +40,6 @@ export const twoFactorRequirementOptions = ({
       resources: [RESOURCE_TYPE.USER],
       scope: { type: "user", userId },
       // The organization's policy decides what it asks of the account.
-      organizationReads: {
-        organizationId,
-        resources: [RESOURCE_TYPE.ORGANIZATION],
-      },
+      organizationReads: [RESOURCE_TYPE.ORGANIZATION],
     },
   );

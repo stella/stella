@@ -195,7 +195,6 @@ test.each(
       taskDetailOptions({
         workspaceId: OTHER_WORKSPACE,
         taskId: OTHER_TASK,
-        organizationId: ORGANIZATION,
       }),
     ).subscribe(() => undefined);
     const reads = (id: string) =>

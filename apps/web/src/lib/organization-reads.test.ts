@@ -284,7 +284,7 @@ const READS = [
   ],
   [
     "a matter's members",
-    workspaceMembersOptions({ workspaceId: ITEM, organizationId }),
+    workspaceMembersOptions(ITEM),
     [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.USER],
   ],
   [

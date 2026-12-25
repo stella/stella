@@ -9,10 +9,12 @@ export type ResourceReads =
   | {
       resources: readonly [ResourceType, ...ResourceType[]];
       scope: ResourceQueryScopeIdentity;
-      organizationReads?: {
-        organizationId: string;
-        resources: readonly [ResourceType, ...ResourceType[]];
-      };
+      /**
+       * What the reader shows that the events of an organization, or of the
+       * person in it, carry. The organization is the one the cached read was
+       * made in (`organizationOfRead`), so no caller names it.
+       */
+      organizationReads?: readonly [ResourceType, ...ResourceType[]];
       /**
        * Writes of this client that update the reader's cached data in place
        * (an optimistic write the server's answer confirms), so their commit

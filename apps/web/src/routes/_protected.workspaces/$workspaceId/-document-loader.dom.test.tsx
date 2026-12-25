@@ -203,7 +203,7 @@ for (const documentOpen of [true, false]) {
         params,
       });
       const keys = query.mock.calls.map(([options]) => options.queryKey);
-      const key = overviewOptions({ workspaceId, organizationId }).queryKey;
+      const key = overviewOptions(workspaceId).queryKey;
       if (documentOpen) {
         expect(keys).not.toContainEqual(key);
       } else {
