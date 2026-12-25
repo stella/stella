@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 /**
@@ -96,14 +96,24 @@ type TranslateDocumentDialogProps = TranslateDocumentDialogCommonProps &
         mode?: "trigger" | undefined;
         onOpenChange?: never;
         open?: never;
+        renderOpener?: never;
         returnFocus?: never;
+      }
+    | {
+        /** The caller draws what opens the dialog; the dialog stays the owner. */
+        mode: "opener";
+        onOpenChange?: never;
+        open?: never;
+        renderOpener: (openDialog: () => void) => ReactNode;
+        /** The control the focus goes back to: a menu item is gone by then. */
+        returnFocus: RefObject<HTMLButtonElement | null>;
       }
     | {
         mode: "controlled";
         onOpenChange: (open: boolean) => void;
         open: boolean;
-        /** The control that opened the dialog, when a menu item did. */
-        returnFocus?: RefObject<HTMLButtonElement | null> | undefined;
+        renderOpener?: never;
+        returnFocus?: never;
       }
   );
 
@@ -581,25 +591,30 @@ const TranslationSession = (
       requiresCommentPolicy: commentsFound,
     });
 
+  const openDialog = () => {
+    if (translationCapability.type !== "available") {
+      return;
+    }
+    if (run && !isRunning) {
+      setRunId(null);
+      setCommentPolicyState({ type: "unchecked" });
+    }
+    setDialogOpen(true);
+  };
+
   return (
     <Dialog
       onOpenChange={(nextOpen) => {
-        if (nextOpen && translationCapability.type !== "available") {
+        if (nextOpen) {
+          openDialog();
           return;
         }
-        setDialogOpen(nextOpen);
-      }}
-      onOpenChangeComplete={(isNowOpen) => {
-        // A result is shown until it is closed; the next opening starts anew,
-        // whether a button or a menu opened the dialog.
-        if (!isNowOpen && run && !isRunning) {
-          setRunId(null);
-          setCommentPolicyState({ type: "unchecked" });
-        }
+        setDialogOpen(false);
       }}
       open={open}
     >
-      {props.mode !== "controlled" && (
+      {props.mode === "opener" && props.renderOpener(openDialog)}
+      {(props.mode === undefined || props.mode === "trigger") && (
         <CapabilityAction
           action={{ capability: isDocx ? "translation" : "deepl" }}
           surface="control"
