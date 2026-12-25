@@ -81,11 +81,10 @@ test(
         path: "/organizations/slug",
         data: { type: "explicit", slug },
       });
-    expectRefused({
-      call: "a handle another firm holds",
-      answer: await takeHandle(TAKEN_HANDLE),
-      status: 409,
-    });
+    expect(
+      (await takeHandle(TAKEN_HANDLE)).status,
+      "a handle another firm holds is refused",
+    ).toBe(409);
     expect(
       await handleSeenBy(request),
       "a refused handle leaves the old one in place",
