@@ -1,0 +1,23 @@
+[
+  {
+    "tag": "@core-account-deletion",
+    "file": "apps/api/src/lib/account-deletion-cleanup-queue.ts",
+    "search": "await deps.deleteS3Keys(claim.s3Keys);",
+    "replace": "await deps.deleteS3Keys([]);",
+    "expect": "the private file leaves the store"
+  },
+  {
+    "tag": "@core-account-deletion",
+    "file": "apps/web/src/routes/_protected.settings/-account.profile.page.tsx",
+    "search": "reassignments: Object.entries(reassignments).flatMap(",
+    "replace": "reassignments: Object.entries<string | null>({}).flatMap(",
+    "expect": "the task goes to the colleague they chose"
+  },
+  {
+    "tag": "@core-account-deletion",
+    "file": "apps/api/src/handlers/me/send-otp.ts",
+    "search": "ownershipCheck.type === ORGANIZATION_OWNERSHIP.soleOwner",
+    "replace": "ownershipCheck.type !== ownershipCheck.type",
+    "expect": "Transfer ownership or delete organizations you solely own"
+  }
+]
