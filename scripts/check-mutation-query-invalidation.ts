@@ -694,7 +694,9 @@ const hasExactProperty = (object: Node, key: string): boolean => {
     return false;
   }
   return (
-    !value.properties.some(isSpreadMember) &&
+    !value.properties.some(
+      (item) => isSpreadMember(item) || isComputedMember(item),
+    ) &&
     value.properties.filter((item) => memberName(item) === key).length === 1
   );
 };
@@ -2536,6 +2538,32 @@ const isReadOnce = (module: ModuleIndex, binding: Binding): boolean =>
       .map((node) => node.start),
   ).size === 1;
 
+/** Whether a value is an object or instance made here, whose `map` is its own. */
+const hasOwnMethods = ({
+  module,
+  expression,
+  reference,
+}: ListedReaderOptionsArgs): boolean => {
+  const value = unwrap(expression);
+  if (value.type !== "Identifier") {
+    return (
+      value.type === "ObjectExpression" ||
+      value.type === "NewExpression" ||
+      value.type === "ClassExpression"
+    );
+  }
+  const binding = localBinding(module, value.name, reference);
+  return (
+    binding?.value !== undefined &&
+    binding.value !== value &&
+    hasOwnMethods({
+      module,
+      expression: binding.value,
+      reference: binding.scope,
+    })
+  );
+};
+
 /**
  * Every options expression a list of queries can hold: written out, spread,
  * chosen by a condition, or built by an inline `map` or `flatMap`. A list made
@@ -2582,7 +2610,12 @@ const listedReaderOptions = ({
   }
   const callee = calleeOf(value);
   const build = argumentsOf(value).at(0);
-  if (!isPropertyAccess(callee) || !build || !isFunctionValue(build)) {
+  if (
+    !isPropertyAccess(callee) ||
+    !build ||
+    !isFunctionValue(build) ||
+    hasOwnMethods({ module, expression: accessObject(callee), reference })
+  ) {
     return undefined;
   }
   const returned = returnedExpressions(build);
@@ -2632,6 +2665,72 @@ const readsDeclaredList = ({
           seen: new Set(),
         }),
     ) === true
+  );
+};
+
+type KeepsOwnOptionsArgs = {
+  module: ModuleIndex;
+  /** A call of an observer's method, `observer.setOptions(options)`. */
+  call: CallNode;
+  expression: Node;
+  reference: Node;
+};
+
+/** Whether an observer is given back the options it already has, so it keeps
+ *  what they declare: `observer.options`, or a constant that holds them. */
+const keepsOwnOptions = ({
+  module,
+  call,
+  expression,
+  reference,
+}: KeepsOwnOptionsArgs): boolean => {
+  const callee = calleeOf(call);
+  const receiver = unwrap(accessObject(callee));
+  const observer =
+    isPropertyAccess(callee) && receiver.type === "Identifier"
+      ? localBinding(module, receiver.name, call)
+      : undefined;
+  if (
+    !observer ||
+    observer.mutable ||
+    hasBindingPropertyMutation(module, observer)
+  ) {
+    return false;
+  }
+  const value = unwrap(expression);
+  if (value.type === "ObjectExpression") {
+    return (
+      validateTaggedSpreadOverrides({
+        module,
+        expression: value,
+        reference,
+        isTaggedSpread: (spread, spreadReference) =>
+          keepsOwnOptions({
+            module,
+            call,
+            expression: spread,
+            reference: spreadReference,
+          }),
+      }) === "tagged"
+    );
+  }
+  if (value.type === "Identifier") {
+    const resolved = unchangedOptionsBinding({
+      module,
+      identifier: value,
+      reference,
+    });
+    return (
+      resolved !== undefined && keepsOwnOptions({ module, call, ...resolved })
+    );
+  }
+  const owner = isPropertyAccess(value)
+    ? unwrap(accessObject(value))
+    : undefined;
+  return (
+    owner?.type === "Identifier" &&
+    accessName(value) === "options" &&
+    localBinding(module, owner.name, reference) === observer
   );
 };
 
@@ -2983,6 +3082,40 @@ const forwardsToReaderCallers = ({
   return false;
 };
 
+/** The primitive a reader stands for: the census resolves an imported name. */
+const primitiveOf = (
+  entry: MutationQueryCensus["readers"][number],
+  call: CallNode,
+): string => (entry.kind === "wrapper" ? (callName(call) ?? "") : entry.kind);
+
+type ReadsDirectlyArgs = Omit<ReadsDeclaredListArgs, "input"> & {
+  primitive: string;
+  isWrapper: boolean;
+};
+
+/** The state of a reader decided without its options argument alone: one that
+ *  takes a list, or an observer given back the options it has. */
+const readsDirectly = ({
+  primitive,
+  isWrapper,
+  ...read
+}: ReadsDirectlyArgs): "valid" | "legacy" | undefined => {
+  const input = READER_INPUTS.get(primitive);
+  if (!input || isWrapper) {
+    return undefined;
+  }
+  if (input.shape !== "options") {
+    return readsDeclaredList({ ...read, input }) ? "valid" : "legacy";
+  }
+  const { module, call } = read;
+  const options = argumentsOf(call).at(input.argument);
+  return primitive === "setOptions" &&
+    options !== undefined &&
+    keepsOwnOptions({ module, call, expression: options, reference: call })
+    ? "valid"
+    : undefined;
+};
+
 const createReaderStates = ({
   entries,
   indexed,
@@ -3021,17 +3154,18 @@ const createReaderStates = ({
             reason: validation.reason,
           };
     }
-    const input = READER_INPUTS.get(callName(call) ?? "");
-    if (input && input.shape !== "options" && entry.kind !== "wrapper") {
-      return readsDeclaredList({
-        module,
-        call,
-        input,
-        names,
-        modules: indexed,
-      })
-        ? { status: "valid", entry, module, call }
-        : { status: "legacy", entry, module, call };
+    const primitive = primitiveOf(entry, call);
+    const input = READER_INPUTS.get(primitive);
+    const direct = readsDirectly({
+      module,
+      call,
+      primitive,
+      isWrapper: entry.kind === "wrapper",
+      names,
+      modules: indexed,
+    });
+    if (direct !== undefined) {
+      return { status: direct, entry, module, call };
     }
     const options = argumentsOf(call).at(input?.argument ?? 0);
     const target = factoryFunction({
@@ -3070,10 +3204,7 @@ const createReaderStates = ({
           modules: indexed,
           seen: new Set(),
         });
-    } else if (
-      entry.kind === "wrapper" ||
-      !READER_PRIMITIVES.has(callName(call) ?? "")
-    ) {
+    } else if (entry.kind === "wrapper" || !READER_PRIMITIVES.has(primitive)) {
       tagged =
         options !== undefined &&
         isTaggedReaderValue({

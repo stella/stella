@@ -899,11 +899,159 @@ test.each(["QueryObserver", "InfiniteQueryObserver"])(
         `
 import { ${observer} as Observer } from "@tanstack/react-query";
 export const read = () => new Observer(client, ${PLAIN_READ});
+export const declared = () => new Observer(client, ${TAGGED_READ});
 `,
       ),
     ).toEqual([`${FEATURES}:read:Observer:reader`]);
   },
 );
+
+test("an imported list reader keeps its shape under another name", () => {
+  expect(
+    helperFindings(
+      "",
+      `
+import { useQueries as useLists } from "@tanstack/react-query";
+export const declared = () => useLists({ queries: [${TAGGED_READ}] });
+export const read = () => useLists({ queries: [${PLAIN_READ}] });
+`,
+    ),
+  ).toEqual([`${FEATURES}:read:useLists:reader`]);
+});
+
+test.each([
+  {
+    name: "a list",
+    use: `useQueries({ queries: [], ["que" + "ries"]: [${PLAIN_READ}] })`,
+    finding: "useQueries",
+  },
+  {
+    name: "a constant's member",
+    use: "useQuery(rows.page)",
+    finding: "useQuery",
+  },
+])("a computed name beside $name can replace it", ({ use, finding }) => {
+  expect(
+    helperFindings(
+      "",
+      `
+const rows = { page: ${TAGGED_READ}, ["pa" + "ge"]: ${PLAIN_READ} } as const;
+export const read = () => ${use};
+`,
+    ),
+  ).toEqual([`${FEATURES}:read:${finding}:reader`]);
+});
+
+test("a computed name beside a scope's own can replace it", () => {
+  const findings = helperFindings(
+    "",
+    `
+export const read = () => useQuery(resourceQueryOptions(
+  { queryKey: ["tagged"], queryFn: async () => [] },
+  { resources: [RESOURCE_TYPE.ENTITY], scope: { type: "workspace", workspaceId, ["workspace" + "Id"]: other } },
+));
+`,
+  );
+  expect(findings).toContain(`${FEATURES}:read:useQuery:reader`);
+});
+
+test.each([
+  {
+    name: "new declared options",
+    use: `observer.setOptions(${TAGGED_READ});`,
+    method: undefined,
+  },
+  {
+    name: "new plain options",
+    use: `observer.setOptions(${PLAIN_READ});`,
+    method: "observer.setOptions",
+  },
+  {
+    name: "its own options",
+    use: `const options = observer.options;
+  observer.setOptions({ ...options, placeholderData: () => undefined });
+  observer.setOptions(options);`,
+    method: undefined,
+  },
+  {
+    name: "its own options with another function",
+    use: `observer.setOptions({ ...observer.options, queryFn: async () => 1 });`,
+    method: "observer.setOptions",
+  },
+  {
+    name: "another observer's options",
+    use: `observer.setOptions(other.options);`,
+    method: "observer.setOptions",
+  },
+  {
+    name: "a plain list",
+    use: `observer.setQueries([${PLAIN_READ}]);`,
+    method: "observer.setQueries",
+  },
+  {
+    name: "a declared list",
+    use: `observer.setQueries([${TAGGED_READ}]);`,
+    method: undefined,
+  },
+])("an observer given $name reports $method", ({ use, method }) => {
+  for (const made of [
+    `new QueryObserver(client, ${TAGGED_READ})`,
+    "query.observers[0]",
+    "makeObserver()",
+  ]) {
+    expect(
+      helperFindings(
+        "",
+        `
+export const read = (client, query, other) => {
+  const observer = ${made};
+  ${use}
+};
+`,
+      ),
+    ).toEqual(
+      method === undefined ? [] : [`${FEATURES}:read:${method}:reader`],
+    );
+  }
+});
+
+test.each([
+  {
+    name: "another package made",
+    source: `const editor = useEditor({});`,
+    findings: [],
+  },
+  {
+    name: "that can be replaced",
+    source: `let editor = useEditor({});`,
+    findings: [`${FEATURES}:read:editor.setOptions:reader`],
+  },
+])("setOptions of a value $name reports $findings", ({ source, findings }) => {
+  expect(
+    helperFindings(
+      "",
+      `
+import { useEditor } from "@tiptap/react";
+export const read = () => {
+  ${source}
+  editor.setOptions({});
+};
+`,
+    ),
+  ).toEqual([...findings]);
+});
+
+test("a list from an object's own map is not followed", () => {
+  expect(
+    helperFindings(
+      "",
+      `
+const made = { map: () => [${PLAIN_READ}] };
+export const read = () => useQueries({ queries: made.map(() => ${TAGGED_READ}) });
+`,
+    ),
+  ).toEqual([`${FEATURES}:read:useQueries:reader`]);
+});
 
 test("a prefetch hook declares what it reads", () => {
   expect(
