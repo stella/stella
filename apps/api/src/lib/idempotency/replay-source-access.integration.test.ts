@@ -9,6 +9,8 @@ import { BLUEPRINTS } from "@stll/skills";
 import { member } from "@/api/db/auth-schema";
 import {
   agentSkills,
+  clauseCategories,
+  clauses,
   contacts,
   DEFAULT_TIME_EDIT_WINDOW_DAYS,
   documentReviewReferencePassages,
@@ -19,6 +21,7 @@ import {
   timeEntries,
   workspaceMembers,
 } from "@/api/db/schema";
+import createClause from "@/api/handlers/clauses/create";
 import createContact from "@/api/handlers/contacts/create";
 import createPlaybook from "@/api/handlers/playbooks/create";
 import createPlaybookFromRun from "@/api/handlers/playbooks/from-run/create";
@@ -232,6 +235,49 @@ test("a contact with its own rate repeats its answer while the person sees billi
       await testDb.$count(contacts, eq(contacts.organizationId, ids.orgA)),
     refusal: { code: 403, message: "Forbidden" },
   });
+});
+
+test("a clause repeats its answer after its category is deleted", async () => {
+  const { ids, request, testDb } = await twoMatters();
+  const categoryId = createSafeId<"clauseCategory">();
+  await testDb
+    .insert(clauseCategories)
+    .values({ id: categoryId, organizationId: ids.orgA, name: "Leases" });
+  const key = Bun.randomUUIDv7();
+  const send = async (submission: string) => {
+    const sent = request(createClause, {
+      by: "lawyer",
+      method: "POST",
+      route: "/v1/clauses",
+      body: v.parse(createClause.config.body, {
+        title: "Notice period",
+        categoryId,
+        body: [{ text: "Three months." }],
+      }),
+    });
+    sent.request.headers.set("Idempotency-Key", submission);
+    return await createClause.handler(sent);
+  };
+  const stored = async () =>
+    await testDb.$count(clauses, eq(clauses.organizationId, ids.orgA));
+  const before = await stored();
+  const { id } = v.parse(v.object({ id: v.string() }), await send(key));
+
+  await testDb
+    .delete(clauseCategories)
+    .where(eq(clauseCategories.id, categoryId));
+
+  const repeated = await send(key);
+  if (!(repeated instanceof Response)) {
+    panic("The repeated request must answer from its receipt");
+  }
+  expect(await repeated.json()).toHaveProperty("id", id);
+  const refused = await send(Bun.randomUUIDv7());
+  if (!(refused instanceof HttpStatusResponse)) {
+    panic("A new clause needs an existing category");
+  }
+  expect(refused.code).toBe(404);
+  expect(await stored()).toBe(before + 1);
 });
 
 test("internal time recorded outside the policy repeats its answer while the person approves time", async () => {
