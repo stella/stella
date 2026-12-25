@@ -190,10 +190,13 @@ testPostgresWriteWorkflow(
           const open = ({ id, subject }: typeof letter) => ({
             id,
             subject,
-            handlingState: "new",
+            handlingState: "new" as const,
             assigneeId: null,
           });
-          const handled = { handlingState: "handled", assigneeId: colleagueId };
+          const handled = {
+            handlingState: "handled" as const,
+            assigneeId: colleagueId,
+          };
           const notOnMatter = {
             code: 400,
             response: { message: "Assignee must belong to the matter" },
