@@ -6,6 +6,7 @@ import {
   documentTypeParamsSchema,
   updateDocumentTypeBodySchema,
 } from "@/api/handlers/document-types/schema";
+import { documentTypeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -19,6 +20,7 @@ const config = {
     "and the display order is set through document-types.reorder.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
+  realtime: documentTypeRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "workspace_schema",

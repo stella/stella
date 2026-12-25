@@ -6,6 +6,7 @@ import {
   numberSeriesParams,
   updateNumberSeriesBody,
 } from "@/api/handlers/number-series/schema";
+import { numberSeriesRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -30,6 +31,7 @@ const config = {
     "Update an active number series. Pattern and padding lock after first allocation.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
+  realtime: numberSeriesRealtimeUpdates,
   featureAccess: { featureId: "time-billing", type: "required" },
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   params: numberSeriesParams,

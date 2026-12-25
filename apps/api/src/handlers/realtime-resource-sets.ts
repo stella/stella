@@ -36,6 +36,18 @@ export const contactRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.CONTACT,
 );
 
+export const documentTypeRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.DOCUMENT_TYPE,
+);
+
+export const numberSeriesRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.NUMBER_SERIES,
+);
+
+export const vatRateRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.VAT_RATE,
+);
+
 export const sellerProfileRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.SELLER_PROFILE,
 );

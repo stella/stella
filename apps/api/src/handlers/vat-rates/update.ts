@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { vatRates } from "@/api/db/schema";
+import { vatRateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   updateVatRateBody,
   vatRateParams,
@@ -23,6 +24,7 @@ const config = {
     "Update an active VAT rate validity period without overlapping another period for its code.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
+  realtime: vatRateRealtimeUpdates,
   featureAccess: { featureId: "time-billing", type: "required" },
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   params: vatRateParams,
