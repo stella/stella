@@ -1,9 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
-import { declareFailureClass } from "@stll/errors";
-
 import { resolveDatabasePasswordSecret } from "@/api/db-url";
-import { resolveAwsRegion, sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
+import { sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
@@ -35,24 +33,26 @@ const SECRET_STAGES = ["AWSCURRENT", "AWSPENDING"] as const;
 type SecretStage = (typeof SECRET_STAGES)[number];
 
 /** What one login with a password showed; only a refusal is about the password. */
-export type LoginOutcome = "accepted" | "refused" | "undecided";
+export type LoginOutcome =
+  | { type: "accepted" }
+  | { type: "refused"; refusal: unknown }
+  | { type: "undecided" };
 
 class DatabaseSecretError extends TaggedError("DatabaseSecretError")<{
   message: string;
   cause?: unknown;
 }> {}
 
-/** No password known to this process was accepted within the wait. */
+/**
+ * No password known to this process was accepted within the wait. Its cause is
+ * the server's last refusal, so it is graded like any other refused login.
+ */
 export class DatabasePasswordError extends TaggedError(
   "DatabasePasswordError",
 )<{
   message: string;
-  cause?: unknown;
-}> {
-  static {
-    declareFailureClass(this, "pg_auth_failed");
-  }
-}
+  cause: unknown;
+}> {}
 
 type DatabasePasswordSourceOptions = {
   /** The password the process started with. */
@@ -107,45 +107,45 @@ export const createDatabasePasswordSource = ({
   const find = async (): Promise<string> => {
     const deadline = now() + PASSWORD_WAIT_LIMIT_MS;
     const remaining = () => Math.max(deadline - now(), 1);
-    let readFailure: DatabaseSecretError | undefined;
+    let isStoreRead = true;
+    let refusal: unknown;
     let candidates = new Set([known]);
-    for (;;) {
+    const refused = new Set<string>();
+    while (now() < deadline) {
       for (const candidate of candidates) {
         const outcome = await logIn(
           candidate,
           Math.min(LOGIN_TIMEOUT_MS, remaining()),
         );
-        if (outcome === "undecided") {
+        if (outcome.type === "undecided") {
           // The database did not judge the password, so neither does this.
           return known;
         }
-        if (outcome === "accepted") {
+        if (outcome.type === "accepted") {
           known = candidate;
           acceptedAt = now();
           return candidate;
         }
-        if (now() >= deadline) {
-          break;
-        }
-      }
-      if (now() >= deadline) {
-        throw new DatabasePasswordError({
-          message:
-            readFailure === undefined
-              ? "The database refused every password stored for its login"
-              : "The database refused its last known password, and the stored one could not be read",
-          cause: readFailure,
-        });
+        refusal = outcome.refusal;
+        refused.add(candidate);
       }
       const stored = await readStored(remaining);
-      readFailure = stored.failure;
+      isStoreRead = stored.failure === undefined;
       // The known password stays in: a change can be taken back.
       const next = new Set([...stored.passwords, known]);
-      if (next.isSubsetOf(candidates)) {
+      candidates = next.difference(refused);
+      if (candidates.size === 0) {
         await sleep(Math.min(SECRET_READ_INTERVAL_MS, remaining()));
+        refused.clear();
+        candidates = next;
       }
-      candidates = next;
     }
+    throw new DatabasePasswordError({
+      message: isStoreRead
+        ? "The database refused every password stored for its login"
+        : "The database refused its last known password, and the stored one could not be read",
+      cause: refusal,
+    });
   };
 
   return async () => {
@@ -166,7 +166,9 @@ const parseSecretDocument = (
 ): Result<SecretDocument, DatabaseSecretError> => {
   // The parse error is dropped: its message can quote the document.
   const parsed = Result.try((): unknown => {
-    const answer: unknown = JSON.parse(new TextDecoder().decode(body));
+    const answer: unknown = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(body),
+    );
     return isRecord(answer) && typeof answer["SecretString"] === "string"
       ? JSON.parse(answer["SecretString"])
       : undefined;
@@ -189,6 +191,7 @@ const parseSecretDocument = (
 
 type ReadDatabaseSecretOptions = {
   secretArn: string;
+  region: string;
   /** A secret of another login is never used. */
   username: string;
   stage: SecretStage;
@@ -196,22 +199,13 @@ type ReadDatabaseSecretOptions = {
 };
 
 const readDatabaseSecret = async (
-  { secretArn, username, stage, timeoutMs }: ReadDatabaseSecretOptions,
+  { secretArn, region, username, stage, timeoutMs }: ReadDatabaseSecretOptions,
   send: typeof sendSignedAwsRequest = sendSignedAwsRequest,
 ): Promise<Result<string | undefined, DatabaseSecretError>> => {
-  const region = resolveAwsRegion();
-  if (region.isErr()) {
-    return Result.err(
-      new DatabaseSecretError({
-        message: "The database secret could not be read",
-        cause: region.error,
-      }),
-    );
-  }
   const response = await send({
     method: "POST",
-    url: `https://secretsmanager.${region.value}.amazonaws.com/`,
-    region: region.value,
+    url: `https://secretsmanager.${region}.amazonaws.com/`,
+    region,
     service: "secretsmanager",
     headers: {
       "content-type": "application/x-amz-json-1.1",
@@ -239,12 +233,15 @@ const readDatabaseSecret = async (
   );
 };
 
+const DEFAULT_PORT = "5432";
+
 type LoginAddress = { server: string; username: string; password: string };
 
 const loginAddress = (databaseUrl: string): LoginAddress => {
   const url = new URL(databaseUrl);
   return {
-    server: `${url.hostname}:${url.port}`,
+    // Postgres schemes keep the host as written and name no default port.
+    server: `${url.hostname.toLowerCase()}:${url.port || DEFAULT_PORT}`,
     username: decodeURIComponent(url.username),
     password: decodeURIComponent(url.password),
   };
@@ -278,13 +275,13 @@ export const createDatabasePasswords = ({
   if (secret === undefined) {
     return () => undefined;
   }
-  const { secretArn, url } = secret;
+  const { secretArn, region, url } = secret;
   const own = loginAddress(url);
   const source = createDatabasePasswordSource({
     initial: own.password,
     readSecret: async (stage, timeoutMs) =>
       await readDatabaseSecret(
-        { secretArn, username: own.username, stage, timeoutMs },
+        { secretArn, region, username: own.username, stage, timeoutMs },
         send,
       ),
     logIn: async (password, timeoutMs) =>

@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -8,20 +9,24 @@ import {
   createDatabasePasswords,
   createDatabasePasswordSource,
   DatabasePasswordError,
-  type LoginOutcome,
   PASSWORD_WAIT_LIMIT_MS,
 } from "@/api/db/database-password";
 import { AwsRequestError } from "@/api/lib/aws/sigv4";
+import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 
 type World = {
   accepts: string;
   stored: Record<"AWSCURRENT" | "AWSPENDING", string | undefined>;
-  outcome?: LoginOutcome;
+  isUnreachable?: boolean;
   /** The secret read from which on the store names the accepted password. */
   storeFollowsAtRead?: number;
 };
 
 const LOGIN_MS = 5;
+const REFUSAL = new SQL.PostgresError("password refused", {
+  code: "ERR_POSTGRES_SERVER_ERROR",
+  errno: PG_ERROR.INVALID_PASSWORD,
+});
 
 /** A database and a secret store on a clock that only moves when used. */
 const setUp = (world: World) => {
@@ -40,8 +45,13 @@ const setUp = (world: World) => {
     logIn: async (password) => {
       logins.push(password);
       time += LOGIN_MS;
+      if (world.isUnreachable) {
+        return await Promise.resolve({ type: "undecided" });
+      }
       return await Promise.resolve(
-        world.outcome ?? (password === world.accepts ? "accepted" : "refused"),
+        password === world.accepts
+          ? { type: "accepted" }
+          : { type: "refused", refusal: REFUSAL },
       );
     },
     now: () => time,
@@ -124,11 +134,24 @@ describe("database password source", () => {
     const { source, reads } = setUp({
       accepts: "second",
       stored: { AWSCURRENT: "second", AWSPENDING: undefined },
-      outcome: "undecided",
+      isUnreachable: true,
     });
 
     expect(await source()).toBe("first");
     expect(reads()).toBe(0);
+  });
+
+  test("takes a change back when the earlier password works again", async () => {
+    const world = stable();
+    const { source, pass } = setUp(world);
+    world.accepts = "second";
+    world.stored.AWSCURRENT = "second";
+    expect(await source()).toBe("second");
+    world.accepts = "first";
+    world.stored.AWSCURRENT = "first";
+    pass(ACCEPTED_PASSWORD_MS);
+
+    expect(await source()).toBe("first");
   });
 
   test("ends the wait at its limit, and the next connection searches again", async () => {
@@ -138,7 +161,10 @@ describe("database password source", () => {
     };
     const { source, logins, now } = setUp(world);
 
-    expect(await rejectionOf(source())).toBeInstanceOf(DatabasePasswordError);
+    const failure = await rejectionOf(source());
+    expect(failure).toBeInstanceOf(DatabasePasswordError);
+    // Retry and grading helpers read the refusal itself.
+    expect(getPgErrorCode(failure)).toBe(PG_ERROR.INVALID_PASSWORD);
     expect(now()).toBeGreaterThanOrEqual(PASSWORD_WAIT_LIMIT_MS);
     expect(now()).toBeLessThan(PASSWORD_WAIT_LIMIT_MS + 1000);
     // Two passwords, tried again only after each pause.
@@ -151,15 +177,17 @@ describe("database password source", () => {
 
 describe("database passwords by client URL", () => {
   const env = {
-    AWS_REGION: "eu-west-1",
     DB_HOST: "db.example",
     DB_NAME: "stella",
     DB_PASSWORD: "p@ss/1",
-    DB_PASSWORD_SECRET_ARN: "arn:aws:secretsmanager:eu-west-1:1:secret:db",
+    DB_PASSWORD_SECRET_ARN:
+      "arn:aws:secretsmanager:eu-west-1:123456789012:secret:db",
     DB_PORT: "5432",
     DB_USER: "stella",
   };
-  const accept = async () => await Promise.resolve("accepted" as const);
+  const accept = async () =>
+    await Promise.resolve({ type: "accepted" } as const);
+  const refuse = { type: "refused", refusal: REFUSAL } as const;
   const answer = (document: unknown) => ({
     body: new TextEncoder().encode(
       JSON.stringify({ SecretString: JSON.stringify(document) }),
@@ -183,6 +211,11 @@ describe("database passwords by client URL", () => {
   test.each([
     ["the same login", "postgres://stella:x@db.example:5432/stella", true],
     ["another database", "postgres://stella:x@db.example:5432/law", true],
+    [
+      "the same login without a port",
+      "postgres://stella:x@DB.example/stella",
+      true,
+    ],
     ["another login", "postgres://reader:x@db.example:5432/stella", false],
     ["another server", "postgres://stella:x@law.example:5432/stella", false],
   ])("serves %s: %p %p", async (_, url, isServed) => {
@@ -199,7 +232,9 @@ describe("database passwords by client URL", () => {
       logIn: async ({ password }) => {
         tried.add(password);
         // Undecided ends the search once the secret was read.
-        return await Promise.resolve(sent < 2 ? "refused" : "undecided");
+        return await Promise.resolve(
+          sent < 2 ? refuse : ({ type: "undecided" } as const),
+        );
       },
       send: async () => {
         sent += 1;
@@ -219,7 +254,7 @@ describe("database passwords by client URL", () => {
     const passwordFor = createDatabasePasswords({
       env,
       logIn: async ({ password }) =>
-        await Promise.resolve(password === "new" ? "accepted" : "refused"),
+        password === "new" ? await accept() : refuse,
       send: async ({ body }) =>
         await Promise.resolve(
           String(body).includes("AWSPENDING")

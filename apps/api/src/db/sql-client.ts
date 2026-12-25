@@ -23,6 +23,7 @@ import { forceClosePool } from "@/api/db/sql-close";
 import { instrumentQueryOrigins } from "@/api/lib/db-query-counter";
 import { scopeTransactions } from "@/api/lib/db/transaction-scopes";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { withTimeout } from "@/api/lib/with-timeout";
 
 /** Options of a Postgres client; `bigint` is always on and cannot be turned off. */
 export type SqlClientOptions = Omit<SQL.PostgresOrMySQLOptions, "bigint">;
@@ -37,11 +38,14 @@ export const attemptDatabaseLogin = async ({
     url,
     password,
     max: 1,
-    connectionTimeout: Math.ceil(timeoutMs / 1000),
     bigint: true,
   });
   const login = await Result.tryPromise({
-    try: async () => await client`SELECT 1`,
+    try: async () =>
+      await withTimeout(async () => await client`SELECT 1`, {
+        label: "database password login",
+        timeoutMs,
+      }),
     catch: (cause) => cause,
   });
   await Result.tryPromise({
@@ -51,11 +55,11 @@ export const attemptDatabaseLogin = async ({
     catch: (cause) => cause,
   });
   if (login.isOk()) {
-    return "accepted";
+    return { type: "accepted" };
   }
   return isPgError(login.error, PG_ERROR.INVALID_PASSWORD)
-    ? "refused"
-    : "undecided";
+    ? { type: "refused", refusal: login.error }
+    : { type: "undecided" };
 };
 
 let passwordFor: ReturnType<typeof createDatabasePasswords> | undefined;
