@@ -37,6 +37,7 @@ const tags = {
   editTogether: "@core-docx-together",
   bilingualColumns: "@core-document-bilingual",
   clauseRestore: "@core-clause-restore",
+  clauseLibrary: "@core-clause-library",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -266,6 +267,18 @@ export const documentsArea = {
       "template-clauses",
       "download",
     ],
+    [tags.clauseLibrary]: [
+      "create-clause-category",
+      "create-clause",
+      "clause",
+      "create-clause-variant",
+      "clause",
+      "navigation",
+      "delete-clause-category",
+      "navigation",
+      "clause-categories",
+      "clause",
+    ],
   },
   writes: {
     "restore-clause": {
@@ -276,6 +289,32 @@ export const documentsArea = {
     "sync-outdated-clauses": {
       pattern: /^POST \/v1\/templates\/(?<templateId>[^/]+)\/clauses\/sync$/u,
       domain: "templates",
+    },
+    "create-clause": {
+      pattern: /^PUT \/v1\/clauses$/u,
+      domain: "clauses",
+      creates: {
+        target: "clauseId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/clauses", "put">),
+      },
+    },
+    "create-clause-category": {
+      pattern: /^PUT \/v1\/clause-categories$/u,
+      domain: "clauses",
+      creates: {
+        target: "clauseCategoryId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/clause-categories", "put">,
+        ),
+      },
+    },
+    "delete-clause-category": {
+      pattern: /^DELETE \/v1\/clause-categories\/(?<clauseCategoryId>[^/]+)$/u,
+      domain: "clauses",
+    },
+    "create-clause-variant": {
+      pattern: /^PUT \/v1\/clauses\/(?<clauseId>[^/]+)\/variants$/u,
+      domain: "clauses",
     },
     "start-playbook": {
       pattern: /^POST \/v1\/playbooks\/from-starter$/u,
@@ -430,6 +469,7 @@ export const documentsArea = {
   reads: {
     playbooks: { pattern: /^GET \/v1\/playbooks$/u },
     playbook: { pattern: /^GET \/v1\/playbooks\/(?<playbookId>[^/]+)$/u },
+    "clause-categories": { pattern: /^GET \/v1\/clause-categories$/u },
     translation: {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs\/(?<translationRunId>[^/]+)$/u,
