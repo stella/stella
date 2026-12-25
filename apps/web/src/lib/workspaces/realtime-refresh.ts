@@ -1,6 +1,7 @@
 import { hashKey, matchQuery, notifyManager } from "@tanstack/react-query";
 import type {
   Mutation,
+  MutationCache,
   Query,
   QueryCacheNotifyEvent,
   QueryClient,
@@ -138,22 +139,76 @@ type SentSave = {
    */
   targets: readonly QueryFilters[];
   owner: ResourceQueryOwner;
-  /** The server answered; its component's own steps are still to come. */
-  isAnswered: boolean;
+  /**
+   * The reads that were under way when the server answered, so they may lack
+   * what this save stored; undefined until it answers. The steps of the
+   * component that saved are still to come then.
+   */
+  readsAtAnswer: ReadonlyMap<Query, Promise<unknown>> | undefined;
   /** The queries that were read without waiting for it any longer. */
   passed: WeakSet<Query>;
   /**
-   * The queries whose value was read by a request that began before the
-   * answer, so it may lack what this save stored.
+   * The queries whose value may lack what this save stored: it was read by a
+   * request that began before the answer, or a page read put back the pages
+   * from before the save.
    */
   readEarly: WeakSet<Query>;
 };
 
-type EndedSave = {
-  owner: ResourceQueryOwner;
-  /** The query may show something the server does not have. */
-  isUnconfirmed: boolean;
+/**
+ * What a query shows once a save that names it ended.
+ * - `confirmed`: what the server has.
+ * - `being-read`: something the server may not have, until the read under way
+ *   answers.
+ * - `unconfirmed`: something the server may not have, and no read under way
+ *   will tell.
+ */
+type ShownAfterSave = "confirmed" | "being-read" | "unconfirmed";
+
+type EndedSave = { owner: ResourceQueryOwner; shown: ShownAfterSave };
+
+type AnswerFollower = (save: object) => void;
+
+const answerFollowers = new WeakMap<MutationCache, Set<AnswerFollower>>();
+
+/**
+ * Calls back when the server answered a save, before any step of the component
+ * that saved: the cache's own callbacks run first. They are replaced once for
+ * a cache, however many follow it.
+ */
+const followAnswers = (
+  mutationCache: MutationCache,
+  follower: AnswerFollower,
+) => {
+  const known = answerFollowers.get(mutationCache);
+  if (known !== undefined) {
+    known.add(follower);
+    return;
+  }
+  const followers = new Set([follower]);
+  answerFollowers.set(mutationCache, followers);
+  const tell = (save: object) => {
+    for (const follow of followers) {
+      follow(save);
+    }
+  };
+  const { config } = mutationCache;
+  mutationCache.config = {
+    ...config,
+    onSuccess: (...answer) => {
+      tell(answer[3]);
+      return config.onSuccess?.(...answer);
+    },
+    onError: (...answer) => {
+      tell(answer[3]);
+      return config.onError?.(...answer);
+    },
+  };
 };
+
+/** Its last read asked for one more page, which leaves the others as is. */
+const isPageRead = ({ state }: Query) =>
+  state.fetchMeta?.fetchMore !== undefined;
 
 /**
  * Knows which queries show a save the server has not answered yet, and tells
@@ -168,10 +223,11 @@ const followSaves = (
   const sent = new WeakMap<object, SentSave>();
   /** The queries whose value was last written here, not read. */
   const writtenHere = new WeakSet<Query>();
-  /** The saves that were answered when the query's last whole read began. */
-  const answeredBefore = new WeakMap<Query, ReadonlySet<SentSave>>();
-  /** The queries that read one more page, which leaves the others as is. */
-  const readingPage = new WeakSet<Query>();
+  /**
+   * The queries written here while they read one more page. That read adds its
+   * page to the ones it began with, which undoes the write.
+   */
+  const writtenUnderPage = new WeakSet<Query>();
   const showsIn = ({ targets }: SentSave, query: Query) =>
     targets.some((filters) => matchQuery(filters, query));
   const note = (save: Mutation) => {
@@ -180,7 +236,7 @@ const followSaves = (
       sent.set(save, {
         targets,
         owner: captureSessionQueryOwner(queryClient),
-        isAnswered: false,
+        readsAtAnswer: undefined,
         passed: new WeakSet(),
         readEarly: new WeakSet(),
       });
@@ -196,26 +252,22 @@ const followSaves = (
   /** The saves under way that the query still waits for. */
   const shownIn = (query: Query) =>
     underWay(query).filter(({ passed }) => !passed.has(query));
-  // The cache's own callbacks run right after the answer, before any step of
-  // the component that saved.
-  const noteAnswer = (save: object) => {
+  followAnswers(mutationCache, (save) => {
     const known = sent.get(save);
-    if (known !== undefined) {
-      known.isAnswered = true;
+    if (known === undefined) {
+      return;
     }
-  };
-  const { config } = mutationCache;
-  mutationCache.config = {
-    ...config,
-    onSuccess: (...answer) => {
-      noteAnswer(answer[3]);
-      return config.onSuccess?.(...answer);
-    },
-    onError: (...answer) => {
-      noteAnswer(answer[3]);
-      return config.onError?.(...answer);
-    },
-  };
+    const reads = new Map<Query, Promise<unknown>>();
+    for (const query of queryCache.getAll()) {
+      if (query.promise !== undefined && showsIn(known, query)) {
+        reads.set(query, query.promise);
+      }
+    }
+    known.readsAtAnswer = reads;
+  });
+  /** The read under way, or landing now, began after the server answered. */
+  const isReadAfter = ({ readsAtAnswer }: SentSave, query: Query) =>
+    readsAtAnswer !== undefined && readsAtAnswer.get(query) !== query.promise;
   const end = (save: Mutation) => {
     const known = sent.get(save);
     if (known === undefined) {
@@ -223,20 +275,25 @@ const followSaves = (
     }
     sent.delete(save);
     const isSaved = save.state.status === "success";
-    const isUnconfirmed = (query: Query) => {
-      if (query.state.fetchStatus === "fetching") {
-        // The read under way answers with what the server has, unless it began
-        // before the server had stored the save.
-        return isSaved && answeredBefore.get(query)?.has(known) !== true;
+    const shownBy = (query: Query): ShownAfterSave => {
+      const isDoubtful =
+        known.readEarly.has(query) || (!isSaved && writtenHere.has(query));
+      if (query.state.fetchStatus !== "fetching") {
+        return isDoubtful ? "unconfirmed" : "confirmed";
       }
-      return known.readEarly.has(query) || (!isSaved && writtenHere.has(query));
+      if (isPageRead(query)) {
+        return isDoubtful || writtenUnderPage.has(query)
+          ? "unconfirmed"
+          : "confirmed";
+      }
+      if (!isReadAfter(known, query)) {
+        return "unconfirmed";
+      }
+      return isDoubtful ? "being-read" : "confirmed";
     };
     for (const query of queryCache.getAll()) {
       if (showsIn(known, query)) {
-        onEnded(query, {
-          owner: known.owner,
-          isUnconfirmed: isUnconfirmed(query),
-        });
+        onEnded(query, { owner: known.owner, shown: shownBy(query) });
       }
     }
   };
@@ -249,15 +306,7 @@ const followSaves = (
     }
     const { action, query } = event;
     if (action.type === "fetch") {
-      if (action.meta?.fetchMore) {
-        readingPage.add(query);
-        return;
-      }
-      readingPage.delete(query);
-      answeredBefore.set(
-        query,
-        new Set(underWay(query).filter(({ isAnswered }) => isAnswered)),
-      );
+      writtenUnderPage.delete(query);
       return;
     }
     if (action.type !== "success") {
@@ -265,14 +314,22 @@ const followSaves = (
     }
     if (action.manual === true) {
       writtenHere.add(query);
+      if (query.state.fetchStatus !== "idle" && isPageRead(query)) {
+        writtenUnderPage.add(query);
+      }
       return;
     }
-    if (readingPage.has(query)) {
+    if (isPageRead(query)) {
+      if (writtenUnderPage.delete(query)) {
+        for (const save of underWay(query)) {
+          save.readEarly.add(query);
+        }
+      }
       return;
     }
     writtenHere.delete(query);
     for (const save of underWay(query)) {
-      if (answeredBefore.get(query)?.has(save) === true) {
+      if (isReadAfter(save, query)) {
         save.readEarly.delete(query);
       } else {
         save.readEarly.add(query);
@@ -303,22 +360,9 @@ const followSaves = (
   };
 };
 
-/**
- * Refreshes each query once at a time and at most once an interval, however
- * many events name it and by whichever key.
- */
-export const createRealtimeRefreshScheduler = (
-  queryClient: QueryClient,
-  clock: RefreshClock = browserClock,
-): RealtimeRefreshScheduler => {
+/** Which queries a refresh reaches, and whether its owner still asks. */
+const createRefreshReach = (queryClient: QueryClient) => {
   const queryCache = queryClient.getQueryCache();
-  const waiting = new Map<Query, WaitingRefresh>();
-  const startedAt = new WeakMap<Query, number>();
-
-  const drop = (query: Query) => {
-    waiting.get(query)?.cancelTimer?.();
-    waiting.delete(query);
-  };
   const isOwned = ({ owner }: ResourceRefreshContext) =>
     owner === undefined || isObservedSessionQueryOwner(queryClient, owner);
   const reportMissingOwner = createMissingOwnerReport();
@@ -341,7 +385,13 @@ export const createRealtimeRefreshScheduler = (
             .map((query) => ({ query, context: target.context })),
         )
       : [];
-  const read = async (query: Query, cancelRefetch: boolean) => {
+  return { isOwned, matching };
+};
+
+/** Reads one query again, if a screen shows it. */
+const createActiveRead =
+  (queryClient: QueryClient) =>
+  async (query: Query, cancelRefetch: boolean) => {
     await queryClient.refetchQueries(
       {
         queryKey: query.queryKey,
@@ -352,6 +402,25 @@ export const createRealtimeRefreshScheduler = (
       { cancelRefetch },
     );
   };
+
+/**
+ * Refreshes each query once at a time and at most once an interval, however
+ * many events name it and by whichever key.
+ */
+export const createRealtimeRefreshScheduler = (
+  queryClient: QueryClient,
+  clock: RefreshClock = browserClock,
+): RealtimeRefreshScheduler => {
+  const queryCache = queryClient.getQueryCache();
+  const waiting = new Map<Query, WaitingRefresh>();
+  const startedAt = new WeakMap<Query, number>();
+
+  const drop = (query: Query) => {
+    waiting.get(query)?.cancelTimer?.();
+    waiting.delete(query);
+  };
+  const { isOwned, matching } = createRefreshReach(queryClient);
+  const read = createActiveRead(queryClient);
   const advanceIn = (
     query: Query,
     refresh: WaitingRefresh,
@@ -413,14 +482,19 @@ export const createRealtimeRefreshScheduler = (
   };
   const wait = (
     query: Query,
-    { prepare, context }: Pick<WaitingRefresh, "prepare" | "context">,
+    {
+      prepare,
+      context,
+      covered = false,
+    }: Pick<WaitingRefresh, "prepare" | "context"> &
+      Partial<Pick<WaitingRefresh, "covered">>,
   ) => {
     const previous = waiting.get(query);
     previous?.cancelTimer?.();
     const refresh = {
       prepare: prepare ?? previous?.prepare,
       context,
-      covered: false,
+      covered,
       cancelTimer: undefined,
       heldUntil: previous?.heldUntil,
     };
@@ -434,11 +508,14 @@ export const createRealtimeRefreshScheduler = (
       drop(query);
       return;
     }
+    if (event.type === "observerResultsUpdated") {
+      // Tells that an update follows, not yet which.
+      return;
+    }
     if (event.type === "updated" && event.action.type === "fetch") {
       // Reading one more page leaves the others as they were.
-      const { meta } = event.action;
-      if (!meta?.fetchMore) {
-        refresh.covered = true;
+      refresh.covered = !isPageRead(query);
+      if (refresh.covered) {
         refresh.cancelTimer?.();
         refresh.cancelTimer = undefined;
         startedAt.set(query, clock.now());
@@ -453,6 +530,10 @@ export const createRealtimeRefreshScheduler = (
     ) {
       drop(query);
       return;
+    }
+    if (query.state.fetchStatus === "idle") {
+      // The read that covered it was cancelled or failed.
+      refresh.covered = false;
     }
     advance(query, refresh);
   };
@@ -470,19 +551,26 @@ export const createRealtimeRefreshScheduler = (
       }
     }
   });
-  const saves = followSaves(queryClient, (query, { owner, isUnconfirmed }) => {
+  const saves = followSaves(queryClient, (query, { owner, shown }) => {
     const refresh = waiting.get(query);
     if (refresh !== undefined) {
+      if (shown === "unconfirmed") {
+        refresh.covered = false;
+      }
       advance(query, refresh);
       return;
     }
     const context = { owner, match: "exact" as const, query };
     if (
-      isUnconfirmed &&
+      shown !== "confirmed" &&
       isOwned(context) &&
       canInvalidateResourceQuery(queryClient, query, context)
     ) {
-      wait(query, { prepare: undefined, context });
+      wait(query, {
+        prepare: undefined,
+        context,
+        covered: shown === "being-read",
+      });
     }
   });
   return {
