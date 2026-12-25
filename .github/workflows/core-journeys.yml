@@ -44,26 +44,29 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A part takes about 25 journeys, so that none runs over seven minutes.
+        # A part takes about 20 journeys, so that none runs over seven minutes.
         include:
           - part: 1
-            select: --project=chromium --project=core --shard=1/5
+            select: --project=chromium --project=core --shard=1/6
             services: mail features legal ocr
           - part: 2
-            select: --project=chromium --project=core --shard=2/5
+            select: --project=chromium --project=core --shard=2/6
             services: mail features legal ocr
           - part: 3
-            select: --project=chromium --project=core --shard=3/5
+            select: --project=chromium --project=core --shard=3/6
             services: mail features legal ocr
           - part: 4
-            select: --project=chromium --project=core --shard=4/5
+            select: --project=chromium --project=core --shard=4/6
             services: mail features legal ocr
           - part: 5
-            select: --project=chromium --project=core --shard=5/5
+            select: --project=chromium --project=core --shard=5/6
+            services: mail features legal ocr
+          - part: 6
+            select: --project=chromium --project=core --shard=6/6
             services: mail features legal ocr
           # What the production build leaves out, in a build of its own, and what
           # needs the PDF converter, so that only one part starts it.
-          - part: 6
+          - part: 7
             select: --project=core-flagged
             services: features collab usage pdf
     env:
