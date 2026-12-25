@@ -322,6 +322,7 @@ type InstanceOverrides = {
   timers?: RunnerTimers;
   runBell?: DesktopRunnerRunBell;
   announceBackgroundTasks?: (owner: RunnerBinding) => void;
+  announceComputerReady?: (owner: RunnerBinding) => void;
 };
 
 const startInstance = async (
@@ -346,6 +347,9 @@ const startInstance = async (
     ...(overrides.announceBackgroundTasks === undefined
       ? {}
       : { announceBackgroundTasks: overrides.announceBackgroundTasks }),
+    ...(overrides.announceComputerReady === undefined
+      ? {}
+      : { announceComputerReady: overrides.announceComputerReady }),
     isKeyLive,
     isRunnerEnabled,
   });
@@ -1038,6 +1042,108 @@ describe("run messages", () => {
     await again.close();
   });
 
+  test("computer-ready announcements fire after hello with harnesses, on any harness status, and never on empty hello, linked folders, or close", async () => {
+    const backgroundAnnounced: string[] = [];
+    const readyAnnounced: string[] = [];
+    const readyWaiters: (() => void)[] = [];
+    const bgWaiters: (() => void)[] = [];
+    const nextReady = async () => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      readyWaiters.push(() => {
+        resolve(undefined);
+      });
+      await promise;
+    };
+    const nextBackground = async () => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      bgWaiters.push(() => {
+        resolve(undefined);
+      });
+      await promise;
+    };
+    const instance = await startInstance("api-computer-ready", sharedDoorbell, {
+      announceBackgroundTasks: ({ desktopId }) => {
+        backgroundAnnounced.push(desktopId);
+        bgWaiters.shift()?.();
+      },
+      announceComputerReady: ({ desktopId }) => {
+        readyAnnounced.push(desktopId);
+        readyWaiters.shift()?.();
+      },
+    });
+    const desktopId = Bun.randomUUIDv7();
+
+    // Hello with no harness reports yet: no computer-ready or background announcement.
+    const desktop = await openDesktop(instance, desktopId);
+    desktop.send({
+      ...helloFrame(),
+      harnesses: [],
+    });
+    await desktop.receive("welcome");
+    expect(readyAnnounced).toEqual([]);
+    expect(backgroundAnnounced).toEqual([]);
+
+    // Any harness status (including needs_login) fires computer-ready so a
+    // waiting message gets its definite answer; background tasks do not.
+    const onNeedsLogin = nextReady();
+    desktop.send({
+      type: "harness.status",
+      harness: {
+        id: "codex",
+        state: "needs_login",
+        version: HARNESS_VERSION,
+      },
+    });
+    await onNeedsLogin;
+    expect(readyAnnounced).toEqual([desktopId]);
+    expect(backgroundAnnounced).toEqual([]);
+
+    // Harness becomes ready: computer-ready fires again.
+    const onHarnessReady = nextReady();
+    desktop.send({
+      type: "harness.status",
+      harness: {
+        id: "codex",
+        state: "ready",
+        version: HARNESS_VERSION,
+        models: [{ id: MODEL, label: "GPT-5 Codex" }],
+        approvalModes: ["ask"],
+        capabilities: ["approvals", "interrupt"],
+      },
+    });
+    await onHarnessReady;
+    expect(readyAnnounced).toEqual([desktopId, desktopId]);
+    expect(backgroundAnnounced).toEqual([]);
+
+    // Linked folder status does not fire computer-ready; close announces
+    // background tasks only, never computer-ready.
+    desktop.send({
+      type: "linked_folders.status",
+      folders: [
+        {
+          id: Bun.randomUUIDv7(),
+          name: "closing-pack",
+          state: "available",
+        },
+      ],
+    });
+    const onClose = nextBackground();
+    await desktop.close();
+    await onClose;
+    expect(backgroundAnnounced).toEqual([desktopId]);
+    expect(readyAnnounced).toEqual([desktopId, desktopId]);
+
+    // Normal reconnect with harnesses in hello and no prior background tasks:
+    // computer-ready fires after welcome; background tasks do not.
+    const onReconnectReady = nextReady();
+    const reconnected = await openDesktop(instance, desktopId);
+    await reconnected.hello();
+    await onReconnectReady;
+    expect(readyAnnounced).toEqual([desktopId, desktopId, desktopId]);
+    expect(backgroundAnnounced).toEqual([desktopId]);
+    await reconnected.close();
+  });
+
   test("an attached file's link is signed on send and never stored", async () => {
     const instance = await startInstance("api-attachments", sharedDoorbell);
     const desktopId = Bun.randomUUIDv7();
@@ -1446,6 +1552,52 @@ describe("approval modes and reasoning efforts", () => {
 });
 
 describe("routing and delivery across API tasks", () => {
+  test("pickDesktop prefers a computer that reported the harness over a newer one that has not", async () => {
+    const reportedDesktopId = Bun.randomUUIDv7();
+    const silentDesktopId = Bun.randomUUIDv7();
+    const reported = await openDesktop(first, reportedDesktopId);
+    const silent = await openDesktop(second, silentDesktopId);
+    try {
+      // Older computer reports codex as needs_login; newer computer reports
+      // only claude-code (no codex report yet).
+      clock.now += 1000;
+      reported.send({
+        ...helloFrame(),
+        harnesses: [
+          { id: "codex", state: "needs_login", version: HARNESS_VERSION },
+        ],
+      });
+      await reported.receive("welcome");
+      clock.now += 1000;
+      silent.send({
+        ...helloFrame(),
+        harnesses: [
+          { id: "claude-code", state: "needs_login", version: "2.1.0" },
+        ],
+      });
+      await silent.receive("welcome");
+
+      expect(
+        (await control.pickDesktop({ owner, harness: "codex" })).unwrap(),
+      ).toMatchObject({
+        type: "harness_unavailable",
+        desktopId: reportedDesktopId,
+        report: { id: "codex", state: "needs_login" },
+      });
+    } finally {
+      await reported.close();
+      await silent.close();
+      await db
+        .delete(desktopRunners)
+        .where(
+          inArray(desktopRunners.desktopId, [
+            reportedDesktopId,
+            silentDesktopId,
+          ]),
+        );
+    }
+  });
+
   test("the doorbell reaches the task holding the socket, and the sweep delivers a lost ring", async () => {
     const desktopId = Bun.randomUUIDv7();
     const desktop = await openDesktop(second, desktopId);

@@ -1,6 +1,7 @@
 import { TaggedError } from "better-result";
 import * as v from "valibot";
 
+import type { PageMember } from "@stll/api-contract/page-member";
 import { SESSION_REFUSED_HEADER } from "@stll/api-contract/session-refusal";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -8,7 +9,6 @@ import type { FetchTimeout, FetchWithTimeoutInit } from "@stll/fetch";
 
 import { AUTH_REQUEST_TIMEOUT_MS, sessionReadUrl } from "@/boot-prefetch";
 import { readPageMember } from "@/lib/account/page-member";
-import type { PageMember } from "@/lib/account/page-member";
 import { browserAuthBaseUrl } from "@/lib/api-url";
 
 /**

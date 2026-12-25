@@ -107,8 +107,10 @@ import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import type { ReleasedChatTurn } from "@/api/lib/chat/chat-turn-handover-doorbell";
 import {
   expandThreadDataScopeOnTx,
-  replaceThreadDataScopeOnTx,
+  reviseThreadDataScopeOnTx,
 } from "@/api/lib/chat/data-scope";
+import type { ThreadDataScopeRevision } from "@/api/lib/chat/data-scope";
+import { joinChatRefContexts } from "@/api/lib/chat/ref-token";
 import { lockedChatThreadContextModeOnTx } from "@/api/lib/chat/thread-access";
 import {
   type ChatThreadNamesAdded,
@@ -149,11 +151,6 @@ type InsertMessagesProps = {
 
 export type ChatDataScopeExpansion = {
   newWorkspaceIds: readonly SafeId<"workspace">[];
-};
-
-type ChatDataScopeReplacement = {
-  newDataWorkspaceIds: readonly SafeId<"workspace">[];
-  observedDataWorkspaceIds: readonly SafeId<"workspace">[];
 };
 
 /**
@@ -346,10 +343,10 @@ const applyThreadNamesOnTx = async ({
   await recordChatThreadNamesOnTx({ ...names, threadId, tx });
 };
 
-const applyChatDataScopeReplacementOnTx = async ({
+const applyChatDataScopeRevisionOnTx = async ({
   keepsMatters,
   recordAuditEvent,
-  replacement,
+  revision,
   threadId,
   tx,
   workspaceId,
@@ -360,26 +357,16 @@ const applyChatDataScopeReplacementOnTx = async ({
    */
   keepsMatters: boolean;
   recordAuditEvent: AuditRecorder;
-  replacement: ChatDataScopeReplacement | undefined;
+  revision: ThreadDataScopeRevision | undefined;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
   workspaceId: SafeId<"workspace"> | null;
 }): Promise<void> => {
-  if (replacement === undefined) {
+  if (revision === undefined) {
     return;
   }
-  if (keepsMatters) {
-    await expandThreadDataScopeOnTx({
-      newWorkspaceIds: replacement.newDataWorkspaceIds,
-      recordAuditEvent,
-      threadId,
-      threadWorkspaceId: workspaceId,
-      tx,
-    });
-    return;
-  }
-  await replaceThreadDataScopeOnTx({
-    ...replacement,
+  await reviseThreadDataScopeOnTx({
+    revision: keepsMatters ? { ...revision, leaving: [] } : revision,
     recordAuditEvent,
     threadId,
     threadWorkspaceId: workspaceId,
@@ -405,10 +392,10 @@ const applyHistoryRewriteOnTx = async ({
   tx: Transaction;
   workspaceId: SafeId<"workspace"> | null;
 }): Promise<void> => {
-  await applyChatDataScopeReplacementOnTx({
+  await applyChatDataScopeRevisionOnTx({
     keepsMatters: historyRewrite?.holdsCopies === true,
     recordAuditEvent,
-    replacement: historyRewrite?.dataScopeReplacement,
+    revision: historyRewrite?.dataScopeRevision,
     threadId,
     tx,
     workspaceId,
@@ -612,10 +599,8 @@ type TerminalAssistantMessageProps = {
 
 /**
  * The one message a terminal turn writes. A continuation writes it over the
- * owning assistant row, so it keeps what the run did not reproduce: the owning
- * parts when the run produced none, and the owning metadata beneath the run's.
- * Restoration pairs accumulate because the owning text still needs the earlier
- * ones; token usage sums because the row now spans both runs.
+ * owning assistant row, so it keeps what the run did not reproduce
+ * (`continueAnswer`).
  */
 const toTerminalAssistantMessage = ({
   outcome,
@@ -635,22 +620,12 @@ const toTerminalAssistantMessage = ({
   ) {
     panic("A continuation must persist under its owning message id");
   }
-  // A run that failed before its first chunk produced no parts; the owning
-  // message keeps the ones it already had.
-  const runProducedParts =
-    responseMessage !== undefined && responseMessage.parts.length > 0;
-  const owningParts =
-    owningAssistantMessage === undefined ? [] : owningAssistantMessage.parts;
   const message = toPersistableChatMessage({
     id:
       responseMessage?.id ??
       owningAssistantMessage?.id ??
       createSafeId<"chatMessage">(),
-    metadata: mergeContinuationMetadata({
-      owning: owningAssistantMessage?.metadata,
-      run: responseMessage?.metadata,
-    }),
-    parts: runProducedParts ? responseMessage.parts : owningParts,
+    ...continueAnswer({ owning: owningAssistantMessage, run: responseMessage }),
     role: responseMessage?.role ?? "assistant",
     ...(owningAssistantMessage?.createdAt !== undefined
       ? { createdAt: owningAssistantMessage.createdAt }
@@ -792,6 +767,60 @@ const mergeContinuationMetadata = ({
     };
   }
   return merged;
+};
+
+/**
+ * What an answer stores once a run went on with it: the owning parts when the
+ * run produced none, and the owning metadata beneath the run's. Restoration
+ * pairs accumulate because the owning text still needs the earlier ones, token
+ * usage sums because the row now spans both runs, and the matters both runs
+ * read join. How to read the stored refs always comes with the stored parts.
+ */
+const continueAnswer = ({
+  owning,
+  run,
+}: {
+  /** The answer as stored before the run; absent when the run starts one. */
+  owning: PersistableChatMessage | undefined;
+  run: PersistableChatMessage | undefined;
+}): Pick<PersistableChatMessage, "parts"> & {
+  metadata: ChatMessageMetadata;
+} => {
+  const keepsOwningParts =
+    owning !== undefined && (run === undefined || run.parts.length === 0);
+  const {
+    refContext: _oneRunsContext,
+    refEncoding: mergedEncoding,
+    ...metadata
+  } = mergeContinuationMetadata({
+    owning: owning?.metadata,
+    run: run?.metadata,
+  });
+  const refContext = joinChatRefContexts(
+    keepsOwningParts
+      ? {
+          ofParts: owning.metadata?.refContext,
+          other: run?.metadata?.refContext,
+        }
+      : {
+          ofParts: run?.metadata?.refContext,
+          other: owning?.metadata?.refContext,
+        },
+  );
+  const refEncoding = keepsOwningParts
+    ? owning.metadata?.refEncoding
+    : mergedEncoding;
+  // A turn that ends before any run wrote, with nothing stored, ends on an
+  // empty answer.
+  const runParts = run === undefined ? [] : run.parts;
+  return {
+    metadata: {
+      ...metadata,
+      ...(refContext === undefined ? {} : { refContext }),
+      ...(refEncoding === undefined ? {} : { refEncoding }),
+    },
+    parts: keepsOwningParts ? owning.parts : runParts,
+  };
 };
 
 /**
@@ -1166,17 +1195,15 @@ const handedOverAssistantMessage = ({
   }
   // The outcome an owning message carries is how its earlier part ended (a
   // stop to ask the member); the released answer has none until it ends.
-  const { turnOutcome: _turnOutcome, ...metadata } = mergeContinuationMetadata({
-    owning: owningAssistantMessage?.metadata,
-    run: responseMessage.metadata,
+  const { metadata: merged, parts } = continueAnswer({
+    owning: owningAssistantMessage,
+    run: responseMessage,
   });
+  const { turnOutcome: _turnOutcome, ...metadata } = merged;
   return toPersistableChatMessage({
     id: responseMessage.id,
     metadata,
-    parts:
-      responseMessage.parts.length > 0 || owningAssistantMessage === undefined
-        ? responseMessage.parts
-        : owningAssistantMessage.parts,
+    parts,
     role: "assistant",
     ...(owningAssistantMessage?.createdAt !== undefined
       ? { createdAt: owningAssistantMessage.createdAt }
@@ -1267,7 +1294,7 @@ export const persistStoppedChatTurn = async (
 
 /** What a rewrite does to the thread's history beside the message it stores. */
 type HistoryRewrite = {
-  dataScopeReplacement: ChatDataScopeReplacement | undefined;
+  dataScopeRevision: ThreadDataScopeRevision | undefined;
   /** Whether the thread holds kept messages once this rewrite is stored. */
   holdsCopies: boolean;
   /** Keeps what has to be kept, then removes the messages. */
@@ -1531,8 +1558,9 @@ type PersistAcceptedMessageWithClaimProps = Omit<
 > & {
   /** What a rewrite removes: every message after the one it replaces. */
   deleteMessageIds?: SafeId<"chatMessage">[];
-  /** What a rewrite's history draws on, read before the thread lock. */
-  dataScopeReplacement?: ChatDataScopeReplacement | undefined;
+  /** What a rewrite changes in the thread's matters, by the history it was
+   *  planned on. */
+  dataScopeRevision?: ThreadDataScopeRevision | undefined;
   /** Where the message goes in the thread; read for a member's own turn. */
   placement: ChatMemberMessagePlacementOf;
   /** The history the message's plan read: its persistence plan, deletions,
@@ -1662,7 +1690,7 @@ const takeTurnSourceOnTx = async ({
  */
 export const persistAcceptedMessageWithClaim = async ({
   command,
-  dataScopeReplacement,
+  dataScopeRevision,
   deleteMessageIds = [],
   placement,
   plannedContextMode,
@@ -1809,7 +1837,7 @@ export const persistAcceptedMessageWithClaim = async ({
             rewrite === undefined
               ? undefined
               : {
-                  dataScopeReplacement,
+                  dataScopeRevision,
                   holdsCopies:
                     rewrite.keeping.type !== "nothing" ||
                     rewrite.keeping.holdsCopies,

@@ -21,6 +21,7 @@ export const FAILURE_TAGS = [
   "AnalysisInputVersionChangedError",
   "AnonymizedFieldBoundaryError",
   "ApiAccessTokenError",
+  "ApiKeyVerificationError",
   "ApiProtocolFailure",
   "ApnsProviderTokenError",
   "ApnsTransportError",

@@ -265,6 +265,12 @@ import {
   beforeOrganizationSlugCreation,
   beforeOrganizationSlugUpdate,
 } from "@/api/lib/auth/organization-slug-hooks";
+import {
+  pageShowsAnotherMember,
+  pageShowsAnotherUser,
+  refusePageMember,
+  requirePageMember,
+} from "@/api/lib/auth/page-member";
 import { resolveEmailAndPasswordOptions } from "@/api/lib/auth/password-sign-in-options";
 import {
   professionalUseColumns,
@@ -3574,6 +3580,7 @@ export const createAuth = (
         }
         // First, so a refused request has reached nothing else.
         valueOrThrow(await requireStoredSession({ ctx, hasLiveSession }));
+        valueOrThrow(await requirePageMember(ctx));
         if (demoConfig.email) {
           const body: unknown = ctx.body;
           const email = isRecord(body) ? body["email"] : undefined;
@@ -3667,6 +3674,9 @@ export const createAuth = (
               await getAuthoritativeSessionFromCtx({ ...ctx, path, request }),
           }),
         );
+        // The endpoint goes by the session just read from storage, whose
+        // organization can be newer than the browser's snapshot.
+        valueOrThrow(await requirePageMember(ctx));
         if (authoritative) {
           return authoritative;
         }
@@ -3862,19 +3872,32 @@ const readAuthSession = async (options: AuthSessionReadOptions) => {
 };
 type AuthSessionReader = typeof readAuthSession;
 
-type GetSessionAndMemberAuthorizationOptions = {
-  getSession?: AuthSessionReader | undefined;
+/** What a member lookup needs of a session. */
+type SessionOfMember = {
+  readonly session: {
+    readonly id: string;
+    readonly activeOrganizationId?: string | null | undefined;
+  };
+  readonly user: { readonly id: string };
+};
+
+type GetSessionAndMemberAuthorizationOptions<TSession> = {
+  getSession: (
+    options: AuthSessionReadOptions,
+  ) => Promise<{ headers: Headers; response: TSession | null }>;
   headers: Headers | Record<string, string>;
   responseHeaders: ResponseHeaders;
   workspaceId?: SafeId<"workspace"> | undefined;
 };
 
-const getSessionAndMemberAuthorization = async ({
-  getSession = readAuthSession,
+const getSessionAndMemberAuthorization = async <
+  TSession extends SessionOfMember,
+>({
+  getSession,
   headers,
   responseHeaders,
   workspaceId,
-}: GetSessionAndMemberAuthorizationOptions) => {
+}: GetSessionAndMemberAuthorizationOptions<TSession>) => {
   const sessionResult = await Result.tryPromise(async () => {
     const resolved = await getSession({
       headers,
@@ -4100,6 +4123,8 @@ type ValidateAuthRefusal =
         | typeof TWO_FACTOR_SETUP_REJECTION_BODY
         | typeof AI_CLIENT_ACCESS_REJECTION_BODY;
     }
+  /** The page behind the request shows another member than the session. */
+  | { statusCode: 412 }
   | { statusCode: 500; cause: unknown };
 
 type ValidateAuthRejection = { ok: false } & ValidateAuthRefusal;
@@ -4128,8 +4153,29 @@ export type CallerOutcome<TCaller> =
       >;
     };
 
+/** The organization open in the session of an account route's caller. */
+export type ActiveOrganizationScope = {
+  readonly type: "active-organization";
+  readonly sessionId: string;
+  /** Null for an account outside any organization. */
+  readonly organizationId: SafeId<"organization"> | null;
+};
+
 export type SessionCaller = {
   readonly user: { readonly id: SafeId<"user">; readonly email: string };
+  /** Only for a route whose config declares it: such a route is held to the
+   *  organization its page shows, any other to the account alone. */
+  readonly sessionScope?: ActiveOrganizationScope | undefined;
+};
+
+/** The scope of a route whose config declares it. */
+export const declaredOrganizationScope = (
+  scope: SessionCaller["sessionScope"],
+): ActiveOrganizationScope =>
+  scope ?? panic("The route does not declare the active organization");
+
+export type SessionRouteAccess = HandoffAccessMetadata & {
+  readonly sessionScope?: ActiveOrganizationScope["type"] | undefined;
 };
 
 /**
@@ -4138,7 +4184,7 @@ export type SessionCaller = {
  * session itself; one indexed read checks the row behind it, instead of a
  * full uncached session load. A failed read rejects.
  */
-export const readLiveSession = async ({
+const readLiveSession = async ({
   request,
   set,
 }: Pick<RequestContext, "request" | "set">) => {
@@ -4159,9 +4205,10 @@ export const readLiveSession = async ({
 };
 
 export const authenticateSession = async (
-  { request, set }: Pick<RequestContext, "request" | "set">,
-  access: HandoffAccessMetadata,
+  ctx: Pick<RequestContext, "request" | "routeEntry" | "set">,
+  access: SessionRouteAccess,
 ): Promise<CallerOutcome<SessionCaller>> => {
+  const { request, set } = ctx;
   const sessionResult = await Result.tryPromise(
     async () => await readLiveSession({ request, set }),
   );
@@ -4173,6 +4220,28 @@ export const authenticateSession = async (
   }
   const { session, user } = sessionResult.value;
   const userId = toSafeId<"user">(user.id);
+  const activeOrganizationId = getSessionActiveOrganizationId(session);
+  const sessionScope: SessionCaller["sessionScope"] =
+    access.sessionScope === undefined
+      ? undefined
+      : {
+          type: access.sessionScope,
+          sessionId: session.id,
+          organizationId:
+            activeOrganizationId === undefined
+              ? null
+              : brandPersistedOrganizationId(activeOrganizationId),
+        };
+  const isPageElsewhere =
+    sessionScope === undefined
+      ? pageShowsAnotherUser(request.headers, { userId })
+      : pageShowsAnotherMember(request.headers, {
+          userId,
+          organizationId: sessionScope.organizationId,
+        });
+  if (isPageElsewhere) {
+    return { ok: false, answer: refusePageMember(ctx) };
+  }
 
   const stepUp = handoffStepUpRefusal({
     originConsentId: session.originConsentId ?? null,
@@ -4194,6 +4263,7 @@ export const authenticateSession = async (
         id: userId,
         email: user.email,
       },
+      sessionScope,
     },
   };
 };
@@ -4495,6 +4565,34 @@ export const readAccountProfessionalUse = async (
 ): Promise<UserProfessionalUseState> =>
   await readUserProfessionalUse(rootDb, userId);
 
+type ActiveOrganizationCaller = {
+  userId: SafeId<"user">;
+  scope: ActiveOrganizationScope;
+};
+
+/** The caller's membership of the organization their session has open. The
+ *  route has read that session already, so it is not read again. */
+const readActiveOrganizationMember = async ({
+  userId,
+  scope: { organizationId, sessionId },
+}: ActiveOrganizationCaller) => {
+  const { memberAuthorizationResult } = await getSessionAndMemberAuthorization({
+    getSession: async () =>
+      await Promise.resolve({
+        headers: new Headers(),
+        response: {
+          session: { id: sessionId, activeOrganizationId: organizationId },
+          user: { id: userId },
+        },
+      }),
+    headers: new Headers(),
+    responseHeaders: {},
+  });
+  return Result.isError(memberAuthorizationResult)
+    ? await Promise.reject(memberAuthorizationResult.error)
+    : memberAuthorizationResult.value;
+};
+
 /**
  * How the active organization's two-factor requirement applies to this
  * session, the same decision its organization routes get. A session with no
@@ -4502,81 +4600,36 @@ export const readAccountProfessionalUse = async (
  * Read by the account's own status route, which no organization gates, so
  * a refused member can always learn what to do next.
  */
-export const readActiveOrganizationTwoFactorAccess = async ({
-  headers,
-  responseHeaders,
-}: {
-  headers: Headers;
-  responseHeaders: ResponseHeaders;
-}): Promise<
-  Result<
-    TwoFactorAccess & {
-      professionalUse?: UserProfessionalUseState | undefined;
-      role?: MemberRole | undefined;
-    },
-    unknown
-  >
+export const readActiveOrganizationTwoFactorAccess = async (
+  caller: ActiveOrganizationCaller,
+): Promise<
+  TwoFactorAccess & {
+    professionalUse?: UserProfessionalUseState | undefined;
+    role?: MemberRole | undefined;
+  }
 > => {
-  const { sessionResult, memberAuthorizationResult } =
-    await getSessionAndMemberAuthorization({
-      headers,
-      responseHeaders,
-    });
-  if (Result.isError(sessionResult)) {
-    return Result.err(sessionResult.error);
-  }
-  if (Result.isError(memberAuthorizationResult)) {
-    return Result.err(memberAuthorizationResult.error);
-  }
-  const authorization = memberAuthorizationResult.value;
-  if (authorization === null) {
-    return Result.ok({ status: TWO_FACTOR_ACCESS_STATUS.notRequired });
-  }
-  return Result.ok({
-    ...authorization.twoFactorAccess,
-    professionalUse: authorization.professionalUse,
-    role: authorization.role,
-  });
+  const authorization = await readActiveOrganizationMember(caller);
+  return authorization === null
+    ? { status: TWO_FACTOR_ACCESS_STATUS.notRequired }
+    : {
+        ...authorization.twoFactorAccess,
+        professionalUse: authorization.professionalUse,
+        role: authorization.role,
+      };
 };
 
 /**
  * Whether the caller still belongs to the organization their session is
  * scoped to. A session with no active organization answers `true`: an account
- * still in onboarding belongs to none yet. Session handlers receive only
- * `user.id`, so the organization is resolved and branded here, at the same
- * boundary the rest of the session identity crosses.
+ * still in onboarding belongs to none yet. Membership alone answers this; the
+ * SSO requirement is read but refuses only organization routes, which resolve
+ * it themselves.
  */
-export const isActiveOrganizationMember = async ({
-  headers,
-  responseHeaders,
-  userId,
-}: {
-  headers: Headers;
-  responseHeaders: ResponseHeaders;
-  userId: SafeId<"user">;
-}): Promise<boolean> => {
-  const resolved = await getAuth().api.getSession({
-    headers,
-    returnHeaders: true,
-  });
-  appendSetCookieHeaders(responseHeaders, resolved.headers);
-  const activeSession = resolved.response?.session;
-  const activeOrganizationId = getSessionActiveOrganizationId(activeSession);
-  if (activeSession === undefined || activeOrganizationId === undefined) {
-    return true;
-  }
-  // Membership alone answers this; the SSO requirement is read but refuses
-  // only organization routes, which resolve it themselves.
-  const authorization = await resolveMemberAuthorization(
-    {
-      organizationId: brandPersistedOrganizationId(activeOrganizationId),
-      userId,
-      authentication: { kind: "browser_session", sessionId: activeSession.id },
-    },
-    rootDb,
-  );
-  return authorization !== null;
-};
+export const isActiveOrganizationMember = async (
+  caller: ActiveOrganizationCaller,
+): Promise<boolean> =>
+  caller.scope.organizationId === null ||
+  (await readActiveOrganizationMember(caller)) !== null;
 
 /**
  * Whether a user's user-channel SSE streams may still receive events: the
@@ -4896,7 +4949,7 @@ type IdentityResolution =
   { ok: true; identity: ResolvedIdentity } | ValidateAuthRejection;
 
 const resolveSessionIdentity = async ({
-  getSession,
+  getSession = readAuthSession,
   request,
   initialWorkspaceId,
   responseHeaders,
@@ -4943,6 +4996,14 @@ const resolveSessionIdentity = async ({
   const authorization = memberAuthorizationResult.value;
   if (!authorization) {
     return { ok: false, statusCode: 401, refused: "ended_session" };
+  }
+  if (
+    pageShowsAnotherMember(request.headers, {
+      userId: user.id,
+      organizationId: rawOrgId,
+    })
+  ) {
+    return { ok: false, statusCode: 412 };
   }
   return {
     ok: true,
@@ -5523,13 +5584,16 @@ export const createMemberAuthenticator = ({
   return async (
     ctx: Pick<
       RequestContext,
-      "request" | "route" | "server" | "set" | "params" | "query"
+      "request" | "route" | "routeEntry" | "server" | "set" | "params" | "query"
     >,
     access: HandoffAccessMetadata,
   ): Promise<CallerOutcome<ValidateAuthValue>> => {
     const result = await resolveAuth(ctx);
     if (!result.ok && result.statusCode === 401 && result.refused !== "token") {
       return { ok: false, answer: refuseSession(ctx.set.headers) };
+    }
+    if (!result.ok && result.statusCode === 412) {
+      return { ok: false, answer: refusePageMember(ctx) };
     }
     if (!result.ok) {
       return {

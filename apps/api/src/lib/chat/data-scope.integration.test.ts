@@ -10,7 +10,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   expandThreadDataScope,
-  replaceThreadDataScopeOnTx,
+  reviseThreadDataScopeOnTx,
 } from "@/api/lib/chat/data-scope";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -114,7 +114,7 @@ describe("chat data scope widening", () => {
     ]);
   });
 
-  test("replay replacement preserves a widening committed after its snapshot", async () => {
+  test("a rewrite's revision keeps a matter added after it was planned", async () => {
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     seededThreadIds.push(threadId);
     await testDb.insert(chatThreads).values({
@@ -125,14 +125,26 @@ describe("chat data scope widening", () => {
       userId: ids.userA1,
       workspaceId: ids.wsA1,
     });
+    // Planned on the thread as it was; another writer adds a matter since.
+    const revision = { added: [], leaving: [ids.wsA1] };
+    unwrap(
+      await expandThreadDataScope({
+        newWorkspaceIds: [ids.wsA2],
+        recordAuditEvent: async () => {
+          await Promise.resolve();
+        },
+        safeDb,
+        threadId,
+        threadWorkspaceId: ids.wsA1,
+      }),
+    );
 
     const auditEvents: AuditEvent[] = [];
-    const replacement = unwrap(
+    const revised = unwrap(
       await safeDb(
         async (tx) =>
-          await replaceThreadDataScopeOnTx({
-            newDataWorkspaceIds: [ids.wsA2],
-            observedDataWorkspaceIds: [],
+          await reviseThreadDataScopeOnTx({
+            revision,
             recordAuditEvent: async (_tx, event) => {
               if (Array.isArray(event)) {
                 auditEvents.push(...event);
@@ -147,12 +159,12 @@ describe("chat data scope widening", () => {
       ),
     );
 
-    expect(replacement).toEqual([ids.wsA2, ids.wsA1]);
+    expect(revised).toEqual([ids.wsA2]);
     expect(auditEvents.map((event) => event.changes)).toEqual([
       {
         dataWorkspaceIds: {
-          old: [ids.wsA1],
-          new: [ids.wsA2, ids.wsA1],
+          old: [ids.wsA1, ids.wsA2],
+          new: [ids.wsA2],
         },
       },
     ]);
