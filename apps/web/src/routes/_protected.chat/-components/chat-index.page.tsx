@@ -246,7 +246,7 @@ export function ChatIndexPage() {
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
   const [contextMatterIds, setContextMatterIds] = useState<string[]>([]);
-  const { draftMetaView, draftMetaQueryKey } = useChatDraftMeta({
+  const { draftMetaView, draftMetaQueryKey, holdDraftMeta } = useChatDraftMeta({
     activeOrganizationId,
     threadRef,
   });
@@ -262,6 +262,7 @@ export function ChatIndexPage() {
     threadRef,
     stored: draftMetaView,
     queryKey: draftMetaQueryKey,
+    holdRead: holdDraftMeta,
   });
   const sendGate = useChatSendGate(composerModels);
   // The capability set `ChatThreadPage` passes, so the runtime the first
