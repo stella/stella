@@ -99,13 +99,18 @@ export const createSeller = async (request: APIRequestContext) =>
     registerEntry: "C 371204 vedená u Městského soudu v Praze",
   });
 
-/** Turns billing on in an organization that has none of its settings yet. */
-export const setUpBilling = async (request: APIRequestContext) => {
+/** Turns billing on; until then its routes answer 404. Repeating it is safe. */
+export const enrolInBilling = async (request: APIRequestContext) => {
   await apiPut(
     request,
     "/organization-settings/feature-enrolments/time-billing",
     {},
   );
+};
+
+/** Turns billing on in an organization that has none of its settings yet. */
+export const setUpBilling = async (request: APIRequestContext) => {
+  await enrolInBilling(request);
   await apiPost(request, "/organization-settings", {
     timeZone: BILLING_TIME_ZONE,
   });
@@ -157,7 +162,7 @@ export const createApprovedTime = async (
 };
 
 /** An invoice for the entries, issued on the 15th of last month. */
-const createIssuedInvoice = async (
+export const createIssuedInvoice = async (
   request: APIRequestContext,
   matterId: string,
   timeEntryIds: string[],
