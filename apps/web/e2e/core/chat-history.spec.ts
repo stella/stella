@@ -62,7 +62,9 @@ test(
     const chooseForAnswer = async (action: string) => {
       await firstAnswer.hover(ready);
       await firstAnswer.getByRole("button", { name: "Actions" }).click(ready);
-      await page.getByRole("menuitem", { name: action }).click(ready);
+      await page
+        .getByRole("menuitem", { name: action, exact: true })
+        .click(ready);
     };
     const [saved] = await Promise.all([
       page.waitForEvent("download", ready),

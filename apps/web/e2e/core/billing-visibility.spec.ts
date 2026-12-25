@@ -1,4 +1,4 @@
-import { apiGet, apiWrite } from "../helpers/api";
+import { apiGet, apiPut, apiWrite } from "../helpers/api";
 import {
   BILLING_CURRENCY,
   createApprovedTime,
@@ -35,6 +35,13 @@ test(
     await nameSignedInUser(member.api, ASSOCIATE);
     const { user: associate } = await readOrganizationSession(member.api);
     await setUpBilling(request);
+    // Each person turns the preview on for themselves; without it the invoice
+    // address answers 404 to everybody. With it, 403 is the missing right.
+    await apiPut(
+      member.api,
+      "/organization-settings/feature-enrolments/time-billing",
+      {},
+    );
     await createSeller(request);
     const client = await createBilledClient(request);
     const matter = await createBilledMatter(request, {
