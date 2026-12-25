@@ -282,12 +282,15 @@ const run = async (
 ): Promise<OwedWorkOutcome> => {
   const ctx = { source: "owed-work", phase: read.kind };
   if (read.attempts >= OWED_WORK_MAX_ATTEMPTS) {
+    const removed = await settleRows(db, claimed(read), { type: "remove" });
+    if (removed.length === 0) {
+      return "taken";
+    }
     // The process ended in each claim before this one.
     observeFailure(
       new OwedWorkAbandonedError({ message: "Every attempt ended unfinished" }),
       { sink: DROPPED, ctx },
     );
-    await settleRows(db, claimed(read), { type: "remove" });
     return "dropped";
   }
   const row = await claim(db, read);

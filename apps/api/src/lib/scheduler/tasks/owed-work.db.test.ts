@@ -754,3 +754,33 @@ test("work that keeps failing is given up after its attempts", async () => {
   expect(await owed(commentId)).toEqual([]);
   expect(attempts).toBe(OWED_WORK_MAX_ATTEMPTS);
 });
+
+test("two runs that meet at a row's end count it once", async () => {
+  const commentId = createSafeId<"legalListItemComment">();
+  await testDb.transaction(async (tx) => {
+    await oweWork(testTransaction(tx), {
+      kind: "list_comment_mention",
+      sourceId: commentId,
+      organizationId: ids.orgA,
+      payload: { commentId, workspaceId: ids.wsA1 },
+    });
+  });
+  await testDb
+    .update(owedWork)
+    .set({ attempts: OWED_WORK_MAX_ATTEMPTS, runAt: sql`now()` })
+    .where(eq(owedWork.sourceId, commentId));
+  const db = executeRowsDatabase(testDb);
+  const drain = async () =>
+    await drainOwedWork({
+      db,
+      works: OWED_WORKS,
+      limit: 1,
+      signal: new AbortController().signal,
+    });
+
+  const runs = await Promise.all([drain(), drain()]);
+
+  expect(runs.map(({ dropped }) => dropped).toSorted()).toEqual([0, 1]);
+  expect(runs.map(({ taken }) => taken).toSorted()).toEqual([0, 1]);
+  expect(await owed(commentId)).toEqual([]);
+});
