@@ -5,6 +5,7 @@ const tags = {
   contactToMatter: "@core-contact-to-matter",
   searchFollowsWork: "@core-search-follows-work",
   contactsImport: "@core-contacts-import",
+  contactsInBulk: "@core-contacts-in-bulk",
   listCheck: "@core-list-check",
   libraryImport: "@core-library-import",
 } as const;
@@ -12,6 +13,7 @@ const tags = {
 export const contactsArea = {
   tags,
   covers: {
+    [tags.contactsInBulk]: { screens: ["/contacts/import"] },
     [tags.searchFollowsWork]: {
       screens: ["/contacts", "/contacts/$contactId"],
     },
@@ -55,6 +57,18 @@ export const contactsArea = {
       "contacts",
       "download",
     ],
+    [tags.contactsInBulk]: [
+      "import-contacts",
+      "contacts",
+      "remove-contacts",
+      "contacts",
+      "navigation",
+      "import-contacts",
+      "contacts",
+      "remove-contacts",
+      "navigation",
+      "contacts",
+    ],
     [tags.listCheck]: [
       "start-verification",
       "verification",
@@ -88,6 +102,10 @@ export const contactsArea = {
     },
     "delete-contact": {
       pattern: /^DELETE \/v1\/contacts\/(?<contactId>[^/]+)$/u,
+      domain: "contacts",
+    },
+    "remove-contacts": {
+      pattern: /^DELETE \/v1\/contacts$/u,
       domain: "contacts",
     },
     "import-contacts": {
