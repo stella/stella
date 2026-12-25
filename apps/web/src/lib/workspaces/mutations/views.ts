@@ -29,7 +29,13 @@ type CreateViewVars = Omit<
   "id"
 > & { id: string };
 
-export const useCreateView = (workspaceId: string) => {
+/** Every write here reports its own failure once; a caller adds no notice. */
+export const useCreateView = (
+  workspaceId: string,
+  failure:
+    | "errors.failedToCreateView"
+    | "errors.failedToDuplicateView" = "errors.failedToCreateView",
+) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
@@ -66,7 +72,7 @@ export const useCreateView = (workspaceId: string) => {
         fingerprintKey: "useCreateView:failure",
         scope: { type: "handler", handlerId: "useCreateView:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()(failure));
     },
   });
 };
@@ -79,7 +85,11 @@ type UpdateViewVars = {
   layout: ViewLayoutPatch;
 }>;
 
-export const useUpdateView = (workspaceId: string) => {
+export const useUpdateView = (
+  workspaceId: string,
+  failure:
+    "errors.actionFailed" | "errors.failedToRenameView" = "errors.actionFailed",
+) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   // Optimistic reads/writes target the concrete locale-specific entry; the
@@ -140,7 +150,7 @@ export const useUpdateView = (workspaceId: string) => {
         fingerprintKey: "useUpdateView:failure",
         scope: { type: "handler", handlerId: "useUpdateView:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()(failure));
     },
     onSettled: async () => {
       await queryClient.invalidateQueries({
@@ -188,7 +198,10 @@ export const useConvertView = (workspaceId: string) => {
         fingerprintKey: "useConvertView:failure",
         scope: { type: "handler", handlerId: "useConvertView:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(
+        error,
+        getCoreTranslator()("errors.failedToChangeViewType"),
+      );
     },
   });
 };
@@ -222,7 +235,10 @@ export const useReorderViews = (workspaceId: string) => {
         fingerprintKey: "useReorderViews:failure",
         scope: { type: "handler", handlerId: "useReorderViews:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(
+        error,
+        getCoreTranslator()("errors.failedToReorderViews"),
+      );
     },
     onSettled: cache.settle,
   });
@@ -259,7 +275,7 @@ export const useDeleteView = (workspaceId: string) => {
         fingerprintKey: "useDeleteView:failure",
         scope: { type: "handler", handlerId: "useDeleteView:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.failedToDeleteView"));
     },
   });
 };
