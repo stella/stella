@@ -313,6 +313,7 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["usage_allocations", "allocated_by_user_id", "set null"],
       ["usage_lane_counters", "user_id", "cascade"],
       ["usage_seat_assignments", "assigned_by_user_id", "set null"],
+      ["waiting_extraction_starts", "requested_by", "cascade"],
       ["work_obligation_events", "actor_user_id", "set null"],
     ] as const
   ).map(([table, column, onDelete]) => ({

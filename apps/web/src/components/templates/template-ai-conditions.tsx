@@ -18,6 +18,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { Heading } from "@stll/ui/heading";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -125,9 +126,9 @@ export const AiDecidedConditions = ({
 
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-foreground text-sm font-semibold">
+      <Heading level={3} variant="label">
         {t("templates.aiDecidedConditions")}
-      </h3>
+      </Heading>
       {data?.preview?.state === "incomplete" && (
         <p className="text-warning-foreground text-xs" role="status">
           {t("templates.conditionPreviewIncomplete")}

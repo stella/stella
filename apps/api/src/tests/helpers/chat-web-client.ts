@@ -4,6 +4,7 @@ import { panic, Result } from "better-result";
 import { fileURLToPath } from "node:url";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { sleep } from "@stll/concurrency/sleep";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { runInRequest } from "@stll/start-runtime/test-request";
@@ -474,6 +475,8 @@ export type WebChatClient = {
  *  active (`chat-query-contract.ts`). */
 export type WebChatContext = {
   getActiveSkill: () => { skillId?: string; skillName: string } | undefined;
+  /** The place and level the composer has picked; its default without one. */
+  getRunTarget?: (() => ChatRunTarget | undefined) | undefined;
 };
 
 /** The thread page's context (`ChatThreadOptionsContext`): a thread that

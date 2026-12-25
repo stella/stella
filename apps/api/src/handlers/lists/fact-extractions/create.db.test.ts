@@ -33,6 +33,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import * as runQueue from "@/api/lib/lists/generation/run-queue";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -235,7 +236,13 @@ describe("starting a fact extraction", () => {
       const enqueue = spyOn(
         runQueue,
         "enqueueFactExtractionRun",
-      ).mockRejectedValue(new DOMException("No answer", "TimeoutError"));
+      ).mockImplementation(
+        committedEnqueue(
+          "enqueueFactExtractionRun",
+          async () =>
+            await Promise.reject(new DOMException("No answer", "TimeoutError")),
+        ),
+      );
       const ofList = eq(legalListGenerationRuns.listId, listId);
       try {
         const answer: unknown = await start({

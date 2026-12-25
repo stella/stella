@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { strictEqual } from "node:assert";
 
+import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import {
   type GatedTestClientScope,
   withGatedTestClients,
@@ -28,7 +29,9 @@ const prepareWriters = async ({ openClient }: GatedTestClientScope) => {
     let observed = false;
     const block = async (compete: () => Promise<unknown>) => {
       strictEqual(pending.length, 0, "Only one competing write is expected");
-      pending.push(compete());
+      // Another request, though it starts within the holder's transaction:
+      // it carries none of the holder's request state.
+      pending.push(runInProcessScope(compete));
       // Observe rejection immediately, but drain only after the holder commits
       // or rolls back. Awaiting the blocked request here would deadlock.
       drained = Promise.allSettled(pending);

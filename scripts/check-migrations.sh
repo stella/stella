@@ -22,7 +22,8 @@ fi
 
 if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
   echo "Base ref '$BASE_REF' is not available; fetching origin/main."
-  "$BASH" "$retry_script" git fetch origin main --depth=1
+  RETRY_ATTEMPTS=2 RETRY_ATTEMPT_TIMEOUT_SECONDS=60 "$BASH" "$retry_script" git fetch origin main --depth=1
+  RETRY_ATTEMPTS=2 RETRY_ATTEMPT_TIMEOUT_SECONDS=60 "$BASH" "$retry_script" "$BASH" "$script_dir/prefetch-comparison-objects.sh" FETCH_HEAD
   BASE_REF="origin/main"
 fi
 

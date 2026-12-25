@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ArrowLeftIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -31,9 +32,9 @@ export const InvoiceDetailShell = ({
   <div className="flex h-full flex-col">
     <header className="flex items-center gap-3 border-b px-4 py-3">
       {back}
-      <h1 className="text-sm font-medium">
+      <Heading level={1} variant="label">
         <PendingText id="billing.invoices.invoiceDetail" />
-      </h1>
+      </Heading>
     </header>
     <ScrollArea className="flex-1">
       <div className="p-6">{children}</div>
@@ -73,9 +74,9 @@ export const InvoiceEntrySection = ({
 }) => (
   <section className="rounded-lg border">
     <div className="flex items-center justify-between border-b px-4 py-3">
-      <h3 className="text-sm font-medium">
+      <Heading level={3} variant="label">
         <PendingText id="billing.invoices.linkedTimeEntries" />
-      </h3>
+      </Heading>
       <div className="text-muted-foreground text-xs">{summary}</div>
     </div>
     {children}

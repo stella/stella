@@ -14,6 +14,7 @@ import {
   memberSafeDb,
   memberScopedDb,
 } from "@/api/tests/helpers/application-role-db";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   getRlsFixture,
@@ -44,13 +45,13 @@ const startWhileQueueFails = async (status: "queued" | "running") => {
   const { orgA: organizationId, wsA1: workspaceId, userA1: userId } = ids;
   const scope = { organizationId, workspaceIds: [workspaceId], userId };
   const enqueue = spyOn(queue, "enqueueDocumentReviewRun").mockImplementation(
-    async ({ runId }) => {
+    committedEnqueue("enqueueDocumentReviewRun", async ({ runId }) => {
       await testDb
         .update(documentReviewRuns)
         .set({ status })
         .where(eq(documentReviewRuns.id, toSafeId<"documentReviewRun">(runId)));
       await Promise.reject(new DOMException("No answer", "TimeoutError"));
-    },
+    }),
   );
   try {
     const answer = await create.handler(

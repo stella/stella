@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -17,6 +18,8 @@ const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
+const { endPageHeldNotice, showPageHeldNotice } =
+  await import("@/lib/errors/page-held");
 const { OrganizationDangerZone } = await import("./organization-danger-zone");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -138,9 +141,10 @@ const refuse = (code: string, message: string) => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+      const text = await request.text();
       requests.push({
         path: new URL(request.url).pathname,
-        body: await request.json(),
+        body: text === "" ? null : JSON.parse(text),
       });
       return Response.json(
         { code, message },
@@ -157,10 +161,7 @@ test.each([
     messages.admin.leaveRefusedOnlyOwner,
   ],
   ["matter_steward_handover_required", messages.admin.leaveRefusedLastAssigned],
-  [
-    "organization_leave_organization_changed",
-    messages.admin.leaveRefusedOrganizationChanged,
-  ],
+  [PAGE_MEMBER_CHANGED_CODE, messages.admin.leaveRefusedOrganizationChanged],
   ["time_period_locked", messages.admin.leaveRefusedLockedMonth],
   ["member_removal_busy", messages.errors.actionAdmission.concurrencyBusy],
 ])(
@@ -186,12 +187,7 @@ test.each([
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain(explanation),
     );
-    expect(requests).toEqual([
-      {
-        path: "/v1/organizations/leave",
-        body: { expectedOrganizationId: "organization-fixture" },
-      },
-    ]);
+    expect(requests).toEqual([{ path: "/v1/organizations/leave", body: null }]);
     expect(completed()).toBe(0);
   },
 );
@@ -304,6 +300,31 @@ test.each([
     expect(completed()).toBe(0);
   },
 );
+
+test("a held page leaves the refusal to its notice", async () => {
+  const requests = refuse(PAGE_MEMBER_CHANGED_CODE, "Refused");
+  const completed = mount();
+  await screen.findByRole("button", {
+    name: messages.admin.leaveOrganization,
+  });
+  showPageHeldNotice({
+    reason: "save-refused",
+    organizationName: "Novak Legal",
+    switchBack: null,
+    continueInOther: null,
+  });
+  await confirmLeaving();
+  await waitFor(() => {
+    expect(requests).toHaveLength(1);
+    expect(screen.queryByRole("alertdialog") === null).toBe(true);
+  });
+  expect(toastTitles()).toEqual([messages.session.otherOrganization.title]);
+  expect(
+    screen.queryByText(messages.admin.leaveRefusedOrganizationChanged),
+  ).toBeNull();
+  expect(completed()).toBe(0);
+  endPageHeldNotice();
+});
 
 test("renewing-subscription deletion stays open and offers plan and usage recovery", async () => {
   const explanation =

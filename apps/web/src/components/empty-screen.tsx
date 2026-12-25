@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import type { LucideIcon } from "@stll/ui/icons";
 
 import type { GuideAnchorProps } from "@/features/guides/guide-anchor";
@@ -71,9 +72,13 @@ export const EmptyScreenShell = ({
       className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-10"
       data-slot="empty-screen"
     >
-      <h2 className="mx-auto max-w-lg text-center text-xl font-light tracking-tight text-balance">
+      <Heading
+        className="mx-auto max-w-lg text-center"
+        level={2}
+        variant="title"
+      >
         {description}
-      </h2>
+      </Heading>
       <div
         aria-label={t("example")}
         className="bg-muted relative isolate h-112 overflow-hidden rounded-2xl sm:h-96"

@@ -20,7 +20,7 @@ export const AppHeader = ({
   const hasMenu = onRefresh !== undefined || onSignOut !== undefined;
 
   return (
-    <header className="bg-background/95 sticky top-0 z-10 flex h-11 items-center justify-between gap-3 px-3 backdrop-blur-sm">
+    <header className="bg-background sticky top-0 z-10 flex h-11 items-center justify-between gap-3 px-3">
       <div className="flex min-w-0 items-center gap-2">
         <StellaMark className="text-foreground size-4.5 shrink-0" />
         <span className="truncate text-sm font-medium">stella</span>

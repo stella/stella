@@ -10,8 +10,8 @@ import { fetchWithTimeout } from "@stll/fetch";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { env } from "@/env";
+import { hasUnsavedWork } from "@/hooks/unsaved-work-registry";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
-import { hasUnsavedWork } from "@/hooks/use-unsaved-work";
 import { browserApiRootUrl } from "@/lib/api-url";
 import { queryView } from "@/lib/query-view.logic";
 import { compareSemver } from "@/lib/semver-compare";

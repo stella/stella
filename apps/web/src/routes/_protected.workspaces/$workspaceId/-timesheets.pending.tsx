@@ -4,6 +4,7 @@ import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ChevronLeftIcon, ChevronRightIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
@@ -26,7 +27,9 @@ export const MatterTimesheetsShell = ({
 }) => (
   <div className="flex h-full flex-col">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-      <h1 className="text-sm font-medium">{title}</h1>
+      <Heading level={1} variant="label">
+        {title}
+      </Heading>
       <div className="flex flex-wrap items-center gap-2">{actions}</div>
     </header>
     <ScrollArea axis="vertical" className="flex-1">

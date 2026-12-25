@@ -11,6 +11,7 @@ import {
   requireCommittedWrites,
   UncommittedSideEffectError,
 } from "@/api/lib/idempotency/committed-side-effect";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 
 const recordingQueue = () => {
   const added: string[] = [];
@@ -70,5 +71,23 @@ describe("committed side effects", () => {
     );
     expect(await enqueued).toBe("committed");
     expect(added).toEqual(["committed"]);
+  });
+
+  test("a test's stand-in for an enqueue function refuses an early job", async () => {
+    const queued: string[] = [];
+    const enqueue = committedEnqueue("enqueueFixture", async (id: string) => {
+      await Promise.resolve(queued.push(id));
+    });
+    const rejection = await rejectionOf(
+      withDeferredCommitEffects(
+        async () => await enqueue("early"),
+        () => true,
+      ),
+    );
+    expect(rejection).toMatchObject({
+      message: expect.stringContaining("enqueueFixture started before"),
+    });
+    await enqueue("committed");
+    expect(queued).toEqual(["committed"]);
   });
 });

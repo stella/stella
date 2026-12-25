@@ -12,8 +12,10 @@ import { SetupFooter } from "@stll/ui/setup-screen";
 import { JoinScene, OutsideScene } from "@/components/setup/onboarding-scenes";
 import { StellaWordmark } from "@/components/stella-wordmark";
 import { ThemeLanguagePicker } from "@/components/theme-language-picker";
+import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
 import { completeInvitationAcceptance } from "@/lib/account/invitation-acceptance.logic";
+import { changeActiveOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authClient } from "@/lib/auth-client";
 import { refreshAuthQueries } from "@/lib/auth-queries";
@@ -103,48 +105,51 @@ function AcceptInvitation({
   const t = useTranslations();
 
   const acceptInvitation = useMutation({
-    mutationFn: async () => {
-      const completed = await completeInvitationAcceptance({
-        accepted: decision === "accepted",
-        accept: async () => {
-          const { error } = await authClient.organization.acceptInvitation({
-            invitationId,
-          });
-          return error ? Result.err(toAuthClientError(error)) : Result.ok();
-        },
-        recordAccepted: () => setDecision("accepted"),
-        activate: async () => {
-          const { error } = await authClient.organization.setActive({
-            organizationId: invitation.organizationId,
-          });
-          return error ? Result.err(toAuthClientError(error)) : Result.ok();
-        },
-        refreshSession: async () =>
-          await Result.tryPromise({
-            try: async () => {
-              await refreshAuthQueries(queryClient);
-            },
-            catch: transformUnknownError,
-          }),
-        leaveInvitation: async () => {
-          await navigate({
-            to: isFirstOrganization ? "/auth/joined" : "/workspaces",
-            replace: true,
-          });
-        },
-        invalidateSession: async () =>
-          await Result.tryPromise({
-            try: async () => {
-              await invalidateSession.mutateAsync();
-            },
-            catch: transformUnknownError,
-          }),
-      });
-      if (completed.isErr()) {
-        notifyUserError(completed.error, t("errors.actionFailed"));
-      }
-      readQueryResult(completed);
-    },
+    // Asked before the invitation is used up: joining opens the organization.
+    mutationFn: async () =>
+      await settleBeforeSessionChange(async (left) => {
+        const completed = await completeInvitationAcceptance({
+          accepted: decision === "accepted",
+          accept: async () => {
+            const { error } = await authClient.organization.acceptInvitation({
+              invitationId,
+            });
+            return error ? Result.err(toAuthClientError(error)) : Result.ok();
+          },
+          recordAccepted: () => setDecision("accepted"),
+          activate: async () => {
+            const { error } = await changeActiveOrganization(
+              left,
+              invitation.organizationId,
+            );
+            return error ? Result.err(toAuthClientError(error)) : Result.ok();
+          },
+          refreshSession: async () =>
+            await Result.tryPromise({
+              try: async () => {
+                await refreshAuthQueries(queryClient);
+              },
+              catch: transformUnknownError,
+            }),
+          leaveInvitation: async () => {
+            await navigate({
+              to: isFirstOrganization ? "/auth/joined" : "/workspaces",
+              replace: true,
+            });
+          },
+          invalidateSession: async () =>
+            await Result.tryPromise({
+              try: async () => {
+                await invalidateSession.mutateAsync();
+              },
+              catch: transformUnknownError,
+            }),
+        });
+        if (completed.isErr()) {
+          notifyUserError(completed.error, t("errors.actionFailed"));
+        }
+        readQueryResult(completed);
+      }),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "AcceptInvitation:failure",

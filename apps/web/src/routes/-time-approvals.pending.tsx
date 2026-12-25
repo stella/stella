@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { WeekNavigatorFace } from "@/components/billing/week-navigator.pending";
@@ -21,7 +22,9 @@ export const TimeApprovalsShell = ({
 }) => (
   <div className="flex h-full flex-col">
     <header className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-1.5">
-      <h1 className="text-sm font-medium">{title}</h1>
+      <Heading level={1} variant="label">
+        {title}
+      </Heading>
       {navigator}
     </header>
     <ScrollArea axis="vertical" className="flex-1">
@@ -92,7 +95,9 @@ export const TimeApprovalDay = ({
   children: ReactNode;
 }) => (
   <div className="flex flex-col gap-2">
-    <h3 className="text-muted-foreground text-xs font-medium">{date}</h3>
+    <Heading level={3} tone="muted" variant="note">
+      {date}
+    </Heading>
     <ul className="flex flex-col gap-2">{children}</ul>
   </div>
 );

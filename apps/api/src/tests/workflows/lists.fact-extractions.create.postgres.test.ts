@@ -16,6 +16,7 @@ import {
 import * as queue from "@/api/lib/lists/generation/run-queue";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedLegalListGenerationRunId } from "@/api/lib/safe-id-boundaries";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withMatterWrite } from "@/api/tests/helpers/matter-write-workflow";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
@@ -72,31 +73,33 @@ testPostgresWriteWorkflow(
         const enqueue = spyOn(
           queue,
           "enqueueFactExtractionRun",
-        ).mockImplementation(async (job) => {
-          const worked = queue.processFactExtractionRun({
-            data: job,
-            admission: testModelAdmission(
-              organizationId,
-              "list-fact-extraction.background",
-            ),
-            actor: createRootRunActor(
-              job,
-              brandPersistedLegalListGenerationRunId,
-              applicationRoleDatabase(database),
-            ),
-            grants: {
-              [LEGAL_LISTS_FEATURE_ID]: [
-                { type: "organization", organizationId },
-              ],
-              [LIST_VERIFICATION_FEATURE_ID]: [
-                { type: "organization", organizationId },
-              ],
-            },
-            execution: { readDocument: async () => ({ type: "no-text" }) },
-          });
-          workers.push(worked);
-          await worked;
-        });
+        ).mockImplementation(
+          committedEnqueue("enqueueFactExtractionRun", async (job) => {
+            const worked = queue.processFactExtractionRun({
+              data: job,
+              admission: testModelAdmission(
+                organizationId,
+                "list-fact-extraction.background",
+              ),
+              actor: createRootRunActor(
+                job,
+                brandPersistedLegalListGenerationRunId,
+                applicationRoleDatabase(database),
+              ),
+              grants: {
+                [LEGAL_LISTS_FEATURE_ID]: [
+                  { type: "organization", organizationId },
+                ],
+                [LIST_VERIFICATION_FEATURE_ID]: [
+                  { type: "organization", organizationId },
+                ],
+              },
+              execution: { readDocument: async () => ({ type: "no-text" }) },
+            });
+            workers.push(worked);
+            await worked;
+          }),
+        );
         const workers: Promise<void>[] = [];
         try {
           await verify({

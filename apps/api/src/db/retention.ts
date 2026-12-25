@@ -208,6 +208,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One set of citation occurrences per indexed document, replaced on reindex and cascade-deleted with its source version, document or matter.",
   },
+  waiting_extraction_starts: {
+    boundedBy:
+      "At most `MAX_WAITING_STARTS_PER_MATTER` rows a matter; each leaves when a run takes it over, its requester may no longer start it or its tries are used up, and matter deletion cascades it.",
+  },
   document_understanding_records: {
     boundedBy:
       "At most one record per file field of an entity version; cascade-deleted with the version, field, matter and organization.",

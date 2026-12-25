@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Heading } from "@stll/ui/heading";
 import { ArrowLeftIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
@@ -24,9 +25,9 @@ export const NewInvoiceShell = ({
   <div className="flex h-full flex-col">
     <div className="flex items-center gap-3 border-b px-4 py-3">
       {back}
-      <h1 className="text-sm font-medium">
+      <Heading level={1} variant="label">
         <PendingText id="billing.invoiceComposer.title" />
-      </h1>
+      </Heading>
     </div>
     {children}
   </div>

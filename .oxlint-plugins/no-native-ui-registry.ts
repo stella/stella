@@ -268,6 +268,10 @@ export const NO_NATIVE_UI_REGISTRY = {
     nativeRuleId("color-picker"),
     "the native colour input is reported by the colour picker rule",
   ),
+  heading: owned(
+    "heading-owner/heading-owner",
+    "a heading element styled by hand is reported there",
+  ),
   "highlighted-textarea": owned(
     nativeRuleId("textarea"),
     "the textarea rule owns native editing; this component couples its highlighted text layer",
@@ -746,6 +750,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
     "React Native has no form element; a screen submits from its own Button",
   ),
   frame: webOnly("a web layout surface; screens lay out with View"),
+  heading: webOnly("a phone screen sets its titles with Text"),
   "hex-color-picker": webOnly("the app does not edit colours"),
   "highlighted-textarea": webOnly(
     "the web's highlighted editing field; the app composes with Textarea",

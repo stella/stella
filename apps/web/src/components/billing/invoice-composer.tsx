@@ -24,6 +24,7 @@ import {
   FramePanel,
   FrameTitle,
 } from "@stll/ui/frame";
+import { Heading } from "@stll/ui/heading";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -1047,9 +1048,9 @@ const ItemsStep = ({
                     name: matter.name,
                   }}
                 />
-                <h2 className="min-w-0 flex-1 text-sm font-semibold">
+                <Heading className="min-w-0 flex-1" level={2} variant="label">
                   <bdi>{matter.name}</bdi>
-                </h2>
+                </Heading>
                 <span className="text-sm font-medium tabular-nums">
                   {formatCurrencyAmount(amount, currency)}
                 </span>
@@ -2023,7 +2024,9 @@ export const IssuedState = ({
         )}
       </span>
       <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold text-balance">{title}</h2>
+        <Heading level={2} variant="section">
+          {title}
+        </Heading>
         <p className="text-muted-foreground text-sm tabular-nums">
           {summary.join(" · ")}
         </p>
