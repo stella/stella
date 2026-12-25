@@ -2,7 +2,7 @@ import type * as React from "react";
 
 import { useTranslations } from "use-intl";
 
-import { MCP_HTTP_PATH } from "@stll/api-contract";
+import { MCP_HTTP_PATH } from "@stll/api-contract/mcp";
 import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { TruncatedText } from "@stll/ui/truncated-text";
