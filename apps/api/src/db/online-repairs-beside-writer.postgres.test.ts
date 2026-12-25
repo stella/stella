@@ -2754,6 +2754,11 @@ const SEEDS = {
     "chat_message_rewrites_kept_for_check",
     `INSERT INTO chat_message_rewrites (id, rewrite_id, thread_id, message_id, fate, kind, kept_for, role, content, message_created_at) VALUES ('${ID}', '${ID_2}', '${ID_3}', '${ENTITY_ID}', 'replaced', 'edit', 'legal_hold', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb, now())`,
   ),
+  chat_turns_placed_approvals_check: noRowSeed(
+    "chat_turns",
+    "chat_turns_placed_approvals_check",
+    HANDED_OVER_CHAT_TURN,
+  ),
   chat_turns_status_values_check: noRowSeed(
     "chat_turns",
     "chat_turns_status_values_check",
