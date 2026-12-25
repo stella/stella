@@ -199,6 +199,7 @@ describe("writes that change more than the resource they are named after", () =>
     ["creating a client's invoices", createClientInvoice],
     ["adding entries to an invoice", addInvoiceEntries],
     ["removing entries from an invoice", removeInvoiceEntries],
+    ["adding an invoice line", createInvoiceLine],
     ["deleting an invoice line", deleteInvoiceLine],
   ])(
     "%s announces the time entries and expenses it bills",
@@ -220,13 +221,6 @@ describe("writes that change more than the resource they are named after", () =>
       RESOURCE_TYPE.TIME_ENTRY,
       RESOURCE_TYPE.EXPENSE,
       RESOURCE_TYPE.NUMBER_SERIES,
-    ]);
-  });
-
-  test("adding an invoice line announces the expense it bills", () => {
-    expect(createInvoiceLine.config.realtime.resourceTypes).toEqual([
-      RESOURCE_TYPE.INVOICE,
-      RESOURCE_TYPE.EXPENSE,
     ]);
   });
 
