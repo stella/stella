@@ -6,7 +6,7 @@ import { AI_FAILURE_CODES } from "@stll/api-contract";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 import { classifyFailure } from "@stll/errors";
 
-import { abortableTx, resultTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkillProposals, agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -14,6 +14,7 @@ import { aiRevisionSchema } from "@/api/handlers/skills/proposals/from-comments/
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { authorizeSkillReplay } from "@/api/lib/agent-skills/replay-authorization";
 import {
   loadLatestSkillRevision,
   lockSkillForAnchor,
@@ -45,6 +46,8 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -61,6 +64,7 @@ const GENERATION_MAX_OUTPUT_TOKENS = 8192;
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay", commit: "handler" },
   actionAdmission: {
     type: "handler",
     actionKind: "skills.suggest-improvements",
@@ -166,6 +170,7 @@ export const createSuggestSkillImprovements = (
       session,
       user,
       getOrgAISettings,
+      requestReceipt,
     }) {
       const orgAISettings = aiWorkSettings(await getOrgAISettings());
 
@@ -307,7 +312,7 @@ export const createSuggestSkillImprovements = (
       const summary = generated.summary.trim().slice(0, SUMMARY_MAX_CHARS);
 
       const created = yield* Result.await(
-        abortableTx(safeDb, async (tx) => {
+        resultTx(safeDb, async (tx) => {
           const [row] = await tx
             .insert(agentSkillProposals)
             .values({
@@ -339,15 +344,24 @@ export const createSuggestSkillImprovements = (
               source: "suggest_improvements",
             },
           });
-          return row;
+          const answer = {
+            id: row.id,
+            summary,
+            ranOn: ranOnOf(ranOn),
+          } satisfies OwnedResult<{ id: typeof row.id; summary: string }>;
+          const completed = await completeHandlerReceipt(tx, {
+            requestReceipt,
+            body: answer,
+          });
+          return completed.isErr() ? completed : Result.ok(answer);
         }),
       );
 
-      return Result.ok({
-        id: created.id,
-        summary,
-        ranOn: ranOnOf(ranOn),
-      } satisfies OwnedResult<{ id: typeof created.id; summary: string }>);
+      return Result.ok(created);
+    },
+    {
+      authorize: authorizeOrganizationReplay,
+      authorizeReplay: authorizeSkillReplay,
     },
   );
 
