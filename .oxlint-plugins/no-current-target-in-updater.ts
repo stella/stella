@@ -3,8 +3,8 @@
 // The browser and React clear `currentTarget` once the handler returned. React
 // may run a functional updater later, during the next render, so
 // `setForm((prev) => ({ ...prev, name: event.currentTarget.value }))` throws
-// there and takes the page with it. React runs the updater at once while
-// nothing else is queued, which hides the fault from the first keystroke.
+// there. React runs the updater at once while nothing else is queued, so the
+// first keystroke still reads a value.
 //
 // Flagged: `<parameter>.currentTarget` inside a function passed to a call
 // named `set…` (a `useState` setter, one received as a prop, a timer), where
@@ -13,7 +13,9 @@
 // receives itself.
 import type { Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
+  filenameForContext,
   isIdentifier,
   isIdentifierReference,
   memberPropertyName,
@@ -67,7 +69,16 @@ export default {
                 isDeferredFunction(current) &&
                 !contains(current, event.name)
               ) {
-                context.report({ node, messageId: "clearedTarget" });
+                if (
+                  guardEnforcesLine({
+                    guard: "no-current-target-in-updater",
+                    file: filenameForContext(context),
+                    line: context.sourceCode.getLocFromIndex(node.range[0])
+                      .line,
+                  })
+                ) {
+                  context.report({ node, messageId: "clearedTarget" });
+                }
                 return;
               }
               current = current.parent;
