@@ -20,6 +20,10 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { DocxBrowserEditor } from "@/components/docx/docx-browser-editor";
 import { InspectorPdfErrorFallback } from "@/components/inspector/inspector-pdf-error-fallback";
+import {
+  CHAT_SURFACE_PRESENCE,
+  ChatSurfacePresenceContext,
+} from "@/features/chat/chat-surface-presence";
 
 import { DocxEditorActionBarOutlet } from "./docx-editor-action-bar";
 import {
@@ -27,7 +31,10 @@ import {
   selectDocxEditorSlotElement,
   useDocxEditorHostStore,
 } from "./docx-editor-host-store";
-import { DOCX_EDITOR_SLOT } from "./docx-editor-host.logic";
+import {
+  DOCX_EDITOR_SLOT,
+  isDocxEditorHostClaimed,
+} from "./docx-editor-host.logic";
 import type { DocxEditorSlotName } from "./docx-editor-host.logic";
 
 /** The docked pane draws its own error surface; the full view keeps the
@@ -56,6 +63,11 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
   const hostActionsRef = useDocxEditorHostStore(
     (s) => s.registry[hostKey]?.hostActionsRef,
   );
+  const presence = useDocxEditorHostStore((s) =>
+    isDocxEditorHostClaimed(s.registry[hostKey])
+      ? CHAT_SURFACE_PRESENCE.shown
+      : CHAT_SURFACE_PRESENCE.released,
+  );
   const slot = claim?.slot;
   const target = useDocxEditorHostStore((s) =>
     selectDocxEditorSlotElement(s, hostKey, slot),
@@ -83,39 +95,41 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
   const { bindings, document: file } = claim;
 
   return createPortal(
-    <DocxBrowserEditor
-      actionBarControls={
-        claim.slot === DOCX_EDITOR_SLOT.main ? (
-          <DocxEditorActionBarOutlet hostKey={hostKey} />
-        ) : undefined
-      }
-      hostActionsRef={hostActionsRef}
-      actionsKey={bindings.actionsKey}
-      actionsMapRef={bindings.actionsMapRef}
-      actionsRef={bindings.actionsRef}
-      canUnlock={claim.canUnlock}
-      entityId={file.entityId}
-      errorFallback={ERROR_FALLBACK_BY_SLOT[claim.slot]}
-      fieldId={file.fileFieldId}
-      initialScrollTop={
-        claim.slot === DOCX_EDITOR_SLOT.inspector
-          ? claim.initialScrollTop
-          : undefined
-      }
-      isEditing={claim.isEditing}
-      onBlockedUnlock={bindings.onBlockedUnlock}
-      onClose={bindings.onClose}
-      onCompatibilityChange={bindings.onCompatibilityChange}
-      onError={bindings.onError}
-      onSaved={bindings.onSaved}
-      onScrollTopChange={bindings.onScrollTopChange}
-      onUnlockedChange={bindings.onUnlockedChange}
-      propertyId={file.propertyId}
-      scaleOffset={claim.scaleOffset}
-      showActionBar={claim.slot === DOCX_EDITOR_SLOT.main}
-      surface={claim.surface}
-      workspaceId={file.workspaceId}
-    />,
+    <ChatSurfacePresenceContext value={presence}>
+      <DocxBrowserEditor
+        actionBarControls={
+          claim.slot === DOCX_EDITOR_SLOT.main ? (
+            <DocxEditorActionBarOutlet hostKey={hostKey} />
+          ) : undefined
+        }
+        hostActionsRef={hostActionsRef}
+        actionsKey={bindings.actionsKey}
+        actionsMapRef={bindings.actionsMapRef}
+        actionsRef={bindings.actionsRef}
+        canUnlock={claim.canUnlock}
+        entityId={file.entityId}
+        errorFallback={ERROR_FALLBACK_BY_SLOT[claim.slot]}
+        fieldId={file.fileFieldId}
+        initialScrollTop={
+          claim.slot === DOCX_EDITOR_SLOT.inspector
+            ? claim.initialScrollTop
+            : undefined
+        }
+        isEditing={claim.isEditing}
+        onBlockedUnlock={bindings.onBlockedUnlock}
+        onClose={bindings.onClose}
+        onCompatibilityChange={bindings.onCompatibilityChange}
+        onError={bindings.onError}
+        onSaved={bindings.onSaved}
+        onScrollTopChange={bindings.onScrollTopChange}
+        onUnlockedChange={bindings.onUnlockedChange}
+        propertyId={file.propertyId}
+        scaleOffset={claim.scaleOffset}
+        showActionBar={claim.slot === DOCX_EDITOR_SLOT.main}
+        surface={claim.surface}
+        workspaceId={file.workspaceId}
+      />
+    </ChatSurfacePresenceContext>,
     container,
   );
 };

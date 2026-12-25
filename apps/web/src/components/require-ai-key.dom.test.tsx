@@ -17,7 +17,10 @@ import {
   aiAvailableResponse,
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
-import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cz/cases/1" });
@@ -665,11 +668,11 @@ test.each([
       messages.organization.aiConfig.apiKey,
     );
     fireEvent.change(input, { target: { value: "example-credential" } });
-    const save = dialog.getByRole("button", {
-      name: messages.organization.aiConfig.configure,
-    });
-    await waitFor(() => expect(isDisabledControl(save)).toBe(false));
-    fireEvent.click(save);
+    const save = () =>
+      dialog.getByRole("button", {
+        name: messages.organization.aiConfig.configure,
+      });
+    await pressWhenEnabled(save);
     expect(await dialog.findByText(message)).toBeDefined();
     expect(dialog.queryByText("Internal diagnostic")).toBeNull();
     expect(suggestions.get("template")).toBeNull();
@@ -679,7 +682,7 @@ test.each([
       expect(dialog.queryByText(message) === null).toBe(true),
     );
     expect(suggestions.get("template")).toBeNull();
-    fireEvent.click(save);
+    fireEvent.click(save());
     await waitFor(() =>
       expect(screen.queryByRole("dialog") === null).toBe(true),
     );

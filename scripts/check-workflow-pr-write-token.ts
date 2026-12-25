@@ -272,7 +272,7 @@ export const WORKFLOW_PRIVILEGE_ALLOWLIST = {
       ],
     },
     calls:
-      "stella/.github/.github/workflows/npm-independent-release.yml@a4f213c17b1859653b66b5cecb061c02bc8ea656",
+      "stella/.github/.github/workflows/npm-independent-release.yml@47e71d31b98ea7d10389970b77dabc7ed754ca0c",
     privileges: {
       write: ["contents", "id-token"],
       secrets: ["STELLA_RELEASE_APP_ID", "STELLA_RELEASE_APP_PRIVATE_KEY"],

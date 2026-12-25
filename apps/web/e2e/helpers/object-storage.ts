@@ -11,6 +11,7 @@ const LOCAL_STORE = {
   accessKeyId: "stella-rustfs-dev",
   secretAccessKey: "stella-rustfs-dev-secret",
   region: "us-east-1",
+  bucket: "http://localhost:9000/stella",
 } as const;
 const SIGNATURE_SECONDS = "60";
 
@@ -57,8 +58,9 @@ const signedRead = (object: URL) => {
 /** What the object store itself answers for one object: 200, or 404. */
 export const storedObjectStatus = async (
   request: APIRequestContext,
-  object: URL,
+  key: string,
 ) => {
+  const object = new URL(`${LOCAL_STORE.bucket}/${key}`);
   const response = await request.get(signedRead(object), {
     timeout: API_REQUEST_TIMEOUT_MS,
   });

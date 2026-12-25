@@ -167,6 +167,7 @@ beforeEach(async () => {
         entityVersionId: outputVersionId,
         fieldId,
         filePropertyId: createSafeId<"property">(),
+        fileName: input.fileName,
         versionNumber: 2,
       });
     });

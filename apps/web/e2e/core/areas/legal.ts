@@ -15,6 +15,8 @@ const tags = {
   agentConnect: "@core-agent-connect",
   researchToMatter: "@core-research-to-matter",
   sharepoint: "@core-sharepoint",
+  documentCode: "@core-document-code",
+  guidanceReader: "@core-guidance-reader",
 } as const;
 
 export const legalArea = {
@@ -47,6 +49,8 @@ export const legalArea = {
       ],
       queues: ["sharepoint-write-runs"],
     },
+    [tags.documentCode]: { screens: ["/verify/$code"] },
+    [tags.guidanceReader]: { screens: ["/guidance/$guidanceId"] },
   },
   required: {
     [tags.statuteInTime]: ["search-statutes", "navigation", "statute"],
@@ -79,6 +83,15 @@ export const legalArea = {
       "sharepoint-link",
       "versions",
       "download",
+    ],
+    // The reader opens the code in a browser of their own.
+    [tags.documentCode]: ["reference-copy", "sign-in-by-code", "document-code"],
+    [tags.guidanceReader]: [
+      "sign-in-by-code",
+      "navigation",
+      "guidance",
+      "navigation",
+      "guidance",
     ],
   },
   writes: {
@@ -125,6 +138,10 @@ export const legalArea = {
       // The list has an address beside the tools' own pages.
       pattern: /^GET \/knowledge\/tools\/(?!catalogue$)(?<toolSlug>[^/]+)$/u,
     },
+    // A copy with the document's reference in its footer.
+    "reference-copy": {
+      pattern: /^GET \/v1\/files\/(?<workspaceId>[^/]+)\/stamped\/[^/]+$/u,
+    },
     "search-case-law": {
       pattern: /^POST \/v1\/case\/decisions\/search$/u,
     },
@@ -152,6 +169,12 @@ export const legalArea = {
     },
     "research-answers": {
       pattern: /^POST \/v1\/case\/research\/answers\/lookup$/u,
+    },
+    guidance: {
+      pattern: /^GET \/v1\/soft-law\/(?<guidanceId>[0-9a-f-]{36})$/u,
+    },
+    "document-code": {
+      pattern: /^GET \/v1\/verify\/(?<documentCode>[^/]+)$/u,
     },
     "matter-links": {
       pattern: /^GET \/v1\/case\/matter-links\/(?<workspaceId>[^/]+)$/u,

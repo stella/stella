@@ -44,22 +44,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A part takes about 35 journeys in its ten minutes.
+        # A part takes about 25 journeys, so that none runs over seven minutes.
         include:
           - part: 1
-            select: --project=chromium --project=core --shard=1/4
-            services: mail features legal
+            select: --project=chromium --project=core --shard=1/5
+            services: mail features legal ocr
           - part: 2
-            select: --project=chromium --project=core --shard=2/4
-            services: mail features legal
+            select: --project=chromium --project=core --shard=2/5
+            services: mail features legal ocr
           - part: 3
-            select: --project=chromium --project=core --shard=3/4
-            services: mail features legal
+            select: --project=chromium --project=core --shard=3/5
+            services: mail features legal ocr
           - part: 4
-            select: --project=chromium --project=core --shard=4/4
-            services: mail features legal
-          # What needs SharePoint, so that only one part starts it.
+            select: --project=chromium --project=core --shard=4/5
+            services: mail features legal ocr
           - part: 5
+            select: --project=chromium --project=core --shard=5/5
+            services: mail features legal ocr
+          # What needs SharePoint, so that only one part starts it.
+          - part: 6
             select: --project=core-flagged
             services: features sharepoint
     env:
@@ -69,9 +72,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The template catalogue is content of its own.
+          submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -239,7 +244,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"

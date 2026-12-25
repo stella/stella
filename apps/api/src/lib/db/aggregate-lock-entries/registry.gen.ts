@@ -37,37 +37,38 @@ import entry35 from "./folioCollabRoom";
 import entry36 from "./invoiceSendCapacity";
 import entry37 from "./legislationAddress";
 import entry38 from "./legislationAmendmentWork";
-import entry39 from "./mcpOAuthState";
-import entry40 from "./memberCleanup";
-import entry41 from "./memory";
-import entry42 from "./obligation";
-import entry43 from "./orgFeatureAdmission";
-import entry44 from "./organization";
-import entry45 from "./organizationDataBoxes";
-import entry46 from "./organizationObjectIntent";
-import entry47 from "./organizationSettings";
-import entry48 from "./outboundAction";
-import entry49 from "./personalCatalog";
-import entry50 from "./processingClaim";
-import entry51 from "./professionalUseAcceptance";
-import entry52 from "./rateCardOrganization";
-import entry53 from "./rateTableWorkspace";
-import entry54 from "./readerAnnotation";
-import entry55 from "./readerAnswer";
-import entry56 from "./readerAnswerMessage";
-import entry57 from "./requestReceipt";
-import entry58 from "./run";
-import entry59 from "./sampleCase";
-import entry60 from "./savedSearch";
-import entry61 from "./schedulerClaim";
-import entry62 from "./scoutCensus";
-import entry63 from "./searchHistory";
-import entry64 from "./searchProjectionRepair";
-import entry65 from "./sharepointConnection";
-import entry66 from "./signal";
-import entry67 from "./signingSession";
-import entry68 from "./skillBuild";
-import entry69 from "./workspace";
+import entry39 from "./mcpConnector";
+import entry40 from "./mcpOAuthState";
+import entry41 from "./memberCleanup";
+import entry42 from "./memory";
+import entry43 from "./obligation";
+import entry44 from "./orgFeatureAdmission";
+import entry45 from "./organization";
+import entry46 from "./organizationDataBoxes";
+import entry47 from "./organizationObjectIntent";
+import entry48 from "./organizationSettings";
+import entry49 from "./outboundAction";
+import entry50 from "./personalCatalog";
+import entry51 from "./processingClaim";
+import entry52 from "./professionalUseAcceptance";
+import entry53 from "./rateCardOrganization";
+import entry54 from "./rateTableWorkspace";
+import entry55 from "./readerAnnotation";
+import entry56 from "./readerAnswer";
+import entry57 from "./readerAnswerMessage";
+import entry58 from "./requestReceipt";
+import entry59 from "./run";
+import entry60 from "./sampleCase";
+import entry61 from "./savedSearch";
+import entry62 from "./schedulerClaim";
+import entry63 from "./scoutCensus";
+import entry64 from "./searchHistory";
+import entry65 from "./searchProjectionRepair";
+import entry66 from "./sharepointConnection";
+import entry67 from "./signal";
+import entry68 from "./signingSession";
+import entry69 from "./skillBuild";
+import entry70 from "./workspace";
 
 export default {
   "account": entry0,
@@ -109,35 +110,36 @@ export default {
   "invoiceSendCapacity": entry36,
   "legislationAddress": entry37,
   "legislationAmendmentWork": entry38,
-  "mcpOAuthState": entry39,
-  "memberCleanup": entry40,
-  "memory": entry41,
-  "obligation": entry42,
-  "orgFeatureAdmission": entry43,
-  "organization": entry44,
-  "organizationDataBoxes": entry45,
-  "organizationObjectIntent": entry46,
-  "organizationSettings": entry47,
-  "outboundAction": entry48,
-  "personalCatalog": entry49,
-  "processingClaim": entry50,
-  "professionalUseAcceptance": entry51,
-  "rateCardOrganization": entry52,
-  "rateTableWorkspace": entry53,
-  "readerAnnotation": entry54,
-  "readerAnswer": entry55,
-  "readerAnswerMessage": entry56,
-  "requestReceipt": entry57,
-  "run": entry58,
-  "sampleCase": entry59,
-  "savedSearch": entry60,
-  "schedulerClaim": entry61,
-  "scoutCensus": entry62,
-  "searchHistory": entry63,
-  "searchProjectionRepair": entry64,
-  "sharepointConnection": entry65,
-  "signal": entry66,
-  "signingSession": entry67,
-  "skillBuild": entry68,
-  "workspace": entry69,
+  "mcpConnector": entry39,
+  "mcpOAuthState": entry40,
+  "memberCleanup": entry41,
+  "memory": entry42,
+  "obligation": entry43,
+  "orgFeatureAdmission": entry44,
+  "organization": entry45,
+  "organizationDataBoxes": entry46,
+  "organizationObjectIntent": entry47,
+  "organizationSettings": entry48,
+  "outboundAction": entry49,
+  "personalCatalog": entry50,
+  "processingClaim": entry51,
+  "professionalUseAcceptance": entry52,
+  "rateCardOrganization": entry53,
+  "rateTableWorkspace": entry54,
+  "readerAnnotation": entry55,
+  "readerAnswer": entry56,
+  "readerAnswerMessage": entry57,
+  "requestReceipt": entry58,
+  "run": entry59,
+  "sampleCase": entry60,
+  "savedSearch": entry61,
+  "schedulerClaim": entry62,
+  "scoutCensus": entry63,
+  "searchHistory": entry64,
+  "searchProjectionRepair": entry65,
+  "sharepointConnection": entry66,
+  "signal": entry67,
+  "signingSession": entry68,
+  "skillBuild": entry69,
+  "workspace": entry70,
 } as const;

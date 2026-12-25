@@ -8,9 +8,9 @@ type ClauseDiffViewProps = {
 
 const statusBorder = {
   equal: "",
-  modified: "border-s-2 border-s-[var(--option-amber)] ps-3",
-  added: "border-s-2 border-s-[var(--option-green)] ps-3",
-  removed: "border-s-2 border-s-[var(--option-red)] ps-3",
+  modified: "border-s-2 border-s-warning ps-3",
+  added: "border-s-2 border-s-success ps-3",
+  removed: "border-s-2 border-s-destructive ps-3",
 } as const satisfies Record<ParagraphDiff["status"], string>;
 
 export const ClauseDiffView = ({ diffs }: ClauseDiffViewProps) => (

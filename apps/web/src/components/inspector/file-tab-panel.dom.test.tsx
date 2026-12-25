@@ -3,6 +3,7 @@ import type {
   InferDataFromTag,
   QueryClient as QueryClientInstance,
 } from "@tanstack/react-query";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { DATA_BOX_DOCUMENT_KINDS } from "@stll/api-contract/data-box";
@@ -263,12 +264,15 @@ Bun.plugin({
     build.onLoad({ filter: /docx-browser-editor\.tsx$/u }, () => ({
       contents: `
         import React from "react";
+        import { ChatSurfacePresenceContext } from "@/features/chat/chat-surface-presence";
         export const DocxBrowserEditor = ({ onScrollTopChange }) => {
+          const presence = React.use(ChatSurfacePresenceContext);
           React.useLayoutEffect(() => {
             globalThis.recordDocxEngineCommit();
           });
           return React.createElement("button", {
             "aria-label": "DOCX engine",
+            "data-chat-presence": presence,
             "data-testid": "docx-engine",
             onClick: () => onScrollTopChange?.(120),
             type: "button",
@@ -334,6 +338,8 @@ const {
 const { filePartContentOptions } =
   await import("@/lib/files/file-part-queries");
 const { fileChatThreadOptions } = await import("@/features/chat/queries");
+const { CHAT_SURFACE_PRESENCE } =
+  await import("@/features/chat/chat-surface-presence");
 const { mcpConnectorsOptions } = await import("@/lib/knowledge/queries");
 const { entityOptions } = await import("@/lib/workspaces/queries/entities");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
@@ -479,6 +485,23 @@ test("native DOCX keeps the host registry and editor inside the render budget", 
 
   expect(useDocxEditorHostStore.getState().registry).toBe(registryAfterMount);
   expect(docxEngineCommitCount - commitsAfterMount).toBeLessThanOrEqual(1);
+});
+
+test("an editor no slot shows is released as a chat surface until a slot takes it back", async () => {
+  const mounted = renderFileTab(docxTab);
+  const engine = await waitFor(() => mounted.getByTestId("docx-engine"));
+  const { claimSlot, registry, releaseSlot } =
+    useDocxEditorHostStore.getState();
+  const [hostKey, entry] =
+    Object.entries(registry).at(0) ?? panic("Missing the hosted editor");
+  const { sequence, slot } = entry.lastClaim;
+  expect(engine.dataset["chatPresence"]).toBe(CHAT_SURFACE_PRESENCE.shown);
+
+  act(() => releaseSlot({ hostKey, sequence, slot }));
+  expect(engine.dataset["chatPresence"]).toBe(CHAT_SURFACE_PRESENCE.released);
+
+  act(() => claimSlot(hostKey, entry.lastClaim));
+  expect(engine.dataset["chatPresence"]).toBe(CHAT_SURFACE_PRESENCE.shown);
 });
 
 test("PDF keeps the host registry and PDF engine inside the render budget", async () => {

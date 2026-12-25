@@ -182,6 +182,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/chat/link-icons/:hostname": "crud",
   "POST /v1/chat/link-icons/exact": "crud",
   "GET /v1/chat/local-runners": "crud",
+  "GET /v1/chat/local-runs/:runId/documents/:documentId/file": "crud",
   "PUT /v1/chat/local-runners/:desktopId/folders/:linkId/approval": "crud",
   "GET /v1/chat/mcp-apps/:app": "crud",
   "GET /v1/chat/model-options": "crud",

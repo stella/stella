@@ -73,6 +73,7 @@
     "memory.extractor",
     "observability.checkDataInvariants",
     "organizations.recordMissingAccessStates",
+    "owedWork.run",
     "referenceRates.refresh",
     "reportExports.reconcileQueued",
     "requests.sweepReceipts",

@@ -1,7 +1,3 @@
-import type { InvitationStatus } from "better-auth/plugins/organization";
-
-export type { InvitationStatus } from "better-auth/plugins/organization";
-
 export type InvitationSection = "pending" | "past" | "hidden";
 
 export const INVITATION_SECTIONS = {
@@ -9,7 +5,9 @@ export const INVITATION_SECTIONS = {
   accepted: "hidden",
   rejected: "past",
   canceled: "past",
-} as const satisfies Record<InvitationStatus, InvitationSection>;
+} as const satisfies Record<string, InvitationSection>;
+
+export type InvitationStatus = keyof typeof INVITATION_SECTIONS;
 
 export function isInvitationStatus(value: unknown): value is InvitationStatus {
   return typeof value === "string" && Object.hasOwn(INVITATION_SECTIONS, value);

@@ -104,6 +104,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
   organization_professional_use_acceptances:
     "The organization's professional-use acceptance; written once, never reviewer content.",
   model_run_budgets: "Usage ledger: model run caps.",
+  owed_work:
+    "Work queue: each row leaves when its work is done, which finds the reset content gone.",
   organization_file_objects:
     "Storage accounting, settled by the cleanup workers as objects are erased.",
   organization_file_usage:

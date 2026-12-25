@@ -270,6 +270,10 @@ import {
   reconcileOrganizationFileReservations,
 } from "@/api/lib/scheduler/tasks/organization-file-reservation-reconcile";
 import {
+  RUN_OWED_WORK_TASK,
+  runOwedWorkTask,
+} from "@/api/lib/scheduler/tasks/owed-work";
+import {
   REFRESH_REFERENCE_RATES_TASK,
   refreshReferenceRatesTask,
 } from "@/api/lib/scheduler/tasks/reference-rates-refresh";
@@ -473,6 +477,7 @@ const SCHEDULER_TASKS = {
   [CLEAN_TEMPLATE_DELETION_OBJECTS_TASK]: cleanTemplateDeletionObjects,
   [CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK]: cleanAgentSkillOriginalObjects,
   [REPAIR_FILE_DERIVATIVES_TASK]: repairFileDerivatives,
+  [RUN_OWED_WORK_TASK]: runOwedWorkTask,
   [RECONCILE_FLOW_RUN_ORPHANS_TASK]: reconcileFlowRunOrphans,
   [RECONCILE_FLOW_SCHEDULES_TASK]: reconcileFlowSchedules,
   [RECONCILE_SKILL_BLIND_TESTS_TASK]: reconcileSkillBlindTests,

@@ -107,7 +107,10 @@ for service in "$@"; do
     # The features that are off by default. The API also grants them to the
     # seeded organization; see the action's API step.
     compose:features | prepare:features) ;;
-    environment:features) api_script scripts/journey-feature-flags.ts ;;
+    environment:features)
+      api_script scripts/journey-feature-flags.ts
+      echo "MCP_WEB_HANDOFF_MINT_ENABLED=true"
+      ;;
     start:features) ;;
 
     *)

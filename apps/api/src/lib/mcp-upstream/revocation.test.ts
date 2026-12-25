@@ -5,14 +5,16 @@ import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
 import {
   bindDiscoveredMetadata,
   revokeOAuthToken,
 } from "@/api/lib/mcp-upstream/oauth";
 import type { BoundOAuthMetadata } from "@/api/lib/mcp-upstream/oauth";
 import { revokeMcpConnectionTokens } from "@/api/lib/mcp-upstream/revocation";
-import type { McpTokenRevocationDependencies } from "@/api/lib/mcp-upstream/revocation";
+import type {
+  McpTokenRevocationDependencies,
+  RevocableMcpConnection,
+} from "@/api/lib/mcp-upstream/revocation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const organizationId = toSafeId<"organization">("org_1");
@@ -45,27 +47,17 @@ const boundMetadata = (
 };
 
 const oauthConnection = (
-  overrides: Partial<Extract<LoadedMcpConnection, { type: "oauth2" }>> = {},
-): LoadedMcpConnection => ({
-  type: "oauth2",
-  responseDisposition: "normal",
-  writePolicy: "ask_before_writing",
-  allowedTools: null,
+  overrides: Partial<RevocableMcpConnection> = {},
+): RevocableMcpConnection => ({
   connectorId: toSafeId<"mcpConnector">("connector_1"),
-  description: "",
-  displayName: "Registry",
-  slug: "registry",
   url: connectorUrl,
-  userConnectionId: toSafeId<"mcpUserConnection">("connection_1"),
   accessTokenEncrypted: Buffer.from("access"),
   accessTokenIv: Buffer.from("iv"),
-  expiresAt: null,
   oauthAuthorizationServerUrl: issuer,
   oauthIssuerBinding: { type: "approved", issuer, endpointOrigins: [] },
   oauthClientId: "client-1",
   oauthClientSecretEncrypted: Buffer.from("secret"),
   oauthClientSecretIv: Buffer.from("iv"),
-  oauthResourceUrl: connectorUrl,
   refreshTokenEncrypted: Buffer.from("refresh"),
   refreshTokenIv: Buffer.from("iv"),
   ...overrides,
@@ -106,7 +98,7 @@ const fakeDependencies = ({
 };
 
 const run = async (
-  connection: LoadedMcpConnection,
+  connection: RevocableMcpConnection,
   dependencies: McpTokenRevocationDependencies,
 ) =>
   await revokeMcpConnectionTokens({
@@ -266,27 +258,8 @@ describe("upstream token revocation on disconnect", () => {
     expect(fixture.revokeCalls).toEqual([]);
   });
 
-  test("connections without OAuth tokens or an approved issuer are skipped without discovery", async () => {
+  test("a connection without an approved issuer is skipped without discovery", async () => {
     const fixture = fakeDependencies();
-    const bearer: LoadedMcpConnection = {
-      type: "bearer",
-      responseDisposition: "normal",
-      writePolicy: "ask_before_writing",
-      allowedTools: null,
-      connectorId: toSafeId<"mcpConnector">("connector_1"),
-      description: "",
-      displayName: "Registry",
-      slug: "registry",
-      url: connectorUrl,
-      userConnectionId: toSafeId<"mcpUserConnection">("connection_1"),
-      staticTokenEncrypted: Buffer.from("static"),
-      staticTokenIv: Buffer.from("iv"),
-    };
-
-    expect(await run(bearer, fixture.dependencies)).toEqual({
-      type: "skipped",
-      reason: "not_oauth",
-    });
     expect(
       await run(
         oauthConnection({ oauthIssuerBinding: { type: "unconfigured" } }),
