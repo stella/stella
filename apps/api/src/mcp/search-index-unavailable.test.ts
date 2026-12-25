@@ -67,6 +67,7 @@ import {
   internalFailureResult,
   MCP_INTERNAL_ERROR_HINT,
   serializeToolResult,
+  wordToolResponse,
 } from "@/api/mcp/tool-utils";
 import {
   handleMcpToolCall,
@@ -233,10 +234,11 @@ const payloadOf = (result: { content: readonly unknown[] }): unknown => {
 };
 
 const serialized = (response: McpToolResponse) => {
-  if (isMcpEgressPlan(response)) {
+  const worded = wordToolResponse(response, {});
+  if (isMcpEgressPlan(worded)) {
     throw new Error("expected a CallToolResult, got an egress plan");
   }
-  return serializeToolResult(response);
+  return serializeToolResult(worded);
 };
 
 /**

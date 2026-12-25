@@ -830,6 +830,54 @@ test("an adapter's text-rule refusal keeps the stored text even when rejected-do
   }
 });
 
+test("a file whose pages do not settle its text keeps the stored text even when rejected-document withdrawal is enabled", async () => {
+  const { id, sourceId } = await insertRowHoldingAPage({
+    label: "unsettled-file",
+  });
+  const before = await storedDocumentOf(id);
+  const sourceLease = await acquireCaseLawSourceIngestionLease({
+    scopedDb,
+    sourceId,
+  });
+  if (sourceLease === null) {
+    panic("Expected the source ingestion lease to be free");
+  }
+  try {
+    const run = await replayCaseLawSource({
+      fieldPreview: false,
+      adapter: stubAdapter(() => ({
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+        detail: "the drawing does not settle the text of page 1 (5 letters)",
+      })),
+      scopedDb,
+      sourceId,
+      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+      readStoredRaw: async () =>
+        await Promise.resolve(new TextEncoder().encode(STORED_PAYLOAD)),
+      sourceLease,
+      bound: { type: "at-most", limit: 10 },
+      pageSize: 10,
+      rejectionPolicy: REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
+    });
+    if (run.type !== "ran") {
+      panic("Expected the capable adapter to run");
+    }
+    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.WITHDRAWN]).toBe(0);
+    expect(run.report.problems).toEqual([
+      expect.objectContaining({
+        id,
+        outcome: REPLAY_ROW_OUTCOME.REJECTED,
+        rejection: STORED_RAW_REPARSE_REJECTION.UNSETTLED_DOCUMENT,
+      }),
+    ]);
+    expect(await storedDocumentOf(id)).toEqual(before);
+  } finally {
+    await sourceLease.release();
+  }
+});
+
 test.each([
   {
     fault: "text-refused",
