@@ -1134,10 +1134,10 @@ describe("notice publication outcomes", () => {
         "Joined Cases C-128/22 and C-129/22",
       ),
     );
-    expect(joined.caseNumber).toBe("C-128/22");
-    expect(joined.identifiers).toEqual([
-      { type: "case-number", value: "C-129/22" },
-    ]);
+    expect(String(joined.caseNumber)).toBe("C-128/22");
+    expect(
+      joined.identifiers?.map(({ type, value }) => `${type} ${value}`),
+    ).toEqual(["case-number C-129/22"]);
     expect((await decisionFrom(noticeEn)).identifiers).toBeUndefined();
   });
 
