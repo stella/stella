@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import type { ApiOk } from "../../helpers/route-mock";
 import { identifier, responseId, type WorkflowArea } from "./area";
 
 const tags = {
