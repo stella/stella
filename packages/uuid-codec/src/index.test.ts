@@ -1,7 +1,12 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { decodeCompactUuid, encodeCompactUuid, isUuid } from "./index";
+import {
+  decodeCompactUuid,
+  encodeCompactUuid,
+  isUuid,
+  uuidV8FromSha256Hex,
+} from "./index";
 
 // The pair the public case-law and statute URLs already carry: a change that
 // alters the encoding breaks every link minted before it.
@@ -58,5 +63,25 @@ describe("compact uuid", () => {
   test("distinguishes a uuid from a citation", () => {
     expect(isUuid(UUID)).toBe(true);
     expect(isUuid("20 Cdo 470/2017")).toBe(false);
+  });
+});
+
+describe("uuid of a digest", () => {
+  // The SHA-256 of "stella". Stored ids are made this way.
+  const DIGEST =
+    "f9860d4c1fe72330e750bb2a1310337fc35022f31a0c625fd792930f4dc3e00c";
+
+  test("keeps the digest and marks version 8 and the RFC variant", () => {
+    expect(uuidV8FromSha256Hex(DIGEST)).toBe(
+      "f9860d4c-1fe7-8330-a750-bb2a1310337f",
+    );
+  });
+
+  test("refuses anything but a lowercase SHA-256 hex digest", () => {
+    for (const value of ["", DIGEST.slice(1), DIGEST.toUpperCase()]) {
+      expect(() => uuidV8FromSha256Hex(value)).toThrow(
+        "Expected a lowercase SHA-256 hex digest",
+      );
+    }
   });
 });

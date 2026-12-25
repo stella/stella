@@ -57,8 +57,7 @@ const KEY_TERM_MARK = {
 
 /** The one section label in the review surface: every column heading, every
  *  block heading, one size. */
-export const REVIEW_SECTION_LABEL_CLASS =
-  "text-muted-foreground text-xs font-medium";
+export const REVIEW_SECTION_LABEL_CLASS = "text-foreground text-sm font-medium";
 
 /** Which document a value or passage comes from. */
 export const REVIEW_SIDE = {

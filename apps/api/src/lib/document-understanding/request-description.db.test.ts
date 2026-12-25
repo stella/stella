@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -9,13 +10,21 @@ import {
 import { eq, inArray } from "drizzle-orm";
 
 import { documentProcessingRuns } from "@/api/db/schema";
+import type { RootDatabase } from "@/api/db/types";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DOCUMENT_PROCESSING_MAX_ATTEMPTS } from "@/api/lib/document-processing-retry";
+import { processDocumentDescriptionRun } from "@/api/lib/document-understanding/description-processing";
+import { DOCUMENT_DESCRIPTION_VERSION } from "@/api/lib/document-understanding/layers";
 import {
+  COMPUTER_BUSY_CODE,
   DESCRIPTION_FAILURE_HOLD_MS,
   type DescriptionRunRequest,
+  descriptionRunsUnderWay,
+  releaseNextDescriptionRun,
   requestDocumentDescriptionRuns,
 } from "@/api/lib/document-understanding/request-description";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
@@ -211,5 +220,162 @@ describe("requesting a description", () => {
       requestedBy: ids.userB1,
       status: "queued",
     });
+  });
+});
+
+describe("a member's description that waits for their computer", () => {
+  const NOW = new Date(Date.UTC(2026, 5, 2, 12));
+  const LATER = new Date(NOW.getTime() + 60_000);
+
+  const insertedRun = async (requested: DescriptionRunRequest) => {
+    const [runId] = (await request([requested], NOW)).queuedRunIds;
+    if (runId === undefined) {
+      throw new Error("The request queues a run");
+    }
+    return runId;
+  };
+  const setRun = async (
+    runId: SafeId<"documentProcessingRun">,
+    set: Partial<typeof documentProcessingRuns.$inferInsert>,
+  ) => {
+    await testDb
+      .update(documentProcessingRuns)
+      .set(set)
+      .where(eq(documentProcessingRuns.id, runId));
+  };
+  const release = async (requestedBy: string | null) =>
+    await releaseNextDescriptionRun({
+      database: asTestRaw<RootDatabase>(testDb),
+      now: NOW,
+      organizationId: ids.orgA,
+      requestedBy,
+    });
+
+  test("is handed over once, to the member whose computer has a place", async () => {
+    const runId = await insertedRun(requestOf("A"));
+    await setRun(runId, {
+      errorCode: COMPUTER_BUSY_CODE,
+      nextAttemptAt: LATER,
+    });
+    expect(await release(null)).toBeNull();
+    expect(await release(ids.userA2)).toBeNull();
+    expect(await release(ids.userA1)).toBe(runId);
+    expect((await storedRun(runId))?.nextAttemptAt).toEqual(NOW);
+    expect(await release(ids.userA1)).toBeNull();
+  });
+
+  test("the newest request goes first, and an older one still comes due at its own time", async () => {
+    const waiting = { errorCode: COMPUTER_BUSY_CODE, nextAttemptAt: LATER };
+    const older = await insertedRun(requestOf("A"));
+    await setRun(older, {
+      ...waiting,
+      createdAt: new Date(NOW.getTime() - 120_000),
+    });
+    const newer = createSafeId<"documentProcessingRun">();
+    await testDb.insert(documentProcessingRuns).values({
+      ...requestOf("A"),
+      ...waiting,
+      id: newer,
+      kind: "description",
+      processorVersion: DOCUMENT_DESCRIPTION_VERSION + 1,
+      requestSource: "manual",
+      createdAt: NOW,
+    });
+    expect(await release(ids.userA1)).toBe(newer);
+    expect((await storedRun(older))?.nextAttemptAt).toEqual(LATER);
+    expect(await release(ids.userA1)).toBe(older);
+    expect(await release(ids.userA1)).toBeNull();
+  });
+
+  test("one that waits for something else is not handed over", async () => {
+    const runId = await insertedRun(requestOf("A"));
+    await setRun(runId, { errorCode: "text_pending", nextAttemptAt: LATER });
+    expect(await release(ids.userA1)).toBeNull();
+  });
+
+  test("a queued run no member asked for becomes the asking member's, and another member's stays theirs", async () => {
+    const runId = await insertedRun(requestOf("A"));
+    await setRun(runId, { requestedBy: null });
+    expect((await request([requestOf("A")], NOW)).runIds).toEqual([runId]);
+    expect((await storedRun(runId))?.requestedBy).toBe(ids.userA1);
+    await request([requestOf("A", ids.userA2)], NOW);
+    expect((await storedRun(runId))?.requestedBy).toBe(ids.userA1);
+  });
+
+  test("a run is under way only while it may still answer in time", async () => {
+    const runId = await insertedRun(requestOf("A"));
+    const underWay = async () =>
+      await testDb.transaction(
+        async (tx) =>
+          await descriptionRunsUnderWay({
+            runIds: [runId],
+            tx: testTransaction(tx),
+            now: NOW,
+            withinMs: 20_000,
+            workspaceId: ids.wsA1,
+          }),
+      );
+    expect(await underWay()).toBe(true);
+    for (const [set, expected] of [
+      [{ status: "queued", nextAttemptAt: LATER }, false],
+      [{ status: "queued", nextAttemptAt: null }, true],
+      [{ status: "running", nextAttemptAt: null }, true],
+      [{ status: "failed", nextAttemptAt: LATER }, false],
+      [{ status: "failed", nextAttemptAt: NOW }, true],
+      [{ status: "failed", nextAttemptAt: null, finishedAt: NOW }, false],
+      [{ status: "cancelled", nextAttemptAt: null, finishedAt: NOW }, false],
+      [{ status: "succeeded", nextAttemptAt: null, finishedAt: NOW }, false],
+    ] as const) {
+      await setRun(runId, set);
+      expect({ set, underWay: await underWay() }).toEqual({
+        set,
+        underWay: expected,
+      });
+    }
+  });
+
+  test("settling a description hands the next one over; one that waits itself hands over none", async () => {
+    const waiting = await insertedRun(requestOf("A"));
+    await setRun(waiting, {
+      errorCode: COMPUTER_BUSY_CODE,
+      nextAttemptAt: new Date(Date.UTC(2099, 0, 1)),
+    });
+    const [settling] = await testDb
+      .insert(documentProcessingRuns)
+      .values({
+        ...requestOf("A"),
+        id: createSafeId<"documentProcessingRun">(),
+        kind: "description",
+        processorVersion: DOCUMENT_DESCRIPTION_VERSION + 1,
+        requestSource: "manual",
+      })
+      .returning({ id: documentProcessingRuns.id });
+    if (settling === undefined) {
+      throw new Error("The second run is inserted");
+    }
+    const handed: string[] = [];
+    const settle = async (type: "computer_busy" | "ai_unavailable") => {
+      await setRun(settling.id, { status: "queued", nextAttemptAt: null });
+      await processDocumentDescriptionRun({
+        database: asTestRaw<RootDatabase>(testDb),
+        runId: settling.id,
+        executeDescription: async () =>
+          await Promise.resolve(Result.ok({ type })),
+        enqueueRun: async (runId) => {
+          handed.push(runId);
+          await Promise.resolve();
+        },
+      });
+    };
+    await settle("computer_busy");
+    expect(handed).toEqual([]);
+    expect(await storedRun(settling.id)).toMatchObject({
+      status: "queued",
+      attemptCount: 0,
+      errorCode: COMPUTER_BUSY_CODE,
+    });
+    await setRun(settling.id, { errorCode: null });
+    await settle("ai_unavailable");
+    expect(handed).toEqual([waiting]);
   });
 });

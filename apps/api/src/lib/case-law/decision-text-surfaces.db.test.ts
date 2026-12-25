@@ -1,6 +1,13 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -942,6 +949,24 @@ afterAll(async () => {
   await client.close();
 });
 
+// The listings show every decision there is, so a test leaves none behind.
+afterEach(async () => {
+  await db
+    .delete(caseLawSearchDocuments)
+    .where(
+      inArray(
+        caseLawSearchDocuments.decisionId,
+        db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceId, sourceId)),
+      ),
+    );
+  await db
+    .delete(caseLawDecisions)
+    .where(eq(caseLawDecisions.sourceId, sourceId));
+});
+
 describe("decision text surfaces in every state", () => {
   test.each(
     DECISION_TEXT_STATES.filter(
@@ -983,10 +1008,6 @@ describe("decision text surfaces in every state", () => {
       default:
         state satisfies never;
     }
-    // The search copy stays until its projection is rebuilt (search-copies).
-    await db
-      .delete(caseLawSearchDocuments)
-      .where(eq(caseLawSearchDocuments.decisionId, id));
   });
 });
 
