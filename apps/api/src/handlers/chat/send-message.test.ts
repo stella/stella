@@ -2167,8 +2167,8 @@ describe("assistant turn settlement", () => {
       onFinish = props.onFinish;
       providerPrompt = props.systemUntrusted;
       if (connectableCount > 0) {
-        expect(props.tools).toHaveProperty("connect_connector");
-        expect(props.tools).toHaveProperty("list_connectable_connectors");
+        expect(props.offer.tools).toHaveProperty("connect_connector");
+        expect(props.offer.tools).toHaveProperty("list_connectable_connectors");
       }
       return {
         type: "streaming",
@@ -2345,6 +2345,7 @@ describe("assistant turn settlement", () => {
         }),
       ).toMatchObject({ provider: "openrouter", keySource: "instance" });
       await onFinish({
+        handedAnswer: undefined,
         outcome: { type: "completed" },
         responseMessage: completedMessage([
           { type: "text", content: "Completed response" },
@@ -2384,6 +2385,7 @@ describe("assistant turn settlement", () => {
     expect(
       await settlementFailure(
         onFinish({
+          handedAnswer: undefined,
           outcome: { type: "completed" },
           responseMessage: completedMessage([
             {
@@ -2413,6 +2415,7 @@ describe("assistant turn settlement", () => {
     expect(
       await settlementFailure(
         onFinish({
+          handedAnswer: undefined,
           outcome: { type: "completed" },
           responseMessage: completedMessage([
             { content: "Done.", type: "text" },
@@ -2442,6 +2445,7 @@ describe("assistant turn settlement", () => {
     expect(
       await settlementFailure(
         onFinish({
+          handedAnswer: undefined,
           outcome: { type: "completed" },
           responseMessage: completedMessage([
             { content: "Done.", type: "text" },
@@ -2487,6 +2491,7 @@ describe("assistant turn settlement", () => {
 
     const failure = await settlementFailure(
       onFinish({
+        handedAnswer: undefined,
         outcome: { type: "completed" },
         responseMessage: completedMessage(longReply),
       }),

@@ -32,7 +32,10 @@ import {
 } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
-import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
+import {
+  BROWSE_WEB_TOOL_NAME,
+  BROWSER_CONTROL_TOOL_NAME,
+} from "@stll/api-contract/browser-control";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
@@ -103,6 +106,7 @@ import {
   withSuspendedBrowseRuns,
 } from "@/api/handlers/chat/browse-web-agent";
 import {
+  answerableToolCalls,
   applyChatPartPersistenceBudget,
   attachTerminalTurnOutcome,
   classifyChatPartForPersistence,
@@ -231,7 +235,6 @@ import {
   deanonymizeFromBoundary,
   deanonymizeUnknownStringsFromBoundary,
   prepareMcpToolSourceForThirdParty,
-  prepareMessagesForThirdParty,
   prepareTextForThirdParty,
   prepareToolsForThirdParty,
   prepareUnknownForThirdParty,
@@ -239,10 +242,8 @@ import {
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
 import { retainToolResultsForModel } from "@/api/handlers/chat/tool-result-retention";
-import {
-  partitionConnectorTools,
-  type StellaMcpToolSource,
-} from "@/api/handlers/chat/tools/external-mcp-tools";
+import type { ChatTurnOffer } from "@/api/handlers/chat/tools/chat-turn-offer";
+import type { StellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import type { ChatTurnModel } from "@/api/handlers/chat/turn-model";
 import type { ChatCloudModels } from "@/api/handlers/chat/turn-place";
@@ -250,6 +251,7 @@ import type {
   ChatConsultParticipants,
   ChatStreamPlace,
 } from "@/api/handlers/chat/turn-stream-place";
+import { prepareTurnHistory } from "@/api/handlers/chat/turns/turn-history";
 import type {
   ChatAnonRestoration,
   ChatMessage,
@@ -290,7 +292,6 @@ import {
 } from "@/api/lib/chat/chat-request";
 import {
   type ChatTool,
-  type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
 import { compactionBudgetForRun } from "@/api/lib/chat/compaction-budget";
@@ -438,9 +439,18 @@ type AssistantToolOutputRefResolver = (props: {
   toolName: string;
 }) => unknown;
 
-export type StreamChatFinishEvent = {
+/** What a drained stream ends its turn with. */
+export type StreamedTurnEnd = {
   outcome: ChatTurnOutcome;
   responseMessage: PersistableTerminalAssistantMessage;
+};
+
+export type StreamChatFinishEvent = StreamedTurnEnd & {
+  /**
+   * The stored answer the run went on with, as the run was handed it; absent
+   * when the run started one.
+   */
+  handedAnswer: ChatMessage | undefined;
 };
 
 type StreamChatProps = {
@@ -516,13 +526,13 @@ type StreamChatProps = {
    * included, so no call of this run reuses one.
    */
   threadToolCallIds: readonly string[];
-  tools: ChatToolMap;
+  /** What the turn's model may call. */
+  offer: ChatTurnOffer;
   /**
    * The caps the turn runs under. `CHAT_TURN_BUDGET` for every chat turn;
    * a test harness narrows it to reach a cap in a few steps.
    */
   turnBudget?: ChatTurnBudget | undefined;
-  externalMcpToolSource?: StellaMcpToolSource | undefined;
   userId: SafeId<"user">;
   /** What authorized the request this turn answers; its response ends with
    *  it, while the turn runs on for the thread's other viewers. */
@@ -563,40 +573,6 @@ export class ChatTurnFailureResponse extends Response {
     this.retryable = status >= 500;
   }
 }
-
-export const pruneOrphanedToolParts = (
-  messages: readonly ChatMessage[],
-): ChatMessage[] =>
-  messages.map((message) => {
-    if (message.role !== "assistant") {
-      return message;
-    }
-
-    const parts = message.parts.filter((part) => {
-      if (part.type !== "tool-call") {
-        return true;
-      }
-
-      const { state } = part;
-      switch (state) {
-        case "awaiting-input":
-        case "input-streaming":
-        case "approval-requested":
-          return false;
-        case "input-complete":
-        case "approval-responded":
-        case "complete":
-        case "error":
-          return true;
-        default:
-          state satisfies never;
-          return panic("Unhandled tool-call state");
-      }
-    });
-    return parts.length === message.parts.length
-      ? message
-      : { ...message, parts };
-  });
 
 export const prepareResumeForThirdParty = async ({
   boundary,
@@ -1016,10 +992,11 @@ export const streamChat = async ({
   runId,
   parentRunId,
   resume,
-  messages: rawMessages,
+  messages,
   contextNotice: preflightContextNotice,
   owningAssistantMessageId,
   onFinish,
+  offer,
   organizationId,
   modelAdmission,
   promptCacheKey,
@@ -1041,16 +1018,14 @@ export const streamChat = async ({
   thirdPartyBoundary,
   threadId,
   threadToolCallIds,
-  tools,
   turnBudget: turnBudgetCaps,
-  externalMcpToolSource,
   userId,
   viewer,
   workspaceId,
 }: StreamChatProps): Promise<StreamChatOutcome> => {
   const admittedAt = performance.now();
-  const messages = pruneOrphanedToolParts(rawMessages);
-  const { browserTool, turnTools } = browseTurnTools({ place, tools });
+  const browserTool =
+    offer.subagents.get(BROWSE_WEB_TOOL_NAME)?.[BROWSER_CONTROL_TOOL_NAME];
   const agentBoundaryError = resolveAgentRunBoundaryError({
     boundary: thirdPartyBoundary,
     ...agentRunOf(place),
@@ -1064,7 +1039,15 @@ export const streamChat = async ({
   const systemSafeText = chatSafePromptText(systemSafe);
   reserveThirdPartyBoundarySourcePlaceholders({
     boundary: thirdPartyBoundary,
-    value: [systemSafeText, systemUntrusted, messages, resume, tools],
+    value: [
+      systemSafeText,
+      systemUntrusted,
+      messages,
+      resume,
+      offer.tools,
+      offer.connectors?.tools,
+      browserTool,
+    ],
   });
   const preparedUntrusted = await prepareTextForThirdParty({
     boundary: thirdPartyBoundary,
@@ -1095,16 +1078,19 @@ export const streamChat = async ({
     workspaceIds: withheldMatterIds,
   });
 
-  const rawPreparedMessages = await prepareMessagesForThirdParty({
+  const turnHistory = await prepareTurnHistory({
     boundary: thirdPartyBoundary,
+    continuedMessageId: owningAssistantMessageId,
     messages,
+    withheldMatterIds,
   });
-  if (Result.isError(rawPreparedMessages)) {
+  if (Result.isError(turnHistory)) {
     return {
       type: "refused",
-      response: thirdPartyBoundaryRefusalResponse(rawPreparedMessages.error),
+      response: thirdPartyBoundaryRefusalResponse(turnHistory.error),
     };
   }
+  const preparedMessageList = turnHistory.value.forProvider;
   const preparedResumeResult = await prepareResumeForThirdParty({
     boundary: thirdPartyBoundary,
     resume,
@@ -1116,15 +1102,6 @@ export const streamChat = async ({
     };
   }
   const preparedResume = preparedResumeResult.value;
-  // Messages carry user-authored and historical text (mention hrefs from
-  // before ref hydration covered user text, pasted workspace URLs), so hits
-  // are redacted rather than refused: old threads keep working, telemetry
-  // counts every residual ingress leak (recording the first 20 paths), and
-  // the model loses only an id it could not legitimately use.
-  const preparedMessageList = guardModelMessages({
-    messages: rawPreparedMessages.value,
-    workspaceIds: withheldMatterIds,
-  });
   const browseTurn = await prepareBrowseTurn({
     boundary: thirdPartyBoundary,
     browserTool,
@@ -1142,7 +1119,7 @@ export const streamChat = async ({
     browseTurn.value.history,
   );
 
-  const turnToolCount = chatToolMapToArray(turnTools).length;
+  const turnToolCount = Object.keys(offer.callable()).length;
   // Provider adapters accept different document formats: the Mistral adapter
   // takes a PDF `document` part (via `document_url`) but throws on a textual
   // one, and no adapter accepts a raw docx. A document attachment reaches the
@@ -1182,7 +1159,7 @@ export const streamChat = async ({
     safeDb,
     selectTurnModel: ({ modelId, models, reasoningEffort }) =>
       resolveChatTurnModel({
-        messages: rawMessages,
+        messages,
         owningAssistantMessageId,
         requestedModelId: modelId,
         requestedReasoningEffort: reasoningEffort,
@@ -1201,10 +1178,6 @@ export const streamChat = async ({
   }
   const { source: answerSource } = resolvedSource;
 
-  const partition = await partitionConnectorTools(
-    turnTools,
-    externalMcpToolSource,
-  );
   // Tool schemas are mostly server-built but may include org-configured
   // external MCP tool descriptions, so a hit here is telemetry, not a
   // turn-killing panic (the guard only panics for the system prompt).
@@ -1212,16 +1185,15 @@ export const streamChat = async ({
     tools: chatToolMapToArray(
       prepareToolsForThirdParty({
         boundary: thirdPartyBoundary,
-        tools: partition.direct,
+        tools: offer.tools,
       }),
     ),
     workspaceIds: tenantWorkspaceIds,
   });
 
   const connectorToolSource = await prepareConnectorToolSource({
-    answerSource,
     boundary: thirdPartyBoundary,
-    source: partition.source,
+    source: offer.connectors?.source,
   });
   if (Result.isError(connectorToolSource)) {
     return {
@@ -1245,7 +1217,7 @@ export const streamChat = async ({
     owningMessage:
       owningAssistantMessageId === undefined
         ? undefined
-        : rawMessages.find(({ id }) => id === owningAssistantMessageId),
+        : messages.find(({ id }) => id === owningAssistantMessageId),
   });
 
   const cloud =
@@ -1366,7 +1338,7 @@ export const streamChat = async ({
     contextNotice,
     passageStamper,
     dismissesAwaited: resumeDismissesAwaited(preparedResume),
-    initialMessages: preparedMessageList,
+    initialMessages: turnHistory.value.forRun,
     latestMessageId,
     onFinish,
     organizationId,
@@ -1398,7 +1370,7 @@ export const streamChat = async ({
               provider: servedTurnModel.provider,
               modelId: servedTurnModel.model,
             },
-            initialMessages: rawMessages,
+            initialMessages: messages,
           })
         : message,
     storedHistory,
@@ -1421,7 +1393,7 @@ export const streamChat = async ({
 
 /** What a turn's production learns of its settlement as its output runs. */
 type TurnProductionSettlement = {
-  event: StreamChatFinishEvent | undefined;
+  event: StreamedTurnEnd | undefined;
   /** The answer so far of a turn released to another task, to store. */
   release: PersistableChatMessage | undefined;
   source: "not-started" | "started";
@@ -1575,7 +1547,8 @@ type ProduceChatTurnOptions = {
   threadId: SafeId<"chatThread">;
   thirdPartyBoundary: ChatThirdPartyBoundary;
   latestMessageId: string;
-  /** The history the run continues, as its source received it. */
+  /** The history the run continues, as its source received it, with every
+   *  part of the message it adds to. */
   initialMessages: ChatMessage[];
   restorationPairs: ChatAnonRestoration[];
   owningAssistantMessageId: SafeId<"chatMessage"> | undefined;
@@ -1795,7 +1768,14 @@ export const produceChatTurn = ({
           })
         : event.responseMessage;
     settlement.finished ??= run.settle(
-      async () => await onFinish({ outcome: event.outcome, responseMessage }),
+      async () =>
+        await onFinish({
+          handedAnswer: preparedMessageList.find(
+            ({ id }) => id === owningAssistantMessageId,
+          ),
+          outcome: event.outcome,
+          responseMessage,
+        }),
     );
     await settlement.finished;
   };
@@ -2072,26 +2052,18 @@ const projectServerToolsForProvider = ({
 };
 
 type PrepareConnectorToolSourceOptions = {
-  answerSource: ChatAnswerSource;
   boundary: ChatThirdPartyBoundary;
   source: StellaMcpToolSource | undefined;
 };
 
-/**
- * The connectors' tools a turn offers, prepared for its boundary. A consult,
- * a sandbox run and a run on the member's computer offer none, so a tool they
- * never use cannot refuse them.
- */
+/** The connectors' tools a turn offers, prepared for its boundary. */
 const prepareConnectorToolSource = async ({
-  answerSource,
   boundary,
   source,
 }: PrepareConnectorToolSourceOptions): Promise<
   Result<StellaMcpToolSource | undefined, AnonymizationRefusalError>
 > =>
-  source === undefined ||
-  answerSource.type !== "model" ||
-  answerSource.sandboxRun !== undefined
+  source === undefined
     ? Result.ok(undefined)
     : await prepareMcpToolSourceForThirdParty({ boundary, source });
 
@@ -2303,28 +2275,6 @@ type RunChatAttemptsProps = {
 type BrowseWebTurn = {
   browserTool: ChatTool;
   suspendedRuns: SuspendedBrowseRuns;
-};
-
-/**
- * The tools this turn's own model gets, and the browser tool its
- * `browse_web` child gets instead when the turn browses. A model turn browses
- * through the sub-agent: the browser tool, approval gate included, moves to
- * its child, so page snapshots never reach this turn's model. A run on the
- * member's computer or in a sandbox has no such child.
- */
-const browseTurnTools = ({
-  place,
-  tools,
-}: Pick<StreamChatProps, "place" | "tools">): {
-  browserTool: ChatTool | undefined;
-  turnTools: ChatToolMap;
-} => {
-  const { [BROWSER_CONTROL_TOOL_NAME]: browserTool, ...rest } = tools;
-  return browserTool !== undefined &&
-    place.type === "cloud" &&
-    place.sandboxRun === undefined
-    ? { browserTool, turnTools: rest }
-    : { browserTool: undefined, turnTools: tools };
 };
 
 /**
@@ -3295,7 +3245,7 @@ type ProcessServerChatStreamProps = {
   /** The history the run starts from: the messages it may continue. */
   initialMessages: readonly ChatMessage[];
   mapMessageId: MessageIdMapper;
-  onFinish: (event: StreamChatFinishEvent) => Promise<void> | void;
+  onFinish: (event: StreamedTurnEnd) => Promise<void> | void;
   processor: ChatStreamProcessor;
   source: AsyncIterable<PublicStreamChunk>;
   /** The turn's budget: a loop it ended settles as `paused`, and every
@@ -4600,15 +4550,14 @@ const reportCancelledStreamFailure = (
     handlerErrorContext(`chat.processServerChatStream.${kind}`, { kind }),
   );
 };
-/** The approved client calls a resumed message holds. Their input completed
- *  in the run that asked for approval; the resumed run hands them to the
- *  client without streaming that input again. */
+/** The approved client calls a resumed message holds, those of its suspended
+ *  sub-agents included. Their input completed in the run that asked for
+ *  approval; the resumed run hands them to the client without streaming that
+ *  input again. */
 const approvedCallIdsOf = (message: ChatMessage | undefined): Set<string> =>
   new Set(
-    arrayOrEmpty(message?.parts).flatMap((part) =>
-      part.type === "tool-call" && isApprovedClientCallAwaitingResult(part)
-        ? [part.id]
-        : [],
+    answerableToolCalls(arrayOrEmpty(message?.parts)).flatMap((part) =>
+      isApprovedClientCallAwaitingResult(part) ? [part.id] : [],
     ),
   );
 

@@ -32,6 +32,7 @@ export const readOrganizationSession = async (api: APIRequestContext) =>
 const memberList = v.object({
   members: v.array(
     v.object({
+      id: v.string(),
       role: v.string(),
       user: v.object({ email: v.string(), id: v.string() }),
     }),

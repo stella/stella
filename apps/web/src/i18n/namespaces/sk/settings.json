@@ -18,7 +18,6 @@
     "auditArchiveRequest": "Exportovať záznam aktivít",
     "auditArchiveRequestNew": "Znova exportovať záznam aktivít",
     "auditArchiveWorking": "Pripravuje sa archív záznamu aktivít…",
-    "billingProfiles": "Fakturačné profily",
     "deleteDescription": "Natrvalo vymažete túto organizáciu a jej údaje. Túto akciu nemožno vrátiť späť.",
     "deleteOrganization": "Vymazať organizáciu",
     "deleteRefusedSubscription": "Táto organizácia má predplatné, ktoré sa obnovuje. Najprv ho zrušte v sekcii Tarifa a využitie, potom organizáciu vymažte.",
@@ -39,6 +38,7 @@
     "organizationId": "ID organizácie",
     "organizationLeft": "Opustili ste organizáciu.",
     "planAndUsage": "Tarifa a využitie",
+    "timeAndBilling": "Čas a fakturácia",
     "toolsDescription": "Zapnite alebo vypnite vstavané nástroje pre všetkých v tejto organizácii."
   },
   "appearance": {
@@ -1257,18 +1257,18 @@
         }
       },
       "timePolicy": {
-        "description": "Nastavte zaokrúhľovanie času, obmedzenia úprav a uzamykanie mesiacov.",
-        "editWindow": "Lehota na úpravy (dni)",
-        "editWindowHelp": "Nula povoľuje úpravy iba v deň vykonania práce.",
+        "editWindow": "Koľko dní možno záznam ešte upraviť",
+        "editWindowHelp": "Počíta sa odo dňa, keď bola práca vykonaná. Pri hodnote 0 len v ten istý deň.",
         "invalidEditWindow": "Zadajte celé nezáporné číslo udávajúce počet dní.",
         "invalidLockedMonth": "Vyberte už ukončený mesiac.",
         "invalidMinimumUnit": "Vyberte časovú jednotku, ktorá bezo zvyšku delí 60 minút.",
-        "lockedThrough": "Uzamknuté do",
-        "lockedThroughHelp": "Záznamy v tomto mesiaci a predchádzajúcich mesiacoch nemožno upravovať.",
-        "minimumUnit": "Minimálna časová jednotka",
-        "minimumUnitHelp": "Čas sa účtuje v násobkoch tohto počtu minút.",
+        "lockedThrough": "Uzavrieť všetky mesiace až po",
+        "lockedThroughHelp": "Čas vykázaný v uzavretom mesiaci nemôže nikto zmeniť.",
+        "minimumUnit": "Zaokrúhľovať čas nahor na",
+        "minimumUnitHelp": "Každý záznam sa účtuje po násobkoch tejto dĺžky.",
         "narrativeRequired": "Vyžadovať popis",
-        "title": "Pravidlá vykazovania času"
+        "narrativeRequiredHelp": "Bez popisu vykonanej práce nemožno záznam uložiť.",
+        "title": "Vykazovanie času"
       },
       "timeZone": {
         "description": "Uzamknuté mesiace, dátumy faktúr a splatná práca sa riadia kalendárnym dňom v tomto časovom pásme. Kým žiadne nevyberiete, určuje ho hlavná jurisdikcia: Europe/Prague pre Česko a Slovensko, inak UTC.",

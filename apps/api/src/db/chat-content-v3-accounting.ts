@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { deepEquals } from "bun";
 
+import { isSameButForKeyOrder } from "@/api/handlers/chat/tool-json-key-order";
 import type {
   ChatPart,
   PersistedChatMessageContentV3,
@@ -630,7 +631,11 @@ const accountCanonicalPart = ({
         accepted: part["content"],
         targetMatches:
           (next.content === undefined &&
-            part["content"] === JSON.stringify(call.output.value)) ||
+            typeof part["content"] === "string" &&
+            isSameButForKeyOrder(
+              part["content"],
+              JSON.stringify(call.output.value),
+            )) ||
           (next.content?.type === "paired-output-parts" &&
             deepEquals(part["content"], call.output.value)),
       });

@@ -462,9 +462,12 @@
       "nativeTools": "Vstavané nástroje",
       "skills": "Zručnosti"
     },
-    "filterHint": "Filtrované: {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "Vytvorené tímom stella",
+    "firstWords": {
+      "connection": "Pomocou služby {name}: ",
+      "lookup": "Vyhľadaj v zdroji {name}: "
+    },
     "installFailed": "Inštalácia zlyhala",
     "installPack": "Nainštalovať {count, plural, one {# nástroj} few {# nástroje} other {# nástrojov} many {# nástroja}}",
     "installed": "Nainštalované: {name}",
@@ -477,7 +480,6 @@
     "packInstalled": "{count, plural, one {# nástroj nainštalovaný} few {# nástroje nainštalované} other {# nástrojov nainštalovaných} many {# nástroja nainštalované}}",
     "packPartial": "Nainštalované {installed}, {failed} zlyhalo",
     "removed": "Tento nástroj už nie je dostupný.",
-    "sectionOthers": "Ostatné",
     "settings": {
       "packTitle": "Odporúčaný balík"
     },
@@ -488,35 +490,50 @@
     },
     "skillNeedsUnavailableTools": "V chate sa neponúka. Potrebuje nástroj, ktorý tam nie je k dispozícii: {tools}",
     "toolDescriptions": {
-      "anonymize": "Skryje mená klientov, čísla účtov, adresy a ďalšie osobné údaje ešte pred zdieľaním obsahu spisu s poskytovateľmi AI. Anonymizáciu možno na strane klienta vrátiť späť a pôvodný text nikdy neopustí váš pracovný priestor.",
-      "ares": "Vyhľadávanie českých subjektov podľa IČO alebo názvu vo verejnom registri ARES (administratívny register ekonomických subjektov, české obdobie obchodného registra).",
-      "boe": "Španielske konsolidované právne predpisy, denný úradný vestník a BORME (vestník obchodného registra) z oficiálneho otvoreného dátového rozhrania Boletín Oficial del Estado.",
-      "brreg": "Vyhľadávanie nórskych subjektov podľa organisasjonsnummer alebo názvu vo verejnom otvorenom rozhraní Enhetsregisteret (Brreg).",
-      "companiesHouse": "Vyhľadávanie britských spoločností podľa registračného čísla Companies House alebo názvu cez verejné dátové rozhranie Companies House. Vyžaduje bezplatný kľúč API.",
-      "createDocx": "Vytváranie dokumentov Word priamo z chatu vrátane formátovania, tabuliek, hlavičiek a vložených štýlov. Výsledok možno stiahnuť a ďalej upravovať vo Worde, LibreOffice a Pages.",
-      "denue": "Vyhľadávanie mexických prevádzok a ekonomických jednotiek podľa identifikátora prevádzky DENUE, názvu alebo obchodného mena v oficiálnom rozhraní DENUE inštitútu INEGI. DENUE je adresár prevádzok, nie obchodný register Registro Público de Comercio. Vyžaduje bezplatný token INEGI API.",
-      "edgar": "Vyhľadávanie amerických verejne obchodovaných spoločností podľa Central Index Key (CIK) v rozhraní EDGAR americkej komisie SEC.",
-      "eru": "Vyhľadávanie českých licencií v energetike podľa čísla licencie, IČO alebo názvu držiteľa či miesta licencovanej prevádzky vo verejnom prehľade licencií českého Energetického regulačného úradu (informatívny výpis).",
-      "gcis": "Vyhľadávanie taiwanských spoločností podľa 統一編號 (tongbian, daňové identifikačné číslo) alebo názvu v otvorenom dátovom rozhraní portálu Commerce Industrial Services ministerstva hospodárstva (MoEA).",
-      "infosoud": "Vyhľadávanie českých súdnych konaní a kalendár pojednávaní z infosoud.gov.cz. Podľa spisovej značky, súdu alebo účastníka zistíte termíny pojednávaní a stav konania.",
-      "krs": "Vyhľadávanie poľských subjektov podľa čísla KRS v otvorenom rozhraní Krajowy Rejestr Sądowy (KRS) ministerstva spravodlivosti. Zahŕňa Rejestr Przedsiębiorców (podnikatelia) aj Rejestr Stowarzyszeń (združenia a nadácie).",
-      "normattiva": "Talianske konsolidované právne predpisy z oficiálneho rozhrania otvorených dát Normattiva: vyhľadávanie, znenie článku účinné k vybranému dátumu a typy predpisov.",
-      "orsr": "Vyhľadávanie slovenských subjektov podľa IČO alebo názvu v rozhraní JSON Obchodného registra Slovenskej republiky, ktoré prevádzkuje ministerstvo spravodlivosti.",
-      "prh": "Vyhľadávanie fínskych subjektov podľa Y-tunnus alebo názvu v otvorenom rozhraní AvoinData v3 úradu Patentti- ja rekisterihallitus (PRH).",
-      "rechercheEntreprises": "Vyhľadávanie francúzskych subjektov podľa SIREN, SIRET alebo názvu v otvorenom rozhraní recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Vyhľadávanie podľa IČO alebo názvu v Registri právnických osôb, podnikateľov a orgánov verejnej moci (RPO), ktorý vedie Štatistický úrad Slovenskej republiky. Zahŕňa všetky právnické osoby a podnikateľov vrátane živnostníkov, združení, nadácií a verejných orgánov mimo obchodného registra.",
-      "vies": "Overenie IČ DPH v celej EÚ cez rozhranie REST systému VAT Information Exchange System (VIES) Európskej komisie. Potvrdí, či je IČ DPH registrované v členskom štáte dodávateľa, a vráti názov a adresu registrovaného obchodníka, ak ich členský štát zverejňuje.",
-      "webSearch": "Vyhľadávanie na verejnom webe a čítanie jednotlivých stránok. Ak je nastavená jurisdikcia, dopyty smerujú najprv na primárne zdroje (súdy, portály s právnymi predpismi), inak na otvorený web. Zapína sa pre každú konverzáciu zvlášť."
+      "anonymize": "Skryje mená klientov, čísla účtov a adresy skôr, než sa čokoľvek odošle poskytovateľovi AI, a v odpovedi ich pre vás zasa doplní.",
+      "ares": "Vyhľadajte českú spoločnosť podľa názvu alebo IČO v štátnom registri.",
+      "boe": "Nájdite v oficiálnom španielskom vestníku účinné predpisy, denné vydania aj oznámenia o spoločnostiach.",
+      "brreg": "Vyhľadajte nórsku spoločnosť podľa názvu alebo čísla (organisasjonsnummer) v štátnom registri.",
+      "companiesHouse": "Vyhľadajte britskú spoločnosť podľa názvu alebo čísla v registri Companies House. Potrebujete na to kľúč, ktorý vám Companies House vydá bezplatne.",
+      "createDocx": "Z odpovede vytvorí hotový dokument Word s nadpismi a tabuľkami, ktorý môžete ďalej upravovať.",
+      "denue": "Vyhľadajte mexický podnik podľa názvu alebo čísla DENUE v národnom adresári podnikov. Potrebujete na to kľúč, ktorý vám INEGI vydá bezplatne.",
+      "edgar": "Vyhľadajte americkú spoločnosť obchodovanú na burze podľa jej čísla (CIK) v databáze komisie SEC.",
+      "eru": "Zistite, kto má českú licenciu v energetike: hľadajte podľa názvu, IČO alebo miesta.",
+      "gcis": "Vyhľadajte taiwanskú spoločnosť podľa názvu alebo daňového čísla (統一編號) v štátnom registri.",
+      "infosoud": "Zistite, v akom stave je konanie na českom súde a kedy sa bude pojednávať: hľadajte podľa spisovej značky, súdu alebo účastníka.",
+      "krs": "Vyhľadajte poľskú spoločnosť, združenie alebo nadáciu podľa čísla KRS v štátnom registri.",
+      "normattiva": "Nájdite talianske predpisy a prečítajte si ktorýkoľvek článok v znení účinnom k vybranému dňu.",
+      "orsr": "Vyhľadajte slovenskú spoločnosť podľa názvu alebo IČO v obchodnom registri.",
+      "prh": "Vyhľadajte fínsku spoločnosť podľa názvu alebo čísla (Y-tunnus) v štátnom registri.",
+      "rechercheEntreprises": "Vyhľadajte francúzsku spoločnosť podľa názvu alebo čísla (SIREN alebo SIRET) v štátnom registri.",
+      "rpo": "Vyhľadajte ktorúkoľvek slovenskú spoločnosť, živnostníka, združenie alebo verejnú inštitúciu podľa názvu alebo IČO.",
+      "vies": "Overte, či je IČ DPH spoločnosti z EÚ platné, a ak to daná krajina zverejňuje, aj komu patrí.",
+      "webSearch": "Hľadá odpoveď na vašu otázku na verejnom webe a prečíta stránky, ktoré nájde."
     },
     "toolNames": {
       "anonymize": "Anonymizovať",
-      "createDocx": "Vytvoriť DOCX",
-      "eru": "Licencie ERÚ",
-      "gcis": "Register spoločností GCIS",
-      "vies": "Overenie IČ DPH v EÚ (VIES)",
-      "webSearch": "Webové vyhľadávanie"
+      "createDocx": "Vytvoriť dokument Word",
+      "eru": "Licencie v energetike (ERÚ)",
+      "gcis": "Register spoločností (GCIS)",
+      "vies": "IČ DPH v EÚ (VIES)",
+      "webSearch": "Vyhľadávanie na webe"
     },
-    "unavailable": "Zatiaľ nedostupné"
+    "unavailable": "Zatiaľ nedostupné",
+    "useInChat": "Použiť v chate",
+    "uses": {
+      "connection": {
+        "description": "Služby, ktoré môže stella používať v chate, keď ich pripojíte.",
+        "title": "Vaše ďalšie programy"
+      },
+      "document": {
+        "description": "Pripravené úlohy pre zmluvu, list alebo akýkoľvek iný dokument.",
+        "title": "Pracovať na dokumente"
+      },
+      "lookup": {
+        "description": "Oficiálne registre a zdroje, ktoré stella prejde za vás. Napíšte, koho alebo čo hľadáte.",
+        "title": "Vyhľadať informácie"
+      }
+    }
   },
   "guides": {
     "action": {
@@ -1391,7 +1408,6 @@
       "tokenPlaceholder": "Vložte token",
       "urlLabel": "URL MCP servera",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Používať v chate",
       "whatIsAnMcpServer": "Čo je MCP server?"
     },
     "playbooks": {
@@ -1680,7 +1696,6 @@
     "importFailed": "Miestnu históriu sa nepodarilo importovať. Stále je uložená v tomto zariadení.",
     "inForceFrom": "Účinné od {date}",
     "noRecent": "Zatiaľ žiadna nedávna aktivita",
-    "noSignals": "Zatiaľ žiadne signály",
     "prompt": "Čo hľadáte?",
     "recent": "Nedávne",
     "recentCasesFilter": "Rozhodnutia",

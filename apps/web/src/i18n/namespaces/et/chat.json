@@ -1272,7 +1272,6 @@
       "fetchedFrom": "allikast {source}",
       "sources": "Allikad",
       "toggleDescription": "Luba mudelil selles vestluses avalikust veebist otsida ja lehti lugeda.",
-      "toggleLabel": "Veebiotsing",
       "toggleOff": "Lülita veebiotsing välja",
       "toggleOn": "Lülita veebiotsing sisse"
     },

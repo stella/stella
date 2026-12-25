@@ -77,6 +77,120 @@ test("a handler that promises stored receipts cannot use a single successful wri
   );
 });
 
+test("an account's own receipt must answer a repeat with the created record", async () => {
+  const exercise = async (
+    repeated: "same" | "second",
+    replay: "same-record" | "stored-response" = "same-record",
+  ) => {
+    const rows: string[] = [];
+    await verifyWrite(
+      {
+        config: {
+          effect: "write",
+          idempotency: { type: "replay" },
+          accountScope: "account",
+        },
+        handler: (input: { allowed: boolean }) => {
+          if (!input.allowed) {
+            return status(409, "conflict");
+          }
+          if (rows.length === 0 || repeated === "second") {
+            rows.push(Bun.randomUUIDv7());
+          }
+          return { id: rows.at(-1) };
+        },
+      },
+      async (verify) =>
+        await verify({
+          read: async () => await Promise.resolve([...rows]),
+          before: [],
+          refused: { allowed: false },
+          refusal: { code: 409, response: "conflict" },
+          retry: () => ({ allowed: true }),
+          replay,
+          seededIds: [],
+          created: (id) => [id],
+        }),
+    );
+  };
+  await exercise("same");
+  await rejects(exercise("second"), /unexpected replay response/u);
+  await rejects(exercise("same", "stored-response"), /requires same-record/u);
+});
+
+test("a split must name both records it stored and what it answers beside them", async () => {
+  const exercise = async (mode: "both" | "swapped" | "one" | "beside") => {
+    const rows: string[] = [];
+    await verifyWrite(
+      {
+        handler: (input: { allowed: boolean }) => {
+          if (!input.allowed) {
+            return status(409, "conflict");
+          }
+          rows.push(Bun.randomUUIDv7(), Bun.randomUUIDv7());
+          const ids = mode === "swapped" ? rows.toReversed() : [...rows];
+          return {
+            group: mode === "beside" ? "other" : "group",
+            ids: mode === "one" ? ids.slice(0, 1) : ids,
+          };
+        },
+      },
+      async (verify) =>
+        await verify({
+          read: async () => await Promise.resolve([...rows]),
+          before: [],
+          refused: { allowed: false },
+          refusal: { code: 409, response: "conflict" },
+          retry: { allowed: true },
+          seededIds: [],
+          createdPair: {
+            list: "ids",
+            beside: { group: "group" },
+            state: (first, second) => [first, second],
+          },
+        }),
+    );
+  };
+  await exercise("both");
+  await rejects(exercise("swapped"), /retry did not persist/u);
+  await rejects(exercise("one"), /missing generated ID/u);
+  await rejects(exercise("beside"), /unexpected creation response/u);
+});
+
+test("an answer with stamped times must match the stored record", async () => {
+  const exercise = async (answered: "stored" | "invented" | "nothing") => {
+    const rows: { savedAt: string }[] = [];
+    await verifyWrite(
+      {
+        handler: (input: { allowed: boolean }) => {
+          if (!input.allowed) {
+            return status(409, "conflict");
+          }
+          const row = { savedAt: "2026-01-02T00:00:00.000Z" };
+          rows.push(row);
+          return answered === "invented" ? { savedAt: "2026-01-01" } : row;
+        },
+      },
+      async (verify) =>
+        await verify({
+          read: async () => await Promise.resolve(rows.length),
+          before: 0,
+          refused: { allowed: false },
+          refusal: { code: 409, response: "conflict" },
+          retry: { allowed: true },
+          storedSuccess: async () =>
+            await Promise.resolve(
+              answered === "nothing" ? undefined : rows.at(0),
+            ),
+          after: 1,
+        }),
+    );
+  };
+  await exercise("stored");
+  await rejects(exercise("invented"), /savedAt/u);
+  await rejects(exercise("nothing"), /expected a stored answer/u);
+});
+
 const successful = scenario("persist");
 testWriteWorkflow(
   successful.subject,

@@ -401,6 +401,13 @@ const visualLoaders = {
       return { default: PublicLawToolbarPlayground };
     },
   },
+  "empty-screens": {
+    load: async () => {
+      const { EmptyScreensPlayground } =
+        await import("./-components/empty-screens-playground");
+      return { default: EmptyScreensPlayground };
+    },
+  },
 } as const satisfies Record<VisualName, VisualLoader>;
 
 const lazyVisual = ({ load }: VisualLoader) => {

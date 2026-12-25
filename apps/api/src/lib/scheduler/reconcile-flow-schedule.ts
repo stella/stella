@@ -1,4 +1,5 @@
 import { flowDefinitions } from "@/api/db/schema";
+import type { SchedulerDailySchedule } from "@/api/db/schema";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import type { AggregateIdentities } from "@/api/lib/db/aggregate-lock-entries/identities.gen";
 import { flowScheduleToSchedulerSchedule } from "@/api/lib/flows/flow-trigger-logic";
@@ -12,6 +13,18 @@ type ReconcileFlowScheduleDependencies = {
   database: Pick<SchedulerDb, "transaction">;
   upsert: typeof upsertSchedulerJob;
 };
+
+/** The scheduler's plan for a flow; null when the flow is to have none. */
+export const wantedFlowSchedule = ({
+  enabled,
+  trigger,
+}: Pick<
+  typeof flowDefinitions.$inferSelect,
+  "enabled" | "trigger"
+>): SchedulerDailySchedule | null =>
+  enabled && trigger.type === "schedule"
+    ? flowScheduleToSchedulerSchedule(trigger.schedule)
+    : null;
 
 /** Reconcile committed state; callers never lend a possibly retired definition snapshot. */
 export const reconcileFlowSchedule = async (
@@ -47,15 +60,14 @@ export const reconcileFlowSchedule = async (
           return;
         }
       }
-      if (definition?.enabled && definition.trigger.type === "schedule") {
+      const schedule = definition ? wantedFlowSchedule(definition) : null;
+      if (schedule !== null) {
         await upsert(
           {
             id: jobId,
             task: FLOW_RUN_TASK,
             description: `Scheduled flow run for definition ${identity.id}`,
-            schedule: flowScheduleToSchedulerSchedule(
-              definition.trigger.schedule,
-            ),
+            schedule,
             payload: { definitionId: identity.id },
           },
           tx,

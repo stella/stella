@@ -730,12 +730,12 @@
     "duplicatingWorkspaceDescription": "Bei einer Akte mit vielen Dateien kann das einige Minuten dauern. Sie können weiterarbeiten.",
     "emptyArchivedMatters": "Keine archivierten Akten",
     "emptyDocuments": {
-      "description": "Laden Sie Dokumente hoch, um Tabellenextraktion, Dokumentorganisation, Bearbeitung im Browser und Suche in dieser Akte zu ermöglichen.",
+      "description": "Legen Sie die Dokumente dieser Akte hier ab, um sie gemeinsam zu durchsuchen, zu vergleichen und zu prüfen.",
       "title": "Laden Sie Ihre ersten Dokumente hoch"
     },
     "emptyGroup": "Diese Gruppe enthält keine Zeilen.",
     "emptyMatters": {
-      "description": "Erstellen Sie eine Akte, um Dokumente, Kontakte, Aufgaben und Teamaktivitäten an einem Ort zu organisieren.",
+      "description": "Alles zu einem Fall an einem Ort: Dokumente, Fristen, Zeiten und Rechnungen.",
       "title": "Erstellen Sie Ihre erste Akte"
     },
     "entitiesCount": "{count, plural, one {# Element} other {# Elemente}}",

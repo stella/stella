@@ -1,21 +1,19 @@
 import type { ReactNode } from "react";
 
-import { framePendingView } from "@/routes/-pending-view.logic";
 import {
-  ToolsCatalogueSkeleton,
-  ToolsPageShell,
-} from "@/routes/knowledge/-tools/tools-page-shape";
+  ToolsCataloguePageColumn,
+  ToolsCataloguePending as ToolsCataloguePendingView,
+} from "@/features/knowledge/views/tools/tools-catalogue-view.pending";
+import { framePendingView } from "@/routes/-pending-view.logic";
 
-/** The published tools' list: the Tools page's shell, which the list fills. */
+/** The published tools' list, which the loaded page fills. */
 export const ToolsCatalogueShell = ({ children }: { children: ReactNode }) => (
-  <ToolsPageShell>{children}</ToolsPageShell>
+  <ToolsCataloguePageColumn>{children}</ToolsCataloguePageColumn>
 );
 
 /** The published tools' list while it loads. */
 export const ToolsCataloguePending = framePendingView(() => (
-  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-    <ToolsCatalogueShell>
-      <ToolsCatalogueSkeleton />
-    </ToolsCatalogueShell>
-  </div>
+  <ToolsCatalogueShell>
+    <ToolsCataloguePendingView addAction="addSkill" />
+  </ToolsCatalogueShell>
 ));

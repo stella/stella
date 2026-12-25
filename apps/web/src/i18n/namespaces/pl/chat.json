@@ -1272,7 +1272,6 @@
       "fetchedFrom": "z {source}",
       "sources": "Źródła",
       "toggleDescription": "Pozwól modelowi wyszukiwać w publicznej sieci i czytać strony w tej rozmowie.",
-      "toggleLabel": "Wyszukiwanie w sieci",
       "toggleOff": "Wyłącz wyszukiwanie w sieci",
       "toggleOn": "Włącz wyszukiwanie w sieci"
     },

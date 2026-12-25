@@ -462,9 +462,12 @@
       "nativeTools": "Ferramentas integradas",
       "skills": "Habilidades"
     },
-    "filterHint": "Filtrado para {codes}",
     "firstParty": "stella",
     "firstPartyTooltip": "Criado pela equipe stella",
+    "firstWords": {
+      "connection": "Com {name}: ",
+      "lookup": "Pesquisar em {name}: "
+    },
     "installFailed": "Falha na instalação",
     "installPack": "{count, plural, one {Instalar # ferramenta} other {Instalar # ferramentas} many {Instalar # ferramentas}}",
     "installed": "{name} instalado",
@@ -477,7 +480,6 @@
     "packInstalled": "{count, plural, one {# ferramenta instalada} other {# ferramentas instaladas} many {# ferramentas instaladas}}",
     "packPartial": "{installed} instaladas, {failed} com falha",
     "removed": "Esta ferramenta não está mais disponível.",
-    "sectionOthers": "Outros",
     "settings": {
       "packTitle": "Pacote recomendado"
     },
@@ -488,35 +490,50 @@
     },
     "skillNeedsUnavailableTools": "Não é oferecida no chat. Precisa de uma ferramenta que não está disponível lá: {tools}",
     "toolDescriptions": {
-      "anonymize": "Oculte nomes de clientes, números de conta, endereços e outros dados pessoais antes de compartilhar o conteúdo do caso com provedores de IA. Reversível no lado do cliente; o texto original nunca sai do seu espaço de trabalho.",
-      "ares": "Consulta de empresas tchecas por IČO ou razão social no registro público ARES (registro administrativo de agentes econômicos, equivalente tcheco a uma junta comercial).",
-      "boe": "Legislação consolidada espanhola, diário oficial e BORME (boletim do registro comercial) da API oficial de dados abertos do Boletín Oficial del Estado.",
-      "brreg": "Consulta de empresas norueguesas por organisasjonsnummer ou razão social na API aberta pública Enhetsregisteret da Brreg.",
-      "companiesHouse": "Consulta de empresas britânicas por número de registro na Companies House ou razão social na API de dados públicos da Companies House. Requer uma chave de API gratuita.",
-      "createDocx": "Gere documentos do Word no chat com formatação, tabelas, cabeçalhos e estilos incorporados. O resultado pode ser baixado e editado no Word, LibreOffice e Pages.",
-      "denue": "Consulta de estabelecimentos e unidades econômicas do México por Id de estabelecimento DENUE, nome ou razão social na API oficial DENUE do INEGI. O DENUE é um diretório de estabelecimentos, não o registro societário Registro Público de Comercio. Requer um token gratuito da API do INEGI.",
-      "edgar": "Consulta de companhias abertas dos EUA por Central Index Key (CIK) na API de submissões EDGAR da SEC.",
-      "eru": "Consulta de licenças de energia tchecas por número da licença, IČO ou nome do titular, ou local da instalação licenciada, no registro público de licenças do órgão regulador de energia tcheco (um extrato informativo).",
-      "gcis": "Consulta de empresas taiwanesas por 統一編號 (tongbian, identificação fiscal) ou razão social na API de dados abertos do portal Commerce Industrial Services do Ministério de Assuntos Econômicos (MoEA).",
-      "infosoud": "Consulta de processos judiciais tchecos e calendário de audiências em infosoud.gov.cz. Pesquise por número do processo, tribunal ou parte para obter as datas das audiências e o andamento do processo.",
-      "krs": "Consulta de empresas polonesas por número KRS na API aberta do Krajowy Rejestr Sądowy (KRS) do Ministério da Justiça. Abrange o Rejestr Przedsiębiorców (sociedades empresárias) e o Rejestr Stowarzyszeń (associações e fundações).",
-      "normattiva": "Legislação consolidada italiana da API oficial de dados abertos do Normattiva: busca, texto do artigo vigente em uma data escolhida e tipos de ato.",
-      "orsr": "Consulta de empresas eslovacas por IČO ou razão social na API JSON do Obchodný register Slovenskej republiky, operada pelo Ministério da Justiça.",
-      "prh": "Consulta de empresas finlandesas por Y-tunnus ou razão social na API aberta AvoinData v3 do Patentti- ja rekisterihallitus (PRH).",
-      "rechercheEntreprises": "Consulta de empresas francesas por SIREN, SIRET ou razão social na API aberta recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
-      "rpo": "Consulta eslovaca por IČO ou nome no Register právnických osôb, podnikateľov a orgánov verejnej moci (RPO), mantido pelo Instituto de Estatística da República Eslovaca. Abrange todas as pessoas jurídicas e empresários, incluindo empresários individuais, associações, fundações e órgãos públicos fora do registro comercial.",
-      "vies": "Validação de números de IVA em toda a UE pela API REST do sistema de troca de informações sobre o IVA (VIES) da Comissão Europeia. Confirma se um número de IVA está registrado no Estado-membro do fornecedor e retorna o nome e o endereço do operador quando o Estado-membro os divulga.",
-      "webSearch": "Pesquise na web pública e leia páginas individuais. As consultas buscam primeiro fontes primárias (tribunais, portais de legislação) quando há uma jurisdição definida; caso contrário, a web aberta. Ativação por conversa."
+      "anonymize": "Oculta nomes de clientes, números de conta e endereços antes de qualquer envio a um provedor de IA e depois os restaura para você.",
+      "ares": "Busca uma empresa tcheca pelo nome ou número (IČO) no registro oficial.",
+      "boe": "Encontra no diário oficial da Espanha as leis em vigor, as edições diárias e os avisos sobre empresas.",
+      "brreg": "Busca uma empresa norueguesa pelo nome ou número (organisasjonsnummer) no registro oficial.",
+      "companiesHouse": "Busca uma empresa britânica pelo nome ou número na Companies House. Requer uma chave de acesso gratuita da própria Companies House.",
+      "createDocx": "Transforma uma resposta em um documento do Word pronto, com títulos e tabelas, que você pode continuar editando.",
+      "denue": "Busca um estabelecimento mexicano pelo nome ou número DENUE no diretório nacional de estabelecimentos. Requer uma chave de acesso gratuita do INEGI.",
+      "edgar": "Busca uma companhia aberta dos EUA pelo número (CIK) na SEC.",
+      "eru": "Mostra quem tem uma licença de energia tcheca: busca por nome, número da empresa ou local.",
+      "gcis": "Busca uma empresa taiwanesa pelo nome ou número fiscal (統一編號) no registro oficial.",
+      "infosoud": "Mostra o andamento de um processo judicial tcheco e a data da audiência: busca por número do processo, tribunal ou parte.",
+      "krs": "Busca uma empresa, associação ou fundação polonesa pelo número KRS no registro oficial.",
+      "normattiva": "Encontra leis italianas e mostra qualquer artigo com o texto vigente na data escolhida.",
+      "orsr": "Busca uma empresa eslovaca pelo nome ou número (IČO) no registro comercial.",
+      "prh": "Busca uma empresa finlandesa pelo nome ou número (Y-tunnus) no registro oficial.",
+      "rechercheEntreprises": "Busca uma empresa francesa pelo nome ou número (SIREN ou SIRET) no registro oficial.",
+      "rpo": "Busca qualquer empresa, empresário individual, associação ou órgão público da Eslováquia pelo nome ou número (IČO).",
+      "vies": "Verifica se o número de IVA de uma empresa da UE é válido e, quando o país informa, a quem ele pertence.",
+      "webSearch": "Busca na web pública a resposta para a sua pergunta e lê as páginas que encontra."
     },
     "toolNames": {
       "anonymize": "Anonimizar",
-      "createDocx": "Criar DOCX",
-      "eru": "Registro de licenças ERÚ",
-      "gcis": "Registro de empresas GCIS",
-      "vies": "Validação de IVA da UE (VIES)",
-      "webSearch": "Pesquisa na web"
+      "createDocx": "Criar um documento do Word",
+      "eru": "Licenças de energia (ERÚ)",
+      "gcis": "Registro de empresas (GCIS)",
+      "vies": "Números de IVA da UE (VIES)",
+      "webSearch": "Busca na web"
     },
-    "unavailable": "Ainda não disponível"
+    "unavailable": "Ainda não disponível",
+    "useInChat": "Usar no chat",
+    "uses": {
+      "connection": {
+        "description": "Os serviços que a stella pode usar em um chat depois que você os conecta.",
+        "title": "Seus outros programas"
+      },
+      "document": {
+        "description": "Tarefas prontas para um contrato, uma carta ou qualquer outro documento.",
+        "title": "Trabalhar em um documento"
+      },
+      "lookup": {
+        "description": "Registros e fontes oficiais que a stella consulta para você. Basta dizer quem ou o que você procura.",
+        "title": "Consultar uma informação"
+      }
+    }
   },
   "guides": {
     "action": {
@@ -1391,7 +1408,6 @@
       "tokenPlaceholder": "Cole o token",
       "urlLabel": "URL do servidor MCP",
       "urlPlaceholder": "https://example.com/mcp",
-      "useInChat": "Usar no chat",
       "whatIsAnMcpServer": "O que é um servidor MCP?"
     },
     "playbooks": {
@@ -1680,7 +1696,6 @@
     "importFailed": "Não foi possível importar o histórico local. Ele continua salvo neste dispositivo.",
     "inForceFrom": "Em vigor a partir de {date}",
     "noRecent": "Nenhuma atividade recente",
-    "noSignals": "Ainda não há sinais",
     "prompt": "O que você procura?",
     "recent": "Recentes",
     "recentCasesFilter": "Decisões",

@@ -62,7 +62,7 @@ export const invoiceIssueFixOf = (
         : {
             type: "settings",
             to: "/settings/organization/billing",
-            labelKey: "admin.billingProfiles",
+            labelKey: "admin.timeAndBilling",
           };
     case "seller":
       return {

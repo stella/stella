@@ -65,9 +65,7 @@ export const ToolDetailSection = ({
   children: ReactNode;
 }) => (
   <section className="flex flex-col gap-2.5">
-    <h3 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
-      {title}
-    </h3>
+    <h3 className="text-muted-foreground text-xs font-medium">{title}</h3>
     {children}
   </section>
 );

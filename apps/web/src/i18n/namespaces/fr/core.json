@@ -212,8 +212,73 @@
     "email": "E-mail",
     "empty": "Vide",
     "emptyScreen": {
-      "letUsKnowAt": "Écrivez-nous à",
-      "needHelp": "Besoin d’aide ?"
+      "example": "Exemple",
+      "scenes": {
+        "clauses": {
+          "before": "Le fournisseur livre les marchandises dans les 30 jours suivant la commande.",
+          "courts": {
+            "name": "Juridiction",
+            "text": "Tout litige relève de la compétence des juridictions de Brno."
+          },
+          "liability": {
+            "text": "La responsabilité totale du fournisseur est limitée à 15 % du prix."
+          },
+          "secrecy": {
+            "name": "Confidentialité",
+            "text": "Chaque partie garde confidentielles les informations de l’autre pendant cinq ans."
+          }
+        },
+        "contacts": {
+          "amira": "Avocate de la partie adverse dans le dossier Vltava",
+          "eva": "Cliente dans les dossiers Meridian et Harbour, et sur 3 factures",
+          "lukas": "Témoin dans le dossier Atlas"
+        },
+        "documents": {
+          "agreement": {
+            "cap": "La <hit>responsabilité totale du fournisseur est limitée</hit> à 15 % du prix.",
+            "notice": "Chaque partie peut résilier ce contrat <hit>avec un préavis de trois mois</hit>."
+          },
+          "cap": "Plafond de responsabilité",
+          "nda": {
+            "cap": "En cas de violation de la confidentialité, <hit>la responsabilité n’est pas limitée</hit>.",
+            "notice": "L’accord de confidentialité peut être résilié <hit>avec un préavis de 30 jours</hit>."
+          },
+          "notice": "Préavis",
+          "search": "Rechercher dans les documents"
+        },
+        "invoices": {
+          "call": "Entretien téléphonique",
+          "draft": "Rédaction de l’appel",
+          "number": "Facture {number}",
+          "review": "Examen du contrat"
+        },
+        "matters": {
+          "deadline": "Interjeter appel",
+          "deadlineWhen": "Échéance le {date}",
+          "documentsMore": "et {count, plural, one {# autre document} many {# autres documents} other {# autres documents}}",
+          "invoicePaid": "Payée le {date}",
+          "invoices": "Factures",
+          "time": "Temps",
+          "timeThisMonth": "Enregistré ce mois-ci"
+        },
+        "templates": {
+          "client": "Qui est le client ?",
+          "fee": "Comment le client paie-t-il ?",
+          "feeFixed": "Au forfait",
+          "feeHourly": "À l’heure",
+          "fixed": "Le client paie un forfait de <amount></amount>.",
+          "hourly": "Le client paie <amount></amount> par heure de travail.",
+          "parties": "Le présent contrat est conclu avec <client></client>.",
+          "title": "Contrat de prestation de services"
+        },
+        "workflows": {
+          "approve": "Approuver",
+          "compare": "3 clauses s’écartent de votre standard",
+          "read": "Accord de confidentialité lu",
+          "saved": "Enregistré dans le dossier",
+          "yourTurn": "Votre approbation"
+        }
+      }
     },
     "enterConfirmationPhrase": "Saisissez la phrase de confirmation.",
     "enterContactMethod": "Saisissez les coordonnées.",
