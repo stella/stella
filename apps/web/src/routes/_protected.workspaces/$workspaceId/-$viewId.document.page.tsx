@@ -777,7 +777,21 @@ function RouteComponentInner({
               workspaceId={workspaceId}
             />
           )}
-          <DocumentPanelFacet fieldId={fieldId} panel={panel} />
+          <DocumentPanelFacet
+            fieldId={fieldId}
+            onShown={() => {
+              detached(
+                navigate({
+                  // The page stays, and with it whatever is open on it.
+                  ignoreBlocker: true,
+                  replace: true,
+                  search: (prev) => ({ ...prev, panel: undefined }),
+                }),
+                "document.navigate",
+              );
+            }}
+            panel={panel}
+          />
           <Dialog
             onOpenChange={setDocxLatestVersionDialogOpen}
             open={docxLatestVersionDialogOpen}
