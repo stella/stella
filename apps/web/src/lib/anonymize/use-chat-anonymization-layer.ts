@@ -30,7 +30,7 @@ import { optionalReadonlyArray } from "@/lib/arrays";
  * pass the surface's actual workspace id when there is one,
  * otherwise the thread id or any stable scope label is fine.
  */
-export const useChatAnonymizationLayer = ({
+const useChatAnonymizationLayer = ({
   editor,
   enabled,
   focused,
