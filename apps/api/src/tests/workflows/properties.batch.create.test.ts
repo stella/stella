@@ -1,3 +1,4 @@
+import { deepStrictEqual, ok, partialDeepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
 import addColumns from "@/api/handlers/properties/batch/create";
@@ -30,6 +31,34 @@ testRlsWriteWorkflow(
     await expectRefusals(addColumns, columns.read, [
       { input: input("intern"), refusal: FORBIDDEN },
     ]);
+    // The matter has one file column, so an AI column could read it unnamed.
+    // Another one in the same request leaves the choice open.
+    const ambiguous = await addColumns.handler(
+      request(addColumns, {
+        by: "lawyer",
+        matter: ids.wsA1,
+        method: "PUT",
+        route: "/v1/properties/:workspaceId/batch",
+        params: { workspaceId: ids.wsA1 },
+        body: v.parse(addColumns.config.body, {
+          items: [
+            {
+              name: "Other files",
+              contentType: "file",
+              toolType: "manual-input",
+            },
+            { ...columns.wanted.extracted(), dependencies: undefined },
+          ],
+        }),
+      }),
+    );
+    partialDeepStrictEqual(ambiguous, {
+      code: 422,
+      response: { code: "ai-column-input-required" },
+    });
+    // The new column's id is minted by the request; the stored one is named.
+    ok(JSON.stringify(ambiguous).includes(ids.filePropertyA1));
+    deepStrictEqual(await columns.read(), columns.before);
     await verify({
       read: columns.read,
       before: columns.before,

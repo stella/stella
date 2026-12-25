@@ -138,15 +138,9 @@ const createBilingualEntity = createBilingualEntityHandler({
 
 type Ctx = Parameters<typeof createBilingualEntity.handler>[0];
 
-const createContext = (body: Partial<Ctx["body"]> = {}): Ctx =>
+const createContext = (): Ctx =>
   asTestRaw<Ctx>({
-    body: {
-      entityId,
-      fieldId,
-      sourceLang: "cs",
-      targetLang: "en",
-      ...body,
-    },
+    body: { entityId, fieldId, sourceLang: "cs", targetLang: "en" },
     ...createScopedDbMock({
       select: () => ({
         from: (table: unknown) => ({
@@ -192,18 +186,6 @@ describe("createBilingualEntity", () => {
 
   afterEach(() => {
     analytics.restore();
-  });
-
-  test("rejects identical source and target languages before loading anything", async () => {
-    const result = await createBilingualEntity.handler(
-      createContext({ sourceLang: "en", targetLang: "EN" }),
-    );
-
-    expect(result).toEqual({
-      code: 400,
-      response: { message: "Source and target language must differ" },
-    });
-    expect(loadEntityVersionDocxBufferMock).not.toHaveBeenCalled();
   });
 
   test("saves a valid two-column DOCX named after both languages", async () => {

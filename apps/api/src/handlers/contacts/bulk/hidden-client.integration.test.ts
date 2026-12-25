@@ -210,6 +210,42 @@ describe("bulk deletion of contacts with one that another record keeps", () => {
   );
 });
 
+test("the client of an archived matter is refused and stays", async () => {
+  const clientId = await seedContact("Pavel Dvořák");
+  const matterId = await seedClosedMatter(clientId);
+  await testDb
+    .update(workspaces)
+    .set({ status: "archived" })
+    .where(eq(workspaces.id, matterId));
+  const answer = await deleteContact.handler(
+    createTestHandlerContext<Parameters<typeof deleteContact.handler>[0]>({
+      ...deletingScope(),
+      safeDb: asTestRaw<SafeDb>(
+        createSafeDb(testDb, [matterId], organizationId, colleagueId),
+      ),
+      user: { id: colleagueId },
+      params: { contactId: clientId },
+    }),
+  );
+  expect(answer).toEqual({
+    code: 409,
+    response: {
+      message: "Reassign or delete 1 matter before deleting this contact",
+    },
+  });
+  expect(await contactExists(clientId)).toBe(true);
+});
+
+test("another organization's contact is not found and stays", async () => {
+  const otherOrganizationId = await seedOrganization([colleagueId]);
+  const foreignId = await seedContact("Eva Malá", otherOrganizationId);
+  expect(await deleteOne(foreignId)).toEqual({
+    code: 404,
+    response: { message: "Contact not found" },
+  });
+  expect(await contactExists(foreignId)).toBe(true);
+});
+
 // A skill bound to a contact goes with it, and the skill's signals too.
 describe("the open Inbox of a colleague", () => {
   test.each([

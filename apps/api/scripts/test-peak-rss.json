@@ -10725,14 +10725,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/contacts/bulk-delete.test.ts": {
-      "peakMb": 337,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/contacts/bulk/hidden-client.integration.test.ts": {
       "peakMb": 989,
       "baselineMb": 204,
@@ -10827,14 +10819,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-2"
-      }
-    },
-    "src/handlers/contacts/delete-by-id.test.ts": {
-      "peakMb": 337,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
       }
     },
     "src/handlers/contacts/export.test.ts": {
@@ -14157,14 +14141,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/properties/batch/create.test.ts": {
-      "peakMb": 338,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/properties/create-schema.test.ts": {
       "peakMb": 223,
       "baselineMb": 223,
@@ -14275,14 +14251,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-2"
-      }
-    },
-    "src/handlers/reports/builtins/clone.test.ts": {
-      "peakMb": 340,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
       }
     },
     "src/handlers/reports/dd-report-template.test.ts": {
@@ -15123,14 +15091,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-3"
-      }
-    },
-    "src/handlers/tasks/delete.test.ts": {
-      "peakMb": 340,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
       }
     },
     "src/handlers/tasks/entity-links/delete.postgres.test.ts": {
@@ -16021,14 +15981,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/workspaces/get.test.ts": {
-      "peakMb": 335,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/workspaces/infosoud-common.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,
@@ -16075,14 +16027,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-2"
-      }
-    },
-    "src/handlers/workspaces/members/add.test.ts": {
-      "peakMb": 336,
-      "baselineMb": 204,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-3"
       }
     },
     "src/handlers/workspaces/members/remove-assignments.integration.test.ts": {
@@ -16179,14 +16123,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-1"
-      }
-    },
-    "src/handlers/workspaces/update-by-id.test.ts": {
-      "peakMb": 338,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
       }
     },
     "src/handlers/workspaces/update-client.db.test.ts": {
