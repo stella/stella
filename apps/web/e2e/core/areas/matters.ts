@@ -24,6 +24,7 @@ const tags = {
   workHandover: "@core-work-handover",
   inboxSignals: "@core-inbox-signals",
   boardPreset: "@core-board-preset",
+  inboxViews: "@core-inbox-views",
 } as const;
 
 const task = ["update-task", "task", "navigation"] as const;
@@ -52,6 +53,14 @@ const listedMatters = v.object({
 export const mattersArea = {
   tags,
   required: {
+    // The reply to the first view is lost on purpose; the repeated one counts.
+    [tags.inboxViews]: [
+      "add-inbox-view",
+      "name-inbox-view",
+      "order-inbox-views",
+      "navigation",
+      "inbox-views",
+    ],
     // The reply to the first save is lost on purpose; the repeated one counts.
     [tags.boardPreset]: [
       "place-card",
@@ -268,6 +277,22 @@ export const mattersArea = {
     [tags.inboxSignals]: { queues: ["document-deadline-scouts"] },
   },
   writes: {
+    "add-inbox-view": {
+      pattern: /^PUT \/v1\/entity-views$/u,
+      domain: "entity-views",
+      creates: {
+        target: "inboxViewId",
+        id: responseId("id" satisfies keyof ApiOk<"v1/entity-views", "put">),
+      },
+    },
+    "name-inbox-view": {
+      pattern: /^PATCH \/v1\/entity-views\/(?<inboxViewId>[^/]+)$/u,
+      domain: "entity-views",
+    },
+    "order-inbox-views": {
+      pattern: /^POST \/v1\/entity-views\/reorder$/u,
+      domain: "entity-views",
+    },
     "place-card": {
       pattern: /^PATCH \/v1\/fields\/(?<workspaceId>[^/]+)\/kanban-placement$/u,
       domain: "fields",
@@ -575,6 +600,7 @@ export const mattersArea = {
   },
   asks: {},
   reads: {
+    "inbox-views": { pattern: /^GET \/v1\/entity-views$/u },
     // Presets belong to the person; the matter only opens the list.
     "view-presets": { pattern: /^GET \/v1\/view-templates\/[^/]+$/u },
     signal: { pattern: /^GET \/v1\/signals\/(?<signalId>[^/]+)$/u },

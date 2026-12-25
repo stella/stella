@@ -38,7 +38,6 @@
   "write:entities.from-legal-source": "documents",
   "write:entities.legal-holds": "documents",
   "write:entities.versions.description": "documents",
-  "write:entity-views": "documents",
   "write:flows": "matters",
   "write:invoices.entries": "money",
   "write:legislation.matter-links": "legal",
