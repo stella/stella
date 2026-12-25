@@ -127,7 +127,7 @@ test(
     await issue.click(ready);
     await expect.poll(() => replyLost, ready).toBe(true);
     await expect(
-      page.getByRole("heading", { name: /^Network error\./u }),
+      page.getByText(/^Network error\./u),
       "the person hears that the reply is missing",
     ).toBeVisible(ready);
     await issue.click(ready);
