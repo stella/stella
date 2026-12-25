@@ -1,0 +1,3 @@
+{
+  "create-trigger": "Adding BEFORE UPDATE triggers with WHEN clauses on case_law_decisions takes a brief SHARE ROW EXCLUSIVE catalog lock without scanning or rewriting rows, bounded by a one-second lock timeout and a five-second statement timeout."
+}

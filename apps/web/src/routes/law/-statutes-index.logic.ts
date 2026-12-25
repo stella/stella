@@ -1,6 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 
+import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { statuteListSortIsBounded } from "@stll/api-contract/statute-list-sort";
+import {
+  createStatuteIndexPath,
+  createStatutePath,
+  createStatuteRouteParams,
+} from "@stll/api-contract/statute-route";
 
 import {
   publicLawPageIndex,
@@ -17,12 +23,17 @@ import {
   type StatuteListItem,
   statutesInfiniteOptions,
 } from "@/features/statutes/queries/statutes";
-import {
-  readStatuteIntent,
-  type StatutesIndexSearch,
-} from "@/features/statutes/statute-index-search.logic";
+import { readStatuteIntent } from "@/features/statutes/statute-index-search.logic";
+import type { StatutesIndexSearch } from "@/features/statutes/statute-index-search.schema";
+import { getTranslator } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
+import { pageTitle } from "@/lib/page-title";
+import {
+  createLegalCollectionJsonLd,
+  createPublicLawCanonicalUrl,
+  createPublicLawHead,
+} from "@/lib/public-law-seo";
 import { routeLoadMode } from "@/lib/query-view.logic";
 import {
   ensureRouteInfiniteQueryData,
@@ -171,4 +182,72 @@ export const resolveReachableStatutesIndexPage = async ({
     reached = chain.pages.length;
   }
   return publicLawPageSearchValue(reachablePublicLawPage(wanted, reached));
+};
+
+const createStatutesIndexPath = (
+  country: string,
+  { q }: StatutesIndexSearch,
+): `/law/${string}` => {
+  const path = createStatuteIndexPath(country);
+
+  return q ? `${path}?q=${encodeURIComponent(q)}` : path;
+};
+
+type StatutesIndexHeadOptions = {
+  country: string;
+  search: StatutesIndexSearch;
+  /** `undefined` where the route has no loaded page to name. */
+  statutes:
+    | readonly Pick<
+        StatuteListItem,
+        "country" | "documentType" | "eli" | "id" | "slug" | "title"
+      >[]
+    | undefined;
+};
+
+/**
+ * The document head of the list. It names every act it lists, so it lives
+ * with the loader and not with the route, which every visit loads.
+ */
+export const createStatutesIndexHead = ({
+  country,
+  search,
+  statutes,
+}: StatutesIndexHeadOptions) => {
+  const t = getTranslator();
+  const title = pageTitle("statutes.title");
+  const description = t("statutes.description");
+  const path = createStatutesIndexPath(country, search);
+
+  return createPublicLawHead({
+    description,
+    indexing: search.q === undefined ? "default" : "noindex",
+    jsonLd: createLegalCollectionJsonLd({
+      t,
+      canonicalUrl: createPublicLawCanonicalUrl(path),
+      description,
+      kind: "statutes",
+      items:
+        statutes === undefined
+          ? []
+          : statutes.map((statute) => ({
+              name: statuteDisplayLabel(statute).text,
+              url: createPublicLawCanonicalUrl(
+                createStatutePath(
+                  createStatuteRouteParams({
+                    country: statute.country,
+                    documentId: statute.id,
+                    eli: statute.eli,
+                    slug: statute.slug,
+                    version: null,
+                  }),
+                ),
+              ),
+            })),
+      name: title,
+    }),
+    path,
+    title,
+    type: "website",
+  });
 };

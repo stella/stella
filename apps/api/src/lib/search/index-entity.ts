@@ -22,6 +22,7 @@ import {
   type searchDocuments,
 } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
+import { setSharedLockTimeout } from "@/api/db/shared-pool-timeouts";
 import { captureError } from "@/api/lib/analytics/capture";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -647,6 +648,7 @@ export const upsertSearchDocument = async (
     syncActivity = syncWorkspaceSearchActivity,
     prepareCitations = prepareDocumentCitations,
     notifyEntityIndexed = defaultNotifyEntityIndexed,
+    lockTimeoutMs,
   }: IndexEntityDependencies = {},
   publication: EntityProjectionPublication = DIRECT_PUBLICATION,
 ): Promise<CitationsLeft> => {
@@ -676,6 +678,9 @@ export const upsertSearchDocument = async (
   const left = citationsLeft(citations);
 
   const committed = await withAggregateTransaction(database, async (tx) => {
+    if (lockTimeoutMs !== undefined) {
+      await setSharedLockTimeout(tx, lockTimeoutMs);
+    }
     // audit: skip - derived search projection synchronized from authoritative entity state
     const parents = await lockForWrite(tx, {
       organizationIds: [doc.organizationId],
@@ -863,4 +868,6 @@ export type IndexEntityDependencies = {
     workspaceId: SafeId<"workspace">,
     entityId: SafeId<"entity">,
   ) => void;
+  /** How long the write waits for each lock; the pool's own limit if omitted. */
+  lockTimeoutMs?: number;
 };

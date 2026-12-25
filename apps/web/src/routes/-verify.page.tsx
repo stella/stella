@@ -13,7 +13,6 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { getEntityDocumentRoute } from "@/components/search-dialog.logic";
 import { detached } from "@/lib/detached";
-import { useWorkspaceStore } from "@/lib/workspaces/store";
 
 import { VerifyShell } from "./-verify.pending";
 import type { ReferenceLookup } from "./_protected.verify.$code";
@@ -79,7 +78,6 @@ const ReferenceOpener = ({ match }: ReferenceOpenerProps) => {
     if (fileFieldId === null) {
       return;
     }
-    useWorkspaceStore.getState().setPdfViewerState({ sidebar: "versions" });
     detached(
       navigate({
         to: "/workspaces/$workspaceId/$viewId/document",

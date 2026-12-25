@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "Substituição opcional; caso contrário, gerado a partir do nome da organização.",
       "displayNamePersonHint": "Substituição opcional; caso contrário, gerado a partir do nome e sobrenome.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Insira um IČO de 8 dígitos."
+      "invalidIco": "Insira um IČO de 8 dígitos.",
+      "personNameRequired": "Informe um nome ou sobrenome."
     },
     "createOrganization": "Crie \"{name}\" como organização",
     "createPerson": "Crie \"{name}\" como pessoa",
