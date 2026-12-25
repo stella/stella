@@ -31,6 +31,7 @@ const tags = {
   scanToText: "@core-scan-to-text",
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
+  playbookLibrary: "@core-playbook-library",
 } as const;
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
@@ -59,8 +60,26 @@ export const documentsArea = {
     },
     [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
     [tags.scanToText]: { queues: ["document-processing"] },
+    [tags.playbookLibrary]: { screens: ["/knowledge/playbooks"] },
   },
   required: {
+    // The reply to the first start is lost on purpose; the repeated one counts.
+    [tags.playbookLibrary]: [
+      "start-playbook",
+      "playbooks",
+      "approve-playbook",
+      "change-playbook",
+      "restore-playbook",
+      "playbook",
+      "save-review-as-playbook",
+      "playbooks",
+      "run-applicable-playbooks",
+      "columns",
+      "table-rows",
+      "navigation",
+      "playbook",
+      "table-rows",
+    ],
     [tags.close]: published,
     [tags.fullscreen]: published,
     [tags.handoff]: published,
@@ -212,6 +231,38 @@ export const documentsArea = {
         ),
       },
     },
+    "start-playbook": {
+      pattern: /^POST \/v1\/playbooks\/from-starter$/u,
+      domain: "playbooks",
+      creates: {
+        target: "playbookId",
+        id: responseId(
+          "id" satisfies keyof ApiOk<"v1/playbooks/from-starter", "post">,
+        ),
+      },
+    },
+    "approve-playbook": {
+      pattern: /^POST \/v1\/playbooks\/(?<playbookId>[^/]+)\/approve$/u,
+      domain: "playbooks",
+    },
+    "change-playbook": {
+      pattern: /^PUT \/v1\/playbooks\/(?<playbookId>[^/]+)$/u,
+      domain: "playbooks",
+    },
+    "restore-playbook": {
+      pattern:
+        /^POST \/v1\/playbooks\/(?<playbookId>[^/]+)\/versions\/[^/]+\/restore$/u,
+      domain: "playbooks",
+    },
+    "save-review-as-playbook": {
+      pattern: /^POST \/v1\/playbooks\/from-run$/u,
+      domain: "playbooks",
+    },
+    "run-applicable-playbooks": {
+      pattern:
+        /^POST \/v1\/workspaces\/(?<workspaceId>[^/]+)\/playbooks\/auto-run$/u,
+      domain: "playbooks",
+    },
     propose: {
       pattern:
         /^PUT \/v1\/docx-suggestions\/(?<workspaceId>[^/]+)\/entity\/(?<entityId>[^/]+)$/u,
@@ -312,6 +363,8 @@ export const documentsArea = {
   },
   asks: {},
   reads: {
+    playbooks: { pattern: /^GET \/v1\/playbooks$/u },
+    playbook: { pattern: /^GET \/v1\/playbooks\/(?<playbookId>[^/]+)$/u },
     translation: {
       pattern:
         /^GET \/v1\/workspaces\/(?<workspaceId>[^/]+)\/document-translations\/runs\/(?<translationRunId>[^/]+)$/u,
