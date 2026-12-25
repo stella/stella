@@ -155,7 +155,13 @@ const claimUpload = async ({
           ),
         ),
       )
-      .returning();
+      .returning({
+        id: contactExtractionUploads.id,
+        declaredMime: contactExtractionUploads.declaredMime,
+        declaredName: contactExtractionUploads.declaredName,
+        declaredSha256: contactExtractionUploads.declaredSha256,
+        declaredSize: contactExtractionUploads.declaredSize,
+      });
     return claimed ?? null;
   });
 
