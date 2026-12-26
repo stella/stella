@@ -83,6 +83,8 @@ Object.assign(import.meta.env, {
 const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
 GlobalRegistrator.register();
 const { getRouter } = await import("../router");
+const { hashKey } = await import("@tanstack/react-query");
+const { sessionOptions } = await import("../lib/auth-query-options");
 await unregisterDomEnvironment();
 
 const PENDING_TEXT = "Pending";
@@ -373,10 +375,24 @@ for (const [pathname, shared] of [
       },
     });
     const errors: unknown[] = [];
+    const sessionReads: string[] = [];
     const response = await serveDocument(request, async () => {
       const rendered = await createRequestHandler({
         request,
-        createRouter: getRouter,
+        createRouter: () => {
+          const app = getRouter();
+          // Disabled session observers still create an idle cache entry.
+          app.options.context.queryClient.getQueryCache().subscribe((event) => {
+            if (
+              event.type === "updated" &&
+              event.action.type === "fetch" &&
+              event.query.queryHash === hashKey(sessionOptions.queryKey)
+            ) {
+              sessionReads.push(event.query.queryHash);
+            }
+          });
+          return app;
+        },
       })(async ({ router, responseHeaders }) => {
         expect(router.state.location.pathname).toBe(pathname);
         const result = await renderSsrResponse({
@@ -392,6 +408,7 @@ for (const [pathname, shared] of [
         if (result.isErr()) {
           throw result.error;
         }
+        expect(router.options.scrollRestoration).toBe(false);
         return result.value;
       });
       // The server applies the route's cache class the same way.
@@ -411,6 +428,12 @@ for (const [pathname, shared] of [
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(errors).toEqual([]);
+    if (shared) {
+      expect(sessionReads).toEqual([]);
+    }
+    expect(html).toMatch(/<html[^>]+lang="[^"]+"/u);
+    expect(html).toMatch(/<html[^>]+data-theme="[^"]+"/u);
+    expect(html).not.toContain("tsr-scroll-restoration");
     expect(html).toContain("/prepaint-init.js");
     expect(html).toContain("$_TSR.router=");
     await (shared

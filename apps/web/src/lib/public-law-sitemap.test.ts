@@ -1060,46 +1060,6 @@ describe("public law sitemap", () => {
     expect(staticXml).not.toContain("/law");
   });
 
-  test("root route does not load auth context for public SSR", async () => {
-    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a server render of a public page that asks for no session
-    const source = await readSource("apps/web/src/routes/__root.tsx");
-
-    expect(source).not.toContain("sessionOptions");
-    expect(source).not.toContain("loadAuthContext");
-    expectNoDirectAuthImport(source);
-    // Every page is drawn in the reader's language and theme.
-    expect(source).toContain("loadDocumentPresentation(context.queryClient)");
-    expect(source).toContain("shellComponent: RootDocument");
-  });
-
-  test("server entry preserves streaming SSR for public SEO routes", async () => {
-    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a request to the server entry whose page arrives in more than one part
-    const source = await readSource("apps/web/src/server.ts");
-
-    expect(source).toContain("@tanstack/react-start/server-entry");
-    expect(source).not.toContain("defaultRenderHandler");
-    expect(source).not.toContain("defaultStreamHandler");
-  });
-
-  test("server router does not render scroll restoration during SSR", async () => {
-    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a server render without the scroll script and a browser that returns to where the reader was
-    const source = await readSource("apps/web/src/router.tsx");
-
-    expect(source).toContain("scrollRestoration: !import.meta.env.SSR");
-  });
-
-  // Switching itself is run in top-bar-country.dom.test.tsx.
-  test("the jurisdiction switch is shell chrome", async () => {
-    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a rendered law page that shows the country switch once
-    const shell = await readSource(
-      "apps/web/src/routes/law/-components/public-law-shell.tsx",
-    );
-
-    // One instance, rendered by the shell: a page publishing its own would
-    // publish one per live route match.
-    expect(shell).toContain("<TopBarCountry />");
-  });
-
   // That none of them imports a protected route is a lint rule, shown in
   // oxlint-public-import-boundaries.test.ts.
   test("public law SSR modules do not statically import auth", async () => {
