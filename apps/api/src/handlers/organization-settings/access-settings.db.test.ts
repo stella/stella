@@ -971,11 +971,36 @@ describe("asking for what already holds", () => {
       "delete the search key",
       "delete the page reader key",
     ] as const) {
-      const response = await send(admin, changeOf(name).call());
-      expect(response.status, await response.text()).toBe(200);
+      const change = changeOf(name);
+      const response = await send(admin, change.call());
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(change.answer(ADMIN_NAME));
     }
     expect(await start.newAudits("firm")).toEqual([]);
   });
+
+  test.each([
+    { name: "delete the DeepL key", lost: { deeplApiKeyIv: null } },
+    { name: "delete the search key", lost: { webSearchApiKeyIv: null } },
+    { name: "delete the page reader key", lost: { urlFetchApiKeyIv: null } },
+  ] as const)(
+    "$name still clears and logs a key that can no longer be read",
+    async ({ name, lost }) => {
+      const change = changeOf(name);
+      const start = await observe();
+      await db
+        .update(organizationSettings)
+        .set(lost)
+        .where(eq(organizationSettings.organizationId, firm.id));
+
+      expect((await send(admin, change.call())).status).toBe(200);
+
+      expect(await settingsOf(firm)).toEqual(
+        change.after(start.before.firm, admin, ""),
+      );
+      expect(await start.newAudits("firm")).toHaveLength(1);
+    },
+  );
 });
 
 describe("what a change means for the people it reaches", () => {
