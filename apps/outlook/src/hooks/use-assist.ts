@@ -74,7 +74,7 @@ const request = async ({
 };
 
 /**
- * The assistant's turns for one email, newest first: summaries, answers and
+ * The assistant's turns for one email, newest last: summaries, answers and
  * reply drafts, each loading, ready or failed on its own.
  */
 export const useAssist = (errorFallback: string) => {

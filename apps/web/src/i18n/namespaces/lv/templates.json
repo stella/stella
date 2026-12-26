@@ -364,7 +364,9 @@
     "comments": {
       "addPlaceholder": "Pievienot komentāru…",
       "cancel": "Atcelt",
+      "gone": "Šī komentāra dokumentā vairs nav.",
       "hideAll": "Slēpt komentārus",
+      "mentionsNotSent": "Neizdevās paziņot komentārā pieminētajām personām.",
       "moreReplies": "{count, plural, zero {vēl # atbildes} one {vēl # atbilde} other {vēl # atbildes}}",
       "noComments": "Vēl nav komentāru.",
       "reply": "Atbildēt",

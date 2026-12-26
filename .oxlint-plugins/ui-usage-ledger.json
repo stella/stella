@@ -4,6 +4,8 @@
     "apps/desktop/src/registry/RegistrySearch.tsx": 1,
     "apps/desktop/src/transcribe/TranscribeApp.tsx": 1,
     "apps/desktop/src/transcribe/TranscribeSidebar.tsx": 2,
+    "apps/outlook/src/components/assist-section.tsx": 1,
+    "apps/outlook/src/components/filing-section.tsx": 2,
     "apps/web/src/components/ai-suggestions/host.tsx": 1,
     "apps/web/src/components/ai-suggestions/review-bar.tsx": 1,
     "apps/web/src/components/ai-suggestions/review-margin-notes.tsx": 2,

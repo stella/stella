@@ -19,6 +19,7 @@ import {
 } from "./common";
 import { workspaces } from "./contacts";
 import { entities } from "./entities";
+import { properties } from "./properties";
 
 /**
  * A colleague's comment on a task or list item. Everyone who can open the
@@ -121,5 +122,83 @@ export const commentMentions = p.pgTable(
       ]),
     }),
     ...commentMentionAuthorPolicies(),
+  ],
+);
+
+/**
+ * One person named in a comment of a document, written once a stored version
+ * holds that comment. The comment itself lives in the DOCX only, where the
+ * name reads as plain `@Name`; a name that arrives inside a file has no row.
+ * Only the server's own work writes and reads it; requests have no access.
+ */
+export const documentCommentMentions = p.pgTable(
+  "document_comment_mentions",
+  {
+    ...entityFeatureGateColumns(),
+    id: pUuid<"documentCommentMention">().primaryKey(),
+    /** Matter of the document. */
+    workspaceId: safeWorkspaceId("workspace_id").notNull(),
+    /** The document the comment is in; the row is deleted with it. */
+    entityId: safeUuid<"entity">("entity_id").notNull(),
+    /** The file column whose document holds the comment. */
+    propertyId: safeUuid<"property">("property_id").notNull(),
+    /**
+     * The comment, as the file names it: the `w14:paraId` its thread is keyed
+     * by, which stays the same across saves and versions.
+     */
+    commentParaId: p.varchar("comment_para_id", { length: 8 }).notNull(),
+    /**
+     * When the comment was written, as the file spells it; null where it says
+     * nothing. A new comment can take the `w14:paraId` of a deleted one.
+     */
+    commentDate: p.text("comment_date"),
+    /** The person named. */
+    userId: p
+      .text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** Who wrote the comment; null once their account is deleted. */
+    authorId: p.text("author_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    ...entityFeatureGateChecks(table),
+    p
+      .foreignKey({
+        name: "document_comment_mentions_entity_fk",
+        columns: [table.entityId, table.workspaceId],
+        foreignColumns: [entities.id, entities.workspaceId],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "document_comment_mentions_property_fk",
+        columns: [table.propertyId, table.workspaceId],
+        foreignColumns: [properties.id, properties.workspaceId],
+      })
+      .onDelete("cascade"),
+    // One comment tells one person once, whatever is saved or tried again.
+    p
+      .unique("document_comment_mentions_person_key")
+      .on(
+        table.entityId,
+        table.propertyId,
+        table.commentParaId,
+        table.commentDate,
+        table.userId,
+      )
+      .nullsNotDistinct(),
+    p.index("document_comment_mentions_workspace_idx").on(table.workspaceId),
+    p.index("document_comment_mentions_property_idx").on(table.propertyId),
+    p.index("document_comment_mentions_user_idx").on(table.userId),
+    p.index("document_comment_mentions_author_idx").on(table.authorId),
+    ...wsPolicies({
+      columns: table,
+      references: new Map([
+        [table.entityId, { target: "entities", kind: "owned-content" }],
+      ]),
+    }),
   ],
 );

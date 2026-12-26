@@ -1703,6 +1703,12 @@ impl HarnessHost for SidecarHarnessHost {
     self.forward("cancel", |sidecar| sidecar.cancel(run_id))
   }
 
+  fn stop_background(&self, run_id: &str) -> Forwarded {
+    self.forward("background stop", |sidecar| {
+      sidecar.stop_background(run_id.to_owned())
+    })
+  }
+
   fn token(&self, refresh: RunTokenRefresh) -> Forwarded {
     self.forward("token", |sidecar| sidecar.token(refresh))
   }

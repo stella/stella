@@ -702,6 +702,14 @@ export const FAKE_SCENARIOS = {
     assistant("msg-2", [{ type: "text", text: "It stopped." }]),
     result(),
   ],
+  /** As `background_command`, and no next turn comes. */
+  background_command_waits: [
+    ...freshTurn(),
+    ...devServer,
+    backgroundTasks([["task-serve", "local_bash"]]),
+    result(),
+    { untilClosed: true },
+  ],
   /**
    * As `background_command`, and the next turn runs at another model and
    * effort, which the process switches to.
@@ -3023,6 +3031,7 @@ if (import.meta.main) {
   const log = fakeHarnessLog();
   log({
     startup: {
+      pid: process.pid,
       args,
       cwd: process.cwd(),
       path: process.env["PATH"],

@@ -33,6 +33,7 @@ import {
 import { parkAttachmentsOfErasedDecisionTx } from "@/api/lib/case-law/held-attachment-erasure";
 import { resolveRedactionGroupTx } from "@/api/lib/case-law/redaction-group";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { clearRereadPriorStateForDecisionsTx } from "@/api/lib/case-law/reread-store";
 import {
   lockCaseLawDecisionRowsForRemoval,
   lockCaseLawRemovalSources,
@@ -590,6 +591,57 @@ const fenceErasedPayloadsTx = async (
   return { supplementRawKeys, supplements: erased };
 };
 
+const lockRedactionProjectionSubjectsTx = async (
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  lockSource: typeof lockActiveCorpusProjectionSourceTx,
+): Promise<
+  | {
+      type: "locked";
+      subjects: {
+        sourceLock: Awaited<
+          ReturnType<typeof lockActiveCorpusProjectionSourceTx>
+        >;
+        subject: {
+          readonly family: "case_law";
+          readonly entityId: SafeId<"caseLawDecision">;
+        };
+      }[];
+    }
+  | { type: "lock-failed"; cause: unknown }
+> => {
+  const pending = [];
+  for (const entityId of decisionIds) {
+    const subject = { family: "case_law", entityId } as const;
+    pending.push(
+      Result.tryPromise({
+        // db-await-in-loop: take per-subject projection fences in sorted order before any row changes
+        try: async () => await lockSource(tx, subject),
+        catch: (cause) => cause,
+      }).then((sourceLock) => ({ sourceLock, subject })),
+    );
+  }
+  const subjects = [];
+  for (const locked of await Promise.all(pending)) {
+    if (Result.isError(locked.sourceLock)) {
+      if (
+        !(
+          locked.sourceLock.error instanceof
+          CorpusIndexProjectionSubjectMissingError
+        )
+      ) {
+        return { type: "lock-failed", cause: locked.sourceLock.error };
+      }
+      continue;
+    }
+    subjects.push({
+      sourceLock: locked.sourceLock.value,
+      subject: locked.subject,
+    });
+  }
+  return { type: "locked", subjects };
+};
+
 /**
  * Fence the redaction group. Under the graph first, the order every writer
  * takes: graph, republication, sources, decision rows. A removed decision
@@ -629,35 +681,15 @@ const fenceRedactionTx = async (
   // Projection fences before decision rows, the order projection writers
   // take them; and every lock before any row changes, because a failure
   // returned from this callback commits and must find nothing mutated.
-  const pendingSourceLocks = [];
-  for (const id of decisionIds) {
-    const subject = { family: "case_law", entityId: id } as const;
-    pendingSourceLocks.push(
-      Result.tryPromise({
-        // db-await-in-loop: take per-subject projection fences in sorted order before any row changes
-        try: async () => await lockSource(tx, subject),
-        catch: (cause) => cause,
-      }).then((sourceLock) => ({ sourceLock, subject })),
-    );
+  const lockedResult = await lockRedactionProjectionSubjectsTx(
+    tx,
+    decisionIds,
+    lockSource,
+  );
+  if (lockedResult.type === "lock-failed") {
+    return lockedResult;
   }
-  const lockedSubjects = [];
-  for (const locked of await Promise.all(pendingSourceLocks)) {
-    if (Result.isError(locked.sourceLock)) {
-      if (
-        !(
-          locked.sourceLock.error instanceof
-          CorpusIndexProjectionSubjectMissingError
-        )
-      ) {
-        return { type: "lock-failed", cause: locked.sourceLock.error };
-      }
-      continue;
-    }
-    lockedSubjects.push({
-      sourceLock: locked.sourceLock.value,
-      subject: locked.subject,
-    });
-  }
+  const lockedSubjects = lockedResult.subjects;
   const lockedIds = lockedSubjects.map(({ subject }) => subject.entityId);
   await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: lockedIds });
   const decisions = await tx
@@ -736,13 +768,16 @@ const fenceRedactionTx = async (
         and(redaction.setWhere, inArray(caseLawDecisions.id, redactedIds)),
       );
     // A doctrine review quotes the citing decision's own text as evidence, so
-    // it goes with that text. Re-reviewing a redacted decision has no text to
-    // quote from, so nothing re-creates it.
+    // it goes with that text.
     await rowTx
       .delete(caseLawCitationDoctrineReviews)
       .where(
         inArray(caseLawCitationDoctrineReviews.citingDecisionId, redactedIds),
       );
+    await clearRereadPriorStateForDecisionsTx(rowTx, {
+      decisionIds: redactedIds,
+      reason: "erased",
+    });
     return { value: undefined, written: writtenDecisions(decisions) };
   });
 

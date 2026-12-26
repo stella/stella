@@ -44,6 +44,7 @@ impl Launcher {
       .map_err(|error| error.to_string())?;
     let status = Command::new("xcrun")
       .arg("swiftc")
+      .arg("-warnings-as-errors")
       .arg(source)
       .arg("-o")
       .arg(&first_binary)

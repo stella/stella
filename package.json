@@ -258,6 +258,7 @@
     "metro/ws": "7.5.15",
     "react-devtools-core/ws": "7.5.15",
     "react-native/ws": "7.5.15",
+    "hast-util-raw": "9.2.2",
     "parse5": "8.1.1",
     "plist": "5.2.2"
   },

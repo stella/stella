@@ -7,6 +7,10 @@ import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/ut
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type {
+  LibraryImportPlannedPart,
+  LibraryImportWarning,
+} from "@stll/api-contract/library-import-plan";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -27,20 +31,16 @@ import {
   withDropAnnouncementData,
 } from "@/components/drag-and-drop-live-region.logic";
 import { filenameAddsToLabel } from "@/features/library/book-files";
-import type { LibraryImportWarning } from "@/features/library/library-presentation";
 import { useFormatter } from "@/i18n/formatting-context";
 import {
   draggable,
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
 
-type StagedPart = {
-  fileIndex: number;
-  logicalPartId: string;
-  filename: string;
-  partLabel: string;
-  warnings: LibraryImportWarning[];
-};
+type StagedPart = Pick<
+  LibraryImportPlannedPart,
+  "fileIndex" | "logicalPartId" | "filename" | "partLabel" | "warnings"
+>;
 
 /** The payload of a dragged row: the file, which keeps its number for good. */
 const PART_DRAG_TYPE = "stella/library-import-part";

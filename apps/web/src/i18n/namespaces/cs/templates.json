@@ -364,7 +364,9 @@
     "comments": {
       "addPlaceholder": "Přidat komentář…",
       "cancel": "Zrušit",
+      "gone": "Tento komentář už v dokumentu není.",
       "hideAll": "Skrýt komentáře",
+      "mentionsNotSent": "Lidem označeným v komentáři se nepodařilo dát vědět.",
       "moreReplies": "{count, plural, one {# další odpověď} few {# další odpovědi} many {# dalších odpovědí} other {# dalších odpovědí}}",
       "noComments": "Zatím žádné komentáře.",
       "reply": "Odpovědět",

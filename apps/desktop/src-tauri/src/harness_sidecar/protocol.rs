@@ -401,6 +401,10 @@ pub(crate) enum HostMessage {
   FolderRestore(FolderRestore),
   #[serde(rename = "folder.diff")]
   FolderDiff(FolderDiff),
+  /// End what the run's completed turn left running in the background;
+  /// answered by its next [`SidecarMessage::BackgroundTasks`] of 0.
+  #[serde(rename = "background.stop")]
+  BackgroundStop(RunRef),
   #[serde(rename = "dictation.warm")]
   DictationWarm(DictationWarm),
   #[serde(rename = "dictation.cool")]
@@ -433,6 +437,7 @@ impl HostMessage {
     "harness.process_granted",
     "folder.restore",
     "folder.diff",
+    "background.stop",
     "dictation.warm",
     "dictation.cool",
     "dictation.clean_up",

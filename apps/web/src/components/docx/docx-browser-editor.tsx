@@ -44,7 +44,6 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
 import { useDocxWheelZoom } from "@/components/docx-preview-zoom";
-import { DocxEditor } from "@/components/docx/app-docx-editor";
 import { DocxEditorAiOverlay } from "@/components/docx/docx-editor-ai-overlay";
 import { DocxFindBar } from "@/components/docx/docx-find-bar";
 import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
@@ -71,6 +70,8 @@ import "@/components/pdf/peek/peek-docx.css";
 
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { CommentedDocxEditor } from "./commented-docx-editor";
+import type { DocumentCommentHolder } from "./document-comment-mentions";
 import {
   editSessionErrorDescriptionKey,
   getDocxEditorBlockingError,
@@ -498,9 +499,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         requestEditMode={requestEditMode}
         workspaceId={workspaceId}
       >
-        <DocxEditor
+        <CommentedDocxEditor
           key={editorKey}
           ref={editorHandle}
+          commentHolder={commentHolder(state, collaborationSession)}
+          workspaceId={workspaceId}
           accessibleName={previewFile.fileName}
           autoOpenReviewSidebar={false}
           // Docked, the pane has a find bar of its own and no Folio binding
@@ -533,6 +536,20 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       </DocxEditorAiOverlay>
     </div>
   );
+};
+
+/** What the document is edited in; a shared edit takes a comment first. */
+const commentHolder = (
+  state: Parameters<typeof activeDraft>[0],
+  room: { roomId: string } | null | undefined,
+): DocumentCommentHolder | null => {
+  if (room) {
+    return { type: "room", roomId: room.roomId };
+  }
+  const draft = activeDraft(state);
+  return draft === null
+    ? null
+    : { type: "session", sessionId: draft.sessionId };
 };
 
 type ResolveAndPreserveDocxEditorBufferOptions = {

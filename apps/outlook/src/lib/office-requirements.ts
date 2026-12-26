@@ -27,6 +27,10 @@ export const OUTLOOK_FEATURE_REQUIREMENTS = {
   composeAttachmentList: { name: "Mailbox", version: "1.8" },
   /** `item.from.getAsync`: the sender of a draft. */
   composeFrom: { name: "Mailbox", version: "1.7" },
+  /** `item.getComposeTypeAsync`: whether a draft is a reply. */
+  composeType: { name: "Mailbox", version: "1.10" },
+  /** `context.officeTheme` and `Office.EventType.OfficeThemeChanged`. */
+  officeTheme: { name: "Mailbox", version: "1.14" },
   /** `Office.EventType.RecipientsChanged` on a draft. */
   recipientsChangedEvent: { name: "Mailbox", version: "1.7" },
   /** `messageParent` with `targetOrigin` and the sender's origin. */
