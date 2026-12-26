@@ -218,11 +218,15 @@ export const countStackUse = ({
       count += 1;
     }
     // An unwritten count grows stale, and a stale count never stops a stack.
-    Result.try(() =>
+    const written = Result.try(() =>
       writeState(rootDir, serverUseFile(server), String(count)),
-    ).tapError((error) => {
-      console.warn(`Cannot record that the ${server} is in use:`, error);
-    });
+    );
+    if (written.isErr()) {
+      console.warn(
+        `Cannot record that the ${server} is in use:`,
+        written.error,
+      );
+    }
   };
   write();
   schedule(write);
