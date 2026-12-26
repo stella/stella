@@ -10,5 +10,11 @@ name: Sign in to the local simulator fixture in the system browser
     text: "Continue"
     optional: true
 - extendedWaitUntil:
-    visible: "Chat"
+    visible: "Don.t Allow|No conversations yet"
+    timeout: 60000
+- tapOn:
+    text: "Don.t Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "No conversations yet"
     timeout: 30000
