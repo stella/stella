@@ -48,7 +48,16 @@ const selectedCountry = async (
   if (parsed.issues) {
     return panic("The route rejected a supported country");
   }
-  return parsed.value;
+  const search: unknown = parsed.value;
+  if (
+    typeof search !== "object" ||
+    search === null ||
+    !("country" in search) ||
+    search.country !== "cze"
+  ) {
+    return panic("The public route did not retain the selected country");
+  }
+  return search;
 };
 
 const isHook = (
