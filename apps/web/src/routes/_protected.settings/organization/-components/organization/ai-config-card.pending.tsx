@@ -18,16 +18,17 @@ import {
 } from "./available-setting-card.pending";
 import { OrganizationInstructionsCardPending } from "./organization-instructions-card.pending";
 import { OtherServicesSectionPending } from "./other-services-section.pending";
+import { DesktopAIActionsPending } from "./where-ai-runs-rows.pending";
 
 /*
  * The AI provider settings (`AIConfigForm`), beside its pending phase: the
  * providers, the other services' keys, the organization's instructions, how
- * AI works, document verification, then law suggestions. Providers, keys and
- * the rows of "How AI works" wait for the page's one save; the instructions
- * have their own, and verification and law suggestions save at once, so each
- * of those is a section of its own. The live form fills the slots; the pending
- * phase draws what every organization manager sees, and leaves out what
- * depends on a feature, which joins once read.
+ * AI works, then document verification. Providers, keys and the first rows of
+ * "How AI works" wait for the page's one save; the instructions have their
+ * own, and law suggestions, where AI runs and verification save at once. The
+ * live form fills the slots; the pending phase draws what every organization
+ * manager sees, and leaves out what depends on a feature, which joins once
+ * read.
  */
 
 type AIConfigFormLayoutProps = {
@@ -42,9 +43,19 @@ type AIConfigFormLayoutProps = {
   /** Shown where the organization has a decision model to verify with. */
   verification?: ReactNode;
   lawSuggestions: ReactNode;
+  /** Where AI runs, unless the page shows it beside the hidden form. */
+  whereAIRuns?: ReactNode;
   /** What the form mounts beside its sections (save bar, leave guard). */
   children?: ReactNode;
 };
+
+/** What AI does by itself, and where. A member who may not set up providers
+ *  gets it with the rows of where AI runs alone. */
+export const HowAIWorksSection = ({ children }: { children: ReactNode }) => (
+  <SettingsSectionPending title="settings.organization.aiPage.behaviour">
+    {children}
+  </SettingsSectionPending>
+);
 
 /** The AI provider settings in both phases. */
 export const AIConfigFormLayout = ({
@@ -57,18 +68,20 @@ export const AIConfigFormLayout = ({
   providers,
   services,
   verification,
+  whereAIRuns,
 }: AIConfigFormLayoutProps) => (
   <>
     {providers}
     {services}
     {instructions}
-    <SettingsSectionPending title="settings.organization.aiPage.behaviour">
+    <HowAIWorksSection>
       {promptCaching}
       {documentProcessing}
       {memoryExtraction}
-    </SettingsSectionPending>
+      {lawSuggestions}
+      {whereAIRuns}
+    </HowAIWorksSection>
     {verification}
-    {lawSuggestions}
     {children}
   </>
 );
@@ -101,6 +114,7 @@ export const AIConfigCardPending = () => {
           <AvailableSettingCardPending {...VERIFICATION_DECISION_MODEL_COPY} />
         ) : undefined
       }
+      whereAIRuns={<DesktopAIActionsPending />}
     />
   );
 };

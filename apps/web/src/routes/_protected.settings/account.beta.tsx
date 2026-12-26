@@ -1,26 +1,12 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
-import { betaFeaturesAvailable } from "@/lib/beta-features";
-import { pageTitle } from "@/lib/page-title";
-import { routePresentation } from "@/routes/-route-presentation";
-
-import { BetaFeaturesPage } from "./-account.beta.page";
-import { BetaPending } from "./-account.beta.pending";
+import { MOVED_SETTINGS } from "@/routes/-moved-settings.logic";
+import { redirectMovedSettings } from "@/routes/-organization-settings-route";
+import { redirectRouteComponent } from "@/routes/-route-pending-view";
 
 export const Route = createFileRoute("/_protected/settings/account/beta")({
-  beforeLoad: () => {
-    if (!betaFeaturesAvailable()) {
-      throw redirect({ to: "/settings/account/profile" });
-    }
-  },
-  staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "settings.account.beta",
-      to: "/settings/account/beta",
-    }),
-  },
-  head: () => ({ meta: [{ title: pageTitle("settings.account.beta") }] }),
-  component: BetaFeaturesPage,
-  pendingComponent: BetaPending,
+  beforeLoad: () => redirectMovedSettings("/settings/account/beta"),
+  component: redirectRouteComponent({
+    to: MOVED_SETTINGS["/settings/account/beta"].to,
+  }),
 });

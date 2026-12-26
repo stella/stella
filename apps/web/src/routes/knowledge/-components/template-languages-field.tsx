@@ -2,24 +2,16 @@ import { useTranslations } from "use-intl";
 
 import { toLanguageCode } from "@stll/locales";
 import { Button } from "@stll/ui/button";
-import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-} from "@stll/ui/combobox";
 import { XIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 
+import { LanguageCombobox } from "@/components/language-combobox";
 import Tooltip from "@/components/tooltip";
 import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic";
 import {
   languagePickerLabel,
   languagePickerOptions,
   languagePickerTag,
-  matchesLanguagePickerOption,
 } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
 
@@ -104,36 +96,15 @@ export const TemplateLanguagesField = ({
       )}
 
       {!atLimit && (
-        <Combobox<LanguagePickerOption>
-          autoHighlight
-          filter={matchesLanguagePickerOption}
-          isItemEqualToValue={(a, b) => a.code === b.code}
-          items={options}
-          itemToStringLabel={(item) => item.label}
+        <LanguageCombobox
+          id="template-languages"
           onValueChange={addLanguage}
+          options={options}
+          placeholder={t("templates.languagesPlaceholder")}
+          showCode
+          used={storedLanguages}
           value={null}
-        >
-          <ComboboxInput
-            id="template-languages"
-            placeholder={t("templates.languagesPlaceholder")}
-            triggerLabel={t("common.showOptions")}
-          />
-          <ComboboxPopup>
-            <ComboboxList>
-              {(item: LanguagePickerOption) => (
-                <ComboboxItem key={item.code} value={item}>
-                  {item.label}
-                  <span className="text-muted-foreground ms-2">
-                    {languagePickerTag(item.code)}
-                  </span>
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-            <ComboboxEmpty>
-              {t("translate.dialog.noLanguagesFound")}
-            </ComboboxEmpty>
-          </ComboboxPopup>
-        </Combobox>
+        />
       )}
     </div>
   );

@@ -11,9 +11,11 @@
 import { createContext, use, useId, useMemo, useState } from "react";
 import type * as React from "react";
 
+import { mergeProps } from "@base-ui/react/merge-props";
+import { useRender } from "@base-ui/react/use-render";
 import { panic } from "better-result";
 
-import { ChevronDownIcon, ChevronRightIcon, PencilIcon } from "../../icons";
+import { ChevronDownIcon, PencilIcon } from "../../icons";
 import { getInitials } from "../../lib/initials";
 import { cn } from "../../lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "../avatar";
@@ -21,7 +23,6 @@ import { Badge } from "../badge";
 import { Button } from "../button";
 import { Checkbox } from "../checkbox";
 import { DestructiveConfirmDialog } from "../destructive-confirm-dialog";
-import { DirectionalIcon } from "../directional-icon";
 import { Input } from "../input";
 import { Kbd } from "../kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../menu";
@@ -51,7 +52,6 @@ import type {
   RowsEmptyProps,
   RowsGridColumn,
   RowsGridProps,
-  RowsPageProps,
   RowsSectionProps,
   RowsSummaryProps,
   RowState,
@@ -63,7 +63,7 @@ import type {
   ToggleRowProps,
 } from "./contract";
 import {
-  PageFrame,
+  LinkRowFrame,
   ROW_BOX_CLASS,
   ROW_TEXT_CLASS,
   SectionFrame,
@@ -72,16 +72,6 @@ import { RowsPanel } from "./shell";
 
 /* ── Page and section ────────────────────────────────────────────────────── */
 
-const RowsPage = ({ action, ...props }: RowsPageProps) => (
-  <PageFrame
-    {...props}
-    action={
-      action === undefined ? undefined : (
-        <ActionControl action={action} placement="page" />
-      )
-    }
-  />
-);
 const RowsSection = ({ action, ...props }: RowsSectionProps) => (
   <SectionFrame
     {...props}
@@ -403,7 +393,7 @@ const useRowIds = () => {
 };
 
 /** Where an action sits decides how loud it is. */
-type ActionPlacement = "page" | "section" | "row" | "empty";
+type ActionPlacement = "section" | "row" | "empty";
 
 const quietVariant = (placement: ActionPlacement) =>
   placement === "section" || placement === "empty" ? "ghost" : "outline";
@@ -594,8 +584,10 @@ const RowItem = ({
   </li>
 );
 
+// A menu under its label in a narrow window takes the row's whole width, as a
+// text field does (`RowsPanel`).
 const Trailing = ({ children }: { children: React.ReactNode }) => (
-  <span className="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+  <span className="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 max-sm:has-data-[slot=select-trigger]:w-full">
     {children}
   </span>
 );
@@ -757,8 +749,7 @@ const SelectRow = <Value extends string>({
                   description === undefined ? undefined : ids.description
                 }
                 aria-labelledby={ids.title}
-                className="w-40"
-                size="sm"
+                className="w-64 max-sm:w-full"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -831,44 +822,52 @@ const ActionRow = ({
   );
 };
 
-/** A row that opens more: its value, then a chevron. The row is the control. */
+/** A row that opens more: its value, then a chevron. The row is the control:
+ *  a button, or the app's link for one that leads to an address. */
 const LinkRow = ({
   description,
+  link,
   onOpen,
   state = READY,
   title,
   value,
 }: LinkRowProps) => {
   const ids = useRowIds();
-  return (
-    <RowItem slot="link-row" state={state}>
-      <button
-        aria-describedby={
-          description === undefined ? undefined : ids.description
-        }
-        className={cn(
+  const control = useRender({
+    defaultTagName: "button",
+    props: mergeProps<"button">(
+      {
+        "aria-describedby":
+          description === undefined ? undefined : ids.description,
+        children: (
+          <LinkRowFrame value={value}>
+            <RowText
+              description={description}
+              descriptionId={ids.description}
+              state={state}
+              title={title}
+              titleId={ids.title}
+            />
+          </LinkRowFrame>
+        ),
+        className: cn(
           ROW_BOX_CLASS,
           "hover:bg-muted/50 focus-visible:ring-ring cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:hover:bg-transparent",
-        )}
-        disabled={state.type === "disabled" || state.type === "pending"}
-        onClick={onOpen}
-        type="button"
-      >
-        <RowText
-          description={description}
-          descriptionId={ids.description}
-          state={state}
-          title={title}
-          titleId={ids.title}
-        />
-        <span className="text-muted-foreground ms-auto flex shrink-0 items-center gap-1.5 text-sm tabular-nums">
-          {value}
-          <DirectionalIcon
-            className="size-4 opacity-72"
-            icon={ChevronRightIcon}
-          />
-        </span>
-      </button>
+        ),
+      },
+      link === undefined
+        ? {
+            disabled: state.type === "disabled" || state.type === "pending",
+            onClick: onOpen,
+            type: "button",
+          }
+        : {},
+    ),
+    render: link,
+  });
+  return (
+    <RowItem slot="link-row" state={state}>
+      {control}
       {(state.type === "error" || state.type === "disabled") && (
         <div className="px-(--rows-inset-x) pb-(--rows-inset-y)">
           <StateLine state={state} />
@@ -1175,7 +1174,6 @@ export {
   LinkRow,
   RowsEmpty,
   RowsGrid,
-  RowsPage,
   RowsPanel,
   RowsSection,
   RowsSummary,
@@ -1194,7 +1192,6 @@ export type {
   RowsEmptyProps,
   RowsGridColumn,
   RowsGridProps,
-  RowsPageProps,
   RowsPanelProps,
   RowsSectionProps,
   RowState,

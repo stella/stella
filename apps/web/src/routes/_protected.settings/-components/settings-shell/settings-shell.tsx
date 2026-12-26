@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -6,7 +7,8 @@ import { useTranslations } from "use-intl";
 
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
-import { ChevronDownIcon, KeyboardIcon } from "@stll/ui/icons";
+import { useMountEffect } from "@stll/ui/effects";
+import { ChevronDownIcon, SearchIcon, XIcon } from "@stll/ui/icons";
 import {
   Menu,
   MenuGroup,
@@ -17,32 +19,35 @@ import {
 } from "@stll/ui/menu";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { env } from "@/env";
-import { useTimeBillingChromeEnabled } from "@/hooks/use-time-billing-preview";
 import { useFormatter } from "@/i18n/formatting-context";
 import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
-import { authClient } from "@/lib/auth-client";
-import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { betaFeaturesAvailable } from "@/lib/beta-features";
-import { useKeyboardShortcutsDialogStore } from "@/lib/keyboard-shortcuts-dialog-store";
-import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
-import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { pendingReviews } from "@/routes/_protected.settings/-account.security.logic";
-import { settingsNavSections } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
+import { landOnSetting } from "@/routes/_protected.settings/-components/settings-shell/setting-landing";
+import { SETTINGS_ENTRY_ICONS } from "@/routes/_protected.settings/-components/settings-shell/settings-icons.logic";
+import { settingAt } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
+import type { SettingsAnswer } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
+import { activeSettingsEntry } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
+import { SettingsSearch } from "@/routes/_protected.settings/-components/settings-shell/settings-search";
 import {
   SETTINGS_NAV_CLASS,
   SETTINGS_NAV_ITEM_CLASS,
+  SETTINGS_NAV_SEARCH_CLASS,
   SETTINGS_NAV_SECTION_CLASS,
   SETTINGS_NAV_SECTION_LABEL_CLASS,
+  SETTINGS_PHONE_MENU_CLASS,
   SettingsChromeScope,
   SettingsContent,
+  SettingsNavPending,
+  SettingsPhoneMenuPending,
   SettingsShellLayout,
 } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
+import { useSettingsNav } from "@/routes/_protected.settings/-components/settings-shell/use-settings-nav";
 
 type SettingsShellProps = {
   children: ReactNode;
@@ -56,134 +61,198 @@ type SettingsShellProps = {
  */
 export const SettingsShell = ({ children }: SettingsShellProps) => {
   const t = useTranslations();
-  const memoryEnabled = useCallerFeatureEnabled(CALLER_FEATURE.aiMemory);
-  const timeBilling = useTimeBillingChromeEnabled();
-  const roleQuery = useQuery(roleOptions);
-  const roleView = queryView(roleQuery);
-  useQueryViewError(roleView, "SettingsShell.role:query");
-  const role =
-    roleView.type === "items" && roleView.refetchError === undefined
-      ? roleView.items
-      : undefined;
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
+  const { hash, pathname, visit } = useRouterState({
+    select: ({ location }) => ({
+      hash: location.hash,
+      pathname: location.pathname,
+      visit: location.state.__TSR_key ?? "",
+    }),
+    structuralSharing: true,
   });
-  const openShortcuts = useKeyboardShortcutsDialogStore((store) => store.open);
+  const setting = settingAt({ hash, pathname });
+  // Choosing the setting the address already points at navigates nowhere.
+  const [repeats, setRepeats] = useState(0);
   const reviewCount = usePendingSignInReviewCount();
-  const sections = settingsNavSections({
-    role,
-    memory:
-      memoryEnabled &&
-      role !== undefined &&
-      authClient.organization.checkRolePermission({
-        role,
-        permissions: { chat: ["create"] },
-      }),
-    beta: betaFeaturesAvailable(),
-    timeBilling,
-    usage: env.VITE_FEATURE_USAGE,
+  const [query, setQuery] = useState("");
+  const [phoneSearch, setPhoneSearch] = useState<"closed" | "open">("closed");
+  const { groups, phase, roleView } = useSettingsNav({
+    readSharepoint: false,
   });
+  const active = activeSettingsEntry(groups, pathname);
+  const endSearch = () => {
+    setQuery("");
+    setPhoneSearch("closed");
+  };
+  const openAnswer = (opens: SettingsAnswer["opens"]) => {
+    endSearch();
+    if (
+      opens.type === "setting" &&
+      opens.to === pathname &&
+      opens.setting === setting
+    ) {
+      setRepeats((count) => count + 1);
+    }
+  };
 
-  const activeItem = sections
-    .flatMap(({ items }) => items)
-    .find(({ to }) => pathname === to || pathname.startsWith(`${to}/`));
-
-  return (
-    <SettingsShellLayout
-      mobileMenu={
+  const menu = (
+    <div className={SETTINGS_PHONE_MENU_CLASS}>
+      {phase === "reading" ? (
+        <SettingsPhoneMenuPending />
+      ) : (
         <Menu>
           <MenuTrigger
             aria-label={t("common.settings")}
             render={
-              <Button className="w-full justify-between" variant="outline" />
+              <Button
+                className="min-w-0 flex-1 justify-between"
+                variant="outline"
+              />
             }
           >
             <TruncatedText>
-              {activeItem ? t(activeItem.labelKey) : t("common.settings")}
+              {t(
+                active === undefined ? "common.settings" : active.pageLabelKey,
+              )}
             </TruncatedText>
             <ChevronDownIcon className="size-4 shrink-0" />
           </MenuTrigger>
           <MenuPopup align="start">
-            {sections.map((section) => (
-              <MenuGroup key={section.id}>
-                <MenuGroupLabel>{t(section.labelKey)}</MenuGroupLabel>
-                {section.items.map((item) => {
-                  const Icon = item.icon;
+            {groups.map((group) => (
+              <MenuGroup key={group.id}>
+                <MenuGroupLabel>{t(group.labelKey)}</MenuGroupLabel>
+                {group.entries.map((entry) => {
+                  const Icon = SETTINGS_ENTRY_ICONS[entry.id];
                   return (
                     <MenuItem
-                      key={item.to}
+                      key={entry.id}
                       render={
                         <Link
-                          to={item.to}
                           aria-current={
-                            item === activeItem ? "page" : undefined
+                            entry === active?.entry ? "true" : undefined
                           }
+                          to={entry.to}
                         />
                       }
                     >
                       <Icon className="size-4" />
-                      {t(item.labelKey)}
-                      {item.to === SECURITY_PATH && reviewCount > 0 && (
+                      {t(entry.labelKey)}
+                      {entry.id === SECURITY_PATH && reviewCount > 0 && (
                         <SignInReviewBadge count={reviewCount} />
                       )}
                     </MenuItem>
                   );
                 })}
-                {section.id === "account" && (
-                  <MenuItem onClick={openShortcuts}>
-                    <KeyboardIcon className="size-4" />
-                    {t("navigation.shortcutsDialog.title")}
-                  </MenuItem>
-                )}
               </MenuGroup>
             ))}
           </MenuPopup>
         </Menu>
-      }
-      nav={
-        <ScrollArea className="h-full">
-          <nav aria-label={t("common.settings")} className={SETTINGS_NAV_CLASS}>
-            {sections.map((section) => (
-              <div key={section.id} className={SETTINGS_NAV_SECTION_CLASS}>
-                <div className={SETTINGS_NAV_SECTION_LABEL_CLASS}>
-                  {t(section.labelKey)}
-                </div>
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <Link
-                      key={item.to}
-                      activeProps={{
-                        className:
-                          "bg-sidebar-accent text-sidebar-accent-foreground",
-                      }}
-                      className={SETTINGS_NAV_ITEM_CLASS}
-                      to={item.to}
-                    >
-                      <Icon className="size-4" />
-                      <span>{t(item.labelKey)}</span>
-                      {item.to === SECURITY_PATH && reviewCount > 0 && (
-                        <SignInReviewBadge count={reviewCount} />
-                      )}
-                    </Link>
-                  );
-                })}
-                {section.id === "account" && (
+      )}
+      <Button
+        aria-label={t("settings.menu.search")}
+        onClick={() => setPhoneSearch("open")}
+        size="icon"
+        variant="outline"
+      >
+        <SearchIcon />
+      </Button>
+    </div>
+  );
+
+  const nav =
+    phase === "reading" ? (
+      <SettingsNavPending
+        area={
+          pathname.startsWith("/settings/organization")
+            ? "organization"
+            : "account"
+        }
+      />
+    ) : (
+      <nav aria-label={t("common.settings")} className={SETTINGS_NAV_CLASS}>
+        {groups.map((group) => (
+          <div key={group.id} className={SETTINGS_NAV_SECTION_CLASS}>
+            <div className={SETTINGS_NAV_SECTION_LABEL_CLASS}>
+              {t(group.labelKey)}
+            </div>
+            {group.entries.map((entry) => {
+              const Icon = SETTINGS_ENTRY_ICONS[entry.id];
+              const current = entry === active?.entry;
+              return (
+                <Link
+                  key={entry.id}
+                  // The router marks the open page itself; a page behind the
+                  // entry marks its entry here.
+                  aria-current={current ? "true" : undefined}
+                  className={cn(
+                    SETTINGS_NAV_ITEM_CLASS,
+                    current &&
+                      "bg-sidebar-accent text-sidebar-accent-foreground",
+                  )}
+                  to={entry.to}
+                >
+                  <Icon className="size-4" />
+                  <span>{t(entry.labelKey)}</span>
+                  {entry.id === SECURITY_PATH && reviewCount > 0 && (
+                    <SignInReviewBadge count={reviewCount} />
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+    );
+
+  return (
+    <SettingsShellLayout
+      mobileMenu={
+        phoneSearch === "closed" ? (
+          menu
+        ) : (
+          <SettingsSearch
+            autoFocus
+            groups={groups}
+            onOpened={openAnswer}
+            onQueryChange={setQuery}
+            query={query}
+          >
+            {({ answers, field }) => (
+              <div className="flex flex-col gap-3">
+                <div className={SETTINGS_PHONE_MENU_CLASS}>
+                  <div className="min-w-0 flex-1">{field}</div>
                   <Button
-                    className="block w-full"
-                    onClick={openShortcuts}
-                    variant="plain"
+                    aria-label={t("common.close")}
+                    onClick={endSearch}
+                    size="icon"
+                    variant="ghost"
                   >
-                    <span className={SETTINGS_NAV_ITEM_CLASS}>
-                      <KeyboardIcon className="size-4" />
-                      <span>{t("navigation.shortcutsDialog.title")}</span>
-                    </span>
+                    <XIcon />
                   </Button>
+                </div>
+                {answers !== null && (
+                  <ScrollArea className="max-h-[50dvh]">{answers}</ScrollArea>
                 )}
               </div>
-            ))}
-          </nav>
-        </ScrollArea>
+            )}
+          </SettingsSearch>
+        )
+      }
+      nav={
+        <SettingsSearch
+          groups={groups}
+          onOpened={openAnswer}
+          onQueryChange={setQuery}
+          query={query}
+        >
+          {({ answers, field }) => (
+            <div className="flex h-full flex-col">
+              <div className={SETTINGS_NAV_SEARCH_CLASS}>{field}</div>
+              <ScrollArea className="min-h-0 flex-1">
+                {answers === null ? nav : <div className="p-3">{answers}</div>}
+              </ScrollArea>
+            </div>
+          )}
+        </SettingsSearch>
       }
     >
       <ScrollArea className="min-h-0 min-w-0 flex-1">
@@ -191,11 +260,27 @@ export const SettingsShell = ({ children }: SettingsShellProps) => {
           {/* The role arrives with the app's shell; only a failed read
               speaks here, never a loading line above the page. */}
           {roleView.type !== "pending" && <QueryViewFeedback view={roleView} />}
+          {setting !== undefined && (
+            <SettingLanding
+              key={`${visit} ${repeats} ${setting}`}
+              title={t(setting)}
+            />
+          )}
           <SettingsChromeScope>{children}</SettingsChromeScope>
         </SettingsContent>
       </ScrollArea>
     </SettingsShellLayout>
   );
+};
+
+/** Lands on the setting the address points at. */
+const SettingLanding = ({ title }: { title: string }) => {
+  const ref = useRef<HTMLSpanElement>(null);
+  useMountEffect(() => {
+    const content = ref.current?.parentElement;
+    return content ? landOnSetting({ content, title }) : undefined;
+  });
+  return <span hidden ref={ref} />;
 };
 
 const SECURITY_PATH = "/settings/account/security";

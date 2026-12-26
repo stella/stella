@@ -432,7 +432,10 @@ Notes:
   "firm" / "firm-wide" / "org-wide" renderings must not surface as
   user-facing labels (cs "firemní", sk "firemný", pl "firmowy" /
   "kancelaria", de "kanzleiweit" / "Kanzlei", fr "cabinet", and the
-  office-noun variants are all forbidden — see `glossary.json`). This
+  office-noun variants are all forbidden — see `glossary.json`). The one
+  exception is the settings menu, whose two halves are named "You" and
+  "Your firm" (`settings.menu.yourFirm`); Czech says "Vaše kancelář",
+  never "firma". This
   is distinct from the client **company** sense (cs "firma" in the
   ARES company lookup, "Klient je firma"), which is a different concept
   and stays.

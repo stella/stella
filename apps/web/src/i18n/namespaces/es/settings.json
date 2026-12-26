@@ -24,7 +24,6 @@
     "deleteRefusedSubscription": "Esta organización tiene una suscripción que se renueva. Cancélala primero en Plan y uso y, después, elimina la organización.",
     "deleteTypeToConfirm": "Escribe {name} para confirmar.",
     "deleteWithoutAuditArchive": "El registro de actividad de la organización se elimina con ella y no tienes un archivo actual. Te recomendamos descargar el archivo primero.",
-    "firmSetup": "Configuración del despacho",
     "general": "Configuración general",
     "leaveDescription": "Perderás el acceso a los asuntos y datos de esta organización. Tus tareas abiertas en ella dejarán de estar asignadas a ti.",
     "leaveOrganization": "Salir de la organización",
@@ -39,8 +38,7 @@
     "organizationId": "ID",
     "organizationLeft": "Has salido de la organización.",
     "planAndUsage": "Plan y uso",
-    "timeAndBilling": "Tiempo y facturación",
-    "toolsDescription": "Activa o desactiva las herramientas integradas para todas las personas de esta organización."
+    "toolsDescription": "Lo que la IA puede consultar para todas las personas de esta organización."
   },
   "appearance": {
     "calendar": "Calendario",
@@ -562,7 +560,6 @@
         "title": "Métodos de inicio de sesión",
         "unavailable": "Debe configurarse el envío de correo electrónico para desconectar métodos de inicio de sesión."
       },
-      "timezone": "Zona horaria",
       "timezoneDescription": "Se usa para las marcas de tiempo en notificaciones y correos",
       "timezoneSaved": "Zona horaria actualizada",
       "title": "Cuenta",
@@ -655,8 +652,26 @@
       "writePolicyReadOnly": "Solo lectura",
       "writePolicyUpdateError": "No se pudo actualizar el acceso de escritura"
     },
+    "menu": {
+      "billing": "Facturación",
+      "keyMissing": "Falta la clave del proveedor",
+      "mattersAndDocuments": "Asuntos y documentos",
+      "notSetUp": "Sin configurar",
+      "numbersAndTypes": "Números y tipos",
+      "requiredForEveryone": "Obligatorio para todos",
+      "search": "Buscar en la configuración",
+      "signIn": "Inicio de sesión",
+      "signingIn": "Cómo se inicia sesión",
+      "terms": "{count, plural, one {# término} many {# términos} other {# términos}}",
+      "toolsOn": "{on, number} de {total, number} activadas",
+      "types": "{count, plural, one {# tipo} many {# tipos} other {# tipos}}",
+      "vocabulary": "Vocabulario de tu despacho",
+      "whereFilesLive": "Dónde están los archivos",
+      "whoDidWhat": "Quién hizo qué y cuándo",
+      "words": "{count, plural, one {# palabra} many {# palabras} other {# palabras}}",
+      "yourFirm": "Tu despacho"
+    },
     "organization": {
-      "activeMembers": "Miembros activos",
       "aiClientsAllMembers": "Todos los miembros",
       "aiClientsAllMembersHint": "Los miembros a los que permitas en la columna Asistentes de IA de la tabla de arriba conservan sus conexiones cuando limites el acceso.",
       "aiClientsAllowedMembers": "Solo los miembros que permitas",
@@ -678,19 +693,19 @@
         "unsavedSections": "Cambios sin guardar: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Término que siempre se enmascarará (p. ej. nombre del equipo)",
+        "addPlaceholder": "Nombre o palabra",
         "deleteAction": "Eliminar término",
-        "deleteConfirm": "¿Quitar «{value}» de la lista del equipo? El sistema de anonimización dejará de ocultarlo siempre.",
-        "description": "Gestione la lista global del equipo con los términos que el flujo de anonimización siempre enmascara, e importe una lista inicial desde CSV, TXT o JSON.",
-        "emptyState": "Aún no hay términos del equipo. Añada uno arriba o importe una lista.",
-        "entriesHeading": "Términos del equipo ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (uno por línea) o JSON",
+        "deleteConfirm": "¿Quitar «{value}»? Dejará de anonimizarse siempre para el equipo.",
+        "emptyState": "La lista aún está vacía.",
+        "importFiles": "Archivos que puede importar",
+        "importHint": "TXT con un nombre o una palabra por línea. CSV con las columnas canonical, label y variants, donde | separa varias variantes. JSON con los mismos campos.",
         "importParseError": "No se pudo leer ese archivo. Utilice CSV, TXT o JSON.",
         "importSuccessToast": "{count, plural, one {Se importó # término.} many {Se importaron # términos.} other {Se importaron # términos.}}",
-        "labelPickerAriaLabel": "Etiqueta de coincidencia",
-        "labelPickerEmpty": "Sin tipos coincidentes.",
-        "labelPickerPlaceholder": "Tipo",
-        "termAddedToast": "«{value}» se añadió a la lista del equipo.",
+        "labelPickerAriaLabel": "Tipo de dato",
+        "labelPickerEmpty": "Ningún tipo de dato coincide.",
+        "listDescription": "Nombres y palabras que stella oculta para todo el equipo cuando se anonimiza un texto.",
+        "listTitle": "Siempre anonimizado",
+        "termAddedToast": "«{value}» se anonimizará siempre para todo el equipo.",
         "title": "Anonimización"
       },
       "auditLogs": "Registro de actividad",
@@ -704,7 +719,6 @@
       "auditLogsAllActions": "Todas las acciones",
       "auditLogsAnyone": "Cualquiera",
       "auditLogsBefore": "Antes",
-      "auditLogsChangedTo": "cambiado a",
       "auditLogsCopyEntryId": "Copiar el ID de la entrada",
       "auditLogsDeletedResource": "{kind} eliminado",
       "auditLogsEmpty": "Aún no hay actividad.",
@@ -992,7 +1006,7 @@
         "deleteSelectedTitle": "{count, plural, one {¿Quitar # palabra?} many {¿Quitar # palabras?} other {¿Quitar # palabras?}}",
         "deleteWord": "Quitar {word}",
         "deletedToast": "{count, plural, one {Se quitó # palabra.} many {Se quitaron # palabras.} other {Se quitaron # palabras.}}",
-        "description": "Palabras y nombres que el dictado de todo el equipo debe escribir correctamente, como nombres de clientes o términos en inglés usados en otro idioma. stella usa los que necesita cada dictado, así que la lista puede ser larga.",
+        "description": "Palabras y nombres que el dictado de todos debe escribir correctamente, como nombres de clientes.",
         "empty": "Añada una palabra arriba, o varias desde una lista o un archivo.",
         "export": "Exportar lista",
         "exportFileName": "palabras-dictado.txt",
@@ -1025,7 +1039,7 @@
       "documentTypes": {
         "addPlaceholder": "Añadir un tipo de documento (p. ej., contrato de trabajo)",
         "deleteFailed": "No se pudo eliminar el tipo de documento",
-        "description": "Define los tipos de documentos que revisa tu organización. Los playbooks se aplican a estos tipos y el clasificador de IA ordena los documentos en ellos.",
+        "description": "stella clasifica los documentos en estos tipos y los playbooks se aplican a ellos.",
         "empty": "Aún no hay tipos de documento",
         "labelAria": "Nombre del tipo de documento",
         "reorder": "Reordenar tipo de documento",
@@ -1050,8 +1064,6 @@
       "logo": "Logotipo",
       "logoInvalid": "Elige una imagen PNG, JPEG o WebP de hasta 5 MB.",
       "matterNumbering": "Numeración de asuntos",
-      "matterNumberingDescription": "Configura cómo se generan los números de referencia de los asuntos nuevos",
-      "membersDescription": "Gestiona quién tiene acceso a esta organización y las invitaciones pendientes",
       "memoryExtraction": {
         "description": "Cuando está activado, stella revisa en segundo plano los hilos de chat resumidos y propone memorias que una persona debe confirmar antes de que influyan en el asistente. Esto se ejecuta con la propia clave del proveedor de IA de su equipo, así que déjelo desactivado a menos que quiera que ese uso de IA en segundo plano se facture a su clave.",
         "summary": "Propone memorias a partir de chats anteriores para que una persona las confirme. Se factura a tu propia clave del proveedor.",
@@ -1234,7 +1246,7 @@
           "spValuesRail": "Copiar valores en Google",
           "spValuesTitle": "Copiar los valores de stella en Google"
         },
-        "intro": "Los miembros inician sesión con una cuenta gestionada por el proveedor de identidad de tu organización. Al desactivar una cuenta en el proveedor, se bloquean los nuevos inicios de sesión con SSO; con la gestión automática de miembros (SCIM), el proveedor también retira al miembro de la organización. Mientras no exijas SSO, los métodos de inicio de sesión actuales siguen disponibles.",
+        "intro": "Los miembros inician sesión con una cuenta gestionada por el proveedor de identidad de tu organización.",
         "oidc": {
           "connectIntro": "Copia la URL del emisor, el ID de cliente y el secreto de cliente de la aplicación registrada.",
           "connectRail": "Introducir datos del proveedor",
@@ -1375,9 +1387,6 @@
       "twoFactor": {
         "countsDescription": "{enrolled, number} con aplicación de autenticación, {ssoIdentity, number} mediante SSO, {notSetUp, number} sin configurar",
         "enablerNotCovered": "Primero configura la autenticación en dos pasos en tu propia cuenta o inicia sesión mediante el SSO de tu organización.",
-        "intro": "Pide a todos los miembros que confirmen sus inicios de sesión con una aplicación de autenticación.",
-        "notSetUpOptional": "Estos miembros no tienen aplicación de autenticación ni inicio de sesión con SSO. Si exiges la autenticación en dos pasos, la configurarán en su próxima visita.",
-        "notSetUpRequired": "Estos miembros configuran una aplicación de autenticación antes de poder usar la organización.",
         "notSetUpTitle": "Aún sin configurar",
         "notSetUpTooMany": "Miembros sin configurar: {count, number}. Son demasiados para mostrarlos aquí.",
         "require": "Exigir la autenticación en dos pasos",
@@ -1395,7 +1404,6 @@
         "title": "Autenticación en dos pasos"
       },
       "uploadLogo": "Subir logotipo",
-      "usage": "Uso",
       "usageCheckoutProviderUnavailable": "El proveedor de pagos no está disponible para el pago en línea.",
       "usageDescription": "Límites de uso y estado de la autorización de esta organización",
       "usageEmptyDescription": "Configura una autorización de uso para habilitar funciones de IA medidas en esta organización.",
@@ -1442,6 +1450,27 @@
         "unavailable": "Esta organización no tiene ningún modelo de decisión disponible.",
         "updated": "Ajuste de verificación actualizado"
       }
+    },
+    "words": {
+      "audit": "Registro de auditoría",
+      "bankAccount": "Cuenta bancaria",
+      "closeAccount": "Cerrar la cuenta",
+      "darkMode": "Modo oscuro",
+      "export": "Exportación de datos",
+      "inLibrary": "En la Biblioteca.",
+      "inUserMenu": "En el menú que se abre con su nombre.",
+      "invitation": "Invitación",
+      "limit": "Límite de uso",
+      "microphone": "Micrófono",
+      "noPassword": "En stella no hay ninguna contraseña que cambiar. Cómo inicia sesión se indica en la página Inicio de sesión.",
+      "price": "Precio",
+      "roles": "Roles y permisos",
+      "rounding": "Redondeo",
+      "sessions": "Sesiones",
+      "subscription": "Suscripción",
+      "twoStep": "Verificación en dos pasos",
+      "vatNumber": "NIF",
+      "webAddress": "Dirección web"
     }
   }
 }

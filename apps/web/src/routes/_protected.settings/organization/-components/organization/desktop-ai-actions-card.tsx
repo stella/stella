@@ -22,7 +22,7 @@ import {
   DESKTOP_AI_ACTIONS_ROW_ID,
   DesktopAIActionsFrame,
   DesktopAIActionsPending,
-} from "./where-ai-runs-section.pending";
+} from "./where-ai-runs-rows.pending";
 
 /**
  * Whether AI actions run on a member's connected computer, through the

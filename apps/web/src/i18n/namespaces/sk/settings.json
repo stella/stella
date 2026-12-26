@@ -24,7 +24,6 @@
     "deleteRefusedSubscription": "Táto organizácia má predplatné, ktoré sa obnovuje. Najprv ho zrušte v sekcii Tarifa a využitie, potom organizáciu vymažte.",
     "deleteTypeToConfirm": "Na potvrdenie zadajte {name}.",
     "deleteWithoutAuditArchive": "Spolu s organizáciou sa vymaže aj jej záznam aktivít a jeho aktuálny archív nemáte. Odporúčame si archív najprv stiahnuť.",
-    "firmSetup": "Nastavenie kancelárie",
     "general": "Všeobecné",
     "leaveDescription": "Stratíte prístup k spisom a údajom tejto organizácie. Už nebudete riešiteľom svojich otvorených úloh v nej.",
     "leaveOrganization": "Opustiť organizáciu",
@@ -39,8 +38,7 @@
     "organizationId": "ID",
     "organizationLeft": "Opustili ste organizáciu.",
     "planAndUsage": "Tarifa a využitie",
-    "timeAndBilling": "Čas a fakturácia",
-    "toolsDescription": "Zapnite alebo vypnite vstavané nástroje pre všetkých v tejto organizácii."
+    "toolsDescription": "Kde môže AI vyhľadávať pre všetkých v tejto organizácii."
   },
   "appearance": {
     "calendar": "Kalendár",
@@ -562,7 +560,6 @@
         "title": "Spôsoby prihlásenia",
         "unavailable": "Aby bolo možné odpojiť spôsoby prihlásenia, musí byť nakonfigurované doručovanie e-mailov."
       },
-      "timezone": "Časové pásmo",
       "timezoneDescription": "Použité pre časové údaje v notifikáciách a e-mailoch",
       "timezoneSaved": "Časové pásmo aktualizované",
       "title": "Účet",
@@ -655,8 +652,26 @@
       "writePolicyReadOnly": "Iba na čítanie",
       "writePolicyUpdateError": "Nepodarilo sa aktualizovať oprávnenie na zápis"
     },
+    "menu": {
+      "billing": "Fakturácia",
+      "keyMissing": "Chýba kľúč poskytovateľa",
+      "mattersAndDocuments": "Spisy a dokumenty",
+      "notSetUp": "Nenastavené",
+      "numbersAndTypes": "Čísla a typy",
+      "requiredForEveryone": "Povinné pre všetkých",
+      "search": "Hľadať v nastaveniach",
+      "signIn": "Prihlásenie",
+      "signingIn": "Prihlasovanie",
+      "terms": "{count, plural, one {# pojem} few {# pojmy} many {# pojmu} other {# pojmov}}",
+      "toolsOn": "Zapnuté {on, number} z {total, number}",
+      "types": "{count, plural, one {# typ} few {# typy} many {# typu} other {# typov}}",
+      "vocabulary": "Slovník vašej kancelárie",
+      "whereFilesLive": "Kde sú súbory uložené",
+      "whoDidWhat": "Kto čo urobil a kedy",
+      "words": "{count, plural, one {# slovo} few {# slová} many {# slova} other {# slov}}",
+      "yourFirm": "Vaša kancelária"
+    },
     "organization": {
-      "activeMembers": "Aktívni členovia",
       "aiClientsAllMembers": "Všetci členovia",
       "aiClientsAllMembersHint": "Členovia, ktorým to povolíte v stĺpci AI asistenti v tabuľke vyššie, si pripojenia ponechajú, keď prístup obmedzíte.",
       "aiClientsAllowedMembers": "Len členovia, ktorým to povolíte",
@@ -678,18 +693,18 @@
         "unsavedSections": "Neuložené zmeny: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Meno alebo slovo, ktoré sa má vždy anonymizovať",
+        "addPlaceholder": "Meno alebo slovo",
         "deleteAction": "Odstrániť zo zoznamu",
         "deleteConfirm": "Odstrániť „{value}“ zo zoznamu? Pre tím sa už nebude vždy anonymizovať.",
-        "description": "Mená a slová, ktoré stella pri anonymizácii vždy skryje, a to pre celý tím. Zoznam môžete importovať z CSV, TXT alebo JSON.",
-        "emptyState": "Zoznam je zatiaľ prázdny. Pridajte prvú položku vyššie alebo zoznam importujte.",
-        "entriesHeading": "Vždy anonymizovať ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (jedna položka na riadok) alebo JSON",
+        "emptyState": "Zoznam je zatiaľ prázdny.",
+        "importFiles": "Súbory na import",
+        "importHint": "TXT s jedným menom alebo slovom na riadok. CSV so stĺpcami canonical, label a variants, kde viac variantov oddeľuje znak |. JSON s rovnakými poľami.",
         "importParseError": "Súbor sa nedá prečítať. Použite CSV, TXT alebo JSON.",
         "importSuccessToast": "{count, plural, one {Importovaná # položka.} few {Importované # položky.} many {Importovaných # položky.} other {Importovaných # položiek.}}",
-        "labelPickerAriaLabel": "Štítok údaja",
-        "labelPickerEmpty": "Žiadny vyhovujúci typ.",
-        "labelPickerPlaceholder": "Typ",
+        "labelPickerAriaLabel": "Druh údaja",
+        "labelPickerEmpty": "Žiadny zodpovedajúci druh údaja.",
+        "listDescription": "Mená a slová, ktoré stella pri anonymizácii skryje celému tímu.",
+        "listTitle": "Vždy anonymizovať",
         "termAddedToast": "„{value}“ sa teraz bude vždy anonymizovať pre celý tím.",
         "title": "Anonymizácia"
       },
@@ -704,7 +719,6 @@
       "auditLogsAllActions": "Všetky akcie",
       "auditLogsAnyone": "Ktokoľvek",
       "auditLogsBefore": "Pred",
-      "auditLogsChangedTo": "zmenené na",
       "auditLogsCopyEntryId": "Kopírovať ID záznamu",
       "auditLogsDeletedResource": "odstránená položka: {kind}",
       "auditLogsEmpty": "Zatiaľ žiadna aktivita.",
@@ -992,7 +1006,7 @@
         "deleteSelectedTitle": "{count, plural, one {Odobrať # slovo?} few {Odobrať # slová?} many {Odobrať # slova?} other {Odobrať # slov?}}",
         "deleteWord": "Odobrať {word}",
         "deletedToast": "{count, plural, one {Odobrané # slovo.} few {Odobrané # slová.} many {Odobratých # slova.} other {Odobratých # slov.}}",
-        "description": "Slová a mená, ktoré má diktovanie celého tímu písať správne, napríklad mená klientov alebo anglické výrazy používané v inom jazyku. stella z nich použije tie, ktoré daný diktát potrebuje, takže zoznam môže byť dlhý.",
+        "description": "Slová a mená, ktoré má diktovanie všetkým písať správne, napríklad mená klientov.",
         "empty": "Pridajte slovo vyššie alebo ich pridajte viac zo zoznamu či súboru.",
         "export": "Exportovať zoznam",
         "exportFileName": "slova-na-diktovanie.txt",
@@ -1025,7 +1039,7 @@
       "documentTypes": {
         "addPlaceholder": "Pridať typ dokumentu (napr. pracovná zmluva)",
         "deleteFailed": "Typ dokumentu sa nepodarilo odstrániť",
-        "description": "Definujte typy dokumentov, ktoré vaša organizácia kontroluje. Playbooky sa vzťahujú na tieto typy a klasifikátor AI do nich dokumenty zaraďuje.",
+        "description": "stella zaraďuje dokumenty do týchto typov a playbooky sa vzťahujú na ne.",
         "empty": "Zatiaľ žiadne typy dokumentov",
         "labelAria": "Názov typu dokumentu",
         "reorder": "Zmeniť poradie typu dokumentu",
@@ -1050,8 +1064,6 @@
       "logo": "Logo",
       "logoInvalid": "Vyberte obrázok PNG, JPEG alebo WebP s veľkosťou do 5 MB.",
       "matterNumbering": "Číslovanie spisov",
-      "matterNumberingDescription": "Nakonfigurujte, ako sa generujú referenčné čísla nových spisov",
-      "membersDescription": "Spravujte, kto má prístup k tejto organizácii a všetky čakajúce pozvánky",
       "memoryExtraction": {
         "description": "Keď je zapnuté, stella na pozadí prechádza zhrnuté vlákna chatov a navrhuje záznamy do pamäte, ktoré musí človek potvrdiť, než ovplyvnia asistenta. Beží to na vlastnom kľúči poskytovateľa AI vášho tímu, takže to nechajte vypnuté, pokiaľ nechcete, aby sa toto využitie AI na pozadí účtovalo na váš kľúč.",
         "summary": "Z predchádzajúcich chatov navrhuje záznamy do pamäte, ktoré potvrdzuje človek. Účtuje sa na váš vlastný kľúč poskytovateľa.",
@@ -1234,7 +1246,7 @@
           "spValuesRail": "Skopírovať hodnoty do Google",
           "spValuesTitle": "Skopírujte hodnoty z aplikácie stella do Google"
         },
-        "intro": "Členovia sa prihlasujú účtom spravovaným vaším poskytovateľom identity. Deaktivácia účtu u poskytovateľa zablokuje ďalšie prihlásenia cez SSO; pri automatickej správe členov (SCIM) poskytovateľ člena z organizácie aj odstráni. Kým SSO nevynútite, doterajšie spôsoby prihlásenia zostávajú k dispozícii.",
+        "intro": "Členovia sa prihlasujú účtom spravovaným vaším poskytovateľom identity.",
         "oidc": {
           "connectIntro": "Z registrovanej aplikácie skopírujte URL adresu vydavateľa, ID klienta a tajný kľúč klienta.",
           "connectRail": "Zadať údaje poskytovateľa",
@@ -1375,9 +1387,6 @@
       "twoFactor": {
         "countsDescription": "S overovacou aplikáciou: {enrolled, number}, cez SSO: {ssoIdentity, number}, bez nastavenia: {notSetUp, number}",
         "enablerNotCovered": "Najprv si nastavte dvojfaktorové overovanie pre svoj účet alebo sa prihláste cez SSO vašej organizácie.",
-        "intro": "Požadujte od všetkých členov, aby prihlásenia potvrdzovali overovacou aplikáciou.",
-        "notSetUpOptional": "Títo členovia nemajú overovaciu aplikáciu ani prihlásenie cez SSO. Ak dvojfaktorové overovanie zapnete ako povinné, nastavia si ho pri ďalšej návšteve.",
-        "notSetUpRequired": "Títo členovia si musia nastaviť overovaciu aplikáciu, kým budú môcť organizáciu používať.",
         "notSetUpTitle": "Zatiaľ nenastavené",
         "notSetUpTooMany": "Členovia bez nastavenia: {count, number}. Je ich príliš veľa na to, aby sa tu vypísali.",
         "require": "Vyžadovať dvojfaktorové overovanie",
@@ -1395,7 +1404,6 @@
         "title": "Dvojfaktorové overovanie"
       },
       "uploadLogo": "Nahrať logo",
-      "usage": "Využitie",
       "usageCheckoutProviderUnavailable": "Poskytovateľ platieb nie je pre platbu online dostupný.",
       "usageDescription": "Limity využitia a stav oprávnenia pre túto organizáciu",
       "usageEmptyDescription": "Nakonfigurujte oprávnenie na využitie, aby organizácia mohla používať merané funkcie AI.",
@@ -1442,6 +1450,27 @@
         "unavailable": "Tejto organizácii nie je k dispozícii žiadny rozhodovací model.",
         "updated": "Nastavenie overovania bolo aktualizované"
       }
+    },
+    "words": {
+      "audit": "Auditný protokol",
+      "bankAccount": "Bankový účet",
+      "closeAccount": "Zrušiť účet",
+      "darkMode": "Tmavý režim",
+      "export": "Export údajov",
+      "inLibrary": "V Knižnici.",
+      "inUserMenu": "V ponuke pod vaším menom.",
+      "invitation": "Pozvánka",
+      "limit": "Limit využívania",
+      "microphone": "Mikrofón",
+      "noPassword": "V aplikácii stella nie je žiadne heslo na zmenu. Ako sa prihlasujete, nájdete na stránke Prihlásenie.",
+      "price": "Cena",
+      "roles": "Roly",
+      "rounding": "Zaokrúhľovanie",
+      "sessions": "Relácie",
+      "subscription": "Predplatné",
+      "twoStep": "Dvojfázové overenie",
+      "vatNumber": "DIČ",
+      "webAddress": "Webová adresa"
     }
   }
 }

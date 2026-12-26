@@ -5,7 +5,7 @@ import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-compone
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 import { AnonymizationDenyListCardPending } from "@/routes/_protected.settings/organization/-components/organization/anonymization-deny-list-card.pending";
 
-/** The anonymization page's layout, in both phases: heading, deny list. */
+/** The anonymization page's layout, in both phases: heading, the list. */
 export const AnonymizationPageShell = ({
   children,
 }: {
@@ -13,10 +13,7 @@ export const AnonymizationPageShell = ({
   children: ReactNode;
 }) => (
   <>
-    <SettingsPageHeaderPending
-      description="settings.organization.anonymization.description"
-      title="settings.organization.anonymization.title"
-    />
+    <SettingsPageHeaderPending page="/settings/organization/anonymization" />
     {children}
   </>
 );

@@ -2,9 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { organizationListOptions } from "@/lib/organization/queries";
-import { pageTitle } from "@/lib/page-title";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { routePresentationWithSearchView } from "@/routes/-route-presentation";
+import {
+  settingsPageTitle,
+  settingsPresentation,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 
 import { ssoSetupSearchSchema } from "./-organization.sso-search.logic";
 import { OrganizationSsoPage } from "./-organization.sso.page";
@@ -33,16 +36,12 @@ export const Route = createFileRoute("/_protected/settings/organization/sso")({
     // An open setup (`?setup=`) is the trail's last crumb, named after its
     // provider; the SSO crumb then links back to the overview.
     presentation: routePresentationWithSearchView(
-      {
-        type: "label",
-        labelKey: "settings.organization.sso.title",
-        to: "/settings/organization/sso",
-      },
+      settingsPresentation("/settings/organization/sso"),
       { view: "sso-setup", param: "setup" },
     ),
   },
   head: () => ({
-    meta: [{ title: pageTitle("settings.organization.sso.title") }],
+    meta: [{ title: settingsPageTitle("/settings/organization/sso") }],
   }),
   component: OrganizationSsoPage,
   pendingComponent: OrganizationSsoPending,

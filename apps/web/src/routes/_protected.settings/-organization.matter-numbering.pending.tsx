@@ -13,10 +13,7 @@ export const MatterNumberingPageShell = ({
   children: ReactNode;
 }) => (
   <>
-    <SettingsPageHeaderPending
-      description="settings.organization.matterNumberingDescription"
-      title="settings.organization.matterNumbering"
-    />
+    <SettingsPageHeaderPending page="/settings/organization/matter-numbering" />
     {children}
   </>
 );

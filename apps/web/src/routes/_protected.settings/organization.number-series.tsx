@@ -1,45 +1,15 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
-import { isTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
-import { roleOptions } from "@/lib/auth-queries";
-import { isBillingSettingsAccessible } from "@/lib/organization/billing-settings.logic";
-import { pageTitle } from "@/lib/page-title";
-import { ensureRouteQueryData } from "@/lib/react-query";
-import { routePresentation } from "@/routes/-route-presentation";
-
-import { NumberSeriesSettingsPage } from "./-organization.number-series.page";
-import { NumberSeriesSettingsPending } from "./-organization.number-series.pending";
+import { MOVED_SETTINGS } from "@/routes/-moved-settings.logic";
+import { redirectMovedSettings } from "@/routes/-organization-settings-route";
+import { redirectRouteComponent } from "@/routes/-route-pending-view";
 
 export const Route = createFileRoute(
   "/_protected/settings/organization/number-series",
 )({
-  staticData: {
-    organizationSettingsAdmission: "time-billing",
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "billing.numberSeries.title",
-      to: "/settings/organization/number-series",
-    }),
-  },
-  beforeLoad: async ({ context }) => {
-    const role = await ensureRouteQueryData(context.queryClient, roleOptions);
-    if (
-      !isBillingSettingsAccessible({
-        previewEnabled: await isTimeBillingPreviewEnabled(context.queryClient, {
-          userId: context.user.id,
-          organizationId: context.user.activeOrganizationId,
-        }),
-        role,
-      })
-    ) {
-      redirect({
-        to: "/settings/organization/members",
-        replace: true,
-        throw: true,
-      });
-    }
-  },
-  head: () => ({ meta: [{ title: pageTitle("billing.numberSeries.title") }] }),
-  component: NumberSeriesSettingsPage,
-  pendingComponent: NumberSeriesSettingsPending,
+  beforeLoad: () =>
+    redirectMovedSettings("/settings/organization/number-series"),
+  component: redirectRouteComponent({
+    to: MOVED_SETTINGS["/settings/organization/number-series"].to,
+  }),
 });

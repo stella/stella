@@ -137,6 +137,14 @@ const serve = (
           nativeTools: requests.lookup ? [{ slug: "ares", enabled: true }] : [],
         });
       }
+      // Its nationality list asks for the organization's countries, and does
+      // without them where they cannot be read.
+      if (
+        url.pathname.endsWith("/organization-settings") &&
+        document.querySelector('[role="dialog"]') !== null
+      ) {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
       if (url.pathname.endsWith("/search/hits") && request.method === "POST") {
         return Response.json({ hits: [], nextCursor: null });
       }

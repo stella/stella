@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Bejelentkezett eszközök áttekintése",
-    "actionNote": "A gomb a Beállítások › Biztonság oldalt nyitja meg ennél a bejelentkezésnél.",
+    "actionNote": "A gomb a Beállítások › Bejelentkezés oldalt nyitja meg ennél a bejelentkezésnél.",
     "body": "Fiókjába az imént új eszközről vagy új helyről jelentkeztek be.",
     "device": "Eszköz",
     "deviceName": {
@@ -113,7 +113,7 @@
   },
   "securityAlert": {
     "action": "Biztonsági beállítások ellenőrzése",
-    "actionNote": "A gomb megnyitja a Beállítások › Biztonság oldalt.",
+    "actionNote": "A gomb megnyitja a Beállítások › Bejelentkezés oldalt.",
     "guidance": "Ha Ön végezte ezt a módosítást, nincs teendője. Ha nem, nyissa meg a stella alkalmazást, és azonnal ellenőrizze a biztonsági beállításait.",
     "organizationRoleElevated": {
       "body": "A szerepköre a(z) {organizationName} szervezetben erre módosult: {role, select, owner {tulajdonos} other {adminisztrátor}}.",

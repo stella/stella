@@ -77,6 +77,7 @@
     "category": "Catégorie",
     "categoryName": "Nom de la catégorie",
     "changeColor": "Changer la couleur",
+    "changedTo": "remplacé par",
     "chooseAction": "Choisissez l’action à confirmer.",
     "chooseFile": "Choisir un fichier",
     "citations": "Citations",
@@ -487,6 +488,11 @@
     "scrollToBottom": "Aller en bas",
     "scrollToTop": "Retour en haut",
     "search": "Rechercher…",
+    "searchFinds": {
+      "countries": "La recherche trouve tous les autres pays.",
+      "languages": "La recherche trouve toutes les autres langues.",
+      "timeZones": "La recherche trouve tous les autres fuseaux horaires."
+    },
     "searchIn": "Rechercher dans",
     "searchMembers": "Rechercher des membres…",
     "selectAMatter": "Sélectionnez un dossier",
@@ -676,7 +682,7 @@
       "invoiceBuyerNameMissing": "Le nom du client est manquant.",
       "invoiceBuyerVatIdMissing": "Une facture en autoliquidation exige le numéro de TVA du client.",
       "invoiceExemptionReasonMissing": "Chaque ligne exonérée doit indiquer la base légale de l’exonération.",
-      "invoiceNumberSeriesMissing": "Configurez une série de numérotation par défaut pour les factures dans Séries de numérotation, dans les paramètres de l’organisation, puis émettez la facture.",
+      "invoiceNumberSeriesMissing": "Configurez une série de numérotation par défaut pour les factures dans les paramètres de facturation, puis émettez la facture.",
       "invoiceOriginalMissing": "Un avoir doit faire référence à la facture émise qu’il corrige.",
       "invoiceSellerAddressMissing": "Le profil vendeur doit indiquer une adresse complète (rue, ville et pays).",
       "invoiceSellerLogoUnreadable": "Le logo du profil de vendeur est illisible. Importez-le à nouveau ou supprimez-le dans le profil de vendeur.",

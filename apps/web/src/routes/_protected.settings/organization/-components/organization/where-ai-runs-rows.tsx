@@ -3,13 +3,13 @@ import {
   LocalRunApprovalCeilingCard,
   useLocalRunApprovalCeiling,
 } from "./local-run-approval-ceiling-card";
-import { WhereAIRunsFrame } from "./where-ai-runs-section.pending";
 
-/** Whether AI runs on members' computers, and what chat may do there. */
-export const WhereAIRunsSection = () => {
+/** Whether AI runs on members' computers, and what chat may do there: rows of
+ *  the page's "How AI works". */
+export const WhereAIRunsRows = () => {
   const ceiling = useLocalRunApprovalCeiling();
   return (
-    <WhereAIRunsFrame>
+    <>
       <DesktopAIActionsCard />
       {ceiling.status === "offered" && (
         <LocalRunApprovalCeilingCard
@@ -17,6 +17,6 @@ export const WhereAIRunsSection = () => {
           selected={ceiling.selected}
         />
       )}
-    </WhereAIRunsFrame>
+    </>
   );
 };

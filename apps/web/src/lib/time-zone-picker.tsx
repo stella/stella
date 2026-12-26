@@ -14,7 +14,9 @@ import {
 } from "@stll/ui/combobox";
 import { ChevronsUpDownIcon } from "@stll/ui/icons";
 
-import { matchesTimeZone, timeZoneOptions } from "@/lib/time-zone-picker.logic";
+import { SearchFindsRest } from "@/components/search-finds-rest";
+import { useLikelyFirst } from "@/hooks/use-likely-first";
+import { timeZoneOptions, timeZoneTexts } from "@/lib/time-zone-picker.logic";
 import type {
   TimeZoneFollowOption,
   TimeZoneOption,
@@ -49,10 +51,13 @@ export const TimeZonePicker = ({
   const [browserZone] = useState(
     () => Intl.DateTimeFormat().resolvedOptions().timeZone,
   );
+  const jurisdictionZones = jurisdictionCountries.flatMap(
+    jurisdictionTimeZones,
+  );
   const items = timeZoneOptions({
     zones: ["UTC", ...Intl.supportedValuesOf("timeZone")],
     browserZone,
-    jurisdictionZones: jurisdictionCountries.flatMap(jurisdictionTimeZones),
+    jurisdictionZones,
     selectedZone: value,
     follow,
     now,
@@ -61,11 +66,23 @@ export const TimeZonePicker = ({
     items.find((item) => item.value === value) ??
     panic(`Missing selected time zone ${value}`);
 
+  const { props, query } = useLikelyFirst({
+    items,
+    keyOf: (item) => item.value,
+    likely: [
+      value,
+      ...(follow === undefined ? [] : [follow.value]),
+      browserZone,
+      ...jurisdictionZones,
+      "UTC",
+    ],
+    fields: timeZoneTexts,
+  });
+
   return (
     <Combobox
+      {...props}
       disabled={disabled}
-      filter={matchesTimeZone}
-      items={items}
       itemToStringLabel={(item) => item.label}
       isItemEqualToValue={(item, current) => item.value === current.value}
       value={selected}
@@ -111,6 +128,7 @@ export const TimeZonePicker = ({
           )}
         </ComboboxList>
         <ComboboxEmpty>{t("common.noResults")}</ComboboxEmpty>
+        <SearchFindsRest query={query} rest="timeZones" />
       </ComboboxPopup>
     </Combobox>
   );

@@ -55,9 +55,6 @@ const MemoryCreateFormPending = () => (
       </FieldTriggerFace>
       <InputFace className="min-h-16.5 max-sm:min-h-19.5" />
     </div>
-    <ButtonFace className="self-start" size="sm" variant="default">
-      <PendingText barClassName="w-8" id="common.add" />
-    </ButtonFace>
   </div>
 );
 

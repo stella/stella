@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Angemeldete Geräte prüfen",
-    "actionNote": "Die Schaltfläche öffnet Einstellungen › Sicherheit direkt bei dieser Anmeldung.",
+    "actionNote": "Die Schaltfläche öffnet Einstellungen › Anmeldung direkt bei dieser Anmeldung.",
     "body": "Es gab eine neue Anmeldung in Ihrem Konto von einem neuen Gerät oder Standort.",
     "device": "Gerät",
     "deviceName": {
@@ -113,7 +113,7 @@
   },
   "securityAlert": {
     "action": "Sicherheitseinstellungen prüfen",
-    "actionNote": "Die Schaltfläche öffnet Einstellungen › Sicherheit.",
+    "actionNote": "Die Schaltfläche öffnet Einstellungen › Anmeldung.",
     "guidance": "Wenn Sie diese Änderung vorgenommen haben, müssen Sie nichts tun. Falls nicht, öffnen Sie stella und überprüfen Sie umgehend Ihre Sicherheitseinstellungen.",
     "organizationRoleElevated": {
       "body": "Ihre Rolle in {organizationName} wurde in {role, select, owner {Inhaber} other {Administrator}} geändert.",

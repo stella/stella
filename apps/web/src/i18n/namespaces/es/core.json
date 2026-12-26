@@ -77,6 +77,7 @@
     "category": "Categoría",
     "categoryName": "Nombre de categoría",
     "changeColor": "Cambiar color",
+    "changedTo": "cambiado a",
     "chooseAction": "Seleccione la acción que desea confirmar.",
     "chooseFile": "Elegir archivo",
     "citations": "Citas",
@@ -487,6 +488,11 @@
     "scrollToBottom": "Ir abajo",
     "scrollToTop": "Ir arriba",
     "search": "Buscar…",
+    "searchFinds": {
+      "countries": "Encuentra cualquier otro país con la búsqueda.",
+      "languages": "Encuentra cualquier otro idioma con la búsqueda.",
+      "timeZones": "Encuentra cualquier otra zona horaria con la búsqueda."
+    },
     "searchIn": "Buscar en",
     "searchMembers": "Buscar miembros…",
     "selectAMatter": "Selecciona un asunto",
@@ -676,7 +682,7 @@
       "invoiceBuyerNameMissing": "Falta el nombre del cliente.",
       "invoiceBuyerVatIdMissing": "Una factura con inversión del sujeto pasivo necesita el número de IVA del cliente.",
       "invoiceExemptionReasonMissing": "Cada línea exenta necesita la base legal de la exención.",
-      "invoiceNumberSeriesMissing": "Configure una serie de numeración predeterminada para facturas en Series de numeración, en la configuración de la organización, y después emita la factura.",
+      "invoiceNumberSeriesMissing": "Configure una serie de numeración predeterminada para facturas en la configuración de facturación y después emita la factura.",
       "invoiceOriginalMissing": "Una nota de crédito debe hacer referencia a la factura emitida que corrige.",
       "invoiceSellerAddressMissing": "El perfil del vendedor necesita una dirección completa: calle, ciudad y país.",
       "invoiceSellerLogoUnreadable": "No se puede leer el logotipo del perfil de vendedor. Vuelve a subirlo o elimínalo en el perfil de vendedor.",

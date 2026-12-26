@@ -4,10 +4,9 @@ import { SwitchFace } from "@stll/ui/control-face";
 import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
-import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
- * Where AI runs (`WhereAIRunsSection`), beside its pending phase: whether AI
+ * Where AI runs (`WhereAIRunsRows`), beside its pending phase: whether AI
  * actions run on members' computers, then the most chat may do there without
  * asking. Both save as soon as they are changed. The pending phase draws the
  * first row; the second is offered per person and joins once read.
@@ -15,13 +14,6 @@ import { SettingsSectionPending } from "@/routes/_protected.settings/-components
 
 /** Names the desktop row's title, line and switch (`settingsRowIds`). */
 export const DESKTOP_AI_ACTIONS_ROW_ID = "ai-desktop-actions";
-
-/** The section in both phases. */
-export const WhereAIRunsFrame = ({ children }: { children: ReactNode }) => (
-  <SettingsSectionPending title="settings.organization.aiPage.runs">
-    {children}
-  </SettingsSectionPending>
-);
 
 /** The desktop row in both phases. */
 export const DesktopAIActionsFrame = ({
@@ -59,11 +51,4 @@ export const DesktopAIActionsPending = () => (
   <DesktopAIActionsFrame>
     <SwitchFace />
   </DesktopAIActionsFrame>
-);
-
-/** The section while the organization settings are read. */
-export const WhereAIRunsSectionPending = () => (
-  <WhereAIRunsFrame>
-    <DesktopAIActionsPending />
-  </WhereAIRunsFrame>
 );

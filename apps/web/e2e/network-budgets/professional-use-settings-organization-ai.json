@@ -1,5 +1,5 @@
 {
-  "route": "/settings/organization/ai",
+  "route": "/settings/organization/models",
   "reason": "Load professional-use acceptance before protected route data is requested; preview the resolved default models for the configured providers. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1). The AI drafts card reads the organization's billing draft settings and the knowledge files it can bind as guidelines (one request each); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list The settings navigation's Security item shows how many sign-ins wait for review: one read of the account's own sign-ins, which the security page shares. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
   "budget": {
     "depth": 5,

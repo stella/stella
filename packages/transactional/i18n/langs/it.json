@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Controlla i dispositivi connessi",
-    "actionNote": "Il pulsante apre Impostazioni › Sicurezza per questo accesso.",
+    "actionNote": "Il pulsante apre Impostazioni › Accesso per questo accesso.",
     "body": "Qualcuno ha appena effettuato l’accesso al tuo account da un nuovo dispositivo o da una nuova posizione.",
     "device": "Dispositivo",
     "deviceName": {
@@ -113,7 +113,7 @@
   },
   "securityAlert": {
     "action": "Controlla le impostazioni di sicurezza",
-    "actionNote": "Il pulsante apre Impostazioni › Sicurezza.",
+    "actionNote": "Il pulsante apre Impostazioni › Accesso.",
     "guidance": "Se hai fatto tu questa modifica, non devi fare nulla. Altrimenti, apri stella e controlla subito le impostazioni di sicurezza.",
     "organizationRoleElevated": {
       "body": "Il tuo ruolo in {organizationName} è stato cambiato in {role, select, owner {proprietario} other {amministratore}}.",

@@ -7,7 +7,6 @@ import {
   contactBirthDateSchema,
 } from "@stll/api-contract/contact-date";
 import { ARABIC_DIGIT_FOLDS, normalizeUnicode } from "@stll/text-normalize";
-import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 
 import type { PersonDateOfBirth } from "@/lib/contacts/mutations";
 
@@ -92,21 +91,3 @@ export const parseBirthDateDraft = (
     ? candidate
     : null;
 };
-
-type FilterNationalityOptionsArgs<T> = {
-  countries: readonly T[];
-  query: string;
-};
-
-/** Nationalities whose localized name or code matches the query, in order. */
-export const filterNationalityOptions = <
-  T extends { name: string; code: string },
->({
-  countries,
-  query,
-}: FilterNationalityOptionsArgs<T>): T[] =>
-  filterBySearchQuery({
-    items: countries,
-    query,
-    fields: ({ code, name }) => [name, code],
-  });

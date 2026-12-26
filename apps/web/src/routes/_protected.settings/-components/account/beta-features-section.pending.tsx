@@ -2,12 +2,10 @@ import type { ReactNode } from "react";
 
 import { SELF_SERVE_FEATURE_IDS } from "@stll/api-contract/feature-enrolments";
 import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
-import { RowsPage, RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
+import { RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 
 import { useRowsLabel } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
-import { framePendingView } from "@/routes/-pending-view.logic";
-import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
 /** The previews in order, by name and line; the toggles are the page's. */
 export const BETA_FEATURES = {
@@ -69,7 +67,7 @@ export const SelfServeFeaturePanelsPending = () => (
   </>
 );
 
-type BetaPageShellProps = {
+type BetaFeaturesSectionShellProps = {
   /** The browser-held previews: workflows, then the inbox. */
   workflows: ReactNode;
   inbox: ReactNode;
@@ -77,32 +75,27 @@ type BetaPageShellProps = {
   selfServe: ReactNode;
 };
 
-/** The beta page's layout, in both phases. */
-export const BetaPageShell = ({
+/** The previews a member can turn on, as a section of the profile page. */
+export const BetaFeaturesSectionShell = ({
   inbox,
   selfServe,
   workflows,
-}: BetaPageShellProps) => {
+}: BetaFeaturesSectionShellProps) => {
   const label = useRowsLabel();
   return (
-    <RowsPage title={label("settings.account.beta")}>
-      <RowsSection>
-        {workflows}
-        {selfServe}
-        {inbox}
-      </RowsSection>
-    </RowsPage>
+    <RowsSection title={label("settings.account.beta")}>
+      {workflows}
+      {selfServe}
+      {inbox}
+    </RowsSection>
   );
 };
 
-const BetaPendingView = () => (
-  <SettingsPagePending area="account">
-    <BetaPageShell
-      inbox={<BetaFeatureRowPending feature="inbox" />}
-      selfServe={<SelfServeFeaturePanelsPending />}
-      workflows={<BetaFeatureRowPending feature="workflows" />}
-    />
-  </SettingsPagePending>
+/** The section while the page mounts: every preview with its switch at rest. */
+export const BetaFeaturesSectionPending = () => (
+  <BetaFeaturesSectionShell
+    inbox={<BetaFeatureRowPending feature="inbox" />}
+    selfServe={<SelfServeFeaturePanelsPending />}
+    workflows={<BetaFeatureRowPending feature="workflows" />}
+  />
 );
-
-export const BetaPending = framePendingView(BetaPendingView);

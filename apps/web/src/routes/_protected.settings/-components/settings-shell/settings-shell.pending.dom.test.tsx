@@ -11,18 +11,27 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/settings/account/profile",
   width: 1280,
 });
+// Beta availability otherwise reads the request host through the server
+// runtime; the deployment switch decides it here.
+Object.assign(import.meta.env, { VITE_BETA_FEATURES_ENABLED: "true" });
 
 const testing = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { PendingTextIntlScope } = await import("@/components/pending-text");
+const { getWorkspacePrimaryNavItems, SIDEBAR_BELL } =
+  await import("@/components/workspace-primary-nav");
 const {
-  ACCOUNT_SECTION,
-  ORGANIZATION_SECTIONS,
   SETTINGS_NAV_SECTION_LABEL_CLASS,
   SettingsChromeScope,
   SettingsPagePending,
 } =
   await import("@/routes/_protected.settings/-components/settings-shell/settings-shell.pending");
+const { SETTINGS_ENTRY_ICONS } =
+  await import("@/routes/_protected.settings/-components/settings-shell/settings-icons.logic");
+const { SETTINGS_MENU } =
+  await import("@/routes/_protected.settings/-components/settings-shell/settings-map.logic");
+const { AIGroupPending, MattersGroupPending, SecurityGroupPending } =
+  await import("@/routes/_protected.settings/-components/settings-shell/settings-group.pending");
 const { ProfilePending } =
   await import("@/routes/_protected.settings/-account.profile.pending");
 const { NotificationsPending } =
@@ -37,10 +46,8 @@ const { ConnectionsPending } =
   await import("@/routes/_protected.settings/-account.connections.pending");
 const { MemoryPending } =
   await import("@/routes/_protected.settings/-account.memory.pending");
-const { BetaPending } =
-  await import("@/routes/_protected.settings/-account.beta.pending");
 const { AIConfigPending } =
-  await import("@/routes/_protected.settings/-organization.ai.pending");
+  await import("@/routes/_protected.settings/-organization.models.pending");
 const { AnonymizationPending } =
   await import("@/routes/_protected.settings/-organization.anonymization.pending");
 const { OrganizationGeneralPending } =
@@ -86,13 +93,31 @@ const withIntl = (node: ReactNode) => (
 const navRowCount = (container: HTMLElement) =>
   container.querySelectorAll(".bg-muted\\/30 svg").length;
 
-const UNGATED_ACCOUNT_ROWS = ACCOUNT_SECTION.items.filter(
-  (item) => !("gate" in item),
-).length;
+const ungatedRows = (id: (typeof SETTINGS_MENU)[number]["id"]) =>
+  SETTINGS_MENU.filter((group) => group.id === id).flatMap(({ entries }) =>
+    [...entries].filter((entry) => !("gate" in entry)),
+  ).length;
+const UNGATED_ACCOUNT_ROWS = ungatedRows("you");
+const UNGATED_ORGANIZATION_ROWS = ungatedRows("organization");
+// The search field's own glyph.
+const SEARCH_ROW = 1;
 
-const UNGATED_ORGANIZATION_ROWS = ORGANIZATION_SECTIONS.flatMap(({ items }) =>
-  items.filter((item) => !("gate" in item)),
-).length;
+test("what the sidebar has a row for keeps the sidebar's icon in the menu", () => {
+  const sidebar = getWorkspacePrimaryNavItems({
+    includeInbox: true,
+    includePublicLaw: true,
+    includePublicTools: true,
+    includeTimesheets: true,
+    publicKnowledge: false,
+  });
+  const matters = sidebar.find(({ id }) => id === "matters");
+  expect(matters?.icon).toBe(
+    SETTINGS_ENTRY_ICONS["/settings/organization/matters"],
+  );
+  expect(SIDEBAR_BELL.icon).toBe(
+    SETTINGS_ENTRY_ICONS["/settings/account/notifications"],
+  );
+});
 
 describe("a settings page's pending view", () => {
   test("drawn before the shell mounts, it brings the settings chrome around the page", () => {
@@ -102,8 +127,8 @@ describe("a settings page's pending view", () => {
       </SettingsPagePending>,
     );
     expect(view.getByTestId("page").closest("section") !== null).toBe(true);
-    // The account rows every member sees, plus the shortcuts row.
-    expect(navRowCount(view.container)).toBe(UNGATED_ACCOUNT_ROWS + 1);
+    // The account rows every member sees, under the search.
+    expect(navRowCount(view.container)).toBe(UNGATED_ACCOUNT_ROWS + SEARCH_ROW);
     // Painted before intl: no label text, only its bars.
     expect(view.container.textContent).toBe("");
   });
@@ -116,20 +141,18 @@ describe("a settings page's pending view", () => {
         </SettingsPagePending>,
       ),
     );
-    // The account rows and the shortcuts row, then every organization row
+    // The search and the account rows, then every organization row
     // its managers see whatever the organization's features.
     expect(UNGATED_ORGANIZATION_ROWS > 0).toBe(true);
     expect(navRowCount(view.container)).toBe(
-      UNGATED_ACCOUNT_ROWS + 1 + UNGATED_ORGANIZATION_ROWS,
+      UNGATED_ACCOUNT_ROWS + SEARCH_ROW + UNGATED_ORGANIZATION_ROWS,
     );
     const captions = [...view.container.querySelectorAll("div")]
       .filter(({ className }) => className === SETTINGS_NAV_SECTION_LABEL_CLASS)
       .map((caption) => caption.textContent);
     expect(captions).toEqual([
-      messages.settings.account.title,
-      messages.common.organization,
-      messages.admin.ai,
-      messages.admin.firmSetup,
+      messages.common.you,
+      messages.settings.menu.yourFirm,
     ]);
   });
 
@@ -150,7 +173,6 @@ describe("a settings page's pending view", () => {
 
 describe("the account pages' pending views", () => {
   const views = {
-    beta: BetaPending,
     connections: ConnectionsPending,
     memory: MemoryPending,
     profile: ProfilePending,
@@ -201,6 +223,7 @@ describe("the account pages' pending views", () => {
       messages.common.documents,
       messages.settings.account.localePreferences,
       messages.navigation.chat,
+      messages.settings.account.beta,
       messages.settings.account.title,
     ]);
     expect(
@@ -209,7 +232,7 @@ describe("the account pages' pending views", () => {
       ].map((label) => label.textContent),
     ).toEqual([
       messages.common.displayName,
-      messages.settings.account.timezone,
+      messages.settings.organization.timeZone.title,
       messages.settings.account.preferredName,
       messages.settings.account.wordEditShortcut,
     ]);
@@ -256,9 +279,12 @@ describe("the organization forms' pending views", () => {
   const views = {
     ai: AIConfigPending,
     anonymization: AnonymizationPending,
+    "ai, grouped": AIGroupPending,
     general: OrganizationGeneralPending,
     "matter numbering": MatterNumberingPending,
-    "time and billing": BillingSettingsPending,
+    "matters and documents": MattersGroupPending,
+    security: SecurityGroupPending,
+    billing: BillingSettingsPending,
   } as const;
 
   for (const [name, View] of Object.entries(views)) {
@@ -282,7 +308,7 @@ describe("the organization forms' pending views", () => {
     test(`${name}: drawn before intl, the organization's chrome and no text`, () => {
       const view = testing.render(<View />);
       expect(navRowCount(view.container)).toBe(
-        UNGATED_ACCOUNT_ROWS + 1 + UNGATED_ORGANIZATION_ROWS,
+        UNGATED_ACCOUNT_ROWS + SEARCH_ROW + UNGATED_ORGANIZATION_ROWS,
       );
       expect(view.container.textContent).toBe("");
     });

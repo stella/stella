@@ -311,11 +311,11 @@ test("a switch that fails does not hold setup up and says where to find it", asy
   goOn(ui, messages.onboarding.continue);
   await finish(ui);
   expect(enrolments).toHaveLength(1);
-  const { beta, betaLocalAgents } = messages.settings.account;
+  const { betaLocalAgents } = messages.settings.account;
   expect(notice.mock.calls.flat()).toContainEqual(
     expect.objectContaining({
       title: messages.onboarding.aiSubscriptionFailed
-        .replace("{page}", () => beta)
+        .replace("{page}", () => messages.common.profile)
         .replace("{feature}", () => betaLocalAgents),
     }),
   );

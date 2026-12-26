@@ -4,7 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({
-  url: "http://localhost:3000/settings/account/beta",
+  url: "http://localhost:3000/settings/account/profile",
 });
 Object.assign(import.meta.env, {
   VITE_API_URL: "http://localhost:3001",
@@ -29,8 +29,8 @@ const { AuthenticatedUserProvider } =
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
-const { BetaFeaturesPage } =
-  await import("@/routes/_protected.settings/-account.beta.page");
+const { BetaFeaturesSection } =
+  await import("@/routes/_protected.settings/-components/account/beta-features-section");
 
 const FEATURE_ENROLMENTS_PATH = "/v1/organization-settings/feature-enrolments";
 
@@ -137,7 +137,7 @@ const renderPage = (
         >
           <FormattingProvider locale="en-GB" timeZone="UTC">
             <PendingTextIntlScope formattingLocale="en-GB">
-              <BetaFeaturesPage />
+              <BetaFeaturesSection />
             </PendingTextIntlScope>
           </FormattingProvider>
         </AuthenticatedUserProvider>

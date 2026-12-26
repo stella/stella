@@ -6,14 +6,14 @@ import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
-/** The organization's connections page in both phases: the heading, then the services. */
-export const OrganizationConnectionsPageShell = ({
+/** The SharePoint and OneDrive page in both phases: the heading, then its switch. */
+export const OrganizationSharepointPageShell = ({
   children,
 }: {
   children: ReactNode;
 }) => (
   <>
-    <SettingsPageHeaderPending title="settings.connections.title" />
+    <SettingsPageHeaderPending page="/settings/organization/sharepoint" />
     {children}
   </>
 );
@@ -30,14 +30,14 @@ export const SharepointSectionPending = () => (
   </ListGroup>
 );
 
-const OrganizationConnectionsPendingView = () => (
+const OrganizationSharepointPendingView = () => (
   <SettingsPagePending area="organization">
-    <OrganizationConnectionsPageShell>
+    <OrganizationSharepointPageShell>
       <SharepointSectionPending />
-    </OrganizationConnectionsPageShell>
+    </OrganizationSharepointPageShell>
   </SettingsPagePending>
 );
 
-export const OrganizationConnectionsPending = framePendingView(
-  OrganizationConnectionsPendingView,
+export const OrganizationSharepointPending = framePendingView(
+  OrganizationSharepointPendingView,
 );

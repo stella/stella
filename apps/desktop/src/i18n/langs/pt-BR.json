@@ -278,7 +278,7 @@
     "newEntry": "Novo lançamento",
     "nextDay": "Próximo dia",
     "noMatters": "Nenhum caso encontrado. Tente outra busca.",
-    "notAvailableHint": "Para registrar, ative a Atividade no stella, em Configurações › Conta › Recursos beta. Ela requer Tempo e faturamento.",
+    "notAvailableHint": "Para registrar, ative a Atividade no stella, em Configurações › Perfil › Recursos beta. Ela requer Tempo e faturamento.",
     "notRecording": "Sem registro",
     "openAccessibilitySettings": "Abrir ajustes de Acessibilidade",
     "otherAccountHistory": "{days, plural, one {# dia salvo permanece neste dispositivo.} other {# dias salvos permanecem neste dispositivo.}}",
@@ -1312,7 +1312,7 @@
   "notification": {
     "activityStoppedKeychainBodyMac": "O chaveiro não respondeu a tempo. A Atividade volta a registrar assim que ele responder.",
     "activityStoppedKeychainBodyPc": "O repositório de senhas deste computador não respondeu a tempo. A Atividade volta a registrar assim que ele responder.",
-    "activityStoppedNotAvailableBody": "A Atividade não está ativada para esta conta. Ative-a no stella, em Configurações › Conta › Recursos beta; ela requer Tempo e faturamento. O que foi registrado continua neste computador.",
+    "activityStoppedNotAvailableBody": "A Atividade não está ativada para esta conta. Ative-a no stella, em Configurações › Perfil › Recursos beta; ela requer Tempo e faturamento. O que foi registrado continua neste computador.",
     "activityStoppedNotConfirmedBody": "Não foi possível acessar a stella desde que o app foi aberto. A Atividade volta a registrar assim que possível.",
     "activityStoppedPolicyBody": "Sua organização desativou a Atividade neste computador. O que foi registrado continua neste computador.",
     "activityStoppedReconnectBody": "Reconecte sua conta stella para continuar registrando.",

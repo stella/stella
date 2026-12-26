@@ -1,42 +1,19 @@
 import { createContext, use } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
-import {
-  AnonymizationIcon,
-  BanknoteIcon,
-  BellIcon,
-  BrainIcon,
-  BuildingIcon,
-  ChevronDownIcon,
-  CpuIcon,
-  DictateIcon,
-  FileTextIcon,
-  FlaskConicalIcon,
-  GaugeIcon,
-  HashIcon,
-  HistoryIcon,
-  KeyboardIcon,
-  ListOrderedIcon,
-  PlugIcon,
-  SecurityIcon,
-  ShieldCheckIcon,
-  SsoIcon,
-  UserIcon,
-  UsersIcon,
-  WrenchIcon,
-} from "@stll/ui/icons";
-import type { LucideIcon } from "@stll/ui/icons";
+import { ButtonFace, FaceLabelPending, InputFace } from "@stll/ui/control-face";
+import { ChevronDownIcon, SearchIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
-import type { PendingTextKey } from "@/components/pending-text";
+import { SETTINGS_ENTRY_ICONS } from "@/routes/_protected.settings/-components/settings-shell/settings-icons.logic";
+import { SETTINGS_MENU } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
+import type { SettingsMenuEntry } from "@/routes/_protected.settings/-components/settings-shell/settings-map.logic";
 
 /*
- * The settings area's chrome, drawn by both phases: the navigation's
- * sections (`./settings-nav.ts` decides which of them, and which rows, a
- * member sees), the
- * layout of the narrow-screen menu row, the navigation column and the
+ * The settings area's chrome, drawn by both phases
+ * (`./settings-map.logic.ts` lists the menu's entries, `./settings-nav.ts`
+ * decides which of them a member sees): the layout of the narrow-screen menu row, the navigation column and the
  * content column, and the classes their rows use. `SettingsShell` fills it
  * with the live menu, links and scroll areas. A settings page's pending view
  * wraps itself in `SettingsPagePending`: inside the live shell (a navigation
@@ -47,156 +24,13 @@ import type { PendingTextKey } from "@/components/pending-text";
  * organization's sections (only organization managers reach those pages).
  */
 
-// Literal keys keep t() from demanding ICU values a widened
-// TranslationKey would require.
-export const ACCOUNT_SECTION = {
-  id: "account",
-  labelKey: "settings.account.title",
-  items: [
-    {
-      to: "/settings/account/profile",
-      labelKey: "common.profile",
-      icon: UserIcon,
-    },
-    {
-      to: "/settings/account/security",
-      labelKey: "settings.account.security.title",
-      icon: SecurityIcon,
-    },
-    {
-      to: "/settings/account/notifications",
-      labelKey: "notifications.title",
-      icon: BellIcon,
-    },
-    {
-      to: "/settings/account/connections",
-      labelKey: "settings.connections.title",
-      icon: PlugIcon,
-    },
-    {
-      // Personal + firm + matter memory in one panel. RLS scopes what each
-      // member sees; firm-library creation is gated inside the panel.
-      to: "/settings/account/memory",
-      labelKey: "memory.pageTitle",
-      icon: BrainIcon,
-      gate: "memory",
-    },
-    {
-      to: "/settings/account/beta",
-      labelKey: "settings.account.beta",
-      icon: FlaskConicalIcon,
-      gate: "beta",
-    },
-  ],
-} as const;
-
-// The organization's sections, which only organization managers see.
-export const ORGANIZATION_SECTIONS = [
-  {
-    id: "organization",
-    labelKey: "common.organization",
-    items: [
-      {
-        to: "/settings/organization/general",
-        labelKey: "admin.general",
-        icon: BuildingIcon,
-      },
-      {
-        to: "/settings/organization/members",
-        labelKey: "common.members",
-        icon: UsersIcon,
-      },
-      {
-        to: "/settings/organization/sso",
-        labelKey: "settings.organization.sso.title",
-        icon: SsoIcon,
-      },
-      {
-        to: "/settings/organization/two-factor",
-        labelKey: "settings.organization.twoFactor.title",
-        icon: ShieldCheckIcon,
-      },
-      {
-        to: "/settings/organization/connections",
-        labelKey: "settings.connections.title",
-        icon: PlugIcon,
-      },
-      {
-        to: "/settings/organization/usage",
-        labelKey: "admin.planAndUsage",
-        icon: GaugeIcon,
-        gate: "usage",
-      },
-      {
-        to: "/settings/organization/audit-logs",
-        labelKey: "settings.organization.auditLogs",
-        icon: HistoryIcon,
-      },
-    ],
-  },
-  {
-    id: "ai",
-    labelKey: "admin.ai",
-    items: [
-      {
-        to: "/settings/organization/ai",
-        labelKey: "admin.modelsAndProviders",
-        icon: CpuIcon,
-      },
-      {
-        to: "/settings/organization/anonymization",
-        labelKey: "settings.organization.anonymization.title",
-        icon: AnonymizationIcon,
-      },
-      {
-        to: "/settings/organization/dictation",
-        labelKey: "settings.organization.dictation.title",
-        icon: DictateIcon,
-      },
-      {
-        to: "/settings/organization/tools",
-        labelKey: "knowledge.sections.tools.title",
-        icon: WrenchIcon,
-      },
-    ],
-  },
-  {
-    id: "firm-setup",
-    labelKey: "admin.firmSetup",
-    items: [
-      {
-        to: "/settings/organization/matter-numbering",
-        labelKey: "settings.organization.matterNumbering",
-        icon: HashIcon,
-      },
-      {
-        to: "/settings/organization/document-types",
-        labelKey: "settings.organization.documentTypes.title",
-        icon: FileTextIcon,
-      },
-      {
-        to: "/settings/organization/number-series",
-        labelKey: "billing.numberSeries.title",
-        icon: ListOrderedIcon,
-        gate: "billing",
-      },
-      {
-        to: "/settings/organization/billing",
-        labelKey: "admin.timeAndBilling",
-        icon: BanknoteIcon,
-        gate: "billing",
-      },
-    ],
-  },
-] as const;
-
 /**
  * Which part of the settings area a page belongs to: an organization page's
  * chrome also holds the organization's sections.
  */
 type SettingsArea = "account" | "organization";
 
-/** A navigation row: a link, or the shortcuts button's face. */
+/** A navigation row. */
 export const SETTINGS_NAV_ITEM_CLASS = cn(
   "hover:bg-sidebar-accent/60 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-hidden",
   "focus-visible:ring-ring focus-visible:ring-2",
@@ -242,95 +76,68 @@ export const SettingsShellLayout = ({
 /** The page column inside the content scroll area. */
 export const SettingsContent = ({ children }: { children: ReactNode }) => (
   <section className="flex min-w-0 flex-col">
-    {/* RowsPage owns its own width and insets. A page of sections whose
-        header asks for the reading column gets it; tables keep the wide one. */}
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-6 has-[>[data-settings-layout=sections]]:max-w-(--rows-max-width) has-[>[data-settings-layout=sections]]:gap-8 has-[>[data-settings-layout=sections]]:px-4 has-[>[data-slot=rows-page]]:px-0 has-[>[data-slot=rows-page]]:pt-4 has-[>[data-slot=rows-page]]:pb-0">
+    {/* Every page shares the reading column; a page whose header asks for a
+        table's room gets it. Both start at the same height. */}
+    <div className="mx-auto flex w-full max-w-(--rows-max-width) flex-col gap-8 px-4 py-6 has-[>[data-settings-layout=table]]:max-w-5xl md:has-[>[data-settings-layout=table]]:px-6">
       {children}
     </div>
   </section>
 );
 
-/** A navigation section as its pending phase draws it. */
-type PendingNavSection = {
-  id: string;
-  labelKey: PendingTextKey;
-  items: readonly {
-    to: string;
-    labelKey: PendingTextKey;
-    icon: LucideIcon;
-  }[];
-};
+/** The search field's place at the top of the navigation column. */
+export const SETTINGS_NAV_SEARCH_CLASS = "p-3 pb-0";
 
-type NavSectionSource =
-  typeof ACCOUNT_SECTION | (typeof ORGANIZATION_SECTIONS)[number];
+/** The phone's one line: the menu, then the button that opens the search. */
+export const SETTINGS_PHONE_MENU_CLASS = "flex items-center gap-2";
 
 // The rows a page's audience always sees: the gated rows depend on the
 // member's role and the organization's features, which the frame does not
 // know yet, so they join once the shell mounts.
-const ungatedSection = (section: NavSectionSource): PendingNavSection => {
-  const items: readonly NavSectionSource["items"][number][] = section.items;
+const PENDING_MENU = SETTINGS_MENU.map(({ entries, id, labelKey }) => {
+  const all: readonly SettingsMenuEntry[] = entries;
   return {
-    id: section.id,
-    labelKey: section.labelKey,
-    // `in` narrows each row to the ungated ones, whose labels the pending
-    // phase draws.
-    items: items.flatMap((item) => ("gate" in item ? [] : [item])),
+    id,
+    labelKey,
+    entries: all.flatMap((entry) => ("gate" in entry ? [] : [entry])),
   };
-};
+});
 
-const ACCOUNT_SECTION_PENDING = ungatedSection(ACCOUNT_SECTION);
-
-const ORGANIZATION_SECTIONS_PENDING = ORGANIZATION_SECTIONS.map(ungatedSection);
-
-/** A section's caption and rows before the shell mounts. */
-const SettingsNavSectionPending = ({
-  children,
-  section,
-}: {
-  section: PendingNavSection;
-  /** Rows after the section's links (the shortcuts button's face). */
-  children?: ReactNode;
-}) => (
-  <div className={SETTINGS_NAV_SECTION_CLASS}>
-    <div className={SETTINGS_NAV_SECTION_LABEL_CLASS}>
-      <PendingText barClassName="w-16" id={section.labelKey} />
-    </div>
-    {section.items.map((item) => {
-      const Icon = item.icon;
-      return (
-        <span className={SETTINGS_NAV_ITEM_CLASS} key={item.to}>
-          <Icon className="size-4" />
-          <span>
-            <PendingText barClassName="w-20" id={item.labelKey} />
-          </span>
-        </span>
-      );
-    })}
-    {children}
+/** The menu before the member is known: the rows its audience sees, at rest. */
+export const SettingsNavPending = ({ area }: { area: SettingsArea }) => (
+  <div className={SETTINGS_NAV_CLASS}>
+    {PENDING_MENU.filter(({ id }) => id === "you" || area === id).map(
+      ({ entries, id, labelKey }) => (
+        <div className={SETTINGS_NAV_SECTION_CLASS} key={id}>
+          <div className={SETTINGS_NAV_SECTION_LABEL_CLASS}>
+            <PendingText barClassName="w-16" id={labelKey} />
+          </div>
+          {entries.map((entry) => {
+            const Icon = SETTINGS_ENTRY_ICONS[entry.to];
+            return (
+              <span className={SETTINGS_NAV_ITEM_CLASS} key={entry.to}>
+                <Icon className="size-4" />
+                <span>
+                  <PendingText barClassName="w-20" id={entry.labelKey} />
+                </span>
+              </span>
+            );
+          })}
+        </div>
+      ),
+    )}
   </div>
 );
 
-/** The navigation before the member is known: the rows its audience sees. */
-const SettingsNavPending = ({ area }: { area: SettingsArea }) => (
-  <div className={SETTINGS_NAV_CLASS}>
-    <SettingsNavSectionPending section={ACCOUNT_SECTION_PENDING}>
-      <span className="block w-full">
-        <span className={SETTINGS_NAV_ITEM_CLASS}>
-          <KeyboardIcon className="size-4" />
-          <span>
-            <PendingText
-              barClassName="w-28"
-              id="navigation.shortcutsDialog.title"
-            />
-          </span>
-        </span>
-      </span>
-    </SettingsNavSectionPending>
-    {area === "organization" &&
-      ORGANIZATION_SECTIONS_PENDING.map((section) => (
-        <SettingsNavSectionPending key={section.id} section={section} />
-      ))}
-  </div>
+/** The phone's menu button before the member is known. */
+export const SettingsPhoneMenuPending = () => (
+  <ButtonFace
+    className="min-w-0 flex-1 justify-between"
+    size="default"
+    variant="outline"
+  >
+    <FaceLabelPending className="w-24" />
+    <ChevronDownIcon className="size-4 shrink-0" />
+  </ButtonFace>
 );
 
 /** The settings chrome with the page's pending view in its content column. */
@@ -343,17 +150,20 @@ const SettingsShellPending = ({
 }) => (
   <SettingsShellLayout
     mobileMenu={
-      <ButtonFace
-        className="w-full justify-between"
-        size="default"
-        variant="outline"
-      >
-        <FaceLabelPending className="w-24" />
-        <ChevronDownIcon className="size-4 shrink-0" />
-      </ButtonFace>
+      <div className={SETTINGS_PHONE_MENU_CLASS}>
+        <SettingsPhoneMenuPending />
+        <ButtonFace size="icon" variant="outline">
+          <SearchIcon />
+        </ButtonFace>
+      </div>
     }
     nav={
       <div className="h-full overflow-hidden">
+        <div className={SETTINGS_NAV_SEARCH_CLASS}>
+          <InputFace icon={<SearchIcon />}>
+            <PendingText barClassName="w-28" id="settings.menu.search" />
+          </InputFace>
+        </div>
         <SettingsNavPending area={area} />
       </div>
     }

@@ -49,7 +49,7 @@ type BrowserSiteNotesResponse = Awaited<
   ReturnType<NonNullable<ReturnType<typeof browserSiteNotesOptions>["queryFn"]>>
 >;
 
-type NotedBrowserSite = BrowserSiteNotesResponse["sites"][number];
+export type NotedBrowserSite = BrowserSiteNotesResponse["sites"][number];
 
 export type BrowserSiteNote = NotedBrowserSite["notes"][number];
 

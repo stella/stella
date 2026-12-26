@@ -106,6 +106,9 @@ const PURE_AUTOFIX = {
   // Validates the committed holiday snapshot against its recorded SHA-256 and
   // renders a typed table; the Python exporter is a separate manual refresh.
   holidays: "scripts/generate-holidays.ts",
+  // Computes from the pinned base map and CLDR packages; no network, clock or
+  // locale enters the table.
+  "nearby-countries": "scripts/generate-nearby-countries.ts",
   // Keys the committed statute-title projections and lists the shared ones;
   // `--refresh-inputs` re-projects a corpus export and is run by hand.
   "shared-subject-titles": "scripts/generate-shared-subject-titles.ts",

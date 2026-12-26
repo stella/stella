@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Vérifier les appareils connectés",
-    "actionNote": "Le bouton ouvre Paramètres › Sécurité sur cette connexion.",
+    "actionNote": "Le bouton ouvre Paramètres › Connexion sur cette connexion.",
     "body": "Quelqu'un vient de se connecter à votre compte depuis un nouvel appareil ou un nouvel emplacement.",
     "device": "Appareil",
     "deviceName": {
@@ -113,7 +113,7 @@
   },
   "securityAlert": {
     "action": "Vérifier les paramètres de sécurité",
-    "actionNote": "Le bouton ouvre Paramètres › Sécurité.",
+    "actionNote": "Le bouton ouvre Paramètres › Connexion.",
     "guidance": "Si vous êtes à l'origine de cette modification, aucune action n'est requise. Dans le cas contraire, ouvrez stella et vérifiez immédiatement vos paramètres de sécurité.",
     "organizationRoleElevated": {
       "body": "Votre rôle dans {organizationName} a été modifié en {role, select, owner {propriétaire} other {administrateur}}.",

@@ -8,7 +8,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
-  url: "http://localhost:3000/settings/organization/connections",
+  url: "http://localhost:3000/settings/organization/sharepoint",
 });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
@@ -21,8 +21,8 @@ const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
-const { OrganizationConnectionsPage } =
-  await import("./-organization.connections.page");
+const { OrganizationSharepointPage } =
+  await import("./-organization.sharepoint.page");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -83,7 +83,7 @@ const mount = (deployment: "offers" | "withholds" | "recovers") => {
     <QueryClientProvider client={queryClient}>
       <AuthenticatedUserProvider user={USER}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <OrganizationConnectionsPage />
+          <OrganizationSharepointPage />
         </IntlProvider>
       </AuthenticatedUserProvider>
     </QueryClientProvider>,
@@ -91,7 +91,7 @@ const mount = (deployment: "offers" | "withholds" | "recovers") => {
   return () => requests;
 };
 
-test("the organization's Connections page holds the SharePoint switch", async () => {
+test("the organization's SharePoint page holds the SharePoint switch", async () => {
   mount("offers");
 
   expect(
@@ -104,7 +104,7 @@ test("the organization's Connections page holds the SharePoint switch", async ()
   ).toBeNull();
 });
 
-test("the organization's Connections page says so where the deployment offers no SharePoint", async () => {
+test("the organization's SharePoint page says so where the deployment offers no SharePoint", async () => {
   mount("withholds");
 
   expect(

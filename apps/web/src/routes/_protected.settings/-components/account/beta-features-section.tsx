@@ -11,11 +11,11 @@ import { useDevStore } from "@/lib/dev-store";
 import { useFeatureEnrolment } from "@/queries/feature-enrolments";
 import {
   BETA_FEATURES,
-  BetaPageShell,
+  BetaFeaturesSectionShell,
   SELF_SERVE_BETA_FEATURES,
   SelfServeFeaturePanelsPending,
-} from "@/routes/_protected.settings/-account.beta.pending";
-import type { BetaFeature } from "@/routes/_protected.settings/-account.beta.pending";
+} from "@/routes/_protected.settings/-components/account/beta-features-section.pending";
+import type { BetaFeature } from "@/routes/_protected.settings/-components/account/beta-features-section.pending";
 
 type BetaFeatureToggleProps = {
   feature: BetaFeature;
@@ -165,15 +165,15 @@ function SelfServeFeaturePanels() {
   }
 }
 
-/** The beta page: its shell (`BetaPageShell`) with the live toggles. */
-export function BetaFeaturesPage() {
+/** The beta features (`BetaFeaturesSectionShell`) with their live toggles. */
+export function BetaFeaturesSection() {
   const workflowsPreview = useDevStore((s) => s.workflowsPreview);
   const setWorkflowsPreview = useDevStore((s) => s.setWorkflowsPreview);
   const inboxPreview = useDevStore((s) => s.inboxPreview);
   const setInboxPreview = useDevStore((s) => s.setInboxPreview);
 
   return (
-    <BetaPageShell
+    <BetaFeaturesSectionShell
       inbox={
         <BetaFeatureToggle
           checked={inboxPreview}

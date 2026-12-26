@@ -5,9 +5,11 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { ensureMemberPermission } from "@/lib/auth-queries";
 import { loadCallerFeature } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
-import { pageTitle } from "@/lib/page-title";
 import { ensureRouteInfiniteQueryData } from "@/lib/react-query";
-import { routePresentation } from "@/routes/-route-presentation";
+import {
+  settingsPageTitle,
+  settingsPresentation,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 import {
   INITIAL_MEMORY_STATUSES,
   memoriesOptions,
@@ -30,11 +32,7 @@ export const Route = createFileRoute("/_protected/settings/account/memory")({
     return { activeOrganizationId: context.user.activeOrganizationId };
   },
   staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "memory.pageTitle",
-      to: "/settings/account/memory",
-    }),
+    presentation: settingsPresentation("/settings/account/memory"),
   },
   loader: async ({ context }) => {
     const admission = await loadCallerFeature({
@@ -76,7 +74,9 @@ export const Route = createFileRoute("/_protected/settings/account/memory")({
       throw redirect({ to: "/settings/account/profile", replace: true });
     }
   },
-  head: () => ({ meta: [{ title: pageTitle("memory.pageTitle") }] }),
+  head: () => ({
+    meta: [{ title: settingsPageTitle("/settings/account/memory") }],
+  }),
   component: MemoryPage,
   pendingComponent: MemoryPending,
 });

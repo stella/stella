@@ -188,6 +188,18 @@ first level they take in at a glance, and it is short.
   that changes the decision (an expired certificate, a cost, a wrong
   recipient, where speech is processed) moves up to level one when it
   applies. [review]
+- **A complete list is not a useful list to pick from.** Order it by what this
+  person will probably pick: what is chosen first, then a handful of likely
+  ones (countries: the neighbours of the firm's own; languages: the ones in
+  use, then English), and everything else only through search. A Czech firm
+  sees Slovakia, Poland, Germany and Austria, not Afghanistan and Åland
+  Islands. The alphabet is right when people look up a name they know in a
+  list of their own things (members, contacts). [test:
+  apps/web/src/lib/likely-first.logic.test.ts,
+  apps/web/src/features/organization/components/jurisdiction-picker.dom.test.tsx]
+- **The same place has one name.** The breadcrumb, the menu entry and the page
+  title use the same word. [test:
+  apps/web/src/routes/_protected.settings/-components/settings-shell/settings-names.dom.test.tsx]
 
 ## Screens that feel finished
 

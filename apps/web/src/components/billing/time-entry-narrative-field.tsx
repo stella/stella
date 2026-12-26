@@ -5,14 +5,6 @@ import { useTranslations } from "use-intl";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
 import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
-import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-} from "@stll/ui/combobox";
 import { useLatestCallback } from "@stll/ui/effects";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
@@ -21,11 +13,9 @@ import { stellaToast } from "@stll/ui/toast";
 import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import { SavedTimeNarratives } from "@/components/billing/saved-time-narratives";
 import type { useBlockingSubmission } from "@/components/blocking-form";
-import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic";
+import { LanguageCombobox } from "@/components/language-combobox";
 import {
   languagePickerOptions,
-  languagePickerTag,
-  matchesLanguagePickerOption,
   selectedLanguagePickerOption,
 } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
@@ -175,39 +165,17 @@ export const TimeEntryNarrativeField = ({
       )}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-language`}>{tCommon("language")}</Label>
-        <Combobox<LanguagePickerOption>
+        <LanguageCombobox
           {...languagePicker}
-          autoHighlight
-          filter={matchesLanguagePickerOption}
-          isItemEqualToValue={(a, b) => a.code === b.code}
-          items={languageOptions}
-          itemToStringLabel={(item) => item.label}
+          clearable
+          id={`${id}-language`}
           onValueChange={(option) => onLanguageChange(option?.code ?? null)}
+          options={languageOptions}
+          placeholder={t("translate.dialog.selectPlaceholder")}
+          showCode
+          used={[savedLanguage]}
           value={selectedLanguage}
-        >
-          <ComboboxInput
-            id={`${id}-language`}
-            placeholder={t("translate.dialog.selectPlaceholder")}
-            showClear
-            triggerLabel={t("common.showOptions")}
-            clearLabel={t("common.clearSelection")}
-          />
-          <ComboboxPopup>
-            <ComboboxList>
-              {(item: LanguagePickerOption) => (
-                <ComboboxItem key={item.code} value={item}>
-                  {item.label}
-                  <span className="text-muted-foreground ms-2">
-                    {languagePickerTag(item.code)}
-                  </span>
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-            <ComboboxEmpty>
-              {t("translate.dialog.noLanguagesFound")}
-            </ComboboxEmpty>
-          </ComboboxPopup>
-        </Combobox>
+        />
       </div>
     </div>
   );
