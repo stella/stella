@@ -793,7 +793,10 @@
     ],
     "Test environment tooling": ["**"],
     "Test retry script": ["scripts/**"],
-    "Test CI failure digest": ["scripts/**"],
+    "Test CI failure digest": [
+      "scripts/**",
+      "packages/concurrency/src/schedule-timeout.ts"
+    ],
     "Test base image pull script": [
       "scripts/**",
       "**/Dockerfile",

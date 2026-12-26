@@ -2,7 +2,7 @@
 import { Result, TaggedError } from "better-result";
 import { eq, sql } from "drizzle-orm";
 
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 
 import { abortTransaction, type ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -84,7 +84,7 @@ type WithDeferredDocumentSourceOwnershipOptions<T> = {
   signal?: AbortSignal;
   timeoutMs: number;
   /** Starts the deadline timer; tests inject one to fire it at a chosen point. */
-  scheduleTimeout?: WithTimeoutScheduler;
+  scheduleTimeout?: ScheduleTimeout;
   /**
    * The generation an earlier ownership claimed the decision under; a merge
    * completed since then makes that claim's snapshot stale.
