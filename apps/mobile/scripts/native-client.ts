@@ -159,9 +159,22 @@ const build = async (platform: NativePlatform, device: string) => {
     "--clean",
     "--platform",
     platform,
+    ...(platform === "ios" ? ["--no-install"] : []),
   ]);
   if (prebuilt !== 0) {
     return prebuilt;
+  }
+  if (platform === "ios") {
+    // Match the release build. Expo prebuild needs Bun, but the Podfile's
+    // autolinking and the Node path recorded for Xcode need real Node.
+    const installed = await runInApp([
+      "pod",
+      "install",
+      "--project-directory=ios",
+    ]);
+    if (installed !== 0) {
+      return installed;
+    }
   }
   return await runInApp([
     "bunx",
@@ -171,6 +184,7 @@ const build = async (platform: NativePlatform, device: string) => {
     "--device",
     device,
     "--no-bundler",
+    ...(platform === "ios" ? ["--no-install"] : []),
   ]);
 };
 
