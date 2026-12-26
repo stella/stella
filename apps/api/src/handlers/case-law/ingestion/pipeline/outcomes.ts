@@ -150,19 +150,19 @@ export type ProcessResult =
       rawWriteFailure?: RawWriteFailureKind;
     };
 
+export type StoredIdentityConflictResult = {
+  status: typeof PROCESS_DECISION_STATUS.IDENTITY_CONFLICT;
+  inserted: false;
+  sourceDocumentId: string;
+  ownerDecisionId?: SafeId<"caseLawDecision">;
+};
+
 /**
  * Stored-raw replay can also end with a typed identity conflict when adopting
  * a publisher document id already held or claimed by another decision of the
  * same source.
  */
-export type StoredProcessResult =
-  | ProcessResult
-  | {
-      status: typeof PROCESS_DECISION_STATUS.IDENTITY_CONFLICT;
-      inserted: false;
-      sourceDocumentId: string;
-      ownerDecisionId?: SafeId<"caseLawDecision">;
-    };
+export type StoredProcessResult = ProcessResult | StoredIdentityConflictResult;
 
 /**
  * Why a raw-source write did not land: the failure's own tag, or `thrown`

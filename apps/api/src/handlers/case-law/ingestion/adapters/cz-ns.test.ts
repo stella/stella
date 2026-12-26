@@ -772,7 +772,33 @@ describe("a row the court lists without its stored identity is recaptured by doc
       metadata: {},
     });
 
-    expect(replayed).toEqual({ type: "parsed", result: decision });
+    expect(replayed).toEqual({
+      type: "parsed",
+      result: decision,
+      adoptedSourceDocumentId: decision.sourceDocumentId,
+    });
+  });
+
+  test("a legacy row with a lowercase id in its stored URL adopts the crawl's uppercase spelling", async () => {
+    const served = await servePublisher();
+    const decision = await crawled();
+    const lowerUnid = LISTED_ROW.unid.toLowerCase();
+    const lowerUrl = (url: string | undefined) =>
+      (url ?? "").replace(LISTED_ROW.unid, () => lowerUnid);
+
+    const replayed = await czNsAdapter.reparseStoredRaw?.(
+      legacyRow(decision, served, {
+        sourceDocumentId: null,
+        sourceUrl: lowerUrl(decision.sourceUrl),
+        documentUrl: lowerUrl(decision.documentUrl),
+      }),
+    );
+
+    expect(replayed).toMatchObject({
+      type: "parsed",
+      adoptedSourceDocumentId: LISTED_ROW.unid.toUpperCase(),
+      result: { sourceDocumentId: LISTED_ROW.unid.toUpperCase() },
+    });
   });
 
   test("a legacy row with an empty id column adopts the id from its stored URLs", async () => {

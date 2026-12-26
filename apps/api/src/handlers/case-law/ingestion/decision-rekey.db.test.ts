@@ -313,8 +313,6 @@ if (!databaseUrl || !runPostgresTests) {
             throw new TypeError("One source's twins have no foreign owner");
           case DECISION_IDENTITY_OUTCOME.ABSORBED:
             throw new TypeError("No twin is retired here");
-          case DECISION_IDENTITY_OUTCOME.IDENTITY_CONFLICT:
-            throw new TypeError("No stored row conflict here");
           default:
             identity satisfies never;
             throw new TypeError("Unhandled identity outcome");

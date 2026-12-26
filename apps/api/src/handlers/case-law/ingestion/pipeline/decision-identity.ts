@@ -1419,21 +1419,6 @@ const claimedDecisionIdsOf = (
   ),
 ];
 
-/**
- * Decide which decision this observation writes, and reserve its publisher
- * identities for it, in one transaction.
- *
- * Lock exact and repair-only identities before slow raw/corpus work. Exact
- * publisher aliases are reserved below. A heuristic repair alias may adopt
- * an existing owner, but is never claimed when absent: otherwise two normal
- * identified rows with the same degraded fingerprint could collapse.
- *
- * A decision another source owns is answered as `FOREIGN_OWNER` before
- * anything is bound or reserved: an observation never writes it.
- *
- * A row removed or changed after the read that matched it is answered as
- * `EXISTING_ROW_CHANGED`; `resolveDecisionIdentityTx` then resolves again.
- */
 const conflictingStoredAdoptionTx = async (
   tx: Transaction,
   {
@@ -1442,11 +1427,11 @@ const conflictingStoredAdoptionTx = async (
     sourceDocumentId,
   }: {
     sourceId: SafeId<"caseLawSource">;
-    storedDecisionId: SafeId<"caseLawDecision"> | undefined;
+    storedDecisionId: SafeId<"caseLawDecision">;
     sourceDocumentId: string | undefined;
   },
 ) => {
-  if (storedDecisionId === undefined || sourceDocumentId === undefined) {
+  if (sourceDocumentId === undefined) {
     return null;
   }
   const storedRow = await findIdentityRowTx(tx, {
@@ -1499,6 +1484,21 @@ const bindCanonicalSourceDocumentIdTx = async (
     );
 };
 
+/**
+ * Decide which decision this observation writes, and reserve its publisher
+ * identities for it, in one transaction.
+ *
+ * Lock exact and repair-only identities before slow raw/corpus work. Exact
+ * publisher aliases are reserved below. A heuristic repair alias may adopt
+ * an existing owner, but is never claimed when absent: otherwise two normal
+ * identified rows with the same degraded fingerprint could collapse.
+ *
+ * A decision another source owns is answered as `FOREIGN_OWNER` before
+ * anything is bound or reserved: an observation never writes it.
+ *
+ * A row removed or changed after the read that matched it is answered as
+ * `EXISTING_ROW_CHANGED`; `resolveDecisionIdentityTx` then resolves again.
+ */
 const resolveDecisionIdentityOnceTx = async (
   tx: Transaction,
   {
@@ -1515,15 +1515,6 @@ const resolveDecisionIdentityOnceTx = async (
   }: ResolveDecisionIdentityOptions,
 ) => {
   await lockSourceIdentitiesTx(tx, sourceId, sourceIdentityCandidates);
-
-  const conflict = await conflictingStoredAdoptionTx(tx, {
-    sourceId,
-    storedDecisionId,
-    sourceDocumentId: observed.sourceDocumentId,
-  });
-  if (conflict !== null) {
-    return conflict;
-  }
 
   // One row per candidate at most (the identity key is unique), and
   // `observeDecision` caps the candidates: overflow is a broken invariant.
@@ -1758,6 +1749,42 @@ export const resolveDecisionIdentityTx = async (
   options: ResolveDecisionIdentityOptions,
 ): Promise<DecisionIdentityResolution> =>
   await resolveDecisionIdentityFromPassTx(tx, options, 1);
+
+type ResolveStoredDecisionIdentityOptions = Omit<
+  ResolveDecisionIdentityOptions,
+  "storedDecisionId"
+> & {
+  storedDecisionId: SafeId<"caseLawDecision">;
+};
+
+export type StoredDecisionIdentityResolution =
+  | DecisionIdentityResolution
+  | NonNullable<Awaited<ReturnType<typeof conflictingStoredAdoptionTx>>>;
+
+/**
+ * Resolve identity for a stored-raw replay: under the source-identity lock,
+ * refuse to bind an adopted publisher document id onto a null-id stored row
+ * when another decision of the same source already holds or claims it.
+ */
+export const resolveStoredDecisionIdentityTx = async (
+  tx: Transaction,
+  options: ResolveStoredDecisionIdentityOptions,
+): Promise<StoredDecisionIdentityResolution> => {
+  await lockSourceIdentitiesTx(
+    tx,
+    options.sourceId,
+    options.sourceIdentityCandidates,
+  );
+  const conflict = await conflictingStoredAdoptionTx(tx, {
+    sourceId: options.sourceId,
+    storedDecisionId: options.storedDecisionId,
+    sourceDocumentId: options.observed.sourceDocumentId,
+  });
+  if (conflict !== null) {
+    return conflict;
+  }
+  return await resolveDecisionIdentityFromPassTx(tx, options, 1);
+};
 
 /**
  * The publisher document id a write stores for a decision: the observed one

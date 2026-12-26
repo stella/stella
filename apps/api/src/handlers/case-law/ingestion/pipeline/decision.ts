@@ -27,6 +27,7 @@ import {
   DECISION_IDENTITY_OUTCOME,
   observeDecision,
   resolveDecisionIdentityTx,
+  resolveStoredDecisionIdentityTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type {
   DecisionIdentity,
@@ -69,6 +70,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type {
   ProcessResult,
+  StoredIdentityConflictResult,
   StoredProcessResult,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
@@ -632,41 +634,98 @@ const absorbedStep = (
   }
 };
 
+type AttemptIdentityResolver<
+  TConflict extends StoredIdentityConflictResult = never,
+> = (
+  options: ResolveAttemptIdentityOptions,
+  observation: ObservedDecision,
+) => Promise<
+  | DecisionIdentity
+  | { type: typeof SETTLED_BEFORE_WRITE; step: AttemptStep | TConflict }
+>;
+
+const settleResolvedIdentity = (
+  identity: Awaited<ReturnType<typeof resolveDecisionIdentityTx>>,
+  inputProvenance: ProcessDecisionAttemptOptions["inputProvenance"],
+):
+  | DecisionIdentity
+  | { type: typeof SETTLED_BEFORE_WRITE; step: AttemptStep } => {
+  switch (identity.type) {
+    case DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER:
+      return {
+        type: SETTLED_BEFORE_WRITE,
+        step:
+          identity.redactedAt === null
+            ? {
+                status: FOREIGN_OWNER,
+                decisionId: identity.decisionId,
+                ownerSourceId: identity.ownerSourceId,
+              }
+            : COMPLETE_TAKEN_DOWN,
+      };
+    case DECISION_IDENTITY_OUTCOME.ABSORBED:
+      return {
+        type: SETTLED_BEFORE_WRITE,
+        step: absorbedStep(inputProvenance),
+      };
+    case DECISION_IDENTITY_OUTCOME.RESOLVED:
+      return identity;
+    default:
+      identity satisfies never;
+      return panic("Unhandled decision identity outcome");
+  }
+};
+
 /**
  * The decision the attempt writes, or the step that ends it before any raw
  * payload or row is written: the identity names a decision another source
  * owns, which completes quietly when that decision was erased, or the
  * document is a retired twin.
  */
-const resolveAttemptIdentity = async (
-  {
-    scopedDb,
-    sourceId,
-    statedEcliIdentity,
-    inputProvenance,
-  }: ResolveAttemptIdentityOptions,
-  observation: ObservedDecision,
-): Promise<
-  DecisionIdentity | { type: typeof SETTLED_BEFORE_WRITE; step: AttemptStep }
-> => {
+const resolveAttemptIdentity: AttemptIdentityResolver = async (
+  { scopedDb, sourceId, statedEcliIdentity, inputProvenance },
+  observation,
+) => {
+  const proposedDecisionId = createSafeId<"caseLawDecision">();
+  const identity = await scopedDb(
+    async (tx) =>
+      await resolveDecisionIdentityTx(tx, {
+        ...observation,
+        sourceId,
+        statedEcliIdentity,
+        proposedDecisionId,
+        storedDecisionId: provenanceDecisionId(inputProvenance),
+      }),
+  );
+  return settleResolvedIdentity(identity, inputProvenance);
+};
+
+const resolveStoredAttemptIdentity: AttemptIdentityResolver<
+  StoredIdentityConflictResult
+> = async (
+  { scopedDb, sourceId, statedEcliIdentity, inputProvenance },
+  observation,
+) => {
+  if (inputProvenance.type !== "stored") {
+    return panic("Stored identity resolver requires stored input provenance");
+  }
   const proposedDecisionId = createSafeId<"caseLawDecision">();
   const resolved = await Result.tryPromise({
     try: async () =>
       await scopedDb(
         async (tx) =>
-          await resolveDecisionIdentityTx(tx, {
+          await resolveStoredDecisionIdentityTx(tx, {
             ...observation,
             sourceId,
             statedEcliIdentity,
             proposedDecisionId,
-            storedDecisionId: provenanceDecisionId(inputProvenance),
+            storedDecisionId: inputProvenance.decisionId,
           }),
       ),
     catch: (cause: unknown) => cause,
   });
   if (resolved.isErr()) {
     if (
-      inputProvenance.type === "stored" &&
       observation.observed.sourceDocumentId !== undefined &&
       isPgConstraintError(
         resolved.error,
@@ -686,40 +745,18 @@ const resolveAttemptIdentity = async (
     throw resolved.error;
   }
   const identity = resolved.value;
-  switch (identity.type) {
-    case DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER:
-      return {
-        type: SETTLED_BEFORE_WRITE,
-        step:
-          identity.redactedAt === null
-            ? {
-                status: FOREIGN_OWNER,
-                decisionId: identity.decisionId,
-                ownerSourceId: identity.ownerSourceId,
-              }
-            : COMPLETE_TAKEN_DOWN,
-      };
-    case DECISION_IDENTITY_OUTCOME.ABSORBED:
-      return {
-        type: SETTLED_BEFORE_WRITE,
-        step: absorbedStep(inputProvenance),
-      };
-    case DECISION_IDENTITY_OUTCOME.IDENTITY_CONFLICT:
-      return {
-        type: SETTLED_BEFORE_WRITE,
-        step: {
-          status: PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
-          inserted: false,
-          sourceDocumentId: identity.sourceDocumentId,
-          ownerDecisionId: identity.ownerDecisionId,
-        },
-      };
-    case DECISION_IDENTITY_OUTCOME.RESOLVED:
-      return identity;
-    default:
-      identity satisfies never;
-      return panic("Unhandled decision identity outcome");
+  if (identity.type === DECISION_IDENTITY_OUTCOME.IDENTITY_CONFLICT) {
+    return {
+      type: SETTLED_BEFORE_WRITE,
+      step: {
+        status: PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
+        inserted: false,
+        sourceDocumentId: identity.sourceDocumentId,
+        ownerDecisionId: identity.ownerDecisionId,
+      },
+    };
   }
+  return settleResolvedIdentity(identity, inputProvenance);
 };
 
 /** Prepare the source's date projection before any payload or metadata plan. */
@@ -846,7 +883,9 @@ const abandonsStagedRaw = (status: DecisionRowWriteStatus): boolean =>
  * the caller reconciles by running the attempt again, or a decision another
  * source owns, which the caller settles by the input's provenance.
  */
-const runDecisionAttempt = async (
+const runDecisionAttempt = async <
+  TConflict extends StoredIdentityConflictResult = never,
+>(
   {
     adapterKey,
     metadataUrlSchema,
@@ -878,7 +917,8 @@ const runDecisionAttempt = async (
     storedRederivation,
   }: ProcessDecisionAttemptOptions,
   incomingObservation: ObservedDecision,
-): Promise<Result<AttemptStep, unknown>> => {
+  resolveIdentity: AttemptIdentityResolver<TConflict>,
+): Promise<Result<AttemptStep | TConflict, unknown>> => {
   // Opened before the read below that proves the decision is not erased, so
   // every raw write this attempt makes starts within the window of that
   // read, and an erasure's settled sweep comes after all of them.
@@ -887,7 +927,7 @@ const runDecisionAttempt = async (
     attempted: false,
   };
 
-  const identity = await resolveAttemptIdentity(
+  const identity = await resolveIdentity(
     { scopedDb, sourceId, statedEcliIdentity, inputProvenance },
     incomingObservation,
   );
@@ -1150,9 +1190,12 @@ const parkUnstatedCourt = async (
  * A contention a phase reports is reconciled once, by running the attempt
  * again; on that retry it holds the page's cursor instead.
  */
-const processDecisionAttempt = async (
+const processDecisionAttempt = async <
+  TConflict extends StoredIdentityConflictResult = never,
+>(
   options: ProcessDecisionAttemptOptions,
-): Promise<Result<StoredProcessResult, unknown>> => {
+  resolveIdentity: AttemptIdentityResolver<TConflict>,
+): Promise<Result<ProcessResult | TConflict, unknown>> => {
   options.signal?.throwIfAborted();
   if (options.adapterKey === ADAPTER_KEYS.CZ_ISIR) {
     const proceeding = czIsirProceedingFromMetadata(options.input.metadata);
@@ -1204,7 +1247,7 @@ const processDecisionAttempt = async (
   }
   const attempted =
     (await settleHeldDecisionRecord(options, observation)) ??
-    (await runDecisionAttempt(options, observation));
+    (await runDecisionAttempt(options, observation, resolveIdentity));
   if (attempted.isErr()) {
     return attempted;
   }
@@ -1236,13 +1279,18 @@ const processDecisionAttempt = async (
       reason: PROCESS_DECISION_RETRY_REASON.CONTENTION,
     });
   }
-  return await processDecisionAttempt({
-    ...options,
-    contentionReconciliation: CONTENTION_RECONCILIATION.RETRY,
-  });
+  return await processDecisionAttempt(
+    {
+      ...options,
+      contentionReconciliation: CONTENTION_RECONCILIATION.RETRY,
+    },
+    resolveIdentity,
+  );
 };
 
-const processDecisionFromInput = async (
+const processDecisionFromInput = async <
+  TConflict extends StoredIdentityConflictResult = never,
+>(
   {
     refresh = DECISION_REFRESH.WHEN_SOURCE_CHANGED,
     corpus = caseLawCorpusDependencies(),
@@ -1253,10 +1301,11 @@ const processDecisionFromInput = async (
   }: ProcessDecisionOptions & {
     inputProvenance: ProcessDecisionAttemptOptions["inputProvenance"];
   },
+  resolveIdentity: AttemptIdentityResolver<TConflict>,
   resolveSourceContract: SourceContractResolver = createSourceContractResolver(
     options.scopedDb,
   ),
-): Promise<Result<StoredProcessResult, unknown>> => {
+): Promise<Result<ProcessResult | TConflict, unknown>> => {
   const {
     adapterKey,
     metadataUrlSchema,
@@ -1275,22 +1324,25 @@ const processDecisionFromInput = async (
             try: async () => await readTestFingerprint(key, owner),
             catch: (cause) => cause,
           });
-  const attempted = await processDecisionAttempt({
-    ...options,
-    adapterKey,
-    metadataUrlSchema,
-    retention,
-    sourceFingerprintVersion,
-    sourceFingerprintFromStoredRaw: readStoredFingerprint,
-    statedEcliIdentity,
-    languageIdentity,
-    heldDecisionAttachment,
-    ...(datePolicy === undefined ? {} : { datePolicy }),
-    contentionReconciliation: CONTENTION_RECONCILIATION.INITIAL,
-    refresh,
-    corpus,
-    judges,
-  });
+  const attempted = await processDecisionAttempt(
+    {
+      ...options,
+      adapterKey,
+      metadataUrlSchema,
+      retention,
+      sourceFingerprintVersion,
+      sourceFingerprintFromStoredRaw: readStoredFingerprint,
+      statedEcliIdentity,
+      languageIdentity,
+      heldDecisionAttachment,
+      ...(datePolicy === undefined ? {} : { datePolicy }),
+      contentionReconciliation: CONTENTION_RECONCILIATION.INITIAL,
+      refresh,
+      corpus,
+      judges,
+    },
+    resolveIdentity,
+  );
   if (citationArrivals === CITATION_ARRIVAL_DRAIN_OWNER.DECISION) {
     // Whatever the outcome: a write that committed enqueued its arrivals,
     // and the queue is empty otherwise, which the drain reads without the
@@ -1314,28 +1366,17 @@ const processDecisionFromInput = async (
   return attempted;
 };
 
-const expectNonStoredProcessResult = (
-  outcome: Result<StoredProcessResult, unknown>,
-): Result<ProcessResult, unknown> =>
-  outcome.map((value) => {
-    if (value.status === PROCESS_DECISION_STATUS.IDENTITY_CONFLICT) {
-      return panic("Identity conflict is only returned for stored provenance");
-    }
-    return value;
-  });
-
 export const processDecision = async (
   options: ProcessDecisionOptions,
   resolveSourceContract?: SourceContractResolver,
 ): Promise<Result<ProcessResult, unknown>> =>
-  expectNonStoredProcessResult(
-    await processDecisionFromInput(
-      {
-        ...options,
-        inputProvenance: { type: "observation" },
-      },
-      resolveSourceContract,
-    ),
+  await processDecisionFromInput(
+    {
+      ...options,
+      inputProvenance: { type: "observation" },
+    },
+    resolveAttemptIdentity,
+    resolveSourceContract,
   );
 
 type ProcessStoredDecisionOptions = Omit<ProcessDecisionOptions, "refresh"> & {
@@ -1354,6 +1395,7 @@ export const processStoredDecision = async (
       refresh: DECISION_REFRESH.ALWAYS,
       inputProvenance: { type: "stored", sourceRawS3Key, decisionId },
     },
+    resolveStoredAttemptIdentity,
     resolveSourceContract,
   );
 
@@ -1367,13 +1409,12 @@ export const processRecoveredDecision = async (
   },
   resolveSourceContract?: SourceContractResolver,
 ): Promise<Result<ProcessResult, unknown>> =>
-  expectNonStoredProcessResult(
-    await processDecisionFromInput(
-      {
-        ...options,
-        refresh: DECISION_REFRESH.ALWAYS,
-        inputProvenance: { type: "recovery", fence },
-      },
-      resolveSourceContract,
-    ),
+  await processDecisionFromInput(
+    {
+      ...options,
+      refresh: DECISION_REFRESH.ALWAYS,
+      inputProvenance: { type: "recovery", fence },
+    },
+    resolveAttemptIdentity,
+    resolveSourceContract,
   );

@@ -1051,9 +1051,15 @@ const listedRowOfStoredRaw = (raw: string): CzNsListingRow | null => {
   return isCzNsListingRow(parsed) ? parsed : null;
 };
 
+/**
+ * Domino's crawl writes 32-hex universal ids in uppercase; adopt into the same
+ * canonical spelling so lock keys, owner lookups, and the unique index match.
+ */
+const canonicalCzNsUnid = (unid: string): string => unid.toUpperCase();
+
 /** Domino prints a universal id in either case; it names the same document. */
 const sameUnid = (left: string, right: string): boolean =>
-  left.toUpperCase() === right.toUpperCase();
+  canonicalCzNsUnid(left) === canonicalCzNsUnid(right);
 
 /** The docket a row is stored under: the first of a legacy joined label. */
 const storedPrimaryDocket = (stored: StoredRawReparseInput): string =>
@@ -1117,7 +1123,10 @@ const reparseFromListedRow = ({
     };
   }
   const result = buildCzNsDecisionFromPages({
-    row: listed,
+    row:
+      stored.sourceDocumentId === null
+        ? { ...listed, unid: canonicalCzNsUnid(listed.unid) }
+        : listed,
     webHtml: parts.webHtml,
     printHtml: parts.printHtml,
   });
@@ -1136,6 +1145,9 @@ const reparseFromListedRow = ({
       sourceRaw: raw,
       sourceRawContentType: stored.contentType ?? undefined,
     },
+    ...(stored.sourceDocumentId === null
+      ? { adoptedSourceDocumentId: result.sourceDocumentId }
+      : {}),
     // A legacy joined label ("1 Cdo 1/2026, 1 Cdo 2/2026") or the docket
     // before a sibling suffix is an older spelling of the listed docket.
     ...(result.caseNumber === stored.caseNumber
@@ -1208,7 +1220,10 @@ const reparseStoredRaw = (
   }
   const result = buildCzNsDecisionFromPages({
     row: {
-      unid: held.unid,
+      unid:
+        stored.sourceDocumentId === null
+          ? canonicalCzNsUnid(held.unid)
+          : held.unid,
       caseNumber: stored.caseNumber,
       additionalCaseNumbers:
         additionalCaseNumbers.type === "valid"

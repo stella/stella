@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   EMPTY_AST,
+  encodeSourceRawEnvelope,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   STORED_RAW_REPARSE_REJECTION,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -15,6 +17,11 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
+import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  PROCESS_DECISION_RETRY_REASON,
+  PROCESS_DECISION_STATUS,
+} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   CASE_LAW_REPLAY_SCOPE,
   REPLAY_ROW_OUTCOME,
@@ -158,6 +165,7 @@ if (!databaseUrl || !enabled) {
       adapter,
       write,
       onlyIds,
+      raw = LEGACY_RAW,
     }: {
       sourceId: SafeId<"caseLawSource">;
       adapter: SourceAdapter;
@@ -166,6 +174,7 @@ if (!databaseUrl || !enabled) {
         SafeId<"caseLawDecision">,
         ...SafeId<"caseLawDecision">[],
       ];
+      raw?: Uint8Array;
     }) => {
       const sourceLease = write
         ? await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })
@@ -183,7 +192,7 @@ if (!databaseUrl || !enabled) {
             onlyIds === undefined
               ? CASE_LAW_REPLAY_SCOPE.SOURCE
               : { type: "decisions", decisionIds: onlyIds },
-          readStoredRaw: async () => await Promise.resolve(LEGACY_RAW),
+          readStoredRaw: async () => await Promise.resolve(raw),
           sourceLease,
           bound: { type: "at-most", limit: 10 },
           pageSize: 10,
@@ -375,6 +384,172 @@ if (!databaseUrl || !enabled) {
         ).toBe(1);
       }
       expect(await readRowSnapshot(heldRowId)).toBe(heldBefore);
+    });
+
+    test("lowercase URL id adopts in the crawl's uppercase spelling and detects an uppercase holder as conflict", async () => {
+      const sourceId = await createSource();
+      const firstId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_A.toLowerCase(),
+      });
+
+      const applied = await runReplay({
+        sourceId,
+        adapter: czNsAdapter,
+        write: true,
+        onlyIds: [firstId],
+      });
+      expect(applied.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(1);
+
+      const [bound] = await db
+        .select({ sourceDocumentId: caseLawDecisions.sourceDocumentId })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, firstId));
+      expect(bound?.sourceDocumentId).toBe(UNID_A);
+
+      const secondId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_A.toLowerCase(),
+      });
+      const secondBefore = await readRowSnapshot(secondId);
+
+      for (const write of [false, true]) {
+        const report = await runReplay({
+          sourceId,
+          adapter: czNsAdapter,
+          write,
+          onlyIds: [secondId],
+        });
+        expect(report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+        expect(
+          report.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
+        ).toBe(1);
+      }
+      expect(await readRowSnapshot(secondId)).toBe(secondBefore);
+    });
+
+    test("an enveloped null-id row adopts the listing row's id on the same row", async () => {
+      const sourceId = await createSource();
+      const rowId = createSafeId<"caseLawDecision">();
+      const envelope = new TextEncoder().encode(
+        encodeSourceRawEnvelope({
+          detail: DETAIL_HTML,
+          print: PRINT_HTML,
+          listing: JSON.stringify({
+            unid: UNID_A.toLowerCase(),
+            caseNumber: "21 Cdo 100/2024",
+          }),
+        }),
+      );
+      await db.insert(caseLawDecisions).values({
+        id: rowId,
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        court: "Nejvyšší soud",
+        country: "CZE",
+        language: "cs",
+        sourceDocumentId: null,
+        sourceUrl: urlFor(UNID_A),
+        documentUrl: urlFor(UNID_A),
+        sourceRawS3Key: `case-law/raw/${sourceId}/envelope/${rowId}`,
+        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+        sourceHash: "0".repeat(64),
+        sourceHashVersion: 0,
+        parserVersion: 1,
+        fulltext: "Old stored text",
+        documentAst: EMPTY_AST,
+        metadata: {},
+      });
+
+      const preview = await runReplay({
+        sourceId,
+        adapter: czNsAdapter,
+        write: false,
+        onlyIds: [rowId],
+        raw: envelope,
+      });
+      expect(preview.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY]).toBe(1);
+
+      const applied = await runReplay({
+        sourceId,
+        adapter: czNsAdapter,
+        write: true,
+        onlyIds: [rowId],
+        raw: envelope,
+      });
+      expect(applied.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(1);
+
+      const [bound] = await db
+        .select({ sourceDocumentId: caseLawDecisions.sourceDocumentId })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, rowId));
+      expect(bound?.sourceDocumentId).toBe(UNID_A);
+    });
+
+    test("recovery provenance on a null-id row whose id another row holds keeps origin/main contention behavior", async () => {
+      const sourceId = await createSource();
+      const holderId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_A,
+        unidInUrl: UNID_A,
+      });
+      await db.insert(caseLawDecisionSourceIdentities).values({
+        sourceId,
+        sourceDocumentId: UNID_A,
+        decisionId: holderId,
+      });
+      const nullRowId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: UNID_A,
+      });
+
+      const reparsed = await czNsAdapter.reparseStoredRaw?.({
+        raw: LEGACY_RAW,
+        contentType: "text/html",
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        language: "cs",
+        court: "Nejvyšší soud",
+        ecli: null,
+        decisionDate: null,
+        decisionType: null,
+        sourceUrl: urlFor(UNID_A),
+        documentUrl: urlFor(UNID_A),
+        metadata: {},
+      });
+      if (reparsed?.type !== "parsed") {
+        throw new TypeError("Expected cz-ns reparseStoredRaw to parse");
+      }
+
+      const outcome = await processRecoveredDecision({
+        sourceId,
+        scopedDb,
+        input: reparsed.result,
+        observedAt: new Date("2026-12-26T10:00:00Z"),
+        observationOrder: 10n,
+        fence: {
+          decisionId: nullRowId,
+          sourceDocumentId: UNID_A,
+          sourceObservationOrder: null,
+          sourceHash: "0".repeat(64),
+          sourceHashVersion: 0,
+          sourceRawS3Key: `case-law/raw/${sourceId}/legacy/${nullRowId}`,
+          rowFingerprint: "f".repeat(64),
+        },
+      });
+      expect(outcome.isOk()).toBe(true);
+      expect(outcome.unwrap()).toEqual({
+        status: PROCESS_DECISION_STATUS.RETRYABLE,
+        inserted: false,
+        reason: PROCESS_DECISION_RETRY_REASON.CONTENTION,
+      });
     });
   });
 }

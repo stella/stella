@@ -17,7 +17,7 @@ const STORED_DECISION_BACKFILL_VALIDATION_SINK = failureSink({
 });
 
 type ApplyStoredDecisionBackfillOptions = {
-  report: { applied: number; deferred: number };
+  report: { applied: number; deferred: number; identityConflicts: number };
   row: {
     id: SafeId<"caseLawDecision">;
     sourceHash: string | null;
@@ -77,6 +77,7 @@ export const applyStoredDecisionBackfill = async (
       report.deferred += 1;
       return;
     case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+      report.identityConflicts += 1;
       return;
     default:
       outcome satisfies never;

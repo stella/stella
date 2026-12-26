@@ -3497,15 +3497,6 @@ const keptOnDryRun = (
     ? { keptObservation: true }
     : {};
 
-/**
- * Apply one re-parsed result, or say what applying it would do.
- *
- * Missing or invalidated proof reaches the writer even for identical output;
- * an already-proved same-parser input is a fixed point. Writes use
- * `DECISION_REFRESH.ALWAYS`, because the pipeline's
- * own dedup asks only whether the publisher's document moved, and here it
- * did not: the payload the parser derives from it did.
- */
 type VerifyReplayRowIdentityOptions = {
   base: Omit<ReplayRowReport, "outcome">;
   reparsed: Extract<StoredRawReparseOutcome, { type: "parsed" }>;
@@ -3593,6 +3584,15 @@ const verifyReplayRowIdentity = async ({
   };
 };
 
+/**
+ * Apply one re-parsed result, or say what applying it would do.
+ *
+ * Missing or invalidated proof reaches the writer even for identical output;
+ * an already-proved same-parser input is a fixed point. Writes use
+ * `DECISION_REFRESH.ALWAYS`, because the pipeline's
+ * own dedup asks only whether the publisher's document moved, and here it
+ * did not: the payload the parser derives from it did.
+ */
 const replayRow = async ({
   resolveSourceContract,
   metadataUrlSchema,
