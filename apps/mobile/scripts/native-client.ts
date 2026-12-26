@@ -115,7 +115,7 @@ const installedBinary = async (
 const recordPath = (platform: NativePlatform, device: string) =>
   path.join(RECORD_DIR, `${platform}-${sha256Hex(device).slice(0, 16)}.json`);
 
-const readRecord = (
+export const readNativeClientRecord = (
   platform: NativePlatform,
   device: string,
 ): NativeClientRecord | null => {
@@ -191,7 +191,7 @@ const main = async (): Promise<number> => {
   const status = clientStatus(
     fingerprint,
     await installedBinary(platform, device),
-    readRecord(platform, device),
+    readNativeClientRecord(platform, device),
   );
   process.stdout.write(`${platform} development client: ${status}\n`);
   if (status === "compatible") {

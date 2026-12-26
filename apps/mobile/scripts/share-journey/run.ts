@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 
+import { readNativeClientRecord } from "../native-client";
 import { developmentClientUrl } from "../sim";
 import { startFixture } from "./fixture";
 
@@ -91,6 +92,16 @@ const main = async () => {
   ]);
   await run(["maestro", "--version"]);
   await run(["bun", "scripts/native-client.ts", "check", "ios", udid]);
+  const client =
+    readNativeClientRecord("ios", udid) ?? panic("Missing client record");
+  const runtime = Bun.spawn(
+    ["xcrun", "simctl", "getenv", udid, "SIMULATOR_RUNTIME_VERSION"],
+    { stdout: "pipe", timeout: 10_000 },
+  );
+  const ios = (await new Response(runtime.stdout).text()).trim();
+  if ((await runtime.exited) !== 0 || !ios) {
+    return panic("Cannot identify the simulator runtime");
+  }
   const fixture = startFixture(fixturePort);
   const out = path.resolve(
     app,
@@ -105,9 +116,11 @@ const main = async () => {
     stderr: "inherit",
   });
   let restored = false;
+  let step = "start";
   try {
     await drive(fixture, {
-      flow: async (name, thread) =>
+      flow: async (name, thread) => {
+        step = name;
         await run([
           "maestro",
           "--device",
@@ -122,11 +135,20 @@ const main = async () => {
           "-e",
           `SHARE=${fixture.share}`,
           path.join(import.meta.dir, "ios", `${name}.yaml`),
-        ]),
-      safari: async () =>
-        await run(["xcrun", "simctl", "openurl", udid, fixture.origin]),
-      screenshot: async (name) =>
-        await run([...io, "screenshot", path.join(out, `${name}.png`)]),
+        ]);
+      },
+      safari: async () => {
+        step = "safari";
+        await run(["xcrun", "simctl", "openurl", udid, fixture.origin]);
+      },
+      screenshot: async (name) => {
+        step = name;
+        const file = path.join(out, `${name}.png`);
+        await run([...io, "screenshot", file]);
+        if (statSync(file).size === 0) {
+          panic("Empty simulator screenshot");
+        }
+      },
     });
     restored = true;
   } finally {
@@ -137,6 +159,9 @@ const main = async () => {
       path.join(out, "trace.json"),
       JSON.stringify(
         {
+          ios,
+          fingerprint: client.fingerprint,
+          lastStep: step,
           thread: fixture.thread,
           expected: fixture.share,
           restored,
