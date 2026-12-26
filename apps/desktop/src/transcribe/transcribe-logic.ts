@@ -4,6 +4,8 @@
  * start at, as text to copy or save.
  */
 
+import { panic } from "better-result";
+
 import { isDictationAccess } from "../shared/dictation-access";
 import type { DictationAccess } from "../shared/dictation-access";
 
@@ -150,7 +152,14 @@ export const isShownModel = (value: unknown): value is ShownModel =>
   typeof value["ticket"] === "number" &&
   isRecordingModel(value);
 
-type ReadyChoice = Extract<FileChoice, { status: "ready" }>;
+export type ReadyFile = Extract<FileChoice, { status: "ready" }>;
+export type RefusedFile = Extract<FileChoice, { status: "refused" }>;
+
+type FailedStart = {
+  destination: TranscribeDestination;
+  refused: ReadyFile;
+  waiting: ReadyFile | null;
+};
 
 /**
  * What follows a start native code refused. On this computer the newest
@@ -163,14 +172,99 @@ export const afterRefusedStart = ({
   destination,
   refused,
   waiting,
-}: {
-  destination: TranscribeDestination;
-  refused: ReadyChoice;
-  waiting: ReadyChoice | null;
-}): { startNow: ReadyChoice | null; keep: ReadyChoice | null } =>
+}: FailedStart): { startNow: ReadyFile | null; keep: ReadyFile | null } =>
   destination === "local"
     ? { startNow: waiting, keep: null }
     : { startNow: null, keep: waiting ?? refused };
+
+/**
+ * What the start view says about the last file it was given. A kept file
+ * waits for the user to start it with stella AI, once the model it goes to,
+ * and any warning about it, is shown again; it is offered only while native
+ * code still holds it.
+ */
+export type StartNotice =
+  | { type: "none" }
+  | { type: "refused"; file: RefusedFile }
+  | { type: "kept"; file: ReadyFile }
+  | { type: "failed"; kept: ReadyFile | null };
+
+export type StartNoticeEvent =
+  | {
+      type: "fileTaken";
+      file: ReadyFile;
+      readiness: "usable" | "awaitsModel" | "unusable";
+    }
+  | { type: "fileRefused"; file: RefusedFile }
+  | ({ type: "startFailed" } & FailedStart)
+  /** A live recording started, so native code let go of the file. */
+  | { type: "liveStarted" }
+  /** The window asked native code to forget the file. */
+  | { type: "fileCleared" };
+
+const NO_NOTICE = { type: "none" } as const satisfies StartNotice;
+
+export const nextStartNotice = (
+  notice: StartNotice,
+  event: StartNoticeEvent,
+): StartNotice => {
+  switch (event.type) {
+    case "fileTaken":
+      switch (event.readiness) {
+        case "usable":
+          return NO_NOTICE;
+        case "awaitsModel":
+          return { type: "kept", file: event.file };
+        case "unusable":
+          return { type: "failed", kept: null };
+        default:
+          event.readiness satisfies never;
+          return panic("Unknown start readiness");
+      }
+    case "fileRefused":
+      return { type: "refused", file: event.file };
+    case "startFailed":
+      // Taking a file clears the notice, so this one was refused while the
+      // start was on its way and took the place of the file that start named.
+      return notice.type === "refused" && event.waiting === null
+        ? notice
+        : { type: "failed", kept: afterRefusedStart(event).keep };
+    case "liveStarted":
+      return NO_NOTICE;
+    case "fileCleared":
+      switch (notice.type) {
+        case "none":
+        case "refused":
+          return notice;
+        case "kept":
+          return NO_NOTICE;
+        case "failed":
+          return { type: "failed", kept: null };
+        default:
+          notice satisfies never;
+          return panic("Unknown start notice");
+      }
+    default:
+      event satisfies never;
+      return panic("Unknown start notice event");
+  }
+};
+
+/** The file the start view offers to start, if any. */
+export const keptFile = (notice: StartNotice): ReadyFile | null => {
+  switch (notice.type) {
+    case "kept":
+      return notice.file;
+    case "failed":
+      return notice.kept;
+    case "none":
+    case "refused":
+      return null;
+    default:
+      notice satisfies never;
+      return panic("Unknown start notice");
+  }
+};
 
 export const isPieceText = (value: unknown): value is PieceText =>
   isRecord(value) &&

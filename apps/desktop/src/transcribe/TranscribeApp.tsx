@@ -1,6 +1,7 @@
 import {
   useCallback,
   useId,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -100,6 +101,8 @@ import {
   isPieceText,
   isShownModel,
   isTranscribeSnapshot,
+  keptFile,
+  nextStartNotice,
   paragraphsOf,
   progressShare,
   recordingTitle,
@@ -112,14 +115,15 @@ import {
   wholeMinutes,
 } from "./transcribe-logic";
 import type {
-  FileChoice,
   Finished,
   Paragraph,
   PieceText,
+  ReadyFile,
   RecordingModel,
   RefusedReason,
   ShownModel,
   Started,
+  StartNotice,
   TranscribeDestination,
   TranscribeFailure,
   TranscribeSnapshot,
@@ -153,8 +157,6 @@ import {
 import { useTranscriptSaveOptions } from "./use-transcript-save-options";
 
 const MAC = detectDesktopPlatform(navigator.userAgent) === "mac";
-
-type ReadyFile = Extract<FileChoice, { status: "ready" }>;
 
 type Session = {
   job: number;
@@ -233,11 +235,7 @@ const TranscribeApp = () => {
   const [destination, setDestination] =
     useState<TranscribeDestination>("local");
   const [matter, setMatter] = useState<DesktopMatter | null>(null);
-  const [refused, setRefused] = useState<RefusedFile | null>(null);
-  const [startFailed, setStartFailed] = useState(false);
-  // A file that waits for the user to start it with stella AI, once the
-  // model it goes to, and any warning about it, is shown again.
-  const [kept, setKept] = useState<ReadyFile | null>(null);
+  const [notice, noteStart] = useReducer(nextStartNotice, { type: "none" });
   const startFile = useRef<((file: ReadyFile) => Promise<void>) | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   // What the next chosen file starts with, read by the event handler
@@ -281,6 +279,7 @@ const TranscribeApp = () => {
     setSession(null);
     clearProgress();
     setSessionKept(null);
+    noteStart({ type: "fileCleared" });
     void invoke("transcribe_clear_file").catch(() => undefined);
   };
   const show = (next: Selected) => {
@@ -308,21 +307,19 @@ const TranscribeApp = () => {
         return;
       }
       const chosen = { ...options.current };
-      setRefused(null);
-      setKept(null);
-      const usable = usableFor(chosen);
-      // A file for stella AI before its model is shown waits for the user.
-      const awaitsModel =
-        !usable &&
-        chosen.destination === "cloud" &&
-        chosen.snapshot?.cloudAccess === "available";
-      setStartFailed(!usable && !awaitsModel);
-      if (awaitsModel) {
-        setKept(file);
-      }
-      if (!usable) {
+      if (!usableFor(chosen)) {
+        // A file for stella AI before its model is shown waits for the user.
+        const awaitsModel =
+          chosen.destination === "cloud" &&
+          chosen.snapshot?.cloudAccess === "available";
+        noteStart({
+          type: "fileTaken",
+          file,
+          readiness: awaitsModel ? "awaitsModel" : "unusable",
+        });
         return;
       }
+      noteStart({ type: "fileTaken", file, readiness: "usable" });
       starting = true;
       const result = await Result.tryPromise(async () =>
         invoke<Started>("transcribe_start", {
@@ -341,18 +338,18 @@ const TranscribeApp = () => {
       const next = waiting;
       waiting = null;
       if (Result.isError(result)) {
-        setStartFailed(true);
         // The model or its account may have changed since the window read
         // it: read it again, so its warning shows before a file is started.
         if (chosen.destination === "cloud") {
           reloadModel();
         }
-        const { startNow, keep } = afterRefusedStart({
+        const failed = {
           destination: chosen.destination,
           refused: file,
           waiting: next,
-        });
-        setKept(keep);
+        };
+        noteStart({ type: "startFailed", ...failed });
+        const { startNow } = afterRefusedStart(failed);
         if (startNow !== null) {
           void start(startNow);
         }
@@ -386,8 +383,9 @@ const TranscribeApp = () => {
           return;
         }
         if (payload.status === "refused") {
-          setStartFailed(false);
-          setRefused(payload);
+          // It took the place of the file native code held.
+          waiting = null;
+          noteStart({ type: "fileRefused", file: payload });
           return;
         }
         void start(payload);
@@ -402,7 +400,7 @@ const TranscribeApp = () => {
 
   const hasRunningSession =
     session !== null && !finished.some((entry) => entry.job === session.job);
-  const { startLive, startingLive, liveFailed } = useLiveRecordingStart({
+  const { startLive, liveStart } = useLiveRecordingStart({
     options,
     writers,
     autoStartLive: snapshot?.autoStartLive === true,
@@ -411,8 +409,7 @@ const TranscribeApp = () => {
     reloadModel,
     reloadList,
     onStarted: (nextSession) => {
-      setStartFailed(false);
-      setRefused(null);
+      noteStart({ type: "liveStarted" });
       setSession(nextSession);
       void go({ kind: "session" });
     },
@@ -444,11 +441,11 @@ const TranscribeApp = () => {
   const startContent = (
     <TranscribeStartContent
       destination={destination}
-      kept={kept}
-      liveFailed={liveFailed}
+      liveStart={liveStart}
       loadFailed={loadFailed}
       matter={matter}
       model={model}
+      notice={notice}
       onDestinationChange={chooseDestination}
       onMatterChange={chooseMatter}
       onRetryLoad={() => {
@@ -462,10 +459,7 @@ const TranscribeApp = () => {
       onStartLive={() => {
         void startLive();
       }}
-      refused={refused}
       snapshot={snapshot}
-      startFailed={startFailed}
-      startingLive={startingLive}
     />
   );
   const showsSession = shown.kind === "session";
@@ -579,6 +573,9 @@ const useTranscribeSnapshot = ({
   return { snapshot, loadFailed, setLoadFailed, loadSnapshot };
 };
 
+/** A live recording on its way, or the last one that did not start. */
+type LiveStart = "idle" | "starting" | "failed";
+
 type LiveRecordingStartArgs = {
   options: { current: StartOptions };
   writers: HistoryWriters;
@@ -601,18 +598,16 @@ const useLiveRecordingStart = ({
   onKept,
 }: LiveRecordingStartArgs) => {
   const t = useTranslations("transcribe");
-  const [startingLive, setStartingLive] = useState(false);
-  const [liveFailed, setLiveFailed] = useState(false);
+  const [liveStart, setLiveStart] = useState<LiveStart>("idle");
   const autoStartHandled = useRef(false);
   const pendingTrayLive = useRef(false);
 
   const startLive = useLatestCallback(async () => {
     const chosen = options.current;
-    if (!usableFor(chosen) || startingLive) {
+    if (!usableFor(chosen) || liveStart === "starting") {
       return;
     }
-    setStartingLive(true);
-    setLiveFailed(false);
+    setLiveStart("starting");
     const result = await Result.tryPromise(async () =>
       invoke<Started>("transcribe_start_live", {
         request: {
@@ -625,9 +620,8 @@ const useLiveRecordingStart = ({
         },
       }),
     );
-    setStartingLive(false);
+    setLiveStart(Result.isError(result) ? "failed" : "idle");
     if (Result.isError(result)) {
-      setLiveFailed(true);
       if (chosen.destination === "cloud") {
         reloadModel();
       }
@@ -700,7 +694,7 @@ const useLiveRecordingStart = ({
     };
   }, [autoStartLive, canAutoStart, startLive]);
 
-  return { startLive, startingLive, liveFailed };
+  return { startLive, liveStart };
 };
 
 const TranscribeStartContent = ({
@@ -713,13 +707,10 @@ const TranscribeStartContent = ({
   onMatterChange,
   model,
   onRetryModel,
-  kept,
+  notice,
   onStartKept,
   onStartLive,
-  startingLive,
-  liveFailed,
-  refused,
-  startFailed,
+  liveStart,
 }: {
   snapshot: TranscribeSnapshot | null;
   loadFailed: boolean;
@@ -730,13 +721,10 @@ const TranscribeStartContent = ({
   onMatterChange: (matter: DesktopMatter | null) => void;
   model: ModelState;
   onRetryModel: () => void;
-  kept: ReadyFile | null;
+  notice: StartNotice;
   onStartKept: (file: ReadyFile) => void;
   onStartLive: () => void;
-  startingLive: boolean;
-  liveFailed: boolean;
-  refused: RefusedFile | null;
-  startFailed: boolean;
+  liveStart: LiveStart;
 }) => {
   if (snapshot === null) {
     return loadFailed ? <LoadFailed onRetry={onRetryLoad} /> : null;
@@ -744,24 +732,19 @@ const TranscribeStartContent = ({
   return (
     <ChooseScreen
       destination={destination}
-      kept={kept}
-      liveFailed={liveFailed}
+      liveStart={liveStart}
       matter={matter}
       model={model}
+      notice={notice}
       onDestinationChange={onDestinationChange}
       onMatterChange={onMatterChange}
       onRetryModel={onRetryModel}
       onStartKept={onStartKept}
       onStartLive={onStartLive}
-      refused={refused}
       snapshot={snapshot}
-      startFailed={startFailed}
-      startingLive={startingLive}
     />
   );
 };
-
-type RefusedFile = Extract<FileChoice, { status: "refused" }>;
 
 /** The stella AI model, as far as the window has read it. */
 type ModelState =
@@ -981,13 +964,10 @@ const ChooseScreen = ({
   onMatterChange,
   model,
   onRetryModel,
-  kept,
+  notice,
   onStartKept,
   onStartLive,
-  startingLive,
-  liveFailed,
-  refused,
-  startFailed,
+  liveStart,
 }: {
   snapshot: TranscribeSnapshot;
   destination: TranscribeDestination;
@@ -996,13 +976,10 @@ const ChooseScreen = ({
   onMatterChange: (matter: DesktopMatter | null) => void;
   model: ModelState;
   onRetryModel: () => void;
-  kept: ReadyFile | null;
+  notice: StartNotice;
   onStartKept: (file: ReadyFile) => void;
   onStartLive: () => void;
-  startingLive: boolean;
-  liveFailed: boolean;
-  refused: RefusedFile | null;
-  startFailed: boolean;
+  liveStart: LiveStart;
 }) => {
   const t = useTranslations("transcribe");
   const [dragging, setDragging] = useState(false);
@@ -1032,6 +1009,8 @@ const ChooseScreen = ({
     };
   });
   const usable = usableFor({ snapshot, destination, model });
+  const kept = keptFile(notice);
+  const startingLive = liveStart === "starting";
   const destinationDisabledReason = (() => {
     if (usable) {
       return undefined;
@@ -1141,7 +1120,7 @@ const ChooseScreen = ({
             </PopoverPopup>
           </Popover>
         </div>
-        {liveFailed ? (
+        {liveStart === "failed" ? (
           <p
             className="text-destructive max-w-md text-xs text-pretty"
             role="alert"
@@ -1149,14 +1128,16 @@ const ChooseScreen = ({
             {t("live.failed")}
           </p>
         ) : null}
-        {refused === null ? null : (
+        {notice.type === "refused" ? (
           <p
             className="text-destructive max-w-md text-xs text-pretty"
             role="alert"
           >
-            {t(REFUSED_MESSAGES[refused.reason], { name: refused.name })}
+            {t(REFUSED_MESSAGES[notice.file.reason], {
+              name: notice.file.name,
+            })}
           </p>
-        )}
+        ) : null}
         {kept === null ? null : (
           <div className="flex max-w-md flex-col items-center gap-2">
             <p className="text-foreground-strong-muted text-xs text-pretty">
@@ -1176,7 +1157,7 @@ const ChooseScreen = ({
             </Button>
           </div>
         )}
-        {startFailed || chooseFailed ? (
+        {notice.type === "failed" || chooseFailed ? (
           <p className="text-destructive max-w-md text-xs" role="alert">
             {t("failure.start")}
           </p>

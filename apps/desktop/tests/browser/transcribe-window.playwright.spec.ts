@@ -631,6 +631,51 @@ test("a stella AI file a start refused waits until the model is shown again", as
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
 
+/** Opens the window with a file waiting for the user to start it. */
+const openWithWaitingFile = async (page: Page) => {
+  await open(page, "light", { firstStartRefused: true });
+  await page.getByRole("button", { name: en.transcribe.drop.choose }).click();
+  await expect(
+    page.getByRole("button", { name: en.transcribe.kept.start }),
+  ).toBeEnabled();
+};
+
+test("a live recording lets go of the file that waited to start", async ({
+  page,
+}) => {
+  await openWithWaitingFile(page);
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "stopped",
+    job: 1,
+  });
+  await newTranscription(page).click();
+  await expect(page.getByText(en.transcribe.drop.title)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: en.transcribe.kept.start }),
+  ).toHaveCount(0);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("a refused file takes the place of the one that waited to start", async ({
+  page,
+}) => {
+  await openWithWaitingFile(page);
+  await emitTauriEvent(page, "transcribe-file", {
+    status: "refused",
+    name: "Interview.ds2",
+    reason: "dictaphone",
+  });
+  await expect(page.getByRole("alert")).toHaveText(en.transcribe.note);
+  await expect(
+    page.getByRole("button", { name: en.transcribe.kept.start }),
+  ).toHaveCount(0);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
 /** Chooses the recording, transcribes every piece and finishes. */
 const transcribeAll = async (page: Page) => {
   await page.getByRole("button", { name: en.transcribe.drop.choose }).click();
