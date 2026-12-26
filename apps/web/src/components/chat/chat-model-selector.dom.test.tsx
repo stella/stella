@@ -33,12 +33,10 @@ const { ChatComposerChips } =
   await import("@/components/chat/chat-model-selector");
 const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const desktopBridge = await import("@/lib/desktop-bridge");
-const { citationCheckSettings } =
-  await import("@/__fixtures__/citation-check-settings");
+const { localAgentsSettings } =
+  await import("@/__fixtures__/local-agents-settings");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { CALLER_FEATURE } =
-  await import("@/lib/organization/feature-access/surfaces");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 
@@ -166,13 +164,7 @@ const renderChips = (
       organizationId: ORGANIZATION_ID,
       userId: MEMBER.id,
     }).queryKey,
-    {
-      ...citationCheckSettings("hidden"),
-      declaredFeatureIds: [CALLER_FEATURE.localAgents.id],
-      capabilities: {
-        [CALLER_FEATURE.localAgents.id]: { status: localAgents },
-      },
-    },
+    localAgentsSettings(localAgents),
   );
   if (readiness !== "unreadable") {
     queryClient.setQueryData(
@@ -335,25 +327,29 @@ const countRunnerReads = () => {
 };
 
 test.each([
-  ["enabled", 1],
-  ["hidden", 0],
+  ["cloud_only", "enabled", 1],
+  ["cloud_only", "hidden", 0],
+  ["choice", "enabled", 1],
+  ["choice", "hidden", 0],
 ] as const)(
-  "a chat that only stella's models can work on reads the member's computers only for one who may use them: %s",
-  async (localAgents, expected) => {
+  "a chat in the cloud (%s) reads the member's computers only for one who may use them: %s",
+  async (offers, localAgents, expected) => {
     const { reads, restore } = countRunnerReads();
     try {
-      renderChips(null, "unreadable", [CLOUD_MODEL], {
-        localAgents,
-        offers: "cloud_only",
-      });
+      renderChips(
+        { kind: "cloud", approvals: "ask" },
+        "unreadable",
+        [CLOUD_MODEL],
+        { localAgents, offers },
+      );
       expect(
         await screen.findByRole("button", { name: AUTO_LABEL }),
       ).toBeTruthy();
-      if (localAgents === "enabled") {
-        expect(await screen.findByText(CLOUD_PLACE)).toBeTruthy();
-      } else {
-        expect(screen.queryByText(CLOUD_PLACE)).toBeNull();
-      }
+      await waitFor(() => {
+        expect(
+          document.querySelectorAll('[data-composer-chip="run-on"]').length,
+        ).toBe(expected);
+      });
       expect(reads).toHaveLength(expected);
     } finally {
       restore();

@@ -54,6 +54,10 @@ const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { localAgentsSettings } =
+  await import("@/__fixtures__/local-agents-settings");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
 const { readDraftMatters, readDraftPlace, useChatDraftStore } =
   await import("@/lib/chat-draft-store");
 const { setChatAnonymized, useChatAnonymizedStore } =
@@ -539,6 +543,13 @@ const createClient = () => {
   });
   clients.push(client);
   client.setQueryData(roleOptions.queryKey, "member");
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    localAgentsSettings("enabled"),
+  );
   client.setQueryData(
     workspacesNavigationOptions({
       organizationId: user.activeOrganizationId,

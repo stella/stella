@@ -163,6 +163,24 @@ const ComposerRunOnChip = ({
   );
 
 /**
+ * The member's computers, for what the row says about where a chat runs. They
+ * are read only for a member who may use them, or while the chat runs on one;
+ * for anyone else the read stays pending and the row says nothing.
+ */
+const useRunOnRunners = (
+  activeOrganizationId: string,
+  selected: ChatRunTarget | null = null,
+) => {
+  const mayRunOnComputer = useCallerFeatureEnabled(CALLER_FEATURE.localAgents);
+  return queryView(
+    useQuery({
+      ...localRunnersOptions(activeOrganizationId),
+      enabled: mayRunOnComputer || selected?.kind === "local",
+    }),
+  );
+};
+
+/**
  * Where a chat that offers no choice runs, for a member who can choose in
  * others: said, since their last choice may be their computer.
  */
@@ -172,18 +190,7 @@ const CloudOnlyPlace = ({
   activeOrganizationId: string;
 }) => {
   const t = useTranslations();
-  // This chat runs on no computer, so the member's computers are read only
-  // for one who may use them.
-  const mayRunOnComputer = useCallerFeatureEnabled(CALLER_FEATURE.localAgents);
-  const runnersView = queryView(
-    useQuery({
-      ...localRunnersOptions(activeOrganizationId),
-      enabled: mayRunOnComputer,
-    }),
-  );
-  if (!mayRunOnComputer) {
-    return null;
-  }
+  const runnersView = useRunOnRunners(activeOrganizationId);
   // A failed read proves nothing about the member's computers, and where this
   // chat runs is certain either way.
   if (
@@ -237,9 +244,7 @@ const ChatRunOnChip = ({
   const cloudStartLabel = useCloudStartLabel();
   const desktop = useDesktopLaunch(activeOrganizationId);
   const [open, setOpen] = useState(false);
-  const runnersView = queryView(
-    useQuery(localRunnersOptions(activeOrganizationId)),
-  );
+  const runnersView = useRunOnRunners(activeOrganizationId, selected);
   const readiness =
     runnersView.type === "items" ? runnersView.items : undefined;
   const readFailed = runnersView.type === "error";
