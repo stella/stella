@@ -1,7 +1,5 @@
 import type { AIProvider, DecisionModelProvider } from "@stll/ai-catalog";
 
-import type { DataRegion } from "@/api/lib/ai-config";
-
 type StoredKey = { apiKey: string; apiKeyId?: string };
 
 /** What a key was entered for. It is used for nothing else. */
@@ -9,8 +7,6 @@ type KeyScope = {
   provider: AIProvider | DecisionModelProvider;
   /** The normalized address of a server the organization names, else null. */
   address: string | null;
-  /** Null where the provider's keys know no region. */
-  region: DataRegion | null;
 };
 
 type KeyToStoreOptions = {
@@ -30,8 +26,8 @@ type KeyToStoreOptions = {
 
 type KeyToStoreResult =
   | { type: "key"; key: StoredKey | null }
-  /** The stored key belongs to another address or region: the save has to
-   *  come with the key of the new one. */
+  /** The stored key belongs to another address: the save has to come with the
+   *  key of the new one. */
   | { type: "entry-required" };
 
 /**
@@ -58,10 +54,7 @@ export const keyToStore = ({
   ) {
     return { type: "key", key: null };
   }
-  if (
-    stored.scope.address !== scope.address ||
-    stored.scope.region !== scope.region
-  ) {
+  if (stored.scope.address !== scope.address) {
     return { type: "entry-required" };
   }
   return {

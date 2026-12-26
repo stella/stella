@@ -590,7 +590,6 @@ const resolveOpenAICompatibleConfig = ({
     scope: {
       provider: "openai_compatible",
       address: normalized.baseURL,
-      region: null,
     },
     stored: existing && {
       apiKey: existing.apiKey,
@@ -603,7 +602,6 @@ const resolveOpenAICompatibleConfig = ({
             openAICompatibleNetworkPolicy(),
           ),
         ),
-        region: null,
       },
     },
   });
@@ -676,7 +674,6 @@ const resolveAzureFoundryConfig = ({
     scope: {
       provider: "azure_foundry",
       address: normalized.baseURL,
-      region: null,
     },
     stored: existing && {
       apiKey: existing.apiKey,
@@ -686,7 +683,6 @@ const resolveAzureFoundryConfig = ({
         address: acceptedAddress(
           normalizeAzureFoundryBaseURL(existing.baseURL),
         ),
-        region: null,
       },
     },
   });
@@ -876,15 +872,11 @@ const resolveProviderConfig = ({
   const kept = keyToStore({
     // Only an OpenAI-compatible server is stored without a key.
     entered: providerInput.apiKey ?? undefined,
-    scope: { provider: providerInput.provider, address: null, region },
+    scope: { provider: providerInput.provider, address: null },
     stored: existingProvider && {
       apiKey: existingProvider.apiKey,
       apiKeyId: existingProvider.apiKeyId,
-      scope: {
-        provider: existingProvider.provider,
-        address: null,
-        region: existingRegion ?? "global",
-      },
+      scope: { provider: existingProvider.provider, address: null },
     },
   });
   if (kept.type === "entry-required" || kept.key === null) {

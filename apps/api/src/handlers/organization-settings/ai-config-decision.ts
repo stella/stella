@@ -55,24 +55,14 @@ export const resolveDecisionConfig = ({
       error: "A model is required for the decision model",
     };
   }
-  const region =
-    input?.region ?? (existing?.provider === "openai" ? existing.region : "eu");
   const kept = keyToStore({
     entered: input?.apiKey,
-    scope: {
-      provider: selection.provider,
-      address: null,
-      region: selection.provider === "openai" ? region : null,
-    },
+    scope: { provider: selection.provider, address: null },
     stored: existing
       ? {
           apiKey: existing.apiKey,
           apiKeyId: existing.apiKeyId,
-          scope: {
-            provider: existing.provider,
-            address: null,
-            region: existing.provider === "openai" ? existing.region : null,
-          },
+          scope: { provider: existing.provider, address: null },
         }
       : undefined,
   });
@@ -92,7 +82,9 @@ export const resolveDecisionConfig = ({
       decision = {
         provider: "openai",
         ...key,
-        region,
+        region:
+          input?.region ??
+          (existing?.provider === "openai" ? existing.region : "eu"),
         modelId,
       };
       break;

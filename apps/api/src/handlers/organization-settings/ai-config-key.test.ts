@@ -8,7 +8,7 @@ const ADDRESS = "https://models.example.com/v1";
 const STORED_KEY = { apiKey: "stored-key", apiKeyId: "stored-key-id" };
 
 describe.each([...ORGANIZATION_AI_PROVIDERS])("a stored %s key", (provider) => {
-  const scope = { provider, address: ADDRESS, region: "eu" } as const;
+  const scope = { provider, address: ADDRESS } as const;
   const stored = { ...STORED_KEY, scope };
 
   test("is kept with its id for what it was entered for", () => {
@@ -20,12 +20,8 @@ describe.each([...ORGANIZATION_AI_PROVIDERS])("a stored %s key", (provider) => {
     }
   });
 
-  test.each([
-    { address: "https://elsewhere.example.com/v1" },
-    { region: "global" },
-    { region: "ch" },
-  ] as const)("is not kept for %j", (moved) => {
-    const target = { ...scope, ...moved };
+  test("is not kept for another address", () => {
+    const target = { ...scope, address: "https://elsewhere.example.com/v1" };
     expect(keyToStore({ entered: undefined, scope: target, stored })).toEqual({
       type: "entry-required",
     });
@@ -64,7 +60,7 @@ describe.each([...ORGANIZATION_AI_PROVIDERS])("a stored %s key", (provider) => {
     expect(
       keyToStore({
         entered: undefined,
-        scope: { ...scope, region: "global" },
+        scope: { ...scope, address: "https://elsewhere.example.com/v1" },
         stored: { scope },
       }),
     ).toEqual(none);
