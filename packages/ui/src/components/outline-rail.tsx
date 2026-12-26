@@ -594,7 +594,7 @@ const OutlineTreeView = ({
       </li>
     );
   };
-  return <ul className="m-0 list-none p-0 pb-2">{tree.map(renderNode)}</ul>;
+  return <ul className="m-0 list-none px-0 py-2">{tree.map(renderNode)}</ul>;
 };
 
 // The panel tree, memoized apart from the rail: the rail also re-renders when
@@ -985,8 +985,51 @@ export const OutlineRail = ({
     if (closeTimer.current !== null) {
       clearTimeout(closeTimer.current);
     }
-    closeTimer.current = setTimeout(() => setHovered(false), 120);
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      setHovered(false);
+    }, 120);
   }, []);
+
+  // A list shorter than the rail leaves open text between a lower tick and its
+  // entries. The pointer on its way there is still in the list's column, so it
+  // keeps the list; the text itself stays free to click and select.
+  useExternalSyncEffect(() => {
+    if (
+      !hovered ||
+      hangsFrom !== "ticks" ||
+      presentation !== "popover" ||
+      railElement === null
+    ) {
+      return undefined;
+    }
+    const onPointerMove = ({ clientX, clientY }: PointerEvent) => {
+      const rail = railElement.getBoundingClientRect();
+      const panel = navRef.current?.getBoundingClientRect() ?? rail;
+      const inside =
+        clientX >= Math.min(rail.left, panel.left) &&
+        clientX <= Math.max(rail.right, panel.right) &&
+        clientY >= rail.top &&
+        clientY <= rail.bottom;
+      if (!inside) {
+        if (closeTimer.current === null) {
+          scheduleClose();
+        }
+        return;
+      }
+      if (closeTimer.current !== null) {
+        clearTimeout(closeTimer.current);
+        closeTimer.current = null;
+      }
+    };
+    const { documentElement } = document;
+    document.addEventListener("pointermove", onPointerMove, { passive: true });
+    documentElement.addEventListener("pointerleave", scheduleClose);
+    return () => {
+      document.removeEventListener("pointermove", onPointerMove);
+      documentElement.removeEventListener("pointerleave", scheduleClose);
+    };
+  }, [hangsFrom, hovered, presentation, railElement, scheduleClose]);
 
   // Escape hands focus back to the control the reader came from, or to the
   // current tick when the panel was opened by pointer.

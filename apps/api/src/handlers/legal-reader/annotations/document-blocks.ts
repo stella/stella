@@ -20,6 +20,10 @@ import {
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
+import {
+  canonicalCollectionBodyContextOf,
+  readCollectionPublications,
+} from "@/api/handlers/case-law/decisions/collection-body";
 import { decisionAnnotationTextPieces } from "@/api/handlers/legal-reader/annotations/decision-text-pieces";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
@@ -90,6 +94,23 @@ type AnnotationTargetAccess =
 const NO_HELD_ANCHORS = async (): Promise<ReadonlyMap<string, string>> =>
   await Promise.resolve(new Map());
 
+/** Whose document the read route shows the judgment from, where both exist. */
+const bodyOwnerOf = (
+  context: ReturnType<typeof canonicalCollectionBodyContextOf>,
+): "collection" | "host" => {
+  switch (context.status) {
+    case "host":
+      return "host";
+    case "unavailable":
+      return "collection";
+    case "collection":
+      return context.preferredBody === "collection" ? "collection" : "host";
+    default:
+      context satisfies never;
+      return panic("Unhandled collection body context");
+  }
+};
+
 const resolveDecision = async (
   decisionId: string,
   caseLawDb: CaseLawPublicReadDb,
@@ -112,8 +133,12 @@ const resolveDecision = async (
             publishedCaseLawDecisions.updatedAt,
           ),
           ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
+          sourceObservedAt: publishedCaseLawDecisions.sourceObservedAt,
+          sourceUrl: publishedCaseLawDecisions.sourceUrl,
           source: {
             id: caseLawSources.id,
+            name: caseLawSources.name,
+            adapterKey: caseLawSources.adapterKey,
             descriptor: caseLawSources.descriptor,
           },
         })
@@ -124,10 +149,19 @@ const resolveDecision = async (
         )
         .where(eq(publishedCaseLawDecisions.id, id))
         .limit(1);
-      return decisionRow;
+      if (decisionRow === undefined) {
+        return null;
+      }
+      const collection = canonicalCollectionBodyContextOf({
+        selection: await readCollectionPublications({ tx, decisionId: id }),
+        source: decisionRow.source,
+        sourceObservedAt: decisionRow.sourceObservedAt,
+        sourceUrl: decisionRow.sourceUrl,
+      });
+      return { ...decisionRow, bodyOwner: bodyOwnerOf(collection) };
     },
   );
-  if (row === null || row === undefined) {
+  if (row === null) {
     return { status: "not_found" };
   }
   const source =
@@ -183,6 +217,7 @@ const resolveDecision = async (
     readTextPieces: async () =>
       await decisionAnnotationTextPieces({
         ast: await readAst(),
+        bodyOwner: row.bodyOwner,
         metadata: row.metadata,
         readFulltext,
       }),

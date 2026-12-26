@@ -64,12 +64,13 @@ const pieceWith = (
 const piecesOf = async (
   input: Omit<
     Parameters<typeof decisionAnnotationTextPieces>[0],
-    "readFulltext"
+    "bodyOwner" | "readFulltext"
   > & { fulltext: string | null },
 ) => {
   const { fulltext, ...rest } = input;
   const read = await decisionAnnotationTextPieces({
     ...rest,
+    bodyOwner: "host",
     readFulltext: async () => await Promise.resolve(fulltext),
   });
   return read.type === "pieces" ? read.pieces : panic("no readable text");
@@ -163,8 +164,40 @@ describe("decisionAnnotationTextPieces", () => {
     expect(
       await decisionAnnotationTextPieces({
         ast: null,
+        bodyOwner: "host",
         metadata: { summary: SUMMARY },
         readFulltext: async () => await Promise.resolve(null),
+      }),
+    ).toEqual({ type: "unreadable" });
+  });
+
+  const numberLine: Block = {
+    anchorId: "p-1",
+    id: "p-1",
+    inlines: [{ text: "12 C 34/2026", type: "text" }],
+    plainText: "12 C 34/2026",
+    role: "case-number",
+    type: "paragraph",
+  };
+
+  test("a case number without its judgment is unreadable, so no mark is orphaned", async () => {
+    expect(
+      await decisionAnnotationTextPieces({
+        ast: astOf([numberLine]),
+        bodyOwner: "host",
+        metadata: {},
+        readFulltext: async () => await Promise.resolve(null),
+      }),
+    ).toEqual({ type: "unreadable" });
+  });
+
+  test("a judgment the reader takes from a collection is unreadable here", async () => {
+    expect(
+      await decisionAnnotationTextPieces({
+        ast: astOf([paragraph("p-1", BODY)]),
+        bodyOwner: "collection",
+        metadata: {},
+        readFulltext: async () => await Promise.resolve(BODY),
       }),
     ).toEqual({ type: "unreadable" });
   });

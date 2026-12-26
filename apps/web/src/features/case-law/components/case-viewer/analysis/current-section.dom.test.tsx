@@ -435,9 +435,42 @@ test("no place names a generated heading without its author", () => {
   // Every text of its own says it too, whatever it stands in.
   const said = view.container.textContent;
   expect(said.match(/Section (?:first|second)(?! \(AI\))/gu)).toBeNull();
-  // Two in the margin's section, two in the list, one in the row, one in
-  // the note.
-  expect(aiMarks(view.container)).toBe(6);
+  // One for the margin's section and its parent, two in the list, one in the
+  // row, one in the note.
+  expect(aiMarks(view.container)).toBe(5);
+});
+
+test("a generated parent carries its own mark above a heading the court printed", () => {
+  const { root } = mount({ first: -400, second: -20 }, 300, {
+    ...nestedOutline,
+    items: [
+      { ...heading("first"), ai: { label: "AI" } },
+      { ...heading("second"), level: 1 },
+    ],
+  });
+  expect(aiMarks(root)).toBe(1);
+  const mark = root.querySelector('[data-slot="heading-ai-mark"]');
+  expect(mark?.parentElement?.textContent).toContain("Section first (AI)");
+});
+
+test("the hint of a cut parent heading names its author", async () => {
+  const { root } = mount({ first: -400, second: -20 }, 300, nestedOutline);
+  const parent =
+    [...root.querySelectorAll('[data-slot="truncated-text"]')]
+      .filter((element) => element instanceof HTMLElement)
+      .find(({ textContent }) => textContent === "Section first") ??
+    panic("Missing parent heading");
+  Object.defineProperties(parent, {
+    clientWidth: { configurable: true, value: 40 },
+    scrollWidth: { configurable: true, value: 200 },
+  });
+  act(() => parent.focus());
+  await waitFor(() =>
+    expect(
+      root.ownerDocument.querySelector('[data-slot="tooltip-popup"]')
+        ?.textContent,
+    ).toContain("Section first (AI)"),
+  );
 });
 
 test("the rail, the top row and the margin follow one reading of the text", async () => {

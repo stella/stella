@@ -12,22 +12,28 @@ type DecisionAnnotationTextPieces =
   | { type: "unreadable" };
 
 /**
- * The runs of text the decision reader draws marks in. The read route's own
- * function selects the body, so the plain text is read here exactly where it
- * joins the reader's text: a mark the reader draws is one an agent's listing
- * places, and a mark the reader cannot draw is one the listing reports as
- * orphaned.
+ * The runs of text the decision reader draws marks in, selected by the read
+ * route's own function. "Unreadable" wherever this read does not hold the text
+ * the reader shows: a judgment taken from a collection, or one that neither
+ * the document nor its plain text gives. A mark there is unknown, never
+ * orphaned, and never matched against the lines that are left.
  */
 export const decisionAnnotationTextPieces = async ({
   ast,
+  bodyOwner,
   metadata,
   readFulltext,
 }: {
   ast: DocumentAst | null;
+  /** Whose document the read route shows the judgment from. */
+  bodyOwner: "collection" | "host";
   metadata: Record<string, unknown> | null;
   readFulltext: () => Promise<string | null>;
 }): Promise<DecisionAnnotationTextPieces> => {
-  const body = await resolveDecisionBodyPayload({
+  if (bodyOwner === "collection") {
+    return { type: "unreadable" };
+  }
+  const { projection } = await resolveDecisionBodyPayload({
     ast: hasUsableAst(ast) ? ast : null,
     readFulltext: async () => ({
       payload: await readFulltext(),
@@ -35,7 +41,7 @@ export const decisionAnnotationTextPieces = async ({
     }),
     textFields: readerTextFields(readDecisionTextMetadata(metadata).textFields),
   });
-  return body.ast === null && body.fulltext === null
+  return projection.content.type === "absent"
     ? { type: "unreadable" }
-    : { type: "pieces", pieces: decisionBodyTextPieces(body.projection) };
+    : { type: "pieces", pieces: decisionBodyTextPieces(projection) };
 };

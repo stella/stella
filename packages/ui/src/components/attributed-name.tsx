@@ -26,11 +26,18 @@ type AttributedNameProps = {
   /** The visible mark, a control of its own that follows the first one. */
   mark: (label: string) => ReactElement;
   markClassName?: string | undefined;
+  /**
+   * The author of the heading this one is read together with, whose mark is
+   * already on screen: one visible mark then stands for both. The name still
+   * says its own author.
+   */
+  markedWith?: NameAuthor | undefined;
 };
 
 /**
  * A heading that may be a model's. The words reach the page only together
- * with their author: said inside the control, shown beside it.
+ * with their author: said inside the control, shown beside it or beside the
+ * heading it is read with.
  */
 export const AttributedName = ({
   ai,
@@ -38,6 +45,7 @@ export const AttributedName = ({
   control,
   mark,
   markClassName,
+  markedWith,
 }: AttributedNameProps) =>
   ai === undefined ? (
     control(children)
@@ -49,11 +57,13 @@ export const AttributedName = ({
           <span className="sr-only">{` (${ai.label})`}</span>
         </>,
       )}
-      <span
-        className={cn("text-2xs shrink-0", markClassName)}
-        data-slot="heading-ai-mark"
-      >
-        {mark(ai.label)}
-      </span>
+      {markedWith?.label !== ai.label && (
+        <span
+          className={cn("text-2xs shrink-0", markClassName)}
+          data-slot="heading-ai-mark"
+        >
+          {mark(ai.label)}
+        </span>
+      )}
     </>
   );

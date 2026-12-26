@@ -68,6 +68,35 @@ export const buildFulltextParagraphBlocks = (text: string): ParagraphBlock[] =>
     inlines: [{ text: paragraph, type: "text" }],
   }));
 
+/** The words a printed case number line carries, or null for any other block. */
+export const printedCaseNumber = (block: Block): string | null =>
+  block.type === "paragraph" && isCaseNumberLine(block)
+    ? plainTextOf(block.inlines).replace(/\s+/gu, " ").trim()
+    : null;
+
+/**
+ * The plaintext drawn below the blocks already shown. Paragraphs at its start
+ * that only repeat a printed case number are left out; every other paragraph
+ * keeps the identity it has in the whole text.
+ */
+export const fulltextBlocksBelow = (
+  shown: readonly Block[],
+  fulltext: string,
+): ParagraphBlock[] => {
+  const numbers = new Set(shown.map(printedCaseNumber));
+  const paragraphs = buildFulltextParagraphBlocks(fulltext);
+  let start = 0;
+  for (const [index, { plainText }] of paragraphs.entries()) {
+    const text = plainText.replace(/\s+/gu, " ").trim();
+    if (numbers.has(text)) {
+      start = index + 1;
+    } else if (text !== "") {
+      break;
+    }
+  }
+  return paragraphs.slice(start);
+};
+
 /**
  * Remove structural metadata that the reader renders elsewhere. Content is
  * never hidden by matching its words: a court's title and constitutional
@@ -111,7 +140,7 @@ export const visibleDecisionBlocks = (
 ): Block[] => {
   const { visibleBlocks } = visibleDecisionParts(ast);
   return visibleBlocks.every(isCaseNumberLine) && fulltext
-    ? visibleBlocks.concat(buildFulltextParagraphBlocks(fulltext))
+    ? visibleBlocks.concat(fulltextBlocksBelow(visibleBlocks, fulltext))
     : visibleBlocks;
 };
 

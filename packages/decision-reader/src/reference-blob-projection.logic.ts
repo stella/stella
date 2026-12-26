@@ -5,7 +5,7 @@ import {
   TEXT_ABSENCE_REASONS,
 } from "@stll/api-contract/case-law-text-field";
 import {
-  buildFulltextParagraphBlocks,
+  fulltextBlocksBelow,
   readerAnchorPiecesOf,
   visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
@@ -484,7 +484,7 @@ export const projectReferenceReaderPieces = (
       }
       if (visible.every(isCaseNumberLine) && decision.fulltext) {
         for (const piece of bodyPieces(
-          buildFulltextParagraphBlocks(decision.fulltext),
+          fulltextBlocksBelow(visible, decision.fulltext),
         )) {
           pieces.push(piece);
         }

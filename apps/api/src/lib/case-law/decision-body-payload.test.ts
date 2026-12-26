@@ -5,7 +5,10 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
-import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
+import {
+  decisionBodyContent,
+  decisionDrawnBlocks,
+} from "@stll/decision-reader/reader-text-pieces.logic";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -74,22 +77,20 @@ test("a reserved host identity withholds only the supplemental body", async () =
   expect(actual).toEqual(expected);
 });
 
-test("a collection identity collision returns the untouched host baseline", async () => {
-  const host = await read(astOf(["collection-body"], true));
-  const collection = await read(astOf(["collection-body"], false));
-  const merged = preserveHostTopMatter(host, collection);
-  expect(merged.ast).toBe(host.ast);
-  expect(merged.fulltext).toBe(host.fulltext);
-  expect(merged.unavailable).toBe(host.unavailable);
-  const { supplementDiagnostic: _actualDiagnostic, ...actual } =
-    merged.projection;
-  const { supplementDiagnostic: _baselineDiagnostic, ...expected } =
-    host.projection;
-  expect(actual).toEqual(expected);
-  expect(merged.projection.supplementDiagnostic).toEqual({
-    type: "withheld",
-    reason: "identityCollision",
-  });
+test("a collection block that shares a host identity gets its own", async () => {
+  const host = await read(astOf(["shared"], true));
+  const merged = preserveHostTopMatter(
+    host,
+    await read(astOf(["shared"], false)),
+  );
+  expect(merged.projection.supplementDiagnostic).toBeNull();
+  expect(merged.ast?.blocks[0]).toEqual(host.ast?.blocks[0]);
+  expect(
+    merged.ast?.blocks.map(({ anchorId, plainText }) => [anchorId, plainText]),
+  ).toEqual([
+    ["shared", "Host."],
+    ["shared-2", "Collection body."],
+  ]);
 });
 
 test("disjoint collection identities survive the serialized boundary unchanged", async () => {
@@ -110,60 +111,96 @@ test("disjoint collection identities survive the serialized boundary unchanged",
   expect(second.bodyBlocks.map(({ id }) => id)).toEqual(["collection-body"]);
 });
 
-type PrintedLine = { anchorId: string; text: string };
+type Printed = {
+  anchorId: string;
+  role: "case-number" | "headnotes" | "argumentation";
+  text: string;
+};
 
-const withLines = (
-  ast: DocumentAst,
-  lines: readonly PrintedLine[],
-  prefix: string,
-): DocumentAst => ({
-  ...ast,
-  blocks: [
-    ...ast.blocks,
-    ...lines.map(({ anchorId, text }, index) => ({
-      anchorId,
-      id: `${prefix}-${String(index)}`,
-      inlines: [{ type: "text" as const, text }],
-      plainText: text,
-      role: "case-number" as const,
-      type: "paragraph" as const,
-    })),
-  ],
+const documentOf = (blocks: readonly Printed[]): DocumentAst => ({
+  ...astOf([], false),
+  blocks: blocks.map(({ anchorId, role, text }) => ({
+    anchorId,
+    id: anchorId,
+    inlines: [{ type: "text" as const, text }],
+    plainText: text,
+    role,
+    type: "paragraph" as const,
+  })),
 });
 
-test("every case number line that differs in words or anchor stays", async () => {
-  const text = fc.constantFrom("1 As 2/2026", "10 Af 4/2025", "Ref 7");
-  // Anchors a and b are the host's, c and d the collection's own.
-  const hostLines = fc.uniqueArray(
-    fc.record({ anchorId: fc.constantFrom("a", "b"), text }),
-    { maxLength: 2, selector: ({ anchorId }) => anchorId },
-  );
+const NUMBERS = ["1 As 2/2026", "10 Af 4/2025", "Ref 7"] as const;
+
+/** Few anchors and few words, so both documents often share one or the other. */
+const printed = (role: Printed["role"], words: readonly string[]) =>
+  fc.record({
+    anchorId: fc.constantFrom("a", "a-2", "b", "c", "d"),
+    role: fc.constant(role),
+    text: fc.constantFrom(...words),
+  });
+
+const blocksOf = (...kinds: fc.Arbitrary<Printed>[]) =>
+  fc.uniqueArray(fc.oneof(...kinds), {
+    maxLength: 4,
+    selector: ({ anchorId }) => anchorId,
+  });
+
+test("the chosen body is shown once, whatever identities it shares with the host", async () => {
   await assertProperty(
-    "every case number line that differs in words or anchor stays",
+    "the chosen body is shown once, whatever identities it shares with the host",
     fc.asyncProperty(
-      hostLines,
-      fc.uniqueArray(fc.record({ anchorId: fc.constantFrom("c", "d"), text }), {
-        maxLength: 2,
-        selector: ({ anchorId }) => anchorId,
-      }),
-      async (host, own) => {
+      blocksOf(
+        printed("case-number", NUMBERS),
+        printed("headnotes", ["Sentence."]),
+      ),
+      blocksOf(
+        printed("case-number", NUMBERS),
+        printed("argumentation", ["Reasons.", "More reasons.", ...NUMBERS]),
+      ).filter((blocks) => blocks.some(({ role }) => role !== "case-number")),
+      async (hostPrinted, collectionPrinted) => {
         const merged = preserveHostTopMatter(
-          await read(withLines(astOf(["host-note"], true), host, "host")),
-          await read(
-            withLines(
-              astOf(["collection-body"], false),
-              [...host, ...own],
-              "collection",
-            ),
-          ),
+          await read(documentOf(hostPrinted)),
+          await read(documentOf(collectionPrinted)),
         );
         expect(merged.projection.supplementDiagnostic).toBeNull();
-        const printed = (merged.ast?.blocks ?? []).flatMap((block) =>
-          block.type === "paragraph" && block.role === "case-number"
-            ? [{ anchorId: block.anchorId, text: block.plainText }]
-            : [],
+        const shown = merged.ast?.blocks ?? [];
+        // The host first and untouched, then the collection's paragraphs in
+        // their order, but for a number the host prints under that anchor.
+        expect(shown.slice(0, hostPrinted.length)).toEqual(
+          documentOf(hostPrinted).blocks,
         );
-        expect(printed).toEqual([...host, ...own]);
+        expect(
+          shown.slice(hostPrinted.length).map(({ plainText }) => plainText),
+        ).toEqual(
+          collectionPrinted
+            .filter(
+              (block) =>
+                block.role !== "case-number" ||
+                !hostPrinted.some(
+                  (line) =>
+                    line.role === "case-number" &&
+                    line.anchorId === block.anchorId &&
+                    line.text === block.text,
+                ),
+            )
+            .map(({ text }) => text),
+        );
+        expect(new Set(shown.map(({ anchorId }) => anchorId)).size).toBe(
+          shown.length,
+        );
+        // Here, and again in the reader that is sent the document.
+        const sent = decisionBodyContent({
+          ast: parseDocumentAst(JSON.stringify(merged.ast)),
+          fulltext: null,
+          textFields: fields,
+        });
+        for (const projection of [merged.projection, sent]) {
+          expect(
+            decisionDrawnBlocks(projection)
+              .map(({ id }) => id)
+              .toSorted(),
+          ).toEqual(shown.map(({ id }) => id).toSorted());
+        }
       },
     ),
   );

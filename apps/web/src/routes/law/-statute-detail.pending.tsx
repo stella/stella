@@ -12,7 +12,7 @@ import { StatuteTextPending } from "@/features/statutes/components/statute-text.
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { OpenOriginalButtonPending } from "@/routes/law/-components/open-original-button.pending";
-import { ReaderTextMenuPending } from "@/routes/law/-components/reader-text-menu.pending";
+import { ReaderTextSizePending } from "@/routes/law/-components/reader-text-size.pending";
 
 // The statute reader's frame, drawn by both phases: the page, the reader's
 // positioned box (the outline floats over the text in it)
@@ -71,7 +71,7 @@ export const StatuteDocumentColumn = ({
 const StatuteReaderPendingView = () => (
   <StatuteReaderFrame>
     <ChromeHeaderActions>
-      <ReaderTextMenuPending />
+      <ReaderTextSizePending />
       <OpenOriginalButtonPending />
     </ChromeHeaderActions>
     <StatuteReaderLayout>

@@ -8,7 +8,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { useFormatter } from "@/i18n/formatting-context";
-import { ReaderTextMenuGlyph } from "@/routes/law/-components/reader-text-menu.pending";
+import { ReaderTextSizeGlyph } from "@/routes/law/-components/reader-text-size.pending";
 
 /**
  * The full-page readers' text settings, one button in the page's top row.
@@ -38,7 +38,7 @@ export const ReaderTextMenu = () => {
         }
         tooltip={t("legalReader.textSize")}
       >
-        <ReaderTextMenuGlyph />
+        <ReaderTextSizeGlyph />
       </PopoverTrigger>
       <PopoverPopup align="end" aria-labelledby={labelId} padding="md">
         <div

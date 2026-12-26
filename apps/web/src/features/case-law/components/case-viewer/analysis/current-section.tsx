@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { nameWithAuthor } from "@stll/ui/attributed-name";
 import { Button } from "@stll/ui/button";
 import { useObservedValue } from "@stll/ui/effects-dom";
 import { ChevronUpIcon } from "@stll/ui/icons";
@@ -139,13 +140,18 @@ export const CurrentSection = () => {
             <div className="text-muted-foreground text-2xs -mb-1 flex items-center gap-1.5 ps-2.5 pe-2 pt-1">
               <ReaderSectionName
                 ai={parent.ai}
+                markedWith={current?.ai}
                 control={(content) => (
                   <span className="flex min-w-0" id={parentId}>
                     {content}
                   </span>
                 )}
               >
-                <TruncatedText>{parent.label}</TruncatedText>
+                <TruncatedText
+                  tooltip={nameWithAuthor(parent.label, parent.ai)}
+                >
+                  {parent.label}
+                </TruncatedText>
               </ReaderSectionName>
             </div>
           )}

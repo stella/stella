@@ -8,7 +8,7 @@ import { DecisionWorkspacePending } from "@/features/case-law/components/case-vi
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { OpenOriginalButtonPending } from "@/routes/law/-components/open-original-button.pending";
-import { ReaderTextMenuPending } from "@/routes/law/-components/reader-text-menu.pending";
+import { ReaderTextSizePending } from "@/routes/law/-components/reader-text-size.pending";
 
 // The decision page's frame, drawn by both phases: the page and the row the
 // reader fills. The page fills it with the decision the route read; the pending phase with the reader's
@@ -57,7 +57,7 @@ export const DecisionReaderColumn = ({ children }: { children: ReactNode }) => (
 const DecisionReaderPendingView = () => (
   <DecisionReaderFrame>
     <ChromeHeaderActions>
-      <ReaderTextMenuPending />
+      <ReaderTextSizePending />
       <OpenOriginalButtonPending className={WIDE_HEADER_ACTION_CLASS} />
       <ButtonFace
         className={WIDE_HEADER_ACTION_CLASS}

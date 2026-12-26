@@ -14,7 +14,7 @@ import {
   type TextField,
 } from "@stll/api-contract/case-law-text-field";
 import {
-  buildFulltextParagraphBlocks,
+  fulltextBlocksBelow,
   isFulltextParagraphIdentity,
   readerAnchorPiecesOf,
   visibleDecisionParts,
@@ -418,7 +418,9 @@ export const decisionBodyWithFulltext = (
   fulltext: string | null,
   additionalRead = false,
 ) => {
-  const fulltextBlocks = fulltext ? buildFulltextParagraphBlocks(fulltext) : [];
+  const fulltextBlocks = fulltext
+    ? fulltextBlocksBelow(projection.visibleBlocks, fulltext)
+    : [];
   const baselineContent = (() => {
     // A case number alone is no judgment text: the plaintext still joins it.
     if (!projection.bodyBlocks.every(isCaseNumberLine)) {
@@ -446,7 +448,6 @@ export const decisionBodyWithFulltext = (
     [...fields, ...projection.reservedBlocks].flatMap(paragraphTextOf),
   );
   if (
-    fulltextBlocks.length > 0 &&
     fulltextBlocks.every((block) =>
       paragraphTextOf(block).every((text) => shownText.has(text)),
     )

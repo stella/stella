@@ -461,6 +461,12 @@ for (const viewport of [
       expect(Math.abs(panel.right - lastAction.right)).toBeLessThanOrEqual(2);
       const lastEntry = await edges(list.getByRole("listitem").last());
       expect(panel.bottom - lastEntry.bottom).toBeLessThanOrEqual(12);
+      const firstEntry = await edges(list.getByRole("listitem").first());
+      expect(
+        Math.abs(
+          firstEntry.top - panel.top - (panel.bottom - lastEntry.bottom),
+        ),
+      ).toBeLessThanOrEqual(1);
       const entries = list.locator("[data-outline-entry]");
       await page.keyboard.press("Home");
       await expect(entries.first()).toBeFocused();
@@ -478,3 +484,62 @@ for (const viewport of [
     });
   });
 }
+
+test.describe("the contents list opened from its lines", () => {
+  test.use({
+    storageState: { cookies: [], origins: [] },
+    locale: "en-US",
+    viewport: { width: 1440, height: 900 },
+  });
+
+  test("the way from the lowest line to the list keeps it open and the text free", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await openDecision(page, outlinedDecision);
+    const boxOf = async (target: Locator) => {
+      const box = await target.boundingBox();
+      expect(box).not.toBeNull();
+      return box ?? { height: 0, width: 0, x: 0, y: 0 };
+    };
+    const list = page.getByRole("navigation", {
+      name: messages.statutes.outline,
+    });
+    const line = await boxOf(
+      page.locator("[data-outline-ticks] button").last(),
+    );
+    const start = {
+      x: line.x + line.width / 2,
+      y: line.y + line.height / 2,
+    };
+    await page.mouse.move(start.x, start.y);
+    await expect(list).toBeVisible();
+    await expect(list).toHaveCSS("opacity", "1");
+    const panel = await boxOf(list);
+    // The line stands below the list: the case this test is about.
+    expect(start.y).toBeGreaterThan(panel.y + panel.height + 40);
+
+    const column = panel.x + panel.width / 2;
+    await page.mouse.move(column, start.y, { steps: 8 });
+    // Far longer than the list waits before it closes.
+    await page.clock.runFor(1000);
+    await expect(list).toHaveAttribute("aria-hidden", "false");
+    // Nothing stands between the pointer and the text there.
+    expect(
+      await page.evaluate(
+        ([x, y]) =>
+          document.elementFromPoint(x ?? 0, y ?? 0)?.closest("nav") === null,
+        [column, start.y],
+      ),
+    ).toBe(true);
+
+    await page.mouse.move(column, panel.y + panel.height / 2, { steps: 8 });
+    await list.locator("[data-outline-entry]").last().click();
+    await expect(
+      page.locator(`[data-anchor="heading-${String(HEADINGS.length - 1)}"]`),
+    ).toBeInViewport();
+    await page.mouse.move(400, start.y, { steps: 8 });
+    await page.locator("body").click({ position: { x: 700, y: 500 } });
+    await expect(list).toBeHidden();
+  });
+});

@@ -200,6 +200,38 @@ test("preexisting field ambiguity remains exactly the same when a new body is wi
   ).toHaveLength(2);
 });
 
+test("plaintext that starts with the printed case number shows it once", () => {
+  const number = "1 As 1/2026";
+  const ast = {
+    ...summaryAst([]),
+    blocks: [
+      {
+        anchorId: "number",
+        id: "number",
+        inlines: [{ type: "text" as const, text: number }],
+        plainText: number,
+        role: "case-number" as const,
+        type: "paragraph" as const,
+      },
+    ],
+  };
+  const shown = (fulltext: string) =>
+    decisionReaderTextPieces({ documentAst: ast, fulltext, textFields });
+  expect(shown(`1 As  1/2026\n\nReasons.\n\n${number}\n\nCosts.`)).toEqual([
+    { anchorId: "number", text: number },
+    { anchorId: "fulltext:1", text: "Reasons." },
+    // Printed again inside the text, it is the text's own.
+    { anchorId: "fulltext:2", text: number },
+    { anchorId: "fulltext:3", text: "Costs." },
+  ]);
+  // Another number at the start is the text's own too.
+  expect(shown("2 As 2/2026\n\nReasons.").map(({ text }) => text)).toEqual([
+    number,
+    "2 As 2/2026",
+    "Reasons.",
+  ]);
+});
+
 test("the guard enumerates container and derived table anchors from the reader owner", () => {
   const table = {
     type: "table" as const,
