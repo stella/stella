@@ -1587,7 +1587,7 @@ type AcceptedMessageClaim = ChatTurnWrites & {
   execution: ChatTurnExecution;
 };
 
-/** How accepting a message ended under the thread lock. */
+/** Why a send is not accepted: refused, or accepted by an earlier attempt. */
 type AcceptanceRefusal = HandlerError<409> | ChatCommandReplayedError;
 
 /** Refuses a send with `refusal`, or as the replay its command turns out to be. */
@@ -1595,6 +1595,7 @@ type RefuseAcceptance = (
   refusal: HandlerError<409>,
 ) => Promise<AcceptanceRefusal>;
 
+/** How accepting a message ended under the thread lock. */
 type AcceptedMessageClaimOutcome = Result<
   AcceptedMessageClaim,
   | HandlerError<404 | 409>
