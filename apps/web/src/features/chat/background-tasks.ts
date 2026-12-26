@@ -1,8 +1,4 @@
-import {
-  queryOptions,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -16,6 +12,7 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type ChatBackgroundTasksThread = {
@@ -70,7 +67,12 @@ export const useStopChatBackgroundTasks = (
   const t = useTranslations();
   const queryClient = useQueryClient();
   const { queryKey } = chatBackgroundTasksOptions(thread);
-  return useMutation({
+  return useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Asks the member's computer to end a chat's background work; the chat's own count is read again in onSettled.",
+    },
     mutationFn: async () => {
       const chat = api.chat.threads({
         threadId: toSafeId<"chatThread">(thread.threadId),

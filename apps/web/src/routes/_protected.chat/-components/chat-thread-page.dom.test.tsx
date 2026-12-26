@@ -447,6 +447,7 @@ const serveSavedBuilder = ({
       ) {
         return Response.json({
           count: 0,
+          stop: "unavailable",
         } satisfies WebApiRoutes["chat"]["threads"][":threadId"]["background-tasks"]["get"]["response"][200]);
       }
       // The open chat keeps itself read.
