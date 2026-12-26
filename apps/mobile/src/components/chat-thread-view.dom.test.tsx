@@ -1,6 +1,4 @@
-import type { ReactNode } from "react";
-
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import {
@@ -13,139 +11,11 @@ import {
   createAccessTokenSource,
   createSessionStore,
 } from "@/connection/session";
+import { device } from "@/test-support/device-modules";
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 
 const THREAD_ID = "00000000-0000-7000-8000-0000000000a1";
-
-const Shown = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
-const Nothing = () => null;
-const unused = async () => await Promise.reject(new TypeError("unused"));
-
-// The device's own modules, which only a phone has; the thread and all it
-// shows are the app's.
-const appStateListeners = new Set<(state: string) => void>();
-void mock.module("react-native", () => ({
-  ActionSheetIOS: {},
-  Alert: {},
-  AppState: {
-    addEventListener: (_type: string, listener: (state: string) => void) => {
-      appStateListeners.add(listener);
-      return { remove: () => appStateListeners.delete(listener) };
-    },
-    currentState: "active",
-  },
-  FlatList: Nothing,
-  Image: Nothing,
-  Linking: {},
-  Platform: {
-    OS: "ios",
-    select: (values: Record<string, unknown>) => values["ios"],
-  },
-  RefreshControl: Nothing,
-  ScrollView: Shown,
-  Share: {},
-  StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
-  View: Shown,
-  useColorScheme: () => "light",
-  useWindowDimensions: () => ({ height: 800, width: 400 }),
-}));
-void mock.module("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
-}));
-void mock.module("react-native-svg", () => ({
-  default: Nothing,
-  Circle: Nothing,
-  ClipPath: Nothing,
-  Defs: Nothing,
-  Ellipse: Nothing,
-  G: Nothing,
-  Line: Nothing,
-  LinearGradient: Nothing,
-  Path: Nothing,
-  Polygon: Nothing,
-  Polyline: Nothing,
-  RadialGradient: Nothing,
-  Rect: Nothing,
-  Stop: Nothing,
-  Svg: Nothing,
-}));
-void mock.module("@expo/vector-icons/createIconSet", () => ({
-  default: () => Nothing,
-}));
-void mock.module("expo", () => ({
-  requireNativeView: () => Nothing,
-  requireOptionalNativeModule: () => null,
-}));
-void mock.module("expo-asset", () => ({ Asset: {} }));
-void mock.module("expo-audio", () => ({
-  AudioQuality: {},
-  IOSOutputFormat: {},
-  requestRecordingPermissionsAsync: unused,
-  setAudioModeAsync: unused,
-  useAudioRecorder: () => ({}),
-  useAudioRecorderState: () => ({ isRecording: false }),
-}));
-void mock.module("expo-constants", () => ({
-  default: { expoConfig: { extra: { variant: "development" } } },
-}));
-void mock.module("expo-crypto", () => ({
-  AESEncryptionKey: {},
-  AESKeySize: {},
-  AESSealedData: {},
-  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
-  aesDecryptAsync: unused,
-  aesEncryptAsync: unused,
-  digest: unused,
-  digestStringAsync: async (_algorithm: string, content: string) => content,
-  getRandomBytes: (size: number) => new Uint8Array(size),
-  randomUUID: () => crypto.randomUUID(),
-}));
-void mock.module("expo-document-picker", () => ({ getDocumentAsync: unused }));
-/** A device that keeps no file yet. */
-class NoEntry {
-  readonly exists = false;
-  create() {
-    return undefined;
-  }
-  list() {
-    return [];
-  }
-  write() {
-    return undefined;
-  }
-}
-void mock.module("expo-file-system", () => ({
-  Directory: NoEntry,
-  File: NoEntry,
-  FileMode: {},
-  Paths: { cache: "cache", document: "document" },
-}));
-void mock.module("expo-glass-effect", () => ({ GlassView: Shown }));
-void mock.module("expo-linking", () => ({
-  createURL: (path: string) => `stella://${path}`,
-}));
-void mock.module("expo-notifications", () => ({
-  setNotificationHandler: () => undefined,
-}));
-void mock.module("expo-router", () => ({
-  DarkTheme: { colors: {} },
-  DefaultTheme: { colors: {} },
-  Stack: { Screen: Nothing },
-  useGlobalSearchParams: () => ({}),
-  useRouter: () => ({}),
-  useSegments: () => [],
-}));
-void mock.module("expo-secure-store", () => ({
-  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
-  deleteItemAsync: async () => undefined,
-  getItemAsync: async () => null,
-  setItemAsync: async () => undefined,
-}));
-void mock.module("expo-web-browser", () => ({
-  openAuthSessionAsync: async () => ({ type: "cancel" }),
-}));
-void mock.module("expo/fetch", () => ({ fetch: unused }));
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -258,7 +128,7 @@ test("a new chat left open shows where it starts by now once the app is back", a
   server.runTarget = { kind: "cloud", approvals: "ask" };
   for (const state of ["background", "active"]) {
     await act(async () => {
-      for (const listener of appStateListeners) {
+      for (const listener of device.appStateListeners) {
         listener(state);
       }
     });

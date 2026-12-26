@@ -375,12 +375,7 @@ export const useUserEventRefreshes = ({
       onEvent: ({ type }, owner) =>
         USER_EVENT_READS[type].flatMap((read) => refreshes[read](owner)),
       onResync: (owner) => [
-        notifications(),
-        activeChatRuns(),
-        chatThreadLists(),
-        ...sharedChatThreads(),
-        backgroundTasks(),
-        chatQueues(),
+        ...Object.values(refreshes).flatMap((refresh) => refresh(owner)),
         ...organizationResourceQueryActions({
           queryClient,
           organizationId,

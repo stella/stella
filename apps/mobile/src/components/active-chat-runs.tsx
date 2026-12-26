@@ -181,8 +181,12 @@ const useRunsStream = (
   });
   const onResync = useLatestCallback(reread);
   const onReopen = useLatestCallback(() => {
-    changed("chats");
-    changed("timers");
+    for (const stale of Object.values(USER_EVENT_READ)) {
+      // Every open, this one too, reads the runs itself.
+      if (stale !== USER_EVENT_READ.ACTIVE_CHAT_RUNS) {
+        readsAgain[stale]();
+      }
+    }
   });
   const signOut = useLatestCallback((refused: AccessTokenSource) => {
     end(refused);

@@ -1,0 +1,168 @@
+import type { ReactNode } from "react";
+
+import { mock } from "bun:test";
+
+import type { StoredSession } from "@/connection/session";
+
+const unused = async (): Promise<never> =>
+  await Promise.reject(new TypeError("unused"));
+
+/**
+ * The device's own modules, which only a phone has, for a test that renders
+ * the app's real components: import this first, the components after it with
+ * `await import`. What it holds is read when asked, so a test sets it before.
+ */
+export const device: {
+  /** Hears the app go to the background and come back. */
+  readonly appStateListeners: Set<(state: string) => void>;
+  /** What the person's event stream answers. */
+  openEventStream: () => Promise<Response>;
+  /** The sign-in the device kept, if any. */
+  session: StoredSession | null;
+} = {
+  appStateListeners: new Set(),
+  openEventStream: async () => await unused(),
+  session: null,
+};
+
+const Shown = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
+const Nothing = () => null;
+
+void mock.module("react-native", () => ({
+  ActionSheetIOS: {},
+  Alert: {},
+  AppState: {
+    addEventListener: (_type: string, listener: (state: string) => void) => {
+      device.appStateListeners.add(listener);
+      return { remove: () => device.appStateListeners.delete(listener) };
+    },
+    currentState: "active",
+  },
+  FlatList: Nothing,
+  Image: Nothing,
+  Linking: {},
+  Platform: {
+    OS: "ios",
+    select: (values: Record<string, unknown>) => values["ios"],
+  },
+  RefreshControl: Nothing,
+  ScrollView: Shown,
+  Share: {},
+  StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
+  View: Shown,
+  useColorScheme: () => "light",
+  useWindowDimensions: () => ({ height: 800, width: 400 }),
+}));
+void mock.module("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
+}));
+void mock.module("react-native-svg", () => ({
+  default: Nothing,
+  Circle: Nothing,
+  ClipPath: Nothing,
+  Defs: Nothing,
+  Ellipse: Nothing,
+  G: Nothing,
+  Line: Nothing,
+  LinearGradient: Nothing,
+  Path: Nothing,
+  Polygon: Nothing,
+  Polyline: Nothing,
+  RadialGradient: Nothing,
+  Rect: Nothing,
+  Stop: Nothing,
+  Svg: Nothing,
+}));
+void mock.module("@expo/vector-icons/createIconSet", () => ({
+  default: () => Nothing,
+}));
+void mock.module("expo", () => ({
+  requireNativeView: () => Nothing,
+  requireOptionalNativeModule: () => null,
+}));
+void mock.module("expo-asset", () => ({ Asset: {} }));
+void mock.module("expo-audio", () => ({
+  AudioQuality: {},
+  IOSOutputFormat: {},
+  requestRecordingPermissionsAsync: unused,
+  setAudioModeAsync: unused,
+  useAudioRecorder: () => ({}),
+  useAudioRecorderState: () => ({ isRecording: false }),
+}));
+void mock.module("expo-constants", () => ({
+  default: { expoConfig: { extra: { variant: "development" } } },
+}));
+void mock.module("expo-crypto", () => ({
+  AESEncryptionKey: {},
+  AESKeySize: {},
+  AESSealedData: {},
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  aesDecryptAsync: unused,
+  aesEncryptAsync: unused,
+  digest: unused,
+  digestStringAsync: async (_algorithm: string, content: string) => content,
+  getRandomBytes: (size: number) => new Uint8Array(size),
+  randomUUID: () => crypto.randomUUID(),
+}));
+void mock.module("expo-document-picker", () => ({ getDocumentAsync: unused }));
+/** The app's own mark beside a kept sign-in is the only file there is. */
+class Entry {
+  readonly #name: string | undefined;
+  constructor(_parent?: unknown, name?: string) {
+    this.#name = name;
+  }
+  get exists() {
+    return this.#name === "stella.install" && device.session !== null;
+  }
+  async text() {
+    return await Promise.resolve(device.session?.signInId ?? "");
+  }
+  delete() {
+    return undefined;
+  }
+  create() {
+    return undefined;
+  }
+  list() {
+    return [];
+  }
+  write() {
+    return undefined;
+  }
+}
+void mock.module("expo-file-system", () => ({
+  Directory: Entry,
+  File: Entry,
+  FileMode: {},
+  Paths: { cache: "cache", document: "document" },
+}));
+void mock.module("expo-glass-effect", () => ({ GlassView: Shown }));
+void mock.module("expo-linking", () => ({
+  createURL: (path: string) => `stella://${path}`,
+}));
+void mock.module("expo-notifications", () => ({
+  setNotificationHandler: () => undefined,
+}));
+void mock.module("expo-router", () => ({
+  DarkTheme: { colors: {} },
+  DefaultTheme: { colors: {} },
+  Stack: { Screen: Nothing },
+  useGlobalSearchParams: () => ({}),
+  useRouter: () => ({}),
+  useSegments: () => [],
+}));
+void mock.module("expo-secure-store", () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
+  deleteItemAsync: async () => undefined,
+  getItemAsync: async (key: string) =>
+    key === "stella.session" && device.session !== null
+      ? JSON.stringify(device.session)
+      : null,
+  setItemAsync: async () => undefined,
+}));
+void mock.module("expo-web-browser", () => ({
+  openAuthSessionAsync: async () => ({ type: "cancel" }),
+}));
+void mock.module("expo/fetch", () => ({
+  fetch: async () => await device.openEventStream(),
+}));
