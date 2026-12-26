@@ -935,6 +935,49 @@ describe("changing an organization's access settings", () => {
   );
 });
 
+describe("asking for what already holds", () => {
+  // The first time changes the setting; the second is answered alike, and
+  // neither the settings nor the log gain anything from it.
+  test.each([
+    "require two-factor",
+    "make two-factor optional again",
+    "delete the DeepL key",
+    "delete the search key",
+    "delete the page reader key",
+  ] as const)("%s, sent twice, is logged once", async (name) => {
+    const change = changeOf(name);
+    await change.given?.();
+    const first = await observe();
+    const firstResponse = await send(admin, change.call());
+    expect(firstResponse.status).toBe(200);
+    const firstAnswer = await firstResponse.json();
+    expect(await first.newAudits("firm")).toHaveLength(1);
+
+    const second = await observe();
+    const again = await send(admin, change.call());
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(firstAnswer);
+    await second.expectNothingChanged();
+  });
+
+  test("an organization that never saved a setting logs neither a default nor a missing key", async () => {
+    await db
+      .delete(organizationSettings)
+      .where(eq(organizationSettings.organizationId, firm.id));
+    const start = await observe();
+    for (const name of [
+      "make two-factor optional again",
+      "delete the DeepL key",
+      "delete the search key",
+      "delete the page reader key",
+    ] as const) {
+      const response = await send(admin, changeOf(name).call());
+      expect(response.status, await response.text()).toBe(200);
+    }
+    expect(await start.newAudits("firm")).toEqual([]);
+  });
+});
+
 describe("what a change means for the people it reaches", () => {
   /** Connects an app for a member, as their consent leaves it stored. */
   const connect = async (
