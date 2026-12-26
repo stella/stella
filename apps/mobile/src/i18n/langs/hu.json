@@ -1064,6 +1064,10 @@
           "description": "Amikor a szervezete közleményt tesz közzé.",
           "title": "Közlemények"
         },
+        "comment": {
+          "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
+          "title": "Megjegyzések feladatokhoz"
+        },
         "flowRunAwaitingApproval": {
           "description": "Amikor egy munkafolyamat az Ön jóváhagyására vár.",
           "title": "Jóváhagyások"

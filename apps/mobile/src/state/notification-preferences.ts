@@ -45,6 +45,7 @@ const channelSetSchema = v.object({
 
 const kindEntries = {
   [NOTIFICATION_KIND.MENTION]: channelSetSchema,
+  [NOTIFICATION_KIND.COMMENT]: channelSetSchema,
   [NOTIFICATION_KIND.TASK_ASSIGNED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channelSetSchema,

@@ -81,6 +81,7 @@
     "emptyUnread": "Žiadne neprečítané oznámenia",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> pridal komentár k úlohe",
       "flowRunAwaitingApproval": "Pracovný postup <bdi>{flowName}</bdi> čaká na vaše schválenie",
       "flowRunCompleted": "Pracovný postup <bdi>{flowName}</bdi> bol dokončený",
       "flowRunFailed": "Pracovný postup <bdi>{flowName}</bdi> zlyhal",
@@ -101,6 +102,10 @@
         "announcement": {
           "description": "Keď vaša organizácia zverejní oznámenie.",
           "title": "Oznámenia organizácie"
+        },
+        "comment": {
+          "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",
+          "title": "Komentáre k úlohám"
         },
         "flowRunAwaitingApproval": {
           "description": "Keď workflow čaká na vaše schválenie.",

@@ -1064,6 +1064,10 @@
           "description": "Kad jūsu organizācija publicē paziņojumu.",
           "title": "Paziņojumi organizācijai"
         },
+        "comment": {
+          "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",
+          "title": "Uzdevumu komentāri"
+        },
         "flowRunAwaitingApproval": {
           "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
           "title": "Apstiprinājumi"

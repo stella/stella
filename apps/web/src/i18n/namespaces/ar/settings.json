@@ -81,6 +81,7 @@
     "emptyUnread": "لا توجد إشعارات غير مقروءة",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "علّق <bdi>{actorName}</bdi> على مهمة",
       "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
       "flowRunCompleted": "اكتمل مسار العمل <bdi>{flowName}</bdi>",
       "flowRunFailed": "فشل مسار العمل <bdi>{flowName}</bdi>",
@@ -101,6 +102,10 @@
         "announcement": {
           "description": "عندما تنشر مؤسستك إعلانًا.",
           "title": "الإعلانات"
+        },
+        "comment": {
+          "description": "عندما يعلّق أحد على مهمتك أو على مهمة علّقت عليها.",
+          "title": "التعليقات على المهام"
         },
         "flowRunAwaitingApproval": {
           "description": "عندما ينتظر سير عمل موافقتك.",

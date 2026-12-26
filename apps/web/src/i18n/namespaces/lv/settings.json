@@ -81,6 +81,7 @@
     "emptyUnread": "Nav neizlasītu paziņojumu",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> komentēja uzdevumu",
       "flowRunAwaitingApproval": "Darbplūsma <bdi>{flowName}</bdi> gaida jūsu apstiprinājumu",
       "flowRunCompleted": "Darbplūsma <bdi>{flowName}</bdi> ir pabeigta",
       "flowRunFailed": "Darbplūsma <bdi>{flowName}</bdi> neizdevās",
@@ -101,6 +102,10 @@
         "announcement": {
           "description": "Kad jūsu organizācija publicē paziņojumu.",
           "title": "Paziņojumi organizācijai"
+        },
+        "comment": {
+          "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",
+          "title": "Uzdevumu komentāri"
         },
         "flowRunAwaitingApproval": {
           "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",

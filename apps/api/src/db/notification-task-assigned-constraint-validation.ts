@@ -9,6 +9,7 @@ import type { OnlineRepair } from "./online-migration-connection";
  * `task_assigned` kind and its `task` pointer, then
  * 20261113013547_chat_limit_reminders for `local_run_limit_reset` and its
  * `chat_thread` pointer, then document mentions widen only the pointer check.
+ * 20261226033000_comment_notification widens only the kind check.
  * One repair per check validates it after the newest
  * widening, so `introducedBy` names that migration.
  */
@@ -16,7 +17,7 @@ export const NOTIFICATION_TASK_ASSIGNED_CONSTRAINTS = [
   {
     tableName: "notifications",
     constraintName: "notifications_kind_check",
-    introducedBy: "20261113013547_chat_limit_reminders",
+    introducedBy: "20261226033000_comment_notification",
   },
   {
     tableName: "notifications",

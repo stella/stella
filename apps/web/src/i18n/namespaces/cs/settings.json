@@ -81,6 +81,7 @@
     "emptyUnread": "Žádná nepřečtená oznámení",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> přidal komentář k úkolu",
       "flowRunAwaitingApproval": "Pracovní postup <bdi>{flowName}</bdi> čeká na vaše schválení",
       "flowRunCompleted": "Pracovní postup <bdi>{flowName}</bdi> byl dokončen",
       "flowRunFailed": "Pracovní postup <bdi>{flowName}</bdi> selhal",
@@ -101,6 +102,10 @@
         "announcement": {
           "description": "Když vaše organizace zveřejní oznámení.",
           "title": "Oznámení organizace"
+        },
+        "comment": {
+          "description": "Když někdo okomentuje váš úkol nebo úkol, který jste komentovali.",
+          "title": "Komentáře k úkolům"
         },
         "flowRunAwaitingApproval": {
           "description": "Když workflow čeká na vaše schválení.",

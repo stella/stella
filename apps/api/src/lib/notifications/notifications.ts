@@ -70,6 +70,11 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
     entityId: SafeId<"entity">;
     workspaceId: SafeId<"workspace">;
   };
+  [NOTIFICATION_KIND.COMMENT]: {
+    entityType: "task";
+    entityId: SafeId<"entity">;
+    workspaceId: SafeId<"workspace">;
+  };
   [NOTIFICATION_KIND.TASK_ASSIGNED]: {
     entityType: "task";
     entityId: SafeId<"entity">;

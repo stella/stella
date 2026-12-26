@@ -43,6 +43,7 @@ import presignUpload from "@/api/handlers/uploads/create";
 import finalizeUpload from "@/api/handlers/uploads/update";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import { createVersionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import * as flowQueue from "@/api/lib/flows/flow-run-queue";
@@ -733,6 +734,75 @@ test("a colleague named in a task comment is told later, once, unless they were 
   await runDue();
   expect(await told()).toEqual(once);
   expect(await recorded()).toEqual([]);
+  return undefined;
+});
+
+test("the people on a task are told of a comment later, once", async () => {
+  await testDb
+    .insert(workspaceMembers)
+    .values({ workspaceId: ids.wsA1, userId: ids.userA2 });
+  const taskId = createSafeId<"entity">();
+  await testDb.insert(entities).values({
+    id: taskId,
+    workspaceId: ids.wsA1,
+    kind: "task",
+    name: "Zkontrolovat smlouvu",
+    createdBy: ids.userA1,
+  });
+  await testDb.insert(taskAssignees).values({
+    id: createSafeId<"taskAssignee">(),
+    workspaceId: ids.wsA1,
+    entityId: taskId,
+    userId: ids.userA2,
+    role: TASK_ASSIGNEE_ROLE.ASSIGNEE,
+  });
+  const answer = await withLostCommitEffects(
+    async () =>
+      await createTaskComment.handler(
+        createTestHandlerContext<
+          Parameters<typeof createTaskComment.handler>[0]
+        >({
+          ...member(),
+          params: { workspaceId: ids.wsA1, taskId },
+          body: { body: "Hotovo", mentions: [] },
+        }),
+      ),
+  );
+  if (!("id" in answer)) {
+    return panic("The comment was refused", answer);
+  }
+  const told = async () =>
+    await testDb
+      .select({
+        userId: notifications.userId,
+        kind: notifications.kind,
+        key: notifications.idempotencyKey,
+      })
+      .from(notifications)
+      .where(eq(notifications.entityId, taskId));
+  const recorded = async () =>
+    await testDb
+      .select()
+      .from(owedWork)
+      .where(eq(owedWork.kind, "task_comment"));
+  const rows = await recorded();
+  expect(await told()).toEqual([]);
+  expect(rows).toHaveLength(1);
+
+  await runDue();
+  const once = [
+    {
+      userId: ids.userA2,
+      kind: "comment" as const,
+      key: `comment:${answer.id}`,
+    },
+  ];
+  expect(await told()).toEqual(once);
+  expect(await recorded()).toEqual([]);
+
+  await testDb.insert(owedWork).values(rows);
+  await runDue();
+  expect(await told()).toEqual(once);
   return undefined;
 });
 
