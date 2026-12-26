@@ -151,6 +151,8 @@ const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { SessionProvider } = await import("@/connection/session-provider");
 const { ChangesProvider } = await import("@/components/changes");
+const { useBackgroundTasksStop } =
+  await import("@/components/use-background-tasks-stop");
 const { ChatThreadView } = await import("@/components/chat-thread-view");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -217,7 +219,10 @@ const emptyChat = (runTarget: ChatRunTarget) => ({
   runTargetSource: "last_choice",
 });
 
-const openChat = async (answer: (url: URL) => unknown) => {
+const show = async (
+  answer: (url: URL) => unknown,
+  shown: (source: ReturnType<typeof testSource>) => ReactNode,
+) => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) =>
       Response.json(
@@ -240,14 +245,7 @@ const openChat = async (answer: (url: URL) => unknown) => {
       <SessionProvider>
         <ChangesProvider>
           <IntlProvider locale="en" messages={messages} timeZone="UTC">
-            <ChatThreadView
-              dictated={undefined}
-              fresh
-              matterId={undefined}
-              shareId={undefined}
-              source={source}
-              threadId={THREAD_ID}
-            />
+            {shown(source)}
           </IntlProvider>
         </ChangesProvider>
       </SessionProvider>,
@@ -256,9 +254,26 @@ const openChat = async (answer: (url: URL) => unknown) => {
   return container;
 };
 
+const openChat = async (
+  answer: (url: URL) => unknown,
+  { fresh }: { fresh: boolean },
+) =>
+  await show(answer, (source) => (
+    <ChatThreadView
+      dictated={undefined}
+      fresh={fresh}
+      matterId={undefined}
+      shareId={undefined}
+      source={source}
+      threadId={THREAD_ID}
+    />
+  ));
+
 test("a new chat left open shows where it starts by now once the app is back", async () => {
   const server: { runTarget: ChatRunTarget } = { runTarget: CODEX };
-  const container = await openChat(() => emptyChat(server.runTarget));
+  const container = await openChat(() => emptyChat(server.runTarget), {
+    fresh: true,
+  });
   expect(container.textContent).toContain("Runs on: Your computer, Codex");
 
   server.runTarget = { kind: "cloud", approvals: "ask" };
@@ -272,6 +287,14 @@ test("a new chat left open shows where it starts by now once the app is back", a
   expect(container.textContent).toContain("Runs on: Cloud");
 });
 
+/** A chat an agent worked in: one without messages shows its start instead. */
+const ANSWER = {
+  id: "m1",
+  role: "assistant",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  parts: [{ type: "text", content: "The preview runs." }],
+};
+
 /** The path of the chat's background work under a server that holds `tasks`. */
 const backgroundServer = (tasks: ChatBackgroundTasks) => {
   const server = { tasks, stops: 0 };
@@ -282,7 +305,7 @@ const backgroundServer = (tasks: ChatBackgroundTasks) => {
     }
     return pathname.includes("/background-tasks")
       ? server.tasks
-      : emptyChat(CODEX);
+      : { ...emptyChat(CODEX), messages: [ANSWER] };
   };
   return { answer, server };
 };
@@ -291,21 +314,39 @@ const buttonNamed = (container: HTMLElement, name: string) =>
     ({ textContent }) => textContent === name,
   );
 
-test("Stop asks the computer once, and the count stays until it says the work ended", async () => {
+/** The press on its own: the phone's button takes none here. */
+const Stop = ({ source }: { source: ReturnType<typeof testSource> }) => {
+  const { asked, stop } = useBackgroundTasksStop({
+    loadedAt: 1,
+    source,
+    threadId: THREAD_ID,
+  });
+  return (
+    <button onClick={stop} type="button">
+      {asked ? "asked" : "Stop"}
+    </button>
+  );
+};
+
+test("two presses of Stop ask the computer once, and show as asked", async () => {
   const { answer, server } = backgroundServer({ count: 2, stop: "available" });
-  const container = await openChat(answer);
-  expect(container.textContent).toContain("2 background tasks running");
+  const container = await show(answer, (source) => <Stop source={source} />);
   const stop = buttonNamed(container, "Stop");
   await act(async () => {
     stop?.click();
     stop?.click();
   });
   expect(server.stops).toBe(1);
-  expect(container.textContent).toContain("Stopping 2 background tasks…");
-  expect(buttonNamed(container, "Stop")).toBeUndefined();
+  expect(buttonNamed(container, "asked")).toBeDefined();
 });
 
 test.each([
+  { stop: "available", says: "2 background tasks running", action: "Stop" },
+  {
+    stop: "stopping",
+    says: "Stopping 2 background tasks…",
+    action: null,
+  },
   { stop: "unavailable", says: "2 background tasks running", action: null },
   {
     stop: "failed",
@@ -321,11 +362,11 @@ test.each([
   "a stop that is $stop says so, and offers only what can reach the computer",
   async ({ action, says, stop }) => {
     const { answer } = backgroundServer({ count: 2, stop });
-    const container = await openChat(answer);
+    const container = await openChat(answer, { fresh: false });
     expect(container.textContent).toContain(says);
-    expect(buttonNamed(container, "Stop")).toBeUndefined();
-    expect(buttonNamed(container, "Try again")?.textContent ?? null).toBe(
-      action,
+    const offered = ["Stop", "Try again"].filter(
+      (name) => buttonNamed(container, name) !== undefined,
     );
+    expect(offered).toEqual(action === null ? [] : [action]);
   },
 );

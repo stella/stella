@@ -55,9 +55,7 @@
     "attachmentReading": "Preparing…",
     "attachmentUploading": "Uploading…",
     "background": {
-      "retry": "Try again",
       "running": "{count, plural, one {# background task running} other {# background tasks running}}",
-      "stop": "Stop",
       "stopFailed": "{count, plural, one {Couldn't stop # background task} other {Couldn't stop # background tasks}}",
       "stopping": "{count, plural, one {Stopping # background task…} other {Stopping # background tasks…}}",
       "undelivered": "Your computer went offline before it confirmed the stop. {count, plural, one {# background task may still be running there.} other {# background tasks may still be running there.}}"

@@ -55,9 +55,7 @@
     "attachmentReading": "Wird vorbereitet…",
     "attachmentUploading": "Wird hochgeladen…",
     "background": {
-      "retry": "Erneut versuchen",
       "running": "{count, plural, one {# Hintergrundaufgabe läuft} other {# Hintergrundaufgaben laufen}}",
-      "stop": "Stoppen",
       "stopFailed": "{count, plural, one {# Hintergrundaufgabe konnte nicht gestoppt werden} other {# Hintergrundaufgaben konnten nicht gestoppt werden}}",
       "stopping": "{count, plural, one {# Hintergrundaufgabe wird gestoppt…} other {# Hintergrundaufgaben werden gestoppt…}}",
       "undelivered": "Ihr Computer ging offline, bevor er das Stoppen bestätigt hat. {count, plural, one {Dort läuft möglicherweise noch # Hintergrundaufgabe.} other {Dort laufen möglicherweise noch # Hintergrundaufgaben.}}"

@@ -55,9 +55,7 @@
     "attachmentReading": "Preparando…",
     "attachmentUploading": "Enviando…",
     "background": {
-      "retry": "Tentar novamente",
       "running": "{count, plural, one {# tarefa em segundo plano em execução} other {# tarefas em segundo plano em execução} many {# tarefas em segundo plano em execução}}",
-      "stop": "Parar",
       "stopFailed": "{count, plural, one {Não foi possível interromper # tarefa em segundo plano} other {Não foi possível interromper # tarefas em segundo plano} many {Não foi possível interromper # tarefas em segundo plano}}",
       "stopping": "{count, plural, one {Interrompendo # tarefa em segundo plano…} other {Interrompendo # tarefas em segundo plano…} many {Interrompendo # tarefas em segundo plano…}}",
       "undelivered": "Seu computador ficou offline antes de confirmar a interrupção. {count, plural, one {# tarefa em segundo plano ainda pode estar em execução nele.} other {# tarefas em segundo plano ainda podem estar em execução nele.} many {# tarefas em segundo plano ainda podem estar em execução nele.}}"

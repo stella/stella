@@ -1,7 +1,7 @@
-import { Suspense, use, useRef, useState } from "react";
+import { Suspense, use } from "react";
 
 import { panic, Result } from "better-result";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import {
@@ -14,14 +14,11 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 
 import { useChanged, useRevisedLoad } from "@/components/changes";
+import { useBackgroundTasksStop } from "@/components/use-background-tasks-stop";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
-import { useSession } from "@/connection/session-provider";
 import type { Load } from "@/state/api-request";
-import {
-  readChatBackgroundTasks,
-  stopChatBackgroundTasks,
-} from "@/state/chat-background-tasks";
+import { readChatBackgroundTasks } from "@/state/chat-background-tasks";
 
 type ChatBackgroundTasksProps = {
   readonly source: AccessTokenSource;
@@ -58,15 +55,15 @@ const LoadedBackgroundTasks = ({
 }: ChatBackgroundTasksProps & {
   readonly load: Promise<Load<BackgroundTasks>>;
 }) => {
-  const t = useTranslations("chat.background");
-  const tLoads = useTranslations("loads");
-  const { end } = useSession();
+  const t = useTranslations("chat");
   const changed = useChanged();
   const { loadedAt, result } = use(load);
   const tasks = Result.isOk(result) ? result.value : null;
-  // Set before the first await, so a second press in the same frame is one.
-  const asking = useRef(false);
-  const [askedAt, setAskedAt] = useState<number | null>(null);
+  const { asked, stop } = useBackgroundTasksStop({
+    loadedAt,
+    source,
+    threadId,
+  });
 
   const stopping = tasks?.stop === "stopping";
   useExternalSyncEffect(() => {
@@ -86,39 +83,8 @@ const LoadedBackgroundTasks = ({
     return null;
   }
 
-  const stop = () => {
-    if (asking.current) {
-      return;
-    }
-    asking.current = true;
-    setAskedAt(loadedAt);
-    void (async () => {
-      const asked = await stopChatBackgroundTasks({ fetch, source, threadId });
-      asking.current = false;
-      // Read again rather than taken from the answer: the work may have
-      // ended while the answer was on its way.
-      changed("chatBackgroundTasks");
-      if (Result.isOk(asked)) {
-        return;
-      }
-      setAskedAt(null);
-      const { error } = asked;
-      if (error._tag === "SignedOutError") {
-        end(source);
-        return;
-      }
-      const status =
-        error._tag === "ApiRequestError" ? error.status : undefined;
-      Alert.alert(
-        status === undefined
-          ? tLoads("offline")
-          : tLoads("refused", { status }),
-      );
-    })();
-  };
-
   // Until the read after the press, the press is what is known.
-  const line = lineOf(askedAt === loadedAt ? "stopping" : tasks.stop);
+  const line = lineOf(asked ? "stopping" : tasks.stop);
   return (
     <View className="flex-row items-center gap-2 px-4 pb-1">
       <Text
@@ -126,7 +92,7 @@ const LoadedBackgroundTasks = ({
         className="flex-1"
         variant="caption"
       >
-        {t(line.text, { count: tasks.count })}
+        {t(`background.${line.text}`, { count: tasks.count })}
       </Text>
       {line.action === null ? null : (
         <Button onPress={stop} size="sm" variant="ghost">
