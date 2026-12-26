@@ -28,7 +28,7 @@ export const changedTimeEntryValues = (
     durationMinutes: submitted.durationMinutes,
   }),
   // The form trims what it submits.
-  ...(submitted.narrative !== opened.narrative.trim() && {
+  ...(submitted.narrative.trim() !== opened.narrative.trim() && {
     narrative: submitted.narrative,
   }),
   ...(submitted.narrativeLanguage !== opened.narrativeLanguage && {

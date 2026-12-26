@@ -13,7 +13,8 @@ import { resourceIdSchema, userIdSchema } from "@/api/lib/custom-schema";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
-  lockTaskAssignmentMembers,
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+  lockAssignablePeople,
   removeTaskAssignment,
   writeTaskAssignments,
 } from "@/api/lib/tasks/assignment-membership";
@@ -64,7 +65,7 @@ export const moveAssigneeHandler = async function* ({
 
   const txResult = yield* Result.await(
     safeDb(async (tx): Promise<MoveAssigneeTxResult> => {
-      const members = await lockTaskAssignmentMembers({
+      const assignable = await lockAssignablePeople({
         tx,
         workspaceId,
         userIds: toUserId === null ? [] : [toUserId],
@@ -89,11 +90,11 @@ export const moveAssigneeHandler = async function* ({
         return { ok: false, status: 409, message: "Task is read-only" };
       }
 
-      if (toUserId !== null && !members.has(toUserId)) {
+      if (toUserId !== null && !assignable.has(toUserId)) {
         return {
           ok: false,
           status: 400,
-          message: "User is not a member of this workspace",
+          message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
         };
       }
 
@@ -111,7 +112,7 @@ export const moveAssigneeHandler = async function* ({
           ? []
           : await writeTaskAssignments({
               tx,
-              workspaceId,
+              assignable,
               assignments: [
                 {
                   entityId: taskId,
@@ -175,11 +176,11 @@ const moveAssignee = createSafeHandler(
     effect: "write",
     contract: "patch",
     description:
-      "Reassign a task from one member to another in one atomic step: " +
+      "Reassign a task from one person to another in one atomic step: " +
       "removes fromUserId (when not null) and adds toUserId (when not null) " +
       "together, so a failed add can never leave the task with neither " +
       "assignee. At least one of the two must be non-null. Refused when a " +
-      "new toUserId is not a member of this matter and when the task is " +
+      "new toUserId cannot open this matter and when the task is " +
       "read-only.",
     permissions: { entity: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,

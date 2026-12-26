@@ -103,6 +103,7 @@ import {
   isTurnParkedForMember,
   openMemberWaitKeys,
 } from "@/components/chat/chat-ui-tools";
+import { withoutLocalRunSilence } from "@/components/chat/local-run-notices.logic";
 import {
   browserTurnLevel,
   forgetBrowserTurnLevels,
@@ -1136,8 +1137,14 @@ export const createChatRuntime = ({
     });
   };
 
+  /** Nothing is heard of the run while the page reconnects or stops it. */
+  const withRunHeard = (next: ChatRuntimeSnapshot): ChatRuntimeSnapshot =>
+    next.reconnecting || next.stop.status === "pending"
+      ? { ...next, messages: withoutLocalRunSilence(next.messages) }
+      : next;
+
   const setSnapshot = (patch: Partial<ChatRuntimeSnapshot>) => {
-    snapshot = { ...snapshot, ...patch };
+    snapshot = withRunHeard({ ...snapshot, ...patch });
     if (patch.messages !== undefined) {
       observeTurnTimings(snapshot.messages, performance.now());
     }
@@ -2013,7 +2020,7 @@ export const createChatRuntime = ({
         shown.at(-1)?.metadata,
       );
       heldMessages = shown;
-      snapshot = {
+      snapshot = withRunHeard({
         ...snapshot,
         messages: shown,
         ...(isSameLocalRunQuestionPause(
@@ -2022,7 +2029,7 @@ export const createChatRuntime = ({
         )
           ? {}
           : { localRunQuestion }),
-      };
+      });
       observeTurnTimings(snapshot.messages, performance.now());
       sendTiming.messagesChanged(snapshot.messages);
       emitMessagesChange();

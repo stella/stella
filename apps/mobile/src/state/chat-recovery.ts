@@ -37,6 +37,9 @@ type ResumeOptions = {
   turnId: string;
   lastEventId: string | undefined;
   onEvent: (event: ChatEvent) => void;
+  /** No stream of the turn is open: before the first join, and after each
+   *  stream that broke. */
+  onUnheard: () => void;
   active: () => boolean;
   streaming: () => boolean;
 };
@@ -84,6 +87,7 @@ export const createTurnRecovery = (signal: AbortSignal, later = schedule) => {
     streamingFetch,
     lastEventId,
     onEvent,
+    onUnheard,
     active,
     streaming,
     ...turn
@@ -91,6 +95,7 @@ export const createTurnRecovery = (signal: AbortSignal, later = schedule) => {
     let cursor = lastEventId;
     let failures = 0;
     while (!isAborted(signal)) {
+      onUnheard();
       if (!active()) {
         await wait();
         continue;

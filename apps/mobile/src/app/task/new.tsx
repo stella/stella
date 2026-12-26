@@ -20,7 +20,7 @@ import {
   useLinkedScreen,
 } from "@/components/linked-screen-header";
 import { MatterPicker } from "@/components/matter-picker";
-import { MemberList } from "@/components/task-assignees";
+import { PeopleChecklist } from "@/components/task-assignees";
 import { useDictationField } from "@/components/use-dictation-field";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
@@ -30,12 +30,12 @@ import { useSession } from "@/connection/session-provider";
 import { createPutIntent } from "@/state/api-request";
 import { listMatters } from "@/state/matters";
 import { pickerDate } from "@/state/picked-day";
+import { listTaskPeople } from "@/state/task-comments";
 import {
   chosenDueDate,
   createTask,
   dayAt,
   DUE_CHOICES,
-  listMatterMembers,
   newTaskAssignees,
 } from "@/state/tasks";
 import type { DueChoice } from "@/state/tasks";
@@ -69,13 +69,13 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
     today.add({ days: 1 }).toString(),
   );
   const [matterId, setMatterId] = useState(params.matterId ?? null);
-  // The chosen matter's members, loading; held in a box so a new matter
+  // The people the chosen matter's tasks can go to, loading; held in a box so a new matter
   // replaces the load rather than chaining onto it.
-  const membersOf = (id: string | null) =>
+  const peopleOf = (id: string | null) =>
     id === null
       ? null
-      : { load: listMatterMembers({ fetch, matterId: id, source }) };
-  const [members, setMembers] = useState(() => membersOf(matterId));
+      : { load: listTaskPeople({ fetch, matterId: id, source }) };
+  const [people, setPeople] = useState(() => peopleOf(matterId));
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => {
     // Signed out meanwhile: no one is preselected, and adding fails as
     // signed out.
@@ -117,7 +117,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
       const created = await createTask({
         assigneeIds: newTaskAssignees(
           chosen,
-          members === null ? null : await members.load,
+          people === null ? null : await people.load,
         ),
         dueDate,
         fetch,
@@ -231,28 +231,29 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
               matters={matters}
               onSelect={(id) => {
                 setMatterId(id);
-                setMembers(membersOf(id));
+                setPeople(peopleOf(id));
               }}
               selected={matterId}
             />
           </Suspense>
         </View>
-        {members === null ? null : (
+        {people === null ? null : (
           <View className="gap-2">
             <View className="px-1">
               <Text variant="section">{t("assignedTo")}</Text>
             </View>
             <Suspense fallback={<Loader />}>
-              <MemberList
+              <PeopleChecklist
                 assigned={chosen}
-                load={members.load}
-                onToggle={(member, assign) => {
+                assignees={[]}
+                load={people.load}
+                onToggle={(person, assign) => {
                   setChosen((current) => {
                     const next = new Set(current);
                     if (assign) {
-                      next.add(member.userId);
+                      next.add(person.userId);
                     } else {
-                      next.delete(member.userId);
+                      next.delete(person.userId);
                     }
                     return next;
                   });

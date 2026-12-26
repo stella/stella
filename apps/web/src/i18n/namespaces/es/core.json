@@ -53,6 +53,7 @@
       "passportNumber": "Número de pasaporte",
       "person": "Persona",
       "phoneNumber": "Número de teléfono",
+      "referenceNumber": "Número de referencia",
       "registrationNumber": "Número de registro",
       "socialSecurityNumber": "Número de la seguridad social",
       "taxIdentificationNumber": "NIF / CIF"
@@ -608,7 +609,7 @@
       "accountDeletionOtpExpired": "El código de verificación ha caducado. Solicita uno nuevo.",
       "accountDeletionOtpInvalid": "Código de verificación no válido.",
       "accountDeletionSoleOwner": "Transfiere la propiedad o elimina las organizaciones de las que seas el único propietario antes de eliminar tu cuenta.",
-      "accountDeletionTaskReassignmentInvalid": "Revisa cada reasignación de tarea activa. Cada destinatario debe ser otro miembro del asunto que aún no esté asignado a la tarea.",
+      "accountDeletionTaskReassignmentInvalid": "Revisa cada reasignación de tarea activa. Cada destinatario debe ser otra persona que pueda abrir el asunto de la tarea y que aún no esté asignada a ella.",
       "accountDeletionTaskReassignmentLimitExceeded": "Hay demasiadas asignaciones de tareas activas que deben reasignarse. Completa o reasigna algunas tareas antes de eliminar tu cuenta.",
       "agentRunAnonymizedRefusal": "El agente lee tus documentos tal como están, así que un mensaje para él no se puede anonimizar. Envíalo sin anonimización.",
       "aiConfigDecisionInvalid": "La configuración del modelo de decisión no es válida. Revisa el proveedor y el modelo.",

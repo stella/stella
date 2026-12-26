@@ -107,11 +107,27 @@ export const serveTimeEntries = ({
         items: [],
       });
     }
+    const one = /^\/time-entries\/[^/]+\/([^/]+)$/u.exec(path)?.[1];
+    if (request.method === "GET" && one !== undefined) {
+      const entry = entries.find(({ id }) => id === one);
+      return entry === undefined
+        ? Response.json({ code: "not_found" }, { status: 404 })
+        : Response.json(entry);
+    }
     if (!/^\/time-entries\/[^/]+\/?$/u.test(path)) {
       return Response.json({ code: "not_found" }, { status: 404 });
     }
     if (request.method === "GET") {
-      return Response.json({ items: entries, limit: 100, nextCursor: null });
+      const query = new URL(request.url).searchParams;
+      const from = query.get("dateFrom") ?? "";
+      const to = query.get("dateTo") ?? "9999-12-31";
+      return Response.json({
+        items: entries.filter(
+          ({ dateWorked }) => dateWorked >= from && dateWorked <= to,
+        ),
+        limit: 100,
+        nextCursor: null,
+      });
     }
     const body = v.parse(WRITE_BODY, await request.json());
     writes.push({ method: request.method, body });
@@ -128,6 +144,21 @@ export const serveTimeEntries = ({
     const current = entries.at(index);
     if (index === -1 || current === undefined) {
       return Response.json({ code: "not_found" }, { status: 404 });
+    }
+    const isStale =
+      "expectedUpdatedAt" in body &&
+      body["expectedUpdatedAt"] !== current.updatedAt;
+    const isPastDraft =
+      body["expectedStatus"] === "draft" && current.status !== "draft";
+    if (isStale || isPastDraft) {
+      return Response.json(
+        { code: "version_conflict", message: "Changed" },
+        { status: 409 },
+      );
+    }
+    if (request.method === "DELETE") {
+      entries.splice(index, 1);
+      return Response.json({ deleted: true });
     }
     entries[index] = {
       ...current,

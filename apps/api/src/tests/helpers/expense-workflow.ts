@@ -84,6 +84,14 @@ const seedExpenses = async ({
         events: await readEvents(tx),
       };
     });
+  /** `updatedAt` as the list gives it to whoever reads the expense now. */
+  const versionOf = async (id: typeof expenseId) => {
+    const [row] = await db
+      .select({ updatedAt: expenses.updatedAt })
+      .from(expenses)
+      .where(eq(expenses.id, id));
+    return row?.updatedAt?.toISOString() ?? null;
+  };
   const makeMemberLead = async () => {
     await db
       .update(workspaces)
@@ -114,6 +122,7 @@ const seedExpenses = async ({
     draft,
     makeMemberLead,
     approve,
+    versionOf,
   };
 };
 

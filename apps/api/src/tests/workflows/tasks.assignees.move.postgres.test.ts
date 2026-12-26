@@ -6,6 +6,7 @@ import moveAssignee from "@/api/handlers/tasks/assignees/move";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
+import { ASSIGNEE_WITHOUT_ACCESS_MESSAGE } from "@/api/lib/tasks/assignment-membership";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
   mintAuthProviderId,
@@ -125,7 +126,7 @@ testPostgresWriteWorkflow(
               refused: input(mintAuthProviderId<"user">()),
               refusal: {
                 code: 400,
-                response: { message: "User is not a member of this workspace" },
+                response: { message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE },
               },
               retry,
               success: { success: true },

@@ -81,7 +81,7 @@ export const TimeReviewRow = ({
   const format = useFormatter();
   const [comment, setComment] = useState("");
   const busy = review.isPending(row.id);
-  const error = review.errors[row.id];
+  const note = review.noteOf(row);
 
   return (
     <TimeReviewRowLayout
@@ -121,8 +121,8 @@ export const TimeReviewRow = ({
         stage === "submitted" && (
           <Checkbox
             aria-label={t("billing.approval.selectEntry")}
-            checked={review.isChecked(row.id)}
-            onCheckedChange={(value) => review.setChecked(row.id, value)}
+            checked={review.isChecked(row)}
+            onCheckedChange={(value) => review.setChecked(row, value)}
           />
         )
       }
@@ -149,9 +149,9 @@ export const TimeReviewRow = ({
               {t("timesheets.week.returned", { comment: row.returnComment })}
             </BidiText>
           )}
-          {error !== undefined && (
+          {note !== undefined && (
             <p className="text-destructive mt-1 text-sm" role="alert">
-              {error}
+              {note}
             </p>
           )}
         </>

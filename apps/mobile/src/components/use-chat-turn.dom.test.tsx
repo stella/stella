@@ -1,6 +1,7 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_RUN_TARGET_SOURCE,
@@ -125,8 +126,11 @@ const testSource = () => {
 
 let unmount: () => Promise<void> = async () => undefined;
 
+const pageFetch = globalThis.fetch;
+
 afterEach(async () => {
   await unmount();
+  globalThis.fetch = pageFetch;
   unmount = async () => undefined;
 });
 
@@ -259,3 +263,91 @@ test("a send whose stream names no turn still shows a failed answer", async () =
 
   expect(turn().live?.answer.status).toBe("failed");
 });
+
+test.each([
+  { name: "the person stops it", lose: "stop" },
+  { name: "its stream breaks", lose: "break" },
+] as const)(
+  "a turn whose agent went silent no longer reads as silent once $name",
+  async ({ lose }) => {
+    const stream =
+      Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+    answerSend = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            stream.resolve(controller);
+          },
+        }),
+        {
+          headers: {
+            "Content-Type": "text/event-stream",
+            [CHAT_RESPONSE_HEADER.turnId]:
+              "00000000-0000-7000-8000-0000000000b1",
+          },
+        },
+      );
+    // The server answers neither the stop nor where the turn stands yet.
+    const unanswered = Promise.withResolvers<Response>();
+    globalThis.fetch = Object.assign(async () => await unanswered.promise, {
+      preconnect: () => undefined,
+    });
+    const { turn } = await openTurn(async () => false);
+    await act(async () => {
+      turn().send({ files: [], text: "Run now" }, () => undefined, "as-thread");
+    });
+    const controller = await stream.promise;
+    const saySilent = (id: number, localRunNotices: readonly unknown[]) => {
+      const silent = {
+        type: "TEXT_MESSAGE_START",
+        messageId: "answer",
+        role: "assistant",
+        metadata: { localRunNotices, localRunSilence: "silent" },
+      };
+      controller.enqueue(
+        new TextEncoder().encode(
+          `id: ${String(id)}\ndata: ${JSON.stringify(silent)}\n\n`,
+        ),
+      );
+    };
+    await act(async () => {
+      saySilent(1, []);
+    });
+    expect(turn().live?.answer.localRunSilent).toBe(true);
+
+    await act(async () => {
+      if (lose === "stop") {
+        turn().stop();
+      } else {
+        controller.close();
+      }
+    });
+    expect(turn().live?.answer).toMatchObject({
+      localRunSilent: false,
+      status: "streaming",
+    });
+    if (lose === "break") {
+      return;
+    }
+
+    // Already on its way when Stop was pressed: its notices still count.
+    const notice = { kind: "config_warning" };
+    await act(async () => {
+      saySilent(2, [notice]);
+    });
+    expect(turn().live?.answer).toMatchObject({
+      localRunNotices: [notice],
+      localRunSilent: false,
+      status: "streaming",
+    });
+
+    // A stop the server did not take leaves the run as it was.
+    await act(async () => {
+      unanswered.resolve(new Response(null, { status: 503 }));
+    });
+    await act(async () => {
+      saySilent(3, [notice]);
+    });
+    expect(turn().live?.answer.localRunSilent).toBe(true);
+  },
+);

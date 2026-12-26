@@ -246,40 +246,34 @@ export const createWorkspaceHandler = async function* ({
         duplicatedNames.map(({ name }) => name),
       );
 
-      const pattern =
-        settings?.matterNumberPattern ?? DEFAULT_MATTER_NUMBER_PATTERN;
-      const padding =
-        settings?.matterNumberPadding ?? DEFAULT_MATTER_NUMBER_PADDING;
-      const now = new Date();
-      let reference = body.reference;
-      if (reference === undefined) {
-        const referenceResult = await allocateMatterReference({
-          tx,
-          organizationId,
-          pattern,
-          now,
-          padding,
-        });
-
-        if (Result.isError(referenceResult)) {
-          return Result.err(referenceResult.error);
-        }
-        reference = referenceResult.value;
-      }
-
-      // The database creates the matter in this transaction's organization
-      // and, when the creator would not reach it otherwise, assigns them, so
-      // the inserts below pass the row policies through the access rule.
-      await createWorkspaceInTransaction(tx, {
+      const workspace = {
         id: workspaceId,
         clientId: body.clientId ?? null,
         name: newName,
-        reference,
         visibility,
         ...(body.billingReference === undefined
           ? {}
           : { billingReference: body.billingReference }),
-      });
+      };
+      let reference = body.reference;
+      if (reference === undefined) {
+        const created = await allocateMatterReference({
+          tx,
+          organizationId,
+          pattern:
+            settings?.matterNumberPattern ?? DEFAULT_MATTER_NUMBER_PATTERN,
+          now: new Date(),
+          padding:
+            settings?.matterNumberPadding ?? DEFAULT_MATTER_NUMBER_PADDING,
+          workspace,
+        });
+        if (created.isErr()) {
+          return Result.err(created.error);
+        }
+        reference = created.value;
+      } else {
+        await createWorkspaceInTransaction(tx, { ...workspace, reference });
+      }
 
       await tx
         .insert(workspaceMembers)
