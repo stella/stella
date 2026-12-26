@@ -278,6 +278,13 @@
     "chatAbout": "In KI-Chat einfügen",
     "choosePromptImprovementStrategy": "Optionen zur Prompt-Verbesserung",
     "commandsSection": "Befehle",
+    "comments": {
+      "cannotOpenYet": "{names}: noch kein Zugriff auf diesen Chat.",
+      "notSharedYet": "Noch nicht geteilt",
+      "onlyPeople": "Nur Menschen sehen das.",
+      "shareAndComment": "Zum Lesen teilen und kommentieren",
+      "shareExplained": "Beim Teilen wird der ganze Chat sichtbar, auch spätere Nachrichten. Die KI nutzt hier dann Ihr persönliches Gedächtnis und Ihre Konnektoren nicht mehr."
+    },
     "composer": {
       "waitForChat": "Warten Sie, bis im Chat wieder gesendet werden kann."
     },

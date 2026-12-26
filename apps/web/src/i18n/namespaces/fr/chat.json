@@ -278,6 +278,13 @@
     "chatAbout": "Insérer dans la conversation IA",
     "choosePromptImprovementStrategy": "Options d’amélioration du prompt",
     "commandsSection": "Commandes",
+    "comments": {
+      "cannotOpenYet": "{names} : pas encore d’accès à cette conversation.",
+      "notSharedYet": "Pas encore partagé",
+      "onlyPeople": "Seules des personnes voient ceci.",
+      "shareAndComment": "Partager en lecture et commenter",
+      "shareExplained": "Le partage montre toute la conversation, y compris les messages à venir. L’IA cesse alors d’utiliser ici votre mémoire personnelle et vos connecteurs."
+    },
     "composer": {
       "waitForChat": "Attendez que l’envoi soit de nouveau possible dans cette conversation."
     },

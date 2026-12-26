@@ -627,6 +627,8 @@
       "anonymizationTermConflict": "Vienas terminas sutampa su kitu sąrašo įrašu, tik parašytas kitaip. Praleiskite jį arba pirmiausia pašalinkite kitą įrašą.",
       "anonymizationTermLimitReached": "Sąrašas pasiekė terminų ribą. Pašalinkite nebereikalingus terminus arba pridėkite mažiau.",
       "browserSiteGrantLimitReached": "Galite leisti ne daugiau kaip 100 svetainių. Pirmiausia pašalinkite vieną skiltyje Nustatymai, Ryšiai.",
+      "chatCommentMentionNotReader": "Paminėti galima tik tuos, kurie jau gali atidaryti šį pokalbį. Pašalinkite vardą ir bandykite dar kartą.",
+      "chatMessageNotFound": "Šios žinutės pokalbyje nebėra.",
       "chatQueueSenderFull": "Šiame pokalbyje jau laukia tiek jūsų žinučių, kiek gali turėti vienas asmuo. Palaukite, kol kai kurios bus išsiųstos.",
       "chatShareAlreadyParticipant": "Šis pokalbis jau bendrinamas su šiuo asmeniu.",
       "chatShareCoworkUnavailableForLocalRun": "Šis pokalbis veikia kompiuteryje, todėl jį galima bendrinti tik skaityti. Kad galėtumėte jame dirbti kartu, paleiskite jį debesyje.",

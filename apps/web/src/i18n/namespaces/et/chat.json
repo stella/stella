@@ -278,6 +278,13 @@
     "chatAbout": "Lisa AI vestlusesse",
     "choosePromptImprovementStrategy": "Viiba täiustamise valikud",
     "commandsSection": "Käsud",
+    "comments": {
+      "cannotOpenYet": "{names}: sellele vestlusele veel ligipääsu pole.",
+      "notSharedYet": "Pole veel jagatud",
+      "onlyPeople": "Seda näevad ainult inimesed.",
+      "shareAndComment": "Jaga vaatamiseks ja kommenteeri",
+      "shareExplained": "Jagamisel on näha kogu vestlus, ka hilisemad sõnumid. Tehisaru ei kasuta siin siis enam teie isiklikku mälu ega konnektoreid."
+    },
     "composer": {
       "waitForChat": "Oodake, kuni vestluses saab sõnumi saata."
     },

@@ -19,8 +19,10 @@ import { routePresentation } from "@/routes/-route-presentation";
 import { GlobalChatThreadPage } from "@/routes/_protected.chat/-components/chat-thread.page";
 import { ChatThreadPending } from "@/routes/_protected.chat/-components/chat-thread.pending";
 import { loadThreadOrRedirect } from "@/routes/_protected.chat/-thread-scope-redirect-boundary";
+import { chatThreadSearchSchema } from "@/routes/_protected.chat/-thread-search";
 
 export const Route = createFileRoute("/_protected/chat/$threadId")({
+  validateSearch: chatThreadSearchSchema,
   loader: async ({ context, params }) => {
     const { queryClient } = context;
     const organizationId = context.user.activeOrganizationId;

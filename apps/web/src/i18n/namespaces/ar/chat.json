@@ -278,6 +278,13 @@
     "chatAbout": "تحدّث عن هذا",
     "choosePromptImprovementStrategy": "خيارات تحسين الطلب",
     "commandsSection": "الأوامر",
+    "comments": {
+      "cannotOpenYet": "{names}: لا وصول إلى هذه الدردشة بعد.",
+      "notSharedYet": "لم تتم المشاركة بعد",
+      "onlyPeople": "يراها الأشخاص فقط.",
+      "shareAndComment": "مشاركة للعرض والتعليق",
+      "shareExplained": "المشاركة تُظهر الدردشة كاملة، والرسائل اللاحقة أيضًا. ويتوقف الذكاء الاصطناعي هنا عن استخدام ذاكرتك الشخصية وموصّلاتك."
+    },
     "composer": {
       "waitForChat": "انتظر حتى تصبح الدردشة جاهزة للإرسال."
     },

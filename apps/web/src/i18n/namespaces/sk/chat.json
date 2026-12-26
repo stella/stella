@@ -278,6 +278,13 @@
     "chatAbout": "Vložiť do AI chatu",
     "choosePromptImprovementStrategy": "Možnosti vylepšenia zadania",
     "commandsSection": "Príkazy",
+    "comments": {
+      "cannotOpenYet": "{names}: zatiaľ bez prístupu k tomuto chatu.",
+      "notSharedYet": "Zatiaľ nezdieľané",
+      "onlyPeople": "Vidia to iba ľudia.",
+      "shareAndComment": "Zdieľať na čítanie a okomentovať",
+      "shareExplained": "Zdieľaním sa sprístupní celý chat, aj neskoršie správy. AI tu potom prestane používať vašu osobnú pamäť a konektory."
+    },
     "composer": {
       "waitForChat": "Počkajte, kým bude možné správu odoslať."
     },

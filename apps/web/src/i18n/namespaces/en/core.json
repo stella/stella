@@ -627,6 +627,8 @@
       "anonymizationTermConflict": "A term matches another entry on the deny list in a different spelling. Leave it out, or remove the other entry first.",
       "anonymizationTermLimitReached": "The deny list has reached its term limit. Remove terms you no longer need, or add fewer.",
       "browserSiteGrantLimitReached": "You can allow at most 100 websites. Remove one under Settings, Connections first.",
+      "chatCommentMentionNotReader": "Only people who can already open this chat can be named. Remove the name and try again.",
+      "chatMessageNotFound": "This message is no longer in the chat.",
       "chatQueueSenderFull": "You already have as many messages waiting in this chat as one person can. Wait until some are sent.",
       "chatShareAlreadyParticipant": "This chat is already shared with this person.",
       "chatShareCoworkUnavailableForLocalRun": "This chat runs on a computer, so it can only be shared to view. Run it in the cloud to work in it together.",

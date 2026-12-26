@@ -294,6 +294,10 @@ import {
 } from "@/features/chat/chat-runtime";
 import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
+import {
+  MessageCommentButton,
+  MessageComments,
+} from "@/features/chat/comments/thread-comments";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
 import type { ChatComputerWait } from "@/features/chat/desktop-launch.logic";
@@ -2200,6 +2204,7 @@ const AnswerFooter = ({
       <PausedTurnNotice {...notice} />
       {children}
     </ActionRow>
+    <MessageComments messageId={notice.message.id} />
     {followUps?.messageId === notice.message.id && (
       <SuggestedFollowups {...followUps} density={density} />
     )}
@@ -2302,6 +2307,7 @@ const AssistantMessageActions = ({
           {t("common.retry")}
         </ActionRowButton>
       )}
+      {!turnRunning && <MessageCommentButton messageId={message.id} />}
       {text && !turnRunning && !unfinished && !stoppedByUser && (
         <TurnSkillActions />
       )}

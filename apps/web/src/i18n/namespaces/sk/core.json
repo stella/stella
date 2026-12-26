@@ -627,6 +627,8 @@
       "anonymizationTermConflict": "Jedna z položiek už v zozname je, len s iným zápisom. Vynechajte ju alebo najprv odstráňte tú pôvodnú.",
       "anonymizationTermLimitReached": "Toľko položiek sa do zoznamu nezmestí. Odstráňte tie, ktoré už nepotrebujete, alebo ich pridajte menej.",
       "browserSiteGrantLimitReached": "Povoliť možno najviac 100 webov. Najprv niektorý odoberte v Nastaveniach, v časti Pripojenia.",
+      "chatCommentMentionNotReader": "Označiť možno len toho, kto už tento chat môže otvoriť. Odstráňte meno a skúste to znova.",
+      "chatMessageNotFound": "Táto správa už v chate nie je.",
       "chatQueueSenderFull": "V tomto chate už čaká toľko vašich správ, koľko môže mať jeden človek. Počkajte, kým sa niektoré odošlú.",
       "chatShareAlreadyParticipant": "Tento chat je už s touto osobou zdieľaný.",
       "chatShareCoworkUnavailableForLocalRun": "Tento chat beží na počítači, takže ho možno zdieľať len na čítanie. Aby sa v ňom dalo spolupracovať, spustite ho v cloude.",

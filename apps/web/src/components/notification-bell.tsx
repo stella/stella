@@ -397,6 +397,7 @@ const NotificationAvatar = ({
 
 type NotificationTarget =
   | {
+      commentId: string | null;
       entityId: string;
       entityType: typeof NOTIFICATION_ENTITY_TYPE.CHAT_THREAD;
       workspaceId: string | null;
@@ -419,6 +420,7 @@ type NotificationTarget =
  * A chat opens by its id alone, inside or outside a matter.
  */
 const notificationTarget = ({
+  commentId,
   entityId,
   entityType,
   workspaceId,
@@ -427,7 +429,7 @@ const notificationTarget = ({
     return null;
   }
   if (entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
-    return { entityId, entityType, workspaceId };
+    return { commentId, entityId, entityType, workspaceId };
   }
   return workspaceId === null ? null : { entityId, entityType, workspaceId };
 };
@@ -467,6 +469,7 @@ const NotificationLink = ({
             className={className}
             onClick={onRead}
             {...chatThreadRoute({
+              commentId: target.commentId,
               threadId: target.entityId,
               workspaceId: target.workspaceId,
             })}

@@ -278,6 +278,13 @@
     "chatAbout": "Converse sobre isso",
     "choosePromptImprovementStrategy": "Opções de aprimoramento do prompt",
     "commandsSection": "Comandos",
+    "comments": {
+      "cannotOpenYet": "{names}: ainda sem acesso a este chat.",
+      "notSharedYet": "Ainda não compartilhado",
+      "onlyPeople": "Só pessoas veem isto.",
+      "shareAndComment": "Compartilhar para leitura e comentar",
+      "shareExplained": "Ao compartilhar, todo o chat fica visível, inclusive as mensagens futuras. A IA deixa então de usar aqui sua memória pessoal e seus conectores."
+    },
     "composer": {
       "waitForChat": "Aguarde até que seja possível enviar mensagens no chat."
     },

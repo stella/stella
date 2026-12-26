@@ -627,6 +627,8 @@
       "anonymizationTermConflict": "Un termine corrisponde a un’altra voce della lista di esclusione, scritta in modo diverso. Omettilo oppure rimuovi prima l’altra voce.",
       "anonymizationTermLimitReached": "La lista di esclusione ha raggiunto il limite di termini. Rimuovi quelli che non ti servono più o aggiungine meno.",
       "browserSiteGrantLimitReached": "Puoi autorizzare al massimo 100 siti web. Rimuovine prima uno in Impostazioni, Connessioni.",
+      "chatCommentMentionNotReader": "Si può menzionare solo chi può già aprire questa chat. Rimuovi il nome e riprova.",
+      "chatMessageNotFound": "Questo messaggio non è più nella chat.",
       "chatQueueSenderFull": "Hai già in attesa in questa chat il numero massimo di messaggi consentito a una persona. Attendi che alcuni vengano inviati.",
       "chatShareAlreadyParticipant": "Questa chat è già condivisa con questa persona.",
       "chatShareCoworkUnavailableForLocalRun": "Questa chat viene eseguita su un computer, quindi può essere condivisa solo in lettura. Eseguila nel cloud per lavorarci insieme.",

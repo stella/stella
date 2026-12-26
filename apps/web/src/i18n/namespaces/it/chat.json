@@ -278,6 +278,13 @@
     "chatAbout": "Parlane in chat",
     "choosePromptImprovementStrategy": "Opzioni di miglioramento del prompt",
     "commandsSection": "Comandi",
+    "comments": {
+      "cannotOpenYet": "{names}: ancora nessun accesso a questa chat.",
+      "notSharedYet": "Non ancora condivisa",
+      "onlyPeople": "Lo vedono solo le persone.",
+      "shareAndComment": "Condividi in lettura e commenta",
+      "shareExplained": "La condivisione mostra tutta la chat, anche i messaggi successivi. L’AI smette quindi di usare qui la tua memoria personale e i tuoi connettori."
+    },
     "composer": {
       "waitForChat": "Attendi che la chat sia pronta per l’invio."
     },
