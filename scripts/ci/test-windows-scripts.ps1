@@ -5,7 +5,7 @@ $analyzer = Get-Module -ListAvailable -Name PSScriptAnalyzer |
     Where-Object { $_.Version -eq $analyzerVersion } |
     Select-Object -First 1
 if (-not $analyzer) {
-    Install-Module -Name PSScriptAnalyzer -RequiredVersion $analyzerVersion -Scope CurrentUser -Force -ErrorAction Stop
+    Install-Module -Name PSScriptAnalyzer -RequiredVersion $analyzerVersion -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
 }
 Import-Module -Name PSScriptAnalyzer -RequiredVersion $analyzerVersion -Force -ErrorAction Stop
 

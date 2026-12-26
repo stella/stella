@@ -38,7 +38,12 @@ function Set-StellaUserPath {
             if ($PSCmdlet.ShouldProcess('HKCU\Environment\Path', "Add $Directory")) {
                 $writeKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
                 try {
-                    $writeKey.SetValue('Path', "$Directory;$userPath", [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                    # Confirmation can wait while another process edits PATH. Merge against its latest value.
+                    $latestUserPath = [string]$writeKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                    $latestEntries = @($latestUserPath -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\', '/') })
+                    if ($latestEntries -notcontains $Directory.TrimEnd('\', '/')) {
+                        $writeKey.SetValue('Path', "$Directory;$latestUserPath", [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                    }
                 } finally { $writeKey.Dispose() }
             }
         }
