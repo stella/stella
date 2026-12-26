@@ -19,9 +19,8 @@ import { loadRouteResource } from "@/lib/errors/route-resource";
 import {
   ensureRouteInfiniteQueryData,
   ensureRouteQueryData,
-  prefetchNonCriticalInfiniteQuery,
+  prefetchRouteInfiniteQuery,
   prefetchRouteQuery,
-  routeQueryOptions,
 } from "@/lib/react-query";
 import type { EntityKind } from "@/lib/types";
 import { overviewOptions } from "@/lib/workspaces/queries";
@@ -252,14 +251,9 @@ export const Route = createFileRoute(
         });
       };
       await Promise.all([
-        prefetchNonCriticalInfiniteQuery(
+        prefetchRouteInfiniteQuery(
           queryClient,
-          routeQueryOptions(
-            correspondenceInfiniteOptions(
-              workspaceId,
-              CORRESPONDENCE_PAGE_SIZE,
-            ),
-          ),
+          correspondenceInfiniteOptions(workspaceId, CORRESPONDENCE_PAGE_SIZE),
           report,
         ),
         prefetchRouteQuery(

@@ -5,7 +5,7 @@ import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Heading } from "@stll/ui/heading";
 import { ArrowRightIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
-import { StepProgress } from "@stll/ui/step-progress";
+import { StepProgressFace } from "@stll/ui/step-progress-face";
 import {
   Table,
   TableBody,
@@ -74,29 +74,16 @@ export const ComposerLead = ({
   </div>
 );
 
-/** The steps in their order; the ones `openStep` answers for can be opened. */
-export const ComposerSteps = ({
-  current,
-  openStep,
-}: {
-  current: ComposerStep;
-  openStep?: (
-    step: ComposerStep,
-    position: "before" | "after",
-  ) => { onOpen: () => void; disabledReason: string | undefined };
-}) => {
-  const position = COMPOSER_STEPS.findIndex(({ id }) => id === current);
-  return (
-    <StepProgress
-      currentStep={position}
-      steps={COMPOSER_STEPS.map(({ id, label }, index) => ({
-        key: id,
-        label: <PendingText id={label} />,
-        ...openStep?.(id, index < position ? "before" : "after"),
-      }))}
-    />
-  );
-};
+/** The steps in their order, before any of them can be opened. */
+const ComposerStepsPending = () => (
+  <StepProgressFace
+    currentStep={0}
+    steps={COMPOSER_STEPS.map(({ id, label }) => ({
+      key: id,
+      label: <PendingText id={label} />,
+    }))}
+  />
+);
 
 export const ComposerFooterFrame = ({ children }: { children: ReactNode }) => (
   <div className="bg-background sticky bottom-0 border-t py-3">
@@ -224,7 +211,7 @@ export const InvoiceComposerSkeleton = () => (
         <FaceLabelPending className="w-40" />
       </ComposerLead>
     }
-    navigation={<ComposerSteps current="items" />}
+    navigation={<ComposerStepsPending />}
     footer={
       <ComposerFooterFrame>
         <ButtonFace size="default" variant="default">

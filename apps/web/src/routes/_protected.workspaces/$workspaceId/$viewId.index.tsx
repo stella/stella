@@ -9,9 +9,8 @@ import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import {
   ensureRouteInfiniteQueryData,
   ensureRouteQueryData,
-  prefetchNonCriticalInfiniteQuery,
+  prefetchRouteInfiniteQuery,
   prefetchRouteQuery,
-  routeQueryOptions,
 } from "@/lib/react-query";
 import type { ViewLayoutType } from "@/lib/types";
 import {
@@ -197,13 +196,11 @@ export const Route = createFileRoute(
           });
         };
         await Promise.all([
-          prefetchNonCriticalInfiniteQuery(
+          prefetchRouteInfiniteQuery(
             queryClient,
-            routeQueryOptions(
-              correspondenceInfiniteOptions(
-                workspaceId,
-                CORRESPONDENCE_PAGE_SIZE,
-              ),
+            correspondenceInfiniteOptions(
+              workspaceId,
+              CORRESPONDENCE_PAGE_SIZE,
             ),
             report,
           ),

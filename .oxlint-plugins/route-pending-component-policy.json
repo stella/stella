@@ -44,7 +44,7 @@
     "@stll/ui/skeleton",
     "@stll/ui/stella-mark",
     "@stll/ui/stella-wordmark",
-    "@stll/ui/step-progress",
+    "@stll/ui/step-progress-face",
     "@stll/ui/steps",
     "@stll/ui/table-shell",
     "@stll/ui/truncated-text-face",

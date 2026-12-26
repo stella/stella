@@ -2090,6 +2090,7 @@
     "./stella-mark": ["StellaMark"],
     "./stella-wordmark": ["StellaWordmarkLatin"],
     "./step-progress": ["StepProgress"],
+    "./step-progress-face": ["STEP_FACE_CLASS", "StepProgressFace"],
     "./steps": ["Step", "Steps"],
     "./swap-text": ["SwapText"],
     "./switch": ["Switch", "SwitchField"],

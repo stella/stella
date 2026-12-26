@@ -3,7 +3,7 @@ import type { ReactNode, Ref } from "react";
 import { ButtonFace } from "@stll/ui/control-face";
 import { Heading } from "@stll/ui/heading";
 import { FileSpreadsheetIcon, UploadIcon } from "@stll/ui/icons";
-import { StepProgress } from "@stll/ui/step-progress";
+import { StepProgressFace } from "@stll/ui/step-progress-face";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
@@ -26,7 +26,7 @@ export const ImportSteps = ({
   current: number;
   label?: string | undefined;
 }) => (
-  <StepProgress
+  <StepProgressFace
     currentStep={current}
     {...(label === undefined ? {} : { label })}
     steps={IMPORT_STEP_KEYS.map((key) => ({

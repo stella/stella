@@ -33,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { StepProgress } from "@stll/ui/step-progress";
 import { Switch } from "@stll/ui/switch";
 import { Table, TableBody, TableCell, TableRow } from "@stll/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
@@ -130,7 +131,6 @@ import {
   ComposerFrame,
   ComposerLead,
   ComposerStackedEntry,
-  ComposerSteps,
   ComposerTimeEntriesTable,
 } from "./invoice-composer.pending";
 import type { ComposerStep } from "./invoice-composer.pending";
@@ -937,21 +937,24 @@ type StepNavProps = {
 
 const StepNav = ({ step, hasItems, onStep, pending }: StepNavProps) => {
   const t = useTranslations();
-  const reasonFor = (position: "before" | "after") => {
+  const position = COMPOSER_STEPS.findIndex(({ id }) => id === step);
+  const reasonFor = (side: "before" | "after") => {
     if (pending) {
       return t("common.saving");
     }
-    return position === "after" && !hasItems
+    return side === "after" && !hasItems
       ? t("billing.invoiceComposer.addItemsFirst")
       : undefined;
   };
   return (
-    <ComposerSteps
-      current={step}
-      openStep={(id, position) => ({
+    <StepProgress
+      currentStep={position}
+      steps={COMPOSER_STEPS.map(({ id, label }, index) => ({
+        key: id,
+        label: t(label),
         onOpen: () => onStep(id),
-        disabledReason: reasonFor(position),
-      })}
+        disabledReason: reasonFor(index < position ? "before" : "after"),
+      }))}
     />
   );
 };
