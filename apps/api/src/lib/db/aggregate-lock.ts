@@ -8099,8 +8099,8 @@ export const lockSkillProposal = async (
 export const waitingLawDraftsInOrder = (
   tx: Pick<Transaction, "select">,
   organizationId: SafeId<"organization">,
-  /** Which of them; every one by default. */
-  only?: SQL,
+  /** Which of them, or one more beside them; every waiting one by default. */
+  which: { only?: SQL; and?: SafeId<"signal"> } = {},
 ) =>
   tx
     .select({ signalId: agentSkillLawJobs.signalId })
@@ -8108,8 +8108,12 @@ export const waitingLawDraftsInOrder = (
     .where(
       and(
         eq(agentSkillLawJobs.organizationId, organizationId),
-        isNotNull(agentSkillLawJobs.waitsUntil),
-        only,
+        or(
+          and(isNotNull(agentSkillLawJobs.waitsUntil), which.only),
+          which.and === undefined
+            ? undefined
+            : eq(agentSkillLawJobs.signalId, which.and),
+        ),
       ),
     )
     // SAFETY: the rows stay inside the enclosing UPDATE, which moves all of them.
@@ -8168,16 +8172,24 @@ export const lockSkillCapacity = async (
 
 export const lockSkillForPublication = async (
   tx: Transaction,
-  predicate: SQL | undefined,
+  id: { id: SafeId<"agentSkill">; organizationId: SafeId<"organization"> },
 ) =>
   (
-    await tx
-      .select({ id: agentSkills.id, body: agentSkills.body })
-      .from(agentSkills)
-      .where(predicate)
-      .limit(1)
-      .for("update")
-  ).at(0);
+    await withAggregateRowQuery({
+      aggregate: "agentSkill",
+      id,
+      mode: "update",
+      select: (lockTx) =>
+        lockTx
+          .select({
+            id: agentSkills.id,
+            organizationId: agentSkills.organizationId,
+            body: agentSkills.body,
+          })
+          .from(agentSkills),
+      tx,
+    })
+  ).rows.at(0);
 
 export const lockSkillsForCitationBackfill = async (
   tx: Transaction,

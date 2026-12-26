@@ -11,7 +11,6 @@ import {
   agentSkills,
   aiExecutionRecords,
   auditLogs,
-  organizationAccessStates,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
 import updateSwitch from "@/api/handlers/organization-settings/law-suggestions/update";
@@ -38,6 +37,7 @@ import {
 } from "@/api/tests/helpers/law-member-computers";
 import { takeLawSuggestions } from "@/api/tests/helpers/law-suggestions";
 import { ownerContext } from "@/api/tests/helpers/law-suggestions-workflow";
+import { requireAssignedSeats } from "@/api/tests/helpers/organization-usage-limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
@@ -504,25 +504,23 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         await withAgreedAuthor({ key: false }, async (world) => {
           const { db, fixture, members, run, signalIds } = world;
           await members.connect(fixture.userId, START);
-          expect(
-            await run({
-              answer: {
-                meanwhile: async () => {
-                  // Without an access state nobody is admitted to AI work.
-                  await db
-                    .delete(organizationAccessStates)
-                    .where(
-                      eq(
-                        organizationAccessStates.organizationId,
-                        fixture.organizationId,
-                      ),
+          const undo: (() => Promise<void>)[] = [];
+          try {
+            expect(
+              await run({
+                answer: {
+                  meanwhile: async () => {
+                    undo.push(
+                      await requireAssignedSeats(fixture.organizationId),
                     );
-                  testState.setConfig("FEATURE_ORG_ACCESS_STATE", true);
+                    testState.setConfig("FEATURE_ORG_ACCESS_STATE", true);
+                  },
                 },
-              },
-            }),
-          ).toBe("member_ended");
-          testState.setConfig("FEATURE_ORG_ACCESS_STATE", false);
+              }),
+            ).toBe("member_ended");
+          } finally {
+            await Promise.all(undo.map(async (remove) => await remove()));
+          }
           expect(
             await proposalsOf(db, signalIds[0] ?? panic("Missing signal")),
           ).toEqual([]);
@@ -556,6 +554,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           );
           await members.connect(userId, START);
           let runId: string | null | undefined;
+          let during: unknown;
           try {
             await run({
               answer: {
@@ -579,6 +578,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                     );
                   }
                   await cancelled.promise;
+                  during = await members.read(userId, START);
                 },
               },
             });
@@ -586,6 +586,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             runtime.mockRestore();
           }
           expect(runId).toEqual(expect.any(String));
+          expect(during).toMatchObject({ running: "idle" });
           expect(await cancelled.promise).toEqual({
             owner: { organizationId, userId },
             runId: runId ?? "",
@@ -707,6 +708,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 const wait = await readLawDraftWait({
                   organizationId: fixture.organizationId,
                   of: { signalId },
+                  now: hours(48),
                 });
                 expect(wait.unwrap()).toBeNull();
               },
@@ -716,35 +718,110 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       });
     });
 
-    test("a call refused before the run waits for the next day, wakes nothing and tells nobody", async () => {
-      await withAgreedAuthor({ key: false, changes: 2 }, async (world) => {
-        const { db, fixture, members, run, signalIds } = world;
-        await members.connect(fixture.userId, START);
-        const told = spyOn(lawEvent, "announceLawComputerChanged");
-        try {
-          for (const signalId of signalIds) {
-            expect(
-              // db-await-in-loop: two drafts, each its own try
-              await run({ signalId, answer: { refused: true } }),
-            ).toBe("waiting");
+    test.each([
+      { askAgain: "soon", due: new Date(START.getTime() + 5 * 60_000) },
+      { askAgain: "tomorrow", due: new Date("2098-02-02T00:00:00Z") },
+    ] as const)(
+      "a call refused before the run is made again $askAgain, wakes nothing and tells nobody",
+      async ({ askAgain, due }) => {
+        await withAgreedAuthor({ key: false, changes: 2 }, async (world) => {
+          const { db, fixture, members, run, signalIds } = world;
+          await members.connect(fixture.userId, START);
+          const told = spyOn(lawEvent, "announceLawComputerChanged");
+          try {
+            for (const signalId of signalIds) {
+              expect(
+                // db-await-in-loop: two drafts, each its own try
+                await run({ signalId, answer: { refused: () => askAgain } }),
+              ).toBe("waiting");
+            }
+            expect(told).not.toHaveBeenCalled();
+          } finally {
+            told.mockRestore();
           }
-          expect(told).not.toHaveBeenCalled();
-        } finally {
-          told.mockRestore();
-        }
-        for (const signalId of signalIds) {
-          // db-await-in-loop: two drafts, each its own row
-          expect(await isRung(db, signalId, hours(1))).toBe(false);
-          // db-await-in-loop: two drafts, each its own row
-          expect(await waitingUntil(db, signalId)).toEqual({
-            waitsUntil: hours(48),
-            runAt: new Date("2098-02-02T00:00:00Z"),
-          });
-          // db-await-in-loop: two drafts, each its own row
-          expect(await jobOf(db, signalId)).toMatchObject({ attempts: 0 });
-        }
-        expect(await startedCalls(db, fixture)).toBe(0);
-        expect(await run({ at: hours(18) })).toBe("drafted");
+          const before = new Date(due.getTime() - 1);
+          for (const signalId of signalIds) {
+            // db-await-in-loop: two drafts, each its own row
+            expect(await isRung(db, signalId, before)).toBe(false);
+            // db-await-in-loop: two drafts, each its own row
+            expect(await waitingUntil(db, signalId)).toEqual({
+              waitsUntil: hours(48),
+              runAt: due,
+            });
+            // db-await-in-loop: two drafts, each its own row
+            expect(await jobOf(db, signalId)).toMatchObject({ attempts: 0 });
+          }
+          expect(await startedCalls(db, fixture)).toBe(0);
+          expect(await run({ at: due })).toBe("drafted");
+        });
+      },
+    );
+
+    test("when a member's call is refused, the next ready member's computer writes it", async () => {
+      await withAgreedAuthor({ key: false }, async (world) => {
+        const { db, fixture, members, run } = world;
+        const colleague = await members.add();
+        await members.connect(fixture.userId, START);
+        await members.agree(colleague, START);
+        await members.connect(colleague, START);
+        expect(
+          await run({
+            answer: {
+              refused: (userId) => (userId === fixture.userId ? "soon" : null),
+            },
+          }),
+        ).toBe("drafted");
+        expect(members.asked).toEqual([colleague]);
+        expect(await startedCalls(db, fixture)).toBe(1);
+      });
+    });
+
+    test("a run the computer names after the switch went off does not go on", async () => {
+      await withAgreedAuthor({ key: false }, async (world) => {
+        const { db, fixture, members, run, signalIds } = world;
+        const [signalId = panic("Missing signal")] = signalIds;
+        await members.connect(fixture.userId, START);
+        let wrote = false;
+        await run({
+          answer: {
+            beforeTaken: async () => {
+              await takeLawSuggestions(db, fixture.organizationId, {
+                since: null,
+              });
+            },
+            meanwhile: async () => {
+              wrote = true;
+              await Promise.resolve();
+            },
+          },
+        });
+        expect(members.asked).toEqual([fixture.userId]);
+        expect(wrote).toBe(false);
+        expect(await proposalsOf(db, signalId)).toEqual([]);
+        expect(await members.read(fixture.userId, START)).toMatchObject({
+          running: "idle",
+        });
+      });
+    });
+
+    test("a failed run's draft shows as waiting again once its lease is over", async () => {
+      await withAgreedAuthor({ key: false }, async (world) => {
+        const { fixture, members, run, signalIds } = world;
+        const [signalId = panic("Missing signal")] = signalIds;
+        await members.connect(fixture.userId, START);
+        expect(await run({ answer: { fails: true } })).toBe("computer_failed");
+        const wait = async (now: Date) =>
+          (
+            await readLawDraftWait({
+              organizationId: fixture.organizationId,
+              of: { signalId },
+              now,
+            })
+          ).unwrap();
+        expect(await wait(START)).toBeNull();
+        expect(await wait(new Date(START.getTime() + DRAFT_LEASE_MS))).toEqual(
+          hours(48),
+        );
       });
     });
 

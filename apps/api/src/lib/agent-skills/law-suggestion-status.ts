@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, desc, eq, isNotNull, isNull, min } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, min, sql } from "drizzle-orm";
 
 import type { AIRanOn } from "@stll/api-contract/ai-execution";
 
@@ -8,6 +8,7 @@ import { toSafeDbError } from "@/api/db/safe-db";
 import { agentSkillLawJobs, aiExecutionRecords } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { readAgreedMembers } from "@/api/lib/agent-skills/law-member-computers";
+import { beingWritten } from "@/api/lib/agent-skills/law-suggestions";
 import type { SafeId } from "@/api/lib/branded-types";
 
 /** What a member's screen says of an organization's law suggestions. */
@@ -34,6 +35,7 @@ export const readWriterWithoutKey = async (
 type LawDraftWaitOptions = {
   organizationId: SafeId<"organization">;
   of: { signalId: SafeId<"signal"> } | { skillId: SafeId<"agentSkill"> };
+  now: Date;
 };
 
 /**
@@ -45,6 +47,7 @@ type LawDraftWaitOptions = {
 export const readLawDraftWait = async ({
   organizationId,
   of,
+  now,
 }: LawDraftWaitOptions) =>
   await Result.tryPromise({
     try: async () => {
@@ -59,8 +62,9 @@ export const readLawDraftWait = async ({
             eq(agentSkillLawJobs.organizationId, organizationId),
             isNull(agentSkillLawJobs.proposalId),
             isNotNull(agentSkillLawJobs.waitsUntil),
-            // One being written now waits for nothing.
-            isNull(agentSkillLawJobs.callStartedAt),
+            // One being written now waits for nothing; NOT alone says nothing of
+            // the rows without a call.
+            sql`(${beingWritten(now)}) IS NOT TRUE`,
           ),
         );
       return waiting?.until ?? null;

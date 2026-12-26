@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import {
   and,
   eq,
-  gt,
+  exists,
   inArray,
   isNotNull,
   isNull,
@@ -22,13 +22,18 @@ import {
   organizationSettings as settings,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { readComputerAccessIn } from "@/api/lib/ai-execution/desktop-ai-actions";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   type AuditRecorder,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { waitingLawDraftsInOrder } from "@/api/lib/db/aggregate-lock";
+import {
+  waitingLawDraftsInOrder,
+  withAggregateLock,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import { readLeading } from "@/api/lib/db/read-bounded";
 import {
   isTimestampCasToken,
@@ -107,6 +112,8 @@ const nextRevision = sql`greatest(clock_timestamp(), ${members.updatedAt} + inte
 export type LawComputerState = {
   /** The organization's switch, which their answer does not change. */
   organization: "on" | "off";
+  /** Whether their computer takes AI actions: their own setting, under the organization's. */
+  agentsOnComputer: "on" | "off";
   answer: LawSuggestionComputerAnswer | "never_asked";
   pausedUntil: string | null;
   running: "running" | "idle";
@@ -118,9 +125,21 @@ const NEVER_ASKED = {
   pausedUntil: null,
   running: "idle",
   revision: null,
-} as const satisfies Omit<LawComputerState, "organization">;
+} as const satisfies Omit<
+  LawComputerState,
+  "organization" | "agentsOnComputer"
+>;
 
-const stateOf = (stored: StoredState, now: Date): LawComputerState => ({
+/** The decision a draft asks for before it goes to the member's computer. */
+const readAgentsOnComputer = async (tx: Reader, member: LawMember) =>
+  (await readComputerAccessIn(tx, member)) === "allowed" ? "on" : "off";
+
+const stateOf = (
+  stored: StoredState,
+  agentsOnComputer: LawComputerState["agentsOnComputer"],
+  now: Date,
+): LawComputerState => ({
+  agentsOnComputer,
   organization: stored.organization,
   answer: stored.answer,
   pausedUntil:
@@ -147,9 +166,10 @@ export const readLawComputer = async (
     .limit(1);
   const { answer, ...stored } =
     read ?? panic("A read from one row returned none");
+  const agentsOnComputer = await readAgentsOnComputer(tx, member);
   return answer === null
-    ? { ...NEVER_ASKED, organization: stored.organization }
-    : stateOf({ ...stored, answer }, now);
+    ? { ...NEVER_ASKED, organization: stored.organization, agentsOnComputer }
+    : stateOf({ ...stored, answer }, agentsOnComputer, now);
 };
 
 type ChangeOptions = {
@@ -207,7 +227,7 @@ export const agreeToLawSuggestions = async (
     return null;
   }
   await recordAuditEvent(tx, auditOf(member, "agreed"));
-  return stateOf(stored, now);
+  return stateOf(stored, await readAgentsOnComputer(tx, member), now);
 };
 
 /** A member's change that ends their run, and the run to cancel. */
@@ -218,12 +238,15 @@ export type EndedByMember = {
 
 const NO_RUN = { runningRunId: null, runningUntil: null } as const;
 
+/** The run that stood before an UPDATE cleared it. */
+const endedRunId = sql<
+  string | null
+>`old.${sql.identifier(members.runningRunId.name)}`;
+
 /** The state a change leaves, and the run that stood before it. */
 const endingColumns = (member: LawMember) => ({
   ...stateColumns(member),
-  endedRunId: sql<
-    string | null
-  >`old.${sql.identifier(members.runningRunId.name)}`,
+  endedRunId,
 });
 
 /** Store that the member does not agree. It applies whatever was stored. */
@@ -246,7 +269,7 @@ export const declineLawSuggestions = async (
   }
   await recordAuditEvent(tx, auditOf(member, "declined"));
   return {
-    state: stateOf(stored, now),
+    state: stateOf(stored, await readAgentsOnComputer(tx, member), now),
     cancelRunId: stored.endedRunId,
   };
 };
@@ -269,7 +292,7 @@ export const stopLawSuggestionsToday = async (
   }
   await recordAuditEvent(tx, auditOf(member, "stopped_for_today"));
   return {
-    state: stateOf(stored, now),
+    state: stateOf(stored, await readAgentsOnComputer(tx, member), now),
     cancelRunId: stored.endedRunId,
   };
 };
@@ -392,20 +415,45 @@ export const holdLawRun = async (
 
 /**
  * Put the run the computer took in the place of the one held before. False
- * when the member ended that one meanwhile: this one may not go on.
+ * when the member ended that one, or the organization turned suggestions off:
+ * this one may not go on. The lock orders it against the switch, so whoever
+ * turns them off either finds the run named here or it does not go on.
  */
 export const replaceLawRun = async (
-  db: Writer,
+  db: Pick<SchedulerDb, "transaction">,
   { member, runId, next }: RunHold & { next: string },
-): Promise<boolean> => {
-  // audit: skip - bookkeeping of a run; the call and its proposal are audited.
-  const replaced = await db
-    .update(members)
-    .set({ runningRunId: next })
-    .where(and(rowOf(member), eq(members.runningRunId, runId)))
-    .returning({ userId: members.userId });
-  return replaced.length > 0;
-};
+): Promise<boolean> =>
+  await withAggregateTransaction(db, async (tx) => {
+    await withAggregateLock({
+      aggregate: "organizationSettings",
+      id: member.organizationId,
+      mode: "share",
+      tx,
+    });
+    // audit: skip - bookkeeping of a run; the call and its proposal are audited.
+    const replaced = await tx
+      .update(members)
+      .set({ runningRunId: next })
+      .where(
+        and(
+          rowOf(member),
+          eq(members.runningRunId, runId),
+          exists(
+            tx
+              .select({ organizationId: settings.organizationId })
+              .from(settings)
+              .where(
+                and(
+                  eq(settings.organizationId, member.organizationId),
+                  isNotNull(settings.lawSuggestionsEnabledAt),
+                ),
+              ),
+          ),
+        ),
+      )
+      .returning({ userId: members.userId });
+    return replaced.length > 0;
+  });
 
 /**
  * End the run. False when it is no longer the member's: they ended it, or left,
@@ -424,30 +472,27 @@ export const endLawRun = async (
   return ended.length > 0;
 };
 
-/** The runs that write an organization's suggestions now, at most `limit`. */
-export const readRunningLawRuns = async (
-  db: Reader,
-  {
-    organizationId,
-    limit,
-    now,
-  }: { organizationId: SafeId<"organization">; limit: number; now: Date },
-): Promise<{ member: LawMember; runId: string }[]> => {
-  const rows = await readLeading(
-    db
-      .select({ userId: members.userId, runId: members.runningRunId })
-      .from(members)
-      .where(
-        and(
-          eq(members.organizationId, organizationId),
-          isNotNull(members.runningRunId),
-          gt(members.runningUntil, at(now)),
-        ),
-      )
-      .orderBy(members.userId),
-    limit,
-  );
-  return rows.flatMap((row) =>
+/**
+ * End every run that writes an organization's suggestions, and name them. Row
+ * security keeps an administrator from their colleagues' rows, so this takes
+ * the owner's connection.
+ */
+export const endOrganizationLawRuns = async (
+  db: Writer,
+  organizationId: SafeId<"organization">,
+): Promise<RunHold[]> => {
+  // audit: skip - bookkeeping of a run; turning suggestions off is audited.
+  const ended = await db
+    .update(members)
+    .set(NO_RUN)
+    .where(
+      and(
+        eq(members.organizationId, organizationId),
+        isNotNull(members.runningRunId),
+      ),
+    )
+    .returning({ userId: members.userId, runId: endedRunId });
+  return ended.flatMap((row) =>
     row.runId === null
       ? []
       : [
@@ -482,11 +527,9 @@ export const wakeWaitingLawDrafts = async (
     .where(
       inArray(
         jobs.signalId,
-        waitingLawDraftsInOrder(
-          db,
-          member.organizationId,
-          isNull(jobs.callStartedAt),
-        ),
+        waitingLawDraftsInOrder(db, member.organizationId, {
+          only: isNull(jobs.callStartedAt),
+        }),
       ),
     );
 };

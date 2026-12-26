@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 1,
+  "reason": "The lease compared here was written from a Date by the same worker's claim, so column and parameter hold the same milliseconds and the comparison cannot miss."
+}
