@@ -697,6 +697,16 @@ test("a refused file takes the place of the one that waited to start", async ({
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
 
+/** Lets the requests the page holds, and every later one, answer. */
+const releaseHeld = async (page: Page) => {
+  await page.evaluate((name) => {
+    const release: unknown = Reflect.get(window, name);
+    if (typeof release === "function") {
+      Reflect.apply(release, window, []);
+    }
+  }, RELEASE_CLEANUP);
+};
+
 /** Records live, stops and asks for a new transcription. */
 const recordAndLeave = async (page: Page) => {
   await page.getByRole("button", { name: en.transcribe.drop.record }).click();
@@ -733,9 +743,7 @@ for (const queued of [false, true]) {
     }
     await recordAndLeave(page);
     const reads = await callCount(page, "transcribe_get_model");
-    await page.evaluate((release) => {
-      Reflect.get(window, release)();
-    }, RELEASE_CLEANUP);
+    await releaseHeld(page);
     // The model is read again once the answer has arrived.
     await expect
       .poll(async () => callCount(page, "transcribe_get_model"))
@@ -967,12 +975,7 @@ test("the cleaned-up text stays read-only while a part is being cleaned up", asy
   );
   await expect(status).toHaveText(t.cleaned.running);
   await expect(cleanedEditor(page)).toHaveCount(0);
-  await page.evaluate((global) => {
-    const release: unknown = Reflect.get(window, global);
-    if (typeof release === "function") {
-      Reflect.apply(release, window, []);
-    }
-  }, RELEASE_CLEANUP);
+  await releaseHeld(page);
   await expect(cleanedEditor(page)).toBeVisible();
   await expect(status).toHaveText("");
   expect(await desktopCspViolations(page)).toEqual([]);
@@ -1105,12 +1108,7 @@ test("Save to matter files the transcript and the edited text as one folder, sho
     instructions: ["File it in the matter."],
   });
 
-  await page.evaluate((global) => {
-    const release: unknown = Reflect.get(window, global);
-    if (typeof release === "function") {
-      Reflect.apply(release, window, []);
-    }
-  }, RELEASE_CLEANUP);
+  await releaseHeld(page);
   await expect(statusRow(page)).toHaveText(
     t.matterFolder.saved
       .replace("{matter}", () => MATTER.name)
@@ -1281,12 +1279,7 @@ test("a transcription shows in the list while it runs, is kept as it ends and ag
   expect(put["outcome"]).toBe("done");
   expect(put["cleaned"]).toBeNull();
 
-  await page.evaluate((global) => {
-    const release: unknown = Reflect.get(window, global);
-    if (typeof release === "function") {
-      Reflect.apply(release, window, []);
-    }
-  }, RELEASE_CLEANUP);
+  await releaseHeld(page);
   await expect(cleanedEditor(page)).toBeVisible();
   await expect(newTranscription(page)).toBeEnabled();
   // A new transcription shows once every change is kept; the cleaned-up
@@ -1455,12 +1448,7 @@ test("an edit made just before the window closes is written first, and is there 
   // The window is closed while the edit is still on its way.
   await emitTauriEvent(page, "transcribe-close-requested");
   await expect.poll(async () => closeAnswers(page)).toEqual(["writing"]);
-  await page.evaluate((global) => {
-    const release: unknown = Reflect.get(window, global);
-    if (typeof release === "function") {
-      Reflect.apply(release, window, []);
-    }
-  }, RELEASE_CLEANUP);
+  await releaseHeld(page);
   // It closes once the edit is written.
   await expect
     .poll(async () => closeAnswers(page))
