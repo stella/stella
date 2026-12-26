@@ -25,6 +25,7 @@ const item = (revision: number, preview: string): ChatQueueItem => ({
   id: toSafeId<"chatMessage">(MESSAGE_ID),
   position: 1,
   preview,
+  refusalCode: null,
   revision,
   runTarget: null,
   senderUserId: "user-sender",

@@ -1,14 +1,11 @@
 import type { ReactNode } from "react";
 
 import { BidiText } from "@stll/ui/bidi-text";
+import { DOTTED_DETAIL_RULE_CLASS } from "@stll/ui/dotted-detail";
 
 import { useReaderMessages } from "./reader-adapters";
 import type { UnresolvedCitationAnchorSource } from "./reader-types";
 import { ReferencePeek } from "./reference-peek";
-
-/** Marked, not linked: there is nowhere in stella to follow it to. */
-const UNRESOLVED_CITATION_CLASS_NAME =
-  "decoration-foreground-placeholder hover:decoration-foreground-muted data-[popup-open]:decoration-foreground-muted rounded-xs underline decoration-dotted underline-offset-2 transition-[text-decoration-color] duration-150 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none";
 
 /**
  * A citation of a decision stella does not hold. The text stays as the court
@@ -36,7 +33,7 @@ export const UnresolvedCitation = ({
         type: "text",
         element: (
           <span
-            className={UNRESOLVED_CITATION_CLASS_NAME}
+            className={DOTTED_DETAIL_RULE_CLASS}
             data-unresolved-citation={citation.id}
           />
         ),

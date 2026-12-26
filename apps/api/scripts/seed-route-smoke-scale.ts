@@ -24,7 +24,7 @@ import {
   legalLists,
   workspaces,
 } from "@/api/db/schema";
-import { chatThreadHasMessages } from "@/api/handlers/chat/threads/list-visibility";
+import { chatThreadIsListed } from "@/api/handlers/chat/threads/list-visibility";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
@@ -109,7 +109,7 @@ const readSmokeCardinalities = async (
     and(
       eq(chatThreads.organizationId, scopeOrganizationId),
       eq(chatThreads.userId, scopeUserId),
-      chatThreadHasMessages,
+      chatThreadIsListed,
     ),
   ),
   listRows: await tx.$count(

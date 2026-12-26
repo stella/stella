@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -13,6 +13,7 @@ import {
   isChatFileMimeType,
   isRunOutputMimeType,
 } from "@stll/api-contract/chat-file-types";
+import { CHAT_QUEUE_LIMIT } from "@stll/api-contract/chat-queue";
 import { unscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
@@ -22,6 +23,10 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  chatLocalRunStepContents,
+  chatMessageRewrites,
+  chatMessages,
+  chatQueuedMessages,
   chatThreads,
   entityDeletionCleanupRequests,
   userFiles,
@@ -40,6 +45,7 @@ import {
   isChatAttachmentPart,
 } from "@/api/handlers/chat/chat-message-parts";
 import { ChatError } from "@/api/handlers/chat/errors";
+import { extractMessageUserFileIds } from "@/api/handlers/chat/messages/files-zip.logic";
 import { captureError } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -60,6 +66,8 @@ import {
   parseDataUrl,
   toDataUrl,
 } from "@/api/lib/data-url";
+import { lockChatThreadWithLegalHoldFence } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
@@ -138,6 +146,10 @@ export type UploadedChatFile = {
   id: SafeId<"userFile">;
   s3Key: FileKey;
   thumbnailS3Key: string | null;
+  /** What the upload was for, and so what may name the file. */
+  storedFor:
+    | { type: "message"; messageId: SafeId<"chatMessage"> }
+    | { type: "run-step" };
 };
 
 type UploadedChatMessage = {
@@ -218,6 +230,7 @@ export const uploadMessageFiles = async ({
       id: uploadedFile.value.id,
       s3Key: uploadedFile.value.s3Key,
       thumbnailS3Key: uploadedFile.value.thumbnailS3Key,
+      storedFor: { type: "message", messageId: message.id },
     });
     parts.push({
       ...createChatAttachmentPart({
@@ -238,6 +251,104 @@ export const uploadMessageFiles = async ({
   });
 };
 
+type ReadNamedFileIdsOptions = {
+  files: readonly UploadedChatFile[];
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+};
+
+/**
+ * The ids of `files` something in the thread names. A write whose answer was
+ * lost may have been stored, and its message accepted from the queue since,
+ * so every owner is read, under the thread lock: the queue, the message each
+ * file was uploaded for (and what its newest rewrite replaced), and the steps
+ * of runs. Messages are read by id, never the thread's whole history.
+ */
+const readNamedFileIdsOnTx = async ({
+  files,
+  threadId,
+  tx,
+}: ReadNamedFileIdsOptions): Promise<ReadonlySet<string>> => {
+  const queued = await readBounded(
+    tx
+      .select({ uploadedFileIds: chatQueuedMessages.uploadedFileIds })
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, threadId)),
+    CHAT_QUEUE_LIMIT,
+  );
+  if (queued.type === "overflow") {
+    return panic("A chat thread holds more queued messages than its limit");
+  }
+  const named = new Set<string>(
+    queued.rows.flatMap(({ uploadedFileIds }) => uploadedFileIds),
+  );
+  const messageIds = new Set<SafeId<"chatMessage">>();
+  const stepFileIds: SafeId<"userFile">[] = [];
+  for (const { id, storedFor } of files) {
+    switch (storedFor.type) {
+      case "message":
+        messageIds.add(storedFor.messageId);
+        break;
+      case "run-step":
+        stepFileIds.push(id);
+        break;
+      default:
+        storedFor satisfies never;
+        return panic("Unhandled uploaded chat file owner");
+    }
+  }
+  if (messageIds.size > 0) {
+    const ids = [...messageIds];
+    const stored = await tx
+      .select({ content: chatMessages.content })
+      .from(chatMessages)
+      .where(
+        and(eq(chatMessages.threadId, threadId), inArray(chatMessages.id, ids)),
+      )
+      .limit(ids.length);
+    const rewritten = await tx
+      .selectDistinctOn([chatMessageRewrites.messageId], {
+        content: chatMessageRewrites.content,
+      })
+      .from(chatMessageRewrites)
+      .where(
+        and(
+          eq(chatMessageRewrites.threadId, threadId),
+          inArray(chatMessageRewrites.messageId, ids),
+        ),
+      )
+      .orderBy(
+        chatMessageRewrites.messageId,
+        desc(chatMessageRewrites.createdAt),
+      )
+      .limit(ids.length);
+    for (const { content } of [...stored, ...rewritten]) {
+      for (const id of extractMessageUserFileIds(content.data)) {
+        named.add(id);
+      }
+    }
+  }
+  if (stepFileIds.length > 0) {
+    const steps = await tx
+      .select({ userFileId: chatLocalRunStepContents.userFileId })
+      .from(chatLocalRunStepContents)
+      .where(
+        and(
+          eq(chatLocalRunStepContents.threadId, threadId),
+          inArray(chatLocalRunStepContents.userFileId, stepFileIds),
+        ),
+      )
+      .limit(stepFileIds.length);
+    for (const { userFileId } of steps) {
+      if (userFileId !== null) {
+        named.add(userFileId);
+      }
+    }
+  }
+  return named;
+};
+
+/** Delete those of `files` nothing in the thread names. */
 export const deleteUploadedChatFiles = async ({
   files,
   recordAuditEvent,
@@ -269,6 +380,13 @@ export const deleteUploadedChatFiles = async ({
     if (!thread) {
       return Result.ok({ requestIds: [] });
     }
+    // A write whose answer was lost holds this lock until it commits, so
+    // what it stored is read after it.
+    await lockChatThreadWithLegalHoldFence({
+      organizationId: thread.organizationId,
+      threadId,
+      tx,
+    });
     const hold = await requireNoHold({
       tx,
       organizationId: thread.organizationId,
@@ -277,12 +395,17 @@ export const deleteUploadedChatFiles = async ({
     if (hold.isErr()) {
       return Result.err(hold.error);
     }
+    const kept = await readNamedFileIdsOnTx({ files, threadId, tx });
+    const unused = files.filter(({ id }) => !kept.has(id));
+    if (unused.length === 0) {
+      return Result.ok({ requestIds: [] });
+    }
     const requestId = createSafeId<"entityDeletionCleanupRequest">();
     await tx.insert(entityDeletionCleanupRequests).values({
       id: requestId,
       organizationId: thread.organizationId,
       workspaceId,
-      s3Keys: files.flatMap((file) =>
+      s3Keys: unused.flatMap((file) =>
         file.thumbnailS3Key ? [file.s3Key, file.thumbnailS3Key] : [file.s3Key],
       ),
     });
@@ -292,13 +415,13 @@ export const deleteUploadedChatFiles = async ({
         eq(userFiles.userId, userId),
         inArray(
           userFiles.id,
-          files.map((file) => file.id),
+          unused.map((file) => file.id),
         ),
       ),
     );
     await recordAuditEvent(
       tx,
-      files.map((file) => ({
+      unused.map((file) => ({
         action: AUDIT_ACTION.DELETE,
         resourceType: AUDIT_RESOURCE_TYPE.CHAT_FILE,
         resourceId: file.id,

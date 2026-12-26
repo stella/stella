@@ -245,9 +245,10 @@ const writeImage = async ({
       stored.isOk() && stored.value.type === "settled" && stored.value.adopted;
     if (!adopted) {
       // The step did not take the file (it settled meanwhile, its run filled,
-      // or the write failed), so nothing names it: remove it again.
+      // or the write failed), so it is removed again, unless a write whose
+      // answer was lost did store the step.
       const removed = await deleteUploadedChatFiles({
-        files: [uploaded],
+        files: [{ ...uploaded, storedFor: { type: "run-step" } }],
         recordAuditEvent,
         safeDb,
         threadId,

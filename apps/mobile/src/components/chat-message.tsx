@@ -151,7 +151,8 @@ export const ChatMessage = ({
 /** Under an answer in a shared chat: whom it answered. */
 const AnswerAttribution = ({ person }: { person: ChatThreadPerson }) => {
   const t = useTranslations("chat.share");
-  const name = threadPersonName(person) ?? t("formerMember");
+  const common = useTranslations("common");
+  const name = threadPersonName(person) ?? common("formerMember");
   return <Text variant="caption">{t("answering", { name })}</Text>;
 };
 

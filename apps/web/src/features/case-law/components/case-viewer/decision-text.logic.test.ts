@@ -4,13 +4,15 @@ import fc from "fast-check";
 import {
   annotationsOverlappingTextSpan,
   apparatusBlockIds,
-  courtHeadnoteOrigin,
   decisionCaseName,
   decisionDisplayReference,
   footnoteParts,
   resolveDecisionLinkOverlaps,
 } from "@stll/decision-reader/decision-text.logic";
-import type { HeadnoteOrigin } from "@stll/decision-reader/headnote-block";
+import {
+  courtHeadnoteOrigin,
+  type HeadnoteOrigin,
+} from "@stll/decision-reader/headnote-origin.logic";
 import { editorialSupplementBlocks } from "@stll/decision-reader/reader-text-pieces.logic";
 import { visibleDecisionBlocks } from "@stll/legal-ast/case-law-reader";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -599,18 +601,49 @@ describe("apparatus block ids", () => {
 describe("the mark on the court's own headnote", () => {
   test("carries the chip where the read abbreviated the court", () => {
     expect(
-      courtHeadnoteOrigin({ courtAbbreviation: "NS", courtTier: "supreme" }),
-    ).toEqual({ type: "court", chip: { abbreviation: "NS", tier: "supreme" } });
+      courtHeadnoteOrigin(
+        {
+          court: "Nejvyšší soud",
+          courtAbbreviation: "NS",
+          courtTier: "supreme",
+        },
+        "not-stated",
+      ),
+    ).toEqual({
+      type: "court",
+      chip: { abbreviation: "NS", tier: "supreme" },
+      court: "Nejvyšší soud",
+      standing: "not-stated",
+    });
   });
 
   test("invents no chip for a court the read did not resolve", () => {
-    const unmarked: HeadnoteOrigin = { type: "court", chip: null };
+    const unmarked: HeadnoteOrigin = {
+      type: "court",
+      chip: null,
+      court: "Nejvyšší soud",
+      standing: "not-stated",
+    };
 
     expect(
-      courtHeadnoteOrigin({ courtAbbreviation: null, courtTier: "other" }),
+      courtHeadnoteOrigin(
+        {
+          court: "Nejvyšší soud",
+          courtAbbreviation: null,
+          courtTier: "other",
+        },
+        "not-stated",
+      ),
     ).toEqual(unmarked);
     expect(
-      courtHeadnoteOrigin({ courtAbbreviation: "", courtTier: "supreme" }),
+      courtHeadnoteOrigin(
+        {
+          court: "Nejvyšší soud",
+          courtAbbreviation: "",
+          courtTier: "supreme",
+        },
+        "not-stated",
+      ),
     ).toEqual(unmarked);
   });
 });

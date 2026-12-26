@@ -1,10 +1,16 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { DECISION_MODEL_PROVIDERS } from "@stll/ai-catalog";
+import { assertProperty } from "@stll/property-testing";
 
 import {
+  asksForKey,
   AZURE_MAX_DEPLOYMENTS,
   azureDeploymentNameIssue,
+  canKeepSavedDecisionKey,
+  canKeepSavedKey,
   createDecisionModelState,
   createProviderCredentialDraft,
   DECISION_PROVIDER_KEYS,
@@ -22,15 +28,19 @@ import {
   haveSameRoleModelSelections,
   isKnownModelSelection,
   isKnownModelSelectionForRole,
+  isProviderDraftReadyToCheck,
   isProviderRoleSupported,
   isStoredProviderDraft,
   missingRequiredRolePicks,
+  needsKeyRetyped,
   OPENAI_COMPATIBLE_MODEL_LIMIT,
   openAICompatibleModelIdIssue,
   projectDefaultRoleModels,
   projectProviderDefaultRoleModels,
   PROVIDER_KEYS,
   providerDraftsFromStoredProviders,
+  rebaseAIConfigDrafts,
+  rebaseDecisionModel,
   retainRoleOverridesForProviders,
   ROLE_KEYS,
   roleModelsFromOverrideModels,
@@ -40,14 +50,21 @@ import {
   serializeOverrideModels,
   serializeProviderDrafts,
   serializeRoleOverrides,
+  withoutKey,
+  withSavedKey,
 } from "@/components/ai-config-role-models.logic";
 import type {
   AzureFoundryProviderDraft,
   CatalogProviderValue,
+  DecisionModelState,
   OpenAICompatibleProviderDraft,
+  ProviderCredentialDraft,
+  RoleModelOverrides,
   RoleModelSelections,
   StoredDecisionModel,
+  StoredProviderConfig,
 } from "@/components/ai-config-role-models.logic";
+import { keysOf } from "@/lib/arrays";
 
 const sources = (...providers: CatalogProviderValue[]) =>
   providers.map((provider) => ({ provider }));
@@ -460,12 +477,14 @@ describe("BYOK provider and model configuration", () => {
         serializeProviderDrafts([
           {
             ...createProviderCredentialDraft(provider),
+            apiKey: "fixture-key",
             anthropicWorkspaceId: "  wrkspc_fixture  ",
           },
         ]),
       ).toEqual([
         {
           provider,
+          apiKey: "fixture-key",
           ...(provider === "anthropic"
             ? { anthropicWorkspaceId: "wrkspc_fixture" }
             : {}),
@@ -476,21 +495,29 @@ describe("BYOK provider and model configuration", () => {
         serializeProviderDrafts([
           {
             ...createProviderCredentialDraft(provider),
+            apiKey: "fixture-key",
             anthropicWorkspaceId: "  ",
           },
         ]),
       ).toEqual([
         {
           provider,
+          apiKey: "fixture-key",
           ...(provider === "anthropic" ? { anthropicWorkspaceId: "" } : {}),
           region: "global",
         },
       ]);
       expect(
-        serializeProviderDrafts([createProviderCredentialDraft(provider)]),
+        serializeProviderDrafts([
+          {
+            ...createProviderCredentialDraft(provider),
+            apiKey: "fixture-key",
+          },
+        ]),
       ).toEqual([
         {
           provider,
+          apiKey: "fixture-key",
           region: "global",
         },
       ]);
@@ -940,6 +967,7 @@ describe("Azure AI Foundry deployments", () => {
     apiKey: "",
     apiKeyMasked: "abcd****wxyz",
     endpoint: ENDPOINT,
+    savedEndpoint: ENDPOINT,
     deployments: [GPT, MINI],
     savedDeployments: "validated",
     region: "global",
@@ -1204,10 +1232,17 @@ describe("Azure AI Foundry deployments", () => {
     ).toBe(true);
     expect(
       hasProviderCredentialChanges({
-        draft: azure({ endpoint: `${ENDPOINT}/v1` }),
+        draft: azure({ endpoint: "https://other.openai.azure.com/openai" }),
         stored,
       }),
     ).toBe(true);
+    // Another spelling of the stored address is no change.
+    expect(
+      hasProviderCredentialChanges({
+        draft: azure({ endpoint: `${ENDPOINT}/v1/` }),
+        stored,
+      }),
+    ).toBe(false);
     expect(
       hasProviderCredentialChanges({ draft: azure(), stored: undefined }),
     ).toBe(true);
@@ -1235,6 +1270,7 @@ describe("OpenAI-compatible server", () => {
     apiKey: "",
     apiKeyMasked: "sk-l****9f2c",
     endpoint: ENDPOINT,
+    savedEndpoint: ENDPOINT,
     models: [QWEN, LLAMA],
     savedModels: "validated",
     region: "global",
@@ -1355,12 +1391,13 @@ describe("OpenAI-compatible server", () => {
     expect(
       serializeProviderDrafts([server({ replacingKey: true })]).at(0),
     ).toMatchObject({ apiKey: null });
-    // A new server saved without a key sends no key at all.
+    // A server that shows no key is saved with none, new or stored.
     expect(
       serializeProviderDrafts([
         server({ apiKeyMasked: undefined, replacingKey: true }),
-      ]).at(0),
-    ).not.toHaveProperty("apiKey");
+        server({ apiKeyMasked: undefined }),
+      ]),
+    ).toMatchObject([{ apiKey: null }, { apiKey: null }]);
   });
 
   test("removing the stored key, the address and model declarations are unsaved changes", () => {
@@ -1451,5 +1488,1140 @@ describe("OpenAI-compatible server", () => {
         overrides: picks,
       }),
     ).toEqual({ chat: picks.chat, reasoning: picks.reasoning });
+  });
+});
+
+describe("rebaseAIConfigDrafts", () => {
+  const storedRow = (
+    provider: CatalogProviderValue,
+    apiKeyId = "first-id",
+  ) => ({
+    ...createProviderCredentialDraft(provider),
+    // Every short key has this mask, so only the id tells two apart.
+    apiKeyMasked: "****",
+    apiKeyId,
+    replacingKey: false,
+  });
+  const drafts = (...providers: ProviderCredentialDraft[]) => ({
+    providers,
+    roleModels: {},
+  });
+  const typed = {
+    ...createProviderCredentialDraft("google"),
+    apiKey: "typed-key",
+  };
+
+  test("a typed key joins what is stored now, and a blank row does not", () => {
+    expect(
+      rebaseAIConfigDrafts({
+        base: drafts(),
+        current: drafts(typed, createProviderCredentialDraft("anthropic")),
+        stored: drafts(storedRow("openai")),
+      }).providers,
+    ).toEqual([storedRow("openai"), { ...typed, apiKeyMasked: undefined }]);
+  });
+
+  test("a provider the member removed stays removed unless it changed meanwhile", () => {
+    const base = drafts(storedRow("google"), storedRow("openai"));
+    const current = drafts(storedRow("google"));
+    const rebased = (openai: ProviderCredentialDraft) =>
+      rebaseAIConfigDrafts({
+        base,
+        current,
+        stored: drafts(storedRow("google"), openai, storedRow("anthropic")),
+      }).providers.map(({ provider }) => provider);
+    expect(rebased(storedRow("openai"))).toEqual(["google", "anthropic"]);
+    expect(rebased(storedRow("openai", "their-id"))).toEqual([
+      "google",
+      "openai",
+      "anthropic",
+    ]);
+  });
+
+  test("a removed provider comes back when its key has no id to know it by", () => {
+    const openai = { ...storedRow("openai"), apiKeyId: undefined };
+    expect(
+      rebaseAIConfigDrafts({
+        base: drafts(storedRow("google"), openai),
+        current: drafts(storedRow("google")),
+        stored: drafts(storedRow("google"), { ...openai }),
+      }).providers,
+    ).toEqual([storedRow("google"), openai]);
+  });
+
+  test("a server key without an id outlives its removal, and one with an id goes", () => {
+    for (const [apiKeyId, replacingKey] of [
+      [undefined, false],
+      ["first-id", true],
+    ] as const) {
+      const server = {
+        ...createProviderCredentialDraft("openai_compatible"),
+        endpoint: "https://first.example.com/v1",
+        apiKeyMasked: "****",
+        apiKeyId,
+        replacingKey: false,
+      };
+      expect(
+        rebaseAIConfigDrafts({
+          base: drafts(server),
+          current: drafts({ ...server, replacingKey: true }),
+          stored: drafts({ ...server }),
+        }).providers,
+      ).toMatchObject([{ apiKey: "", replacingKey }]);
+    }
+  });
+
+  test("an untouched provider someone else removed goes, and a typed key outlives the stored one", () => {
+    expect(
+      rebaseAIConfigDrafts({
+        base: drafts(storedRow("google"), storedRow("openai")),
+        current: drafts(
+          { ...storedRow("google"), apiKey: "typed-key", replacingKey: true },
+          storedRow("openai"),
+        ),
+        stored: drafts(),
+      }).providers,
+    ).toEqual([{ ...typed, apiKeyMasked: undefined }]);
+  });
+
+  test("a model the member picked wins; the others follow what is stored now", () => {
+    const [first, second] = getModelOptionsForRole({
+      source: storedRow("google"),
+      role: "chat",
+    });
+    const selection = (modelId: string | undefined) => ({
+      provider: "google" as const,
+      modelId: modelId ?? panic("Google offers two chat models"),
+    });
+    const google = [storedRow("google")];
+    const rebased = (chosen: { chat?: ReturnType<typeof selection> }) =>
+      rebaseAIConfigDrafts({
+        base: { providers: google, roleModels: {} },
+        current: { providers: google, roleModels: chosen },
+        stored: {
+          providers: google,
+          roleModels: { chat: selection(first) },
+        },
+      }).roleModels;
+    expect(rebased({})).toEqual({ chat: selection(first) });
+    expect(rebased({ chat: selection(second) })).toEqual({
+      chat: selection(second),
+    });
+  });
+
+  const chatPick = (provider: CatalogProviderValue, index = 0) => {
+    const modelId = getModelOptionsForRole({
+      source: { provider },
+      role: "chat",
+    }).at(index);
+    return {
+      provider,
+      modelId: modelId ?? panic("The catalog lacks a chat model"),
+    };
+  };
+
+  test("a model that went with a removed provider gives way to the one stored meanwhile", () => {
+    const both = [storedRow("google"), storedRow("openai")];
+    expect(
+      rebaseAIConfigDrafts({
+        base: { providers: both, roleModels: { chat: chatPick("openai") } },
+        current: { providers: [storedRow("google")], roleModels: {} },
+        stored: { providers: both, roleModels: { chat: chatPick("google") } },
+      }),
+    ).toEqual({
+      providers: [storedRow("google")],
+      roleModels: { chat: chatPick("google") },
+    });
+  });
+
+  test("a pick of a provider someone else removed gives way to theirs", () => {
+    const both = [storedRow("google"), storedRow("openai")];
+    expect(
+      rebaseAIConfigDrafts({
+        base: { providers: both, roleModels: {} },
+        current: { providers: both, roleModels: { chat: chatPick("openai") } },
+        stored: {
+          providers: [storedRow("google")],
+          roleModels: { chat: chatPick("google") },
+        },
+      }).roleModels,
+    ).toEqual({ chat: chatPick("google") });
+  });
+
+  test("a role reset to its default stays reset while nobody changed it", () => {
+    const google = [storedRow("google")];
+    const before = { chat: chatPick("google") };
+    const rebased = (chat: ReturnType<typeof chatPick>) =>
+      rebaseAIConfigDrafts({
+        base: { providers: google, roleModels: before },
+        current: { providers: google, roleModels: {} },
+        stored: { providers: google, roleModels: { chat } },
+      }).roleModels;
+    expect(rebased(before.chat)).toEqual({});
+    expect(rebased(chatPick("google", 1))).toEqual({
+      chat: chatPick("google", 1),
+    });
+  });
+
+  test("a rebased role keeps the member's offered pick and loses no stored one", () => {
+    const edited = fc.record({
+      providers: fc.uniqueArray(fc.constantFrom(...PROVIDER_KEYS), {
+        minLength: 1,
+      }),
+      picks: fc.record(
+        Object.fromEntries(
+          ROLE_KEYS.map((role) => [
+            role,
+            fc.constantFrom(
+              undefined,
+              ...PROVIDER_KEYS.flatMap((provider) =>
+                getModelOptionsForRole({ source: { provider }, role })
+                  .slice(0, 2)
+                  .map((modelId) => ({ provider, modelId })),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    });
+    const configured = ({ providers: kept, picks }: EditedRoles) => {
+      const providers = kept.map((provider) => storedRow(provider));
+      return {
+        providers,
+        roleModels: retainRoleOverridesForProviders({
+          providers,
+          overrides: picks,
+        }),
+      };
+    };
+    type EditedRoles = {
+      providers: CatalogProviderValue[];
+      picks: RoleModelOverrides;
+    };
+    assertProperty(
+      "a rebased role keeps the member's offered pick and loses no stored one",
+      fc.property(edited, edited, edited, (first, mine, theirs) => {
+        const base = configured(first);
+        const current = configured(mine);
+        const stored = configured(theirs);
+        const { providers, roleModels } = rebaseAIConfigDrafts({
+          base,
+          current,
+          stored,
+        });
+        const offered = (overrides: RoleModelOverrides) =>
+          retainRoleOverridesForProviders({ providers, overrides });
+        const [before, own, now] = [base, current, stored].map((version) =>
+          offered(version.roleModels),
+        );
+        expect(roleModels).toEqual(offered(roleModels));
+        for (const role of ROLE_KEYS) {
+          const untouched = Bun.deepEquals(
+            current.roleModels[role],
+            base.roleModels[role],
+          );
+          const picked = own?.[role];
+          if (!untouched && picked !== undefined) {
+            expect(roleModels[role]).toEqual(picked);
+            continue;
+          }
+          // Only a reset of a model nobody changed leaves a stored one out.
+          const reset =
+            !untouched &&
+            current.roleModels[role] === undefined &&
+            mine.providers.some(
+              (provider) => provider === base.roleModels[role]?.provider,
+            ) &&
+            Bun.deepEquals(before?.[role], now?.[role]);
+          expect(roleModels[role]).toEqual(reset ? undefined : now?.[role]);
+        }
+      }),
+    );
+  });
+});
+
+/** A provider as the server stores it, with the key it never sends out. */
+type ServerRow = {
+  provider: "google" | "anthropic" | "azure_foundry" | "openai_compatible";
+  key: string | undefined;
+  /** Names the entry of the key; a new one each time a key is stored. */
+  keyId: string | undefined;
+  endpoint: string | undefined;
+  region: "global" | "eu" | "ch" | undefined;
+  workspace: string | undefined;
+};
+
+const readBack = (row: ServerRow): StoredProviderConfig => ({
+  provider: row.provider,
+  // The server's mask of every key as short as these.
+  apiKeyMasked: row.key === undefined ? undefined : "****",
+  apiKeyId: row.key === undefined ? undefined : row.keyId,
+  endpoint: row.endpoint,
+  region: row.region,
+  anthropicWorkspaceId: row.workspace,
+  ...(row.provider === "azure_foundry"
+    ? {
+        deployments: {
+          status: "validated" as const,
+          deployments: [{ name: "main", family: "openai" as const }],
+        },
+      }
+    : {}),
+  ...(row.provider === "openai_compatible"
+    ? {
+        openAICompatibleModels: {
+          status: "validated" as const,
+          models: [
+            {
+              id: "local",
+              toolCalling: "supported" as const,
+              replyStart: "answer" as const,
+              contextWindowTokens: 32_000,
+            },
+          ],
+        },
+      }
+    : {}),
+});
+
+const draftsOf = (rows: readonly ServerRow[]) => ({
+  providers:
+    rows.length === 0
+      ? []
+      : providerDraftsFromStoredProviders(rows.map(readBack)),
+  roleModels: {},
+});
+
+/** A row that waits for its key is saved once the key is typed. */
+const withAwaitedKey = (
+  draft: ProviderCredentialDraft,
+): ProviderCredentialDraft =>
+  needsKeyRetyped(draft)
+    ? { ...draft, apiKey: "awaited-key", replacingKey: true }
+    : draft;
+
+/** What the server stores for a save: submitted fields over stored ones. */
+const savedOver = (
+  rows: readonly ServerRow[],
+  drafts: readonly ProviderCredentialDraft[],
+) =>
+  serializeProviderDrafts(drafts.map(withAwaitedKey)).map((sent) => {
+    const row = rows.find(({ provider }) => provider === sent.provider);
+    return {
+      provider: sent.provider,
+      key: sent.apiKey === null ? undefined : (sent.apiKey ?? row?.key),
+      endpoint: "endpoint" in sent ? sent.endpoint : row?.endpoint,
+      region: "region" in sent ? sent.region : row?.region,
+      workspace:
+        "anthropicWorkspaceId" in sent
+          ? sent.anthropicWorkspaceId || undefined
+          : row?.workspace,
+    };
+  });
+
+type RowEdit = {
+  removed: boolean;
+  key: "keep" | "type" | "remove" | "type-and-clear";
+  /** `shared` is the address both admins may move to. */
+  endpoint: "keep" | "own" | "shared";
+  region: boolean;
+  workspace: boolean;
+};
+
+const rowEdit = fc.record({
+  removed: fc.boolean(),
+  key: fc.constantFrom("keep", "type", "remove", "type-and-clear"),
+  endpoint: fc.constantFrom("keep", "own", "shared"),
+  region: fc.boolean(),
+  workspace: fc.boolean(),
+}) satisfies fc.Arbitrary<RowEdit>;
+
+const SHARED_ENDPOINT = "https://shared.example.com/v1";
+
+/** Another admin's edit, already stored. */
+const storeEdit = (row: ServerRow, edit: RowEdit): ServerRow[] => {
+  if (edit.removed) {
+    return [];
+  }
+  let { key, keyId } = row;
+  if (edit.key === "type") {
+    key = "their-key";
+    // A key stored without an id may be followed by another one without.
+    keyId = row.keyId === undefined ? undefined : "their-id";
+  }
+  if (edit.key === "remove" && row.provider === "openai_compatible") {
+    key = undefined;
+    keyId = undefined;
+  }
+  return [
+    {
+      ...row,
+      key,
+      keyId,
+      endpoint:
+        row.endpoint === undefined
+          ? undefined
+          : movedTo(edit, "https://theirs.example.com/v1", row.endpoint),
+      region: edit.region && row.region !== undefined ? "eu" : row.region,
+      workspace:
+        edit.workspace && row.provider === "anthropic"
+          ? "wrk_theirs"
+          : row.workspace,
+    },
+  ];
+};
+
+const movedTo = ({ endpoint }: RowEdit, own: string, before: string) =>
+  ({ keep: before, own, shared: SHARED_ENDPOINT })[endpoint];
+
+/** This admin's edit, as the row's controls make it. */
+const editDraft = (
+  draft: ProviderCredentialDraft,
+  edit: RowEdit,
+): ProviderCredentialDraft[] => {
+  if (edit.removed) {
+    return [];
+  }
+  let next = draft;
+  if (edit.key === "type") {
+    next = { ...next, apiKey: "my-key", replacingKey: true };
+  }
+  if (edit.key === "type-and-clear" && draft.apiKeyMasked === undefined) {
+    next = { ...next, apiKey: "", replacingKey: true };
+  }
+  if (edit.key === "remove" && asksKeyRemoval(draft, edit)) {
+    next = { ...next, apiKey: "", replacingKey: true };
+  }
+  if ("endpoint" in next) {
+    next = {
+      ...next,
+      endpoint: movedTo(edit, "https://mine.example.com/v1", next.endpoint),
+    };
+  }
+  if (edit.region && !("endpoint" in next)) {
+    next = { ...next, region: "ch" };
+  }
+  if (edit.workspace && next.provider === "anthropic") {
+    next = { ...next, anthropicWorkspaceId: "wrk_mine" };
+  }
+  return [next];
+};
+
+const asksKeyRemoval = (draft: ProviderCredentialDraft, edit: RowEdit) =>
+  draft.provider === "openai_compatible" &&
+  draft.apiKeyMasked !== undefined &&
+  edit.key === "remove";
+
+const OWN_SERVER = {
+  key: "first-key",
+  keyId: "first-id",
+  endpoint: "https://first.example.com/v1",
+  region: undefined,
+  workspace: undefined,
+};
+const HOSTED = {
+  key: "first-key",
+  keyId: "first-id",
+  endpoint: undefined,
+  region: "global",
+  workspace: undefined,
+} as const;
+
+const serverRow = fc.constantFrom<ServerRow>(
+  { ...HOSTED, provider: "google" },
+  { ...HOSTED, provider: "anthropic", workspace: "wrk_first" },
+  { ...OWN_SERVER, provider: "azure_foundry" },
+  { ...OWN_SERVER, provider: "openai_compatible" },
+  {
+    ...OWN_SERVER,
+    provider: "openai_compatible",
+    key: undefined,
+    keyId: undefined,
+  },
+  { ...HOSTED, provider: "google", keyId: undefined },
+  { ...OWN_SERVER, provider: "openai_compatible", keyId: undefined },
+);
+
+describe("two admins editing one provider", () => {
+  const compatible = {
+    provider: "openai_compatible",
+    key: undefined,
+    keyId: undefined,
+    endpoint: "https://first.example.com/v1",
+    region: undefined,
+    workspace: undefined,
+  } as const satisfies ServerRow;
+
+  test("a server opened without a key keeps the key stored for it meanwhile", () => {
+    const base = draftsOf([compatible]);
+    const now = [{ ...compatible, key: "their-key", keyId: "their-id" }];
+    const { providers } = rebaseAIConfigDrafts({
+      base,
+      // The key field was typed into and emptied again; the models changed.
+      current: {
+        ...base,
+        providers: base.providers.map((draft) => ({
+          ...draft,
+          replacingKey: true,
+          ...("models" in draft
+            ? {
+                models: draft.models.map((model) => ({
+                  ...model,
+                  contextWindowTokens: 64_000,
+                })),
+              }
+            : {}),
+        })),
+      },
+      stored: draftsOf(now),
+    });
+    expect(savedOver(now, providers)).toEqual([
+      expect.objectContaining({ key: "their-key" }),
+    ]);
+    expect(providers).toMatchObject([
+      { models: [{ contextWindowTokens: 64_000 }] },
+    ]);
+  });
+
+  test("another admin's address and key stay together under an edited model list", () => {
+    const azure = {
+      ...compatible,
+      provider: "azure_foundry",
+      key: "first-key",
+      keyId: "first-id",
+    } as const satisfies ServerRow;
+    const base = draftsOf([azure]);
+    const now = [
+      {
+        ...azure,
+        key: "their-key",
+        keyId: "their-id",
+        endpoint: "https://theirs.example.com/v1",
+      },
+    ];
+    const { providers } = rebaseAIConfigDrafts({
+      base,
+      current: {
+        ...base,
+        providers: base.providers.map((draft) =>
+          "deployments" in draft
+            ? {
+                ...draft,
+                deployments: [
+                  ...draft.deployments,
+                  { name: "second", family: "openai" as const },
+                ],
+              }
+            : draft,
+        ),
+      },
+      stored: draftsOf(now),
+    });
+    expect(savedOver(now, providers)).toEqual([
+      expect.objectContaining({
+        key: "their-key",
+        endpoint: "https://theirs.example.com/v1",
+      }),
+    ]);
+    expect(providers).toMatchObject([
+      { deployments: [{ name: "main" }, { name: "second" }] },
+    ]);
+  });
+
+  test("an address edited here waits for its own key when the stored one was replaced", () => {
+    const row = { ...compatible, key: "first-key", keyId: "first-id" };
+    const base = draftsOf([row]);
+    const { providers } = rebaseAIConfigDrafts({
+      base,
+      current: {
+        ...base,
+        providers: base.providers.map((draft) => ({
+          ...draft,
+          endpoint: "https://mine.example.com/v1",
+        })),
+      },
+      stored: draftsOf([{ ...row, key: "their-key", keyId: "their-id" }]),
+    });
+    expect(hasUsableProviderDrafts(providers)).toBe(false);
+    expect(
+      hasUsableProviderDrafts(
+        providers.map((draft) => ({ ...draft, apiKey: "my-key" })),
+      ),
+    ).toBe(true);
+  });
+
+  test("a key typed here waits to be typed again when its address was moved", () => {
+    const row = { ...compatible, key: "first-key", keyId: "first-id" };
+    const theirs = { ...row, endpoint: "https://theirs.example.com/v1" };
+    const base = draftsOf([row]);
+    const rebased = rebaseAIConfigDrafts({
+      base,
+      current: {
+        ...base,
+        providers: base.providers.map((draft) => ({
+          ...draft,
+          apiKey: "my-key",
+          replacingKey: true,
+        })),
+      },
+      stored: draftsOf([theirs]),
+    });
+    expect(rebased.providers).toMatchObject([
+      { apiKey: "", endpoint: theirs.endpoint, keyEntry: "retype" },
+    ]);
+    expect(hasUsableProviderDrafts(rebased.providers)).toBe(false);
+    // It still waits after another change is stored underneath.
+    const again = rebaseAIConfigDrafts({
+      base: draftsOf([theirs]),
+      current: rebased,
+      stored: draftsOf([{ ...theirs, key: "their-key", keyId: "their-id" }]),
+    });
+    expect(hasUsableProviderDrafts(again.providers)).toBe(false);
+    expect(
+      hasUsableProviderDrafts(
+        again.providers.map((draft) => ({
+          ...draft,
+          apiKey: "my-key",
+          keyEntry: undefined,
+        })),
+      ),
+    ).toBe(true);
+  });
+
+  test("a saved key is asked for again while the row shows another address", () => {
+    const row = { ...compatible, key: "first-key", keyId: "first-id" };
+    for (const { provider, endpoint } of [
+      {
+        provider: "azure_foundry",
+        endpoint: "https://first.openai.azure.com/openai",
+      },
+      { provider: "openai_compatible", endpoint: row.endpoint },
+    ] as const) {
+      const [draft] = draftsOf([{ ...row, provider, endpoint }]).providers;
+      if (draft === undefined || !("endpoint" in draft)) {
+        return panic("The provider has no address");
+      }
+      const moved = { ...draft, endpoint: "https://mine.example.com/v1" };
+      expect(asksForKey(draft)).toBe(false);
+      expect(needsKeyRetyped(moved)).toBe(true);
+      expect(hasUsableProviderDrafts([moved])).toBe(false);
+      expect(isProviderDraftReadyToCheck(moved)).toBe(false);
+      expect(hasUsableProviderDrafts([{ ...moved, apiKey: "my-key" }])).toBe(
+        true,
+      );
+      expect(asksForKey({ ...moved, endpoint: draft.endpoint })).toBe(false);
+      expect(asksForKey({ ...draft, endpoint: `${draft.endpoint}/` })).toBe(
+        false,
+      );
+    }
+    return undefined;
+  });
+
+  test("a removed key the other admin replaced meanwhile is kept", () => {
+    const row = { ...compatible, key: "first-key", keyId: "first-id" };
+    const base = draftsOf([row]);
+    const now = [{ ...row, key: "their-key", keyId: "their-id" }];
+    const { providers } = rebaseAIConfigDrafts({
+      base,
+      current: {
+        ...base,
+        providers: base.providers.map((draft) => ({
+          ...draft,
+          replacingKey: true,
+        })),
+      },
+      stored: draftsOf(now),
+    });
+    expect(savedOver(now, providers)).toMatchObject([{ key: "their-key" }]);
+  });
+
+  test("the saved key can be kept again once the row shows its address", () => {
+    const row = { ...compatible, key: "first-key", keyId: "first-id" };
+    const theirs = { ...row, key: "their-key", keyId: "their-id" };
+    const base = draftsOf([row]);
+    const [waiting] = rebaseAIConfigDrafts({
+      base,
+      current: {
+        ...base,
+        providers: base.providers.map((draft) => ({
+          ...draft,
+          endpoint: "https://mine.example.com/v1",
+        })),
+      },
+      stored: draftsOf([theirs]),
+    }).providers;
+    if (waiting === undefined) {
+      return panic("The edited server is gone");
+    }
+    expect(asksForKey(waiting)).toBe(true);
+    expect(canKeepSavedKey(waiting)).toBe(false);
+    const back = { ...waiting, endpoint: theirs.endpoint };
+    expect(asksForKey(back)).toBe(false);
+    expect(hasUsableProviderDrafts([back])).toBe(true);
+    expect(savedOver([theirs], [back])).toMatchObject([
+      { key: "their-key", endpoint: theirs.endpoint },
+    ]);
+    const asked = { ...back, replacingKey: true, apiKey: "half-typed" };
+    expect(canKeepSavedKey(asked)).toBe(true);
+    expect(withSavedKey(asked)).toMatchObject({
+      apiKey: "",
+      replacingKey: false,
+    });
+    return undefined;
+  });
+
+  test("a rebased AI configuration save changes only the member's own fields", () => {
+    assertProperty(
+      "a rebased AI configuration save changes only the member's own fields",
+      fc.property(serverRow, rowEdit, rowEdit, (first, mine, theirs) => {
+        const now = storeEdit(first, theirs);
+        const base = draftsOf([first]);
+        const current = base.providers.flatMap((draft) =>
+          editDraft(draft, mine),
+        );
+        const { providers } = rebaseAIConfigDrafts({
+          base,
+          current: { ...base, providers: current },
+          stored: draftsOf(now),
+        });
+        const [stored] = now;
+        const myEndpoint =
+          mine.endpoint === "keep" || first.endpoint === undefined
+            ? undefined
+            : movedTo(mine, "https://mine.example.com/v1", first.endpoint);
+        const endpointEdited = myEndpoint !== undefined;
+        const regionEdited = mine.region && first.region !== undefined;
+        const workspaceEdited =
+          mine.workspace && first.provider === "anthropic";
+        if (stored === undefined) {
+          const edited =
+            mine.key === "type" ||
+            endpointEdited ||
+            regionEdited ||
+            workspaceEdited ||
+            base.providers.some((draft) => asksKeyRemoval(draft, mine));
+          // Removed by them: back only with an edit of this admin's own.
+          if (mine.removed || edited) {
+            expect(providers).toHaveLength(mine.removed ? 0 : 1);
+          }
+          return;
+        }
+        // Without an id nothing tells the key from another one.
+        const keyUnknown =
+          stored.key !== undefined && stored.keyId === undefined;
+        const theirsChanged =
+          keyUnknown || JSON.stringify(stored) !== JSON.stringify(first);
+        if (mine.removed) {
+          expect(providers).toHaveLength(theirsChanged ? 1 : 0);
+          return;
+        }
+        expect(providers).toHaveLength(1);
+        const [saved] = savedOver(now, providers);
+        expect(saved).toMatchObject({
+          provider: first.provider,
+          endpoint: myEndpoint ?? stored.endpoint,
+          workspace:
+            mine.workspace && first.provider === "anthropic"
+              ? "wrk_mine"
+              : stored.workspace,
+        });
+        if (stored.region !== undefined) {
+          expect(saved?.region).toBe(regionEdited ? "ch" : stored.region);
+        }
+        if (mine.key === "type") {
+          // A key typed for the old address never goes to their new one.
+          const stands = endpointEdited || stored.endpoint === first.endpoint;
+          expect(providers.map(({ apiKey }) => apiKey)).toEqual([
+            stands ? "my-key" : "",
+          ]);
+          expect(hasUsableProviderDrafts(providers)).toBe(stands);
+          return;
+        }
+        const replaced =
+          keyUnknown ||
+          (stored.key !== undefined && stored.keyId !== first.keyId);
+        const removes =
+          !replaced &&
+          base.providers.some((draft) => asksKeyRemoval(draft, mine));
+        const theirsKept = removes ? undefined : stored.key;
+        // A stored key is never saved for another address than its own.
+        const awaited =
+          theirsKept !== undefined && saved?.endpoint !== stored.endpoint;
+        expect(hasUsableProviderDrafts(providers)).toBe(!awaited);
+        expect(saved?.key).toBe(awaited ? "awaited-key" : theirsKept);
+      }),
+    );
+  });
+});
+
+describe("an OpenAI-compatible server's key across edits and saves", () => {
+  const ADDRESS = {
+    first: "https://first.example.com/v1",
+    firstWithSlash: "https://first.example.com/v1/",
+    second: "https://second.example.com/v1",
+  } as const;
+  const MODEL = {
+    id: "local",
+    toolCalling: "supported",
+    replyStart: "answer",
+    contextWindowTokens: 32_000,
+  } as const;
+  type StoredServer = { key: string | undefined; address: string };
+  type Row = OpenAICompatibleProviderDraft;
+  const withoutSlash = (address: string) => address.replace(/\/$/u, "");
+  const rowsOf = (stored: StoredServer | undefined): Row[] =>
+    stored === undefined
+      ? []
+      : providerDraftsFromStoredProviders([
+          {
+            provider: "openai_compatible",
+            ...(stored.key === undefined
+              ? {}
+              : { apiKeyMasked: "****", apiKeyId: stored.key }),
+            endpoint: stored.address,
+            openAICompatibleModels: { status: "validated", models: [MODEL] },
+          },
+        ]).flatMap((row) =>
+          row.provider === "openai_compatible" ? [row] : [],
+        );
+
+  /** What the row tells the member about its key. */
+  const shownKey = (row: Row, stored: StoredServer | undefined) => {
+    if (row.apiKey.trim().length > 0) {
+      return row.apiKey.trim();
+    }
+    return asksForKey(row) ? undefined : stored?.key;
+  };
+
+  type RowAction =
+    "remove" | "add" | "type" | "clear" | "replace" | "cancel" | "noKey";
+  const edits: Record<RowAction, (rows: Row[], key: string) => Row[]> = {
+    remove: () => [],
+    add: (rows) =>
+      rows.length > 0
+        ? rows
+        : [
+            {
+              ...createProviderCredentialDraft("openai_compatible"),
+              endpoint: ADDRESS.first,
+              models: [MODEL],
+            },
+          ],
+    // As typing into the key field does, a blank value included.
+    type: (rows, key) =>
+      rows.map((row) =>
+        asksForKey(row)
+          ? { ...row, apiKey: key, replacingKey: true, keyEntry: undefined }
+          : row,
+      ),
+    clear: (rows) =>
+      rows.map((row) =>
+        asksForKey(row) && row.apiKey.length > 0
+          ? { ...row, apiKey: "", replacingKey: true, keyEntry: undefined }
+          : row,
+      ),
+    replace: (rows) =>
+      rows.map((row) =>
+        asksForKey(row) ? row : { ...row, replacingKey: true },
+      ),
+    cancel: (rows) =>
+      rows.map((row) => (canKeepSavedKey(row) ? withSavedKey(row) : row)),
+    noKey: (rows) =>
+      rows.map((row) => (needsKeyRetyped(row) ? withoutKey(row) : row)),
+  };
+
+  /** Runs a save if the form offers one, and answers with what is stored. */
+  const save = (rows: Row[], stored: StoredServer | undefined) => {
+    const [row] = rows;
+    if (row === undefined) {
+      return undefined;
+    }
+    const shown = shownKey(row, stored);
+    const [sent] = serializeProviderDrafts(rows);
+    if (sent?.provider !== "openai_compatible") {
+      return panic("The server's row was not sent");
+    }
+    const address = withoutSlash(sent.endpoint ?? "");
+    const key = sent.apiKey === null ? undefined : (sent.apiKey ?? stored?.key);
+    // The server takes no kept key for an address it was not entered for.
+    expect(
+      sent.apiKey === undefined &&
+        stored?.key !== undefined &&
+        address !== stored.address,
+    ).toBe(false);
+    expect(key).toBe(shown);
+    return { key, address };
+  };
+
+  test("a server's row shows what a save does with its key, and none blocks a save for good", () => {
+    const step = fc.oneof(
+      fc.record({ type: fc.constantFrom(...keysOf(edits)) }),
+      fc.record({
+        type: fc.constant("move" as const),
+        address: fc.constantFrom(...Object.values(ADDRESS)),
+      }),
+      fc.constant({ type: "save" as const }),
+    );
+    assertProperty(
+      "a server's row shows what a save does with its key, and none blocks a save for good",
+      fc.property(fc.array(step, { maxLength: 14 }), (steps) => {
+        let stored: StoredServer | undefined;
+        let rows: Row[] = [];
+        for (const [index, taken] of steps.entries()) {
+          if (taken.type === "move") {
+            rows = rows.map((row) => ({ ...row, endpoint: taken.address }));
+          } else if (taken.type !== "save") {
+            rows = edits[taken.type](rows, `key-${index}`);
+          }
+          for (const row of rows) {
+            const [saved] = rowsOf(stored);
+            // No change to save means the row shows what is stored.
+            if (!hasProviderCredentialChanges({ draft: row, stored: saved })) {
+              expect(shownKey(row, stored)).toBe(stored?.key);
+            }
+            // Only the key of a new address is waited for, and it can be none.
+            if (!hasUsableProviderDrafts([row])) {
+              expect(needsKeyRetyped(row)).toBe(true);
+              expect(withoutSlash(row.endpoint)).not.toBe(stored?.address);
+              expect(save([withoutKey(row)], stored)?.key).toBeUndefined();
+            }
+          }
+          if (
+            taken.type === "save" &&
+            (rows.length === 0 || hasUsableProviderDrafts(rows))
+          ) {
+            stored = save(rows, stored);
+            rows = rowsOf(stored);
+          }
+        }
+      }),
+    );
+  });
+
+  test("a server added again without a key replaces the stored one's key", () => {
+    const stored = { key: "first-key", address: ADDRESS.first };
+    for (const address of Object.values(ADDRESS)) {
+      const rows = edits
+        .add([], "")
+        .map((row) => ({ ...row, endpoint: address }));
+      expect(serializeProviderDrafts(rows)).toMatchObject([{ apiKey: null }]);
+      expect(save(rows, stored)?.key).toBeUndefined();
+    }
+  });
+});
+
+type OpenAIDecision = Extract<StoredDecisionModel, { provider: "openai" }>;
+
+describe("two admins editing the decision model", () => {
+  const separate = {
+    provider: "openai",
+    modelId: "first-model",
+    region: "eu",
+    apiKeyMasked: "****",
+    apiKeyId: "first-id",
+  } as const satisfies OpenAIDecision;
+  const theirKey = { apiKeyMasked: "****", apiKeyId: "their-id" };
+  const withoutId = {
+    provider: "openai",
+    modelId: "first-model",
+    region: "eu",
+    apiKeyMasked: "****",
+  } as const satisfies OpenAIDecision;
+  const editOf = (
+    base: OpenAIDecision,
+    changes: Partial<{
+      apiKey: string;
+      modelId: string;
+      region: "eu" | "global";
+      keyMode: "reuse" | "override";
+    }>,
+  ): DecisionModelState => {
+    const draft = decisionModelDraft({
+      state: { kind: "untouched" },
+      stored: base,
+    });
+    return draft?.provider === "openai"
+      ? {
+          kind: "set",
+          provider: "openai",
+          apiKey: changes.apiKey ?? "",
+          modelId: changes.modelId ?? draft.modelId,
+          region: changes.region ?? draft.region,
+          keyMode: changes.keyMode ?? draft.keyMode,
+        }
+      : panic("The decision model runs on OpenAI");
+  };
+
+  test("an edited model keeps the region and the key stored meanwhile", () => {
+    const stored = {
+      ...separate,
+      ...theirKey,
+      region: "global",
+    } as const satisfies OpenAIDecision;
+    const state = rebaseDecisionModel({
+      base: separate,
+      state: editOf(separate, { modelId: "my-model" }),
+      stored,
+    });
+    expect(hasUsableDecisionModel({ state, stored })).toBe(true);
+    expect(serializeDecisionModel(state)).toEqual({
+      provider: "openai",
+      region: "global",
+      modelId: "my-model",
+    });
+  });
+
+  test("a region edited here waits for its own key when the stored one was replaced", () => {
+    const stored = { ...separate, ...theirKey };
+    const state = rebaseDecisionModel({
+      base: separate,
+      state: editOf(separate, { region: "global" }),
+      stored,
+    });
+    expect(hasUsableDecisionModel({ state, stored })).toBe(false);
+    expect(canKeepSavedDecisionKey({ state, stored })).toBe(false);
+    if (state.kind !== "set" || state.provider !== "openai") {
+      return panic("The edit is gone");
+    }
+    expect(
+      canKeepSavedDecisionKey({ state: { ...state, region: "eu" }, stored }),
+    ).toBe(true);
+    expect(
+      hasUsableDecisionModel({ state: { ...state, apiKey: "my-key" }, stored }),
+    ).toBe(true);
+    return undefined;
+  });
+
+  test("an edit of a provider someone else left, and a removal of a model they changed, give way", () => {
+    const typesafe = {
+      provider: "typesafe",
+      modelId: "their-model",
+      ...theirKey,
+    } as const satisfies StoredDecisionModel;
+    for (const state of [
+      editOf(separate, { modelId: "my-model" }),
+      { kind: "cleared" } as const,
+    ]) {
+      expect(
+        rebaseDecisionModel({ base: separate, state, stored: typesafe }),
+      ).toEqual({ kind: "untouched" });
+    }
+    const chosen = createDecisionModelState("openai");
+    expect(
+      rebaseDecisionModel({ base: null, state: chosen, stored: typesafe }),
+    ).toEqual(chosen);
+    expect(
+      rebaseDecisionModel({
+        base: separate,
+        state: { kind: "cleared" },
+        stored: { ...separate },
+      }),
+    ).toEqual({ kind: "cleared" });
+  });
+
+  test("a removal and a turn to the shared key spare a key without an id", () => {
+    const typesafe = {
+      provider: "typesafe",
+      modelId: "first-model",
+      apiKeyMasked: "****",
+    } as const satisfies StoredDecisionModel;
+    for (const base of [withoutId, typesafe]) {
+      expect(
+        rebaseDecisionModel({
+          base,
+          state: { kind: "cleared" },
+          stored: { ...base },
+        }),
+      ).toEqual({ kind: "untouched" });
+    }
+    const turnToShared = (base: OpenAIDecision) =>
+      serializeDecisionModel(
+        rebaseDecisionModel({
+          base,
+          state: editOf(base, { keyMode: "reuse" }),
+          stored: { ...base },
+        }),
+      );
+    expect(turnToShared(withoutId)).not.toHaveProperty("apiKey");
+    expect(turnToShared(separate)).toMatchObject({ apiKey: null });
+  });
+
+  test("a rebased decision model changes only the member's own fields", () => {
+    const edit = fc.record({
+      model: fc.boolean(),
+      region: fc.boolean(),
+      key: fc.constantFrom("keep", "type", "reuse"),
+    });
+    const shared = {
+      provider: "openai",
+      modelId: "first-model",
+      region: "eu",
+    } as const satisfies OpenAIDecision;
+    assertProperty(
+      "a rebased decision model changes only the member's own fields",
+      fc.property(
+        fc.constantFrom<OpenAIDecision>(separate, shared, withoutId),
+        edit,
+        edit,
+        (base, mine, theirs) => {
+          const stored: OpenAIDecision = {
+            ...{
+              keep: base,
+              type:
+                base.apiKeyMasked !== undefined && base.apiKeyId === undefined
+                  ? { apiKeyMasked: "****" }
+                  : theirKey,
+              reuse: {},
+            }[theirs.key],
+            provider: "openai",
+            modelId: theirs.model ? "their-model" : base.modelId,
+            region: theirs.region ? "global" : base.region,
+          };
+          const state = rebaseDecisionModel({
+            base,
+            state: editOf(base, {
+              ...(mine.model ? { modelId: "my-model" } : {}),
+              ...(mine.region ? { region: "global" } : {}),
+              ...(mine.key === "type"
+                ? { apiKey: "my-key", keyMode: "override" }
+                : {}),
+              ...(mine.key === "reuse" ? { keyMode: "reuse" } : {}),
+            }),
+            stored,
+          });
+          const sent = serializeDecisionModel(state);
+          if (sent?.provider !== "openai") {
+            return panic("The decision model left its provider");
+          }
+          expect(sent.modelId).toBe(mine.model ? "my-model" : stored.modelId);
+          expect(sent.region).toBe(mine.region ? "global" : stored.region);
+
+          const usable = hasUsableDecisionModel({
+            state,
+            stored,
+            hasOpenAIKey: true,
+          });
+          if (mine.key === "type") {
+            // A key typed for one region never goes to another.
+            const stands = mine.region || stored.region === base.region;
+            expect(usable).toBe(stands);
+            expect(sent.apiKey).toBe(stands ? "my-key" : undefined);
+            return undefined;
+          }
+          const replaced =
+            stored.apiKeyMasked !== undefined &&
+            (stored.apiKeyId === undefined ||
+              stored.apiKeyId !== base.apiKeyId);
+          const reuses =
+            stored.apiKeyMasked === undefined ||
+            (mine.key === "reuse" && !replaced);
+          expect(sent.apiKey).toBe(reuses ? null : undefined);
+          expect(usable).toBe(
+            reuses || !replaced || sent.region === stored.region,
+          );
+          return undefined;
+        },
+      ),
+    );
   });
 });

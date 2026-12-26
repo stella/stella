@@ -42,6 +42,8 @@ type CycleCounts = {
    * source with nothing left from one still working through it.
    */
   cursorAdvanced: boolean;
+  /** The rolling walk this cycle read to its end, which starts over next. */
+  restartedWalk?: string | undefined;
   /** The reason a completed cycle left a listing position unsettled. */
   holdCheckpointStopKind?: IngestionStopKind;
 };
@@ -166,6 +168,8 @@ export const CYCLE_CADENCE = {
   CAUGHT_UP: "caught_up",
   /** Defer a held listing or repeated reads that yield no writes. */
   UNPRODUCTIVE_BACKOFF: "unproductive_backoff",
+  /** A rolling walk reached its end: wait before reading it again. */
+  WALK_RESTART: "walk_restart",
 } as const;
 
 export type CycleCadence = (typeof CYCLE_CADENCE)[keyof typeof CYCLE_CADENCE];
@@ -186,11 +190,17 @@ export type CycleCadence = (typeof CYCLE_CADENCE)[keyof typeof CYCLE_CADENCE];
  * reduction on the fast cadence and the telemetry below names it either way;
  * against a legitimate catch-up walk it costs a day rather than a season.
  * Either way a cycle that writes returns to the fast cadence immediately.
+ *
+ * A rolling walk that starts over is the exception to that last rule. It reads
+ * every item in its window again, so a few new items per pass would keep it on
+ * the fast cadence, reading the rest of the window without a pause. The wait
+ * between two passes bounds how late a new item is read.
  */
 export const CYCLE_CADENCE_DELAY_MS = {
   [CYCLE_CADENCE.FAST]: FAST_DELAY_MS,
   [CYCLE_CADENCE.CAUGHT_UP]: DAY_IN_MS,
   [CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF]: HOURLY_DELAY_MS,
+  [CYCLE_CADENCE.WALK_RESTART]: 6 * HOURLY_DELAY_MS,
 } as const satisfies Record<CycleCadence, number>;
 
 /**
@@ -308,6 +318,21 @@ const cadenceForStreaks = ({
     : CYCLE_CADENCE.FAST;
 };
 
+const cadenceAfterCycle = (
+  cycle: RecordableCycleResult,
+  streaks: CadenceStreaks,
+): CycleCadence => {
+  if (cycle.holdCheckpointStopKind !== undefined) {
+    return CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF;
+  }
+  const cadence = cadenceForStreaks(streaks);
+  // A caught-up source already waits longer than a walk that starts over.
+  return cycle.restartedWalk !== undefined &&
+    cadence !== CYCLE_CADENCE.CAUGHT_UP
+    ? CYCLE_CADENCE.WALK_RESTART
+    : cadence;
+};
+
 /** Telemetry payload for a re-scan that has crossed the threshold. */
 type UnproductiveRescanSignal = {
   unproductiveCycles: number;
@@ -351,10 +376,7 @@ export const stepCadence = (
   return {
     productivity,
     streaks: next,
-    cadence:
-      cycle.holdCheckpointStopKind === undefined
-        ? cadenceForStreaks(next)
-        : CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF,
+    cadence: cadenceAfterCycle(cycle, next),
     unproductiveRescan:
       next.unproductiveCycles >= UNPRODUCTIVE_THRESHOLD
         ? {

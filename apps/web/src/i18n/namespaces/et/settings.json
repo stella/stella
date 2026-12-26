@@ -179,6 +179,7 @@
       "azureModelNotEnabled": "Kontrollige, kas mudeli juurutus on valitud Azure’i ressursis ja piirkonnas olemas ning kas sellel võtmel on sellele juurdepääs.",
       "baseUrl": "Põhi-URL",
       "bedrockModelNotEnabled": "Kontrollige mudeli saadavust valitud AWS-i piirkonnas, mudelile juurdepääsu ja oma IAM-i õigusi. Lubage mudel või valige ligipääsetav mudel ja proovige uuesti.",
+      "changedMeanwhile": "AI seadistus on vahepeal muutunud. Kontrollige seda ja salvestage uuesti.",
       "chooseModelsSubtitle": "Vali igale rollile mudel. Hinnad uuenevad paremal.",
       "chooseModelsTitle": "Vali mudelid",
       "configure": "Seadista",

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { listRowMatches } from "./list-search";
+import { listRowMatches, peopleMatching } from "./list-search";
 
 const row = [
   "Vyjádření k žalobě",
@@ -28,4 +28,19 @@ describe("a list row and a search", () => {
     );
     expect(listRowMatches([null, "plna-moc.pdf"], "moc")).toBe(true);
   });
+});
+
+test("people whose name has a word starting with the query come first", () => {
+  const people = [
+    { name: "Alice Johnson", email: "alice@example.test" },
+    { name: "Jan Černý", email: "jan@example.test" },
+    { name: "Clara Novak", email: "clara@example.test" },
+    { name: "Bob", email: "bob@example.test" },
+  ];
+  const asked = (query: string) =>
+    peopleMatching(people, query).map(({ name }) => name);
+  expect(asked("c")).toEqual(["Jan Černý", "Clara Novak", "Alice Johnson"]);
+  expect(asked("")).toEqual(people.map(({ name }) => name));
+  expect(asked("bob@")).toEqual(["Bob"]);
+  expect(asked("nobody")).toEqual([]);
 });

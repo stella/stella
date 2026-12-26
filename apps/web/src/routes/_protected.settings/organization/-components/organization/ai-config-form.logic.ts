@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 
 import {
   hasProviderCredentialChanges,
@@ -42,6 +43,8 @@ export type AIConfigFeedback =
   | { status: "error"; message: string; code?: string | undefined };
 
 type InitialAIConfig = {
+  /** The stored configuration the rest was read from; a save names it. */
+  revision: string;
   storedProviders: ProviderCredentialDraft[];
   providers: ProviderCredentialDraft[];
   roles: RoleModelOverrides;
@@ -55,6 +58,7 @@ export const deriveInitialAIConfig = (
   // provider the organization chose and still has to fill.
   if (config?.configured !== true) {
     return {
+      revision: ABSENT_AI_CONFIG_REVISION,
       storedProviders: [],
       providers: [],
       roles: {},
@@ -63,6 +67,7 @@ export const deriveInitialAIConfig = (
   }
   const stored = providerDraftsFromStoredProviders(config.providers);
   return {
+    revision: config.revision,
     storedProviders: stored,
     providers: stored,
     roles: roleOverridesFromStoredModels({

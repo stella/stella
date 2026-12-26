@@ -111,10 +111,11 @@ const runOnDeclines = {
     noModels: 1,
   },
   "routes/dev/-components/chat-long-paste-playground.tsx": { noModels: 1 },
-  // The Studio places fields through its own editor bridge.
+  // The Studio places fields through its own editor bridge. The page asks for
+  // a key once, outside the chat a new thread remounts.
   "routes/knowledge/-components/template-studio-chat.tsx": {
     noModels: 2,
-    pinnedToCloud: 1,
+    pinnedToCloud: 2,
   },
   "routes/knowledge/-components/template-studio-chat-context.ts": {
     pinnedToCloud: 1,

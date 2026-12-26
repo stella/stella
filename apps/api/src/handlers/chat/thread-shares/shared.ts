@@ -38,6 +38,7 @@ import {
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import { releaseRefusalOfPassedMessageOnTx } from "@/api/lib/db/chat-queue-gate";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
@@ -298,7 +299,7 @@ export const endInFlightCoworkOnTx = async ({
       )
       .limit(1)
   ).at(0);
-  // The queue keeps positions 1..n.
+  // The queue keeps positions 1..n, and no hold that names a removed message.
   if (removed.length > 0) {
     await tx.execute(sql`
       UPDATE ${chatQueuedMessages} q
@@ -310,6 +311,7 @@ export const endInFlightCoworkOnTx = async ({
       ) ordered
       WHERE q.id = ordered.id AND q.position <> ordered.position
     `);
+    await releaseRefusalOfPassedMessageOnTx({ threadId, tx });
   }
   const queuedMessageIds = removed.map(({ id }) => id);
   if (turn === undefined) {

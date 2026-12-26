@@ -731,6 +731,50 @@ export const wsPolicies = (entityAccess?: EntityFeaturePolicyOptions) => [
   }),
 ];
 
+const commentAuthorCheck = sql`author_id =
+  (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))`;
+
+// The comment is read under its own policies, so a mention is written only by
+// whoever wrote a comment they can still open.
+const commentMentionAuthorCheck = sql`EXISTS (
+  SELECT 1 FROM public.comments c
+  WHERE c.id = comment_id
+    AND c.author_id =
+      (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
+)`;
+
+/**
+ * Beside the workspace policies, which let everyone who can open the matter
+ * read: a row is written, changed and deleted only by its author.
+ */
+const authorOnlyWritePolicies = (tableName: string, author: SQL) => [
+  p.pgPolicy(`${tableName}_author_insert`, {
+    as: "restrictive",
+    for: "insert",
+    to: stella,
+    withCheck: author,
+  }),
+  p.pgPolicy(`${tableName}_author_update`, {
+    as: "restrictive",
+    for: "update",
+    to: stella,
+    using: author,
+    withCheck: author,
+  }),
+  p.pgPolicy(`${tableName}_author_delete`, {
+    as: "restrictive",
+    for: "delete",
+    to: stella,
+    using: author,
+  }),
+];
+
+export const commentAuthorPolicies = () =>
+  authorOnlyWritePolicies("comments", commentAuthorCheck);
+
+export const commentMentionAuthorPolicies = () =>
+  authorOnlyWritePolicies("comment_mentions", commentMentionAuthorCheck);
+
 /**
  * Workspace policies for a table that also holds model-derived content whose
  * provenance can reach outside its own matter. The named `uuid[]` column lists

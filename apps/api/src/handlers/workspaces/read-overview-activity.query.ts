@@ -59,8 +59,8 @@ import {
   brandPersistedEntityId,
   brandPersistedEntityVersionId,
 } from "@/api/lib/safe-id-boundaries";
+import { readAuthorIdentities } from "@/api/lib/workspaces/author-identities";
 
-import { readActivityActorIdentities } from "./read-overview-activity-actors.query";
 import {
   type ActivityDetail,
   activityLinkedEntityId,
@@ -1217,7 +1217,7 @@ const readOverviewActivity = async ({
               .filter((id): id is string => id !== null),
           ),
         ];
-        const actors = await readActivityActorIdentities(tx, actorIds);
+        const actors = await readAuthorIdentities(tx, actorIds);
         return {
           type: "complete" as const,
           actors,
