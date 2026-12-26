@@ -739,14 +739,15 @@ const useOverlayComposerModels = ({
     activeLegal !== undefined &&
     !hasDocxEditSurface &&
     ACTIVE_LEGAL_RUN_ON[activeLegal.type] === "choice";
-  const runOn = isSavedDocument || isLegalChoice ? "choice" : "cloud_only";
+  const choice = isSavedDocument ? "choice_from_cloud" : "choice";
+  const runOn = isSavedDocument || isLegalChoice ? choice : "cloud_only";
   const composer = useChatComposerModels({
     ...options,
     runOn,
   });
   const composerModels = composer.models;
   const readerTargetPending =
-    runOn === "choice" && composerModels.state.type === "loading";
+    runOn !== "cloud_only" && composerModels.state.type === "loading";
   return { composer, composerModels, readerTargetPending };
 };
 

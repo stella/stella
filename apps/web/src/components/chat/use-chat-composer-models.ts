@@ -103,7 +103,7 @@ type StoredChatModelsView =
   | Exclude<QueryView<StoredChatModels, Error>, { type: "items" }>
   | { type: "items"; items: StoredChatModels };
 
-type ComposerRunOn = "choice" | "cloud_only";
+type ComposerRunOn = "choice" | "choice_from_cloud" | "cloud_only";
 
 type HoldRead = (queryClient: QueryClient) => () => void;
 
@@ -119,6 +119,9 @@ type UseChatComposerModelsOptions = {
    * `cloud_only` for a surface whose turns need tools only stella's own
    * models drive in this page (the file chat's review queue): its menu offers
    * no Run on, and its turns run on stella whatever the thread stores.
+   * `choice_from_cloud` for a chat beside a saved document: it offers Run on,
+   * and until the chat has a place of its own it starts on stella, whatever
+   * the server would start another chat on.
    */
   runOn?: ComposerRunOn;
 };
@@ -469,7 +472,22 @@ const startAsRead = ({
   ) {
     return decidedStart(place);
   }
-  return read === undefined ? start : startAfterRead({ start, stored: read });
+  if (read === undefined) {
+    return start;
+  }
+  return startAfterRead({
+    start,
+    stored:
+      runOn === "choice_from_cloud" &&
+      read.runTargetSource !== CHAT_RUN_TARGET_SOURCE.chat
+        ? {
+            ...read,
+            runTarget: CHAT_CLOUD_RUN_TARGET,
+            runTargetSource: CHAT_RUN_TARGET_SOURCE.available,
+            lastRunOn: null,
+          }
+        : read,
+  });
 };
 
 type ChatSendWaitOptions = {
@@ -686,14 +704,15 @@ export const useChatComposerModels = ({
   // chip pending, and a send waits for that read (`awaitRunTarget`).
   const choiceTarget = useEffectiveRunTarget(
     activeOrganizationId,
-    runOn === "choice"
-      ? targetOf({ owner, start, anonymized }, stored)
-      : undefined,
+    runOn === "cloud_only"
+      ? undefined
+      : targetOf({ owner, start, anonymized }, stored),
   );
   const placeOfChoice = isPlaceRead({ desired, start, stored })
     ? choiceTarget
     : null;
-  const runTarget = runOn === "choice" ? placeOfChoice : CHAT_CLOUD_RUN_TARGET;
+  const runTarget =
+    runOn === "cloud_only" ? CHAT_CLOUD_RUN_TARGET : placeOfChoice;
   const sendWait = chatSendWait({
     activeOrganizationId,
     holdRead,
@@ -797,15 +816,15 @@ export const useChatComposerModels = ({
     if (runTarget === null) {
       return { type: "unread", select };
     }
-    return runOn === "choice"
-      ? {
+    return runOn === "cloud_only"
+      ? CHAT_RUN_ON_CLOUD_ONLY
+      : {
           type: "choice",
           selected: runTarget,
           // Said only while the chat shows its start, not a pick.
           startedInCloud: desired === null ? cloudStart : null,
           select,
-        }
-      : CHAT_RUN_ON_CLOUD_ONLY;
+        };
   };
   return {
     models: {

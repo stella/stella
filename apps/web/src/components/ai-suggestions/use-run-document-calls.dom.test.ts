@@ -164,32 +164,45 @@ test("a call the server no longer has is asked for once, and one it could not an
   }
 });
 
-test("a call answers the thread that made it, and changes nothing once the page shows a new one", async () => {
-  const held = Promise.withResolvers<undefined>();
-  const { editCount, hook, paths, requests, restore } = openPage(
-    "selectable",
-    () => 200,
-    held.promise,
-  );
-  try {
-    await act(async () => {
-      announceRunDocumentCall(THREAD, CALL);
-      await Promise.resolve();
-    });
-    await waitFor(() => expect(paths()).toEqual(["claim"]));
-    hook.rerender({ editState: "selectable", threadId: NEW_THREAD });
-    held.resolve(undefined);
-    await waitFor(() => expect(paths()).toEqual(["claim", "answer"]));
-    expect(editCount()).toBe(0);
-    expect(requests.map(({ threadId }) => threadId)).toEqual([THREAD, THREAD]);
-    expect(requests.at(-1)?.body).toMatchObject({
-      result: { ok: false },
-      suggestionIds: [],
-    });
-  } finally {
-    restore();
-  }
-});
+test.each([
+  ["shows a new one", "new_thread"],
+  ["closed", "closed"],
+] as const)(
+  "a call answers the thread that made it, and changes nothing once the page %s",
+  async (_name, change) => {
+    const held = Promise.withResolvers<undefined>();
+    const { editCount, hook, paths, requests, restore } = openPage(
+      "selectable",
+      () => 200,
+      held.promise,
+    );
+    try {
+      await act(async () => {
+        announceRunDocumentCall(THREAD, CALL);
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(paths()).toEqual(["claim"]));
+      if (change === "closed") {
+        hook.unmount();
+      } else {
+        hook.rerender({ editState: "selectable", threadId: NEW_THREAD });
+      }
+      held.resolve(undefined);
+      await waitFor(() => expect(paths()).toEqual(["claim", "answer"]));
+      expect(editCount()).toBe(0);
+      expect(requests.map(({ threadId }) => threadId)).toEqual([
+        THREAD,
+        THREAD,
+      ]);
+      expect(requests.at(-1)?.body).toMatchObject({
+        result: { ok: false },
+        suggestionIds: [],
+      });
+    } finally {
+      restore();
+    }
+  },
+);
 
 test("a page that closed hears no further call", async () => {
   const { hook, requests, restore } = openPage("selectable");

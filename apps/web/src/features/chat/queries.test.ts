@@ -5598,6 +5598,50 @@ describe("file thread binding", () => {
     }
   });
 
+  /** What happened to the chat's entry while the lookup was on its way. */
+  const newerChoices = [
+    { name: "read since", readAgain: true },
+    { name: "stored just now, its own read due", readAgain: false },
+  ];
+  for (const { name, readAgain } of newerChoices) {
+    test(`a slow lookup of the file leaves a newer choice of its chat: ${name}`, async () => {
+      globalThis.fetch = serve("018f0000-0000-7000-8000-0000000000f1", []);
+      const client = new QueryClient();
+      const queryKey = await openFile(client, true);
+      const release = Promise.withResolvers<undefined>();
+      const answer = globalThis.fetch;
+      const asked = Promise.withResolvers<undefined>();
+      globalThis.fetch = Object.assign(
+        async (...args: Parameters<typeof fetch>) => {
+          asked.resolve(undefined);
+          await release.promise;
+          return await answer(...args);
+        },
+        { preconnect: previousFetch.preconnect },
+      );
+      const lookup = openFile(client, true);
+      await asked.promise;
+      client.setQueryData(
+        queryKey,
+        (read) =>
+          read && {
+            ...read,
+            runTarget: CHAT_CLOUD_RUN_TARGET,
+            readAt: readAgain ? nextChatThreadTick() : read.readAt,
+          },
+      );
+      if (!readAgain) {
+        await client.invalidateQueries({ queryKey, refetchType: "none" });
+      }
+      release.resolve(undefined);
+      await lookup;
+      expect(client.getQueryData(queryKey)).toMatchObject({
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        runTargetSource: "chat",
+      });
+    });
+  }
+
   test("a computer picked before the first send outlives another lookup of the file", async () => {
     globalThis.fetch = serve(null, []);
     const client = new QueryClient();

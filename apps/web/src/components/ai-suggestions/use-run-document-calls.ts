@@ -11,7 +11,11 @@ import type {
 } from "@stll/api-contract/chat-local-run-document-call";
 import { sleep } from "@stll/concurrency/sleep";
 import { Temporal } from "@stll/time";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useIsMounted,
+  useLatestCallback,
+} from "@stll/ui/effects";
 
 import {
   createRunDocumentCalls,
@@ -85,12 +89,18 @@ export const useRunDocumentCalls = ({
   runSuggestChanges,
   workspaceId,
 }: UseRunDocumentCallsOptions) => {
+  const isMounted = useIsMounted();
   const shown = useLatestCallback(
     (
       document: ChatLocalRunDocument,
       threadId: ChatThreadId,
     ): ShownRunDocument => {
-      if (activeFile === undefined || threadId !== chatThreadId) {
+      // A page that closed shows nothing, whatever it showed last.
+      if (
+        !isMounted() ||
+        activeFile === undefined ||
+        threadId !== chatThreadId
+      ) {
         return { type: "none" };
       }
       if (

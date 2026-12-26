@@ -812,7 +812,15 @@ const seedFileThreadMessageCache = ({
   });
   // The file's lookup knows nothing of a draft: what the page already holds of
   // one (a model or a computer picked before the first send) stays.
-  if (!fetched.threadExists && client.getQueryData(queryKey) !== undefined) {
+  // So does an entry read after this lookup set out, and one whose choice was
+  // just stored: it is invalidated, and its own read is due.
+  const held = client.getQueryState(queryKey);
+  if (
+    held?.data !== undefined &&
+    (!fetched.threadExists ||
+      held.isInvalidated ||
+      held.data.readAt > fetched.readAt)
+  ) {
     return;
   }
   client.setQueryData(queryKey, {

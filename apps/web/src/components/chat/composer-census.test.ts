@@ -92,6 +92,8 @@ const sendEntryPoints = {
 // cannot run turns on the member's computer.
 const runOnPatterns = {
   cloudOnly: /\brunOn: "cloud_only"|\bconst runOn\s*=[^;]+:\s*"cloud_only";/gu,
+  // A saved document's chat: a choice, from stella until the member makes it.
+  choiceFromCloud: /\?\s*"choice_from_cloud"/gu,
   noModels: /\bmodels=\{null\}/gu,
   // A `/new` handoff that starts its thread where the server starts new chats.
   newThreadByServer: /\brunTarget: undefined\b/gu,
@@ -102,7 +104,10 @@ const runOnPatterns = {
 const runOnDeclines = {
   // PDFs, other files and drafts. A saved Word document, a decision and a
   // statute use the same overlay and can also choose a computer.
-  "components/ai-suggestions/file-chat-overlay.tsx": { cloudOnly: 1 },
+  "components/ai-suggestions/file-chat-overlay.tsx": {
+    choiceFromCloud: 1,
+    cloudOnly: 1,
+  },
   // Ask AI from search has no composer to choose in.
   "components/search-dialog.tsx": { newThreadByServer: 1 },
   // The placeholder shown until the live panel has read its thread.
