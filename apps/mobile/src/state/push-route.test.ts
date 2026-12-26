@@ -19,11 +19,12 @@ describe("where a tapped notification leads", () => {
     });
   });
 
-  test("a mention in a document's comment opens the document at that comment", () => {
+  test("a mention in a document's comment opens the document at that comment, in the file that holds it", () => {
     const mention = (documentCommentId: string | null) =>
       routeForPush({
         stella: {
           documentCommentId,
+          documentPropertyId: documentCommentId && "p2",
           entityId: "d1",
           entityType: "document",
           kind: "mention",
@@ -31,7 +32,12 @@ describe("where a tapped notification leads", () => {
         },
       });
     expect(mention("5A3B1C2D")).toEqual({
-      params: { comment: "5A3B1C2D", entityId: "d1", workspaceId: "w1" },
+      params: {
+        comment: "5A3B1C2D",
+        entityId: "d1",
+        file: "p2",
+        workspaceId: "w1",
+      },
       pathname: "/document/[workspaceId]/[entityId]",
     });
     expect(mention(null)).toEqual({

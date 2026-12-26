@@ -141,6 +141,7 @@ describe("push delivery", () => {
       entityType: "flow_run",
       entityId: "run-1",
       documentCommentId: null,
+      documentPropertyId: null,
     });
   });
 

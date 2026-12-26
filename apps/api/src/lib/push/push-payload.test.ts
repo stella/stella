@@ -82,6 +82,7 @@ describe("mobile push payload", () => {
         entityType: "entity",
         entityId: "entity-1",
         documentCommentId: "5A3B1C2D",
+        documentPropertyId: "property-1",
       },
     });
     const serialized = JSON.stringify(payload);

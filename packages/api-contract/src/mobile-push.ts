@@ -132,6 +132,8 @@ export type MobilePushData = {
   entityId: string | null;
   /** The comment in the document pointed at, by its `w14:paraId`. */
   documentCommentId: string | null;
+  /** Which of the document's files holds that comment. */
+  documentPropertyId: string | null;
 };
 
 export type MobilePushPayload = {
@@ -158,4 +160,5 @@ export const mobilePushDataSchema = v.object({
   entityType: v.nullable(v.picklist(NOTIFICATION_ENTITY_TYPES)),
   entityId: v.nullable(v.pipe(v.string(), v.minLength(1))),
   documentCommentId: v.nullable(v.pipe(v.string(), v.minLength(1))),
+  documentPropertyId: v.nullable(v.pipe(v.string(), v.minLength(1))),
 });

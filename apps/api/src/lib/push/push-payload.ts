@@ -66,5 +66,6 @@ export const buildMobilePushPayload = ({
     entityType: notification.entityType,
     entityId: notification.entityId,
     documentCommentId: notification.documentComment?.paraId ?? null,
+    documentPropertyId: notification.documentComment?.propertyId ?? null,
   },
 });
