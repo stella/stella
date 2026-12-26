@@ -39,6 +39,12 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { parsePickedEntityIdsJson } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
@@ -127,12 +133,14 @@ const boundSources = (sources: PrefillSource[]): PrefillSource[] => {
 };
 
 type ReadUploadedSourceOptions = {
+  budget: RequestBudget;
   file: File;
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
 };
 
 const readUploadedSource = async ({
+  budget,
   file,
   organizationId,
   safeDb,
@@ -157,13 +165,13 @@ const readUploadedSource = async ({
     const zipNameCodePage = yield* Result.await(
       safeDb(async (tx) => await readZipNameCodePage(tx, organizationId)),
     );
-    const text = yield* Result.await(
-      Result.tryPromise({
+    const text = yield* (
+      await Result.tryPromise({
         try: async () =>
           await extractFileText(
             scanned,
             { source: "template-prefill" },
-            { zipNameCodePage },
+            { signal: budget.signal, zipNameCodePage },
           ),
         catch: (cause) =>
           new HandlerError({
@@ -171,9 +179,11 @@ const readUploadedSource = async ({
             message: "Failed to read the source document",
             cause,
           }),
-      }),
-    );
+      })
+    ).mapError(budget.explain);
     if (text === null || text.trim() === "") {
+      // A read the budget cut short also comes back without text.
+      yield* budget.remaining();
       return Result.err(
         new HandlerError({
           status: 422,
@@ -186,6 +196,7 @@ const readUploadedSource = async ({
   });
 
 type ReadPickedDocumentsOptions = {
+  budget: RequestBudget;
   /** The picked entity ids as the form sends them: a JSON array. */
   pickedIds: string;
   getActiveWorkspaceIds: () => Promise<SafeId<"workspace">[]>;
@@ -195,6 +206,7 @@ type ReadPickedDocumentsOptions = {
 
 /** The stored text of the picked documents in matters the member can open. */
 const readPickedDocuments = async ({
+  budget,
   pickedIds,
   getActiveWorkspaceIds,
   organizationId,
@@ -218,16 +230,19 @@ const readPickedDocuments = async ({
     const workspaceIds = yield* Result.await(
       Result.tryPromise(async () => await getActiveWorkspaceIds()),
     );
-    return await safeDb(async (tx) => {
-      const permittedWorkspaceIds = (
-        await authorizedWorkspaceIds(tx, { organizationId, workspaceIds })
-      ).unwrap("The scoped workspace authorization read must succeed");
-      return await loadCurrentExtractedContents(tx, {
-        entityIds,
-        organizationId,
-        workspaceIds: permittedWorkspaceIds,
-      });
-    });
+    return await budget.read(
+      async () =>
+        await safeDb(async (tx) => {
+          const permittedWorkspaceIds = (
+            await authorizedWorkspaceIds(tx, { organizationId, workspaceIds })
+          ).unwrap("The scoped workspace authorization read must succeed");
+          return await loadCurrentExtractedContents(tx, {
+            entityIds,
+            organizationId,
+            workspaceIds: permittedWorkspaceIds,
+          });
+        }),
+    );
   });
 
 // Suggestions that were written say where; a template without fields to fill
@@ -253,6 +268,7 @@ const config = {
     "Consumes AI usage.",
   permissions: { template: ["use"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   realtime: noResourceSetUpdates(
     "The suggested values go back to the caller and the template stays as it is.",
   ),
@@ -303,11 +319,17 @@ export const createPrefillTemplate = (
       body,
       getOrgAISettings,
       getActiveWorkspaceIds,
+      request,
       user,
     } = ctx;
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const organizationId = session.activeOrganizationId;
     const action = yield* Result.await(
       openMemberAction({
+        budget,
         actionKind: "templates.prefill",
         task: "short-text",
         organizationId,
@@ -318,30 +340,36 @@ export const createPrefillTemplate = (
       }),
     );
     const authorization = yield* Result.await(
-      authorizeHandlerUsage({
-        metering: ownedActionMetering({
-          metering: { actionType: "chat", modelTask: "short-text" },
-          orgAIConfig: action.settings.orgAIConfig,
-          orgAIConfigStatus: action.settings.orgAIConfigStatus,
-          storedChat: null,
-        }),
-        organizationId,
-        orgAIConfig: action.settings.orgAIConfig,
-        workspaceId: null,
-        userId: user.id,
-        safeDb,
-      }),
+      budget.read(
+        async () =>
+          await authorizeHandlerUsage({
+            metering: ownedActionMetering({
+              metering: { actionType: "chat", modelTask: "short-text" },
+              orgAIConfig: action.settings.orgAIConfig,
+              orgAIConfigStatus: action.settings.orgAIConfigStatus,
+              storedChat: null,
+            }),
+            organizationId,
+            orgAIConfig: action.settings.orgAIConfig,
+            workspaceId: null,
+            userId: user.id,
+            safeDb,
+          }),
+      ),
     );
 
     const template = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.templates.findFirst({
-          where: {
-            id: { eq: params.templateId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { ...STORED_TEMPLATE_FILE_COLUMNS, fileName: true },
-        }),
+      budget.read(
+        async () =>
+          await safeDb((tx) =>
+            tx.query.templates.findFirst({
+              where: {
+                id: { eq: params.templateId },
+                organizationId: { eq: organizationId },
+              },
+              columns: { ...STORED_TEMPLATE_FILE_COLUMNS, fileName: true },
+            }),
+          ),
       ),
     );
     if (!template) {
@@ -364,7 +392,7 @@ export const createPrefillTemplate = (
 
     if (body.file !== undefined) {
       const uploaded = yield* Result.await(
-        readUploadedSource({ file: body.file, organizationId, safeDb }),
+        readUploadedSource({ budget, file: body.file, organizationId, safeDb }),
       );
       sources.push(uploaded);
     }
@@ -372,6 +400,7 @@ export const createPrefillTemplate = (
     if (body.entityIds !== undefined) {
       const contentRows = yield* Result.await(
         readPickedDocuments({
+          budget,
           pickedIds: body.entityIds,
           getActiveWorkspaceIds,
           organizationId,
@@ -400,14 +429,15 @@ export const createPrefillTemplate = (
 
     // The template's fillable shape, merged from the embedded manifest and
     // marker discovery — the same field set the fill form renders.
-    const templateFile = yield* Result.await(
-      readStoredTemplateFile({
+    const templateFile = yield* (
+      await readStoredTemplateFile({
         safeDb,
         organizationId,
         row: template,
         fileName: template.fileName,
-      }),
-    );
+        signal: budget.signal,
+      })
+    ).mapError(budget.explain);
     const targets = yield* Result.await(
       Result.tryPromise({
         try: async () => {
@@ -433,6 +463,8 @@ export const createPrefillTemplate = (
     // user's calendar day (not UTC), so "today" near midnight resolves to the
     // date the user is actually on.
     const today = formatDateInTimeZone({ timezone: body.timezone ?? "UTC" });
+    // Checked before the action is drawn: without time it cannot answer.
+    yield* budget.remaining();
     return await authorization.execute(
       async () =>
         await Result.gen(() =>

@@ -456,8 +456,7 @@
         "powerpoint": "Presentation",
         "text": "Text file",
         "word": "Word document"
-      },
-      "showLess": "Show fewer"
+      }
     },
     "generatedView": "Generated view",
     "generatedViewDrill": "Search decisions with court filter {court} and year {year}.",
@@ -1100,6 +1099,7 @@
       "compare_versions": "Comparing versions",
       "configure_template_fields": "Configure template fields",
       "connect_connector": "Asking to connect a connector",
+      "copy_documents_to_folder": "Copying original files",
       "counterparty_check": "Checking counterparty",
       "create-document": "Preparing document",
       "create_matter_document": "Creating document",

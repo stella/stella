@@ -778,11 +778,9 @@ export const useReviewActions = ({
               context: "reject",
               resolutions,
               draftApply: undefined,
-              rollback: () => {
-                for (const member of claimed) {
-                  updateSuggestion(entityId, member.id, { status: "pending" });
-                }
-              },
+              // A draft opened meanwhile can hold its text, and shows it
+              // accepted.
+              rollback: () => releaseClaim(claimed, "rejected"),
             }),
           );
         })(),

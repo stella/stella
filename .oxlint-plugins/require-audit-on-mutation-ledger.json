@@ -33,7 +33,6 @@
       "delete:agentDelegation": 1,
       "delete:agentRegistration": 1,
       "delete:mcpOAuthState": 1,
-      "delete:mcpUserConnections": 1,
       "delete:sharepointConnections": 1,
       "delete:sharepointOAuthState": 1
     },
@@ -247,13 +246,6 @@
     "id": "apps/api/src/lib/auth-artifacts.ts::mcpOAuthState",
     "writes": {
       "delete:mcpOAuthState": 1
-    },
-    "reason": "Authentication or credential bookkeeping; the auth lifecycle owns its own security events."
-  },
-  {
-    "id": "apps/api/src/lib/auth-artifacts.ts::mcpUserConnection",
-    "writes": {
-      "delete:mcpUserConnections": 1
     },
     "reason": "Authentication or credential bookkeeping; the auth lifecycle owns its own security events."
   },
@@ -610,13 +602,6 @@
       "update:documentTranslationRuns": 1
     },
     "reason": "Background work state transition; the request that started the work records the audit event."
-  },
-  {
-    "id": "apps/api/src/lib/document-translation/version-language.ts::recordEntityVersionDetectedLanguage",
-    "writes": {
-      "update:entityVersions": 1
-    },
-    "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
   },
   {
     "id": "apps/api/src/lib/email/correspondence/create.ts::linkAttachments",

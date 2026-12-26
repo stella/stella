@@ -17,6 +17,7 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { writeDocumentProperties } from "@/api/lib/files/document-properties";
+import { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
 import { readS3ObjectBounded } from "@/api/lib/s3";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -182,7 +183,12 @@ export const updateDocumentProperties = async ({
   });
 
   if (result.isErr()) {
-    return status(422);
+    const { error } = result;
+    return !(error instanceof OrganizationFileUsageError) &&
+      (error.code === "edit-session-open" ||
+        error.code === "unsaved-shared-edit")
+      ? status(409, { code: "edit_session_open", message: error.message })
+      : status(422);
   }
 
   return {

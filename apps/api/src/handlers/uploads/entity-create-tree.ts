@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { sha256HexToBase64 } from "@stll/sha256";
 
+import { resultTx } from "@/api/db/safe-db";
 import {
   type PendingUploadPurposeData,
   pendingUploads,
@@ -29,6 +30,7 @@ import {
 } from "@/api/lib/entity-versions/insert-entity-batch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { resolveUploadMime } from "@/api/lib/files/upload-mime";
+import { completeHandlerReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { presignUploadUrl } from "@/api/lib/s3-presign";
@@ -136,24 +138,13 @@ type TreeWriteFile = {
   headers: Record<string, string>;
 };
 
-type TreeWriteResult =
-  | {
-      status: "ok";
-      directories: { key: string; entityId: SafeId<"entity"> }[];
-      files: TreeWriteFile[];
-      indexedDirectoryIds: SafeId<"entity">[];
-    }
-  | {
-      status:
-        | EntityCreateWriteFailureStatus
-        | "property-required"
-        | "directory-parent-not-found"
-        | "file-parent-not-found";
-    };
+type TreeWriteFailureStatus =
+  | EntityCreateWriteFailureStatus
+  | "property-required"
+  | "directory-parent-not-found"
+  | "file-parent-not-found";
 
-const treeWriteErrorMessage = (
-  status: Exclude<TreeWriteResult["status"], "ok">,
-): string => {
+const treeWriteErrorMessage = (status: TreeWriteFailureStatus): string => {
   if (status === "property-required") {
     return "File property is required";
   }
@@ -545,6 +536,7 @@ const createPendingRows = async ({
 // the static gate; nothing is left for the handler to authorize.
 const config = {
   effect: "write",
+  idempotency: { type: "replay", commit: "handler" },
   contract: "patch",
   permissions: { entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -562,6 +554,7 @@ const entityCreateTree = createSafeHandler(
     user,
     body,
     recordAuditEvent,
+    requestReceipt,
   }) {
     const normalizedTree = normalizeTree(body);
     if (Result.isError(normalizedTree)) {
@@ -594,121 +587,120 @@ const entityCreateTree = createSafeHandler(
       files: signedFiles.value,
     };
 
-    const writeResult = yield* Result.await(
-      safeDb(async (tx): Promise<TreeWriteResult> => {
-        const entityCount =
-          preparedTree.directories.length + preparedTree.files.length;
-        const capacityResult = await checkEntityCreateCapacityForInsert({
+    const refused = (status: TreeWriteFailureStatus) => Result.err(status);
+
+    const treeWrite = await resultTx(safeDb, async (tx) => {
+      const entityCount =
+        preparedTree.directories.length + preparedTree.files.length;
+      const capacityResult = await checkEntityCreateCapacityForInsert({
+        tx,
+        workspaceId,
+        entityCount,
+      });
+      if (Result.isError(capacityResult)) {
+        return refused(capacityResult.error);
+      }
+
+      const rootParentId = body.parentId ?? null;
+      let createdFiles: TreeWriteFile[] = [];
+      if (preparedTree.files.length > 0) {
+        if (!propertyId) {
+          return refused("property-required");
+        }
+
+        const targetResult = await checkEntityCreateTargetForInsert({
           tx,
           workspaceId,
-          entityCount,
+          propertyId,
+          parentId: rootParentId,
         });
-        if (Result.isError(capacityResult)) {
-          return { status: capacityResult.error };
+        if (Result.isError(targetResult)) {
+          return refused(targetResult.error);
         }
-
-        const rootParentId = body.parentId ?? null;
-        let createdFiles: TreeWriteFile[] = [];
-        if (preparedTree.files.length > 0) {
-          if (!propertyId) {
-            return { status: "property-required" };
-          }
-
-          const targetResult = await checkEntityCreateTargetForInsert({
-            tx,
-            workspaceId,
-            propertyId,
-            parentId: rootParentId,
-          });
-          if (Result.isError(targetResult)) {
-            return { status: targetResult.error };
-          }
-        } else {
-          const parentResult = await checkEntityCreateParentForInsert({
-            tx,
-            workspaceId,
-            parentId: rootParentId,
-          });
-          if (Result.isError(parentResult)) {
-            return { status: parentResult.error };
-          }
-        }
-
-        const directoryResult = await createDirectoryRows({
+      } else {
+        const parentResult = await checkEntityCreateParentForInsert({
           tx,
-          directories: preparedTree.directories,
           workspaceId,
+          parentId: rootParentId,
+        });
+        if (Result.isError(parentResult)) {
+          return refused(parentResult.error);
+        }
+      }
+
+      const directoryResult = await createDirectoryRows({
+        tx,
+        directories: preparedTree.directories,
+        workspaceId,
+        userId: user.id,
+        rootParentId,
+        recordAuditEvent,
+      });
+      if (Result.isError(directoryResult)) {
+        return refused(directoryResult.error);
+      }
+      const { createdDirectories, directoryIdsByKey } = directoryResult.value;
+
+      if (preparedTree.files.length > 0) {
+        if (!propertyId) {
+          return refused("property-required");
+        }
+
+        const pendingResult = await createPendingRows({
+          tx,
+          files: preparedTree.files,
+          workspaceId,
+          organizationId: session.activeOrganizationId,
           userId: user.id,
+          propertyId,
           rootParentId,
-          recordAuditEvent,
+          directoryIdsByKey,
+          now,
         });
-        if (Result.isError(directoryResult)) {
-          return { status: directoryResult.error };
+        if (Result.isError(pendingResult)) {
+          return refused(pendingResult.error);
         }
+        createdFiles = pendingResult.value;
+      }
 
-        if (preparedTree.files.length > 0) {
-          if (!propertyId) {
-            return { status: "property-required" };
-          }
+      if (preparedTree.directories.length > 0) {
+        // audit: skip — activity timestamp mirrors the folder create audit rows.
+        await tx
+          .update(workspaces)
+          .set({ lastActivityAt: now })
+          .where(eq(workspaces.id, workspaceId));
+      }
 
-          const pendingResult = await createPendingRows({
-            tx,
-            files: preparedTree.files,
-            workspaceId,
-            organizationId: session.activeOrganizationId,
-            userId: user.id,
-            propertyId,
-            rootParentId,
-            directoryIdsByKey: directoryResult.value.directoryIdsByKey,
-            now,
-          });
-          if (Result.isError(pendingResult)) {
-            return { status: pendingResult.error };
-          }
-          createdFiles = pendingResult.value;
-        }
-
-        if (preparedTree.directories.length > 0) {
-          // audit: skip — activity timestamp mirrors the folder create audit rows.
-          await tx
-            .update(workspaces)
-            .set({ lastActivityAt: now })
-            .where(eq(workspaces.id, workspaceId));
-        }
-
-        const indexedDirectoryIds =
-          directoryResult.value.createdDirectories.map(
-            ({ entityId }) => entityId,
-          );
-        await enqueueEntitySearchRepairs(tx, indexedDirectoryIds);
-
-        return {
-          status: "ok",
-          directories: directoryResult.value.createdDirectories,
-          files: createdFiles,
-          indexedDirectoryIds,
-        };
-      }),
-    );
-    if (writeResult.status !== "ok") {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: treeWriteErrorMessage(writeResult.status),
-        }),
+      await enqueueEntitySearchRepairs(
+        tx,
+        createdDirectories.map(({ entityId }) => entityId),
       );
-    }
+
+      const answer = { directories: createdDirectories, files: createdFiles };
+      // Upload URLs are short-lived grants and are not kept: a repeated
+      // request reads its folders back and reserves each file anew.
+      const completed = await completeHandlerReceipt(tx, {
+        requestReceipt,
+        body: { ...answer, files: [] } satisfies typeof answer,
+      });
+      return completed.map(() => answer);
+    });
+    const written = yield* treeWrite.mapError((error) =>
+      typeof error === "string"
+        ? new HandlerError({
+            status: 400,
+            message: treeWriteErrorMessage(error),
+          })
+        : error,
+    );
 
     flushSearchRepairsAfterCommit({
       flush: flushEntitySearchRepairs,
-      ids: writeResult.indexedDirectoryIds,
+      ids: written.directories.map(({ entityId }) => entityId),
       context: handlerErrorContext("entityCreateTree.flushEntitySearchRepairs"),
     });
 
-    return Result.ok({
-      directories: writeResult.directories,
-      files: writeResult.files,
-    });
+    return Result.ok(written);
   },
 );
 

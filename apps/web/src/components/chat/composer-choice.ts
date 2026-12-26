@@ -79,22 +79,17 @@ export const createComposerChoice = <E>(deps: ComposerChoiceDeps<E>) => {
     changed();
   };
 
-  const readStored = async (): Promise<Result<void, E>> => {
-    const read = await deps.refetch();
-    isUnread = Result.isError(read);
-    return read;
-  };
-
   /** Makes `outcome` the newest write until it ends; the sends that wait for
    *  it keep it, and those after it start anew. */
   const track = async (
     outcome: Promise<Result<void, E | ComposerChoiceSuperseded>>,
   ) => {
     tail = outcome;
-    await outcome;
+    const ended = await outcome;
     if (tail === outcome) {
       tail = null;
     }
+    return ended;
   };
 
   return {
@@ -116,10 +111,10 @@ export const createComposerChoice = <E>(deps: ComposerChoiceDeps<E>) => {
       const store = async (): Promise<
         Result<void, E | ComposerChoiceSuperseded>
       > => {
-        // Only the order matters here: an earlier write reports its own
-        // outcome, and a failure moves the epoch on.
-        await previous;
-        if (epoch !== queuedIn) {
+        // One write at a time. A failure drops the picks queued before it, but
+        // not one made while the stored choice was read again.
+        const earlier = await previous;
+        if (earlier !== null && Result.isError(earlier) && epoch !== queuedIn) {
           return Result.err(
             new ComposerChoiceSuperseded({
               message: "An earlier choice failed and the stored one is shown",
@@ -130,7 +125,9 @@ export const createComposerChoice = <E>(deps: ComposerChoiceDeps<E>) => {
         if (Result.isError(written)) {
           epoch += 1;
           const resetAt = picks;
-          await readStored();
+          // While it cannot be read, the next send reads it again, and is
+          // refused with the reason if it still cannot (`settled`).
+          isUnread = Result.isError(await deps.refetch());
           // A pick made while the stored choice was read again stands.
           if (picks === resetAt) {
             setDesired(null);
@@ -158,7 +155,8 @@ export const createComposerChoice = <E>(deps: ComposerChoiceDeps<E>) => {
         return settled;
       }
       const seen = deps.shown();
-      const read = await readStored();
+      const read = await deps.refetch();
+      isUnread = Result.isError(read);
       if (Result.isError(read)) {
         deps.failed(read.error);
         return read;

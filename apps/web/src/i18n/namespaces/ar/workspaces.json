@@ -252,6 +252,7 @@
     "showVersionList": "إظهار سجل الإصدارات",
     "uploadDate": "تاريخ الرفع",
     "uploadNewVersion": "رفع إصدار جديد",
+    "uploadedAs": "رُفع باسم {name}",
     "uploadedBy": "رُفِع بواسطة",
     "versionHistory": "سجل الإصدارات",
     "viewVersionHistory": "إظهار التفاصيل والسجل",
@@ -343,7 +344,6 @@
         "assignedOnly": "لا يستطيع فتحه إلا الأشخاص المُسنَدون إلى هذا الملف القانوني."
       },
       "description": "سيتمكن كل من يستطيع فتح هذا الملف القانوني من قراءة الملفات الموجودة هنا، حتى الأشخاص الذين لا يسمح لهم SharePoint بفتحها.",
-      "more": "{count, plural, zero {ولا أحد غيرهم} one {وشخص آخر} two {وشخصان آخران} few {و# أشخاص آخرون} many {و# شخصًا آخر} other {و# شخص آخر}}",
       "readers": "بالإضافة إليك:",
       "title": "من سيتمكن من قراءة هذه الملفات؟"
     },
@@ -562,6 +562,7 @@
     "hardDeadlineOverdue": "تجاوز الموعد النهائي الملزم",
     "linkEntity": "ربط عنصر",
     "linkedEntities": "العناصر المرتبطة",
+    "markDone": "وضع علامة مكتمل",
     "myTasksTitle": "مهامي",
     "myWorkTitle": "عملي",
     "newDeadline": "موعد نهائي جديد",
@@ -688,7 +689,9 @@
       "operation": "العملية",
       "rootFolder": "(المجلد الجذر)",
       "sourceChanged": "تغيّر العنصر أثناء نقله. حاول مرة أخرى.",
+      "sourceFolderHoldsListItems": "يحتوي هذا المجلد على عناصر تنتمي إلى قائمة. أخرجها من المجلد، ثم انقله مرة أخرى.",
       "sourceInUse": "العنصر قيد الاستخدام حاليًا. أكمل المعالجة أو التحرير أو التعاون أو التوقيع، ثم حاول مرة أخرى.",
+      "sourceListItem": "ينتمي هذا العنصر إلى قائمة ولا يمكن نسخه أو نقله. أنشئه في القائمة التي تحتاج إليه فيها.",
       "sourceReferenced": "هذا العنصر مرتبط بسجلات الوقت أو المصروفات ولا يمكن نقله.",
       "sourceVersionLimit": "يحتوي هذا العنصر على إصدارات أو قيم حقول كثيرة جدًا ولا يمكن نقله.",
       "targetFolder": "المجلد الهدف (اختياري)",
@@ -1100,6 +1103,7 @@
         "title": "ما الذي تريد متابعته؟"
       }
     },
+    "matterActions": "إجراءات الملف القانوني",
     "matterInfo": "معلومات الملف القانوني",
     "mattersCount": "{count, plural, zero {لا ملفات قانونية} one {ملف قانوني واحد} two {ملفان قانونيان} few {# ملفات قانونية} many {# ملفًا قانونيًا} other {# ملف قانوني}}",
     "members": {
@@ -1108,6 +1112,7 @@
       "addingMember": "جارٍ إضافة العضو…",
       "alreadyOnMatter": "مُضاف بالفعل إلى هذا الملف القانوني",
       "noMembersFound": "لم يُعثر على أعضاء",
+      "noOneLeftToAdd": "لا يوجد شخص آخر في مؤسستك لإضافته.",
       "removeMemberConfirm": "هل تريد إزالة هذا العضو من الملف القانوني؟",
       "selectMemberToAdd": "اختر عضوًا لإضافته."
     },
@@ -1175,9 +1180,7 @@
           "team": "الفريق"
         },
         "list": {
-          "actor": "الفاعل",
-          "dateTime": "التاريخ والوقت",
-          "provenance": "المنشأ"
+          "actor": "الفاعل"
         },
         "loading": "جارٍ التحميل…",
         "provenance": {
@@ -1231,13 +1234,12 @@
       "askAboutMatter": "اسأل عن الملف القانوني",
       "matterDetails": "تفاصيل الملف القانوني",
       "membersCount": "{count, plural, zero {لا أعضاء} one {عضو واحد} two {عضوان} few {# أعضاء} many {# عضوًا} other {# عضو}}",
-      "nextDeadline": "الموعد النهائي التالي",
+      "noRecentDocuments": "لم يتغير أي مستند مؤخرًا",
       "noUpcomingTasks": "لا توجد مهام قادمة",
-      "openTasks": "جدول الأعمال المفتوح",
       "recentActivity": "النشاط الأخير",
+      "runningWorkflows": "{count, plural, zero {لا مسارات عمل جارية} one {مسار عمل واحد جارٍ} two {مسارا عمل جاريان} few {# مسارات عمل جارية} many {# مسار عمل جاريًا} other {# مسار عمل جارٍ}}",
       "timeAndTeam": "الوقت والفريق",
       "timeThisWeek": "الوقت هذا الأسبوع",
-      "totalDocuments": "إجمالي المستندات",
       "totalItems": "العناصر",
       "totalThisWeek": "الإجمالي هذا الأسبوع",
       "upcomingTasks": "جدول الأعمال القادم"

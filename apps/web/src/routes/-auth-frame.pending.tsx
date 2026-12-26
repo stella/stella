@@ -64,7 +64,7 @@ export const AuthFrameShell = ({
         {pickers ?? <AuthPickersPending />}
       </div>
     </header>
-    <div className="flex flex-1 flex-col gap-10 py-10 [--auth-anchor:clamp(7rem,calc(50dvh-16rem),9rem)] lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16">
+    <main className="flex flex-1 flex-col gap-10 py-10 [--auth-anchor:clamp(7rem,calc(50dvh-16rem),9rem)] lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16">
       <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
         <h1 className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight">
           <ClaimText />
@@ -86,6 +86,6 @@ export const AuthFrameShell = ({
           {note}
         </p>
       )}
-    </div>
+    </main>
   </div>
 );

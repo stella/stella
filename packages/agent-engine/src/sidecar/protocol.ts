@@ -224,6 +224,13 @@ export type SidecarHolderMode = (typeof SIDECAR_HOLDER_MODES)[number];
  */
 export const SIDECAR_CHECKPOINT_STORE_SUFFIX = ".checkpoints";
 
+/**
+ * A file still arriving is written beside the run's folder under this prefix
+ * and a UUID, and moved in once whole. The app removes one left by a sidecar
+ * that ended meanwhile.
+ */
+export const SIDECAR_STAGED_FILE_PREFIX = ".incoming-";
+
 /** Runs one `hello` may resume or list. */
 export const SIDECAR_MAX_HELD_RUNS = 1000;
 

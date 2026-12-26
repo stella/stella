@@ -37,7 +37,7 @@ const PreviewFrame = ({
   label?: PendingTextKey;
 }) => (
   <div className="bg-background/75 self-stretch rounded-xl p-4 shadow-[inset_0_0_0_1px_rgb(0_0_0/0.025)]">
-    <p className="text-muted-foreground mb-3 text-xs font-medium tracking-wide uppercase">
+    <p className="text-muted-foreground mb-3 text-xs font-medium">
       <PendingText id={label} />
     </p>
     {children}

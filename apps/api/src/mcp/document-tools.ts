@@ -616,7 +616,8 @@ const loadVersionHistory = async ({
 /**
  * A field's content as `read_document` returns it. The previews and conversion
  * states of a file serve the web interface and repeat parts of the document,
- * so no caller receives them.
+ * so no caller receives them. What the file was called on upload belongs to the
+ * version history, which lists it.
  */
 export const documentFieldContent = (content: FieldContent) => {
   if (content.type !== "file") {
@@ -627,6 +628,7 @@ export const documentFieldContent = (content: FieldContent) => {
     placeholder: _placeholder,
     thumbnailDerivative: _thumbnailDerivative,
     thumbnailFileId: _thumbnailFileId,
+    uploadedFileName: _uploadedFileName,
     ...file
   } = content;
   return file;
@@ -1853,7 +1855,13 @@ const DELIVERED_VERSION_REFUSALS = {
   "edit-session-open": {
     code: "conflict",
     message: "The document is open for editing.",
-    hint: "Close the edit session, then save the version again.",
+    hint: "Save and close it where it is open, wait two minutes, then save the version again.",
+    retryable: true,
+  },
+  "unsaved-shared-edit": {
+    code: "conflict",
+    message: "The shared edit of the document has unsaved changes.",
+    hint: "Ask the user to open it and save it as a version; save the version again when they ask.",
   },
   "workspace-not-active": {
     code: "validation_error",

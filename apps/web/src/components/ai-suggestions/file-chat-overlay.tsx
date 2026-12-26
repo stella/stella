@@ -232,6 +232,7 @@ import {
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fileOverlaySkillDocument } from "@/lib/prompts/chat-skill-availability.logic";
+import { holdQueryRead } from "@/lib/react-query";
 import {
   matchReservedChatCommand,
   runReservedChatCommand,
@@ -1520,6 +1521,7 @@ const FileChatOverlayInner = ({
       threadRef,
       stored: { type: "items", items: data },
       queryKey: threadQueryOptions.queryKey,
+      holdRead: (client) => holdQueryRead(threadQueryOptions, client),
       activeLegal,
       hasDocxEditSurface,
     });

@@ -6,6 +6,7 @@ import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -427,10 +428,7 @@ describe("editing a draft invoice line", () => {
           true,
         );
         for (const button of screen.getAllByRole("button")) {
-          expect(
-            button.hasAttribute("disabled") ||
-              button.getAttribute("aria-disabled") === "true",
-          ).toBe(true);
+          expect(isDisabledControl(button)).toBe(true);
         }
 
         await act(async () => {

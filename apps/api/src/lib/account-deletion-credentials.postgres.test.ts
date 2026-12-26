@@ -4,8 +4,12 @@ import { asc, DrizzleQueryError, eq, getTableName, sql } from "drizzle-orm";
 
 import { agentDelegation, agentRegistration } from "@/api/db/agent-auth-schema";
 import {
+  mcpConnectorAuthorizationReviews,
+  mcpConnectors,
+  mcpOAuthClients,
   mcpOAuthState,
   mcpUserConnections,
+  owedWork,
   sharepointConnections,
   sharepointOAuthState,
 } from "@/api/db/schema";
@@ -15,9 +19,12 @@ import {
 } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { oweWork } from "@/api/lib/idempotency/owed-work";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
+import { tokenRevocationFixture } from "@/api/tests/helpers/token-revocation";
 
 type Transaction = Parameters<Parameters<GatedTestDb["transaction"]>[0]>[0];
 type TestTransaction = <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
@@ -38,7 +45,15 @@ const withCredentialTables = async (
     const schema = `account_delete_${Bun.randomUUIDv7().replaceAll("-", "")}`;
     await db.execute(sql`CREATE SCHEMA ${sql.identifier(schema)}`);
     try {
-      for (const table of DELETE_CONNECTED_CREDENTIALS_TABLES) {
+      for (const table of [
+        ...DELETE_CONNECTED_CREDENTIALS_TABLES,
+        // The tokens a provider is still to take back.
+        owedWork,
+        // Read for what a revocation needs.
+        mcpConnectors,
+        mcpConnectorAuthorizationReviews,
+        mcpOAuthClients,
+      ]) {
         const tableName = getTableName(table);
         await db.execute(
           sql`CREATE TABLE ${sql.identifier(schema)}.${sql.identifier(tableName)} (LIKE public.${sql.identifier(tableName)} INCLUDING ALL)`,
@@ -225,6 +240,98 @@ if (!databaseUrl || !enabled) {
         expect(
           await countsForUser({ transaction, userId: otherUserId }),
         ).toEqual(otherUsersCredentials);
+      });
+    });
+
+    test("leaves the tokens for revocation, for a limited time", async () => {
+      await withCredentialTables(databaseUrl, async ({ transaction }) => {
+        const leaving = mintAuthProviderId<"user">();
+        const staying = mintAuthProviderId<"user">();
+        const waiting = async (userId: SafeId<"user">) => {
+          const connectionId = createSafeId<"mcpUserConnection">();
+          await transaction(async (tx) => {
+            await oweWork(tx, {
+              kind: "mcp_token_revocation",
+              sourceId: connectionId,
+              organizationId: mintAuthProviderId<"organization">(),
+              payload: tokenRevocationFixture({
+                userId,
+                connectionId,
+                connectorId: createSafeId<"mcpConnector">(),
+              }),
+            });
+          });
+          return connectionId;
+        };
+        const connected = async (token: Buffer | null) => {
+          const id = createSafeId<"mcpUserConnection">();
+          await transaction(async (tx) => {
+            const organizationId = mintAuthProviderId<"organization">();
+            const connectorId = createSafeId<"mcpConnector">();
+            const authorizationServerUrl = "https://auth.example.test";
+            await tx.insert(mcpConnectors).values({
+              id: connectorId,
+              slug: `registry-${connectorId}`,
+              organizationId,
+              displayName: "Registry",
+              description: "",
+              url: "https://mcp.example.test",
+              authType: "oauth2",
+            });
+            await tx.insert(mcpOAuthClients).values({
+              id: createSafeId<"mcpOAuthClient">(),
+              organizationId,
+              connectorId,
+              authorizationServerUrl,
+              clientId: "client",
+              registrationResponse: {},
+            });
+            await tx.insert(mcpUserConnections).values({
+              id,
+              organizationId,
+              connectorId,
+              authorizationServerUrl,
+              userId: leaving,
+              status: "connected",
+              accessTokenEncrypted: token,
+              accessTokenIv: token,
+            });
+          });
+          return id;
+        };
+        const live = await connected(Buffer.from([1, 2, 3]));
+        await connected(null);
+        const alreadyWaiting = await waiting(leaving);
+        const kept = await waiting(staying);
+
+        await withLostCommitEffects(
+          async () =>
+            await transaction(
+              async (tx) =>
+                await deleteConnectedCredentialsAndOAuthState(tx, leaving),
+            ),
+        );
+
+        const { connections, rows } = await transaction(async (tx) => ({
+          connections: await tx.$count(mcpUserConnections),
+          rows: await tx
+            .select({
+              sourceId: owedWork.sourceId,
+              hours: sql<
+                number | null
+              >`round(extract(epoch FROM ${owedWork.keepUntil} - now()) / 3600)::int`,
+            })
+            .from(owedWork)
+            .orderBy(asc(owedWork.sourceId)),
+        }));
+        expect(connections).toBe(0);
+        expect(rows).toEqual(
+          [
+            { sourceId: live, hours: 24 },
+            { sourceId: alreadyWaiting, hours: 24 },
+            { sourceId: kept, hours: null },
+          ].toSorted((a, b) => (a.sourceId < b.sourceId ? -1 : 1)),
+        );
       });
     });
 

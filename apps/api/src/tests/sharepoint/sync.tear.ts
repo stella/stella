@@ -128,6 +128,7 @@ const sync = host<ReturnType<typeof open>, Action, Action, Snapshot>({
               ...ref,
               bytes: Buffer.from(`draft-${app.local}`),
               ifMatch: link.remoteEtag,
+              signal: null,
             }),
         );
         if (Result.isError(result)) {

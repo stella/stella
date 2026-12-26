@@ -11,16 +11,6 @@ import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import type { QueryView } from "@/lib/query-view.logic";
 
-// The weekly aggregate and daily entries may be read across a concurrent write.
-export const isTeamWeekEmpty = (summary: {
-  totalTeamMinutes: number;
-  members: readonly { daily: readonly { totalMinutes: number }[] }[];
-}) =>
-  summary.totalTeamMinutes === 0 &&
-  summary.members.every((member) =>
-    member.daily.every((entry) => entry.totalMinutes === 0),
-  );
-
 type OverviewTimeReadProps<TData> = {
   view: QueryView<TData, unknown>;
   children: (data: TData) => ReactNode;
@@ -33,7 +23,7 @@ export const OverviewTimeRead = <TData,>({
   const t = useTranslations();
   const readError = (error: unknown, retry: () => unknown) => (
     <div className="flex items-center gap-2" role="alert">
-      <span className="text-destructive text-xs">
+      <span className="text-destructive-foreground text-xs">
         {userErrorFromThrown(error, t("errors.actionFailed"))}
       </span>
       <Button
@@ -104,7 +94,9 @@ export const OverviewTimeTrend = ({
     <span
       className={cn(
         "text-xs font-medium",
-        currentHours > previousHours ? "text-success" : "text-destructive",
+        currentHours > previousHours
+          ? "text-success-foreground"
+          : "text-destructive-foreground",
       )}
     >
       {currentHours > previousHours ? "▲" : "▼"}{" "}

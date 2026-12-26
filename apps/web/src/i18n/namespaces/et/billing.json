@@ -705,7 +705,8 @@
       "displayNameOrganizationHint": "Valikuline asendus; muul juhul luuakse organisatsiooni nimest.",
       "displayNamePersonHint": "Valikuline asendus; muul juhul luuakse ees- ja perekonnanimest.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Sisesta 8-kohaline IČO."
+      "invalidIco": "Sisesta 8-kohaline IČO.",
+      "personNameRequired": "Sisesta ees- või perekonnanimi."
     },
     "createOrganization": "Loo \"{name}\" organisatsioonina",
     "createPerson": "Loo \"{name}\" isikuna",

@@ -1,0 +1,5 @@
+{
+  "create-policy": "Both policies attach to a new empty table in its creating transaction under a 1s lock timeout.",
+  "create-table-references": "The new empty table references organization without scanning existing rows. Lock acquisition is limited to 1s and the statement to 5s.",
+  "row-level-security": "ENABLE and FORCE affect only the new table before it is visible to other transactions."
+}

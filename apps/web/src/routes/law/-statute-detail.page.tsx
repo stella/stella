@@ -310,7 +310,7 @@ export const PublicStatuteViewer = ({
     element: viewportElement,
     attach: attachViewport,
   } = useReaderElement<HTMLDivElement>();
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const header = statute ?? work;
   const numbering = provisionNumberingOf(
     statuteAnchorSchemeFor(header.country),

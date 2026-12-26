@@ -67,7 +67,7 @@ jobs:
       pull-requests: read
       checks: read
     # The repository owner publishes this versioned shared contract.
-    uses: stella/.github/.github/workflows/changeset-release-pr.yml@a4f213c17b1859653b66b5cecb061c02bc8ea656
+    uses: stella/.github/.github/workflows/changeset-release-pr.yml@3696140ee165bd795c038c15e48d33806a8856ac
     with:
       bun-version-file: package.json
       # Queue the release PR only at the head this run checked.

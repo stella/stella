@@ -456,8 +456,7 @@
         "powerpoint": "Prezentācija",
         "text": "Teksta fails",
         "word": "Word dokuments"
-      },
-      "showLess": "Rādīt mazāk"
+      }
     },
     "generatedView": "Ģenerēts skats",
     "generatedViewDrill": "Meklē nolēmumus ar tiesas filtru {court} un gadu {year}.",
@@ -1100,6 +1099,7 @@
       "compare_versions": "Versiju salīdzināšana",
       "configure_template_fields": "Konfigurēt veidnes laukus",
       "connect_connector": "Lūdz pievienot savienotāju",
+      "copy_documents_to_folder": "Oriģinālo failu kopēšana",
       "counterparty_check": "Pretpuses pārbaude",
       "create-document": "Dokumenta sagatavošana",
       "create_matter_document": "Dokumenta izveide",

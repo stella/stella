@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import createMcpConnection from "@/api/handlers/mcp-connectors/create-connection";
-import { createDeleteMcpConnectionHandler } from "@/api/handlers/mcp-connectors/delete-connection";
+import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
 import updateMcpConnection from "@/api/handlers/mcp-connectors/update-connection";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -59,7 +59,7 @@ const baseContext = ({
   user: { id: userId },
   memberRole: sessionMemberRole("member"),
   recordAuditEvent: async (_tx: unknown, event: unknown) => {
-    audits.push(event);
+    audits.push(...[event].flat());
     await Promise.resolve();
   },
 });
@@ -258,23 +258,41 @@ describe("per-user MCP connection audit trail", () => {
 
   test("disconnecting records a delete row", async () => {
     const audits: unknown[] = [];
-    const deleteMcpConnection = createDeleteMcpConnectionHandler({
-      revocableMcpConnectionFromDeleted: async () =>
-        await Promise.resolve(Result.ok(null)),
-      revokeMcpConnectionTokens: async () =>
-        await Promise.reject(new Error("not reached without a loaded row")),
-    });
     type Context = Parameters<typeof deleteMcpConnection.handler>[0];
     const context = asTestRaw<Context>({
       ...baseContext({
         audits,
         safeDb: async (operation) =>
           Result.ok(
-            await operation(
-              chainResolving({
-                returning: [{ userConnectionId: connectionId, connectorId }],
+            await operation({
+              ...chainResolving({}),
+              returning: () => undefined,
+              $with: () => ({ as: () => ({}) }),
+              with: () => ({
+                select: () => ({
+                  from: () => ({
+                    leftJoin: () => ({
+                      leftJoin: async () =>
+                        await Promise.resolve([
+                          // Never signed in, so there is no token to revoke.
+                          {
+                            id: connectionId,
+                            connectorId,
+                            organizationId,
+                            userId,
+                            responseDisposition: "normal",
+                            accessTokenEncrypted: null,
+                            accessTokenIv: null,
+                            refreshTokenEncrypted: null,
+                            refreshTokenIv: null,
+                            authorizationServerUrl: null,
+                          },
+                        ]),
+                    }),
+                  }),
+                }),
               }),
-            ),
+            }),
           ),
       }),
       params: { connectionId },

@@ -166,6 +166,7 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
     fetchNextPage: fetchNextMatterPage,
     hasNextPage: hasNextMatterPage,
     isError,
+    isFetchNextPageError: isNextMatterPageError,
     isFetchingNextPage: isFetchingNextMatterPage,
     refetch,
   } = useInfiniteQuery(
@@ -173,6 +174,8 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
   );
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
 
+  // A read again that fails leaves the matters, and the open form, in place.
+  const isUnread = isError && data === undefined;
   const workspaces = data ? data.pages.flatMap((page) => page.items) : [];
   const selectedWorkspace = workspaces.find(
     (workspace) => workspace.id === workspaceId,
@@ -182,7 +185,7 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
     status: selectedWorkspace?.status,
   });
 
-  if (isError) {
+  if (isUnread) {
     return (
       <RowsSection>
         <ItemRow
@@ -250,6 +253,23 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
             ) : null}
           </Field>
         </RowsPanel>
+        {isNextMatterPageError ? (
+          <ItemRow
+            title={commonT("matter")}
+            state={{
+              type: "error",
+              message: commonT("somethingWentWrong"),
+              recovery: {
+                label: commonT("retry"),
+                onRecover: () =>
+                  detached(
+                    fetchNextMatterPage(),
+                    "memory-panel.fetch-next-matter-page",
+                  ),
+              },
+            }}
+          />
+        ) : null}
         {workspaceId ? null : <RowsEmpty message={t("matterPicker.empty")} />}
       </RowsSection>
       {workspaceId ? (
@@ -310,6 +330,7 @@ const MemoryList = ({
     isPending,
     isPlaceholderData,
     isError,
+    isFetchNextPageError,
   } = useInfiniteQuery({
     ...listOptions,
     placeholderData: (previousData, previousQuery) =>
@@ -355,15 +376,21 @@ const MemoryList = ({
         <MemoryListBody
           activeOrganizationId={activeOrganizationId}
           canManage={canManage}
-          isError={isError}
+          isError={isError && data === undefined}
           isPending={isPending}
           isPlaceholderData={isPlaceholderData}
           items={items}
           searchText={debouncedSearchText}
           view={view}
         />
+        {isFetchNextPageError ? (
+          <ItemRow
+            title={t("pageTitle")}
+            state={{ type: "error", message: commonT("somethingWentWrong") }}
+          />
+        ) : null}
       </RowsSection>
-      {hasNextPage && !isError && items.length > 0 ? (
+      {hasNextPage && items.length > 0 ? (
         <Button
           className="self-center"
           disabled={isFetchingNextPage}

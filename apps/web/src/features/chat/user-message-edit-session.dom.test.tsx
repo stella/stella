@@ -29,6 +29,7 @@ import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import { PASTED_TEXT_CHIP_MAX_LINES } from "@/components/chat-pasted-text";
 import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
@@ -548,7 +549,7 @@ describe("an edit the send gate holds", () => {
 
     await testing.waitFor(() => {
       expect(awaitPlace).toHaveBeenCalledTimes(1);
-      expect(sendButton(page).getAttribute("aria-disabled")).not.toBe("true");
+      expect(isDisabledControl(sendButton(page))).toBe(false);
     });
     expect(editField(page)?.textContent).toBe("Second question again");
     expect(

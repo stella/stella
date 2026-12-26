@@ -315,29 +315,45 @@ export const watchApiActivity = (
   apiOrigin = new URL(DEFAULT_API_URL).origin,
 ): ApiActivityWatcher => {
   let lastActivityAt = Date.now();
-  const onRequest = (request: Request) => {
+  // A request without its answer is activity for as long as it takes; an open
+  // event stream is not, since it never ends.
+  const open = new Set<Request>();
+  const onActivity = (request: Request) => {
     if (isTrackedApiRequest(request, apiOrigin)) {
       lastActivityAt = Date.now();
     }
   };
+  const onRequest = (request: Request) => {
+    onActivity(request);
+    if (
+      isTrackedApiRequest(request, apiOrigin) &&
+      request.resourceType() !== "eventsource"
+    ) {
+      open.add(request);
+    }
+  };
   const onResponse = (response: Response) => {
-    onRequest(response.request());
+    onActivity(response.request());
+  };
+  const onEnd = (request: Request) => {
+    onActivity(request);
+    open.delete(request);
   };
   page.on("request", onRequest);
   page.on("response", onResponse);
-  page.on("requestfinished", onRequest);
-  page.on("requestfailed", onRequest);
+  page.on("requestfinished", onEnd);
+  page.on("requestfailed", onEnd);
   return {
     waitForQuiet: async (quietOptions) =>
       await waitForQuietPeriod({
         ...quietOptions,
-        getLastActivityAt: () => lastActivityAt,
+        getLastActivityAt: () => (open.size > 0 ? Date.now() : lastActivityAt),
       }),
     detach: () => {
       page.off("request", onRequest);
       page.off("response", onResponse);
-      page.off("requestfinished", onRequest);
-      page.off("requestfailed", onRequest);
+      page.off("requestfinished", onEnd);
+      page.off("requestfailed", onEnd);
     },
   };
 };

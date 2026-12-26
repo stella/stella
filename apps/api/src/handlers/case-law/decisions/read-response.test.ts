@@ -31,9 +31,9 @@ import {
   DOCUMENT_WINDOW_KIND,
   serializedBytes,
   serializedTextBytes,
-  SERVER_RENDER_DOCUMENT_WINDOW,
   WHOLE_DOCUMENT_WINDOW,
 } from "@stll/legal-ast/document-window";
+import { SERVER_RENDER_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window-budget";
 import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";

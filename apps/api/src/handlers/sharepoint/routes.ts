@@ -18,6 +18,7 @@ import setSharepointCapabilities from "@/api/handlers/sharepoint/set-capabilitie
 import setSharepointEnablement from "@/api/handlers/sharepoint/set-enablement";
 import listSharepointSites from "@/api/handlers/sharepoint/sites/list";
 import sharepointConnectionStatus from "@/api/handlers/sharepoint/status";
+import getSharepointWriteRun from "@/api/handlers/sharepoint/write-runs/get";
 import { mount, routes } from "@/api/http/route";
 
 export const sharepointRoute = mount(
@@ -58,6 +59,7 @@ export const sharepointRoute = mount(
         },
         "/links/:workspaceId/:entityId/sync": { POST: syncSharepointLink },
         "/links/:workspaceId/:entityId/push": { POST: pushSharepointLink },
+        "/write-runs/:workspaceId/:runId": { GET: getSharepointWriteRun },
         "/conflicts/:workspaceId/:entityId": { GET: listSharepointConflicts },
         "/conflicts/:workspaceId/:entityId/:conflictId/resolve": {
           POST: resolveSharepointConflict,
