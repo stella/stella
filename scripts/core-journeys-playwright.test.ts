@@ -571,6 +571,7 @@ test("the nightly command runs each registered journey once and nothing else", (
     expect(config.projects.map(({ name }) => name)).toEqual([
       "chromium",
       "core",
+      "core-flagged",
     ]);
     // One line per listed test with all its tags, which Playwright lists
     // without their "@".
