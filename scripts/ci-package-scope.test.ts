@@ -79,8 +79,20 @@ const repository = (
   }
 };
 
+type DependencyRepository = {
+  root: string;
+  /** The commit with the manifests and lockfile below. */
+  base: string;
+  commit: (message: string) => string;
+  write: (file: string, value: unknown) => void;
+  lock: ReturnType<typeof JSON.parse>;
+  saveLock: () => void;
+};
+
+// Every case gets its own repository, so each stays short: a commit takes
+// three processes, which are slow to start on a busy runner.
 const dependencyRepository = (
-  run: (root: string, commit: (message: string) => string) => void,
+  run: (repository: DependencyRepository) => void,
 ) => {
   const root = mkdtempSync(path.join(tmpdir(), "ci-dependency-scope-"));
   const write = (file: string, value: unknown) => {
@@ -97,6 +109,8 @@ const dependencyRepository = (
         "user.name=CI",
         "-c",
         "user.email=ci@example.test",
+        "-c",
+        "maintenance.auto=false",
         "commit",
         "-m",
         message,
@@ -144,11 +158,13 @@ const dependencyRepository = (
         oxlint: ["oxlint@1.0.0"],
       },
     });
-    commit("base");
+    const base = commit("base");
+    const lock = JSON.parse(readFileSync(path.join(root, "bun.lock"), "utf-8"));
+    const saveLock = () => write("bun.lock", lock);
     const previous = process.cwd();
     process.chdir(root);
     try {
-      run(root, commit);
+      run({ root, base, commit, write, lock, saveLock });
     } finally {
       process.chdir(previous);
     }
@@ -157,18 +173,14 @@ const dependencyRepository = (
   }
 };
 
-test("dependency metadata selects tooling, runtime consumers, shared base, and unknown changes", () => {
-  dependencyRepository((root, commit) => {
-    const base = execFileSync("git", ["rev-parse", "HEAD"], {
-      maxBuffer: 2 ** 30,
-      cwd: root,
-      encoding: "utf-8",
-    }).trim();
-    const lock = JSON.parse(readFileSync(path.join(root, "bun.lock"), "utf-8"));
+test("dependency metadata selects tooling, runtime consumers and shared base", () => {
+  dependencyRepository(({ base, commit, lock, saveLock }) => {
     lock.packages.oxlint = ["oxlint@1.1.0"];
-    writeFileSync(path.join(root, "bun.lock"), JSON.stringify(lock));
-    let head = commit("tool");
-    expect(dependencyScope({ base, head, changed: ["bun.lock"] })).toEqual({
+    saveLock();
+    const tool = commit("tool");
+    expect(
+      dependencyScope({ base, head: tool, changed: ["bun.lock"] }),
+    ).toEqual({
       type: "dev-tooling",
       files: [],
     });
@@ -176,17 +188,16 @@ test("dependency metadata selects tooling, runtime consumers, shared base, and u
     expect(
       dependencyScope({
         base,
-        head,
+        head: tool,
         changed: ["bun.lock", "packages/other/src/index.ts"],
       }),
     ).toEqual({ type: "dev-tooling", files: ["packages/other/src/index.ts"] });
 
-    const runtimeBase = head;
     lock.packages.runtime = ["runtime@2.0.0"];
-    writeFileSync(path.join(root, "bun.lock"), JSON.stringify(lock));
-    head = commit("runtime");
+    saveLock();
+    const head = commit("runtime");
     expect(
-      dependencyScope({ base: runtimeBase, head, changed: ["bun.lock"] }),
+      dependencyScope({ base: tool, head, changed: ["bun.lock"] }),
     ).toEqual({
       type: "runtime",
       files: [
@@ -198,22 +209,17 @@ test("dependency metadata selects tooling, runtime consumers, shared base, and u
       dependencyScope({ base, head, changed: [".node-version", "bun.lock"] })
         .type,
     ).toBe("shared-base");
+  });
+});
 
-    // A manifest outside the workspaces keeps its own path for its selectors.
-    const fixtureBase = head;
-    mkdirSync(path.join(root, "scripts/fixtures/tool"), { recursive: true });
-    writeFileSync(
-      path.join(root, "scripts/fixtures/tool/package.json"),
-      JSON.stringify({ name: "fixture-tool" }),
-    );
+test("a manifest outside the workspaces keeps its own path for its selectors", () => {
+  dependencyRepository(({ base, commit, write }) => {
+    write("scripts/fixtures/tool/package.json", { name: "fixture-tool" });
     const fixtureAdded = commit("add a standalone fixture manifest");
-    writeFileSync(
-      path.join(root, "scripts/fixtures/tool/package.json"),
-      JSON.stringify({
-        name: "fixture-tool",
-        dependencies: { runtime: "1.0.0" },
-      }),
-    );
+    write("scripts/fixtures/tool/package.json", {
+      name: "fixture-tool",
+      dependencies: { runtime: "1.0.0" },
+    });
     const fixtureChanged = commit("change the standalone fixture manifest");
     expect(
       dependencyScope({
@@ -222,35 +228,31 @@ test("dependency metadata selects tooling, runtime consumers, shared base, and u
         changed: ["scripts/fixtures/tool/package.json"],
       }).files,
     ).toContain("scripts/fixtures/tool/package.json");
-    expect(fixtureBase).not.toBe(fixtureAdded);
-    head = fixtureChanged;
+    expect(base).not.toBe(fixtureAdded);
+  });
+});
 
-    // Any other top-level lockfile change reaches every workspace.
-    const patchBase = head;
+test("any other top-level lockfile change reaches every workspace", () => {
+  dependencyRepository(({ base, commit, lock, saveLock }) => {
     lock.patchedDependencies = { "runtime@1.0.0": "patches/runtime.patch" };
-    writeFileSync(path.join(root, "bun.lock"), JSON.stringify(lock));
+    saveLock();
     const patched = commit("patch an already-locked package");
     expect(
-      dependencyScope({
-        base: patchBase,
-        head: patched,
-        changed: ["bun.lock"],
-      }),
+      dependencyScope({ base, head: patched, changed: ["bun.lock"] }),
     ).toEqual({ type: "shared-base", files: ["bun.lock"] });
-    delete lock.patchedDependencies;
-    writeFileSync(path.join(root, "bun.lock"), JSON.stringify(lock));
-    head = commit("drop the patch again");
+  });
+});
 
-    // Already-locked packages: no package record changes, but the dependency
-    // edges do, so neither change is tooling-only.
-    const edgesBase = head;
+test("an edge to an already-locked package is never tooling-only", () => {
+  // No package record changes, but the dependency edges do.
+  dependencyRepository(({ base, commit, lock, saveLock, write }) => {
     lock.packages["runtime-next"] = ["runtime-next@1.0.0"];
-    writeFileSync(path.join(root, "bun.lock"), JSON.stringify(lock));
+    saveLock();
     const locked = commit("lock a second runtime package");
     lock.workspaces["packages/core"].dependencies = {
       "runtime-next": "1.0.0",
     };
-    writeFileSync(path.join(root, "bun.lock"), JSON.stringify(lock));
+    saveLock();
     const switched = commit("switch core to the already-locked package");
     // Both versions stay in the lockfile, so only the edge changed: the
     // workspace and its consumer are selected.
@@ -263,14 +265,10 @@ test("dependency metadata selects tooling, runtime consumers, shared base, and u
         "packages/core/src/__dependency_scope__.ts",
       ],
     });
-    const rootManifest = JSON.parse(
-      readFileSync(path.join(root, "package.json"), "utf-8"),
-    );
-    rootManifest.devDependencies["runtime-next"] = "1.0.0";
-    writeFileSync(
-      path.join(root, "package.json"),
-      JSON.stringify(rootManifest),
-    );
+    write("package.json", {
+      name: "root",
+      devDependencies: { oxlint: "1.0.0", "runtime-next": "1.0.0" },
+    });
     const rootDev = commit("root dev dependency on a runtime package");
     expect(
       dependencyScope({
@@ -279,16 +277,18 @@ test("dependency metadata selects tooling, runtime consumers, shared base, and u
         changed: ["package.json"],
       }),
     ).toEqual({ type: "shared-base", files: ["package.json"] });
-    expect(edgesBase).not.toBe(locked);
+    expect(base).not.toBe(locked);
+  });
+});
 
-    // A runtime change to the root workspace closure has no source path a
-    // selector could match, so it selects everything.
-    const rootBase = head;
+test("a runtime change to the root workspace closure selects everything", () => {
+  // It has no source path a selector could match.
+  dependencyRepository(({ base, commit, lock, saveLock }) => {
     lock.workspaces[""] = { name: "root", dependencies: { runtime: "2.0.0" } };
-    writeFileSync(path.join(root, "bun.lock"), JSON.stringify(lock));
+    saveLock();
     const rootAdded = commit("root workspace");
     lock.packages.runtime = ["runtime@3.0.0"];
-    writeFileSync(path.join(root, "bun.lock"), JSON.stringify(lock));
+    saveLock();
     const rootRuntime = commit("root runtime");
     expect(
       dependencyScope({
@@ -297,12 +297,16 @@ test("dependency metadata selects tooling, runtime consumers, shared base, and u
         changed: ["bun.lock"],
       }).type,
     ).toBe("shared-base");
-    expect(rootBase).not.toBe(rootAdded);
+    expect(base).not.toBe(rootAdded);
+  });
+});
 
+test("an unreadable lockfile makes the dependency scope unknown", () => {
+  dependencyRepository(({ base, commit, root }) => {
     writeFileSync(path.join(root, "bun.lock"), "not json");
     const broken = commit("broken");
     expect(
-      dependencyScope({ base: head, head: broken, changed: ["bun.lock"] }).type,
+      dependencyScope({ base, head: broken, changed: ["bun.lock"] }).type,
     ).toBe("unknown");
   });
 });
