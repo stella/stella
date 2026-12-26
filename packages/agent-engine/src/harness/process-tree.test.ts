@@ -202,10 +202,10 @@ describe.skipIf(process.platform === "win32")(
             FAKE_SERVER,
             "leaves_processes",
             log,
+            process.execPath,
           ],
           {
             cwd: root,
-            env: { ...process.env, FAKE_HOLDER_BUN: process.execPath },
             stdin: "ignore",
             stdout: "pipe",
             stderr: "inherit",

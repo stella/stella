@@ -71,7 +71,7 @@ const startShell = () => {
 };
 
 const tell = async ({ child }: HarnessProcessTree, line: string) => {
-  child.stdin.write(`${line}\r\n`);
+  await child.stdin.write(`${line}\r\n`);
   await child.stdin.flush();
 };
 
