@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as v from "valibot";
 
-import { withFakeServer, withTestTmpDir } from "@stll/test-kit";
+import { waitForAbort, withFakeServer, withTestTmpDir } from "@stll/test-kit";
 
 import { CASE_LAW_COVERAGE_CURRENT_WITHIN_MS } from "../apps/api/src/lib/case-law/coverage-freshness";
 import type {
@@ -359,7 +359,11 @@ const LOOPBACK_ONLY = {
   no_proxy: "127.0.0.1",
 };
 
-/** Just below the test limit, so the guard takes no time from a slow run. */
+/**
+ * Just below the test limit, so the guard takes no time from a slow run. A
+ * test therefore starts one run, or several at once: a second run after the
+ * first would meet the test limit before its guard.
+ */
 const JOURNEYS_HANG_MS = BUN_TEST_TIMEOUT_MS - 300;
 
 type RunOptions = {
@@ -426,8 +430,8 @@ const runIn = async (
       );
     }
     if (scenario.delay) {
-      await new Promise<void>((resolve) => {
-        req.signal.addEventListener("abort", () => resolve(), { once: true });
+      await waitForAbort(req.signal, {
+        description: "the script to give up on a held answer",
       });
     }
     const status =
@@ -763,6 +767,8 @@ describe("scheduled read journeys", () => {
     expect(
       [...result.counts.values()].reduce((sum, value) => sum + value, 0),
     ).toBe(9);
+  });
+  test("fails a public redirect chain", async () => {
     const chain = await run({ scenario: { redirect: "chain" } });
     expect(chain.exit).toBe(1);
     expect(chain.stdout).toContain("web_statutes failed http_status");
@@ -1189,10 +1195,14 @@ describe("scheduled read journeys", () => {
     expect(result.exit, result.stdout).toBe(0);
     expect(result.counts.get("/assets/Stella-macos-universal.dmg")).toBe(1);
     expect(result.counts.get("/assets/Stella-windows-x64-setup.exe")).toBe(1);
-    expect(
-      (await run({ scenario: { latest: "v2.0.0" }, mode: "desktop" })).exit,
-    ).toBe(1);
     expect(result.stdout).toBe("desktop-release-policy: ok\n");
+  });
+  test("fails when desktop latest is behind the newest stable tag", async () => {
+    const result = await run({
+      scenario: { latest: "v2.0.0" },
+      mode: "desktop",
+    });
+    expect(result.exit).toBe(1);
   });
   test("allows a young draft while the newest desktop release is publishing", async () => {
     const result = await run({
@@ -1257,13 +1267,13 @@ describe("scheduled read journeys", () => {
       "Desktop latest must match the newest stable application tag",
     );
   });
+  const releaseRun = (display_title: string): WorkflowRun => ({
+    status: "in_progress",
+    conclusion: null,
+    created_at: "2026-10-09T09:00:00Z",
+    display_title,
+  });
   test("finds a dispatched release run for the tag by its run name", async () => {
-    const releaseRun = (display_title: string): WorkflowRun => ({
-      status: "in_progress",
-      conclusion: null,
-      created_at: "2026-10-09T09:00:00Z",
-      display_title,
-    });
     const publishing = await run({
       scenario: {
         latest: "v2.0.0",
@@ -1275,7 +1285,8 @@ describe("scheduled read journeys", () => {
     });
     expect(publishing.exit, publishing.stdout).toBe(0);
     expect(publishing.stdout).toBe("desktop-release-policy: publishing\n");
-
+  });
+  test("ignores a dispatched release run named for another tag", async () => {
     const otherTag = await run({
       scenario: {
         latest: "v2.0.0",
