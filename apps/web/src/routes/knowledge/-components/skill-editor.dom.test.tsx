@@ -3140,6 +3140,7 @@ const proposalFromNotes = {
   summary: "Asks for sources.",
   takeOver: "available",
   updatedAt: SAVED_AT,
+  writtenOn: null,
 } satisfies ProposalDetail;
 
 test("taking a proposal over shows the draft with its text and publishes nothing", async () => {

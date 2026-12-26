@@ -148,7 +148,12 @@ test.each([
       <FormattingProvider locale="en" timeZone="UTC">
         <PendingTextIntlScope formattingLocale="en">
           <LawSuggestionsControl
-            setting={{ enabled, available: true, usedUpToday }}
+            setting={{
+              enabled,
+              available: true,
+              writer: enabled ? "own_key" : null,
+              usedUpToday,
+            }}
             canEdit
             pending={false}
             onChange={() => {}}

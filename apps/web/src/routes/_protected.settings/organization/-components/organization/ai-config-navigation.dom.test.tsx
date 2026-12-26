@@ -139,7 +139,12 @@ const config = {
   instanceProvisioned: false,
   decisionInstanceProvisioned: false,
   verificationDecisionModel: { enabled: false, available: false },
-  lawSuggestions: { enabled: false, available: false, usedUpToday: null },
+  lawSuggestions: {
+    enabled: false,
+    available: false,
+    writer: null,
+    usedUpToday: null,
+  },
 } satisfies OrganizationAIConfig;
 const savedConfig = {
   revision: "saved-revision",
@@ -151,7 +156,12 @@ const savedConfig = {
   instanceProvisioned: false,
   decisionInstanceProvisioned: false,
   verificationDecisionModel: { enabled: false, available: false },
-  lawSuggestions: { enabled: false, available: false, usedUpToday: null },
+  lawSuggestions: {
+    enabled: false,
+    available: false,
+    writer: null,
+    usedUpToday: null,
+  },
   providers: [
     { provider: "google", apiKeyMasked: "AIza****1234", region: "global" },
   ],
@@ -2423,7 +2433,12 @@ test("an Azure resource saved before validation lists its deployments, picks one
     instanceProvisioned: false,
     decisionInstanceProvisioned: false,
     verificationDecisionModel: { enabled: false, available: false },
-    lawSuggestions: { enabled: false, available: false, usedUpToday: null },
+    lawSuggestions: {
+      enabled: false,
+      available: false,
+      writer: null,
+      usedUpToday: null,
+    },
     providers: [
       {
         provider: "azure_foundry",

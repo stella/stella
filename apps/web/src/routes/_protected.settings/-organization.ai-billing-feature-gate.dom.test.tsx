@@ -94,6 +94,7 @@ afterEach(async () => {
           lawSuggestions: {
             enabled: false,
             available: false,
+            writer: null,
             usedUpToday: null,
           },
         } satisfies OrganizationAIConfig),

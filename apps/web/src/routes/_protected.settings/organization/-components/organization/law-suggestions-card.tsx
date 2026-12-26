@@ -22,9 +22,9 @@ type LawSuggestionsCardProps = {
 
 /**
  * Whether skills get suggested wording when a provision they cite changes.
- * Saved as soon as it is flipped. It can be turned on only with the
- * organization's own AI key; one that was on stays switchable off after the
- * key is gone.
+ * Saved as soon as it is flipped. It can be turned on with the organization's
+ * own AI key, or while AI actions may run on members' computers; one that was
+ * on stays switchable off without either.
  */
 export const LawSuggestionsCard = ({ setting }: LawSuggestionsCardProps) => {
   const t = useTranslations();

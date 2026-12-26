@@ -7,6 +7,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   not,
   notExists,
   or,
@@ -47,9 +48,12 @@ const utcDay = (now: Date) =>
 
 type Reader = Pick<SchedulerDb | Transaction, "select">;
 
+/** The organization lets AI actions run on its members' computers. */
+const computersAllowed = ne(settings.desktopAIActions, "off");
+
 /**
  * The organization turned suggestions on and something may write them: its own
- * AI key, or the computer of a member who agreed.
+ * AI key, or, where members' computers are allowed, one of a member who agreed.
  */
 export const lawSuggestionsRun = (db: Reader) =>
   and(
@@ -57,16 +61,19 @@ export const lawSuggestionsRun = (db: Reader) =>
     // sql-perf-allow: bounded by the one settings row of the organization the outer query names, and its members by primary key prefix
     or(
       isNotNull(settings.aiConfigEncrypted),
-      exists(
-        db
-          .select({ userId: members.userId })
-          .from(members)
-          .where(
-            and(
-              eq(members.organizationId, settings.organizationId),
-              eq(members.answer, "agreed"),
+      and(
+        computersAllowed,
+        exists(
+          db
+            .select({ userId: members.userId })
+            .from(members)
+            .where(
+              and(
+                eq(members.organizationId, settings.organizationId),
+                eq(members.answer, "agreed"),
+              ),
             ),
-          ),
+        ),
       ),
     ),
   );
@@ -376,6 +383,9 @@ export const startLawSuggestionCall = async (
   return true;
 };
 
+/** What an organization needs to turn suggestions on. */
+const mayBeWritten = sql<boolean>`(${isNotNull(settings.aiConfigEncrypted)} OR ${computersAllowed})`;
+
 type UpdateLawSuggestionsOptions = {
   organizationId: SafeId<"organization">;
   enabled: boolean;
@@ -384,7 +394,8 @@ type UpdateLawSuggestionsOptions = {
 
 /**
  * Turn suggestions on from now, or off, and audit the change. Turning them on
- * needs the organization's own AI key; turning them off never does. The write
+ * needs the organization's own AI key, or that it lets AI actions run on its
+ * members' computers; turning them off needs neither. The write
  * lands only on the state it read, so a concurrent save is told the setting
  * changed.
  */
@@ -399,12 +410,12 @@ export const updateLawSuggestions = async (
   const [stored] = await tx
     .select({
       since: settings.lawSuggestionsEnabledAt,
-      hasOwnKey: sql<boolean>`${settings.aiConfigEncrypted} IS NOT NULL`,
+      writable: mayBeWritten,
     })
     .from(settings)
     .where(eq(settings.organizationId, organizationId))
     .limit(1);
-  if (enabled && !stored?.hasOwnKey) {
+  if (enabled && !stored?.writable) {
     return { type: "own_key_required" } as const;
   }
   const previous = stored?.since ?? null;
@@ -419,10 +430,7 @@ export const updateLawSuggestions = async (
       and(
         eq(settings.organizationId, organizationId),
         enabled
-          ? and(
-              isNull(settings.lawSuggestionsEnabledAt),
-              isNotNull(settings.aiConfigEncrypted),
-            )
+          ? and(isNull(settings.lawSuggestionsEnabledAt), mayBeWritten)
           : isNotNull(settings.lawSuggestionsEnabledAt),
       ),
     )

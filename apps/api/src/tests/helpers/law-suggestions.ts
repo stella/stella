@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { desc, eq, sql } from "drizzle-orm";
 
+import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
+
 import {
   agentSkills,
   legislationWorkChanges,
@@ -29,6 +31,8 @@ type LawSuggestionsState = {
   key?: boolean;
   /** When the switch was turned on, on the database's clock. */
   since?: "yesterday" | "now" | null;
+  /** Whether AI actions may run on members' computers. */
+  computers?: DesktopAIActionPolicy;
 };
 
 const SINCE = {
@@ -40,7 +44,11 @@ const SINCE = {
 export const takeLawSuggestions = async (
   db: GatedTestDb,
   organizationId: SafeId<"organization">,
-  { key = true, since = "yesterday" }: LawSuggestionsState = {},
+  {
+    key = true,
+    since = "yesterday",
+    computers = "preferred",
+  }: LawSuggestionsState = {},
 ) => {
   const encrypted = key
     ? await encryptAIConfig(
@@ -56,6 +64,7 @@ export const takeLawSuggestions = async (
     aiConfigEncrypted: encrypted?.ciphertext ?? null,
     aiConfigIv: encrypted?.iv ?? null,
     lawSuggestionsEnabledAt: since === null ? null : SINCE[since],
+    desktopAIActions: computers,
   };
   await db
     .insert(organizationSettings)

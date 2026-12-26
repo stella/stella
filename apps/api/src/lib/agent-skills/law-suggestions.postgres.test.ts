@@ -661,12 +661,65 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       });
     });
 
+    test("without a key, the switch turns on while AI actions may run on members' computers", async () => {
+      await withCitingSkill(async ({ db, fixture }) => {
+        const { organizationId } = fixture;
+        await takeLawSuggestions(db, organizationId, {
+          key: false,
+          since: null,
+        });
+        expect(await flip(fixture, true)).toEqual({ enabled: true });
+        const [settings] = await db
+          .select({ since: organizationSettings.lawSuggestionsEnabledAt })
+          .from(organizationSettings)
+          .where(eq(organizationSettings.organizationId, organizationId));
+        expect(settings).toEqual({ since: expect.any(Date) });
+      });
+    });
+
+    test.each([
+      { computers: "preferred", outcome: "drafted" },
+      { computers: "off", outcome: "idle" },
+    ] as const)(
+      "a key removed while suggestions are on, with members' computers $computers: $outcome with an agreed member",
+      async ({ computers, outcome }) => {
+        await withCitingSkill(async ({ db, fixture }) => {
+          const { organizationId, userId } = fixture;
+          const now = new Date(FIRST_DAY);
+          const members = lawMembersOf(db, organizationId);
+          await takeLawSuggestions(db, organizationId);
+          await members.agree(userId, now);
+          await members.connect(userId, now);
+          await fixture.history.publish();
+          await fixture.watch();
+          const [signalId = panic("Missing signal")] =
+            await fixture.signalIds();
+          await takeLawSuggestions(db, organizationId, {
+            key: false,
+            computers,
+          });
+          expect(
+            await runSkillLawDraft({
+              db,
+              legislationDb: fixture.legislationDb,
+              signalId,
+              now: () => now,
+              ...members.computers(),
+              generate: () => panic("There is no key for a cloud model"),
+            }),
+          ).toBe(outcome);
+          expect(members.asked).toEqual(outcome === "drafted" ? [userId] : []);
+        });
+      },
+    );
+
     test("the switch stays usable for turning off once the key is gone", async () => {
       await withCitingSkill(async ({ db, fixture }) => {
         const { organizationId } = fixture;
         await takeLawSuggestions(db, organizationId, {
           key: false,
           since: "yesterday",
+          computers: "off",
         });
         expect(await flip(fixture, false)).toEqual({ enabled: false });
         expect(await flip(fixture, true)).toMatchObject({
