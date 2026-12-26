@@ -25,7 +25,8 @@ import {
   AUDIT_RESOURCE_TYPE,
 } from "@/api/lib/db/audit-recording";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
-import { leadingRows, readCapped } from "@/api/lib/db/read-bounded";
+import { leadingRows } from "@/api/lib/db/leading-rows";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import type { SsoManagementDb } from "@/api/lib/db/sso-management";
 import { defineTransitions, transition } from "@/api/lib/db/transitions";
 import type { TransitionTransaction } from "@/api/lib/db/transitions";

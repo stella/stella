@@ -53,11 +53,8 @@ import {
   AUDIT_RESOURCE_TYPE,
 } from "@/api/lib/db/audit-recording";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
-import {
-  leadingRows,
-  readBounded,
-  readCapped,
-} from "@/api/lib/db/read-bounded";
+import { leadingRows } from "@/api/lib/db/leading-rows";
+import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
 import {
   encodeNewSsoOidcConfig,
   encodeNewSsoSamlConfig,

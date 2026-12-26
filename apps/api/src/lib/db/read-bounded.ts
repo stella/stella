@@ -60,10 +60,6 @@ export const readCapped = async <TRow>(
     : { type: "complete", rows };
 };
 
-/** The rows a capped read shows, whether or not more exist. */
-export const leadingRows = <TRow>(read: CappedReadResult<TRow>): TRow[] =>
-  read.type === "complete" ? read.rows : read.shown;
-
 /**
  * The first `count` rows, where the rest does not matter: the next batch of a
  * queue, the best candidates, a sample whose total is counted apart. Nothing
