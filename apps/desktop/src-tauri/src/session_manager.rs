@@ -3659,6 +3659,8 @@ mod tests {
   use std::io::{Cursor, Write};
   use zip::write::SimpleFileOptions;
 
+  mod transitions;
+
   fn test_manager() -> SessionManager {
     let mut manager = SessionManager::new().expect("test data directory");
     manager.store_access = SessionStoreAccess::Ready;
