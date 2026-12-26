@@ -192,12 +192,12 @@ describe("the timer's Live Activity", () => {
   });
 
   test("emits the targets the native observer reads for every action", () => {
-    expect(targets.valid.map(({ action }) => action)).toEqual(
-      TIMER_ACTIVITY_ACTIONS,
-    );
+    expect(targets.valid.map(({ action }) => action)).toEqual([
+      ...TIMER_ACTIVITY_ACTIONS,
+    ]);
     for (const { action, timerId, target } of targets.valid) {
       const parsed = v.parse(v.picklist(TIMER_ACTIVITY_ACTIONS), action);
-      expect(timerActivityActionTarget(parsed, timerId)).toBe(target);
+      expect(target).toBe(timerActivityActionTarget(parsed, timerId));
       expect(v.is(timerActivityActionSchema, { action, timerId })).toBe(true);
     }
   });
