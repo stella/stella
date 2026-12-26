@@ -122,11 +122,11 @@ to the oracle itself, not a re-record. The encoder's test re-encodes the
 committed file byte for byte.
 
 The web views of decisions with top matter were re-recorded when each block
-began to name its writer in words ("Headnote, written by Synthetic Court") in
-place of a badge that said only "Court": who wrote a block is what a reader
-decides by. In those views the label and the ids React generates around it are
-the whole difference; the text of the decision, its order and its anchors are
-as first recorded.
+began to say in words who wrote it, where its source establishes that, and
+otherwise only where it was published, in place of a badge that said "Court"
+on every block. In those views the label and the ids React generates around it
+are the whole difference; the text of the decision, its order and its anchors
+are as first recorded.
 
 Mobile retains its null-or-blocks HTTP boundary and consumes optional typed
 availability. HTTP and mobile accept an optional, nullable

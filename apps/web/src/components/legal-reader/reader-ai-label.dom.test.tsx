@@ -35,6 +35,7 @@ const disclosure = messages.aiDisclosure.caseLaw;
 const MODEL_HOLDING = "Model holding sentence.";
 const COURT_ABSTRACT = "Court abstract.";
 const COURT = "Nejvyšší soud";
+const SOURCE = "court.example";
 
 const Providers = ({
   children,
@@ -206,6 +207,7 @@ describe("the AI mark at each place the reader marks generated text", () => {
     render(
       <Providers>
         <HeadnoteBlock
+          content="beside-decision"
           defaultOpen={false}
           label={messages.caseLaw.viewer.legalSentence}
           origin={{ type: "ai" }}
@@ -213,6 +215,7 @@ describe("the AI mark at each place the reader marks generated text", () => {
           {MODEL_HOLDING}
         </HeadnoteBlock>
         <HeadnoteBlock
+          content="beside-decision"
           defaultOpen={false}
           label={messages.caseLaw.viewer.abstract}
           origin={{ type: "court", chip: null, court: COURT }}
@@ -251,46 +254,71 @@ describe("the AI mark at each place the reader marks generated text", () => {
     ).toBe("false");
   });
 
-  for (const [type, detail] of [
-    ["court", messages.caseLaw.viewer.courtWordsInText],
-    [
-      "court-publication",
+  test("a court's section names its court in words, and the card says how the words reached the reader", async () => {
+    render(
+      <Providers>
+        <HeadnoteBlock
+          content="decision-document"
+          defaultOpen
+          label={messages.caseLaw.viewer.legalSentence}
+          origin={{
+            type: "court",
+            chip: { abbreviation: "NS", tier: "supreme" },
+            court: COURT,
+          }}
+        >
+          {COURT_ABSTRACT}
+        </HeadnoteBlock>
+      </Providers>,
+    );
+    const words = screen.getByRole("button", { name: `written by ${COURT}` });
+    expect(
+      words.closest('[data-slot="headnote-byline"]')?.textContent,
+    ).toContain(`Legal sentence, written by ${COURT}`);
+
+    await act(async () => {
+      fireEvent.click(words);
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: messages.caseLaw.viewer.courtWordsTitle,
+    });
+    expect(dialog.textContent).toContain(
       messages.caseLaw.viewer.courtWordsPublished.replace(
         "<bdi>{court}</bdi>",
         () => COURT,
       ),
-    ],
-  ] as const) {
-    test(`a ${type} section names its court in words, and the card says how the words reached the reader`, async () => {
-      render(
-        <Providers>
+    );
+    // No AI disclosure on the court's own words.
+    expect(disclosureShown()).toBe(false);
+  });
+
+  for (const locale of supportedLanguages) {
+    test(`a section nobody signs names its source and no author in ${locale}`, async () => {
+      const catalogue = await loadLocaleMessages(locale);
+      const { legalSentence } = catalogue.caseLaw.viewer;
+      const view = render(
+        <Providers catalogue={catalogue} locale={locale}>
           <HeadnoteBlock
+            content="decision-document"
             defaultOpen
-            label={messages.caseLaw.viewer.legalSentence}
-            origin={{
-              type,
-              chip: { abbreviation: "NS", tier: "supreme" },
-              court: COURT,
-            }}
+            label={legalSentence}
+            origin={{ type: "not-stated", source: SOURCE }}
           >
             {COURT_ABSTRACT}
           </HeadnoteBlock>
         </Providers>,
       );
-      const words = screen.getByRole("button", { name: `written by ${COURT}` });
+      const byline = view.container.querySelector(
+        '[data-slot="headnote-byline"]',
+      );
+      expect(byline?.textContent).toStartWith(legalSentence);
       expect(
-        words.closest('[data-slot="headnote-byline"]')?.textContent,
-      ).toContain(`Legal sentence, written by ${COURT}`);
-
-      await act(async () => {
-        fireEvent.click(words);
-      });
-      const dialog = await screen.findByRole("dialog", {
-        name: messages.caseLaw.viewer.courtWordsTitle,
-      });
-      expect(dialog.textContent).toContain(detail);
-      // No AI disclosure on the court's own words.
-      expect(disclosureShown()).toBe(false);
+        Array.from(
+          byline?.querySelectorAll("bdi") ?? [],
+          (name) => name.textContent,
+        ),
+      ).toEqual([SOURCE]);
+      expect(byline?.querySelector('[aria-haspopup="dialog"]')).toBeNull();
     });
   }
 
@@ -300,9 +328,10 @@ describe("the AI mark at each place the reader marks generated text", () => {
       const view = render(
         <Providers catalogue={catalogue} locale={locale}>
           <HeadnoteBlock
+            content="beside-decision"
             defaultOpen
             label={catalogue.caseLaw.viewer.legalSentence}
-            origin={{ type: "court-publication", chip: null, court: COURT }}
+            origin={{ type: "court", chip: null, court: COURT }}
           >
             {COURT_ABSTRACT}
           </HeadnoteBlock>

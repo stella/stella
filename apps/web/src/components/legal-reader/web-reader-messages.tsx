@@ -27,7 +27,6 @@ export const useWebReaderMessages = (): ReaderMessages => {
     "caseLaw.reader.searchAdaptation": t("caseLaw.reader.searchAdaptation"),
     "caseLaw.notesFilter.ai": t("caseLaw.notesFilter.ai"),
     "caseLaw.viewer.courtWordsTitle": t("caseLaw.viewer.courtWordsTitle"),
-    "caseLaw.viewer.courtWordsInText": t("caseLaw.viewer.courtWordsInText"),
     "aiDisclosure.title": t("aiDisclosure.title"),
     "statutes.wordingVersionUnknown": t("statutes.wordingVersionUnknown"),
     "common.openInSidePanel": t("common.openInSidePanel"),
@@ -67,6 +66,11 @@ export const useWebReaderMessages = (): ReaderMessages => {
       t.rich("caseLaw.viewer.headnoteByAi", parts),
     headnoteByCourt: (parts): ReactNode =>
       t.rich("caseLaw.viewer.headnoteByCourt", {
+        ...parts,
+        bdi: (chunks) => <BidiText>{chunks}</BidiText>,
+      }),
+    headnoteFromSource: (parts): ReactNode =>
+      t.rich("caseLaw.viewer.headnoteFromSource", {
         ...parts,
         bdi: (chunks) => <BidiText>{chunks}</BidiText>,
       }),

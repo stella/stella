@@ -24,9 +24,6 @@ import {
 } from "@stll/legal-ast/line-wrap";
 import { dropOverlappingSpans } from "@stll/legal-ast/text-spans";
 
-import type { HeadnoteOrigin } from "./headnote-block";
-import type { ReaderDecision } from "./reader-types";
-
 /** Account for provision links displaced by any other kind of rendered link. */
 export const resolveDecisionLinkOverlaps = <
   T extends { key: string; start: number; end: number },
@@ -46,32 +43,6 @@ export const resolveDecisionLinkOverlaps = <
   }
   return { links, failures };
 };
-
-/**
- * The mark the court's own top matter carries: the court's chip where the
- * read abbreviated it, and its name in words everywhere else.
- *
- * No chip is invented for a court the registry did not answer for: the read
- * then states no abbreviation and a placeholder tier (`courtPresentation`).
- * The chip is drawn from the tier, so a guessed one would show a rank nobody
- * stated, and the alternative costs the reader nothing: the court's name
- * stands beside the section either way.
- */
-export const courtHeadnoteOrigin = ({
-  courtAbbreviation,
-  courtTier,
-  court,
-}: Pick<ReaderDecision, "court" | "courtAbbreviation" | "courtTier">): Extract<
-  HeadnoteOrigin,
-  { type: "court" }
-> =>
-  courtAbbreviation !== null && courtAbbreviation !== ""
-    ? {
-        type: "court",
-        chip: { abbreviation: courtAbbreviation, tier: courtTier },
-        court,
-      }
-    : { type: "court", chip: null, court };
 
 type AnnotationOffsetSpan = {
   endOffset: number;

@@ -37,11 +37,27 @@ const render = (node: ReactNode) => {
   });
   return {
     rerender,
+    /** The toggles' names, as `aria-labelledby` composes them. */
+    sectionNames: () =>
+      Array.from(
+        container.querySelectorAll('[data-slot="collapsible-trigger"]'),
+        (toggle) =>
+          toggle
+            .getAttribute("aria-labelledby")
+            ?.split(" ")
+            .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
+            .join(" ") ?? toggle.textContent,
+      ),
+    detailWords: () =>
+      Array.from(
+        container.querySelectorAll('[aria-haspopup="dialog"]'),
+        (words) => words.textContent,
+      ),
     getDisclosureButton: () => {
       const matches = [...container.querySelectorAll("button")].filter(
         (button) =>
-          (button.getAttribute("aria-label") ?? button.textContent).trim() ===
-          LABEL,
+          button.dataset["slot"] === "collapsible-trigger" &&
+          button.textContent === LABEL,
       );
       expect(matches).toHaveLength(1);
       const button = matches.at(0);
@@ -97,6 +113,7 @@ const fixture = (
 ) => (
   <DecisionReaderProvider adapters={fakeReaderAdapters}>
     <HeadnoteBlock
+      content="decision-document"
       key={key}
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
@@ -168,4 +185,40 @@ test("find-in-page reveals a closed source passage through the owning disclosure
   });
   expect(view.getDisclosureButton().getAttribute("aria-expanded")).toBe("true");
   expect(passage.closest("[hidden]")).toBeNull();
+});
+
+test("two sections of one name are told apart by who wrote them", () => {
+  const view = render(
+    <DecisionReaderProvider adapters={fakeReaderAdapters}>
+      {(
+        [
+          { type: "court", chip: null, court: "Supreme Court" },
+          { type: "ai" },
+          { type: "not-stated", source: "court.example" },
+          { type: "not-stated", source: null },
+        ] as const
+      ).map((origin) => (
+        <HeadnoteBlock
+          content="beside-decision"
+          defaultOpen
+          key={JSON.stringify(origin)}
+          label={LABEL}
+          origin={origin}
+        >
+          <p>{WORDS}</p>
+        </HeadnoteBlock>
+      ))}
+    </DecisionReaderProvider>,
+  );
+  expect(view.sectionNames()).toEqual([
+    `${LABEL} written by Supreme Court`,
+    `${LABEL} written by AI`,
+    `${LABEL} source: court.example`,
+    LABEL,
+  ]);
+  // Neutral words are plain text: there is no claim to explain.
+  expect(view.detailWords()).toEqual([
+    "written by Supreme Court",
+    "written by AI",
+  ]);
 });

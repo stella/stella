@@ -46,7 +46,6 @@ import { missingBodyReason } from "./decision-body-state.logic";
 import {
   annotationsOverlappingTextSpan,
   apparatusBlockIds,
-  courtHeadnoteOrigin,
   decisionCaption,
   decisionDisplayReference,
   footnoteParts,
@@ -71,7 +70,7 @@ import type { TextAnchor } from "./document-ast-text";
 import { enumeratedItems } from "./enumerated-text.logic";
 import { locateExternalCjeuCitations } from "./fallback-legal-anchors";
 import { HeadnoteBlock } from "./headnote-block";
-import type { HeadnoteOrigin } from "./headnote-block";
+import { courtHeadnoteOrigin, topMatterOrigin } from "./headnote-origin.logic";
 import type {
   InstrumentProvisionAnchorSource,
   InstrumentProvisionAnchorSpan,
@@ -605,21 +604,23 @@ const NO_COURT_SENTENCES: readonly CourtSentenceRecord[] = [];
  * marked as chrome, so none is highlighted or quoted as the decision's text.
  */
 const CourtSentenceBlocks = ({
-  courtOrigin: { chip, court },
+  decision,
   records,
 }: {
-  courtOrigin: Extract<HeadnoteOrigin, { type: "court" }>;
+  decision: Decision;
   records: readonly CourtSentenceRecord[];
 }) => {
   const messages = useReaderMessages();
+  const origin = courtHeadnoteOrigin(decision);
   return records.map(({ source, sentences, keywords }) => {
     const href = sanitizeHref(source.url);
     return (
       <HeadnoteBlock
+        content="beside-decision"
         defaultOpen
         key={`${source.name}:${source.url ?? ""}:${sentences.at(0)?.text ?? ""}`}
         label={messages["caseLaw.viewer.legalSentence"]}
-        origin={{ type: "court-publication", chip, court }}
+        origin={origin}
       >
         {sentences.map(({ kind, text }) => (
           <p className="mb-2" key={`${kind}:${text}`}>
@@ -671,8 +672,8 @@ const DecisionTopMatterSections = ({
   anchorsByPieceId,
   annotationAnchors,
   answerPlacement,
-  courtOrigin,
   courtSentences,
+  decision,
   footnotes,
   notesByAnchorId,
   rangesByPieceId,
@@ -683,8 +684,8 @@ const DecisionTopMatterSections = ({
   anchorsByPieceId: Record<string, TextAnchor[]>;
   annotationAnchors: readonly AnnotationAnchorSource[];
   answerPlacement: SupplementAnswerPlacement;
-  courtOrigin: Extract<HeadnoteOrigin, { type: "court" }>;
   courtSentences: readonly CourtSentenceRecord[];
+  decision: Decision;
   footnotes: FootnoteParts;
   notesByAnchorId: ReadonlyMap<string, ReactNode> | undefined;
   rangesByPieceId: Record<string, ReaderSearchMatchRange[]>;
@@ -706,10 +707,11 @@ const DecisionTopMatterSections = ({
   const ownSentence =
     legalSentence === null ? null : (
       <HeadnoteBlock
+        content="decision-document"
         defaultOpen
         forceOpen={sourceHasMatch(legalSentence, rangesByPieceId)}
         label={messages["caseLaw.viewer.legalSentence"]}
-        origin={courtOrigin}
+        origin={topMatterOrigin(legalSentence, decision)}
       >
         <TopMatterBody
           activeMatchIndex={activeMatchIndex}
@@ -736,18 +738,16 @@ const DecisionTopMatterSections = ({
       ) : (
         <>
           {ownSentence}
-          <CourtSentenceBlocks
-            courtOrigin={courtOrigin}
-            records={courtSentences}
-          />
+          <CourtSentenceBlocks decision={decision} records={courtSentences} />
         </>
       )}
       {abstract !== null && (
         <HeadnoteBlock
+          content="decision-document"
           defaultOpen={false}
           forceOpen={sourceHasMatch(abstract, rangesByPieceId)}
           label={messages["caseLaw.viewer.abstract"]}
-          origin={courtOrigin}
+          origin={topMatterOrigin(abstract, decision)}
         >
           <TopMatterBody
             activeMatchIndex={activeMatchIndex}
@@ -1767,7 +1767,6 @@ export const DecisionText = ({
     decision.caseNumberType,
   );
   const { topMatter, visibleBlocks } = admittedBody;
-  const courtOrigin = courtHeadnoteOrigin(decision);
   // The document renders what the top matter did not take. Anchors still come
   // from every visible block, wherever it ends up drawn; note grouping and
   // the landing passage follow the order the page renders,
@@ -1911,7 +1910,7 @@ export const DecisionText = ({
             activeMatchIndex={NO_ACTIVE_MATCH}
             aiHeadnotes={aiHeadnotes}
             anchorsByPieceId={anchorsByPieceId}
-            courtOrigin={courtOrigin}
+            decision={decision}
             courtSentences={decision.courtLegalSentences ?? NO_COURT_SENTENCES}
             annotationAnchors={topMatterAnnotations}
             answerPlacement={supplementAnswers}
@@ -1973,7 +1972,7 @@ export const DecisionText = ({
             activeMatchIndex={NO_ACTIVE_MATCH}
             aiHeadnotes={aiHeadnotes}
             anchorsByPieceId={anchorsByPieceId}
-            courtOrigin={courtOrigin}
+            decision={decision}
             courtSentences={decision.courtLegalSentences ?? NO_COURT_SENTENCES}
             annotationAnchors={topMatterAnnotations}
             answerPlacement={supplementAnswers}
@@ -2014,7 +2013,7 @@ export const DecisionText = ({
           activeMatchIndex={NO_ACTIVE_MATCH}
           aiHeadnotes={aiHeadnotes}
           anchorsByPieceId={anchorsByPieceId}
-          courtOrigin={courtOrigin}
+          decision={decision}
           courtSentences={decision.courtLegalSentences ?? NO_COURT_SENTENCES}
           annotationAnchors={topMatterAnnotations}
           answerPlacement={supplementAnswers}

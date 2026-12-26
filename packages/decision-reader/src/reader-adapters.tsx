@@ -37,6 +37,10 @@ export type ReaderMessages = Record<ReaderMessageKey, string> & {
   headnoteByCourt: (
     parts: HeadnoteBylineParts & { court: string },
   ) => ReactNode;
+  /** A section whose writer nobody states, with where it was published. */
+  headnoteFromSource: (
+    parts: HeadnoteBylineParts & { source: string },
+  ) => ReactNode;
   courtWordsPublished: (court: string) => ReactNode;
   provisionPartTextUnavailable: (provisionLabel: string) => string;
   provisionEffectiveFrom: (date: string) => string;

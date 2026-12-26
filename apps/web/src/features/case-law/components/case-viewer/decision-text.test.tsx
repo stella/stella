@@ -320,7 +320,7 @@ describe("source attribution", () => {
     expect(markup).toContain('href="https://rozhodnuti.nsoud.cz/detail/1"');
     expect(markup).toContain("rozhodnuti.nsoud.cz");
     expect(markup.indexOf("Court text.")).toBeLessThan(
-      markup.indexOf("rozhodnuti.nsoud.cz"),
+      markup.indexOf('href="https://rozhodnuti.nsoud.cz/detail/1"'),
     );
   });
 
@@ -425,12 +425,16 @@ const publisherParagraph = (
 
 const renderTopMatter = ({
   analysis,
+  court = "Test court",
   courtAbbreviation = null,
   courtTier = "other",
   documentAst = ast,
   fields = {},
   notesByAnchorId,
-}: Partial<Pick<TextDecision, "courtAbbreviation" | "courtTier">> & {
+  source,
+}: Partial<
+  Pick<TextDecision, "court" | "courtAbbreviation" | "courtTier" | "source">
+> & {
   analysis?: DecisionAnalysis;
   documentAst?: DocumentAst | null;
   fields?: TextFieldOverrides;
@@ -454,6 +458,8 @@ const renderTopMatter = ({
                 )
               }
               decision={textDecision({
+                ...(source === undefined ? {} : { source }),
+                court,
                 courtAbbreviation,
                 courtTier,
                 documentAst,
@@ -651,11 +657,14 @@ describe("a headnote the court wrote and one a model wrote", () => {
     },
     topics: [],
   } satisfies DecisionAnalysis;
-  const courtHeadnote = "Publisher headnote sentence.";
-  const courtAbstract = "Publisher abstract sentence.";
+  const courtHeadnote = "Court headnote sentence.";
+  const courtAbstract = "Court abstract sentence.";
 
   const markup = renderTopMatter({
     analysis,
+    // A source that establishes who wrote its headnotes.
+    source: { adapterKey: "cz-ns" },
+    court: "Nejvyšší soud",
     courtAbbreviation: "NS",
     courtTier: "supreme",
     fields: { abstract: courtAbstract, legalSentence: courtHeadnote },

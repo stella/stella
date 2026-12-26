@@ -17,6 +17,7 @@ export const readerMessages = (hostLocale: string | undefined) => {
       dissentByline: messages["caseLaw.viewer.dissentByline"],
       headnoteByAi: messages["caseLaw.viewer.headnoteByAi"],
       headnoteByCourt: messages["caseLaw.viewer.headnoteByCourt"],
+      headnoteFromSource: messages["caseLaw.viewer.headnoteFromSource"],
       courtWordsPublished: messages["caseLaw.viewer.courtWordsPublished"],
       provisionEffectiveFrom: messages["statutes.provisionEffectiveFrom"],
       provisionPartTextUnavailable:
@@ -37,6 +38,11 @@ export const readerMessages = (hostLocale: string | undefined) => {
     headnoteByAi: (parts): ReactNode => t.rich("headnoteByAi", parts),
     headnoteByCourt: (parts): ReactNode =>
       t.rich("headnoteByCourt", {
+        ...parts,
+        bdi: (children) => <bdi>{children}</bdi>,
+      }),
+    headnoteFromSource: (parts): ReactNode =>
+      t.rich("headnoteFromSource", {
         ...parts,
         bdi: (children) => <bdi>{children}</bdi>,
       }),

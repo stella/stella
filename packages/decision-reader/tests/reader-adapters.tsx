@@ -57,7 +57,6 @@ export const fakeReaderAdapters = {
     "caseLaw.reader.searchAdaptation": "The text was adapted for search.",
     "caseLaw.notesFilter.ai": "AI",
     "caseLaw.viewer.courtWordsTitle": "The court’s own words",
-    "caseLaw.viewer.courtWordsInText": "Part of the text of the decision.",
     "aiDisclosure.title": "Written by AI",
     "statutes.wordingVersionUnknown": "Wording version unknown",
     "common.openInSidePanel": "Open in side panel",
@@ -94,6 +93,11 @@ export const fakeReaderAdapters = {
     headnoteByCourt: ({ label, section, author, court }) => (
       <>
         {section(label)}, {author(`written by ${court}`)}
+      </>
+    ),
+    headnoteFromSource: ({ label, section, author, source }) => (
+      <>
+        {section(label)}, {author(`source: ${source}`)}
       </>
     ),
     courtWordsPublished: (court) =>
