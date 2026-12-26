@@ -73,7 +73,7 @@ export const AIPageDetails = ({
         },
         {
           text: t("settings.organization.desktopAIActions.description"),
-          title: t("settings.organization.aiPage.runs"),
+          title: t("settings.organization.desktopAIActions.title"),
         },
         ...(localRuns
           ? [

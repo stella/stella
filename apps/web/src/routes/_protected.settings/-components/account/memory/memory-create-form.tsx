@@ -155,18 +155,18 @@ export const MemoryCreateForm = (props: MemoryCreateFormProps) => {
               value={content}
             />
           </div>
-          <Button
-            className="self-start"
-            disabled={!canSubmit}
-            disabledReason={
-              createMemory.isPending ? commonT("creating") : t("enterMemory")
-            }
-            loading={createMemory.isPending}
-            size="sm"
-            type="submit"
-          >
-            {commonT("add")}
-          </Button>
+          {content.trim() !== "" && (
+            <Button
+              className="self-end"
+              disabled={!canSubmit}
+              disabledReason={commonT("creating")}
+              loading={createMemory.isPending}
+              size="sm"
+              type="submit"
+            >
+              {commonT("add")}
+            </Button>
+          )}
         </Form>
       </RowsPanel>
     </RowsSection>

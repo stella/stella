@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { sessionOptions } from "@/lib/auth-query-options";
-import { pageTitle } from "@/lib/page-title";
 import { ensureRouteQueryData } from "@/lib/react-query";
-import { routePresentation } from "@/routes/-route-presentation";
+import {
+  settingsPageTitle,
+  settingsPresentation,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 
 import { ProfilePage } from "./-account.profile.page";
 import { ProfilePending } from "./-account.profile.pending";
@@ -15,13 +17,11 @@ export const Route = createFileRoute("/_protected/settings/account/profile")({
     await ensureRouteQueryData(context.queryClient, sessionOptions);
   },
   staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "common.profile",
-      to: "/settings/account/profile",
-    }),
+    presentation: settingsPresentation("/settings/account/profile"),
   },
   component: ProfilePage,
   pendingComponent: ProfilePending,
-  head: () => ({ meta: [{ title: pageTitle("common.profile") }] }),
+  head: () => ({
+    meta: [{ title: settingsPageTitle("/settings/account/profile") }],
+  }),
 });

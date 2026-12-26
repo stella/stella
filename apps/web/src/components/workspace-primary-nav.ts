@@ -42,6 +42,16 @@ type WorkspacePrimaryNavItem = {
     }
 );
 
+/** Matters: the settings menu draws its entry about them with this icon. */
+export const MATTERS_NAV_ITEM = {
+  icon: MattersNavIcon,
+  id: "matters",
+  audience: "authenticated",
+  kind: "route",
+  labelKey: "common.matters",
+  to: "/workspaces",
+} as const satisfies WorkspacePrimaryNavItem;
+
 const WORKSPACE_PRIMARY_NAV_ITEMS = [
   {
     icon: SearchIcon,
@@ -66,14 +76,7 @@ const WORKSPACE_PRIMARY_NAV_ITEMS = [
     labelKey: "navigation.inbox",
     to: "/inbox",
   },
-  {
-    icon: MattersNavIcon,
-    id: "matters",
-    audience: "authenticated",
-    kind: "route",
-    labelKey: "common.matters",
-    to: "/workspaces",
-  },
+  MATTERS_NAV_ITEM,
   {
     icon: Clock3Icon,
     id: "timesheets",

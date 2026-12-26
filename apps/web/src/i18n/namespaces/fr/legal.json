@@ -27,7 +27,6 @@
       "generate": "Générer les sommaires par IA",
       "invitation": "Avec un compte gratuit, l’IA prépare des notes de travail sur cette décision.",
       "noCurrentSection": "Il n’y a aucune section active vers laquelle revenir.",
-      "topics": "Thèmes",
       "treatment": "Traitement ultérieur"
     },
     "analyzing": "Analyse en cours…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Résumé",
+      "abstractAndTopics": "Résumé et thèmes",
+      "aiWordsDetail": "Ce ne sont pas les mots de la juridiction, qui ne les a pas approuvés. Seul le texte de la décision fait foi.",
+      "aiWordsTitle": "Rédigé par l’IA à partir de cette décision",
       "appealReviews": {
         "conflict": "Les informations sur le recours sont incomplètes ou contradictoires. Son issue doit être vérifiée.",
         "overturned": "Annulée ou réformée",
@@ -418,6 +420,8 @@
       "judges": "Juges",
       "legalArea": "Domaine juridique",
       "legalSentence": "Attendu",
+      "legalSentenceAbstractAndTopics": "Attendu, résumé et thèmes",
+      "legalSentenceAndAbstract": "Attendu et résumé",
       "metadataOmitted": "Éléments omis ou abrégés : {count, number}",
       "paragraphReference": "Paragraphe {number}",
       "popularName": "Nom courant",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Référence avec citation",
       "quoteWithCitation": "Citation avec référence",
       "textOnly": "Texte seul"
-    }
+    },
+    "textSize": "Taille du texte"
   },
   "publicTools": {
     "addSkill": "Ajouter une compétence",

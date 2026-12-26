@@ -40,8 +40,8 @@ const {
 const { browserStorage } = await import("@/lib/account/browser-storage");
 const { rememberTimeBillingAccess } =
   await import("@/lib/workspaces/time-billing-access-memory");
-const { Route: BetaRoute } =
-  await import("@/routes/_protected.settings/account.beta");
+const { BetaFeaturesSection } =
+  await import("@/routes/_protected.settings/-components/account/beta-features-section");
 
 // The caller the shell renders as (see renderShell).
 const CALLER = { userId: "member", organizationId: "org-a" };
@@ -169,11 +169,6 @@ const OfferProbe = () =>
     ),
   );
 
-const BetaPage = BetaRoute.options.component;
-if (BetaPage === undefined) {
-  throw new Error("The beta settings route has no component.");
-}
-
 const renderShell = (queryClient: InstanceType<typeof QueryClient>) =>
   render(
     React.createElement(
@@ -199,7 +194,7 @@ const renderShell = (queryClient: InstanceType<typeof QueryClient>) =>
             { locale: "en-GB", timeZone: "UTC" },
             React.createElement(OfferProbe),
             React.createElement(GlobalTimer),
-            React.createElement(BetaPage),
+            React.createElement(BetaFeaturesSection),
           ),
         )}
       </IntlProvider>,

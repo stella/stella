@@ -38,9 +38,9 @@ export type CapabilityReason =
   | "featureUnavailable"
   | "availabilityUnknown";
 const CAPABILITY_SETTINGS_ROUTES = {
-  ai: "/settings/organization/ai",
+  ai: "/settings/organization/models",
   desktop: "/settings/account/connections",
-  features: "/settings/account/beta",
+  features: "/settings/account/profile",
 } as const satisfies Record<string, NonNullable<LinkProps["to"]>>;
 export type CapabilitySettingsRoute =
   (typeof CAPABILITY_SETTINGS_ROUTES)[keyof typeof CAPABILITY_SETTINGS_ROUTES];

@@ -5,11 +5,13 @@ import {
   TEXT_ABSENCE_REASONS,
 } from "@stll/api-contract/case-law-text-field";
 import {
-  buildFulltextParagraphBlocks,
+  fulltextBlocksBelow,
   readerAnchorPiecesOf,
   visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
+import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
+import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { READER_TEXT_FIELDS } from "@stll/legal-ast/reader-text-fields";
@@ -44,7 +46,12 @@ const own = (value: Record<string, unknown>, key: string): unknown => {
   const descriptor = Object.getOwnPropertyDescriptor(value, key);
   return descriptor && "value" in descriptor ? descriptor.value : undefined;
 };
-const readerShape = (value: unknown): value is ReaderTextDecision => {
+/** The reader's text, and the kind of reference its coordinates record. */
+export type ReferenceReaderInput = ReaderTextDecision & {
+  caseNumberType: DecisionPrimaryReferenceType;
+};
+
+const readerShape = (value: unknown): value is ReferenceReaderInput => {
   if (
     !record(value) ||
     !record(value["textFields"]) ||
@@ -115,7 +122,7 @@ const serializedAst = (
 };
 
 const boundedReaderValues = (
-  reader: ReaderTextDecision,
+  reader: ReferenceReaderInput,
 ): ReferenceCoordinateError | undefined => {
   let nodes = 0;
   let units = 0;
@@ -208,7 +215,7 @@ const boundedReaderValues = (
 // when their selected anchored output would fit. Exact selection/counting needs
 // a streaming API from the segmentation owner in a separate reader change.
 const boundedReaderPieces = (
-  reader: ReaderTextDecision,
+  reader: ReferenceReaderInput,
   serializedPieceBound: number,
   observationForTest?: { pieces: number },
 ): ReferenceCoordinateError | undefined => {
@@ -302,7 +309,7 @@ const boundedReaderPieces = (
 
 /** Test-only observation of the admission counter; not a package export. */
 export const referenceReaderPieceReservationForTest = (
-  reader: ReaderTextDecision,
+  reader: ReferenceReaderInput,
 ): Result<number, ReferenceCoordinateError> => {
   let serializedPieceBound = 0;
   if (typeof reader.documentAst === "string") {
@@ -322,9 +329,9 @@ export const referenceReaderPieceReservationForTest = (
 /** Shared admission for direct projection and the adapter BEFORE normalization. */
 export const admitReferenceReaderInput = (
   input: unknown,
-): Result<ReaderTextDecision, ReferenceCoordinateError> => {
+): Result<ReferenceReaderInput, ReferenceCoordinateError> => {
   const attempt = Result.try({
-    try: (): Result<ReaderTextDecision, ReferenceCoordinateError> => {
+    try: (): Result<ReferenceReaderInput, ReferenceCoordinateError> => {
       if (!dataRecord(input)) {
         return Result.err(refused("invalid_fields"));
       }
@@ -438,10 +445,7 @@ export const projectReferenceReaderPieces = (
     try: (): Result<ReferenceReaderPiece[], ReferenceCoordinateError> => {
       const decision = admitted.value;
       const ast = parseDocumentAst(decision.documentAst);
-      const { primary, visibleBlocks: visible } = visibleDecisionParts(
-        ast,
-        decision.caseNumberType,
-      );
+      const { primary, visibleBlocks: visible } = visibleDecisionParts(ast);
       const topMatter = decisionTopMatter({
         blocks: primary,
         textFields: decision.textFields,
@@ -477,9 +481,10 @@ export const projectReferenceReaderPieces = (
         )) {
           pieces.push(piece);
         }
-      } else if (decision.fulltext) {
+      }
+      if (visible.every(isCaseNumberLine) && decision.fulltext) {
         for (const piece of bodyPieces(
-          buildFulltextParagraphBlocks(decision.fulltext),
+          fulltextBlocksBelow(visible, decision.fulltext),
         )) {
           pieces.push(piece);
         }

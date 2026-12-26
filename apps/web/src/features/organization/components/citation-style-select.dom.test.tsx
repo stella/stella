@@ -71,9 +71,28 @@ test("a country without a style of its own offers the national form first", asyn
   const stored = show({ organization: "eu", practiceJurisdictions: GERMAN });
   const national = await option("national");
   expect(screen.getAllByRole("option").at(0) === national).toBe(true);
-  expect(national.textContent).toContain("sp. zn. 99 Xxx 112/2024");
   pick(national);
   expect(stored).toEqual([null]);
+});
+
+test("the national form is shown as the organization's own country writes it", async () => {
+  show({
+    organization: null,
+    practiceJurisdictions: [
+      { countryCode: "CZ", isPrimary: false },
+      { countryCode: "PL", isPrimary: true },
+    ],
+  });
+  expect((await option("national")).textContent).toBe(
+    `Selected${texts.styles.national}wyrok Sądu Przykładowego z dnia 21 marca 2024 r., sygn. akt XX Xx 112/24.`,
+  );
+});
+
+test("a country whose form is not known gets no example of another one", async () => {
+  show({ organization: null, practiceJurisdictions: GERMAN });
+  expect((await option("national")).textContent).toBe(
+    `Selected${texts.styles.national}`,
+  );
 });
 
 test("picking the style already shown stores nothing", async () => {

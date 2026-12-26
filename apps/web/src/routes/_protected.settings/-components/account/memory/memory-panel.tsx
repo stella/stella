@@ -46,10 +46,10 @@ import {
   MEMORY_FILTERS_CLASS,
   MEMORY_SEARCH_GROUP_CLASS,
   MEMORY_TAB_CONTENT_CLASS,
-  MEMORY_TABS,
   MemoryRowsPending,
 } from "@/routes/_protected.settings/-components/account/memory/memory-panel.pending";
 import { MemoryRow } from "@/routes/_protected.settings/-components/account/memory/memory-row";
+import { MEMORY_TABS } from "@/routes/_protected.settings/-components/account/memory/memory-tabs.logic";
 import { SuggestionsQueue } from "@/routes/_protected.settings/-components/account/memory/suggestions-queue";
 import {
   INITIAL_MEMORY_STATUSES,

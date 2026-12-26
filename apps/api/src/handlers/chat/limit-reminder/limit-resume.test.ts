@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 
 import {
   limitResumeRefusalDisposition,
@@ -92,6 +93,17 @@ describe("a refused resend after a usage limit", () => {
         limitResumeRefusalDisposition(status(code, { message: "busy" })),
       ).toEqual({ type: "retry-later" });
     }
+  });
+
+  test("tries again, placed anew, when the approval limit was lowered meanwhile", () => {
+    expect(
+      limitResumeRefusalDisposition(
+        status(403, {
+          code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
+          message: "above the limit",
+        }),
+      ),
+    ).toEqual({ type: "retry-later" });
   });
 
   test("notifies the member on any other refusal, once", () => {

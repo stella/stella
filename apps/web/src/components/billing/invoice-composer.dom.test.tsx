@@ -338,7 +338,7 @@ test("without a number series the review step is not ready and names where to se
     screen
       .getByRole("link", { name: messages.billing.numberSeries.title })
       .getAttribute("href"),
-  ).toBe("/settings/organization/number-series");
+  ).toBe("/settings/organization/billing");
   expect(
     screen
       .getByRole("button", {
@@ -364,7 +364,7 @@ test("without a seller the review step links to the billing profiles", async () 
   ).toBeDefined();
   expect(
     screen
-      .getByRole("link", { name: messages.admin.timeAndBilling })
+      .getByRole("link", { name: messages.settings.menu.billing })
       .getAttribute("href"),
   ).toBe("/settings/organization/billing");
   expect(

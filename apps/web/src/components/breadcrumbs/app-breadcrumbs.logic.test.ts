@@ -5,13 +5,14 @@ import {
   routePresentationWithSearchOrigin,
   routePresentationWithSearchView,
 } from "@/routes/-route-presentation";
+import { settingsPresentation } from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 
 import {
   declaredBreadcrumbs,
   trailEndsAtMatter,
 } from "./app-breadcrumbs.logic";
 
-test("breadcrumbs follow route metadata, including the beta settings page", () => {
+test("a settings page follows Settings in the trail, a page behind a group its group", () => {
   const breadcrumbs = declaredBreadcrumbs([
     {
       routeId: "/settings",
@@ -24,13 +25,13 @@ test("breadcrumbs follow route metadata, including the beta settings page", () =
       },
     },
     {
-      routeId: "/settings/account/beta",
+      routeId: "/settings/organization",
+      staticData: { presentation: routePresentation({ type: "inherit" }) },
+    },
+    {
+      routeId: "/settings/organization/two-factor",
       staticData: {
-        presentation: routePresentation({
-          type: "label",
-          labelKey: "settings.account.beta",
-          to: "/settings/account/beta",
-        }),
+        presentation: settingsPresentation("/settings/organization/two-factor"),
       },
     },
   ]);
@@ -39,8 +40,13 @@ test("breadcrumbs follow route metadata, including the beta settings page", () =
     { type: "label", labelKey: "common.settings", to: "/settings" },
     {
       type: "label",
-      labelKey: "settings.account.beta",
-      to: "/settings/account/beta",
+      labelKey: "settings.account.security.title",
+      to: "/settings/organization/security",
+    },
+    {
+      type: "label",
+      labelKey: "settings.organization.twoFactor.title",
+      to: "/settings/organization/two-factor",
     },
   ]);
 });
@@ -181,11 +187,7 @@ test("a view the route's search opens is the last crumb only while it is open", 
     search,
     staticData: {
       presentation: routePresentationWithSearchView(
-        {
-          type: "label",
-          labelKey: "settings.organization.sso.title",
-          to: "/settings/organization/sso",
-        },
+        settingsPresentation("/settings/organization/sso"),
         { view: "sso-setup", param: "setup" },
       ),
     },
@@ -195,13 +197,13 @@ test("a view the route's search opens is the last crumb only while it is open", 
     declaredBreadcrumbs([ssoMatch({ setup: "entra" })]).map(
       ({ decision }) => decision.type,
     ),
-  ).toEqual(["label", "search-view"]);
+  ).toEqual(["label", "label", "search-view"]);
   expect(
     declaredBreadcrumbs([ssoMatch({ setup: undefined })]).map(
       ({ decision }) => decision.type,
     ),
-  ).toEqual(["label"]);
+  ).toEqual(["label", "label"]);
   expect(
     declaredBreadcrumbs([ssoMatch({})]).map(({ decision }) => decision.type),
-  ).toEqual(["label"]);
+  ).toEqual(["label", "label"]);
 });

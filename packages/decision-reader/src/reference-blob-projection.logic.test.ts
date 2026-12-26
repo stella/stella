@@ -3,6 +3,7 @@ import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import * as caseLawReader from "@stll/legal-ast/case-law-reader";
+import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import type {
   Block,
   DocumentAst,
@@ -22,11 +23,11 @@ import { normalizeUnicode } from "@stll/text-normalize";
 import packageManifest from "../package.json";
 import * as readerTextPieces from "./reader-text-pieces.logic";
 import { decisionReaderTextPieces } from "./reader-text-pieces.logic";
-import type { ReaderTextDecision } from "./reader-text-pieces.logic";
 import {
   projectDecisionReferenceCoordinates,
   ReferenceCoordinateError as AdapterCoordinateError,
 } from "./reference-blob-coordinates.logic";
+import type { ReferenceReaderInput } from "./reference-blob-projection.logic";
 import {
   admitReferenceReaderInput,
   projectReferenceReaderPieces,
@@ -50,7 +51,7 @@ const paragraph = (
   ...(role === undefined ? {} : { role }),
 });
 const absent = { type: "absent", reason: "not_published" } as const;
-const readerDecision = (blocks: Block[]): ReaderTextDecision => {
+const readerDecision = (blocks: Block[]): ReferenceReaderInput => {
   const documentAst = {
     version: 1,
     source: {
@@ -572,12 +573,9 @@ test("coordinate refusal exports share one contract constructor and failure tag"
 // This oracle composes the unchanged reader owners, without calling the dark
 // projection or its reservation counter. It measures selected output,
 // including sources that win over competing publisher fields and fallback text.
-const ownerProjectedPieceCount = (decision: ReaderTextDecision): number => {
+const ownerProjectedPieceCount = (decision: ReferenceReaderInput): number => {
   const ast = parseDocumentAst(decision.documentAst);
-  const visible = caseLawReader.visibleDecisionBlocks(
-    ast,
-    decision.caseNumberType,
-  );
+  const visible = caseLawReader.visibleDecisionBlocks(ast);
   const topMatter = readerTextPieces.decisionTopMatter({
     blocks: visible,
     textFields: decision.textFields,
@@ -597,17 +595,13 @@ const ownerProjectedPieceCount = (decision: ReaderTextDecision): number => {
           : readerTextPieces.editorialSupplementBlocks(source.text).length;
     }
   }
-  if (visible.length > 0) {
-    return (
-      count +
-      bodyCount(
-        visible.filter((block) => !topMatter.liftedBlockIds.has(block.id)),
-      )
-    );
-  }
+  const body = bodyCount(
+    visible.filter((block) => !topMatter.liftedBlockIds.has(block.id)),
+  );
   return (
     count +
-    (decision.fulltext
+    body +
+    (decision.fulltext && visible.every(isCaseNumberLine)
       ? bodyCount(caseLawReader.buildFulltextParagraphBlocks(decision.fulltext))
       : 0)
   );
@@ -627,9 +621,9 @@ const propertyTable = (rows: number, columns: number, id: string): Block => ({
 });
 const propertyField = (
   text: string,
-): ReaderTextDecision["textFields"]["legalSentence"] =>
+): ReferenceReaderInput["textFields"]["legalSentence"] =>
   text === "" ? absent : { type: "present", text };
-const checkOwnerAdmission = (decision: ReaderTextDecision): boolean => {
+const checkOwnerAdmission = (decision: ReferenceReaderInput): boolean => {
   const actualCount = ownerProjectedPieceCount(decision);
   const reservation = referenceReaderPieceReservationForTest(decision).unwrap();
   expect(reservation).toBeGreaterThanOrEqual(actualCount);
@@ -657,7 +651,7 @@ const propertyReaderInput = fc
     mode: fc.constantFrom("structured", "serialized", "fallback", "malformed"),
     blocks: fc.array(
       fc.record({
-        kind: fc.constantFrom("body", "lifted", "hidden", "table"),
+        kind: fc.constantFrom("body", "lifted", "docket", "table"),
         rows: fc.integer({ min: 0, max: 3 }),
         columns: fc.integer({ min: 0, max: 4 }),
       }),
@@ -682,8 +676,8 @@ const propertyReaderInput = fc
       if (block.kind === "lifted") {
         return paragraph(`lifted-${index}`, "Právní věta.", "headnotes");
       }
-      if (block.kind === "hidden") {
-        return paragraph(`hidden-${index}`, "Spisová značka.", "case-number");
+      if (block.kind === "docket") {
+        return paragraph(`docket-${index}`, "Spisová značka.", "case-number");
       }
       return paragraph(`body-${index}`, "Výrok soudu.");
     });

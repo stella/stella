@@ -111,7 +111,7 @@ test(
     await expect(
       timeZone,
       "the profile shows the time zone that was chosen",
-    ).toHaveAccessibleName("Timezone: Pacific/Auckland", ready);
+    ).toHaveAccessibleName("Time zone: Pacific/Auckland", ready);
     expect((await readOrganizationSession(request)).user).toMatchObject({
       name: DISPLAY_NAME,
       preferredName: AUTHOR_NAME,
@@ -133,6 +133,10 @@ test(
       page.getByRole("heading", { name: "Connections", exact: true }),
     ).toBeVisible(ready);
 
+    // The previews' old address leads to their place on the profile.
+    await page.goto("/settings/account/beta", { waitUntil: "commit" });
+    await expect(page).toHaveURL(/\/settings\/account\/profile#/u, ready);
+
     // 3. A preview is this person's alone, and goes away again.
     const preview = page.getByRole("switch", {
       name: "Time & Billing",
@@ -143,7 +147,7 @@ test(
     const invoices = async (api: typeof request) =>
       await apiAnswer(api, { method: "GET", path: `/invoices/${matter.id}` });
     const openPreviews = async () => {
-      await page.goto("/settings/account/beta", { waitUntil: "commit" });
+      await page.goto("/settings/account/profile", { waitUntil: "commit" });
     };
     await openPreviews();
     await expect(preview).toBeVisible(ready);

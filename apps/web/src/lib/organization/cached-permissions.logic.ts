@@ -9,11 +9,30 @@ import { newestCachedData } from "@/components/pending-cache-reads.logic";
 import { rootKeys } from "@/lib/account/auth-query-keys.logic";
 import { callerFeatureEnabled } from "@/lib/organization/feature-access/access.logic";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
+import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import type { OrganizationSettings } from "@/queries/organization-settings";
 import { organizationSettingsKeys } from "@/queries/organization-settings-keys.logic";
 
 const isRoleName = (value: unknown): value is OrganizationRoleName =>
   ORGANIZATION_ROLE_NAMES.some((name) => name === value);
+
+const cachedRole = (
+  queryClient: QueryClient,
+): OrganizationRoleName | undefined => {
+  const role = newestCachedData(
+    queryClient,
+    queryClient.getQueriesData<string>({
+      exact: true,
+      queryKey: rootKeys.role,
+    }),
+  );
+  return isRoleName(role) ? role : undefined;
+};
+
+/** Whether the role the cache already holds opens the organization's settings,
+ *  for a loading view; fails closed like `cachedRoleGrants`. */
+export const cachedManagementAccess = (queryClient: QueryClient): boolean =>
+  hasOrganizationManagementAccess(cachedRole(queryClient));
 
 /**
  * Whether the role the cache already holds grants `permissions`, for a
@@ -27,15 +46,9 @@ export const cachedRoleGrants = (
   queryClient: QueryClient,
   permissions: PermissionInput,
 ): boolean => {
-  const role = newestCachedData(
-    queryClient,
-    queryClient.getQueriesData<string>({
-      exact: true,
-      queryKey: rootKeys.role,
-    }),
-  );
+  const role = cachedRole(queryClient);
   return (
-    isRoleName(role) &&
+    role !== undefined &&
     memberHasPermissions({ role, billingAccess: false, permissions })
   );
 };

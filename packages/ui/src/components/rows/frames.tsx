@@ -1,17 +1,19 @@
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { ChevronRightIcon } from "../../icons";
 import { AnimatedCount } from "../animated-count";
+import { DirectionalIcon } from "../directional-icon";
 import { Heading } from "../heading";
 import { InlineSkeleton } from "../skeleton";
-import type { RowsPageProps, RowsSectionProps } from "./contract";
+import type { RowLabel, RowsSectionProps } from "./contract";
 
 type FrameProps<T> = Omit<T, "action"> & { action?: ReactNode };
 export const LabelText = ({
   label,
   long,
 }: {
-  label: RowsPageProps["title"];
+  label: RowLabel;
   long?: boolean;
 }) =>
   typeof label === "string" ? (
@@ -26,36 +28,6 @@ export const LabelText = ({
       />
     </span>
   );
-/** A settings page: its heading, one line, one optional action, sections. */
-export const PageFrame = ({
-  action,
-  children,
-  description,
-  title,
-}: FrameProps<RowsPageProps>) => (
-  <div
-    className="mx-auto flex w-full max-w-(--rows-max-width) flex-col p-(--rows-page-inset)"
-    data-slot="rows-page"
-  >
-    <header className="flex flex-wrap items-start gap-x-4 gap-y-3 pb-(--rows-header-gap)">
-      <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
-        <Heading level={1} variant="title">
-          <LabelText label={title} />
-        </Heading>
-        {description !== undefined && (
-          <p className="text-muted-foreground text-sm text-pretty">
-            <LabelText label={description} long />
-          </p>
-        )}
-      </div>
-      {action !== undefined && (
-        <div className="flex shrink-0 items-center">{action}</div>
-      )}
-    </header>
-    <div className="flex flex-col gap-(--rows-section-gap)">{children}</div>
-  </div>
-);
-
 /** A titled group over one surface of hairline-divided rows. */
 export const SectionFrame = ({
   action,
@@ -75,13 +47,13 @@ export const SectionFrame = ({
       data-slot="rows-section"
     >
       {headed && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
           <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
             {title !== undefined && (
               <Heading
                 className="flex items-baseline gap-1.5"
                 level={2}
-                variant="label"
+                variant="section"
                 id={titleId}
               >
                 <LabelText label={title} />
@@ -125,3 +97,31 @@ export const ROW_BOX_CLASS =
 
 export const ROW_TEXT_CLASS =
   "flex min-w-40 flex-1 basis-40 flex-col justify-center gap-0.5";
+
+type LinkRowFrameProps = {
+  /** The row's title and line. */
+  children: ReactNode;
+  value?: ReactNode;
+};
+
+/** A row that opens more: its text, its value (under the text where they do
+ *  not fit side by side), then the arrow that says so. */
+export const LinkRowFrame = ({ children, value }: LinkRowFrameProps) => (
+  <>
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-0.5">
+      {children}
+      {value !== undefined && (
+        <span
+          className="text-muted-foreground max-w-full min-w-0 text-sm wrap-anywhere tabular-nums"
+          data-slot="rows-value"
+        >
+          {value}
+        </span>
+      )}
+    </span>
+    <DirectionalIcon
+      className="text-muted-foreground size-4 shrink-0"
+      icon={ChevronRightIcon}
+    />
+  </>
+);

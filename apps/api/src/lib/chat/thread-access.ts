@@ -5,6 +5,7 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import {
   CHAT_RUN_TARGET_KIND,
+  type ChatLocalRunApprovalCeiling,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -22,9 +23,16 @@ import {
 
 import { member, user as authUser } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { chatThreads, chatThreadShares, workspaces } from "@/api/db/schema";
+import {
+  chatThreads,
+  chatThreadShares,
+  organizationSettings,
+  workspaces,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { localRunApprovalCeilingOf } from "@/api/lib/chat/local-run-approval-ceiling";
+import { chatRunTargetOf } from "@/api/lib/chat/run-target";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -325,30 +333,59 @@ export const refuseComputerWhileCoworking = (
     ? Result.err(localRunUnavailableWhileCoworkingError())
     : Result.ok(undefined);
 
+export type LockedChatThread = {
+  /** The most the thread's organization lets a turn do. */
+  approvalCeiling: ChatLocalRunApprovalCeiling;
+  contextMode: ChatThreadContextMode;
+  /** Where the thread runs its turns now. */
+  runTarget: ChatRunTarget;
+};
+
 /**
- * The thread's context mode as it stands, for a writer who holds the thread
- * lock: a send planned in one mode is accepted only while the thread is still
- * in it, so a first share that commits between the send's read and its
- * acceptance does not let a turn planned with personal context run in a
- * shared thread. The owner sees every share and a co-worker their own, so
- * either reads the same answer.
+ * What a send was planned on as it stands, for a writer who holds the thread
+ * lock; `null` for a thread that is gone. A send planned in one context mode is
+ * accepted only while the thread is still in it, so a first share that commits
+ * between the send's read and its acceptance does not let a turn planned with
+ * personal context run in a shared thread. The owner sees every share and a
+ * co-worker their own, so either reads the same answer.
  */
-export const lockedChatThreadContextModeOnTx = async ({
+export const lockedChatThreadOnTx = async ({
   threadId,
   tx,
 }: {
   threadId: SafeId<"chatThread">;
   tx: Pick<Transaction, "select">;
-}): Promise<ChatThreadContextMode> =>
-  (
+}): Promise<LockedChatThread | null> => {
+  const thread = (
     await tx
-      .select({ shared: chatThreadSharedColumn() })
+      .select({
+        chatCloudApprovals: chatThreads.chatCloudApprovals,
+        chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+        localRunMaxApprovalMode: organizationSettings.localRunMaxApprovalMode,
+        shared: chatThreadSharedColumn(),
+      })
       .from(chatThreads)
+      .leftJoin(
+        organizationSettings,
+        eq(organizationSettings.organizationId, chatThreads.organizationId),
+      )
       .where(eq(chatThreads.id, threadId))
       .limit(1)
-  ).at(0)?.shared === true
-    ? CHAT_THREAD_CONTEXT_MODE.shared
-    : CHAT_THREAD_CONTEXT_MODE.private;
+  ).at(0);
+  if (thread === undefined) {
+    return null;
+  }
+  const { localRunMaxApprovalMode } = thread;
+  return {
+    approvalCeiling: localRunApprovalCeilingOf(
+      localRunMaxApprovalMode === null ? null : { localRunMaxApprovalMode },
+    ),
+    contextMode: thread.shared
+      ? CHAT_THREAD_CONTEXT_MODE.shared
+      : CHAT_THREAD_CONTEXT_MODE.private,
+    runTarget: chatRunTargetOf(thread),
+  };
+};
 
 type ReadChatThreadScopeOptions = {
   reader: ChatThreadReader;

@@ -4,6 +4,7 @@ import {
   CHAT_QUEUE_ERROR_CODE,
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 
 import { queueDispositionOfRefusal } from "@/api/handlers/chat/queue/chat-queue-drain";
 import { status } from "@/api/http/status";
@@ -15,6 +16,17 @@ describe("a refused queued send", () => {
         queueDispositionOfRefusal(status(code, { message: "busy" })),
       ).toEqual({ type: "retry-later" });
     }
+  });
+
+  test("is placed again once its organization lowered the limit below it", () => {
+    expect(
+      queueDispositionOfRefusal(
+        status(403, {
+          code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
+          message: "Above the organization's limit",
+        }),
+      ),
+    ).toEqual({ type: "place-changed" });
   });
 
   test("waits for the member on the usage limit", () => {

@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { organizationOptions } from "@/lib/organization/queries";
-import { pageTitle } from "@/lib/page-title";
 import { ensureRouteQueryData } from "@/lib/react-query";
-import { routePresentation } from "@/routes/-route-presentation";
+import {
+  settingsPageTitle,
+  settingsPresentation,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 
 import { OrganizationGeneralPage } from "./-organization.general.page";
 import { OrganizationGeneralPending } from "./-organization.general.pending";
@@ -12,11 +14,7 @@ export const Route = createFileRoute(
   "/_protected/settings/organization/general",
 )({
   staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "admin.general",
-      to: "/settings/organization/general",
-    }),
+    presentation: settingsPresentation("/settings/organization/general"),
   },
   loader: async ({ context }) => {
     await ensureRouteQueryData(
@@ -24,7 +22,9 @@ export const Route = createFileRoute(
       organizationOptions(context.user.activeOrganizationId),
     );
   },
-  head: () => ({ meta: [{ title: pageTitle("admin.general") }] }),
+  head: () => ({
+    meta: [{ title: settingsPageTitle("/settings/organization/general") }],
+  }),
   component: OrganizationGeneralPage,
   pendingComponent: OrganizationGeneralPending,
 });

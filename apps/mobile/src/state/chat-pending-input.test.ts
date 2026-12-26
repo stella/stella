@@ -16,6 +16,7 @@ import {
   CHAT_SEND_WAIT,
   CHAT_TURN_STEERING,
 } from "@stll/api-contract/chat-send-intent";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner-answers";
 
 import type { Fetch } from "@/connection/http";
@@ -129,10 +130,12 @@ const storedPage = (recordedExchange: RecordedExchange) => {
 const pendingOfPage = (
   recordedExchange: RecordedExchange,
   runTarget?: unknown,
+  turnApprovals: DesktopRunnerApprovalMode | null = null,
 ): PendingInput | null =>
   pendingInputOf({
     message: storedPage(recordedExchange).messages.at(-1),
     runTarget,
+    turnApprovals,
   });
 
 const answerable = (pending: PendingInput | null) => {
@@ -192,6 +195,22 @@ const THREAD_ID = "00000000-0000-7000-8000-000000000002";
 
 describe("a turn waiting for an approval", () => {
   const deny = recorded("deny");
+
+  test.each([
+    { placed: "plan", goes: "plan" },
+    { placed: "ask", goes: "ask" },
+    // The phone reads no limit of the organization's, so Ask is its most.
+    { placed: "full_auto", goes: "ask" },
+    { placed: null, goes: "ask" },
+  ] as const)(
+    "placed at $placed is answered at $goes in a chat raised since",
+    ({ goes, placed }) => {
+      const raised = { kind: "cloud", approvals: "full_auto" };
+      expect(
+        answerable(pendingOfPage(exchange(deny, 0), raised, placed)).runTarget,
+      ).toEqual({ kind: "cloud", approvals: goes });
+    },
+  );
 
   test("is read from the stored thread with the call it asks to run", () => {
     const pending = answerable(pendingOfPage(exchange(deny, 0)));
