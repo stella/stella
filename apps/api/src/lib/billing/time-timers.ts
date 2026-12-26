@@ -200,7 +200,7 @@ const changeLockedTimerState = async ({
         status: 409,
         code: "timer_original_entry_changed",
         message: "The original timer entry has changed",
-        hint: "The entry this timer runs on was submitted or approved. Confirm or discard the timer instead of resuming it.",
+        hint: "The entry this timer runs on was submitted or approved. Review that entry, then discard the timer.",
       }),
     );
   }

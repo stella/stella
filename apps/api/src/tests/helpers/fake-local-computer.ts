@@ -8,6 +8,7 @@ import {
   harnessSessionId,
   type HarnessToolCall,
 } from "@stll/agent-engine";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import {
   CHAT_TURN_STEERING,
   type ChatTurnSteering,
@@ -94,6 +95,8 @@ export const createComputer = () => {
     runBell.ring(RUNNER_RUN_ID);
     return event;
   };
+  let openDocument: ChatLocalRunDocument | null = null;
+  const documentCalls: string[] = [];
   const askedCalls: Parameters<
     LocalRunContext["control"]["recordAskedCall"]
   >[0][] = [];
@@ -116,7 +119,12 @@ export const createComputer = () => {
         approvedFolderIds: [],
       }),
     readChatRunSession: async () => Result.ok({ type: "fresh" }),
-    startRun: async () => Result.ok({ type: "assigned", runId: RUNNER_RUN_ID }),
+    startRun: async (input) => {
+      openDocument = input.openDocument ?? openDocument;
+      return Result.ok({ type: "assigned", runId: RUNNER_RUN_ID });
+    },
+    readRunDocument: async () => Result.ok(openDocument),
+    listOpenDocumentCalls: async () => Result.ok([...documentCalls]),
     readEvents: async ({ afterSeq }) =>
       Result.ok({
         items: stored.filter(({ seq }) => seq > afterSeq),
@@ -244,6 +252,15 @@ export const createComputer = () => {
         outcome: ending,
         harnessSessionId: null,
       }));
+    },
+    /** The run asks for a change to its open document. */
+    askForChange: (callId: string) => {
+      documentCalls.push(callId);
+      runBell.ring(RUNNER_RUN_ID);
+    },
+    /** What the run's row says its document is. */
+    bindDocument: (document: ChatLocalRunDocument) => {
+      openDocument = document;
     },
     /** What the gateway's sweep does to the run's row. */
     moveTo: (next: DesktopRunnerRunView["state"]) => {

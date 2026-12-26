@@ -25,7 +25,10 @@ import { sanitizeOutputCredentials } from "@/api/lib/observability/credential-te
 /** A run holds at most this many app calls; later calls show no app. */
 export const MAX_APP_CALLS_PER_RUN = 16;
 
-const toStableInput = (value: unknown): StableStringifyInput => {
+const toStableInput = (
+  value: unknown,
+  textOf: (text: string) => string,
+): StableStringifyInput => {
   if (
     value === null ||
     typeof value === "boolean" ||
@@ -34,15 +37,15 @@ const toStableInput = (value: unknown): StableStringifyInput => {
     return value;
   }
   if (typeof value === "string") {
-    return sanitizeOutputCredentials(value);
+    return textOf(value);
   }
   if (Array.isArray(value)) {
-    return value.map(toStableInput);
+    return value.map((child) => toStableInput(child, textOf));
   }
   if (typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).flatMap(([key, child]) =>
-        child === undefined ? [] : [[key, toStableInput(child)]],
+        child === undefined ? [] : [[key, toStableInput(child, textOf)]],
       ),
     );
   }
@@ -56,7 +59,15 @@ const toStableInput = (value: unknown): StableStringifyInput => {
  * credentials in it, so both sides are hashed without them.
  */
 export const appCallArgumentsHash = (args: unknown): string =>
-  sha256Hex(stableStringify(toStableInput(args)));
+  sha256Hex(stableStringify(toStableInput(args, sanitizeOutputCredentials)));
+
+/**
+ * What identifies a change the server itself received and carries out: two
+ * that differ in any text are two changes. It holds the texts themselves, so
+ * only a keyed hash of it is stored.
+ */
+export const exactArgumentsText = (args: unknown): string =>
+  stableStringify(toStableInput(args, (text) => text));
 
 type RecordAppCallOptions = {
   owner: RunOwner;

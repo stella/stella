@@ -2,13 +2,17 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { newNotificationRealtimeEvent } from "@stll/api-contract";
+
 import { resultTx } from "@/api/db/safe-db";
 import { comments } from "@/api/db/schema";
 import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { readTaskCommentInboxes } from "@/api/lib/entities/comments/audience";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { broadcastToUser } from "@/api/lib/sse";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
@@ -46,7 +50,7 @@ const deleteTaskComment = createSafeHandler(
     user,
     workspaceId,
   }) {
-    yield* Result.await(
+    const inboxes = yield* Result.await(
       resultTx(safeDb, async (tx) => {
         // Before the comment's row lock: a hold keeps the words as they are.
         const hold = await requireNoHold({
@@ -57,6 +61,11 @@ const deleteTaskComment = createSafeHandler(
         if (hold.isErr()) {
           return Result.err(legalHoldRefusal(hold.error));
         }
+        const concerned = await readTaskCommentInboxes(tx, {
+          commentId,
+          organizationId: session.activeOrganizationId,
+          workspaceId,
+        });
         const deleted = await tx
           .delete(comments)
           .where(
@@ -83,9 +92,17 @@ const deleteTaskComment = createSafeHandler(
           resourceId: taskId,
           metadata: { kind: "task", change: "comment-deleted", commentId },
         });
-        return Result.ok({ id: commentId });
+        return Result.ok(concerned);
       }),
     );
+    // Its notifications went with it, so their inboxes are read again.
+    for (const userId of inboxes) {
+      broadcastToUser(
+        userId,
+        session.activeOrganizationId,
+        newNotificationRealtimeEvent(),
+      );
+    }
     return Result.ok({ id: commentId });
   },
 );

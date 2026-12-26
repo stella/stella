@@ -143,6 +143,7 @@
       "durationSummary": "Odpracováno {elapsed} · fakturováno {billedMinutes} min",
       "matterInaccessible": "Vyberte spis, ke kterému máte přístup.",
       "narrativeRequired": "Před potvrzením času přidejte popis.",
+      "originalEntryChanged": "Časový záznam propojený s tímto časovačem se změnil. Zkontrolujte ho a potom časovač zahoďte.",
       "pause": "Pozastavit",
       "periodLocked": "Tento měsíc je uzamčený. Požádejte správce o jeho odemčení.",
       "resume": "Pokračovat",

@@ -1,0 +1,5 @@
+{
+  "id": "hadolint",
+  "type": "full",
+  "check": ["bash", "scripts/check-hadolint.sh"]
+}

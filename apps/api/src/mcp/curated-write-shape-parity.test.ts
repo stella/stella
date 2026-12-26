@@ -111,6 +111,10 @@ const CURATED_WRITE_CAPABILITIES = {
     noCapabilityReason:
       "This native tool owns the memories the assistant saves; Settings creates the member's own.",
   },
+  suggest_changes: {
+    noCapabilityReason:
+      "This native tool asks the page showing a run's open document to place suggestions; the page stores them through its own route.",
+  },
   submit_feedback: {
     noCapabilityReason:
       "This native tool submits feedback to an external service.",

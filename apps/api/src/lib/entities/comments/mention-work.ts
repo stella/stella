@@ -73,6 +73,7 @@ export const taskCommentMentionWork = defineOwedWork(
         entityType: "task",
         entityId: person.taskId,
         workspaceId,
+        commentId,
         organizationId,
         userId: brandPersistedUserId(person.userId),
         idempotencyKey: `mention:${commentId}`,

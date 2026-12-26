@@ -15,7 +15,9 @@ import {
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_STEER_EVENT,
+  CHAT_RUN_TARGET_SOURCE,
   type ChatLocalRunQuestion,
 } from "@stll/api-contract/chat-run-target";
 import type { ChatMemberSendAction } from "@stll/api-contract/chat-send-intent";
@@ -834,6 +836,8 @@ const serveThread = ({
         access: { type: "owner", sharing: "private" },
         threadExists: page.messages.length > 0,
         usedAnonymization: false,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        runTargetSource: CHAT_RUN_TARGET_SOURCE.chat,
         webSearchAvailable: false,
         webSearchEnabled: false,
       });
