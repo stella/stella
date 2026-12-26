@@ -187,6 +187,30 @@ const metroReady = async (
   return await metroReady(port, deadline);
 };
 
+// /status is available before Expo has produced the first iOS manifest or
+// transformed the bundle. Do that work outside the client's launch deadline.
+export const prepareIosBundle = async (port: number) => {
+  const origin = `http://127.0.0.1:${String(port)}`;
+  const signal = AbortSignal.timeout(300_000);
+  const manifest = await fetch(origin, {
+    headers: { accept: "application/expo+json", "expo-platform": "ios" },
+    signal,
+  });
+  const result = v.safeParse(
+    v.object({ launchAsset: v.object({ url: v.string() }) }),
+    await manifest.json(),
+  );
+  if (!manifest.ok || !result.success) {
+    return false;
+  }
+  const asset = new URL(result.output.launchAsset.url);
+  const endpoint = new URL(origin);
+  endpoint.pathname = asset.pathname;
+  endpoint.search = asset.search;
+  const bundle = await fetch(endpoint, { signal });
+  return bundle.ok && (await bundle.arrayBuffer()).byteLength > 0;
+};
+
 const fail = (message: string) => {
   process.stderr.write(`${message}\n`);
   return 1;
@@ -334,7 +358,15 @@ export const runSimulator = async (
     `Starting Metro on port ${String(port)}; the app signs in to ${server.value}.\n`,
   );
   const metro = Bun.spawn(
-    ["bunx", "--bun", "expo", "start", "--dev-client", "--port", String(port)],
+    [
+      ...(journey
+        ? ["node", "node_modules/expo/bin/cli"]
+        : ["bunx", "--bun", "expo"]),
+      "start",
+      "--dev-client",
+      "--port",
+      String(port),
+    ],
     {
       cwd: APP_ROOT,
       env: {
@@ -382,6 +414,11 @@ export const runSimulator = async (
   ]);
   if (journey) {
     try {
+      const prepared = await Result.tryPromise(() => prepareIosBundle(port));
+      if (!Result.isOk(prepared) || !prepared.value) {
+        return fail("Metro did not serve the iOS launch bundle.");
+      }
+      process.stdout.write("Metro served the iOS launch bundle.\n");
       const signedIn = await runVisibly([
         "maestro",
         "--device",

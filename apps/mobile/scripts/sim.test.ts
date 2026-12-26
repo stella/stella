@@ -4,6 +4,7 @@ import {
   chooseSimulator,
   developmentClientUrl,
   deviceArgument,
+  prepareIosBundle,
   serverUrl,
 } from "./sim";
 import type { SimulatorListing } from "./sim";
@@ -113,4 +114,41 @@ describe("the server the app signs in to", () => {
       "bun run agent:up",
     );
   });
+});
+
+test("iOS readiness requests the advertised bundle and rejects a transform failure", async () => {
+  const requests: string[] = [];
+  let ready = false;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+      requests.push(url.pathname + url.search);
+      if (request.headers.get("expo-platform") === "ios") {
+        return Response.json({
+          launchAsset: { url: new URL("/entry.bundle?platform=ios", url).href },
+        });
+      }
+      return ready
+        ? new Response("app()")
+        : new Response("failed", { status: 500 });
+    },
+  });
+  try {
+    if (server.port === undefined) {
+      expect.unreachable("The fixture needs a TCP port");
+    }
+    expect(await prepareIosBundle(server.port)).toBe(false);
+    ready = true;
+    expect(await prepareIosBundle(server.port)).toBe(true);
+    expect(requests).toEqual([
+      "/",
+      "/entry.bundle?platform=ios",
+      "/",
+      "/entry.bundle?platform=ios",
+    ]);
+  } finally {
+    await server.stop(true);
+  }
 });
