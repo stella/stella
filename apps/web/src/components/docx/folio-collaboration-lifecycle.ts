@@ -40,39 +40,59 @@ type RoomAccess = "editable" | "readOnly";
 type SeedReceipt = "pending" | "submitted" | "acknowledged";
 
 /**
- * Facts that hold beside the connection's phase. Every combination is valid,
- * and each keeps its value while the connection drops and returns.
+ * A room the server has not accepted this connection to. What the connection
+ * may do there is unknown, so there is no access to read.
  */
-type RoomSession = {
+type UngrantedSession = {
+  /** Contents that came before the grant are shown once it arrives. */
+  contents: "missing" | "held";
+  room: FolioCollaborationRoom;
+  seedReceipt: SeedReceipt;
+};
+
+/**
+ * A room the server granted access to. Both facts hold beside the phase and
+ * keep their value while the connection drops and returns.
+ */
+type GrantedSession = {
   access: RoomAccess;
   room: FolioCollaborationRoom;
   seedReceipt: SeedReceipt;
 };
 
-/** The phase a rejoin returns to once it settles. */
-type RejoinResumePhase = "connecting" | "authenticated" | "reconnecting";
+/** The phases a room can be in without a connection. */
+type OfflinePhase =
+  | { phase: "connecting"; session: UngrantedSession }
+  /**
+   * The server refused the first connection. The provider still retries, and
+   * the refusal stays shown until a retry is accepted.
+   */
+  | { phase: "refused"; message: string; session: UngrantedSession }
+  /** Accepted, but the editor has never held the room's contents. */
+  | { phase: "authenticated"; session: GrantedSession }
+  /** Offline with the room's contents on screen. */
+  | { phase: "reconnecting"; session: GrantedSession };
+
+type LivePhase = OfflinePhase | { phase: "synced"; session: GrantedSession };
+
+/**
+ * Disconnected on purpose while the join endpoint is asked again. The provider
+ * connects only over a closed socket, so both have to happen before the room
+ * goes back to `offline`.
+ */
+type RejoiningPhase = {
+  phase: "rejoining";
+  awaits: "join" | "joinAndSocketClose" | "socketClose";
+  offline: OfflinePhase;
+};
 
 export type RoomLifecycle =
   /** The join and the seed download; there is no room yet. */
   | { phase: "preparing" }
-  /** The server has not accepted this connection yet. */
-  | { phase: "connecting"; session: RoomSession }
-  /**
-   * The server refused the first connection. The provider still retries, so
-   * a later attempt may be accepted.
-   */
-  | { phase: "refused"; message: string; session: RoomSession }
-  /** Accepted, but the editor has never held the room's contents. */
-  | { phase: "authenticated"; session: RoomSession }
-  | { phase: "synced"; session: RoomSession }
-  /** Offline with the room's contents on screen. */
-  | { phase: "reconnecting"; session: RoomSession }
-  /** Disconnected on purpose while the join endpoint is asked again. */
-  | {
-      phase: "rejoining";
-      resume: RejoinResumePhase;
-      session: RoomSession;
-    }
+  | LivePhase
+  | RejoiningPhase
+  /** Terminal: the last document stays readable, and nothing changes it. */
+  | { phase: "viewOnly"; room: FolioCollaborationRoom }
   /** Terminal: the room failed and this connection never returns to it. */
   | { phase: "ended"; message: string }
   /** Terminal: the hook left the room. */
@@ -80,254 +100,314 @@ export type RoomLifecycle =
 
 export const ROOM_PREPARING: RoomLifecycle = { phase: "preparing" };
 
+/** The provider's socket when a rejoin starts. */
+export type RoomSocket = "closed" | "open";
+
 export type RoomLifecycleEvent =
   | {
       type: "opened";
-      connection: "connecting" | "synced";
+      contents: "missing" | "held";
       room: FolioCollaborationRoom;
       seedReceipt: "pending" | "acknowledged";
     }
   | { type: "authenticated"; access: RoomAccess }
-  | { type: "authenticationFailed"; message: string }
+  | { type: "authenticationFailed"; message: string; socket: RoomSocket }
   | { type: "synced" }
   | { type: "connectionLost" }
+  /** The provider would open a new socket if it were asked to. */
+  | { type: "socketClosed" }
   | { type: "accessRevoked" }
   | { type: "seedSubmitted" }
   | { type: "seedAcknowledged" }
-  | { type: "rejoinRequired" }
-  | { type: "rejoinDenied" }
-  | { type: "rejoinFailed" }
-  | { type: "rejoined"; seedReceipt: "pending" | "acknowledged" }
+  | { type: "rejoinRequired"; socket: RoomSocket }
+  /** The join endpoint refused, or failed in a way no retry repairs. */
+  | { type: "rejoinFailed"; message: string }
+  /** The room as it was: the server seeded it, or it would be a new one. */
+  | { type: "rejoined" }
   | { type: "failed"; message: string }
   | { type: "disposed" };
 
-type LifecycleWithSession = Extract<RoomLifecycle, { session: RoomSession }>;
+const holdContents = (
+  session: UngrantedSession,
+  contents: UngrantedSession["contents"],
+): UngrantedSession =>
+  session.contents === contents
+    ? session
+    : { contents, room: session.room, seedReceipt: session.seedReceipt };
 
-/** The same phase with other session facts. */
-const withSession = (
-  state: LifecycleWithSession,
-  session: RoomSession,
-): LifecycleWithSession => {
+const goOffline = (state: LivePhase): OfflinePhase => {
   switch (state.phase) {
-    case "connecting":
-      return { phase: "connecting", session };
-    case "refused":
-      return { phase: "refused", message: state.message, session };
+    case "connecting": {
+      const session = holdContents(state.session, "missing");
+      return session === state.session
+        ? state
+        : { phase: "connecting", session };
+    }
+    case "refused": {
+      const session = holdContents(state.session, "missing");
+      return session === state.session
+        ? state
+        : { phase: "refused", message: state.message, session };
+    }
     case "authenticated":
-      return { phase: "authenticated", session };
-    case "synced":
-      return { phase: "synced", session };
     case "reconnecting":
-      return { phase: "reconnecting", session };
-    case "rejoining":
-      return { phase: "rejoining", resume: state.resume, session };
+      return state;
+    case "synced":
+      return { phase: "reconnecting", session: state.session };
     default:
       state satisfies never;
       return panic("Unhandled collaboration room phase");
   }
 };
 
-const withAccess = (
-  state: LifecycleWithSession,
-  access: RoomAccess,
-): LifecycleWithSession =>
-  state.session.access === access
-    ? state
-    : withSession(state, {
-        access,
-        room: state.session.room,
-        seedReceipt: state.session.seedReceipt,
-      });
+const grantAccess = (state: LivePhase, access: RoomAccess): LivePhase => {
+  switch (state.phase) {
+    case "connecting":
+    case "refused": {
+      const { contents, room, seedReceipt } = state.session;
+      return {
+        phase: contents === "held" ? "synced" : "authenticated",
+        session: { access, room, seedReceipt },
+      };
+    }
+    case "authenticated":
+    case "reconnecting":
+    case "synced":
+      return state.session.access === access
+        ? state
+        : {
+            phase: state.phase,
+            session: {
+              access,
+              room: state.session.room,
+              seedReceipt: state.session.seedReceipt,
+            },
+          };
+    default:
+      state satisfies never;
+      return panic("Unhandled collaboration room phase");
+  }
+};
 
-const withSeedReceipt = (
-  state: LifecycleWithSession,
+/** Access can only be taken from a connection that was given it. */
+const revokeAccess = (state: LivePhase): LivePhase => {
+  switch (state.phase) {
+    case "connecting":
+    case "refused":
+      return state;
+    case "authenticated":
+    case "reconnecting":
+    case "synced":
+      return grantAccess(state, "readOnly");
+    default:
+      state satisfies never;
+      return panic("Unhandled collaboration room phase");
+  }
+};
+
+const syncContents = (state: LivePhase): LivePhase => {
+  switch (state.phase) {
+    case "connecting": {
+      const session = holdContents(state.session, "held");
+      return session === state.session
+        ? state
+        : { phase: "connecting", session };
+    }
+    case "refused": {
+      const session = holdContents(state.session, "held");
+      return session === state.session
+        ? state
+        : { phase: "refused", message: state.message, session };
+    }
+    case "authenticated":
+    case "reconnecting":
+      return { phase: "synced", session: state.session };
+    case "synced":
+      return state;
+    default:
+      state satisfies never;
+      return panic("Unhandled collaboration room phase");
+  }
+};
+
+const setSeedReceipt = (
+  state: LivePhase,
   seedReceipt: SeedReceipt,
-): LifecycleWithSession =>
-  state.session.seedReceipt === seedReceipt
-    ? state
-    : withSession(state, {
-        access: state.session.access,
+): LivePhase => {
+  if (state.session.seedReceipt === seedReceipt) {
+    return state;
+  }
+  switch (state.phase) {
+    case "connecting":
+    case "refused": {
+      const session = {
+        contents: state.session.contents,
         room: state.session.room,
         seedReceipt,
-      });
-
-/** The phase once the connection is gone; what was reached before stays. */
-const offlinePhase = (state: LifecycleWithSession): RejoinResumePhase => {
-  switch (state.phase) {
-    case "connecting":
-    case "refused":
-      return "connecting";
-    case "authenticated":
-      return "authenticated";
-    case "synced":
-    case "reconnecting":
-      return "reconnecting";
-    case "rejoining":
-      return state.resume;
-    default:
-      state satisfies never;
-      return panic("Unhandled collaboration room phase");
-  }
-};
-
-const loseConnection = (state: LifecycleWithSession): LifecycleWithSession => {
-  const phase = offlinePhase(state);
-  return state.phase === "rejoining" || state.phase === phase
-    ? state
-    : { phase, session: state.session };
-};
-
-const startRejoin = (state: LifecycleWithSession): LifecycleWithSession =>
-  state.phase === "rejoining"
-    ? state
-    : {
-        phase: "rejoining",
-        resume: offlinePhase(state),
-        session: state.session,
       };
-
-const settleRejoin = (state: LifecycleWithSession): LifecycleWithSession =>
-  state.phase === "rejoining"
-    ? { phase: state.resume, session: state.session }
-    : state;
-
-const acceptConnection = (
-  state: LifecycleWithSession,
-): LifecycleWithSession => {
-  switch (state.phase) {
-    case "connecting":
-    case "refused":
-      return { phase: "authenticated", session: state.session };
+      return state.phase === "refused"
+        ? { phase: "refused", message: state.message, session }
+        : { phase: "connecting", session };
+    }
     case "authenticated":
-    case "synced":
     case "reconnecting":
-      return state;
-    case "rejoining":
-      // The rejoin replaces this connection, so only the grant counts.
-      return state.resume === "connecting"
-        ? {
-            phase: "rejoining",
-            resume: "authenticated",
-            session: state.session,
-          }
-        : state;
+    case "synced":
+      return {
+        phase: state.phase,
+        session: {
+          access: state.session.access,
+          room: state.session.room,
+          seedReceipt,
+        },
+      };
     default:
       state satisfies never;
       return panic("Unhandled collaboration room phase");
   }
 };
+
+const startRejoin = (state: LivePhase, socket: RoomSocket): RejoiningPhase => ({
+  phase: "rejoining",
+  awaits: socket === "closed" ? "join" : "joinAndSocketClose",
+  offline: goOffline(state),
+});
 
 const refuseConnection = (
-  state: LifecycleWithSession,
-  message: string,
-): LifecycleWithSession => {
+  state: LivePhase,
+  { message, socket }: { message: string; socket: RoomSocket },
+): LivePhase | RejoiningPhase => {
   switch (state.phase) {
     case "connecting":
-    case "refused":
       return { phase: "refused", message, session: state.session };
+    case "refused":
+      return state.message === message
+        ? state
+        : { phase: "refused", message, session: state.session };
     case "authenticated":
-    case "synced":
     case "reconnecting":
+    case "synced":
       // Accepted before: the grant went stale, and a new join renews it.
-      return startRejoin(state);
-    case "rejoining":
-      return state;
+      return startRejoin(state, socket);
     default:
       state satisfies never;
       return panic("Unhandled collaboration room phase");
   }
 };
 
-const syncConnection = (state: LifecycleWithSession): LifecycleWithSession => {
-  if (state.phase === "rejoining") {
-    return state.resume === "reconnecting"
-      ? state
-      : {
-          phase: "rejoining",
-          resume: "reconnecting",
-          session: state.session,
-        };
-  }
-  return state.phase === "synced"
-    ? state
-    : { phase: "synced", session: state.session };
-};
-
-const transitionSession = (
-  state: LifecycleWithSession,
+/** Events that come before the room opened have no room to change. */
+const transitionPreparing = (
+  state: Extract<RoomLifecycle, { phase: "preparing" }>,
   event: RoomLifecycleEvent,
-): RoomLifecycle => {
+): RoomLifecycle =>
+  event.type === "opened"
+    ? {
+        phase: "connecting",
+        session: {
+          contents: event.contents,
+          room: event.room,
+          seedReceipt: event.seedReceipt,
+        },
+      }
+    : state;
+
+type RoomEvent = Exclude<
+  RoomLifecycleEvent,
+  { type: "opened" | "failed" | "disposed" }
+>;
+
+/** What an event of the connection does to a room, joined again or not. */
+const transitionLive = (
+  state: LivePhase,
+  event: RoomEvent,
+): LivePhase | RejoiningPhase => {
   switch (event.type) {
-    case "opened":
-      return panic("The collaboration room is already open");
     case "authenticated":
-      return withAccess(acceptConnection(state), event.access);
+      return grantAccess(state, event.access);
     case "authenticationFailed":
-      return refuseConnection(state, event.message);
+      return refuseConnection(state, event);
     case "synced":
-      return syncConnection(state);
+      return syncContents(state);
     case "connectionLost":
-      return loseConnection(state);
+      return goOffline(state);
     case "accessRevoked":
-      return withAccess(state, "readOnly");
+      return revokeAccess(state);
     case "seedSubmitted":
       return state.session.seedReceipt === "pending"
-        ? withSeedReceipt(state, "submitted")
+        ? setSeedReceipt(state, "submitted")
         : state;
     case "seedAcknowledged":
-      return withSeedReceipt(state, "acknowledged");
+      return setSeedReceipt(state, "acknowledged");
     case "rejoinRequired":
-      return startRejoin(state);
-    case "rejoinDenied":
-      return withAccess(settleRejoin(state), "readOnly");
+      return startRejoin(state, event.socket);
+    case "socketClosed":
     case "rejoinFailed":
-      return settleRejoin(state);
     case "rejoined":
-      // A receipt already on its way outlives the rejoin.
-      return event.seedReceipt === "acknowledged"
-        ? withSeedReceipt(settleRejoin(state), "acknowledged")
-        : settleRejoin(state);
-    case "failed":
-      return { phase: "ended", message: event.message };
-    case "disposed":
-      return { phase: "disposed" };
+      return state;
     default:
       event satisfies never;
       return panic("Unhandled collaboration room event");
   }
 };
 
-/** Before the room opens, only its opening, a failure and leaving count. */
-const transitionPreparing = (
-  state: Extract<RoomLifecycle, { phase: "preparing" }>,
-  event: RoomLifecycleEvent,
+/** A room whose join is over keeps its document, if it ever showed one. */
+const endRejoin = (offline: OfflinePhase, message: string): RoomLifecycle =>
+  offline.phase === "reconnecting"
+    ? { phase: "viewOnly", room: offline.session.room }
+    : { phase: "ended", message };
+
+const withOffline = (
+  state: RejoiningPhase,
+  offline: OfflinePhase,
+): RejoiningPhase =>
+  offline === state.offline
+    ? state
+    : { phase: "rejoining", awaits: state.awaits, offline };
+
+const transitionRejoining = (
+  state: RejoiningPhase,
+  event: RoomEvent,
 ): RoomLifecycle => {
   switch (event.type) {
-    case "opened":
-      return {
-        phase: event.connection,
-        session: {
-          access: "editable",
-          room: event.room,
-          seedReceipt: event.seedReceipt,
-        },
-      };
-    case "failed":
-      return { phase: "ended", message: event.message };
-    case "disposed":
-      return { phase: "disposed" };
-    case "authenticated":
     case "authenticationFailed":
+    case "rejoinRequired":
+      return state;
+    case "rejoinFailed":
+      return endRejoin(state.offline, event.message);
+    case "rejoined": {
+      const offline = goOffline(setSeedReceipt(state.offline, "acknowledged"));
+      return state.awaits === "join"
+        ? offline
+        : withOffline(
+            state.awaits === "socketClose"
+              ? state
+              : {
+                  phase: "rejoining",
+                  awaits: "socketClose",
+                  offline: state.offline,
+                },
+            offline,
+          );
+    }
+    case "socketClosed":
+      if (state.awaits === "join") {
+        return state;
+      }
+      return state.awaits === "socketClose"
+        ? state.offline
+        : { phase: "rejoining", awaits: "join", offline: state.offline };
+    case "authenticated":
     case "synced":
     case "connectionLost":
     case "accessRevoked":
     case "seedSubmitted":
-    case "seedAcknowledged":
-    case "rejoinRequired":
-    case "rejoinDenied":
-    case "rejoinFailed":
-    case "rejoined":
-      return state;
+    case "seedAcknowledged": {
+      // The socket being closed may still deliver: its facts count, but the
+      // room stays offline.
+      const next = transitionLive(state.offline, event);
+      return next.phase === "rejoining"
+        ? panic("A rejoin cannot start within another")
+        : withOffline(state, goOffline(next));
+    }
     default:
       event satisfies never;
       return panic("Unhandled collaboration room event");
@@ -342,29 +422,51 @@ export const transitionRoomLifecycle = (
   state: RoomLifecycle,
   event: RoomLifecycleEvent,
 ): RoomLifecycle => {
+  if (state.phase === "disposed" || event.type === "disposed") {
+    return state.phase === "disposed" ? state : { phase: "disposed" };
+  }
+  if (isRoomOver(state)) {
+    return state;
+  }
+  if (event.type === "failed") {
+    return { phase: "ended", message: event.message };
+  }
+  if (state.phase === "preparing") {
+    return transitionPreparing(state, event);
+  }
+  if (event.type === "opened") {
+    return panic("The collaboration room is already open");
+  }
+  return state.phase === "rejoining"
+    ? transitionRejoining(state, event)
+    : transitionLive(state, event);
+};
+
+type TerminalPhase = Extract<
+  RoomLifecycle,
+  { phase: "disposed" | "ended" | "viewOnly" }
+>;
+
+/** Whether the connection is over for good. */
+export const isRoomOver = (state: RoomLifecycle): state is TerminalPhase => {
   switch (state.phase) {
+    case "disposed":
+    case "ended":
+    case "viewOnly":
+      return true;
     case "preparing":
-      return transitionPreparing(state, event);
     case "connecting":
     case "refused":
     case "authenticated":
     case "synced":
     case "reconnecting":
     case "rejoining":
-      return transitionSession(state, event);
-    case "ended":
-      return event.type === "disposed" ? { phase: "disposed" } : state;
-    case "disposed":
-      return state;
+      return false;
     default:
       state satisfies never;
       return panic("Unhandled collaboration room phase");
   }
 };
-
-/** Whether the connection is over for good. */
-export const isRoomOver = (state: RoomLifecycle): boolean =>
-  state.phase === "ended" || state.phase === "disposed";
 
 /** Whether the room still needs this editor to report its first state. */
 export const awaitsSeedReceipt = (state: RoomLifecycle): boolean => {
@@ -374,9 +476,11 @@ export const awaitsSeedReceipt = (state: RoomLifecycle): boolean => {
     case "authenticated":
     case "synced":
     case "reconnecting":
-    case "rejoining":
       return state.session.seedReceipt === "pending";
+    case "rejoining":
+      return state.offline.session.seedReceipt === "pending";
     case "preparing":
+    case "viewOnly":
     case "ended":
     case "disposed":
       return false;
@@ -388,7 +492,7 @@ export const awaitsSeedReceipt = (state: RoomLifecycle): boolean => {
 
 /** What the document shows; a view-only room stays so while it reconnects. */
 const shownRoomState = (
-  { access, room, seedReceipt }: RoomSession,
+  { access, room, seedReceipt }: GrantedSession,
   connection: "reconnecting" | "synced",
 ): FolioCollaborationRoomState => {
   if (seedReceipt !== "acknowledged" || access === "readOnly") {
@@ -410,13 +514,12 @@ export const publicRoomState = (
       // An editor binds only to a document that holds the room's contents.
       return ROOM_CONNECTING;
     case "synced":
-      return shownRoomState(state.session, "synced");
     case "reconnecting":
-      return shownRoomState(state.session, "reconnecting");
+      return shownRoomState(state.session, state.phase);
     case "rejoining":
-      return state.resume === "reconnecting"
-        ? shownRoomState(state.session, "reconnecting")
-        : ROOM_CONNECTING;
+      return publicRoomState(state.offline);
+    case "viewOnly":
+      return { status: "readOnly", room: state.room };
     case "refused":
     case "ended":
       return { status: "unavailable", room: null, message: state.message };

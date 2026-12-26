@@ -35,6 +35,7 @@ class SyncedProvider {
   readonly flushPendingUpdates = () => undefined;
   readonly options: ProviderOptions;
   readonly sendStateless = () => undefined;
+  readonly configuration = { websocketProvider: { status: "connected" } };
   isSynced = true;
   constructor(options: ProviderOptions) {
     this.options = options;
@@ -47,6 +48,7 @@ class SyncedProvider {
   /** The socket reports a close after `disconnect` returned, in this order. */
   deliverClose(code: number) {
     this.options.onClose({ event: { code } });
+    this.configuration.websocketProvider.status = "disconnected";
     this.options.onStatus({ status: "disconnected" });
     this.isSynced = false;
   }
@@ -127,6 +129,7 @@ const { useFolioCollaborationRoom } =
 const messages = await loadLocaleMessages("en");
 
 afterEach(() => {
+  SyncedProvider.latest = null;
   restoreRealTimers();
   cleanup();
   server.joinGate = null;
@@ -175,6 +178,9 @@ const openRoom = async (openedAs: "readOnly" | "synced" = "synced") => {
       <RouterProvider router={router} />
     </IntlProvider>,
   );
+  await screen.findByText("connecting");
+  await waitFor(() => latestProvider());
+  act(() => latestProvider().options.onAuthenticated({ scope: "read-write" }));
   await screen.findByText(openedAs);
   // The page shows a state before its effects have run.
   const room = await waitFor(

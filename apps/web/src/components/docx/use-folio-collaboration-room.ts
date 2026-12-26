@@ -57,6 +57,7 @@ import type {
   FolioCollaborationRoomState,
   RoomLifecycle,
   RoomLifecycleEvent,
+  RoomSocket,
 } from "./folio-collaboration-lifecycle";
 import { advanceFolioCollaborationMutationRevision } from "./folio-collaboration-mutations";
 import {
@@ -396,14 +397,27 @@ export const useFolioCollaborationRoom = ({
     >();
     const isOver = () => isRoomOver(lifecycle);
     const send = (event: RoomLifecycleEvent) => {
-      const next = transitionRoomLifecycle(lifecycle, event);
-      if (next === lifecycle) {
+      const previous = lifecycle;
+      const next = transitionRoomLifecycle(previous, event);
+      if (next === previous) {
         return next;
       }
       lifecycle = next;
       const shown = publicRoomState(next);
       if (shown !== null) {
         setState(shown);
+      }
+      // A finished rejoin is the one way to leave that phase alive.
+      if (
+        provider !== null &&
+        previous.phase === "rejoining" &&
+        next.phase !== "rejoining" &&
+        !isRoomOver(next)
+      ) {
+        detached(
+          provider.connect(),
+          "use-folio-collaboration-room.generation-reconnect",
+        );
       }
       return next;
     };
@@ -496,19 +510,23 @@ export const useFolioCollaborationRoom = ({
 
         /** Joins again if the event takes the room into a rejoin. */
         const rejoinAfter = (
-          event: Extract<
-            RoomLifecycleEvent,
-            { type: "authenticationFailed" | "rejoinRequired" }
-          >,
+          reason:
+            | { type: "authenticationFailed"; message: string }
+            | { type: "rejoinRequired" },
         ) => {
+          const activeProvider =
+            provider ?? panic("A room without a provider cannot rejoin.");
+          const socket: RoomSocket =
+            activeProvider.configuration.websocketProvider.status ===
+            hocuspocus.WebSocketStatus.Disconnected
+              ? "closed"
+              : "open";
           const previousPhase = lifecycle.phase;
-          const { phase } = send(event);
+          const { phase } = send({ ...reason, socket });
           if (previousPhase === "rejoining" || phase !== "rejoining") {
             return;
           }
 
-          const activeProvider =
-            provider ?? panic("A room without a provider cannot rejoin.");
           activeProvider.disconnect();
           const rejoin = new Promise<void>((resolve, reject) => {
             let reportedFailure = false;
@@ -571,7 +589,10 @@ export const useFolioCollaborationRoom = ({
                   }
                   // The matter access check conceals inaccessible documents with a 404.
                   if (status === 403 || status === 404) {
-                    send({ type: "rejoinDenied" });
+                    send({
+                      type: "rejoinFailed",
+                      message: getEditPermissionDeniedMessage(),
+                    });
                     resolve();
                     return;
                   }
@@ -601,7 +622,12 @@ export const useFolioCollaborationRoom = ({
                   panic("Collaboration room identity changed during rejoin.");
                 }
 
-                if (rejoined.generation !== data.generation) {
+                // The server hands a seed out again only at a new generation:
+                // either way the room starts over.
+                if (
+                  rejoined.shouldSeed ||
+                  rejoined.generation !== data.generation
+                ) {
                   seedReceiptAbortController.abort();
                   pendingGenerationJoin.current = {
                     targetKey,
@@ -618,14 +644,7 @@ export const useFolioCollaborationRoom = ({
                   token: rejoined.token,
                   expiresAt: new Date(rejoined.tokenExpiresAt).getTime(),
                 };
-                send({
-                  type: "rejoined",
-                  seedReceipt: rejoined.shouldSeed ? "pending" : "acknowledged",
-                });
-                detached(
-                  activeProvider.connect(),
-                  "use-folio-collaboration-room.generation-reconnect",
-                );
+                send({ type: "rejoined" });
                 resolve();
               })();
               detached(
@@ -654,7 +673,10 @@ export const useFolioCollaborationRoom = ({
                   "useFolioCollaborationRoom.startGenerationRejoin:failure",
               },
             });
-            send({ type: "rejoinFailed" });
+            send({
+              type: "rejoinFailed",
+              message: getEditOpenFailedMessage(),
+            });
           });
           detached(rejoin, "use-folio-collaboration-room.generation-rejoin");
         };
@@ -709,6 +731,11 @@ export const useFolioCollaborationRoom = ({
             ) {
               setRoomConnected(false);
               send({ type: "connectionLost" });
+            }
+            if (status === hocuspocus.WebSocketStatus.Disconnected) {
+              // The provider reports a close to each listener in turn; it
+              // takes a new connection only once all of them have run.
+              queueMicrotask(() => send({ type: "socketClosed" }));
             }
           },
           onSynced: ({ state: isSynced }) => {
@@ -797,7 +824,9 @@ export const useFolioCollaborationRoom = ({
                       return undefined;
                     }
                     reportFailure(receipt.error);
+                    // Joining again tells whether access is gone for good.
                     if (httpFailureStatus(receipt.error) === 403) {
+                      rejoinAfter({ type: "rejoinRequired" });
                       return undefined;
                     }
                     failRoom(getEditOpenFailedMessage());
@@ -913,7 +942,7 @@ export const useFolioCollaborationRoom = ({
         }
         send({
           type: "opened",
-          connection: connectedProvider.isSynced ? "synced" : "connecting",
+          contents: connectedProvider.isSynced ? "held" : "missing",
           room: {
             awareness,
             collaboration,

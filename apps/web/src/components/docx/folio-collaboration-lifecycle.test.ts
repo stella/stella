@@ -39,6 +39,7 @@ const seedReceipt = fc.constantFrom(
   "pending" as const,
   "acknowledged" as const,
 );
+const socket = fc.constantFrom("closed" as const, "open" as const);
 const message = fc.constantFrom("Access denied", "Could not open");
 
 /** One arbitrary per event, so a new event does not go ungenerated. */
@@ -50,16 +51,17 @@ const laterEvents = {
   authenticationFailed: fc.record({
     type: fc.constant("authenticationFailed"),
     message,
+    socket,
   }),
   synced: fc.constant({ type: "synced" }),
   connectionLost: fc.constant({ type: "connectionLost" }),
+  socketClosed: fc.constant({ type: "socketClosed" }),
   accessRevoked: fc.constant({ type: "accessRevoked" }),
   seedSubmitted: fc.constant({ type: "seedSubmitted" }),
   seedAcknowledged: fc.constant({ type: "seedAcknowledged" }),
-  rejoinRequired: fc.constant({ type: "rejoinRequired" }),
-  rejoinDenied: fc.constant({ type: "rejoinDenied" }),
-  rejoinFailed: fc.constant({ type: "rejoinFailed" }),
-  rejoined: fc.record({ type: fc.constant("rejoined"), seedReceipt }),
+  rejoinRequired: fc.record({ type: fc.constant("rejoinRequired"), socket }),
+  rejoinFailed: fc.record({ type: fc.constant("rejoinFailed"), message }),
+  rejoined: fc.constant({ type: "rejoined" }),
   failed: fc.record({ type: fc.constant("failed"), message }),
   disposed: fc.constant({ type: "disposed" }),
 } as const satisfies {
@@ -78,7 +80,7 @@ const laterEvent: fc.Arbitrary<LaterEvent> = fc.oneof(
 );
 const opened = fc.record({
   type: fc.constant("opened" as const),
-  connection: fc.constantFrom("connecting" as const, "synced" as const),
+  contents: fc.constantFrom("missing" as const, "held" as const),
   room: fc.constant(room),
   seedReceipt,
 });
@@ -131,7 +133,7 @@ test("a room that is over stays over", () => {
         expect(isRoomOver(over)).toBe(true);
         for (const { event, from, to } of follow(after, over).steps) {
           expect(isRoomOver(to)).toBe(true);
-          expect(["unavailable", "left"]).toContain(statusOf(to));
+          expect(["unavailable", "readOnly", "left"]).toContain(statusOf(to));
           // Leaving is the one thing that may still happen to a failed room.
           if (event.type !== "disposed") {
             expect(to).toBe(from);
@@ -142,35 +144,35 @@ test("a room that is over stays over", () => {
   );
 });
 
-test("a view-only room takes edits only after a grant or a stored seed", () => {
+test("a room takes edits only after an editable grant and a stored seed", () => {
   assertProperty(
-    "a view-only room takes edits only after a grant or a stored seed",
+    "a room takes edits only after an editable grant and a stored seed",
     fc.property(history, (events) => {
-      // Kept apart from the state: who last granted what.
+      // Kept apart from the state: what the server itself said last.
       let canEdit = false;
       let isSeeded = false;
       for (const { event, from, to } of follow(events).steps) {
         switch (event.type) {
           case "opened":
-            canEdit = true;
             isSeeded = event.seedReceipt === "acknowledged";
             break;
           case "authenticated":
             canEdit = event.access === "editable";
             break;
           case "accessRevoked":
-          case "rejoinDenied":
             canEdit = false;
             break;
           case "seedAcknowledged":
             isSeeded = true;
             break;
           case "rejoined":
-            isSeeded ||= event.seedReceipt === "acknowledged";
+            // An answer to a join; without one it means nothing.
+            isSeeded ||= from.phase === "rejoining";
             break;
           case "authenticationFailed":
           case "synced":
           case "connectionLost":
+          case "socketClosed":
           case "seedSubmitted":
           case "rejoinRequired":
           case "rejoinFailed":
@@ -181,17 +183,85 @@ test("a view-only room takes edits only after a grant or a stored seed", () => {
             event satisfies never;
             panic("Unhandled collaboration room event");
         }
-        const isEditable = ["synced", "reconnecting"].includes(statusOf(to));
-        if (isEditable) {
+        if (["synced", "reconnecting"].includes(statusOf(to))) {
           expect({ canEdit, isSeeded }).toEqual({
             canEdit: true,
             isSeeded: true,
           });
         }
-        if (statusOf(from) === "readOnly" && isEditable) {
-          expect(["authenticated", "seedAcknowledged", "rejoined"]).toContain(
-            event.type,
-          );
+      }
+    }),
+  );
+});
+
+test("a refusal stays shown until the server accepts or the room is over", () => {
+  assertProperty(
+    "a refusal stays shown until the server accepts or the room is over",
+    fc.property(history, (events) => {
+      for (const { event, from, to } of follow(events).steps) {
+        const isRefused = statusOf(from) === "unavailable" && !isRoomOver(from);
+        if (isRefused && event.type !== "authenticated" && !isRoomOver(to)) {
+          expect(statusOf(to)).toBe("unavailable");
+        }
+      }
+    }),
+  );
+});
+
+/** What a server that takes the room back says, in the order it says it. */
+const recovery: LaterEvent[] = [
+  { type: "rejoined" },
+  { type: "socketClosed" },
+  { type: "authenticated", access: "editable" },
+  { type: "synced" },
+  { type: "seedAcknowledged" },
+];
+
+test("every room that is not over has an event that leads out and can take edits again", () => {
+  assertProperty(
+    "every room that is not over has an event that leads out and can take edits again",
+    fc.property(
+      opened,
+      fc.array(liveEvent, { maxLength: 40 }),
+      (first, rest) => {
+        for (const { to } of follow([first, ...rest]).steps) {
+          if (isRoomOver(to)) {
+            return;
+          }
+          // Failing and leaving end any room, so they do not count as a way out.
+          const exits: LaterEvent[] = [...recovery, { type: "connectionLost" }];
+          expect(
+            exits.some((event) => {
+              const next = transitionRoomLifecycle(to, event);
+              return next !== to && !isRoomOver(next);
+            }),
+          ).toBe(true);
+          expect(statusOf(follow(recovery, to).state)).toBe("synced");
+        }
+      },
+    ),
+  );
+});
+
+test("a rejoin ends only once it was granted and its socket closed", () => {
+  assertProperty(
+    "a rejoin ends only once it was granted and its socket closed",
+    fc.property(history, (events) => {
+      let isGranted = false;
+      let isClosed = false;
+      for (const { event, from, to } of follow(events).steps) {
+        if (from.phase !== "rejoining" && to.phase === "rejoining") {
+          isGranted = false;
+          isClosed = "socket" in event && event.socket === "closed";
+        } else if (from.phase === "rejoining") {
+          isGranted ||= event.type === "rejoined";
+          isClosed ||= event.type === "socketClosed";
+          if (to.phase !== "rejoining" && !isRoomOver(to)) {
+            expect({ isClosed, isGranted }).toEqual({
+              isClosed: true,
+              isGranted: true,
+            });
+          }
         }
       }
     }),
@@ -212,49 +282,80 @@ test("a document on screen leaves it only when its room is over", () => {
   );
 });
 
+const openedRoom: RoomLifecycleEvent = {
+  type: "opened",
+  contents: "missing",
+  room,
+  seedReceipt: "acknowledged",
+};
+const trail = (events: readonly RoomLifecycleEvent[]) =>
+  follow(events).steps.map(({ to }) => [to.phase, statusOf(to)]);
+
 test("a refused first connection recovers when a retry is accepted", () => {
-  const refused = follow([
-    {
-      type: "opened",
-      connection: "connecting",
-      room,
-      seedReceipt: "acknowledged",
-    },
-    { type: "authenticationFailed", message: "Access denied" },
-  ]);
-  expect(publicRoomState(refused.state)).toEqual({
-    status: "unavailable",
-    room: null,
-    message: "Access denied",
-  });
-  const retried = follow(
-    [
+  expect(
+    trail([
+      openedRoom,
+      {
+        type: "authenticationFailed",
+        message: "Access denied",
+        socket: "open",
+      },
       { type: "connectionLost" },
-      { type: "authenticated", access: "editable" },
       { type: "synced" },
-    ],
-    refused.state,
-  );
-  expect(retried.steps.map(({ to }) => statusOf(to))).toEqual([
-    "connecting",
-    "connecting",
-    "synced",
+      { type: "authenticated", access: "editable" },
+    ]),
+  ).toEqual([
+    ["connecting", "connecting"],
+    ["refused", "unavailable"],
+    ["refused", "unavailable"],
+    ["refused", "unavailable"],
+    ["synced", "synced"],
   ]);
 });
 
 test("a refused reconnect asks for a new join", () => {
-  const { steps } = follow([
-    { type: "opened", connection: "synced", room, seedReceipt: "acknowledged" },
-    { type: "connectionLost" },
-    { type: "authenticationFailed", message: "Access denied" },
-    { type: "rejoined", seedReceipt: "acknowledged" },
-    { type: "authenticated", access: "readOnly" },
-  ]);
-  expect(steps.map(({ to }) => [to.phase, statusOf(to)])).toEqual([
+  expect(
+    trail([
+      openedRoom,
+      { type: "authenticated", access: "editable" },
+      { type: "synced" },
+      { type: "connectionLost" },
+      {
+        type: "authenticationFailed",
+        message: "Access denied",
+        socket: "open",
+      },
+      { type: "rejoined" },
+      { type: "socketClosed" },
+      { type: "authenticated", access: "readOnly" },
+    ]),
+  ).toEqual([
+    ["connecting", "connecting"],
+    ["authenticated", "connecting"],
     ["synced", "synced"],
     ["reconnecting", "reconnecting"],
+    ["rejoining", "reconnecting"],
     ["rejoining", "reconnecting"],
     ["reconnecting", "reconnecting"],
     ["reconnecting", "readOnly"],
   ]);
+});
+
+test("a join refused for good keeps a document that was shown readable", () => {
+  const refused: RoomLifecycleEvent[] = [
+    { type: "rejoinRequired", socket: "open" },
+    { type: "rejoinFailed", message: "Access denied" },
+  ];
+  expect(trail([openedRoom, ...refused]).at(-1)).toEqual([
+    "ended",
+    "unavailable",
+  ]);
+  expect(
+    trail([
+      openedRoom,
+      { type: "authenticated", access: "editable" },
+      { type: "synced" },
+      ...refused,
+    ]).at(-1),
+  ).toEqual(["viewOnly", "readOnly"]);
 });
