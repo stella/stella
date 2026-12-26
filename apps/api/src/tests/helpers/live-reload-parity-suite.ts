@@ -19,6 +19,7 @@ import {
 } from "@stll/api-contract/chat-approved-call";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
+import type { ChatUserAction } from "@stll/api-contract/chat-user-actions";
 import { propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
@@ -43,6 +44,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { unwrapStatus } from "@/api/http/status";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decodeChatModelSelection } from "@/api/lib/chat-model-selection";
 import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -58,6 +60,7 @@ import { createChatHarnessProfile } from "@/api/tests/helpers/chat-harness-profi
 import { readClientStreamChunks } from "@/api/tests/helpers/chat-live-view";
 import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import type { OracleViolation } from "@/api/tests/helpers/chat-oracles";
+import type { ChatPageActionGap } from "@/api/tests/helpers/chat-page-action-gaps";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import {
   installScriptedProvider,
@@ -134,7 +137,8 @@ export const registerLiveReloadParityFixture = (file: string) => {
         await testDb.insert(mcpConnectors).values({
           id: APPROVAL_CONNECTOR_ID,
           organizationId: ids.orgA,
-          slug: `external-${APPROVAL_CONNECTOR_ID}`,
+          // The approval tool is `mcp__external__delete`.
+          slug: "external",
           displayName: "External",
           description: "",
           url: "https://external.example.test/mcp",
@@ -280,6 +284,22 @@ type LedgerCall = {
   turn: number;
 };
 
+/** The fixture's matters the user can open. */
+type MatterPick = "wsA1" | "wsA2";
+
+/** The settings the composer writes, as the thread stores them. */
+type ThreadSettings = {
+  matters: readonly TestIds[MatterPick][];
+  model: string | null;
+  webSearch: boolean;
+};
+
+const DEFAULT_SETTINGS: ThreadSettings = {
+  matters: [],
+  model: null,
+  webSearch: false,
+};
+
 /**
  * What the conversation must look like, kept apart from every view of it:
  * the calls the thread holds, the interactions still open, the approved calls
@@ -287,6 +307,8 @@ type LedgerCall = {
  * whether the user now approves every approval card as it appears.
  */
 type Ledger = {
+  /** What the server audited so far. */
+  audits: unknown[];
   calls: LedgerCall[];
   effects: string[];
   /** Provider failures planned so far; each one is an error the page shows. */
@@ -300,12 +322,21 @@ type Ledger = {
   /** How each turn stood when the conversation last settled. */
   outcomes: Map<number, Ledger["latest"]>;
   pending: string[];
+  settings: {
+    /** The matters picked on the page, not stored before the next request. */
+    picked: ThreadSettings["matters"] | undefined;
+    /** Undefined before anything creates the thread. */
+    stored: ThreadSettings | undefined;
+  };
   turn: number;
+  /** The model the latest turn started on. */
+  turnModel: string;
   /** What each turn still waited on when the conversation last settled. */
   waiting: Map<number, CallKind[]>;
 };
 
 const newLedger = (): Ledger => ({
+  audits: [],
   calls: [],
   effects: [],
   failures: 0,
@@ -314,7 +345,9 @@ const newLedger = (): Ledger => ({
   latest: "none",
   outcomes: new Map(),
   pending: [],
+  settings: { picked: undefined, stored: undefined },
   turn: 0,
+  turnModel: HARNESS_CHAT_MODEL_ID,
   waiting: new Map(),
 });
 
@@ -467,6 +500,30 @@ const approvesAllOpen = (ledger: Ledger): boolean =>
   ledger.pending.length > 0 &&
   ledger.pending.every((id) => kindOf(ledger, id) === "approval");
 
+/** The page wrote `change` to the thread's settings. */
+const storeSettings = (
+  { settings }: Ledger,
+  change: Partial<ThreadSettings>,
+): void => {
+  settings.stored = { ...(settings.stored ?? DEFAULT_SETTINGS), ...change };
+};
+
+/** A turn keeps the model it starts on through every continuation. */
+const startOnChosenModel = (ledger: Ledger): void => {
+  const choice = ledger.settings.stored?.model ?? null;
+  ledger.turnModel =
+    choice === null
+      ? HARNESS_CHAT_MODEL_ID
+      : (decodeChatModelSelection(choice)?.modelId ??
+        panic(`${choice} names no model`));
+};
+
+/** An accepted request stores the matters the page names with it. */
+const storePickedMatters = (ledger: Ledger): void => {
+  const { picked } = ledger.settings;
+  storeSettings(ledger, picked === undefined ? {} : { matters: picked });
+};
+
 /**
  * Plans the requests one user step leads to: the first answers with `runs[0]`,
  * then one more for every round `approve-all` approves at once.
@@ -478,6 +535,10 @@ const planRequests = (
   nextId: () => string,
   origin: RequestOrigin,
 ): ScriptedTurn[][] => {
+  storePickedMatters(ledger);
+  if (origin === "message") {
+    startOnChosenModel(ledger);
+  }
   const planned = [planRun(ledger, runs[0] ?? TEXT_ANSWER, nextId, origin)];
   while (approvesAllOpen(ledger)) {
     ledger.effects.push(...ledger.pending);
@@ -501,6 +562,16 @@ type Real = {
   ledger: Ledger;
   nextId: () => string;
   threadId: SafeId<"chatThread">;
+};
+
+/** Shows the thread on a page loaded now, which holds nothing the user had
+ *  picked but not sent. */
+const showLoadedPage = async (
+  real: Real,
+  threadId: SafeId<"chatThread"> = real.threadId,
+): Promise<void> => {
+  real.ledger.settings.picked = undefined;
+  real.client = await real.harness.openWebClient(threadId);
 };
 
 /** What command preconditions read: the ledger, never a (possibly broken)
@@ -548,13 +619,40 @@ const toolCallIdsOf = (messages: readonly UIMessage[]): string[] =>
 
 const sorted = (values: readonly string[]) => JSON.stringify(values.toSorted());
 
+const settingsText = (settings: ThreadSettings | undefined) =>
+  settings === undefined
+    ? "no thread"
+    : JSON.stringify({ ...settings, matters: settings.matters.toSorted() });
+
+const storedSettingsOf = async (threadId: SafeId<"chatThread">) => {
+  const thread = await testDb.query.chatThreads.findFirst({
+    where: { id: { eq: threadId } },
+    columns: {
+      chatModel: true,
+      contextMatterIds: true,
+      webSearchEnabled: true,
+    },
+  });
+  return settingsText(
+    thread === undefined
+      ? undefined
+      : {
+          matters: thread.contextMatterIds,
+          model: thread.chatModel,
+          webSearch: thread.webSearchEnabled,
+        },
+  );
+};
+
 /** The ledger's oracles for the conversation as it now stands. */
 const findLedgerViolations = async (real: Real): Promise<OracleViolation[]> => {
   const { harness, ledger, threadId } = real;
-  const [offered, reload] = await Promise.all([
+  const [offered, reload, storedSettings] = await Promise.all([
     findOfferedInteractions({ db: testDb, threadId }),
     harness.reloadView(threadId),
+    storedSettingsOf(threadId),
   ]);
+  const expectedSettings = settingsText(ledger.settings.stored);
   const onScreen = real.client.cards().map(({ toolCallId }) => toolCallId);
   const stored = offered.map(({ toolCallId }) => toolCallId);
   const expectedCalls = ledger.calls.map(({ id }) => id);
@@ -577,6 +675,19 @@ const findLedgerViolations = async (real: Real): Promise<OracleViolation[]> => {
     ...violationsOf(
       CHAT_ORACLE.ledgerCallsPresent,
       callsMatch ? [] : [{ expected: expectedCalls, live, reloaded }],
+    ),
+    ...violationsOf(
+      CHAT_ORACLE.ledgerSettingsStored,
+      storedSettings === expectedSettings
+        ? []
+        : [{ expected: expectedSettings, stored: storedSettings }],
+    ),
+    ...violationsOf(
+      CHAT_ORACLE.providerModelChosen,
+      harness
+        .takeModels(threadId)
+        .filter((asked) => asked !== ledger.turnModel)
+        .map((asked) => ({ asked, expected: ledger.turnModel })),
     ),
     ...violationsOf(
       CHAT_ORACLE.ledgerEffectsAuthorized,
@@ -829,8 +940,9 @@ class ResolveCards implements fc.AsyncCommand<Model, Real> {
  * replaces what a turn waits on: the server refuses it as waiting on the
  * member and stores nothing, and the page queues it instead (the queue is
  * the server's, sent once the turn has ended; the harness runs no queue
- * sender). So the cards still wait and the page is as it was. A client call
- * still waiting keeps the page busy, so the composer queues at once.
+ * sender). So the cards still wait, the page is as it was, and the thread
+ * keeps its settings whatever the page has picked. A client call still
+ * waiting keeps the page busy, so the composer queues at once.
  */
 class MessagePastCards implements fc.AsyncCommand<Model, Real> {
   static readonly allows = (model: Readonly<Model>) =>
@@ -847,6 +959,8 @@ class MessagePastCards implements fc.AsyncCommand<Model, Real> {
         ({ id }) => id,
       );
     const before = await storedIds();
+    const audited = real.ledger.audits.length;
+    const { picked, stored } = real.ledger.settings;
     const answer = await real.harness.sendUnchecked(
       real.harness.sendContext({
         message: {
@@ -854,6 +968,7 @@ class MessagePastCards implements fc.AsyncCommand<Model, Real> {
           parts: [{ content: this.text, type: "text" }],
           role: "user",
         },
+        contextMatterIds: [...(picked ?? stored?.matters ?? [])],
         runId: webChatRunId(),
         threadId: real.threadId,
       }),
@@ -870,6 +985,8 @@ class MessagePastCards implements fc.AsyncCommand<Model, Real> {
       status: 409,
     });
     expect(await storedIds()).toEqual(before);
+    // The ledger still holds the settings from before the refused request.
+    expect(real.ledger.audits.slice(audited)).toEqual([]);
     await verify(model, real, { failuresBefore });
   };
   toString = () => `MessagePastCards(${JSON.stringify(this.text)})`;
@@ -881,6 +998,16 @@ const answerIdsOf = async (real: Real): Promise<SafeId<"chatMessage">[]> =>
     ({ id, role }) =>
       role === "assistant" ? [toSafeId<"chatMessage">(id)] : [],
   );
+
+/** The conversation up to `turn`: later turns and open cards are gone. */
+const rewindTo = (ledger: Ledger, turn: number): void => {
+  ledger.calls = ledger.calls.filter((call) => call.turn <= turn);
+  for (const later of [...ledger.waiting.keys()].filter((t) => t > turn)) {
+    ledger.waiting.delete(later);
+  }
+  ledger.pending = [];
+  ledger.turn = turn;
+};
 
 /** Forks the thread at the answer of `turn` and continues on the fork. */
 const forkFrom = async (turn: number, model: Model, real: Real) => {
@@ -912,21 +1039,16 @@ const forkFrom = async (turn: number, model: Model, real: Real) => {
   expect(forked).toMatchObject({ threadId: forkThreadId });
   const outcome =
     turn === ledger.turn ? ledger.latest : ledger.outcomes.get(turn);
-  ledger.calls = ledger.calls.filter((call) => call.turn <= turn);
-  for (const later of [...ledger.waiting.keys()].filter((t) => t > turn)) {
-    ledger.waiting.delete(later);
-  }
-  ledger.pending = [];
+  rewindTo(ledger, turn);
   ledger.latest =
     outcome === undefined || outcome === "awaiting" ? "cancelled" : outcome;
-  ledger.turn = turn;
   // A conversation grant stays with the thread it was given in.
   if (ledger.grant === "conversation") {
     ledger.grant = "none";
   }
   real.client.dispose();
   real.threadId = forkThreadId;
-  real.client = await real.harness.openWebClient(forkThreadId);
+  await showLoadedPage(real, forkThreadId);
   await verify(model, real, { failuresBefore });
 };
 
@@ -979,7 +1101,7 @@ class LeaveThread implements fc.AsyncCommand<Model, Real> {
   run = async (model: Model, real: Real) => {
     await real.client.leave();
     real.client.dispose();
-    real.client = await real.harness.openWebClient(real.threadId);
+    await showLoadedPage(real);
     await verify(model, real, { failuresBefore: real.ledger.failures });
   };
   toString = () => "LeaveThread";
@@ -1004,6 +1126,8 @@ class StopMidStream implements fc.AsyncCommand<Model, Real> {
     ledger.calls.push({ id: toolCallId, kind: "plain", turn: ledger.turn });
     ledger.pending = [];
     ledger.latest = "cancelled";
+    storePickedMatters(ledger);
+    startOnChosenModel(ledger);
     harness.streamLive(threadId);
     try {
       harness.script(threadId, [
@@ -1058,13 +1182,13 @@ class OnSecondTab implements fc.AsyncCommand<Model, Real> {
   check = (model: Readonly<Model>) => this.step.check(model);
   run = async (model: Model, real: Real) => {
     const first = real.client;
-    real.client = await real.harness.openWebClient(real.threadId);
+    await showLoadedPage(real);
     try {
       await this.step.run(model, real);
     } finally {
       real.client.dispose();
       first.dispose();
-      real.client = await real.harness.openWebClient(real.threadId);
+      await showLoadedPage(real);
     }
     await verify(model, real, { failuresBefore: real.ledger.failures });
   };
@@ -1076,7 +1200,7 @@ class ReloadPage implements fc.AsyncCommand<Model, Real> {
   check = ReloadPage.allows;
   run = async (model: Model, real: Real) => {
     real.client.dispose();
-    real.client = await real.harness.openWebClient(real.threadId);
+    await showLoadedPage(real);
     await verify(model, real, { failuresBefore: real.ledger.failures });
   };
   toString = () => "ReloadPage";
@@ -1192,19 +1316,119 @@ class RaceApprovals implements fc.AsyncCommand<Model, Real> {
     }
     // Whichever tab lost holds a refused view; the user reloads it.
     real.client.dispose();
-    real.client = await real.harness.openWebClient(real.threadId);
+    await showLoadedPage(real);
     await verify(model, real, { failuresBefore });
   };
   toString = () => "RaceApprovals";
 }
 
+/** A model the harness's organization offers beside its default. */
+const OTHER_MODEL = "openai::gpt-5.4";
+
+/** The user picks the matters the chat draws from: the thread stores them
+ *  with the next request the server accepts, and not before. */
+class SelectMatters implements fc.AsyncCommand<Model, Real> {
+  static readonly allows = () => true;
+  readonly picks: readonly MatterPick[];
+  constructor(picks: readonly MatterPick[]) {
+    this.picks = picks;
+  }
+  check = SelectMatters.allows;
+  run = async (model: Model, real: Real) => {
+    const { ledger } = real;
+    ledger.settings.picked = this.picks.map((pick) => ids[pick]);
+    real.client.selectMatters(ledger.settings.picked);
+    await verify(model, real, { failuresBefore: ledger.failures });
+  };
+  toString = () => `SelectMatters(${JSON.stringify(this.picks)})`;
+}
+
+/** The user picks the thread's model, or Auto: stored at once, before the
+ *  first message too. */
+class SelectModel implements fc.AsyncCommand<Model, Real> {
+  static readonly allows = () => true;
+  readonly choice: string | null;
+  constructor(choice: string | null) {
+    this.choice = choice;
+  }
+  check = SelectModel.allows;
+  run = async (model: Model, real: Real) => {
+    storeSettings(real.ledger, { model: this.choice });
+    await real.client.selectModel(this.choice);
+    await verify(model, real, { failuresBefore: real.ledger.failures });
+  };
+  toString = () => `SelectModel(${JSON.stringify(this.choice)})`;
+}
+
+/** The user turns web search on or off: stored at once, before the first
+ *  message too. */
+class SetWebSearch implements fc.AsyncCommand<Model, Real> {
+  static readonly allows = () => true;
+  readonly enabled: boolean;
+  constructor(enabled: boolean) {
+    this.enabled = enabled;
+  }
+  check = SetWebSearch.allows;
+  run = async (model: Model, real: Real) => {
+    storeSettings(real.ledger, { webSearch: this.enabled });
+    await real.client.setWebSearch(this.enabled);
+    await verify(model, real, { failuresBefore: real.ledger.failures });
+  };
+  toString = () => `SetWebSearch(${String(this.enabled)})`;
+}
+
+/**
+ * The user replaces one of their own messages: it and every later turn leave
+ * the thread, with whatever they still waited on, and the edited message is
+ * answered in its place.
+ */
+class EditMessage implements fc.AsyncCommand<Model, Real> {
+  static readonly allows = (model: Readonly<Model>) =>
+    model.turn > 0 && !isBusy(model);
+  readonly pick: number;
+  readonly runs: readonly RunShape[];
+  constructor(pick: number, runs: readonly RunShape[]) {
+    this.pick = pick;
+    this.runs = runs;
+  }
+  check = EditMessage.allows;
+  run = async (model: Model, real: Real) => {
+    const { harness, ledger, threadId } = real;
+    const failuresBefore = ledger.failures;
+    const target = (this.pick % model.turn) + 1;
+    const questions = (await harness.readThreadMessages(threadId)).filter(
+      ({ role }) => role === "user",
+    );
+    // The fixture must reach the fault: one question per turn.
+    expect(questions).toHaveLength(ledger.turn);
+    const { id } = questions[target - 1] ?? panic(`No question ${target}`);
+    rewindTo(ledger, target - 1);
+    ledger.turn = target;
+    harness.script(
+      threadId,
+      ...planRequests(ledger, this.runs, real.nextId, "message"),
+    );
+    expect(await real.client.editUserMessage(id, "Draft the lease")).toEqual({
+      type: "accepted",
+    });
+    await approveCardsOnScreen(real);
+    await verify(model, real, { failuresBefore });
+  };
+  toString = () =>
+    `EditMessage(${String(this.pick)}, ${JSON.stringify(this.runs)})`;
+}
+
 // --- Every action the page offers ------------------------------------------
 
 /**
- * How the model performs each action the chat thread page offers
- * (`CHAT_USER_ACTIONS` in `apps/web/src/components/chat/chat-user-actions.ts`):
- * by the commands whose preconditions `allows` joins, which may not be
- * stricter than the page, or not at all, and why.
+ * Where each action the chat thread page offers (`CHAT_USER_ACTIONS` in
+ * `apps/web/src/components/chat/chat-user-actions.ts`) runs through the web
+ * client against the server: by the commands whose preconditions `allows`
+ * joins, which may not be stricter than the page, or in an integration test
+ * that calls the client's `action`. An action that only reads, or changes
+ * the page alone, is taken before and after a grant and must send no write.
+ * An action that runs nowhere yet is in `CHAT_PAGE_ACTION_GAPS`; one in
+ * neither place, or in both, does not compile.
  */
 type ActionCoverage =
   | {
@@ -1212,28 +1436,25 @@ type ActionCoverage =
       commands: string;
       type: "commands";
     }
-  | { reason: string; type: "not-modelled" };
+  | { act: (real: Real) => Promise<void>; type: "reading" }
+  | { action: keyof WebChatClient; file: string; type: "test" };
 
 const byCommands = (
   commands: string,
   allows: (model: Readonly<Model>) => boolean,
 ): ActionCoverage => ({ allows, commands, type: "commands" });
-const notModelled = (reason: string): ActionCoverage => ({
-  reason,
-  type: "not-modelled",
+const byReading = (act: (real: Real) => Promise<void>): ActionCoverage => ({
+  act,
+  type: "reading",
 });
-const READS_ONLY = notModelled("It reads the thread and changes nothing.");
-const PAGE_STATE = notModelled(
-  "It changes what the page sends next, not the conversation.",
-);
+/** `file` is relative to `apps/api`. */
+const byTest = (file: string, action: keyof WebChatClient): ActionCoverage => ({
+  action,
+  file,
+  type: "test",
+});
 
-/** The queue's own actions: the queue is the server's, sent by a sender the
- *  harness does not run. */
-const QUEUE_ACTION = notModelled(
-  "The queue is the server's, sent by a sender the harness does not run; chat-queue.postgres.test.ts covers its store and gate.",
-);
-
-const ACTION_COVERAGE: Record<string, ActionCoverage> = {
+const ACTION_COVERAGE = {
   "allow-in-conversation": byCommands(
     "ResolveCards (allow-in-conversation), AnswerOnStaleTab",
     ResolveCards.allows,
@@ -1242,81 +1463,31 @@ const ACTION_COVERAGE: Record<string, ActionCoverage> = {
     "ResolveCards, AnswerOnStaleTab, RaceApprovals",
     ResolveCards.allows,
   ),
-  "allow-website-for-run": notModelled(
-    "Only a run on the member's computer asks it, and the harness runs cloud turns only; tool-approval-card.dom.test.tsx drives it through the card.",
-  ),
   "always-allow": byCommands(
     "ResolveCards (always-allow), AnswerOnStaleTab",
     ResolveCards.allows,
-  ),
-  "answer-local-question": notModelled(
-    "Only a run on the member's computer asks it, and the harness runs cloud turns only; local-run-question-card.dom.test.tsx drives it through the page.",
   ),
   "answer-question": byCommands(
     "ResolveCards, AnswerOnStaleTab",
     ResolveCards.allows,
   ),
-  "attach-files": notModelled(
-    "The harness posts text messages only; attachments need stored files.",
-  ),
-  "check-saved-private-input": READS_ONLY,
-  "check-stored-grant": READS_ONLY,
-  "continue-paused-turn": notModelled(
-    "The harness's turns stay far below the turn budget; the recorded paused-turn conversation covers the pause and its Continue.",
-  ),
-  "continue-private-input": notModelled(
-    "Private input cards submit through their own endpoint, which the harness does not drive.",
-  ),
-  "continue-connector-request": notModelled(
-    "Connector cards submit through their own endpoint, which the harness does not drive.",
-  ),
-  copy: READS_ONLY,
-  "delete-thread": notModelled(
-    "Deleting the thread ends the conversation; nothing is left to check.",
-  ),
   deny: byCommands("ResolveCards, AnswerOnStaleTab", ResolveCards.allows),
-  "edit-answer": notModelled(
-    "It cuts a message in the middle, which the ledger of whole turns does not follow; answer-again.integration.test.ts drives it through this web client, live and after a reload.",
-  ),
-  "edit-queued-message": QUEUE_ACTION,
-  "edit-message": notModelled(
-    "Editing a sent message lives in the session hook, which the harness does not render; edit-user-message.postgres.test.ts covers the stored history and its reload.",
-  ),
-  export: READS_ONLY,
+  "edit-message": byCommands("EditMessage", EditMessage.allows),
   fork: byCommands("ForkFrom", ForkFrom.allows),
-  "hold-queue-for-message-edit": notModelled(
-    "Holding queued prompts while a message editor is open lives in the session queue, which the harness does not render; user-message-edit-session.dom.test.tsx covers it.",
-  ),
-  "improve-prompt": PAGE_STATE,
-  "load-older": READS_ONLY,
-  "move-queued-message": QUEUE_ACTION,
-  "move-to-side": PAGE_STATE,
   "new-chat": byCommands("LeaveThread", LeaveThread.allows),
-  "open-created-document": READS_ONLY,
-  "open-draft": READS_ONLY,
-  "open-message-editor": notModelled(
-    "Opening the editor only stops a running turn, through the same stop the harness models as its own command.",
-  ),
-  "open-playbook": READS_ONLY,
-  "pause-queue": QUEUE_ACTION,
-  queue: QUEUE_ACTION,
-  "refresh-edited-answer": READS_ONLY,
-  "remove-queued-message": QUEUE_ACTION,
-  "rename-thread": notModelled("It changes the title only."),
-  "route-send": READS_ONLY,
-  "replace-with-queued-message": QUEUE_ACTION,
-  "resend-without-anonymization": notModelled(
-    "Offered only after the anonymization boundary refuses a turn, which the harness's raw boundary never does.",
-  ),
-  "resolve-draft": notModelled(
-    "Saving a draft changes the stored document, not the conversation.",
-  ),
-  "resume-queue": QUEUE_ACTION,
   retry: byCommands("ResendLatest", ResendLatest.allows),
   "run-client-tool": byCommands("ResolveCards", ResolveCards.allows),
-  "select-matters": PAGE_STATE,
-  "select-model": notModelled(
-    "The harness scripts one model; a model switch needs a second one.",
+  "select-matters": byCommands("SelectMatters", SelectMatters.allows),
+  "select-model": byCommands("SelectModel", SelectModel.allows),
+  stop: byCommands("StopRunningCall, StopMidStream", StopRunningCall.allows),
+  "toggle-web-search": byCommands("SetWebSearch", SetWebSearch.allows),
+  "attach-files": byTest(
+    "src/handlers/chat/stored-parts-send-mode.integration.test.ts",
+    "sendUserContent",
+  ),
+  "edit-answer": byTest(
+    "src/handlers/chat/answer-again.integration.test.ts",
+    "answerAgain",
   ),
   // While a turn runs, the composer queues the message; the queue is the
   // server's, whose sender the harness does not run.
@@ -1327,17 +1498,13 @@ const ACTION_COVERAGE: Record<string, ActionCoverage> = {
       MessagePastCards.allows(model) ||
       isBusy(model),
   ),
-  "submit-connector-request": notModelled(
-    "Connector cards submit through their own endpoint, which the harness does not drive.",
-  ),
-  "submit-private-input": notModelled(
-    "Private input cards submit through their own endpoint, which the harness does not drive.",
-  ),
-  "send-queued-message-now": QUEUE_ACTION,
-  stop: byCommands("StopRunningCall, StopMidStream", StopRunningCall.allows),
-  "toggle-anonymization": PAGE_STATE,
-  "toggle-web-search": PAGE_STATE,
-};
+  "check-stored-grant": byReading(async ({ client, ledger }) => {
+    expect(await client.checkStoredGrant(APPROVAL_TOOL_NAME)).toBe(
+      ledger.grant !== "none",
+    );
+  }),
+} satisfies Record<Exclude<ChatUserAction, ChatPageActionGap>, ActionCoverage>;
+type DrivenAction = keyof typeof ACTION_COVERAGE;
 
 /**
  * The actions the page offers on the live view that the model's commands do
@@ -1366,23 +1533,24 @@ const findUncoveredActions = async (
       gate({ error, isGenerating, messageId: id, messages }),
     );
   const cards = real.client.cards();
-  const offered: Record<string, boolean> = {
-    "allow-in-conversation": cards.some(({ kind }) => kind === "approval"),
-    "allow-once": cards.some(({ kind }) => kind === "approval"),
-    "always-allow": cards.some(({ kind }) => kind === "approval"),
-    "answer-question": cards.some(({ kind }) => kind === "answer"),
-    deny: cards.some(({ kind }) => kind === "approval"),
-    fork: offeredOnAnswer(web.canForkAssistantMessage),
-    retry: offeredOnAnswer(web.canRetryAssistantMessage),
-    send: true,
-    stop: isGenerating,
-  };
+  const hasApproval = cards.some(({ kind }) => kind === "approval");
+  const offered: readonly (readonly [DrivenAction, boolean])[] = [
+    ["allow-in-conversation", hasApproval],
+    ["allow-once", hasApproval],
+    ["always-allow", hasApproval],
+    ["answer-question", cards.some(({ kind }) => kind === "answer")],
+    ["deny", hasApproval],
+    ["fork", offeredOnAnswer(web.canForkAssistantMessage)],
+    ["retry", offeredOnAnswer(web.canRetryAssistantMessage)],
+    ["send", true],
+    ["stop", isGenerating],
+  ];
   return violationsOf(
     CHAT_ORACLE.modelCoversPageActions,
-    Object.entries(offered).flatMap(([action, isOffered]) => {
+    offered.flatMap(([action, isOffered]) => {
       const coverage = ACTION_COVERAGE[action];
       return isOffered &&
-        coverage?.type === "commands" &&
+        coverage.type === "commands" &&
         !coverage.allows(model)
         ? [{ action, commands: coverage.commands, model }]
         : [];
@@ -1484,6 +1652,14 @@ export const pageActionCommandsOf = (runsArb: fc.Arbitrary<RunShape[]>) => [
   fc.constant(new StopRunningCall()),
   fc.constant(new LeaveThread()),
   fc
+    .tuple(fc.nat({ max: 5 }), runsArb)
+    .map(([pick, runs]) => new EditMessage(pick, runs)),
+  fc
+    .subarray<MatterPick>(["wsA1", "wsA2"])
+    .map((picks) => new SelectMatters(picks)),
+  fc.constantFrom(null, OTHER_MODEL).map((choice) => new SelectModel(choice)),
+  fc.boolean().map((enabled) => new SetWebSearch(enabled)),
+  fc
     .constantFrom<"after-tool-end" | "before-tool-end">(
       "after-tool-end",
       "before-tool-end",
@@ -1517,11 +1693,16 @@ const openConversation = async () => {
   await testDb
     .delete(chatToolGrants)
     .where(eq(chatToolGrants.mcpConnectorId, APPROVAL_CONNECTOR_ID));
+  const ledger = newLedger();
   const harness = createApprovalHarness({
     model: installScriptedProvider({ testState }),
     grantableApprovalConnectorId: APPROVAL_CONNECTOR_ID,
     ids,
     profile,
+    recordAuditEvent: async (_tx, event) => {
+      ledger.audits.push(event);
+      await Promise.resolve();
+    },
     safeDb,
     scopedDb,
     testDb,
@@ -1531,7 +1712,7 @@ const openConversation = async () => {
   const real: Real = {
     client: await harness.openWebClient(threadId),
     harness,
-    ledger: newLedger(),
+    ledger,
     nextId: () => {
       idCount += 1;
       return `call-${String(idCount)}`;
@@ -1701,6 +1882,67 @@ const STEP: StepShape = {
   reasoning: false,
   text: false,
   textAfterCalls: false,
+};
+
+/** Takes `steps` in order on a fresh conversation, as the page offers them. */
+const takeSteps = async (
+  steps: readonly fc.AsyncCommand<Model, Real>[],
+): Promise<void> =>
+  await inConversation(async (model, real) => {
+    for (const step of steps) {
+      expect(step.check(model)).toBe(true);
+      await step.run(model, real);
+    }
+  });
+
+const WAITING_STEP: RunShape = [{ ...STEP, calls: ["approval"] }];
+
+/** Conversations that take each settings and edit action where it matters:
+ *  before the first message, around a refused request, and mid-thread. */
+const SETTINGS_AND_EDITS: Record<
+  string,
+  readonly fc.AsyncCommand<Model, Real>[]
+> = {
+  "settings picked before the first message": [
+    new SelectModel(OTHER_MODEL),
+    new SetWebSearch(true),
+    new SelectMatters(["wsA1"]),
+    new SendUserMessage([TEXT_ANSWER], "Draft the NDA"),
+    new ReloadPage(),
+  ],
+  "a model picked between turns and while one waits": [
+    new SendUserMessage([TEXT_ANSWER], "Draft the NDA"),
+    new SelectModel(OTHER_MODEL),
+    new SendUserMessage([WAITING_STEP], "Continue"),
+    new SelectModel(null),
+    new ResolveCards(["approve"], [TEXT_ANSWER]),
+    new SendUserMessage([TEXT_ANSWER], "Continue"),
+  ],
+  "matters picked for a message the server refuses": [
+    new SelectMatters(["wsA1"]),
+    new SendUserMessage([WAITING_STEP], "Draft the NDA"),
+    new SelectMatters(["wsA2"]),
+    new MessagePastCards("Start over"),
+    new ResolveCards(["approve"], [TEXT_ANSWER]),
+  ],
+  "matters picked and never sent": [
+    new SendUserMessage([TEXT_ANSWER], "Draft the NDA"),
+    new SelectMatters(["wsA2"]),
+    new ReloadPage(),
+    new SendUserMessage([TEXT_ANSWER], "Continue"),
+  ],
+  "an edited message in the middle": [
+    new SendUserMessage([TEXT_ANSWER], "Draft the NDA"),
+    new SendUserMessage([TEXT_ANSWER], "Continue"),
+    new SendUserMessage([WAITING_STEP], "Continue"),
+    new EditMessage(1, [TEXT_ANSWER]),
+    new SendUserMessage([TEXT_ANSWER], "Continue"),
+  ],
+  "an edited message whose answer waits": [
+    new SendUserMessage([WAITING_STEP], "Draft the NDA"),
+    new EditMessage(0, [WAITING_STEP]),
+    new ResolveCards(["deny"], [TEXT_ANSWER]),
+  ],
 };
 
 /** A table's test, called as bun's: no `.skip`, `.only` or other modifier. */
@@ -2318,7 +2560,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
             await paused.promise;
             harness.dropConnection(threadId);
             real.client.dispose();
-            real.client = await harness.openWebClient(threadId);
+            await showLoadedPage(real, threadId);
             await real.client.waitForMessages(hasPartialAnswer);
             expect(harness.modelOptionsOf(threadId)).toHaveLength(1);
             gate.resolve(undefined);
@@ -2702,7 +2944,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
             }));
           const atRefusal = answersOf(acted.snapshot.messages);
           real.client.dispose();
-          real.client = await real.harness.openWebClient(real.threadId);
+          await showLoadedPage(real);
           const reloaded = answersOf(real.client.messages());
           // The runtime the refusal reached kept every answer the server
           // kept. How the server ended an approved call it never started
@@ -2780,7 +3022,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           // died, so no result was stored.
           expect(harness.executions).toEqual(["NDA"]);
 
-          real.client = await harness.openWebClient(threadId);
+          await showLoadedPage(real, threadId);
           harness.script(threadId, [
             { toolCalls: [], text: "Anything else?", type: "step" },
           ]);
@@ -2788,7 +3030,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           // This page loaded before the next turn settled the dead one, so only
           // a fresh load shows the settled call.
           real.client.dispose();
-          real.client = await harness.openWebClient(threadId);
+          await showLoadedPage(real, threadId);
           await harness.expectSoundWebClient({ client: real.client, threadId });
 
           expect(harness.executions).toEqual(["NDA"]);
@@ -2831,7 +3073,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
 
           await harness.reapOwnerlessTurns();
 
-          real.client = await harness.openWebClient(threadId);
+          await showLoadedPage(real, threadId);
           await harness.expectSoundWebClient({ client: real.client, threadId });
           expect(
             await testDb.query.chatTurns.findMany({
@@ -2881,7 +3123,7 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
           // process died.
           expect(harness.executions).toEqual(["first"]);
 
-          real.client = await harness.openWebClient(threadId);
+          await showLoadedPage(real, threadId);
           harness.script(threadId, [deleteCall("second")]);
           await real.client.sendUserMessage(
             Bun.randomUUIDv7(),
@@ -3141,10 +3383,65 @@ const registerLiveView = (test: ReturnType<typeof shardedTest>) =>
       propertyTestTimeout(API_TEST_TIMEOUT_MS),
     );
 
-    test("maps every action the page offers to the model's commands", async () => {
-      const web = await loadWebChat();
-      expect(Object.keys(ACTION_COVERAGE).toSorted()).toEqual(
-        web.chatUserActions.toSorted(),
-      );
+    test.each(Object.keys(SETTINGS_AND_EDITS))(
+      "keeps the thread's settings and history through %s",
+      async (name) => {
+        await takeSteps(
+          SETTINGS_AND_EDITS[name] ?? panic(`No conversation ${name}`),
+        );
+      },
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
+    );
+
+    test(
+      "sends no write for an action that only reads or changes the page",
+      async () => {
+        const readings = Object.values(ACTION_COVERAGE).filter(
+          (coverage) => coverage.type === "reading",
+        );
+        expect(readings.length).toBeGreaterThan(0);
+        await inConversation(async (model, real) => {
+          const { harness, threadId } = real;
+          const takeReadings = async () => {
+            harness.takeWrites();
+            for (const { act } of readings) {
+              await act(real);
+              expect(harness.takeWrites()).toEqual([]);
+              await verify(model, real, {
+                failuresBefore: real.ledger.failures,
+              });
+            }
+          };
+          await new SendUserMessage([WAITING_STEP], "Draft the NDA").run(
+            model,
+            real,
+          );
+          await takeReadings();
+          await new ResolveCards(["allow-in-conversation"], [TEXT_ANSWER]).run(
+            model,
+            real,
+          );
+          await takeReadings();
+          // A write is seen, so an empty list means none was sent.
+          await new SetWebSearch(true).run(model, real);
+          expect(harness.takeWrites()).toEqual([
+            `PATCH /v1/chat/threads/${threadId}`,
+          ]);
+        });
+      },
+      propertyTestTimeout(API_TEST_TIMEOUT_MS),
+    );
+
+    test("finds each named test calling its action on the web client", async () => {
+      for (const coverage of Object.values(ACTION_COVERAGE)) {
+        if (coverage.type !== "test") {
+          continue;
+        }
+        const source = await Bun.file(
+          path.join(import.meta.dir, "../../..", coverage.file),
+        ).text();
+        expect(source).toContain(".openWebClient(");
+        expect(source).toContain(`.${coverage.action}(`);
+      }
     });
   });

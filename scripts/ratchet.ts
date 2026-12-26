@@ -3270,6 +3270,47 @@ const countLocalRunBacklog: RepoCounter = (tree) => {
   return { count: Object.keys(files).length, files };
 };
 
+const CHAT_PAGE_ACTION_GAPS_REL =
+  "apps/api/src/tests/helpers/chat-page-action-gaps.ts";
+
+const countChatPageActionGaps: RepoCounter = (tree) => {
+  const present =
+    existsSync(path.join(tree.root, CHAT_PAGE_ACTION_GAPS_REL)) &&
+    tree.trackedFiles?.has(CHAT_PAGE_ACTION_GAPS_REL) !== false;
+  if (!present && tree.role === "head") {
+    return panic(`${CHAT_PAGE_ACTION_GAPS_REL} is missing`);
+  }
+  // A base older than the file has every gap this checkout lists.
+  const { program } = parseSyntax({
+    fileName: CHAT_PAGE_ACTION_GAPS_REL,
+    text: present
+      ? readSource(tree, CHAT_PAGE_ACTION_GAPS_REL)
+      : readFileSync(path.join(REPO_ROOT, CHAT_PAGE_ACTION_GAPS_REL), "utf-8"),
+  });
+  const list = program.body
+    .flatMap((statement) =>
+      statement.type === "ExportNamedDeclaration" &&
+      statement.declaration?.type === "VariableDeclaration"
+        ? statement.declaration.declarations
+        : [],
+    )
+    .map(({ init }) => withoutTypeAssertion(init))
+    .find((init) => init?.type === "ArrayExpression");
+  if (list?.type !== "ArrayExpression") {
+    return panic(`${CHAT_PAGE_ACTION_GAPS_REL} holds no list`);
+  }
+  const files = Object.fromEntries(
+    list.elements.map((element) => [
+      `${CHAT_PAGE_ACTION_GAPS_REL}#${
+        (element === null ? null : stringLiteralValue(element)) ??
+        panic(`${CHAT_PAGE_ACTION_GAPS_REL} is not a list of literal entries`)
+      }`,
+      1,
+    ]),
+  );
+  return { count: Object.keys(files).length, files };
+};
+
 const FAILURE_SINK_SOURCE_GLOBS = [
   "apps/api/src/**/*.{ts,tsx}",
   "apps/legal-atlas-runner/src/**/*.ts",
@@ -4231,6 +4272,15 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     perFile: true,
     growth: "shrink-only",
     count: countLocalRunBacklog,
+  },
+  {
+    scope: "repo",
+    id: "chat-page-action-gaps",
+    description:
+      "chat page actions no test drives through the web client against the server (apps/api/src/tests/helpers/chat-page-action-gaps.ts), each name shrink-only; give a new action a command in live-reload-parity-suite.ts",
+    perFile: true,
+    growth: "shrink-only",
+    count: countChatPageActionGaps,
   },
   {
     scope: "file",
@@ -8100,6 +8150,11 @@ const runSelfTest = (): number => {
       root,
       LOCAL_RUN_BACKLOG_REL,
       "export const NOT_YET_OWNED_KINDS = [] as const; export const OWN_PATH_KINDS = [] as const; export const CLOUD_ONLY_DECISIONS = [] as const; export const HAND_WRITTEN_CHAT_TOOLS = {} as const;",
+    );
+    writeFixture(
+      root,
+      CHAT_PAGE_ACTION_GAPS_REL,
+      "export const CHAT_PAGE_ACTION_GAPS = [] as const;",
     );
     writeFixture(
       root,

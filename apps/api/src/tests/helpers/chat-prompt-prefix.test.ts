@@ -206,7 +206,7 @@ describe("the prompt prefix of a thread's model calls", () => {
       );
     };
     record([user("Draft an NDA"), answer("Here"), user("Shorter")]);
-    ledger.compacted();
+    ledger.restarts();
     record([user("Summary: an NDA was drafted"), user("Shorter")]);
     record([user("Summary: an NDA was rewritten"), user("Shorter")]);
     // Only the call that rewrote the summary breaks: the compaction itself

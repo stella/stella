@@ -43,11 +43,14 @@ import {
   streamChat,
 } from "@/api/handlers/chat/stream-chat";
 import type { StreamChatFinishEvent } from "@/api/handlers/chat/stream-chat";
+import updateThread from "@/api/handlers/chat/threads/update";
+import readToolGrantCoverage from "@/api/handlers/chat/tool-grants/coverage";
 import { createStellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import type { ChatPart } from "@/api/handlers/chat/types";
+import updateThreadModel from "@/api/handlers/chat/update-thread-model";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { ResponseSet } from "@/api/http/context";
 import { toResponse } from "@/api/http/respond";
@@ -261,6 +264,12 @@ const readAcrossOrigins = (response: Response): Response => {
  *  `/v1/chat/threads/:threadId/messages`. */
 const CHAT_THREAD_MESSAGES_PATH =
   /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/messages$/u;
+/** The thread's web search setting: `/v1/chat/threads/:threadId`. */
+const CHAT_THREAD_PATH = /^\/v1\/chat\/threads\/(?<threadId>[^/]+)$/u;
+/** The thread's model choice: `/v1/chat/threads/:threadId/model`. */
+const CHAT_THREAD_MODEL_PATH =
+  /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/model$/u;
+const CHAT_TOOL_GRANT_COVERAGE_PATH = "/v1/chat/tool-grants/coverage";
 const LIVE_TURN_STATUSES = ["accepted", "running"] as const;
 /** The checks a hand-built send answers for: the stored thread's, the
  *  requests the provider was handed, and the run's independence from its
@@ -306,6 +315,7 @@ export type HarnessModel = Pick<
   | "stalled"
   | "startTurn"
   | "takeFindings"
+  | "takeModels"
   | "takeRequests"
 >;
 
@@ -446,6 +456,8 @@ export const createApprovalHarness = ({
     notify: () => void;
   }>();
   const turnSettlementFailures = new Map<string, unknown>();
+  /** Per thread: the matters its last request named. */
+  const namedMatters = new Map<string, string>();
   /** Per thread: the narrower budget its turns run under. */
   const turnBudgets = new Map<string, ChatTurnBudget>();
   /** Threads whose next stream refuses to open (`refuseNextStream`). */
@@ -732,7 +744,7 @@ export const createApprovalHarness = ({
       // A recorder reads the request it is built for.
       createAuditRecorder: () => {
         request.request.headers.get("user-agent");
-        return async () => await Promise.resolve();
+        return recordAuditEvent;
       },
       getAccessibleWorkspaces: async () =>
         await Promise.resolve([
@@ -843,6 +855,7 @@ export const createApprovalHarness = ({
     activeFile,
     answerAgain,
     consult,
+    contextMatterIds = [],
     edits = false,
     message,
     regenerates = false,
@@ -855,6 +868,8 @@ export const createApprovalHarness = ({
     /** The question the request answers again, with its new answer. */
     answerAgain?: ChatSendRequest["answerAgain"];
     consult?: ChatSendRequest["consult"];
+    /** The matters the request names; none by default. */
+    contextMatterIds?: ChatSendRequest["contextMatterIds"];
     /** `message` rewrites the stored one and drops what follows it. */
     edits?: boolean | undefined;
     message: ChatSendRequest["message"];
@@ -886,7 +901,7 @@ export const createApprovalHarness = ({
         : {}),
       ...(regenerates ? { turnIntent: CHAT_TURN_INTENT.regenerate } : {}),
       workspaceId: homeWorkspaceId,
-      contextMatterIds: [],
+      contextMatterIds,
       message,
       runId,
       sendMode: CHAT_SEND_MODE.rawOverride,
@@ -1593,6 +1608,26 @@ export const createApprovalHarness = ({
     ) {
       provider.promptLedgerOf(raw.threadId).replacesTail();
     }
+    if (turnIntent === CHAT_TURN_INTENT.edit) {
+      const { truncateAfterMessageId } = raw.forwardedProps;
+      const userMessages = (await readThreadMessages(raw.threadId)).filter(
+        ({ role }) => role === "user",
+      );
+      const index = userMessages.findIndex(
+        ({ id }) => id === truncateAfterMessageId,
+      );
+      // An edit of a message the thread no longer holds is refused.
+      if (index !== -1) {
+        provider.promptLedgerOf(raw.threadId).replacesFrom(index);
+      }
+    }
+    const matters = JSON.stringify(
+      (raw.forwardedProps.contextMatterIds ?? []).toSorted(),
+    );
+    if ((namedMatters.get(raw.threadId) ?? matters) !== matters) {
+      provider.promptLedgerOf(raw.threadId).restarts();
+    }
+    namedMatters.set(raw.threadId, matters);
     if (crashingThreads.delete(raw.threadId)) {
       try {
         const refused = await crashDuring(raw, headers);
@@ -1664,12 +1699,80 @@ export const createApprovalHarness = ({
     };
   };
 
+  /** The composer's settings writes, each answered by its own route. */
+  const patchThreadSettings = async (
+    url: URL,
+    init: RequestInit,
+  ): Promise<Response | undefined> => {
+    const setting = CHAT_THREAD_PATH.exec(url.pathname)?.groups;
+    const model = CHAT_THREAD_MODEL_PATH.exec(url.pathname)?.groups;
+    const threadId = setting?.["threadId"] ?? model?.["threadId"];
+    if (threadId === undefined) {
+      return undefined;
+    }
+    if (typeof init.body !== "string") {
+      return panic("The web chat page patched a non-JSON body");
+    }
+    const body: unknown = JSON.parse(init.body);
+    const set = { headers: {}, status: 200 };
+    const context = {
+      getOrgAISettings: createTestOrgAISettingsGetter({
+        orgAIConfig: organizationAIConfig,
+        promptCachingEnabled,
+      }),
+      getWorkspaceAccess: async () => await Promise.resolve(null),
+      memberRole: sessionMemberRole("owner"),
+      params: { threadId: toSafeId<"chatThread">(threadId) },
+      query: Object.fromEntries(url.searchParams),
+      recordAuditEvent,
+      request: new Request(url.toString(), init),
+      safeDb,
+      scopedDb,
+      session: { activeOrganizationId: ids.orgA },
+      set,
+      user: { id: userId },
+    };
+    inFlight += 1;
+    notifyInFlight();
+    try {
+      const answer: unknown =
+        setting === undefined
+          ? await updateThreadModel.handler(
+              asTestRaw<Parameters<typeof updateThreadModel.handler>[0]>({
+                ...context,
+                body: v.parse(updateThreadModel.config.body, body),
+                route:
+                  "/v1/chat/threads/:threadId/model" satisfies ApiRoutePath,
+              }),
+            )
+          : await updateThread.handler(
+              asTestRaw<Parameters<typeof updateThread.handler>[0]>({
+                ...context,
+                body: v.parse(updateThread.config.body, body),
+                route: "/v1/chat/threads/:threadId" satisfies ApiRoutePath,
+              }),
+            );
+      provider.promptLedgerOf(threadId).restarts();
+      return toResponse(answer, set);
+    } finally {
+      inFlight -= 1;
+      notifyInFlight();
+    }
+  };
+
+  /** Every request a page made that is no read, since `takeWrites`. */
+  const writes: string[] = [];
   const originalFetch = globalThis.fetch;
   const routedFetch = async (
     input: string | URL | Request,
     init?: RequestInit,
   ): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : input);
+    const method =
+      init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (method !== "GET" && method !== "HEAD") {
+      writes.push(`${method} ${url.pathname}`);
+    }
     const answer = await routeFetch(url, input, init);
     return url.origin === new URL(webApiOrigin()).origin
       ? readAcrossOrigins(answer)
@@ -1744,6 +1847,29 @@ export const createApprovalHarness = ({
       // Answered as the route answers it.
       return toResponse(answer, set);
     }
+    if (
+      url.pathname === CHAT_TOOL_GRANT_COVERAGE_PATH &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      const set = { headers: {}, status: 200 };
+      const answer: unknown = await readToolGrantCoverage.handler(
+        asTestRaw<Parameters<typeof readToolGrantCoverage.handler>[0]>({
+          memberRole: sessionMemberRole("owner"),
+          query: v.parse(
+            readToolGrantCoverage.config.query,
+            Object.fromEntries(url.searchParams),
+          ),
+          request: new Request(url.toString(), init),
+          route: CHAT_TOOL_GRANT_COVERAGE_PATH satisfies ApiRoutePath,
+          safeDb,
+          scopedDb,
+          session: { activeOrganizationId: ids.orgA },
+          set,
+          user: { id: userId },
+        }),
+      );
+      return toResponse(answer, set);
+    }
     const cancel = CHAT_TURN_CANCEL_PATH.exec(url.pathname)?.groups;
     if (
       cancel?.["threadId"] !== undefined &&
@@ -1772,6 +1898,12 @@ export const createApprovalHarness = ({
         inFlight -= 1;
         notifyInFlight();
         notifyTurnSettlement(cancel["threadId"]);
+      }
+    }
+    if (init?.method === "PATCH") {
+      const answer = await patchThreadSettings(url, init);
+      if (answer !== undefined) {
+        return answer;
       }
     }
     if (url.pathname !== CHAT_ROUTE_PATH || init?.method !== "POST") {
@@ -2135,8 +2267,13 @@ export const createApprovalHarness = ({
     /** A compaction checkpoint landed on `threadId`: its next model call
      *  starts from the summary rather than extending the calls before it. */
     compacted: (threadId: SafeId<"chatThread">) => {
-      provider.promptLedgerOf(threadId).compacted();
+      provider.promptLedgerOf(threadId).restarts();
     },
+    /** The model each of `threadId`'s calls asked since the last call. */
+    takeModels: (threadId: SafeId<"chatThread">) =>
+      provider.takeModels(threadId),
+    /** The write requests the pages sent since the last call. */
+    takeWrites: () => writes.splice(0),
     /** The provider options of `threadId`'s model calls so far. */
     modelOptionsOf: (threadId: SafeId<"chatThread">) =>
       provider.modelOptionsOf(threadId),
