@@ -48,6 +48,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { LIMITS } from "@/api/lib/limits";
+import { toLiveNotification } from "@/api/lib/notifications/live-notifications";
 import type { NotificationPointer } from "@/api/lib/notifications/notification-items";
 import {
   createNotificationsInTransaction,
@@ -449,6 +450,50 @@ describe("unread count", () => {
   });
 });
 
+describe("a stored notification of a retired kind", () => {
+  test("is not listed, counted, marked read or delivered, and keeps its row", async () => {
+    const actor = { userId: ids.userA1, organizationId: ids.orgA };
+    const retired = createSafeId<"notification">();
+    await testDb.insert(notifications).values({
+      id: retired,
+      ...actor,
+      kind: "flow_run_completed",
+      metadata: {},
+      entityType: "flow_run",
+      entityId: createSafeId<"flowRun">(),
+      workspaceId: ids.wsA1,
+      idempotencyKey: "test:retired-kind",
+    });
+    seeded.push(retired);
+
+    const page = await listAs(actor);
+    expect(page.items.map(({ id }) => id)).not.toContain(retired);
+    // unreadA1 only, as without the retired row.
+    expect(page.unreadCount).toBe(1);
+    // A client that still holds its id.
+    expect(
+      await markNotificationRead.handler(
+        asTestRaw<ReadContext>({
+          ...contextFor(actor),
+          params: { notificationId: retired },
+        }),
+      ),
+    ).toEqual({ code: 404, response: { message: "Notification not found" } });
+    expect(
+      await markAllNotificationsRead.handler(
+        asTestRaw<ReadAllContext>(contextFor(actor)),
+      ),
+    ).toEqual({ markedCount: 1, unreadCount: 0 });
+
+    const [row] = await testDb
+      .select()
+      .from(notifications)
+      .where(eq(notifications.id, retired));
+    expect(row).toMatchObject({ kind: "flow_run_completed", readAt: null });
+    expect(toLiveNotification(row ?? panic("Missing stored row"))).toBeNull();
+  });
+});
+
 describe("fanOutNotifications", () => {
   test("a mention filed for somebody else keeps the comment's matter", async () => {
     // The producer writes the matter it validated the mention against, and it
@@ -482,10 +527,10 @@ describe("fanOutNotifications", () => {
 
   test("an idempotency key replayed for the same user writes one row", async () => {
     const row: NewNotification = {
-      kind: NOTIFICATION_KIND.FLOW_RUN_COMPLETED,
-      metadata: { flowName: "Intake" },
-      entityType: "flow_run",
-      entityId: createSafeId<"flowRun">(),
+      kind: NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
+      metadata: {},
+      entityType: "report_export",
+      entityId: createSafeId<"reportExport">(),
       workspaceId: ids.wsA1,
       organizationId: ids.orgA,
       userId: ids.userA1,
@@ -1529,21 +1574,21 @@ describe("one row per item", () => {
       commentId: comment,
     });
     // Its matter is still open to the reader, and the item is gone.
-    const runId = createSafeId<"flowRun">();
-    const run = createSafeId<"notification">();
+    const exportId = createSafeId<"reportExport">();
+    const exported = createSafeId<"notification">();
     await testDb.insert(notifications).values({
-      id: run,
+      id: exported,
       userId: ids.userA1,
       organizationId: ids.orgA,
-      kind: NOTIFICATION_KIND.FLOW_RUN_FAILED,
-      metadata: { flowName: "Merger checklist" },
-      entityType: NOTIFICATION_ENTITY_TYPE.FLOW_RUN,
-      entityId: runId,
+      kind: NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
+      metadata: { title: "Merger checklist" },
+      entityType: NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT,
+      entityId: exportId,
       workspaceId: ids.wsA1,
-      idempotencyKey: `test:item:${run}`,
+      idempotencyKey: `test:item:${exported}`,
       createdAt: new Date("2026-11-01T09:00:00.000Z"),
     });
-    seeded.push(run);
+    seeded.push(exported);
     const document = await newDocument("Disclosure letter");
     const inDocument = await fileEvent(document, {
       actorName: "Eva Novak",
@@ -1572,7 +1617,12 @@ describe("one row per item", () => {
         id: inDocument,
         kind: "mention",
       },
-      { ...gone, entityId: runId, id: run, kind: "flow_run_failed" },
+      {
+        ...gone,
+        entityId: exportId,
+        id: exported,
+        kind: "report_export_failed",
+      },
     ]);
     expect(page.items.map(({ metadata }) => metadata)).toEqual([{}, {}, {}]);
     expect(JSON.stringify(page)).not.toMatch(
@@ -1583,7 +1633,7 @@ describe("one row per item", () => {
     expect((await listAs(actor())).items).toMatchObject([
       { id: last, metadata: {}, unreadEventCount: 0 },
       { id: inDocument, metadata: {}, unreadEventCount: 1 },
-      { id: run, unreadEventCount: 1 },
+      { id: exported, unreadEventCount: 1 },
     ]);
   });
 

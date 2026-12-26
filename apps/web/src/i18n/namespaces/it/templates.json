@@ -194,155 +194,23 @@
     }
   },
   "flows": {
-    "createFlow": "Crea flusso di lavoro",
-    "created": "Flusso di lavoro creato",
-    "deleteFailed": "Non è stato possibile eliminare il flusso di lavoro.",
-    "deleteFlow": "Elimina flusso di lavoro",
-    "deleted": "Flusso di lavoro eliminato",
-    "descriptionPlaceholder": "Che cosa fa questo flusso di lavoro",
-    "disableFlow": "Disattiva flusso di lavoro",
-    "editor": {
-      "newFlowIntro": "Definisci i passaggi una volta sola, poi esegui questo flusso di lavoro da qualsiasi pratica. Le esecuzioni si fermano ai checkpoint di revisione per l’approvazione."
-    },
-    "empty": "Nessun flusso di lavoro",
-    "emptyDescription": "Descrivi un controllo che fai spesso, come l’esame di un NDA in arrivo, e stella lo prepara per te ogni volta.",
-    "emptyState": {
-      "blankAction": "Parti da zero",
-      "description": "Avvialo dalla scheda Flussi di lavoro di una pratica, secondo una pianificazione o al caricamento dei file. Si ferma ai checkpoint perché una persona approvi prima che qualcosa sia definitivo, e il risultato può essere salvato come documento nella pratica.",
-      "examplesTitle": "Parti da un esempio",
-      "title": "Salva i passaggi una volta sola, poi eseguili sui documenti di qualsiasi pratica. L’AI svolge il lavoro, il tuo team lo controlla e ogni esecuzione dà lo stesso risultato."
-    },
-    "enableFlow": "Attiva flusso di lavoro",
-    "enabledDescription": "I flussi di lavoro disattivati non possono essere eseguiti né attivati.",
-    "enabledLabel": "Attivo",
-    "examples": {
-      "documentSummary": {
-        "createStepName": "Crea il riepilogo",
-        "description": "Riepiloga i documenti della pratica per un collega che non li ha letti.",
-        "documentTitle": "Riepilogo dei documenti",
-        "name": "Riepilogo dei documenti della pratica",
-        "summaryStepName": "Riepiloga i documenti",
-        "summaryStepPrompt": "Riepiloga ogni documento in ingresso: parti, oggetto, date chiave, obbligazioni e punti aperti. Scrivi per un collega che non l’ha letto."
-      },
-      "dueDiligence": {
-        "createStepName": "Crea il report",
-        "description": "Individua i rischi di cambio di controllo, cessione e responsabilità in una data room.",
-        "documentTitle": "Report delle criticità",
-        "name": "Criticità di due diligence",
-        "reviewGateInstructions": "Controlla le criticità prima che venga creato il report.",
-        "reviewGateStepName": "Controlla le criticità",
-        "reviewStepName": "Individua le criticità",
-        "reviewStepPrompt": "Leggi i documenti in ingresso e produci un report delle criticità: cambio di controllo, limiti alla cessione, diritti di recesso, esclusiva e limitazioni di responsabilità. Cita il testo rilevante."
-      },
-      "ndaIntake": {
-        "createStepName": "Crea il memo",
-        "description": "Segnala le clausole insolite in un NDA prima che il tuo team vi faccia affidamento.",
-        "documentTitle": "Memo di revisione NDA",
-        "name": "Revisione NDA in ingresso",
-        "reviewGateInstructions": "Controlla le clausole segnalate prima che venga creato il memo.",
-        "reviewGateStepName": "Controlla le clausole segnalate",
-        "reviewStepName": "Esamina l’NDA",
-        "reviewStepPrompt": "Esamina l’NDA allegato rispetto agli standard di mercato più comuni: durata, ambito di riservatezza, esclusioni e legge applicabile. Segnala le clausole insolite con un livello di gravità e cita la clausola."
-      }
-    },
-    "fileUpload": {
-      "allWorkspaces": "Tutte le pratiche",
-      "anyExtension": "Qualsiasi tipo di file",
-      "extensions": "Tipi di file",
-      "extensionsPlaceholder": "Aggiungi un tipo di file (es. pdf) e premi Invio"
-    },
     "loadFailed": "Non è stato possibile caricare i flussi di lavoro.",
     "loading": "Caricamento del flusso di lavoro…",
-    "namePlaceholder": "es. Revisione NDA in ingresso",
-    "nameRequired": "Inserisci un nome per il flusso di lavoro.",
-    "reloadToSave": "Ricarica il flusso di lavoro per salvare le modifiche.",
     "runs": {
-      "activeSublabel": "attive",
-      "cancel": "Annulla esecuzione",
-      "cancelFailed": "Non è stato possibile annullare l’esecuzione.",
-      "cancelled": "Esecuzione annullata",
-      "confirmCancel": "Vuoi annullare questa esecuzione? I passaggi completati vengono conservati.",
-      "createdDocument": "Documento creato",
-      "empty": "Nessuna esecuzione",
-      "emptyDescription": "Le esecuzioni che avvii compariranno qui.",
-      "history": "Cronologia delle esecuzioni",
-      "inputDocuments": "Documenti in ingresso",
-      "launch": "Esegui un flusso di lavoro",
-      "loadFailed": "Non è stato possibile caricare questa esecuzione.",
-      "noEnabledFlows": "Nessun flusso di lavoro attivo. Creane uno in {sectionName} › Flussi di lavoro.",
-      "openDocument": "Apri documento",
-      "review": {
-        "approve": "Approva",
-        "approved": "Approvato",
-        "failed": "Non è stato possibile inviare la revisione.",
-        "note": "Nota (facoltativa)",
-        "notePlaceholder": "Aggiungi una nota agli atti",
-        "priorOutput": "Output precedente",
-        "reject": "Respingi",
-        "rejected": "Respinto",
-        "title": "Revisione richiesta"
-      },
-      "selectFlow": "Scegli un flusso di lavoro",
-      "sizeConfirmTitle": "Esecuzione di grandi dimensioni",
-      "startFailed": "Non è stato possibile avviare il flusso di lavoro.",
-      "started": "Flusso di lavoro avviato",
-      "starting": "Avvio del flusso di lavoro…",
-      "tooManyInputDocuments": "Seleziona al massimo {max} documenti per eseguire questo flusso di lavoro."
-    },
-    "saveFailed": "Non è stato possibile salvare il flusso di lavoro.",
-    "schedule": {
-      "daily": "Giornaliera",
-      "dayOfMonth": "Giorno del mese",
-      "dayOfWeek": "Giorno della settimana",
-      "frequency": "Frequenza",
-      "hour": "Ora (UTC)",
-      "monthly": "Mensile",
-      "utcHint": "Gli orari pianificati sono espressi in UTC.",
-      "weekly": "Settimanale",
-      "workspaceRequired": "Seleziona una pratica per la pianificazione."
+      "openDocument": "Apri documento"
     },
     "status": {
       "awaitingReview": "In attesa di revisione",
       "cancelled": "Annullata",
       "completed": "Completata",
       "failed": "Non riuscita",
-      "pending": "In attesa",
-      "running": "In esecuzione",
-      "skipped": "Saltata"
+      "running": "In esecuzione"
     },
     "steps": {
-      "add": "Aggiungi passaggio:",
-      "ai": "Passaggio AI",
-      "aiHelp": "Scrive testo a partire dalle tue istruzioni e può leggere i documenti in ingresso selezionati.",
-      "createDocument": "Crea documento",
-      "createDocumentHelp": "Salva l’output AI più recente come documento nella pratica in cui è iniziata l’esecuzione.",
-      "documentTitlePlaceholder": "es. Memo di sintesi",
-      "documentTitleRequired": "Inserisci un titolo per il documento.",
-      "empty": "Aggiungi almeno un passaggio.",
-      "includeDocuments": "Includi i documenti in ingresso",
-      "instructions": "Istruzioni",
-      "instructionsPlaceholder": "Che cosa deve controllare il revisore",
-      "namePlaceholder": "es. Esamina l’NDA",
-      "nameRequired": "Inserisci un nome per ogni passaggio.",
-      "prompt": "Prompt",
-      "promptPlaceholder": "es. Esamina l’NDA allegato rispetto alle condizioni standard di mercato e segnala le clausole insolite",
-      "promptRequired": "Inserisci un prompt per il passaggio AI.",
-      "required": "Aggiungi almeno un passaggio.",
-      "reviewGate": "Checkpoint di revisione",
-      "reviewGateHelp": "Mette in pausa l’esecuzione finché una persona non approva o respinge.",
-      "title": "Passaggi"
+      "instructions": "Istruzioni"
     },
     "trigger": {
-      "fileUpload": "Caricamento file",
-      "manual": "Manuale",
-      "manualHint": "Esegui questo flusso di lavoro su richiesta da una pratica.",
-      "schedule": "Pianificazione",
-      "title": "Attivazione",
-      "typeLabel": "Tipo di attivazione"
-    },
-    "updated": "Flusso di lavoro aggiornato",
-    "validation": {
-      "tooManySteps": "Questo flusso di lavoro può avere al massimo {max} passaggi."
+      "manual": "Manuale"
     }
   },
   "folio": {

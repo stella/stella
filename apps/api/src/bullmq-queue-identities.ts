@@ -42,7 +42,6 @@ const OTHER_PRODUCERS = {
   "document-translation-runs": [],
   "entity-deletion-cleanup": [],
   "file-derivatives": [],
-  "flow-run": [],
   "legal-list-generation-runs": [],
   "legal-list-verification-runs": [],
   "notification-emails": [],

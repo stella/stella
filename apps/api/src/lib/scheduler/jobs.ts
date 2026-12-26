@@ -12,7 +12,6 @@ import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import { CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS } from "@/api/lib/case-law/coverage-refresh-interval";
 import { SOURCE_ARRIVALS_REFRESH_INTERVAL_MS } from "@/api/lib/case-law/source-arrivals-window";
-import type { AggregateIdentities } from "@/api/lib/db/aggregate-lock-entries/identities.gen";
 import type { ScheduledJobReads } from "@/api/lib/db/read-budgets";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { resolveEmailEvents } from "@/api/lib/email/deliverability-config";
@@ -29,8 +28,6 @@ import {
   SCHEDULER_BACKFILL_IDS,
   SCHEDULER_REPAIR_BACKFILL_IDS,
 } from "@/api/lib/scheduler/backfill-config";
-import { RECONCILE_FLOW_SCHEDULES_TASK } from "@/api/lib/scheduler/flow-schedule-identity";
-import { reconcileFlowSchedule } from "@/api/lib/scheduler/reconcile-flow-schedule";
 import type { RegisteredSchedulerTaskName } from "@/api/lib/scheduler/registry";
 import { RETIRED_SCHEDULER_TASK_NAMES } from "@/api/lib/scheduler/retired-tasks";
 import type { RetiredSchedulerTaskName } from "@/api/lib/scheduler/retired-tasks";
@@ -91,7 +88,6 @@ import { RECONCILE_DOCUMENT_REVIEW_RUNS_TASK } from "@/api/lib/scheduler/tasks/d
 import { RECEIVE_EMAIL_DELIVERABILITY_TASK } from "@/api/lib/scheduler/tasks/email-deliverability-receive";
 import { SWEEP_FILE_COMPARISON_UPLOADS_TASK } from "@/api/lib/scheduler/tasks/file-comparison-sweep";
 import { REPAIR_FILE_DERIVATIVES_TASK } from "@/api/lib/scheduler/tasks/file-derivative-repair";
-import { RECONCILE_FLOW_RUN_ORPHANS_TASK } from "@/api/lib/scheduler/tasks/flow-run-orphan-reconcile";
 import {
   BACKFILL_HELD_UPLOADS_TASK,
   HELD_UPLOAD_BACKFILL_DELAY_MS,
@@ -272,15 +268,6 @@ export const upsertSchedulerJob = async (
       },
     });
 };
-
-/** Reconcile one committed definition without exposing the scheduler connection. */
-export const reconcileCommittedFlowSchedule = async (
-  identity: AggregateIdentities["definition"],
-): Promise<void> =>
-  await reconcileFlowSchedule(identity, {
-    database: rootDb,
-    upsert: upsertSchedulerJob,
-  });
 
 type OneShotSchedulerJob = Pick<
   SchedulerJobDefinition,
@@ -879,23 +866,6 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: REPAIR_SEARCH_PROJECTIONS_TASK,
     reads: "unmeasured",
-  },
-  {
-    description: "Re-enqueue flow-run steps no queued job owns anymore",
-    id: "flows.reconcileOrphanRuns.fiveMinute",
-    mode: "recurring",
-    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
-    task: RECONCILE_FLOW_RUN_ORPHANS_TASK,
-    reads: "unmeasured",
-  },
-  {
-    description: "Bring every flow's schedule in line with the flow",
-    id: "flows.reconcileSchedules.fifteenMinute",
-    mode: "recurring",
-    payloadUpdate: "preserve",
-    schedule: { type: "interval", everyMs: 15 * 60 * 1000 },
-    task: RECONCILE_FLOW_SCHEDULES_TASK,
-    reads: { budget: "scheduled.flows.reconcileSchedules" },
   },
   {
     description: "Re-drive file derivatives no queued job owns anymore",

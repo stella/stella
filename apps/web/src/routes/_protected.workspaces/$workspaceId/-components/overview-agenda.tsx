@@ -6,19 +6,13 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import { HEADING_VARIANT_CLASS_NAMES } from "@stll/ui/heading";
-import {
-  CheckCircle2Icon,
-  PlusIcon,
-  SquareCheckIcon,
-  WorkflowIcon,
-} from "@stll/ui/icons";
+import { CheckCircle2Icon, PlusIcon, SquareCheckIcon } from "@stll/ui/icons";
 import {
   ListEmpty,
   ListGroupCount,
   ListItem,
   ListItemActions,
   ListItemContent,
-  ListItemTitle,
 } from "@stll/ui/list";
 import {
   List,
@@ -27,7 +21,6 @@ import {
   ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
-  ListItemMedia,
 } from "@stll/ui/list-shell";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -71,7 +64,6 @@ const toDateTimeEpoch = (value: string): number => {
 };
 
 type OverviewAgendaProps = {
-  runningWorkflowCount: number;
   tasks: readonly AgendaTask[];
   /** The matter's Tasks view; absent when the matter has none. */
   tasksViewId: string | undefined;
@@ -80,7 +72,6 @@ type OverviewAgendaProps = {
 };
 
 export const OverviewAgenda = ({
-  runningWorkflowCount,
   tasks,
   tasksViewId,
   totalCount,
@@ -168,27 +159,6 @@ export const OverviewAgenda = ({
             workspaceId={workspaceId}
           />
         ))}
-        {runningWorkflowCount > 0 && (
-          <ListItem
-            render={
-              <Link
-                params={{ workspaceId }}
-                to="/workspaces/$workspaceId/workflows"
-              />
-            }
-          >
-            <ListItemMedia>
-              <WorkflowIcon />
-            </ListItemMedia>
-            <ListItemContent>
-              <ListItemTitle>
-                {t("workspaces.overview.runningWorkflows", {
-                  count: runningWorkflowCount,
-                })}
-              </ListItemTitle>
-            </ListItemContent>
-          </ListItem>
-        )}
       </List>
     </EntityActions>
   );

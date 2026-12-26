@@ -271,13 +271,6 @@
           "hourly": "Der Mandant zahlt <amount></amount> für jede Arbeitsstunde.",
           "parties": "Dieser Vertrag wird mit <client></client> geschlossen.",
           "title": "Dienstleistungsvertrag"
-        },
-        "workflows": {
-          "approve": "Genehmigen",
-          "compare": "3 Klauseln weichen von Ihrem Standard ab",
-          "read": "Die NDA wurde gelesen",
-          "saved": "In der Akte gespeichert",
-          "yourTurn": "Ihre Genehmigung"
         }
       }
     },
@@ -589,7 +582,6 @@
     "website": "Webseite",
     "whenToUse": "Wann verwenden",
     "workflow": "Arbeitsablauf",
-    "workflows": "Workflows",
     "you": "Sie",
     "zoomIn": "Vergrößern",
     "zoomOut": "Verkleinern"
@@ -685,7 +677,6 @@
       "encryptedContent": "Der Inhalt verschlüsselter Dokumente kann nicht extrahiert werden. Entfernen Sie das Passwort aus der Datei und versuchen Sie es erneut.",
       "filePropertyTypeImmutable": "Der Typ einer Dateieigenschaft kann nicht geändert werden. Behalten Sie den bestehenden Typ bei; erstellen Sie für andere Werte eine benutzerdefinierte Eigenschaft.",
       "fileSecurityRejected": "Die Datei wurde von einer Sicherheitsprüfung abgelehnt. Entfernen Sie den beanstandeten Inhalt und laden Sie eine bereinigte Kopie hoch.",
-      "flowReviewStepChanged": "Dieser Prüfschritt ist nicht mehr offen. Sehen Sie sich den aktuellen Schritt des Workflows an, bevor Sie entscheiden.",
       "forbidden": "Sie haben keine Berechtigung für diese Aktion.",
       "hostedCheckoutOpen": "Für diese Organisation ist bereits ein Bezahlvorgang geöffnet. Schließen Sie ihn ab oder starten Sie nach seinem Ablauf einen neuen.",
       "hostedSubscriptionLive": "Diese Organisation hat bereits ein Abonnement. Ändern Sie es unter „Gehostete Nutzung verwalten“.",

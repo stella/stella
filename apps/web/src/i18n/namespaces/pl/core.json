@@ -271,13 +271,6 @@
           "hourly": "Klient płaci <amount></amount> za każdą godzinę pracy.",
           "parties": "Stroną niniejszej umowy jest klient <client></client>.",
           "title": "Umowa o świadczenie usług"
-        },
-        "workflows": {
-          "approve": "Zatwierdź",
-          "compare": "3 klauzule odbiegają od Twojego standardu",
-          "read": "Przeczytano umowę NDA",
-          "saved": "Zapisano w sprawie",
-          "yourTurn": "Twoje zatwierdzenie"
         }
       }
     },
@@ -589,7 +582,6 @@
     "website": "Witryna",
     "whenToUse": "Kiedy używać",
     "workflow": "Przepływ pracy",
-    "workflows": "Przepływy pracy",
     "you": "Ty",
     "zoomIn": "Powiększ",
     "zoomOut": "Pomniejsz"
@@ -685,7 +677,6 @@
       "encryptedContent": "Nie można wyodrębnić zawartości zaszyfrowanego dokumentu. Usuń hasło z pliku i spróbuj ponownie.",
       "filePropertyTypeImmutable": "Nie można zmienić typu właściwości pliku. Zachowaj obecny typ; dla innych wartości utwórz własną właściwość.",
       "fileSecurityRejected": "Plik został odrzucony przez kontrolę bezpieczeństwa. Usuń oznaczoną zawartość i prześlij oczyszczoną kopię.",
-      "flowReviewStepChanged": "Ten krok przeglądu nie jest już otwarty. Przed podjęciem decyzji sprawdź bieżący krok przepływu pracy.",
       "forbidden": "Nie masz uprawnień do wykonania tej czynności.",
       "hostedCheckoutOpen": "Dla tej organizacji jest już otwarta płatność. Dokończ ją albo rozpocznij nową po jej wygaśnięciu.",
       "hostedSubscriptionLive": "Ta organizacja ma już subskrypcję. Zmień ją w sekcji „Zarządzaj użyciem hostowanym”.",

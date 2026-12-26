@@ -477,10 +477,9 @@ export const PENDING_TEXT_CALL_SITES: Readonly<Record<string, number>> = {
   "handlers/time-entries/polish-narrative.ts": 1,
   "lib/chat/thread-compaction.ts": 1,
   "lib/docx/ai-field-generator.ts": 2,
-  "lib/flows/flow-executor.ts": 1,
   "lib/properties/column-prompt-suggestion.ts": 1,
 };
 
 /** The ledger's total. Lower it with every reference driven; never raise
  *  it. */
-export const PENDING_TEXT_REFERENCES = 17;
+export const PENDING_TEXT_REFERENCES = 16;

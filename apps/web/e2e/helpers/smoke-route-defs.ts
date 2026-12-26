@@ -59,7 +59,6 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/knowledge/tools/skills/new", {
     expectation: { kind: "settles" },
   }),
-  staticRoute("/knowledge/workflows"),
   staticRoute("/settings", {
     expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
   }),
@@ -230,10 +229,6 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   {
     template: "/workspaces/$workspaceId/timesheets",
     path: (world) => `/workspaces/${world.workspace.id}/timesheets`,
-  },
-  {
-    template: "/workspaces/$workspaceId/workflows",
-    path: (world) => `/workspaces/${world.workspace.id}/workflows`,
   },
   {
     template: "/workspaces/$workspaceId/$viewId",

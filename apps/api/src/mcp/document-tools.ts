@@ -2094,8 +2094,6 @@ const fileChatFileAsDocument = async ({
       safeDb: context.safeDb,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
     },
-    // Only a member's own upload starts flows.
-    afterCreate: undefined,
     signal: context.request?.signal ?? AbortSignal.any([]),
     createEntity: context.testDependencies?.createEntityFromBufferOnce,
   });

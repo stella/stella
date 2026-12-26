@@ -143,7 +143,7 @@ describe("guide progress atomic patch", () => {
   });
 
   test("updates only the authenticated user's row", async () => {
-    await updateProgress({ tourId: "workflows", status: "skipped" });
+    await updateProgress({ tourId: "documents", status: "skipped" });
 
     expect(JSON.parse((await readProgress(otherUserId)) ?? "null")).toEqual({
       chat: "completed",

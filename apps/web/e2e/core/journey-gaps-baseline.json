@@ -29,7 +29,6 @@
   "screen:/knowledge": "documents",
   "screen:/knowledge/company-formats/$registry/$companyId": "documents",
   "screen:/knowledge/playbooks/catalogue": "documents",
-  "screen:/knowledge/workflows": "matters",
   "screen:/law": "legal",
   "screen:/law/$country": "legal",
   "screen:/law/$country/cases/$court/$language/$slug": "legal",

@@ -271,13 +271,6 @@
           "hourly": "El cliente paga <amount></amount> por cada hora de trabajo.",
           "parties": "Este contrato se celebra con <client></client>.",
           "title": "Contrato de servicios"
-        },
-        "workflows": {
-          "approve": "Aprobar",
-          "compare": "3 cláusulas se apartan de tu estándar",
-          "read": "Acuerdo de confidencialidad leído",
-          "saved": "Guardado en el asunto",
-          "yourTurn": "Tu aprobación"
         }
       }
     },
@@ -589,7 +582,6 @@
     "website": "Sitio web",
     "whenToUse": "Cuándo usar",
     "workflow": "Flujo de trabajo",
-    "workflows": "Flujos de trabajo",
     "you": "Tú",
     "zoomIn": "Acercar",
     "zoomOut": "Alejar"
@@ -685,7 +677,6 @@
       "encryptedContent": "No se puede extraer el contenido de un documento cifrado. Quita la contraseña del archivo y vuelve a intentarlo.",
       "filePropertyTypeImmutable": "No se puede cambiar el tipo de una propiedad de archivo. Mantén el tipo actual; crea una propiedad personalizada para otros valores.",
       "fileSecurityRejected": "Una comprobación de seguridad rechazó el archivo. Quita el contenido señalado y sube una copia limpia.",
-      "flowReviewStepChanged": "Este paso de revisión ya no está abierto. Consulta el paso actual del flujo de trabajo antes de decidir.",
       "forbidden": "No tienes permiso para hacer esto.",
       "hostedCheckoutOpen": "Ya hay un pago abierto para esta organización. Complételo o inicie uno nuevo cuando caduque.",
       "hostedSubscriptionLive": "Esta organización ya tiene una suscripción. Cámbiela en «Gestionar uso alojado».",

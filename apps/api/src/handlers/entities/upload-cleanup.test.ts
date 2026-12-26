@@ -24,7 +24,6 @@ import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { uploadEntityHandler } from "@/api/handlers/entities/upload";
-import { UPLOAD_ENTITY_ORIGIN } from "@/api/handlers/entities/upload-origin";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
@@ -127,7 +126,6 @@ const upload = async ({
         file,
         name: file.name,
         propertyId: ids.filePropertyA1,
-        origin: UPLOAD_ENTITY_ORIGIN.GENERATED_DOCUMENT,
       },
     }),
   );

@@ -260,7 +260,7 @@ test("model inventory retains indirect work, links background actions and ignore
     ["worker.ts", "panel.ts", "chat.ts", "fake.test.ts"],
     (path) =>
       path === "worker.ts"
-        ? 'const job = {actionKind: "document-reviews.background", label:"templates.prefill"}; const queued = { actionKind: QUEUED_ACTION_KIND.flow };\nconst dynamic = { actionKind };\nconst delegated = {actionKind: opts.actionKind};'
+        ? 'const job = {actionKind: "document-reviews.background", label:"templates.prefill"}; const queued = { actionKind: QUEUED_ACTION_KIND.extraction };\nconst dynamic = { actionKind };\nconst delegated = {actionKind: opts.actionKind};'
         : 'const start = {actionKind: "document-reviews.start"}; // "templates.prefill"',
   );
   expect(
@@ -280,9 +280,9 @@ test("model inventory retains indirect work, links background actions and ignore
   expect(
     rows.find(({ kind }) => kind === "templates.prefill")?.references,
   ).toEqual([]);
-  expect(rows.find(({ kind }) => kind === "flow.start")?.references).toEqual([
-    "worker.ts",
-  ]);
+  expect(
+    rows.find(({ kind }) => kind === "workflow.start")?.references,
+  ).toEqual(["worker.ts"]);
   expect(unresolved).toEqual(["worker.ts:2", "worker.ts:3"]);
   expect(rows.some(({ kind }) => kind === "mcp.data/call")).toBe(false);
 });

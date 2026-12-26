@@ -90,9 +90,6 @@
       "chatComment": "<bdi>{actorName}</bdi> comentou em um chat",
       "chatShared": "<bdi>{actorName}</bdi> compartilhou um chat com você",
       "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
-      "flowRunAwaitingApproval": "O fluxo de trabalho <bdi>{flowName}</bdi> aguarda sua aprovação",
-      "flowRunCompleted": "O fluxo de trabalho <bdi>{flowName}</bdi> foi concluído",
-      "flowRunFailed": "O fluxo de trabalho <bdi>{flowName}</bdi> falhou",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
       "localRunLimitReset": "O agente de programação do seu computador pode continuar sua conversa",
       "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
@@ -131,18 +128,6 @@
         "comment": {
           "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
           "title": "Comentários em tarefas"
-        },
-        "flowRunAwaitingApproval": {
-          "description": "Quando um fluxo de trabalho aguarda sua aprovação.",
-          "title": "Aprovações"
-        },
-        "flowRunCompleted": {
-          "description": "Quando um fluxo de trabalho que você iniciou termina.",
-          "title": "Fluxos de trabalho concluídos"
-        },
-        "flowRunFailed": {
-          "description": "Quando um fluxo de trabalho que você iniciou falha.",
-          "title": "Fluxos de trabalho com falha"
         },
         "inboxItemPassedOn": {
           "description": "Quando alguém repassa um item a você.",

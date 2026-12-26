@@ -271,13 +271,6 @@
           "hourly": "Klient maksab iga töötunni eest <amount></amount>.",
           "parties": "Käesolev leping on sõlmitud kliendiga <client></client>.",
           "title": "Teenuste osutamise leping"
-        },
-        "workflows": {
-          "approve": "Kinnita",
-          "compare": "3 klauslit erineb teie standardist",
-          "read": "Konfidentsiaalsusleping on läbi loetud",
-          "saved": "Salvestatud toimikusse",
-          "yourTurn": "Teie kinnitus"
         }
       }
     },
@@ -589,7 +582,6 @@
     "website": "Veebisait",
     "whenToUse": "Millal kasutada",
     "workflow": "Töövoog",
-    "workflows": "Töövood",
     "you": "Teie",
     "zoomIn": "Suumi sisse",
     "zoomOut": "Suumi välja"
@@ -685,7 +677,6 @@
       "encryptedContent": "Krüpteeritud dokumendi sisu ei saa välja võtta. Eemalda faililt parool ja proovi uuesti.",
       "filePropertyTypeImmutable": "Faili omaduse tüüpi ei saa muuta. Säilitage praegune tüüp; muude väärtuste jaoks looge kohandatud omadus.",
       "fileSecurityRejected": "Turvakontroll lükkas faili tagasi. Eemalda märgitud sisu ja laadi üles puhastatud koopia.",
-      "flowReviewStepChanged": "See ülevaatuse etapp ei ole enam avatud. Vaadake enne otsustamist töövoo praegust etappi.",
       "forbidden": "Teil pole selleks toiminguks õigust.",
       "hostedCheckoutOpen": "Selle organisatsiooni jaoks on makse juba avatud. Viige see lõpule või alustage uut pärast selle aegumist.",
       "hostedSubscriptionLive": "Sellel organisatsioonil on juba tellimus. Muutke seda jaotises „Halda majutatud kasutust”.",

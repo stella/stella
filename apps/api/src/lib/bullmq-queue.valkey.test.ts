@@ -271,7 +271,7 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
     const workerConnection = createBullMqConnection({
       storeClass: "durable-coordination",
     });
-    const queue = new Queue("flow-run", {
+    const queue = new Queue("report-exports", {
       connection: queueConnection,
       prefix,
     });
@@ -330,7 +330,7 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
     const workerConnection = createBullMqConnection({
       storeClass: "durable-coordination",
     });
-    const queue = new Queue("flow-run", {
+    const queue = new Queue("report-exports", {
       connection: queueConnection,
       prefix,
     });

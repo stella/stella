@@ -13,7 +13,6 @@ import {
   runCheckedOrganizationFileCopy,
   runCheckedOrganizationFileWrite,
 } from "@/api/lib/files/organization-file-usage";
-import { startFlowRun } from "@/api/lib/flows/start-flow-run";
 import type { OperationAuthorization } from "@/api/lib/proofs/checked-transaction";
 import { runCheckedAction } from "@/api/lib/rate-limit/action-admission";
 import { fillTemplateDocx } from "@/api/lib/templates/template-fill-service";
@@ -121,13 +120,9 @@ export const scopedOperationResultInference = async <N>(
 };
 
 export const conditionalOperationMistakes = async (
-  flow: Parameters<typeof startFlowRun>[0],
   fill: Parameters<typeof fillTemplateDocx>[0],
   buildCollaborators: () => Promise<AiFillCollaborators>,
 ) => {
-  const { admit, ...withoutAdmission } = flow;
-  // @ts-expect-error Starting a flow requires an authorization-producing check.
-  rejectedAtCompileTime(await startFlowRun(withoutAdmission));
   rejectedAtCompileTime(
     // @ts-expect-error Raw collaborators cannot replace an AI fill admission callback.
     await fillTemplateDocx({ ...fill, aiFill: buildCollaborators }),
@@ -138,7 +133,6 @@ export const conditionalOperationMistakes = async (
   };
   // @ts-expect-error AI fill admission requires an admitted/refused outcome, not a Result.
   rejectedAtCompileTime(await fillTemplateDocx(unchecked));
-  return admit;
 };
 
 export const configurationEvidenceMistakes = <Settings, N, Other>(

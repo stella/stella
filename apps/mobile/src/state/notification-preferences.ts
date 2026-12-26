@@ -57,9 +57,6 @@ const kindEntries = {
   [NOTIFICATION_KIND.REQUEST_DECLINED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channelSetSchema,
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: channelSetSchema,
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: channelSetSchema,
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: channelSetSchema,
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: channelSetSchema,
   [NOTIFICATION_KIND.ANNOUNCEMENT]: channelSetSchema,
 } as const satisfies Record<

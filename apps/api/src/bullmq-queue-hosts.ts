@@ -19,7 +19,6 @@ export const BULLMQ_QUEUE_HOSTS = {
   "document-translation-runs": "api",
   "entity-deletion-cleanup": "api",
   "file-derivatives": "file-derivative-worker",
-  "flow-run": "api",
   "legal-list-generation-runs": "api",
   "legal-list-verification-runs": "api",
   "notification-emails": "api",

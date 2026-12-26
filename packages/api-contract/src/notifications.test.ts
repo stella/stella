@@ -7,6 +7,10 @@ import {
   NOTIFICATION_KIND,
   NOTIFICATION_KIND_ORDER,
   NOTIFICATION_KINDS,
+  RETIRED_NOTIFICATION_ENTITY_TYPE,
+  RETIRED_NOTIFICATION_KINDS,
+  STORED_NOTIFICATION_ENTITY_TYPES,
+  STORED_NOTIFICATION_KINDS,
 } from "./notifications";
 import type {
   NotificationContent,
@@ -41,9 +45,7 @@ describe("notification kinds", () => {
       [...NOTIFICATION_KINDS].toSorted(),
     );
     expect(
-      NOTIFICATION_KIND_ORDER.indexOf(
-        NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL,
-      ),
+      NOTIFICATION_KIND_ORDER.indexOf(NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET),
     ).toBeLessThan(
       NOTIFICATION_KIND_ORDER.indexOf(
         NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
@@ -68,6 +70,21 @@ describe("notification kinds", () => {
   test("the entity-type list and map name the same values", () => {
     expect([...NOTIFICATION_ENTITY_TYPES].toSorted()).toEqual(
       Object.values(NOTIFICATION_ENTITY_TYPE).toSorted(),
+    );
+  });
+
+  test("stored rows may be of a live or a retired kind, and no kind is both", () => {
+    expect([...STORED_NOTIFICATION_KINDS].toSorted()).toEqual(
+      [...NOTIFICATION_KINDS, ...RETIRED_NOTIFICATION_KINDS].toSorted(),
+    );
+    expect(new Set<string>(STORED_NOTIFICATION_KINDS).size).toBe(
+      STORED_NOTIFICATION_KINDS.length,
+    );
+    expect([...STORED_NOTIFICATION_ENTITY_TYPES].toSorted()).toEqual(
+      [
+        ...NOTIFICATION_ENTITY_TYPES,
+        RETIRED_NOTIFICATION_ENTITY_TYPE,
+      ].toSorted(),
     );
   });
 
