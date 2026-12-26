@@ -1,4 +1,4 @@
-import { isPanic, Result } from "better-result";
+import { Result } from "better-result";
 import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -14,20 +14,6 @@ import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { createFileKey } from "@/api/lib/files/utils";
 
 const VERSION_DIFF_STATS_SCOPES = ["text"] as const;
-
-/**
- * Nothing else counts the words of a version later, so a count that fails is
- * made again here. It can be: the reads change nothing, and the write stores
- * the same count for the same two files.
- */
-const COUNT_RETRY = {
-  retry: {
-    times: 3,
-    delayMs: 500,
-    backoff: "exponential" as const,
-    shouldRetry: (cause: unknown) => !isPanic(cause),
-  },
-};
 
 type VersionDiffStatsOptions = {
   versionId: SafeId<"entityVersion">;
@@ -189,16 +175,13 @@ const countVersionDiff = async (
  * Compute word-level diff stats between a version and its
  * predecessor, then store the result on the version row.
  *
- * Runs detached after finalization; the caller captures a failure that
- * outlasts the repeats, which does not block the user.
+ * Owed by the write that stored the version (`versionDiffWork`), which makes a
+ * failed count again; the same two files always give the same count.
  */
 export const computeVersionDiffStats = async (
   options: VersionDiffStatsOptions,
 ): Promise<Result<void, unknown>> =>
-  await Result.tryPromise(
-    {
-      try: async () => await countVersionDiff(options),
-      catch: (cause) => cause,
-    },
-    COUNT_RETRY,
-  );
+  await Result.tryPromise({
+    try: async () => await countVersionDiff(options),
+    catch: (cause) => cause,
+  });

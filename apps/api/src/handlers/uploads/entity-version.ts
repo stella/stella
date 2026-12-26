@@ -21,8 +21,8 @@ import {
 import { withAggregateParentBatch } from "@/api/lib/db/aggregate-lock";
 import { UPLOAD_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
 import { SHARED_EDIT_REFUSAL_MESSAGES } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type { WriteFileVersionResult } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -39,9 +39,9 @@ import {
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
 import { readSavedFolioCollabRooms } from "@/api/lib/folio-collab-rooms";
+import { oweWork, startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
-import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import {
   processExtraction,
@@ -158,7 +158,6 @@ const versionWriteRejection = (
 const EXTRACTION_KEY = "entityVersion.processExtraction";
 const THUMBNAIL_KEY = "entityVersion.enqueueThumbnail";
 const PDF_KEY = "entityVersion.enqueuePdfDerivative";
-const DIFF_KEY = "entityVersion.computeVersionDiff";
 
 type VersionFollowUpWork = Parameters<
   typeof enqueuePdfDerivativeOrMarkFailed
@@ -169,8 +168,7 @@ const startVersionFollowUpWork = ({
   versionId,
   ...file
 }: VersionFollowUpWork) => {
-  const { entityId, fieldId, mimeType, organizationId, userId, workspaceId } =
-    file;
+  const { entityId, fieldId, mimeType } = file;
   // A file without a native parser has no run to hand over: its search repair
   // and the document worker's structure census read the version themselves.
   // recovered-by: documentProcessing.dispatchNativeExtraction
@@ -192,24 +190,7 @@ const startVersionFollowUpWork = ({
     file,
     context: handlerErrorContext(THUMBNAIL_KEY, fileContext),
   });
-  // loss-ok: a version without a word count only lacks that line in the list
-  detached(async () => {
-    const counted = await computeVersionDiffStats({
-      versionId,
-      entityId,
-      scopedDb: createRootScopedDb({
-        organizationId,
-        userId,
-        workspaceIds: [workspaceId],
-      }),
-      workspaceId,
-      organizationId,
-    });
-    if (Result.isError(counted)) {
-      const context = { versionId };
-      captureError(counted.error, handlerErrorContext(DIFF_KEY, context));
-    }
-  }, "entity-version.compute-version-diff-stats");
+  startOwedWork(versionDiffWork, { sourceId: versionId });
 };
 
 type DetectVersionEncryptionOptions = Pick<
@@ -341,7 +322,7 @@ export const finalizeEntityVersion = async function* ({
         writePolicy: { type: "replace-current-file" },
         savedRooms,
         scanWarnings,
-        afterWrite: async ({ versionNumber }) => {
+        afterWrite: async ({ fileName: storedFileName, versionNumber }) => {
           await lockObjectCleanupIntentsForWriter(tx, [
             promoted.value.intentId,
           ]);
@@ -351,7 +332,7 @@ export const finalizeEntityVersion = async function* ({
             entityVersionId,
             versionNumber,
             fileId,
-            fileName,
+            fileName: storedFileName,
           };
           // audit: skip — FSM bookkeeping; entity/version events are recorded
           // by writeFileVersion in this same transaction.
@@ -383,6 +364,17 @@ export const finalizeEntityVersion = async function* ({
         // so it resolves the same source file: no property pin, same as there.
         await requestNativeExtractionRun({ entityId, tx });
         await enqueueEntitySearchRepairs(tx, [entityId]);
+        await oweWork(tx, {
+          kind: "version_diff",
+          sourceId: entityVersionId,
+          organizationId,
+          payload: {
+            entityId,
+            versionId: entityVersionId,
+            workspaceId,
+            userId,
+          },
+        });
       }
       return versionResult;
     });

@@ -25,6 +25,7 @@ const NORMALIZING_WRITERS = new Set([
   "handlers/entities/clip.ts",
   "handlers/entities/create.ts",
   "handlers/entities/rename-operation.ts",
+  "lib/entities/document-file-name.ts",
   "lib/infosoud/agenda-import.ts",
   "lib/tasks/create-task-entity.ts",
   "lib/tasks/update-task.ts",

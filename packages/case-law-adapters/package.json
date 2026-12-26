@@ -272,7 +272,7 @@
     "@stll/text-normalize": "workspace:*",
     "@stll/time": "0.5.2",
     "better-result": "catalog:",
-    "hyparquet": "^1.35.1",
+    "hyparquet": "^1.35.2",
     "valibot": "catalog:"
   },
   "devDependencies": {

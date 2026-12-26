@@ -7,6 +7,7 @@ import type {
 } from "@stll/api-contract/chat-secret";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type {
   RequestSecretDecision,
   SecretTargetResolution,
@@ -385,7 +386,7 @@ describe("request secret card", () => {
         }),
       ),
     );
-    expect(provideButton.hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(provideButton)).toBe(false);
     await act(async () => fireEvent.click(provideButton));
 
     expect(submissions).toEqual([
@@ -445,7 +446,7 @@ describe("request secret card", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       messages.chat.requestSecret.error,
     );
-    expect(decline().hasAttribute("disabled")).toBe(false);
+    expect(isDisabledControl(decline())).toBe(false);
     expect(continuations).toEqual([]);
 
     await act(async () => fireEvent.click(decline()));

@@ -55,10 +55,9 @@ import {
   writeTaskAssignments,
 } from "@/api/lib/tasks/assignment-membership";
 import {
-  fileTaskAssignedNotifications,
-  taskAssignedNotifications,
+  oweTaskAssigned,
+  startTaskAssigned,
 } from "@/api/lib/tasks/assignment-notifications";
-import type { FileTaskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
 import {
   deployedTaskFeatures,
   type TaskDeploymentFeatures,
@@ -160,7 +159,6 @@ export type CreateTaskEntityHandlerProps = SafeDbOrTx & {
   entityId?: SafeId<"entity">;
   features?: TaskDeploymentFeatures;
   workObligationSource?: CreateTaskWorkObligationSource;
-  fileNotifications?: FileTaskAssignedNotifications;
   /** Written with a `fact` list item, so it is never read without them. */
   factDetails?: CreateTaskFactDetails;
 };
@@ -206,7 +204,6 @@ export const createTaskEntityHandler = async function* ({
     entityId: requestedEntityId,
     features = deployedTaskFeatures(),
     workObligationSource,
-    fileNotifications = fileTaskAssignedNotifications,
     factDetails,
   } = props;
   const agendaKind = body.agendaKind ?? AGENDA_ITEM_KIND.TASK;
@@ -522,7 +519,7 @@ export const createTaskEntityHandler = async function* ({
           role: "assignee",
         })),
       });
-      const notifications = await taskAssignedNotifications(tx, {
+      const owed = await oweTaskAssigned(tx, {
         actorUserId: userId,
         workspaceId,
         written: writtenAssignments,
@@ -587,7 +584,7 @@ export const createTaskEntityHandler = async function* ({
 
       await enqueueEntitySearchRepairs(tx, [entityId]);
 
-      return { ok: true as const, entityId, notifications };
+      return { ok: true as const, entityId, owed };
     }),
   );
 
@@ -602,16 +599,14 @@ export const createTaskEntityHandler = async function* ({
 
   // A caller-provided transaction has not committed yet. Its owner flushes
   // after commit so the repair worker cannot race an invisible entity.
-  // Assignment notifications wait for the same commit: filed now, they would
-  // point a colleague at a task that may still roll back. The callers that
-  // pass a transaction today assign only their own actor, so they owe none.
+  // The news of an assignment waits for the same commit; under a caller's
+  // transaction it is recorded there and `owedWork.run` tells it.
   // Under a replayable request the handler's transaction is a savepoint of the
   // receipt's, so both wait for that commit and never rerun on a replay.
   if (props.tx === undefined) {
+    startTaskAssigned(txResult.owed);
     afterCommit(() => {
-      fileNotifications(txResult.notifications);
-    });
-    afterCommit(() => {
+      // recovered-by: search.repairProjections
       detached(
         async () =>
           flushEntitySearchRepairs([txResult.entityId]).catch(

@@ -20,6 +20,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
@@ -336,6 +337,13 @@ export default createSafeHandler(
             },
           },
         ]);
+
+        await keepDocumentName(tx, {
+          workspaceId,
+          entityId: params.entityId,
+          previousVersionId: previousCurrentVersionId,
+          recordAuditEvent,
+        });
 
         return {
           status: "restored" as const,

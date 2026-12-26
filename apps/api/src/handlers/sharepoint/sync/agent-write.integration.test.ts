@@ -57,6 +57,7 @@ import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
+import { documentFileName } from "@/api/lib/entities/document-file-name";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { readCurrentFileField } from "@/api/lib/entity-versions/current-file-field";
 import {
@@ -108,6 +109,8 @@ const s3 = startFakeS3();
 
 const DRIVE_ID = "b!engagementLetters";
 const ITEM_ID = "01LETTER";
+/** What an automatic edit calls its file; the document has another name. */
+const SUBMITTED_FILE_NAME = "Automatic edit.txt";
 const TAGS = {
   original: { eTag: '"{7A3C},1"', cTag: '"c:{7A3C},1"' },
   edited: { eTag: '"{7A3C},2"', cTag: '"c:{7A3C},2"' },
@@ -242,7 +245,7 @@ const writeVersion = async (
     userId: ids.userA1,
     recordAuditEvent,
     buffer: EDITED.slice().buffer,
-    fileName: `${ITEM_ID}.txt`,
+    fileName: SUBMITTED_FILE_NAME,
     mimeType: "text/plain",
     encryption: serverBuiltFileEncryption(),
     source: null,
@@ -455,6 +458,16 @@ describe("an automatic edit of a linked document", () => {
     expect(graph.requests).toEqual([]);
     expect(await storedLink(entityId)).toEqual(before);
     expect(await versionFileHashes(entityId)).toContain(sha256Hex(EDITED));
+    const document = await testDb.query.entities.findFirst({
+      where: { id: { eq: entityId } },
+      columns: { name: true },
+    });
+    const documentName =
+      document?.name ?? panic("The edited document is missing");
+    expect(documentName).not.toBe(SUBMITTED_FILE_NAME);
+    expect(outcome).toMatchObject({
+      version: { fileName: String(documentFileName(documentName, ".txt")) },
+    });
   });
 
   test("SharePoint takes the edit first; the version and the link commit together", async () => {

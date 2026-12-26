@@ -585,6 +585,7 @@
     "scripts/sha256-migration-ledger.test.ts": ["**"],
     "scripts/sha256-storage-parity.test.ts": ["**"],
     "scripts/shared-json-ledgers.test.ts": ["**"],
+    "scripts/sky-palette.test.ts": ["**"],
     "scripts/slow-tests.test.ts": ["**"],
     "scripts/source-fingerprint-baseline.test.ts": ["**"],
     "scripts/source-globs.test.ts": ["**"],

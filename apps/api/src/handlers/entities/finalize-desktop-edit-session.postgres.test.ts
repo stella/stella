@@ -431,7 +431,8 @@ const prepareDesktopClose = async (
       baseVersionId: document.entityVersionId,
       createdBy: f.userId,
       fileType: "docx",
-      fileName: "Review.docx",
+      // The name the document had when the session opened.
+      fileName: "Earlier review.docx",
       checkpointFileId,
       checkpointSha256Hex:
         kind === "no_checkpoint" ? null : sha256Hex(checkpoint),
@@ -920,6 +921,7 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
           await enqueues.assertJob(runId);
           expect(state.file?.content).toMatchObject({
             type: "file",
+            fileName: state.entity.name,
             mimeType: DOCX_MIME_TYPE,
             encrypted: false,
             pdfFileId: null,

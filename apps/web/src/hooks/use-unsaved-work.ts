@@ -6,7 +6,11 @@ import { panic, Result } from "better-result";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
-import { isOpenWorkLeft, registerOpenWork } from "@/hooks/open-work";
+import {
+  isOpenWorkLeft,
+  leavePhase,
+  registerOpenWork,
+} from "@/hooks/open-work";
 import type { LeaveAnswer, OpenWork } from "@/hooks/open-work";
 import { registerTypedText } from "@/hooks/typed-text";
 import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
@@ -45,8 +49,11 @@ type UnsavedWorkSurface =
 const isAskedBeforeSessionChange = (surface: UnsavedWorkSurface): boolean =>
   surface !== "file-upload";
 
+/** An upload goes on until the server has changed the session; after that it
+ *  has nothing left to be saved to, like everything else on the page. */
 const isLeftWithSession = (surface: UnsavedWorkSurface): boolean =>
-  isAskedBeforeSessionChange(surface) && isOpenWorkLeft();
+  leavePhase() === "page-ends" ||
+  (isAskedBeforeSessionChange(surface) && isOpenWorkLeft());
 
 /** Whoever leaves a held page is asked once about all of its work
  *  (`page-document-install.ts`). */

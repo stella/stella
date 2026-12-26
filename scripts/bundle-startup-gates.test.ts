@@ -652,6 +652,24 @@ describe("deferred boot modules at startup", () => {
     ]);
   });
 
+  test("flags the API contract's index and allows the subpaths startup needs", () => {
+    const contract = "packages/api-contract/src";
+    const offending = graphOf([
+      chunk("vendor-a.js", {
+        [`../../${contract}/index.ts`]: 7000,
+        [`../../${contract}/resource-ref.ts`]: 2400,
+      }),
+    ]);
+
+    expect(startupDeferredModules(offending)).toEqual([
+      {
+        target: `${contract}/index.ts`,
+        kind: "deferred-module",
+        bytes: 7000,
+      },
+    ]);
+  });
+
   test("a deferred package may enter startup only through its leaf modules", () => {
     const startup = (modules: Record<string, number>) =>
       startupDeferredModules(graphOf([chunk("vendor-a.js", modules)]));

@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { mcpHandoffRedeemResultSchema } from "@stll/api-contract/mcp-web-handoff";
 
+import { openDocument } from "@/lib/account/document-load";
 import { handoffNavigationDestination } from "@/lib/account/handoff-url";
 import { normalizeRedirectTo } from "@/lib/redirect";
 
@@ -123,17 +124,13 @@ export const loadMcpHandoff = async () => {
       };
       return redirect({ to: "/auth/handoff", replace: true });
     case "redeemed":
-      return redirect({
-        href: pending.destination,
-        replace: true,
-        reloadDocument: true,
-      });
+      await openDocument(pending.destination);
+      return undefined;
     case "refused":
-      return redirect({
-        href: handoffNavigationDestination(pending.destination, "refused"),
-        replace: true,
-        reloadDocument: true,
-      });
+      await openDocument(
+        handoffNavigationDestination(pending.destination, "refused"),
+      );
+      return undefined;
     default:
       result satisfies never;
       return panic("Unhandled handoff status.");

@@ -13,6 +13,7 @@ import { withTestConfig } from "@stll/test-state";
 
 import {
   auditLogs,
+  entities as documents,
   organizationSettings,
   SHAREPOINT_PUSH_ATTEMPT_STATUS,
   sharepointConnections,
@@ -123,6 +124,17 @@ const seedSharepointDocument = async (
     entityVersionId: target.currentVersionId,
     sourceFileName: WORKFLOW_DOCUMENT.name,
     sourceMimeType: PLAIN_TEXT_MIME_TYPE,
+  });
+  await scopedDb(async (tx) => {
+    await tx
+      .update(documents)
+      .set({ name: WORKFLOW_DOCUMENT.name })
+      .where(
+        and(
+          eq(documents.id, target.id),
+          eq(documents.workspaceId, workspaceId),
+        ),
+      );
   });
   store.put(
     envBase.S3_BUCKET,

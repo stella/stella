@@ -1,3 +1,4 @@
+import { deepStrictEqual, match, strictEqual } from "node:assert";
 import * as v from "valibot";
 
 import addColumns from "@/api/handlers/properties/batch/create";
@@ -30,6 +31,45 @@ testRlsWriteWorkflow(
     await expectRefusals(addColumns, columns.read, [
       { input: input("intern"), refusal: FORBIDDEN },
     ]);
+    // The matter has one file column, so an AI column could read it unnamed.
+    // Another one in the same request leaves the choice open.
+    const ambiguous = await addColumns.handler(
+      request(addColumns, {
+        by: "lawyer",
+        matter: ids.wsA1,
+        method: "PUT",
+        route: "/v1/properties/:workspaceId/batch",
+        params: { workspaceId: ids.wsA1 },
+        body: v.parse(addColumns.config.body, {
+          items: [
+            {
+              name: "Other files",
+              contentType: "file",
+              toolType: "manual-input",
+            },
+            { ...columns.wanted.extracted(), dependencies: undefined },
+          ],
+        }),
+      }),
+    );
+    const { code, response } = v.parse(
+      v.object({
+        code: v.number(),
+        response: v.object({ code: v.string(), hint: v.string() }),
+      }),
+      ambiguous,
+    );
+    strictEqual(code, 422);
+    strictEqual(response.code, "ai-column-input-required");
+    // The other column's id is minted by the request.
+    const [stored, minted, ...more] = response.hint
+      .replace("Candidate file columns: ", "")
+      .split(", ")
+      .toSorted((left) => (left === ids.filePropertyA1 ? -1 : 1));
+    strictEqual(stored, ids.filePropertyA1);
+    match(minted ?? "", /^[0-9a-f-]{36}$/u);
+    deepStrictEqual(more, []);
+    deepStrictEqual(await columns.read(), columns.before);
     await verify({
       read: columns.read,
       before: columns.before,

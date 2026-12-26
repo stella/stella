@@ -6,6 +6,8 @@ const copyToMatterErrorKeys = {
   limit: "workspaces.copyToMatter.sourceVersionLimit",
   inUse: "workspaces.copyToMatter.sourceInUse",
   referenced: "workspaces.copyToMatter.sourceReferenced",
+  listItem: "workspaces.copyToMatter.sourceListItem",
+  folderHoldsListItems: "workspaces.copyToMatter.sourceFolderHoldsListItems",
   fallback: "errors.actionFailed",
 } as const satisfies Record<string, TranslationKey>;
 
@@ -23,6 +25,10 @@ export const getCopyToMatterErrorKey = (value: unknown) => {
       return copyToMatterErrorKeys.inUse;
     case "entity_transfer_source_referenced":
       return copyToMatterErrorKeys.referenced;
+    case "entity_transfer_list_item":
+      return copyToMatterErrorKeys.listItem;
+    case "entity_transfer_folder_holds_list_items":
+      return copyToMatterErrorKeys.folderHoldsListItems;
     default:
       return copyToMatterErrorKeys.fallback;
   }

@@ -214,12 +214,10 @@ const createDocument = ({ href, tabId, reload }: DocumentOptions) => {
   });
   const rootRoute = router.createRootRoute({
     beforeLoad: async ({ location }) => {
-      // Named with a fragment, so the page reloads through `reloadDocumentAt`.
       await requireFreshDocument({
         queryClient,
         location: {
           pathname: location.pathname,
-          hash: "note",
           publicHref: location.href,
         },
       });
@@ -289,6 +287,7 @@ const createDocument = ({ href, tabId, reload }: DocumentOptions) => {
     reloadDocumentAt: reload,
   });
   const uninstallListener = installSessionChangeListener(queryClient, {
+    endPage: () => undefined,
     listen: (onSignal) => listenForSessionChange(onSignal, tabId),
     onRestore: () => () => undefined,
     isHidden: () => false,
