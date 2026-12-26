@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "@/connection/http";
 import { getChatDrafts } from "@/native/chat-drafts";
 
 import { origin } from "./env";
@@ -21,7 +22,6 @@ export const sendChatMessage = sendToFixture(
 
 // Sign-in can precede the fixture. The runner cold-launches the client
 // and requires this handshake before it can press Send.
-void fetch(`${origin}/ready`, {
-  method: "POST",
-  signal: AbortSignal.timeout(5000),
-}).catch(() => undefined);
+void fetchWithTimeout(fetch, `${origin}/ready`, { method: "POST" }, 5000).catch(
+  () => undefined,
+);

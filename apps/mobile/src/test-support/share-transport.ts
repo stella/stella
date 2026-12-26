@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { fetchWithTimeout } from "@/connection/http";
 import { sendChatMessage } from "@/state/chat-stream";
 
 /** Keep the real envelope, stream reader and turn callback. No session headers
@@ -40,11 +41,15 @@ export const sendToFixture =
     });
     if (accepted !== undefined) {
       await settled();
-      await fetch(`${origin}/settled`, {
-        method: "POST",
-        body: accepted,
-        signal: AbortSignal.timeout(5000),
-      });
+      await fetchWithTimeout(
+        fetch,
+        `${origin}/settled`,
+        {
+          method: "POST",
+          body: accepted,
+        },
+        5000,
+      );
     }
     return result;
   };

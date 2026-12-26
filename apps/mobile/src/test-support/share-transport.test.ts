@@ -5,6 +5,7 @@ import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger"
 
 import { createChatDrafts } from "@/state/chat-drafts";
 import { DRAFT_TAKEN } from "@/state/composer-drafts";
+import type { DraftContent } from "@/state/draft-content";
 
 import { startFixture } from "../../scripts/share-journey/fixture";
 import { sendToFixture } from "./share-transport";
@@ -21,14 +22,12 @@ test("the pending HTTP response accepts A after B shares, then a fresh store rea
     tokenEndpoint: "http://localhost:3001/token",
     refreshToken: "unused",
   };
-  let saved = "";
+  const saved = new Map<string, DraftContent>();
   const store = () =>
     createChatDrafts({
-      read: async () => saved,
+      read: async ({ slot }) => saved.get(slot) ?? "",
       write: async ({ slot }, text) => {
-        if (slot === JSON.stringify([null, null]) && typeof text === "string") {
-          saved = text;
-        }
+        saved.set(slot, text);
       },
       forget: async () => {},
     });
