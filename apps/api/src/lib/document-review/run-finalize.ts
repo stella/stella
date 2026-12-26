@@ -31,7 +31,6 @@ import { and, count, eq, inArray, sql } from "drizzle-orm";
 
 import { documentReviewFindings, documentReviewRuns } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { holdLiveSourceWorkspaces } from "@/api/lib/db/aggregate-lock";
 import type { ReviewWithheldSource } from "@/api/lib/document-review/contract";
@@ -55,8 +54,9 @@ import type {
   DocumentReviewRunErrorCode,
   DocumentReviewRunStatus,
 } from "@/api/lib/document-review/run-contract";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import { maybeEmitDocumentReviewSignal } from "@/api/lib/scouts/document-review";
 
@@ -75,6 +75,11 @@ export type FinalizeReviewRunArgs = {
     }
   | { executor: typeof DOCUMENT_REVIEW_RUN_EXECUTOR.TABLE }
 );
+
+const FIX_REFUSED_SINK = failureSink({
+  event: "document_review_run.fix_refused",
+  expected: [],
+});
 
 export type FinalizeReviewRunResult =
   | {
@@ -295,20 +300,11 @@ export const reportFinalizedReviewRun = (
       fields(finalized.skippedForUnreadableReference),
     );
   }
-  if (finalized.refused.length > 0) {
-    logger.warn(
-      "document_review_run.fixes_unstaged_refused",
-      fields(finalized.refused.length),
-    );
-  }
   for (const error of finalized.refused) {
-    captureError(
-      error,
-      handlerErrorContext("documentreview.finalize.fix_refused", {
-        runId,
-        workspaceId,
-      }),
-    );
+    observeFailure(error, {
+      sink: FIX_REFUSED_SINK,
+      ctx: { runId, workspaceId },
+    });
   }
 };
 
