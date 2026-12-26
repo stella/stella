@@ -36,6 +36,12 @@ export type PeopleLoad<TPerson extends CommentPerson = CommentPerson> = Promise<
   Result<TPerson[], ApiError>
 >;
 
+/** Whom a comment can name, and the way to read them again. */
+export type PeopleSource<TPerson extends CommentPerson = CommentPerson> = {
+  load: PeopleLoad<TPerson>;
+  reload: () => void;
+};
+
 /**
  * How the `@` list offers a person: with a quiet `note` of what naming them
  * entails, or null for one it leaves out. Without it everyone is offered.
@@ -76,7 +82,7 @@ export const CommentForm = <TPerson extends CommentPerson>({
   onCancel?: () => void;
   offers?: OffersPerson<TPerson>;
   onSaved: () => void;
-  people: PeopleLoad<TPerson>;
+  people: PeopleSource<TPerson>;
   save: (content: CommentContent) => Promise<Result<unknown, ApiError>>;
   source: AccessTokenSource;
   submitLabel: string;
@@ -131,14 +137,15 @@ export const CommentForm = <TPerson extends CommentPerson>({
       {asked === null || saving ? null : (
         <Suspense fallback={<Loader />}>
           <PeopleRows
-            load={people}
             offers={offers}
             onChoose={(person) => {
               const next = withPerson(draft, asked, person);
               setDraft(next.draft);
               setCaret(next.caret);
             }}
+            people={people}
             query={asked.query}
+            source={source}
           />
         </Suspense>
       )}
@@ -184,20 +191,43 @@ export const CommentForm = <TPerson extends CommentPerson>({
 };
 
 const PeopleRows = <TPerson extends CommentPerson>({
-  load,
   offers,
   onChoose,
+  people,
   query,
+  source,
 }: {
-  load: PeopleLoad<TPerson>;
   offers: OffersPerson<TPerson>;
   onChoose: (person: TPerson) => void;
+  people: PeopleSource<TPerson>;
   query: string;
+  source: AccessTokenSource;
 }) => {
   const t = useTranslations("tasks");
-  const loaded = use(load);
+  const { end } = useSession();
+  // A transition, so the box and its words stay while the people are read.
+  const [retrying, startRetry] = useTransition();
+  const loaded = use(people.load);
   if (Result.isError(loaded)) {
-    return <Text variant="error">{t("comments.peopleFailed")}</Text>;
+    if (loaded.error._tag === "SignedOutError") {
+      end(source);
+      return null;
+    }
+    return (
+      <View className="items-start gap-2">
+        <Text variant="error">{t("comments.peopleFailed")}</Text>
+        <Button
+          loading={retrying}
+          onPress={() => {
+            startRetry(people.reload);
+          }}
+          size="sm"
+          variant="outline"
+        >
+          {t("retry")}
+        </Button>
+      </View>
+    );
   }
   const shown = peopleMatching(
     loaded.value.filter(

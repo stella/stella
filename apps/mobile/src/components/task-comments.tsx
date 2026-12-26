@@ -10,7 +10,7 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { CommentForm } from "@/components/comment-form";
-import type { PeopleLoad } from "@/components/comment-form";
+import type { PeopleLoad, PeopleSource } from "@/components/comment-form";
 import { CommentRow } from "@/components/comment-row";
 import { SectionTitle } from "@/components/matter-team";
 import { useCan } from "@/components/role";
@@ -44,9 +44,15 @@ export const TaskComments = (task: TaskCommentsProps) => {
   const [comments, setComments] = useState<CommentsLoad>(async () =>
     readComments(conversation, writtenCommentSchema),
   );
-  const [people] = useState<PeopleLoad>(async () =>
-    listTaskPeople({ fetch, matterId, source }),
-  );
+  const readPeople = async () =>
+    await listTaskPeople({ fetch, matterId, source });
+  const [load, setLoad] = useState<PeopleLoad>(readPeople);
+  const people = {
+    load,
+    reload: () => {
+      setLoad(readPeople());
+    },
+  };
   // One key per comment, kept through failed tries, so a retry stores it once.
   const [intent] = useState(() => createPutIntent(randomUUID));
   const reload = () => {
@@ -93,7 +99,7 @@ const CommentList = ({
   comments: CommentsSource;
   load: CommentsLoad;
   onChanged: () => void;
-  people: PeopleLoad;
+  people: PeopleSource;
 }) => {
   const t = useTranslations("tasks");
   const { end } = useSession();

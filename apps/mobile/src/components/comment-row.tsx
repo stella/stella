@@ -9,7 +9,7 @@ import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { CommentForm } from "@/components/comment-form";
-import type { OffersPerson, PeopleLoad } from "@/components/comment-form";
+import type { OffersPerson, PeopleSource } from "@/components/comment-form";
 import { UserAvatar } from "@/components/user-avatar";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
@@ -40,7 +40,7 @@ export const CommentRow = <TPerson extends CommentPerson>({
   offers?: OffersPerson<TPerson>;
   onChanged: () => void;
   /** Whom an edit of it can name. */
-  people: PeopleLoad<TPerson>;
+  people: PeopleSource<TPerson>;
 }) => {
   const t = useTranslations("tasks");
   const common = useTranslations("common");

@@ -19,7 +19,11 @@ import { Text } from "@stll/ui/text";
 
 import { useChanged, useRevisedLoad } from "@/components/changes";
 import { CommentForm } from "@/components/comment-form";
-import type { CommentConsequence } from "@/components/comment-form";
+import type {
+  CommentConsequence,
+  PeopleLoad,
+  PeopleSource,
+} from "@/components/comment-form";
 import { CommentRow } from "@/components/comment-row";
 import { useCan } from "@/components/role";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
@@ -36,8 +40,6 @@ import {
 } from "@/state/thread-comments";
 import type { ThreadComment, ThreadPerson } from "@/state/thread-comments";
 
-type ThreadPeopleLoad = Promise<Result<ThreadPerson[], ApiError>>;
-
 /** The chat as loaded: a comment further up waits for its page. */
 type LoadedMessages = { hasOlder: boolean; messageIds: readonly string[] };
 
@@ -47,7 +49,7 @@ type ThreadComments = {
   loaded: LoadedMessages;
   /** The message whose box is open, if any. */
   openOn: string | null;
-  people: ThreadPeopleLoad;
+  people: PeopleSource<ThreadPerson>;
   reload: () => void;
   setOpenOn: (messageId: string | null) => void;
   /** The comment the chat was opened at. */
@@ -76,7 +78,8 @@ export const ThreadCommentsProvider = ({
   stored,
   ...thread
 }: ThreadCommentsProviderProps) => {
-  const canComment = useCan({ comment: ["create"] }) && stored;
+  const canComment =
+    useCan({ chat: ["create"], comment: ["create"] }) && stored;
   const changed = useChanged();
   const [openOn, setOpenOn] = useState<string | null>(null);
   const [storedAtOpen] = useState(stored);
@@ -85,7 +88,7 @@ export const ThreadCommentsProvider = ({
     async () => (stored ? await readThreadComments(target) : Result.ok([])),
     ["chatComments"],
   );
-  const [people, setPeople] = useRevisedLoad<Awaited<ThreadPeopleLoad>>(
+  const [people, setPeople] = useRevisedLoad<Awaited<PeopleLoad<ThreadPerson>>>(
     async () => (canComment ? await listThreadPeople(target) : Result.ok([])),
     ["chatComments", "chatShares"],
   );
@@ -115,7 +118,7 @@ export const ThreadCommentsProvider = ({
         canComment,
         comments,
         openOn,
-        people,
+        people: { load: people, reload: readPeople },
         reload: readComments,
         setOpenOn,
       }}
@@ -294,7 +297,7 @@ const NewThreadComment = ({
   const { source, threadId } = thread;
   const format = useFormatter();
   const explain = useCommentRefusalText();
-  const loadedPeople = use(thread.people);
+  const loadedPeople = use(thread.people.load);
   // One key per comment, kept through failed tries, so a retry stores it once.
   const [intent] = useState(() => createPutIntent(randomUUID));
   const readerIds = new Set(
