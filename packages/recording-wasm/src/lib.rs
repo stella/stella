@@ -190,7 +190,8 @@ impl RecordingPieces {
 
   /// The next piece, or `undefined` once the recording ends. Throws
   /// `unreadable` or `too_long` as the decoder finds out.
-  pub fn next(&mut self) -> Result<Option<RecordingPiece>, JsError> {
+  #[wasm_bindgen(js_name = next)]
+  pub fn next_piece(&mut self) -> Result<Option<RecordingPiece>, JsError> {
     loop {
       if let Some(piece) = self.ready.pop_front() {
         return Ok(Some(self.hand_on(piece)));
@@ -210,10 +211,11 @@ impl RecordingPieces {
         return Err(refused(refusal::TOO_LONG));
       }
       self.ready.extend(cutter.push(&self.block));
-      if !more {
-        if let Some(cutter) = self.cutter.take() {
-          self.ready.extend(cutter.finish());
-        }
+      if more {
+        continue;
+      }
+      if let Some(cutter) = self.cutter.take() {
+        self.ready.extend(cutter.finish());
       }
     }
   }
@@ -293,7 +295,7 @@ mod tests {
       panic!("a WAV recording opens");
     };
     let mut out = Vec::new();
-    while let Ok(Some(piece)) = pieces.next() {
+    while let Ok(Some(piece)) = pieces.next_piece() {
       out.push(piece);
     }
     out
