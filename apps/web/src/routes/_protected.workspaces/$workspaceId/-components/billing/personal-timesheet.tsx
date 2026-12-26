@@ -204,33 +204,41 @@ export const PersonalTimesheet = ({
     setRevision((count) => count + 1);
   };
 
+  const write = async (values: ManualTimeEntryValues) => {
+    if (dialog.type === "edit") {
+      const changed = changedTimeEntryValues(dialog.opened, values);
+      if (Object.keys(changed).length > 0) {
+        await updateEntry.mutateAsync({
+          workspaceId,
+          seen: dialog.seen,
+          timezoneId: dialog.timezoneId,
+          ...changed,
+        });
+      }
+    } else if (dialog.type === "accept") {
+      await decisions.accept(dialog.target, values);
+    }
+  };
+
   const submit = async (values: ManualTimeEntryValues) => {
-    try {
-      if (dialog.type === "edit") {
-        const changed = changedTimeEntryValues(dialog.opened, values);
-        if (Object.keys(changed).length > 0) {
-          await updateEntry.mutateAsync({
-            workspaceId,
-            seen: dialog.seen,
-            timezoneId: dialog.timezoneId,
-            ...changed,
-          });
-        }
-      } else if (dialog.type === "accept") {
-        await decisions.accept(dialog.target, values);
-      }
+    const written = await Result.tryPromise({
+      try: async () => await write(values),
+      catch: (error) => error,
+    });
+    if (written.isOk()) {
       setDialog({ type: "closed" });
-    } catch (error) {
-      if (isTimeEntryRateRequired(error)) {
-        return Result.err(error);
-      }
-      if (dialog.type === "edit" && isRecordChanged(error)) {
-        await reopenEdit(dialog, values);
-        return undefined;
-      }
-      if (isPanic(error)) {
-        return panic("The timesheet dialog could not submit", error);
-      }
+      return undefined;
+    }
+    const { error } = written;
+    if (isTimeEntryRateRequired(error)) {
+      return Result.err(error);
+    }
+    if (dialog.type === "edit" && isRecordChanged(error)) {
+      await reopenEdit(dialog, values);
+      return undefined;
+    }
+    if (isPanic(error)) {
+      return panic("The timesheet dialog could not submit", error);
     }
     return undefined;
   };

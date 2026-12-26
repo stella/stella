@@ -51,49 +51,35 @@ export const useSuggestionDecisions = (workspaceId: string) => {
       return next;
     });
 
+  const decide = async (
+    { suggestion: { fingerprint }, date, timezoneId }: SuggestionOfDay,
+    decision: Parameters<typeof decideSuggestion.mutateAsync>[0]["decision"],
+  ) => {
+    markBusy(fingerprint);
+    await decideSuggestion
+      .mutateAsync({ workspaceId, fingerprint, date, timezoneId, decision })
+      .finally(() => clearBusy(fingerprint));
+  };
+
   const accept = async (
-    { suggestion, date, timezoneId }: SuggestionOfDay,
+    target: SuggestionOfDay,
     values: Pick<
       ManualTimeEntryValues,
       "durationMinutes" | "narrative" | "narrativeLanguage" | "billable"
     >,
-  ) => {
-    markBusy(suggestion.fingerprint);
-    try {
-      await decideSuggestion.mutateAsync({
-        workspaceId,
-        fingerprint: suggestion.fingerprint,
-        date,
-        timezoneId,
-        decision: {
-          type: "accept",
-          durationMinutes: values.durationMinutes,
-          narrative: values.narrative,
-          narrativeLanguage: values.narrativeLanguage,
-          // The value the form showed, even when it was the default, so a
-          // rate change while the form is open cannot flip it.
-          billable: values.billable,
-        },
-      });
-    } finally {
-      clearBusy(suggestion.fingerprint);
-    }
-  };
+  ) =>
+    await decide(target, {
+      type: "accept",
+      durationMinutes: values.durationMinutes,
+      narrative: values.narrative,
+      narrativeLanguage: values.narrativeLanguage,
+      // The value the form showed, even when it was the default, so a
+      // rate change while the form is open cannot flip it.
+      billable: values.billable,
+    });
 
-  const dismiss = async ({ suggestion, date, timezoneId }: SuggestionOfDay) => {
-    markBusy(suggestion.fingerprint);
-    try {
-      await decideSuggestion.mutateAsync({
-        workspaceId,
-        fingerprint: suggestion.fingerprint,
-        date,
-        timezoneId,
-        decision: { type: "dismiss" },
-      });
-    } finally {
-      clearBusy(suggestion.fingerprint);
-    }
-  };
+  const dismiss = async (target: SuggestionOfDay) =>
+    await decide(target, { type: "dismiss" });
 
   return {
     accept,
