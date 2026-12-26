@@ -1,10 +1,11 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq, exists, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { agentSkills } from "@/api/db/schema";
+import { agentSkillCitations, agentSkills } from "@/api/db/schema";
 import { toAgentSkillResponse } from "@/api/handlers/skills/response";
 import { skillEditAccess } from "@/api/lib/agent-skills/access";
+import { readLawDraftWait } from "@/api/lib/agent-skills/law-suggestion-status";
 import { readSkillDraftSummary } from "@/api/lib/agent-skills/publish-draft";
 import {
   readSkillCopy,
@@ -34,7 +35,7 @@ const config = {
     "(`auto` or `manual`: whether the assistant may use it on its own), the " +
     "matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every " +
     "resource file with its content. `draft` lists the unpublished changes, " +
-    "null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every " +
+    "null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. `citesLaw` says whether it cites a provision of a law; `lawSuggestionWaitsUntil` is until when the first suggested wording for a changed one waits for a member's own computer, null when none waits or you may not edit the skill. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every " +
     "member of the organization, a bound one only by members who reach its " +
     "matter or client; a private one only by its author.",
   permissions: { chat: ["create"] },
@@ -86,7 +87,23 @@ const getSkill = createSafeRootHandler(
                 session.activeOrganizationId,
               );
               const [editor] = await tx
-                .select(LIBRARY_EDITOR_COLUMNS)
+                .select({
+                  ...LIBRARY_EDITOR_COLUMNS,
+                  citesLaw: sql<boolean>`${exists(
+                    tx
+                      .select({ id: agentSkillCitations.id })
+                      .from(agentSkillCitations)
+                      .where(
+                        and(
+                          eq(
+                            agentSkillCitations.organizationId,
+                            session.activeOrganizationId,
+                          ),
+                          eq(agentSkillCitations.skillId, skill.id),
+                        ),
+                      ),
+                  )}`,
+                })
                 .from(agentSkills)
                 .leftJoin(editorMember, editorMemberCondition)
                 .leftJoin(editorUser, editorUserCondition)
@@ -98,11 +115,24 @@ const getSkill = createSafeRootHandler(
       ),
     );
     const { contents, copyVersion, skill } = yield* read;
+    const editAccess = skillEditAccess({ memberRole, skill, userId: user.id });
+    const citesLaw = contents.editor?.citesLaw ?? false;
+    const waitsUntil =
+      citesLaw && editAccess === "content"
+        ? yield* Result.await(
+            readLawDraftWait({
+              organizationId: session.activeOrganizationId,
+              of: { skillId: skill.id },
+            }),
+          )
+        : null;
     return Result.ok({
       ...toAgentSkillResponse(skill, contents.resources),
       copyVersion,
       draft: contents.draft,
-      editAccess: skillEditAccess({ memberRole, skill, userId: user.id }),
+      citesLaw,
+      lawSuggestionWaitsUntil: waitsUntil?.toISOString() ?? null,
+      editAccess,
       updatedBy:
         contents.editor === undefined ? null : toLibraryEditor(contents.editor),
     });

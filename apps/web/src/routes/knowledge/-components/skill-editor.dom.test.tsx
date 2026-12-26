@@ -112,6 +112,8 @@ const skillDetail = (
     scope: "private",
     origin: "authored",
     userId: ownerUserId,
+    citesLaw: false,
+    lawSuggestionWaitsUntil: null,
     editAccess: ownerUserId === user.id ? "content" : "none",
     slug: "clause-review",
     name: "Clause review",

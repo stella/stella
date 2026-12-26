@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, inArray, isNull, lte, min, or, sql } from "drizzle-orm";
 
 import { DAY_IN_MS } from "@stll/time";
@@ -6,6 +7,7 @@ import {
   agentSkillLawJobs as jobs,
   agentSkillLawMemberSettings as members,
   type LawSuggestionComputerAnswer,
+  organizationSettings as settings,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
@@ -62,15 +64,23 @@ const takesRuns = (now: Date) =>
 export const nextUtcDay = (now: Date) =>
   new Date(utcDayStart(now).getTime() + DAY_IN_MS);
 
-const stateColumns = {
+/** Whether the organization has law suggestions turned on, for its members. */
+const organizationSwitch = (organizationId: SafeId<"organization">) =>
+  sql<
+    LawComputerState["organization"]
+  >`CASE WHEN EXISTS (SELECT 1 FROM ${settings} WHERE ${settings.organizationId} = ${organizationId} AND ${settings.lawSuggestionsEnabledAt} IS NOT NULL) THEN 'on' ELSE 'off' END`;
+
+const stateColumns = ({ organizationId }: LawMember) => ({
+  organization: organizationSwitch(organizationId),
   answer: members.answer,
   pausedUntil: members.pausedUntil,
   runningRunId: members.runningRunId,
   runningUntil: members.runningUntil,
   revision: timestampCasToken(members.updatedAt),
-};
+});
 
 type StoredState = {
+  organization: LawComputerState["organization"];
   answer: LawSuggestionComputerAnswer;
   pausedUntil: Date | null;
   runningRunId: string | null;
@@ -83,6 +93,8 @@ const nextRevision = sql`greatest(clock_timestamp(), ${members.updatedAt} + inte
 
 /** What a member sees of their own answer; `never_asked` without a row. */
 export type LawComputerState = {
+  /** The organization's switch, which their answer does not change. */
+  organization: "on" | "off";
   answer: LawSuggestionComputerAnswer | "never_asked";
   pausedUntil: string | null;
   running: "running" | "idle";
@@ -94,9 +106,10 @@ const NEVER_ASKED = {
   pausedUntil: null,
   running: "idle",
   revision: null,
-} as const satisfies LawComputerState;
+} as const satisfies Omit<LawComputerState, "organization">;
 
 const stateOf = (stored: StoredState, now: Date): LawComputerState => ({
+  organization: stored.organization,
   answer: stored.answer,
   pausedUntil:
     stored.pausedUntil !== null && stored.pausedUntil > now
@@ -114,12 +127,17 @@ export const readLawComputer = async (
   member: LawMember,
   now: Date,
 ): Promise<LawComputerState> => {
-  const [stored] = await tx
-    .select(stateColumns)
-    .from(members)
-    .where(rowOf(member))
+  // One row also without an answer, so one statement reads both.
+  const [read] = await tx
+    .select(stateColumns(member))
+    .from(sql`(SELECT 1) AS caller`)
+    .leftJoin(members, rowOf(member))
     .limit(1);
-  return stored === undefined ? NEVER_ASKED : stateOf(stored, now);
+  const { answer, ...stored } =
+    read ?? panic("A read from one row returned none");
+  return answer === null
+    ? { ...NEVER_ASKED, organization: stored.organization }
+    : stateOf({ ...stored, answer }, now);
 };
 
 type ChangeOptions = {
@@ -159,7 +177,7 @@ export const agreeToLawSuggestions = async (
       .insert(members)
       .values({ ...member, ...agreed })
       .onConflictDoNothing()
-      .returning(stateColumns);
+      .returning(stateColumns(member));
   } else if (isTimestampCasToken(revision)) {
     rows = await tx
       .update(members)
@@ -170,7 +188,7 @@ export const agreeToLawSuggestions = async (
           timestampMatchesCasToken(members.updatedAt, revision),
         ),
       )
-      .returning(stateColumns);
+      .returning(stateColumns(member));
   }
   const stored = rows.at(0);
   if (stored === undefined) {
@@ -189,12 +207,12 @@ export type EndedByMember = {
 const NO_RUN = { runningRunId: null, runningUntil: null } as const;
 
 /** The state a change leaves, and the run that stood before it. */
-const endingColumns = {
-  ...stateColumns,
+const endingColumns = (member: LawMember) => ({
+  ...stateColumns(member),
   endedRunId: sql<
     string | null
   >`old.${sql.identifier(members.runningRunId.name)}`,
-};
+});
 
 /** Store that the member does not agree. It applies whatever was stored. */
 export const declineLawSuggestions = async (
@@ -210,7 +228,7 @@ export const declineLawSuggestions = async (
     .update(members)
     .set({ ...declined, ...NO_RUN, updatedAt: nextRevision })
     .where(rowOf(member))
-    .returning(endingColumns);
+    .returning(endingColumns(member));
   if (stored === undefined) {
     return null;
   }
@@ -233,7 +251,7 @@ export const stopLawSuggestionsToday = async (
     .update(members)
     .set({ pausedUntil: nextUtcDay(now), ...NO_RUN, updatedAt: nextRevision })
     .where(and(rowOf(member), eq(members.answer, "agreed")))
-    .returning(endingColumns);
+    .returning(endingColumns(member));
   if (stored === undefined) {
     return null;
   }

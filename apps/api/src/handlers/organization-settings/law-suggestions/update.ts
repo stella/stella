@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 
+import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { updateLawSuggestions } from "@/api/lib/agent-skills/law-suggestions";
 import { ownAIKeyRequiredError } from "@/api/lib/ai-config-response";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -26,6 +27,8 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.accountControl,
   // An agent that could change this could start its own background work.
   mcp: { type: "internal", reason: "agent_autonomy_ceiling" },
+  // Every member reads this switch beside their own answer.
+  realtime: organizationRealtimeUpdates,
   body: v.strictObject({ enabled: v.boolean() }),
   aggregateMutation: {
     type: "independent",

@@ -1,8 +1,10 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import readAIConfig from "@/api/handlers/organization-settings/read-ai-config";
 import getSignal from "@/api/handlers/signals/get";
+import readSkill from "@/api/handlers/skills/get";
 import getSkillProposal from "@/api/handlers/skills/proposals/get";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -24,10 +26,11 @@ const START = new Date(DRAFT_START);
 type Reads = {
   settings: () => Promise<unknown>;
   signal: () => Promise<unknown>;
+  skill: (reader?: "owner" | "member") => Promise<unknown>;
   proposal: () => Promise<unknown>;
 };
 
-/** One change of an organization without a key, and what its owner's screens read. */
+/** The changes of an organization without a key, and what its owner's screens read. */
 const withChange = async (
   run: (
     world: Reads & {
@@ -36,18 +39,20 @@ const withChange = async (
       ) => ReturnType<typeof takeLawSuggestions>;
       members: ReturnType<typeof lawMembersOf>;
       userId: Awaited<ReturnType<typeof seedWaiting>>["userId"];
-      write: () => Promise<string>;
+      write: (change?: number, at?: string) => Promise<string>;
     },
   ) => Promise<void>,
+  changes = 1,
 ) =>
   await withGatedTestClients(
     process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
     async ({ openClient }) => {
       const { db } = openClient();
-      const fixture = await seedWaiting(db, 1);
+      const fixture = await seedWaiting(db, changes);
       const { organizationId, skillId, userId } = fixture;
       try {
-        const [signalId = panic("Missing signal")] = await fixture.signalIds();
+        const signalIds = await fixture.signalIds();
+        const signalId = signalIds.at(0) ?? panic("Missing signal");
         const members = lawMembersOf(db, organizationId);
         const context = {
           audit: NO_AUDIT,
@@ -62,10 +67,11 @@ const withChange = async (
           userId,
           state: async (next) =>
             await takeLawSuggestions(db, organizationId, next),
-          write: async () =>
+          write: async (change = 0, at = DRAFT_START) =>
             await draft(db, {
               fixture,
-              signalId,
+              signalId: signalIds.at(change) ?? panic("Missing signal"),
+              at,
               computers: members.computers(),
             }),
           settings: async () =>
@@ -80,6 +86,25 @@ const withChange = async (
                 { ...context, params: { signalId } },
               ),
             ),
+          skill: async (reader = "owner") => {
+            // Both read the skill; only an administrator writes a team one.
+            const readerId =
+              reader === "owner" ? userId : await members.add("member");
+            const rlsDb = markRlsDatabase(db);
+            return await readSkill.handler(
+              createTestHandlerContext<Parameters<typeof readSkill.handler>[0]>(
+                {
+                  ...context,
+                  memberRole: sessionMemberRole(reader),
+                  user: { id: readerId },
+                  scopedDb: createScopedDb(rlsDb, [], organizationId, readerId),
+                  safeDb: createSafeDb(rlsDb, [], organizationId, readerId),
+                  params: { skillId },
+                  query: { state: "published" },
+                },
+              ),
+            );
+          },
           proposal: async () => {
             const [proposal = panic("Missing proposal")] = await proposalsOf(
               db,
@@ -149,6 +174,29 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           writtenOn: { target: "desktop", harness: "claude-code" },
         });
       });
+    });
+
+    test("a skill says until when its first suggestion waits, only to a member who may edit it", async () => {
+      await withChange(async ({ members, skill, state, userId, write }) => {
+        await state({ key: false });
+        await members.agree(userId, START);
+        expect(await skill()).toMatchObject({
+          citesLaw: true,
+          editAccess: "content",
+          lawSuggestionWaitsUntil: null,
+        });
+        expect(await write(1)).toBe("waiting");
+        expect(await write(0, "2098-02-01T07:00:00Z")).toBe("waiting");
+        expect(await skill()).toMatchObject({
+          lawSuggestionWaitsUntil: "2098-02-03T06:00:00.000Z",
+        });
+        expect(await skill("member")).toMatchObject({
+          citesLaw: true,
+          editAccess: "none",
+          lawSuggestionWaitsUntil: null,
+        });
+        await members.cleanup();
+      }, 2);
     });
 
     test.each([
