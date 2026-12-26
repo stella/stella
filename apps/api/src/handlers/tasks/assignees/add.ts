@@ -19,10 +19,9 @@ import {
   writeTaskAssignments,
 } from "@/api/lib/tasks/assignment-membership";
 import {
-  fileTaskAssignedNotifications,
-  taskAssignedNotifications,
+  oweTaskAssigned,
+  startTaskAssigned,
 } from "@/api/lib/tasks/assignment-notifications";
-import type { FileTaskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
 import { includes } from "@/api/lib/type-guards";
 
 const addAssigneeBodySchema = v.object({
@@ -41,7 +40,6 @@ export type AddAssigneeHandlerProps = {
   actorUserId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   body: v.InferOutput<typeof addAssigneeBodySchema>;
-  fileNotifications?: FileTaskAssignedNotifications;
 };
 
 // Shared task-assignee add logic reused by the HTTP handler and the
@@ -52,7 +50,6 @@ export const addAssigneeHandler = async function* ({
   actorUserId,
   recordAuditEvent,
   body,
-  fileNotifications = fileTaskAssignedNotifications,
 }: AddAssigneeHandlerProps) {
   const role = body.role ?? "assignee";
   if (!isTaskAssigneeRole(role)) {
@@ -61,7 +58,7 @@ export const addAssigneeHandler = async function* ({
     );
   }
 
-  const notifications = yield* Result.await(
+  const owed = yield* Result.await(
     resultTx(safeDb, async (tx) => {
       const members = await lockTaskAssignmentMembers({
         tx,
@@ -117,7 +114,7 @@ export const addAssigneeHandler = async function* ({
         },
       });
       return Result.ok(
-        await taskAssignedNotifications(tx, {
+        await oweTaskAssigned(tx, {
           actorUserId,
           workspaceId,
           written,
@@ -126,7 +123,7 @@ export const addAssigneeHandler = async function* ({
     }),
   );
 
-  fileNotifications(notifications);
+  startTaskAssigned(owed);
   return Result.ok({ success: true });
 };
 

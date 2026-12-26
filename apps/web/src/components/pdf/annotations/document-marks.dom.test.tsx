@@ -279,7 +279,7 @@ test("the selection bar hands a highlight or a comment on the passage to the mar
     );
 
   await select();
-  fireEvent.click(await view.findByRole("button", { name: "Green" }));
+  fireEvent.click(await view.findByRole("button", { name: "Teal" }));
   expect(highlights.map(({ color }) => color)).toEqual(["green"]);
   expect(highlights.at(0)?.passage.layers.map((layer) => layer.text)).toEqual([
     `${LINE_ONE}\n${LINE_TWO}`,

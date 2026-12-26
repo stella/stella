@@ -128,8 +128,10 @@ export const measureScheduledTaskReplay = async ({
           // lock history of its own: in a real run they are separate
           // transactions, so no lock order holds between them.
           db: {
+            delete: tx.delete.bind(tx),
             select: tx.select.bind(tx),
             transaction: tx.transaction.bind(tx),
+            update: tx.update.bind(tx),
           },
           dueAt: DueSlot.of({ nextRunAt: now, lockedAt: now }),
           job,

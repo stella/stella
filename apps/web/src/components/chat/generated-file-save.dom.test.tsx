@@ -9,6 +9,7 @@ import type { ChatAttachmentPart } from "@/components/chat/chat-ui-tools-types";
 import type { GeneratedFilesChat } from "@/components/chat/generated-file-save";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
+import { pressWhenEnabled } from "../../__fixtures__/disabled-control";
 
 // A DOM for this file only; everything that touches it loads afterwards.
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
@@ -18,7 +19,7 @@ testEnvironment.setEnvIfAbsent("VITE_API_URL", "http://localhost:3001");
 
 const originalFetch = globalThis.fetch;
 
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
@@ -139,6 +140,9 @@ const createServer = () => {
       return Response.json({ items: [], nextCursor: null });
     }
     if (request.method === "PUT" && pathname.startsWith("/v1/entities/")) {
+      if (!onlineManager.isOnline()) {
+        throw new TypeError("Failed to fetch");
+      }
       state.folderNames.push(await request.json());
       await new Promise<void>((resolve) => {
         state.releaseFolder = resolve;
@@ -213,6 +217,7 @@ const mountCard = async ({ chat, role = "owner" }: MountOptions) => {
 };
 
 afterEach(() => {
+  onlineManager.setOnline(true);
   cleanup();
   globalThis.fetch = originalFetch;
 });
@@ -261,16 +266,9 @@ describe("saving a chat's file from its card", () => {
     const dialog = await view.findByRole("dialog");
     expect(server.saveBodies).toEqual([]);
     fireEvent.click(await view.findByText(MATTER_NAME));
-    const saveButton = await waitFor(() => {
-      const found = [...dialog.querySelectorAll("button")].find(
-        ({ textContent }) => textContent === messages.common.save,
-      );
-      expect(found?.disabled).toBe(false);
-      return found;
-    });
-    if (saveButton !== undefined) {
-      fireEvent.click(saveButton);
-    }
+    await pressWhenEnabled(() =>
+      within(dialog).getByRole("button", { name: messages.common.save }),
+    );
     await waitFor(() => {
       expect(server.release).not.toBeNull();
     });
@@ -340,8 +338,8 @@ describe("saving a chat's file from its card", () => {
     expect(view.getByText(new RegExp(` · ${MATTER_NAME}$`, "u"))).toBeTruthy();
   });
 
-  test("the picker stays open while it makes a folder and saves", async () => {
-    const server = createServer();
+  /** Opens the picker for the card's file and names a new folder in it. */
+  const pickNewFolder = async () => {
     const view = await mountCard({ chat: CHAT_WITHOUT_MATTER });
     fireEvent.click(await view.findByRole("button", { name: SELECT_A_MATTER }));
     const popup = await view.findByRole("dialog");
@@ -353,6 +351,12 @@ describe("saving a chat's file from its card", () => {
     });
     fireEvent.change(name, { target: { value: "Drafts" } });
     fireEvent.keyDown(name, { key: "Enter" });
+    return { dialog, popup, view };
+  };
+
+  test("the picker stays open while it makes a folder and saves", async () => {
+    const server = createServer();
+    const { dialog, popup, view } = await pickNewFolder();
     fireEvent.click(dialog.getByRole("button", { name: messages.common.save }));
 
     const tryToLeave = () => {
@@ -387,6 +391,25 @@ describe("saving a chat's file from its card", () => {
     expect(server.saveBodies).toEqual([
       { workspaceId: MATTER_ID, parentId: FOLDER_ID },
     ]);
+  });
+
+  test("a new folder without a connection fails at once, and the picker can be left", async () => {
+    const server = createServer();
+    const { dialog, popup, view } = await pickNewFolder();
+    onlineManager.setOnline(false);
+    fireEvent.click(dialog.getByRole("button", { name: messages.common.save }));
+
+    await pressWhenEnabled(() =>
+      dialog.getByRole("button", { name: messages.common.cancel }),
+    );
+    await waitFor(() => {
+      expect(popup.isConnected).toBe(false);
+    });
+    onlineManager.setOnline(true);
+    // Nothing was left waiting for the connection.
+    await view.findByRole("button", { name: SELECT_A_MATTER });
+    expect(server.folderNames).toEqual([]);
+    expect(server.saveBodies).toEqual([]);
   });
 
   test("a refused file says so and stays on offer", async () => {

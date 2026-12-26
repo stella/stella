@@ -621,7 +621,8 @@ const loadVersionHistory = async ({
 /**
  * A field's content as `read_document` returns it. The previews and conversion
  * states of a file serve the web interface and repeat parts of the document,
- * so no caller receives them.
+ * so no caller receives them. What the file was called on upload belongs to the
+ * version history, which lists it.
  */
 export const documentFieldContent = (content: FieldContent) => {
   if (content.type !== "file") {
@@ -632,6 +633,7 @@ export const documentFieldContent = (content: FieldContent) => {
     placeholder: _placeholder,
     thumbnailDerivative: _thumbnailDerivative,
     thumbnailFileId: _thumbnailFileId,
+    uploadedFileName: _uploadedFileName,
     ...file
   } = content;
   return file;
@@ -2082,6 +2084,8 @@ const fileChatFileAsDocument = async ({
       safeDb: context.safeDb,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
     },
+    // Only a member's own upload starts flows.
+    afterCreate: undefined,
     signal: context.request?.signal ?? AbortSignal.any([]),
     createEntity: context.testDependencies?.createEntityFromBufferOnce,
   });

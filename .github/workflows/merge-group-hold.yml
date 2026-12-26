@@ -41,7 +41,7 @@ jobs:
             /scripts/retry.sh
       - name: Check out merge-group history for the resolver
         if: github.event_name == 'merge_group'
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         timeout-minutes: 8
         with:
           ref: ${{ github.event.merge_group.head_sha }}

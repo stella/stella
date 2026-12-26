@@ -29,16 +29,29 @@ const defaultMcpTokenRevocationDependencies = {
   revokeOAuthToken,
 } satisfies McpTokenRevocationDependencies;
 
+/** What a revocation reads of a connection its provider authorized. */
+export type RevocableMcpConnection = Pick<
+  Extract<LoadedMcpConnection, { type: "oauth2" }>,
+  | "accessTokenEncrypted"
+  | "accessTokenIv"
+  | "connectorId"
+  | "oauthAuthorizationServerUrl"
+  | "oauthClientId"
+  | "oauthClientSecretEncrypted"
+  | "oauthClientSecretIv"
+  | "oauthIssuerBinding"
+  | "refreshTokenEncrypted"
+  | "refreshTokenIv"
+  | "url"
+>;
+
 type RevokedTokenType = "access_token" | "refresh_token";
 
 export type McpTokenRevocationOutcome =
   | {
       type: "skipped";
       reason:
-        | "issuer_mismatch"
-        | "issuer_unapproved"
-        | "no_revocation_endpoint"
-        | "not_oauth";
+        "issuer_mismatch" | "issuer_unapproved" | "no_revocation_endpoint";
     }
   | { type: "discovery_failed"; error: unknown }
   | {
@@ -61,15 +74,12 @@ export const revokeMcpConnectionTokens = async ({
   permit,
   userId,
 }: {
-  connection: LoadedMcpConnection;
+  connection: RevocableMcpConnection;
   dependencies?: McpTokenRevocationDependencies;
   organizationId: SafeId<"organization">;
   permit: ThirdPartyOutboundPermit;
   userId: SafeId<"user">;
 }): Promise<McpTokenRevocationOutcome> => {
-  if (connection.type !== "oauth2") {
-    return { type: "skipped", reason: "not_oauth" };
-  }
   const binding = connection.oauthIssuerBinding;
   if (binding.type !== "approved") {
     return { type: "skipped", reason: "issuer_unapproved" };

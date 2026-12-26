@@ -7,6 +7,7 @@ import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract/error";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import type {
@@ -891,9 +892,7 @@ test("period and currency are locked while the invoice is being saved", async ()
   await screen.findByRole("heading", { name: FIRST_NAME });
   const period = () =>
     screen.getByLabelText(messages.billing.clientComposer.periodStart);
-  const isLocked = (control: HTMLElement) =>
-    control.hasAttribute("disabled") ||
-    control.getAttribute("aria-disabled") === "true";
+  const isLocked = (control: HTMLElement) => isDisabledControl(control);
   const currency = () =>
     screen.getByRole("combobox", { name: messages.common.currency });
   expect([period(), currency()].map(isLocked)).toEqual([false, false]);

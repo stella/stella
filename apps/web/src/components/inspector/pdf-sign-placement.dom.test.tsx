@@ -6,6 +6,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { PdfSignTarget } from "@/components/inspector/pdf-sign-action";
 import type { PdfSigningStamp } from "@/components/inspector/pdf-signing-stamp.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -137,9 +138,7 @@ test("entering placement offers the page and waits for a stamp before signing wi
   expect(
     button(strings.placementSignVisible).getAttribute("aria-disabled"),
   ).toBe("true");
-  expect(button(strings.placementSignInvisible).hasAttribute("disabled")).toBe(
-    false,
-  );
+  expect(isDisabledControl(button(strings.placementSignInvisible))).toBe(false);
   expect(queryButton(strings.placementBox)).toBeNull();
 });
 

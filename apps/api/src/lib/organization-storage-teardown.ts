@@ -63,6 +63,8 @@ import { extractFieldFileRefs } from "@/api/lib/files/field-file-refs";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { hostedExternalAccountRef } from "@/api/lib/hosted-usage-provider/external-account-ref";
 import { LIMITS } from "@/api/lib/limits";
+import { removeOrganizationMcpConnections } from "@/api/lib/mcp-upstream/connection-removal";
+import type { TokenRevocation } from "@/api/lib/mcp-upstream/connection-removal";
 import {
   forEachOcrDerivativePage,
   ocrDerivativeCursorFilter,
@@ -1193,6 +1195,8 @@ export const completeWorkspaceDeletion = async ({
 export type OrganizationDeletionOutcome = {
   type: "deleted";
   requestIds: SafeId<"entityDeletionCleanupRequest">[];
+  /** Tokens of the members' connections, for one attempt after the commit. */
+  tokenRevocations: TokenRevocation[];
 };
 
 type CompleteOrganizationDeletionOptions = OrganizationTeardownOptions & {
@@ -1277,11 +1281,19 @@ export const completeOrganizationDeletion = async ({
   await tx
     .delete(propertyDependencies)
     .where(inArray(propertyDependencies.workspaceId, organizationWorkspaceIds));
+  const tokenRevocations = await removeOrganizationMcpConnections(
+    tx,
+    organizationId,
+  );
   // The organization delete guard admits exactly the row named here.
   await tx.execute(
     sql`SELECT pg_catalog.set_config(${SETTING_ORGANIZATION_DELETION_IDS}, ${organizationId}, true)`,
   );
   await tx.delete(organization).where(eq(organization.id, organizationId));
 
-  return { type: "deleted", requestIds: teardown.requestIds };
+  return {
+    type: "deleted",
+    requestIds: teardown.requestIds,
+    tokenRevocations,
+  };
 };

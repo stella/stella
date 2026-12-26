@@ -22,6 +22,17 @@ import { Skeleton } from "./skeleton";
 // generated ids for the browser to hydrate.
 const LandingPlaceholderContext = createContext(false);
 
+/**
+ * What scrolls while the columns stand side by side.
+ * - `columns`: each column's rows, under a heading that stays put; the page
+ *   fills the viewport. For lists that load more rows as they are scrolled.
+ * - `page`: the page, so a list the reader opens grows with it and no row is
+ *   cut by a box of its own.
+ */
+type LandingScrolls = "columns" | "page";
+
+const LandingScrollsContext = createContext<LandingScrolls>("columns");
+
 type LandingScrollProps = {
   children: ReactNode;
   className: string;
@@ -51,9 +62,11 @@ type LandingLayoutProps = {
   actions?: ReactNode | undefined;
   /** The layout stands in for the page while it loads (a pending view). */
   placeholder?: boolean | undefined;
+  /** What scrolls while the columns stand side by side. */
+  scrolls?: LandingScrolls | undefined;
   /** The greeting and the box; centred in the upper fold. */
   hero: ReactNode;
-  /** The columns; take the rest of the height, each scrolling on its own. */
+  /** The columns; take the rest of the height. */
   children: ReactNode;
   /** Below the columns, in its own bounded scroll: crawlable navigation. */
   footer?: ReactNode | undefined;
@@ -62,6 +75,7 @@ type LandingLayoutProps = {
 export const LandingLayout = ({
   actions,
   placeholder = false,
+  scrolls = "columns",
   hero,
   children,
   footer,
@@ -75,10 +89,16 @@ export const LandingLayout = ({
       <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* In one column the page scrolls: the fold leaves a phone too little
           height to split three ways, and each column got a sliver too short
-          for one row under its scroll fade. Side by side, the page fills
-          the viewport exactly and never scrolls; the columns do. */}
+          for one row under its scroll fade. Side by side, `scrolls` says
+          whether the page fills the viewport exactly and its columns scroll,
+          or the page still does. */}
         <LandingScroll className="min-h-0 flex-1">
-          <div className="flex min-h-full w-full flex-col items-center px-4 @2xl:h-full">
+          <div
+            className={cn(
+              "flex min-h-full w-full flex-col items-center px-4",
+              scrolls === "columns" && "@2xl:h-full",
+            )}
+          >
             {/* The fold prefers 22rem but never ends above the hero's own
               height: a plain flex item's minimum is its content, so a box
               grown by a long paste pushes the columns down instead of
@@ -90,7 +110,7 @@ export const LandingLayout = ({
             <div className="flex w-full max-w-2xl shrink-0 basis-[22rem] flex-col items-center justify-center gap-8 px-1 @2xl:shrink">
               {hero}
             </div>
-            {/* Side by side, the columns share the remaining height; each
+            {/* Side by side, scrolling columns share the remaining height; each
               `LandingSection` keeps its heading in place and scrolls its own
               rows, so a long list in one column never pushes another's
               heading out of view. They never shrink below a heading and a
@@ -100,9 +120,14 @@ export const LandingLayout = ({
               three need more room than it has. */}
             <div
               data-slot="landing-columns"
-              className="flex w-full max-w-2xl shrink-0 flex-col gap-8 pb-6 has-[>:nth-child(3)]:max-w-none @2xl:min-h-48 @2xl:flex-1 @2xl:flex-row"
+              className={cn(
+                "flex w-full max-w-2xl shrink-0 flex-col gap-8 pb-6 has-[>:nth-child(3)]:max-w-none @2xl:flex-row",
+                scrolls === "columns" && "@2xl:min-h-48 @2xl:flex-1",
+              )}
             >
-              {children}
+              <LandingScrollsContext value={scrolls}>
+                {children}
+              </LandingScrollsContext>
             </div>
             {footer !== undefined && (
               <LandingScroll
@@ -274,14 +299,24 @@ type LandingSectionProps = {
   heading: ReactNode;
 };
 
-/** A column: its heading stays put, its rows scroll beneath it. The rows get
- *  the same ring room as the hero box, since the viewport clips a flush row's
- *  focus ring; the heading takes the same inset so the labels stay aligned. */
-export const LandingSection = ({ children, heading }: LandingSectionProps) => (
-  <section className="flex min-h-0 min-w-0 flex-col @2xl:flex-1 @2xl:basis-0">
-    <div className="mb-3 shrink-0 px-1">{heading}</div>
-    <LandingScroll className="@2xl:min-h-0 @2xl:flex-1" scrollFade>
-      <div className={cn(LANDING_ROWS_CLASS, "px-1 pt-1 pb-4")}>{children}</div>
-    </LandingScroll>
-  </section>
-);
+/** A column: its heading over its rows, which scroll beneath it or grow with
+ *  the page as the layout says. The rows get the same ring room as the hero
+ *  box, since the viewport clips a flush row's focus ring; the heading takes
+ *  the same inset so the labels stay aligned. */
+export const LandingSection = ({ children, heading }: LandingSectionProps) => {
+  const rows = (
+    <div className={cn(LANDING_ROWS_CLASS, "px-1 pt-1 pb-4")}>{children}</div>
+  );
+  return (
+    <section className="flex min-h-0 min-w-0 flex-col @2xl:flex-1 @2xl:basis-0">
+      <div className="mb-3 shrink-0 px-1">{heading}</div>
+      {use(LandingScrollsContext) === "page" ? (
+        rows
+      ) : (
+        <LandingScroll className="@2xl:min-h-0 @2xl:flex-1" scrollFade>
+          {rows}
+        </LandingScroll>
+      )}
+    </section>
+  );
+};

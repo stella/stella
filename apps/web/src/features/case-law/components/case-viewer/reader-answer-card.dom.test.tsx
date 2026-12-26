@@ -9,6 +9,7 @@ import type {
 import type { Block } from "@stll/legal-ast/document-ast";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { MarginItem } from "@/components/legal-reader/margin-notes";
 import type { AnchoredNote } from "@/components/legal-reader/margin-notes.logic";
 import type { DecisionCitationMetadata } from "@/components/references/decision-citation-chip.logic";
@@ -858,7 +859,7 @@ test("streaming and failed partial replies remain visible, with typed errors and
   expect(getByRole("status").getAttribute("aria-label")).toBe(
     "Generating answer…",
   );
-  expect(getByRole("textbox").hasAttribute("disabled")).toBe(true);
+  expect(isDisabledControl(getByRole("textbox"))).toBe(true);
   rerender(
     tree({
       ...props,
@@ -893,9 +894,9 @@ test("a persisted timeout leaves actions available without a raw alert", () => {
   });
   expect(queryByRole("alert")).toBeNull();
   const composer = getByRole("textbox", { name: "Ask a follow-up" });
-  expect(composer.hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(composer)).toBe(false);
   const regenerate = getByRole("button", { name: "Regenerate answer" });
-  expect(regenerate.hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(regenerate)).toBe(false);
   fireEvent.change(composer, { target: { value: "Please continue" } });
   fireEvent.click(getByRole("button", { name: "Send follow-up" }));
   fireEvent.click(regenerate);

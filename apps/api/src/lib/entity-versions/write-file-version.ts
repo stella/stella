@@ -15,6 +15,7 @@ import {
   properties,
   workspaces,
 } from "@/api/db/schema";
+import type { FieldContent } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
@@ -25,6 +26,10 @@ import type { DocumentSource } from "@/api/lib/document-source";
 import { authorizeBufferWrite } from "@/api/lib/entities/buffer-write-authority";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
 import type { FileProvenance } from "@/api/lib/entities/create-from-buffer";
+import {
+  keepDocumentName,
+  readDocumentFile,
+} from "@/api/lib/entities/document-file-name";
 import {
   lockDesktopEditTarget,
   lockDocxEditTarget,
@@ -106,6 +111,8 @@ export type WriteFileVersionResult =
       entityVersionId: SafeId<"entityVersion">;
       fieldId: SafeId<"field">;
       filePropertyId: SafeId<"property">;
+      /** The name the file is stored under: the document's, for its own file. */
+      fileName: string;
       versionNumber: number;
     }
   | {
@@ -354,6 +361,7 @@ const linkedWriteStands = async (
     ...confirmation,
     expectedCurrentVersionId: writePolicy.expectedCurrentVersionId,
   }));
+
 /** Where a version's bytes came from, as its audit entry records it. */
 const versionOrigin = ({
   provenance,
@@ -362,6 +370,90 @@ const versionOrigin = ({
   ...(source !== null && { source }),
   ...(provenance !== undefined && { provenance }),
 });
+
+type RevisionFileField = {
+  id: SafeId<"field">;
+  propertyId: SafeId<"property">;
+  content: FieldContent;
+};
+
+type TargetedWritePolicy = Extract<
+  FileVersionWritePolicy,
+  { filePropertyId: SafeId<"property"> }
+>;
+
+/** Whether `candidate` holds the file a policy with a file column replaces. */
+const isTargetedFileField = (
+  candidate: RevisionFileField,
+  writePolicy: TargetedWritePolicy,
+): boolean =>
+  candidate.propertyId === writePolicy.filePropertyId &&
+  (writePolicy.type !== "automatic-docx-edit" ||
+    candidate.id === writePolicy.replacedFileFieldId) &&
+  candidate.content.type === "file" &&
+  (writePolicy.type !== "append-derived-file-from-version" ||
+    candidate.content.mimeType === DOCX_MIME_TYPE);
+
+type FindDocumentFileFieldOptions = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  entityVersionId: SafeId<"entityVersion">;
+};
+
+/** The document's own file among the version's fields. */
+const findDocumentFileField = async <TField extends RevisionFileField>(
+  candidates: readonly TField[],
+  { tx, ...version }: FindDocumentFileFieldOptions,
+): Promise<TField | undefined> => {
+  const documentFile = await readDocumentFile(tx, version);
+  return candidates.find(({ id }) => id === documentFile?.fieldId);
+};
+
+/**
+ * Whether a policy's file arrives from outside under a name of its own. The
+ * others write back a file stella holds, under a name read earlier.
+ */
+const BRINGS_FILE_NAME = {
+  "replace-current-file": true,
+  "replace-current-file-from-version": false,
+  "append-derived-file-from-version": false,
+  "automatic-docx-edit": false,
+  "linked-file-pull": true,
+  "collaboration-room-publish": false,
+  "pdf-signature": false,
+} as const satisfies Record<FileVersionWritePolicy["type"], boolean>;
+
+type SettleFileNameOptions = Pick<
+  WriteFileVersionInput,
+  | "tx"
+  | "workspaceId"
+  | "entityId"
+  | "recordAuditEvent"
+  | "writePolicy"
+  | "fieldId"
+  | "fileName"
+> & { previousVersionId: SafeId<"entityVersion"> };
+
+/** The name the written file is stored under, once the document kept its own. */
+const settleFileName = async ({
+  tx,
+  writePolicy,
+  fieldId,
+  fileName,
+  ...version
+}: SettleFileNameOptions): Promise<string> => {
+  // A derived comparison is not the document's current version.
+  if (writePolicy.type === "append-derived-file-from-version") {
+    return fileName;
+  }
+  const documentFile = await keepDocumentName(tx, {
+    ...version,
+    uploaded: BRINGS_FILE_NAME[writePolicy.type]
+      ? { fieldId, fileName }
+      : undefined,
+  });
+  return documentFile?.fieldId === fieldId ? documentFile.fileName : fileName;
+};
 
 /**
  * Canonical transaction for writing an entity file version.
@@ -547,18 +639,14 @@ export const writeFileVersion = async ({
   }
 
   const fileField = targetsFileProperty
-    ? fieldSourceVersion.fields.find(
-        (candidate) =>
-          candidate.propertyId === writePolicy.filePropertyId &&
-          (writePolicy.type !== "automatic-docx-edit" ||
-            candidate.id === writePolicy.replacedFileFieldId) &&
-          candidate.content.type === "file" &&
-          (writePolicy.type !== "append-derived-file-from-version" ||
-            candidate.content.mimeType === DOCX_MIME_TYPE),
+    ? fieldSourceVersion.fields.find((candidate) =>
+        isTargetedFileField(candidate, writePolicy),
       )
-    : fieldSourceVersion.fields.find(
-        (candidate) => candidate.content.type === "file",
-      );
+    : await findDocumentFileField(fieldSourceVersion.fields, {
+        tx,
+        workspaceId,
+        entityVersionId: fieldSourceVersionId,
+      });
   if (targetsFileProperty && !fileField) {
     return { status: "target-file-not-found" };
   }
@@ -802,11 +890,23 @@ export const writeFileVersion = async ({
     ]);
   }
 
+  const storedFileName = await settleFileName({
+    tx,
+    workspaceId,
+    entityId,
+    previousVersionId: currentVersionId,
+    recordAuditEvent,
+    writePolicy,
+    fieldId,
+    fileName,
+  });
+
   const result = {
     status: "ok",
     entityVersionId,
     fieldId,
     filePropertyId,
+    fileName: storedFileName,
     versionNumber,
   } as const;
   await afterWrite?.(result);

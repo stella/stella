@@ -12,6 +12,7 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
@@ -32,6 +33,7 @@ import { entitiesRoute } from "@/api/handlers/entities/routes";
 import { userFilesRoute } from "@/api/handlers/user-files/routes";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { injectStamp } from "@/api/lib/docx-stamp";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { createFileKey } from "@/api/lib/files/utils";
 import { LIMITS } from "@/api/lib/limits";
@@ -70,6 +72,9 @@ beforeAll(async () => {
   sharedMatter = matter.workspaceId;
   ownersMatter = await insertMatter("Lease review", [owner.userId]);
   await insertFileColumn(sharedMatter);
+  for (const statement of LOG_OWED_FLOWS) {
+    await db.execute(statement);
+  }
   api = serveRoutesForTest([...chatRoute, ...entitiesRoute, ...userFilesRoute]);
 });
 
@@ -85,6 +90,25 @@ beforeEach(() => {
 afterEach(() => {
   store.stop();
 });
+
+// Owed work is removed once it ran, which may be before a test reads it.
+const LOG_OWED_FLOWS = [
+  sql`CREATE TABLE owed_flows_log (document uuid, file_name text)`,
+  sql`CREATE FUNCTION log_owed_flows() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+    BEGIN
+      INSERT INTO public.owed_flows_log VALUES (NEW.source_id, NEW.payload->>'fileName');
+      RETURN NEW;
+    END $$`,
+  sql`CREATE TRIGGER log_owed_flows AFTER INSERT ON owed_work
+    FOR EACH ROW WHEN (NEW.kind = 'upload_flows') EXECUTE FUNCTION log_owed_flows()`,
+];
+
+const owedFlows = async (entityId: string) =>
+  (
+    await db.execute(
+      sql`SELECT file_name FROM owed_flows_log WHERE document = ${entityId}`,
+    )
+  ).rows;
 
 const insertFileColumn = async (workspaceId: SafeId<"workspace">) => {
   await db.insert(properties).values({
@@ -216,11 +240,18 @@ const list = async (threadId: string, actor: HumanBrowser = owner) => {
   return v.parse(listSchema, JSON.parse(text)).documents;
 };
 
+const fillMatter = async (workspaceId: SafeId<"workspace">) => {
+  await db.execute(
+    sql`INSERT INTO entities (id, workspace_id, name) SELECT gen_random_uuid(), ${workspaceId}, 'Filler' FROM generate_series(1, ${LIMITS.entitiesCount})`,
+  );
+};
+
 /** The document as the matter holds it, read past the API. */
 const storedDocument = async (entityId: string) => {
   const row = (
     await db
       .select({
+        name: entities.name,
         workspaceId: entities.workspaceId,
         createdBy: entities.createdBy,
         content: fields.content,
@@ -243,6 +274,7 @@ const storedDocument = async (entityId: string) => {
   )?.bytes;
   return {
     createdBy: row.createdBy,
+    name: row.name,
     fileName,
     workspaceId: row.workspaceId,
     // A digest, so that a failure names what differs in a line.
@@ -269,6 +301,8 @@ describe("saving a chat's file to a matter", () => {
     expect(await storedDocument(saved.entityId)).toEqual({
       sha256Hex: sha256Hex(file.bytes),
       createdBy: owner.userId,
+      // The document and its file have one name.
+      name: "notice-periods.txt",
       fileName: "notice-periods.txt",
       workspaceId: matter,
     });
@@ -301,6 +335,10 @@ describe("saving a chat's file to a matter", () => {
       await save({ threadId, fileId: file.id, workspaceId: matter }),
     ).toEqual(saved);
     expect(await documentCount(matter)).toBe(1);
+    // The matter's upload flows are owed once, with the document.
+    expect(await owedFlows(saved.entityId)).toEqual([
+      { file_name: "notice-periods.txt" },
+    ]);
   });
 
   test("two saves at once end with one document", async () => {
@@ -408,9 +446,7 @@ describe("saving a chat's file to a matter", () => {
       fileId: file.id,
       workspaceId: matter,
     });
-    await db.execute(
-      sql`INSERT INTO entities (id, workspace_id, name) SELECT gen_random_uuid(), ${matter}, 'Filler' FROM generate_series(1, ${LIMITS.entitiesCount})`,
-    );
+    await fillMatter(matter);
 
     expect(
       await save({ threadId, fileId: copy.id, workspaceId: matter }),
@@ -425,6 +461,51 @@ describe("saving a chat's file to a matter", () => {
     expect(new Set((await list(threadId)).map(({ fileId }) => fileId))).toEqual(
       new Set<string>([file.id, copy.id]),
     );
+  });
+
+  test("a downloaded copy of a document answers with that document, also in a full matter", async () => {
+    const matter = await insertMatter("Stamped lease", [owner.userId]);
+    const threadId = await insertChat();
+    const plain = await Bun.file(
+      new URL(
+        "../../case-law/ingestion/parsers/__fixtures__/hu-bhgy-decision.docx",
+        import.meta.url,
+      ),
+    ).arrayBuffer();
+    // A download names the version it came from inside the file.
+    const stamped = new Uint8Array(
+      await injectStamp(
+        plain,
+        "TEST-001-1",
+        "abcdefgh",
+        "https://example.test",
+      ),
+    );
+    const docx = {
+      bytes: stamped,
+      fileName: "lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+    };
+    const file = await insertFile(threadId, docx);
+    const copy = await insertFile(threadId, docx);
+    const saved = await save({
+      threadId,
+      fileId: file.id,
+      workspaceId: matter,
+    });
+    // The matter holds the file without that reference.
+    expect((await storedDocument(saved.entityId))?.sha256Hex).not.toBe(
+      sha256Hex(stamped),
+    );
+    await fillMatter(matter);
+    const puts = () =>
+      store.requests.filter(({ method }) => method === "PUT").length;
+    const putsBefore = puts();
+
+    expect(
+      await save({ threadId, fileId: copy.id, workspaceId: matter }),
+    ).toEqual({ ...saved, fileId: copy.id });
+    expect(puts()).toBe(putsBefore);
   });
 
   test("the last save comes first, also of a file saved there before and past the list's end", async () => {

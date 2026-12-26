@@ -818,7 +818,7 @@ export const DecisionLanguageMenu = ({
         // it reads as a quiet tag, not as a control.
         render={<Button className="-my-2" size="xs" variant="muted" />}
       >
-        <span className="uppercase">{displayLanguage}</span>
+        <span>{displayLanguage.toUpperCase()}</span>
         <span aria-hidden="true">·</span>
         <span className="tabular-nums">
           {t("caseLaw.languages.count", { count: alternates.length })}

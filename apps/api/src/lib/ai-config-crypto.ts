@@ -110,10 +110,14 @@ const storedAzureDeploymentSchema = v.union([
   }),
 ]);
 
+/** Absent on a key stored before keys had an id. */
+const storedKeyId = v.optional(v.pipe(v.string(), v.minLength(1)));
+
 const providerSchema = v.variant("provider", [
   v.strictObject({
     provider: v.literal("anthropic"),
     apiKey: v.pipe(v.string(), v.minLength(1)),
+    apiKeyId: storedKeyId,
     anthropicWorkspaceId: v.optional(
       v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
     ),
@@ -122,11 +126,13 @@ const providerSchema = v.variant("provider", [
   v.strictObject({
     provider: standardProviderSchema,
     apiKey: v.pipe(v.string(), v.minLength(1)),
+    apiKeyId: storedKeyId,
     region: v.optional(v.picklist(["eu", "global", "ch"])),
   }),
   v.strictObject({
     provider: v.literal("azure_foundry"),
     apiKey: v.pipe(v.string(), v.minLength(1)),
+    apiKeyId: storedKeyId,
     baseURL: v.pipe(v.string(), v.url()),
     // Stored by configs from before every request sent `v1`; read and
     // dropped (`normalizeOrgAIConfig`), never written again.
@@ -139,12 +145,14 @@ const providerSchema = v.variant("provider", [
   v.strictObject({
     provider: v.literal("openai_compatible"),
     apiKey: v.optional(v.pipe(v.string(), v.minLength(1))),
+    apiKeyId: storedKeyId,
     baseURL: v.pipe(v.string(), v.url()),
     models: openAICompatibleModelsSchema,
   }),
   v.strictObject({
     provider: v.literal("huggingface"),
     apiKey: v.pipe(v.string(), v.minLength(1)),
+    apiKeyId: storedKeyId,
     baseURL: v.pipe(v.string(), v.url()),
   }),
 ]);
@@ -153,11 +161,13 @@ const decisionModelSchema = v.variant("provider", [
   v.strictObject({
     provider: v.literal("typesafe"),
     apiKey: v.pipe(v.string(), v.minLength(1)),
+    apiKeyId: storedKeyId,
     modelId: v.pipe(v.string(), v.minLength(1)),
   }),
   v.strictObject({
     provider: v.literal("openai"),
     apiKey: v.optional(v.pipe(v.string(), v.minLength(1))),
+    apiKeyId: storedKeyId,
     region: v.picklist(["eu", "global"]),
     modelId: v.pipe(v.string(), v.minLength(1)),
   }),

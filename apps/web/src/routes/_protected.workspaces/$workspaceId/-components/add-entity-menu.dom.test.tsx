@@ -5,6 +5,7 @@ import { SHAREPOINT_SYNC_AVAILABILITY } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
@@ -243,11 +244,11 @@ test.each([
       }),
     );
     const create = async (attempt: number) => {
-      const button = await screen.findByRole("button", {
-        name: messages.styleSets.create,
-      });
-      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
-      fireEvent.click(button);
+      await pressWhenEnabled(() =>
+        screen.getByRole("button", {
+          name: messages.styleSets.create,
+        }),
+      );
       await waitFor(() => expect(creates).toHaveLength(attempt));
     };
     await create(1);

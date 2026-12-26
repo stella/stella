@@ -74,19 +74,19 @@ describe("template languages field", () => {
   test("names a chosen language the way the list names it", async () => {
     const { input, ui } = renderField(["de"]);
     // English interface: "German", never the language's own "Deutsch".
-    expect(chipTexts(ui)).toEqual(["Germande"]);
+    expect(chipTexts(ui)).toEqual(["GermanDE"]);
 
     await openList(input);
     await testing.waitFor(() =>
       expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length - 1),
     );
     const texts = optionTexts(ui);
-    expect(texts).not.toContain("Germande");
+    expect(texts).not.toContain("GermanDE");
     expect(texts.some((text) => text.startsWith("Afar"))).toBe(false);
 
     const czech = ui
       .queryAllByRole("option")
-      .find((option) => option.textContent === "Czechcs");
+      .find((option) => option.textContent === "CzechCS");
     if (czech === undefined) {
       throw new TypeError("Expected the Czech option");
     }
@@ -94,12 +94,12 @@ describe("template languages field", () => {
       testing.fireEvent.click(czech);
     });
     // The picked row becomes a chip with the same words it had in the list.
-    expect(chipTexts(ui)).toEqual(["Germande", "Czechcs"]);
+    expect(chipTexts(ui)).toEqual(["GermanDE", "CzechCS"]);
   });
 
   test("a saved language outside the list can be removed and added back", async () => {
     const { input, ui } = renderField(["nl"]);
-    expect(chipTexts(ui)).toEqual(["Dutchnl"]);
+    expect(chipTexts(ui)).toEqual(["DutchNL"]);
 
     await testing.act(async () => {
       testing.fireEvent.click(
@@ -114,13 +114,13 @@ describe("template languages field", () => {
     );
     const dutch = ui
       .queryAllByRole("option")
-      .find((option) => option.textContent === "Dutchnl");
+      .find((option) => option.textContent === "DutchNL");
     if (dutch === undefined) {
       throw new TypeError("Expected the saved Dutch option");
     }
     await testing.act(async () => {
       testing.fireEvent.click(dutch);
     });
-    expect(chipTexts(ui)).toEqual(["Dutchnl"]);
+    expect(chipTexts(ui)).toEqual(["DutchNL"]);
   });
 });

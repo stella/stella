@@ -9,7 +9,6 @@ import {
 } from "@stll/api-contract/file-parts";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
-import { captureError, detached } from "@/api/lib/analytics/capture";
 import {
   ACCOUNT_ACCESS,
   createSafeHandler,
@@ -27,7 +26,11 @@ import {
   uploadFileEncryption,
 } from "@/api/lib/files/detect-file-encryption";
 import { readFilePart } from "@/api/lib/files/file-part";
-import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
+import {
+  oweUploadFlows,
+  uploadFlowsWork,
+} from "@/api/lib/flows/upload-flows-work";
+import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { consumeFilePartSaveRateLimit } from "@/api/lib/rate-limit/file-save-rate-limit";
 import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
@@ -190,27 +193,18 @@ const saveFilePart = createSafeHandler(
           sourceWorkspaceId: workspaceId,
         },
         scanWarnings,
+        afterCreate: async (tx, { entityId, fileName }) => {
+          await oweUploadFlows(tx, {
+            organizationId: session.activeOrganizationId,
+            entityId,
+            workspaceId: destinationWorkspaceId,
+            fileName,
+          });
+        },
       }).then((result) => Result.mapError(result, documentCreateHandlerError)),
     );
 
-    detached(
-      async () =>
-        maybeStartUploadTriggeredFlows({
-          entityId: created.entityId,
-          workspaceId: destinationWorkspaceId,
-          organizationId: session.activeOrganizationId,
-          fileName: created.fileName,
-        }).catch((error: unknown) => {
-          captureError(
-            error,
-            handlerErrorContext("filePart.save.capture", {
-              entityId: created.entityId,
-              workspaceId: destinationWorkspaceId,
-            }),
-          );
-        }),
-      "file-part-save.maybe-start-upload-triggered-flows",
-    );
+    startOwedWork(uploadFlowsWork, { sourceId: created.entityId });
     broadcastOrganizationResourceSetUpdated(
       session.activeOrganizationId,
       RESOURCE_TYPE.WORKSPACE,
