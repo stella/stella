@@ -179,6 +179,27 @@ test("a row trigger scoped to other columns than the gate's is replaced", async 
   expect(statements.join("\n")).toContain(stored);
 });
 
+test("a row trigger is kept in either right form, however it is spaced, and replaced in any other", async () => {
+  const effective = await readEffectiveEntityFeatureGateDefinitions();
+  const key = "notifications.entity_feature_gate_write";
+  const stored = effective.triggers.get(key) ?? "";
+  const stateOf = (sql: string) =>
+    entityFeatureGatePieces(tables, descriptors, {
+      ...effective,
+      triggers: new Map(effective.triggers).set(key, sql),
+    }).find(({ id }) => id === `trigger:${key}`)?.state;
+  const everyUpdate = stored.replace(/ UPDATE OF .*? ON /u, " UPDATE ON ");
+
+  expect(stateOf(stored.replaceAll(" ", "\n  "))).toBe("present");
+  expect(stateOf(everyUpdate)).toBe("present");
+  expect(
+    stateOf(
+      stored.replace("UPDATE OF", "UPDATE\n OF").replace(', "comment_id"', ""),
+    ),
+  ).toBe("stale");
+  expect(stateOf(everyUpdate.replace(" OR UPDATE", ""))).toBe("stale");
+});
+
 test("a dropped parent propagation trigger is restored", async () => {
   const effective = await readEffectiveEntityFeatureGateDefinitions();
   const history = effectiveEntityFeatureGateDefinitions([
