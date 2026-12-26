@@ -8,6 +8,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./with-cleanup": "./src/with-cleanup.ts",
     "./with-timeout": "./src/with-timeout.ts",
     "./sleep": "./src/sleep.ts",
     "./sleep-until-aborted": "./src/sleep-until-aborted.ts",

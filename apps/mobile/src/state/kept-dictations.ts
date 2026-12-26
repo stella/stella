@@ -490,12 +490,18 @@ const runRetry = async (store: Store, entry: Entry) => {
     return;
   }
   const waiting: WaitingDictation = { ...kept, state: kept.state };
-  entry.retrying = true;
-  entry.cancelTimer?.();
-  entry.cancelTimer = null;
-  store.publish();
-  const outcome = await store.deps.retry(waiting);
-  entry.retrying = false;
+  const retry = async () => {
+    entry.retrying = true;
+    try {
+      entry.cancelTimer?.();
+      entry.cancelTimer = null;
+      store.publish();
+      return await store.deps.retry(waiting);
+    } finally {
+      entry.retrying = false;
+    }
+  };
+  const outcome = await retry();
   // Discarded, or the account signed out, while it was transcribed.
   if (store.stopped || store.entries.get(kept.id) !== entry) {
     store.publish();
