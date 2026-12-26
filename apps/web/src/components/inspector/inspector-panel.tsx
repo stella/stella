@@ -330,7 +330,9 @@ export const InspectorPanel = ({
         // inspector returns to sidepeek (matter overview, etc.) it
         // doesn't keep the facet row hidden by the "no facets while
         // editing" rule. A refused navigation leaves the edit here.
-        setEditingDocxTabId(null);
+        setEditingDocxTabId((current) =>
+          current === openingTab.id ? null : current,
+        );
       }
       // Switch the surviving tab into "metadata-only" persona only
       // after full-view navigation succeeds; otherwise side peek stays
