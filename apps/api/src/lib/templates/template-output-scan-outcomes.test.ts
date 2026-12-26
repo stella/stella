@@ -375,13 +375,16 @@ describe("the time a fill's texts leave its document", () => {
     convertMs?: number;
   }) => {
     const time = manualRequestBudget();
-    const times = spyOn(fillTimeModule, "webFillTime");
+    const openTime = fillTimeModule.webFillTime;
+    const opened: fillTimeModule.FillModelTimeOf[] = [];
+    spyOn(fillTimeModule, "webFillTime").mockImplementation((...options) => {
+      const modelTime = openTime(...options);
+      opened.push(modelTime);
+      return modelTime;
+    });
     scan.mockResolvedValue(Result.ok(passFile));
     fill.mockImplementation(async () => {
-      const modelTime = times.mock.results.at(0)?.value;
-      if (typeof modelTime !== "function") {
-        return panic("No limit was set for the texts");
-      }
+      const [modelTime = panic("No limit was set for the texts")] = opened;
       const { requestMs } = modelTime(fillTimeModule.LARGE_DOCUMENT_WEIGHT);
       time.advance(requestMs + buildMs);
       return await Promise.resolve(filled);

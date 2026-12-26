@@ -15,7 +15,7 @@ import {
 import type { ClauseBody } from "@/api/lib/clauses/types";
 import { loadDocx } from "@/api/lib/docx-archive";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { isRecord } from "@/api/lib/type-guards";
+import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
 /** What a paragraph weighs beside its text, in characters. */
 const PARAGRAPH_WEIGHT = 100;
@@ -39,7 +39,7 @@ const openLoop = (
     const inRow = path.slice(owner.alias.length + 1);
     const rows = owner.rows.flatMap((row) => {
       const nested = isRecord(row) ? resolvePath(inRow, row) : undefined;
-      return Array.isArray(nested) ? nested : [];
+      return isUnknownArray(nested) ? nested : [];
     });
     return {
       alias,
@@ -49,7 +49,7 @@ const openLoop = (
   }
   const found = resolvePath(path, values);
   // Rows the fill has no values for are counted once.
-  const rows: readonly unknown[] = Array.isArray(found) ? found : [undefined];
+  const rows: readonly unknown[] = isUnknownArray(found) ? found : [undefined];
   return { alias, rows, times: times * rows.length };
 };
 
