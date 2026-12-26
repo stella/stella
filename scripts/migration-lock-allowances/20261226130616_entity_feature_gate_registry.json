@@ -1,0 +1,3 @@
+{
+  "unresolved-execute": "The statement only replaces a routine's definition. Its dynamic read of the parent row runs later, inside row triggers, exactly as before."
+}
