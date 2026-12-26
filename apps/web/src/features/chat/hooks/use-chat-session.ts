@@ -300,7 +300,8 @@ type UseChatSessionOptions = {
   getDocxEditRepresentation?:
     (() => DocxEditRepresentation | undefined) | undefined;
   getEditApplyMode?: (() => ChatEditApplyMode) | undefined;
-  getContextMatterIds?: (() => readonly string[]) | undefined;
+  /** The matters the surface shows; `undefined` where it shows none. */
+  getContextMatterIds: (() => readonly string[]) | undefined;
   /**
    * Whether a new chat's matters wait with its draft (`useDraftMatters`) from
    * its first message until the server has them: of a refused message it
