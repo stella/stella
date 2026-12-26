@@ -467,7 +467,7 @@
       "version": "0.4.0"
     },
     {
-      "bom-ref": "pkg:cargo/ammonia@4.2.6",
+      "bom-ref": "pkg:cargo/ammonia@4.2.7",
       "evidence": {
         "identity": [
           {
@@ -488,7 +488,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "89ff51a816ac1c26ca15222a619c97b5a88a6b5ffc6884d3c4fdd72bb210b7be"
+          "content": "46e8e86c5554732f3adf61fa85d9e5acd628c3399fce7211147b32a724532156"
         }
       ],
       "licenses": [
@@ -510,9 +510,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/ammonia@4.2.6",
+      "purl": "pkg:cargo/ammonia@4.2.7",
       "type": "library",
-      "version": "4.2.6"
+      "version": "4.2.7"
     },
     {
       "bom-ref": "pkg:cargo/android_system_properties@0.1.7",
@@ -15742,6 +15742,59 @@
       "version": "0.3.2"
     },
     {
+      "bom-ref": "pkg:cargo/objc2-vision@0.3.2",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bfc194758a2d5d7540b1ad283bfb9ca318ec608991892326e95b428230b2689b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "MIT"
+          }
+        },
+        {
+          "license": {
+            "id": "Zlib"
+          }
+        }
+      ],
+      "name": "objc2-vision",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/objc2-vision@0.3.2",
+      "type": "library",
+      "version": "0.3.2"
+    },
+    {
       "bom-ref": "pkg:cargo/objc2-web-kit@0.3.2",
       "evidence": {
         "identity": [
@@ -21312,6 +21365,36 @@
         }
       ],
       "purl": "pkg:cargo/stella-desktop@0.0.1",
+      "type": "library",
+      "version": "0.0.1"
+    },
+    {
+      "bom-ref": "pkg:cargo/stella-desktop-image-text@0.0.1",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "name": "stella-desktop-image-text",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/stella-desktop-image-text@0.0.1",
       "type": "library",
       "version": "0.0.1"
     },
@@ -32639,7 +32722,7 @@
         "pkg:cargo/maplit@1.0.2",
         "pkg:cargo/url@2.5.9"
       ],
-      "ref": "pkg:cargo/ammonia@4.2.6"
+      "ref": "pkg:cargo/ammonia@4.2.7"
     },
     {
       "dependsOn": [
@@ -35055,6 +35138,13 @@
     },
     {
       "dependsOn": [
+        "pkg:cargo/objc2-foundation@0.3.2",
+        "pkg:cargo/objc2@0.6.5"
+      ],
+      "ref": "pkg:cargo/objc2-vision@0.3.2"
+    },
+    {
+      "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/block2@0.6.2",
         "pkg:cargo/objc2-app-kit@0.3.2",
@@ -35958,7 +36048,7 @@
     {
       "dependsOn": [
         "pkg:cargo/aes-gcm@0.11.1",
-        "pkg:cargo/ammonia@4.2.6",
+        "pkg:cargo/ammonia@4.2.7",
         "pkg:cargo/apple-native-keyring-store@1.0.3",
         "pkg:cargo/axum@0.8.9",
         "pkg:cargo/base64@0.23.1",
@@ -35995,6 +36085,7 @@
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/serde_json@1.0.157",
         "pkg:cargo/sha2@0.11.3",
+        "pkg:cargo/stella-desktop-image-text@0.0.1",
         "pkg:cargo/stella-desktop-macos-signing@0.0.1",
         "pkg:cargo/stella-desktop-macos@0.0.1",
         "pkg:cargo/stella-desktop-pkcs11@0.0.1",
@@ -36034,6 +36125,16 @@
     },
     {
       "dependsOn": [
+        "pkg:cargo/objc2-foundation@0.3.2",
+        "pkg:cargo/objc2-vision@0.3.2",
+        "pkg:cargo/objc2@0.6.5",
+        "pkg:cargo/windows-future@0.101.0",
+        "pkg:cargo/windows@0.101.0"
+      ],
+      "ref": "pkg:cargo/stella-desktop-image-text@0.0.1"
+    },
+    {
+      "dependsOn": [
         "pkg:cargo/block2@0.6.2",
         "pkg:cargo/core-foundation@0.10.1",
         "pkg:cargo/libc@0.2.191",
@@ -36043,6 +36144,7 @@
         "pkg:cargo/objc2-core-graphics@0.3.2",
         "pkg:cargo/objc2-foundation@0.3.2",
         "pkg:cargo/objc2-service-management@0.3.2",
+        "pkg:cargo/objc2-uniform-type-identifiers@0.3.2",
         "pkg:cargo/objc2-user-notifications@0.3.2",
         "pkg:cargo/objc2-web-kit@0.3.2",
         "pkg:cargo/objc2@0.6.5",
@@ -38146,6 +38248,22 @@
           ],
           "name": "stella-desktop-macos",
           "purl": "pkg:cargo/stella-desktop-macos@0.0.1",
+          "type": "library",
+          "version": "0.0.1"
+        },
+        {
+          "bom-ref": "pkg:cargo/stella-desktop-image-text@0.0.1",
+          "group": "",
+          "licenses": [
+            {
+              "license": {
+                "id": "Apache-2.0",
+                "url": "https://opensource.org/licenses/Apache-2.0"
+              }
+            }
+          ],
+          "name": "stella-desktop-image-text",
+          "purl": "pkg:cargo/stella-desktop-image-text@0.0.1",
           "type": "library",
           "version": "0.0.1"
         }
