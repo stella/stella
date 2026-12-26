@@ -211,3 +211,36 @@ export const sameProviderSet = (
   left.every((draft) =>
     right.some((other) => other.provider === draft.provider),
   );
+
+/** What the page's one save says. `unsaved` names at least one section. */
+export type AISaveBarState<Section extends string> =
+  | { type: "hidden" }
+  | { type: "saving" }
+  | { type: "refused" }
+  | { type: "unsaved"; sections: readonly [Section, ...Section[]] };
+
+type AISaveBarStateOptions<Section extends string> = {
+  saving: boolean;
+  /** A save was refused and its reason still stands beside a setting. */
+  refused: boolean;
+  unsavedSections: readonly Section[];
+};
+
+/** A saved section leaves the list before the whole save has ended, so a
+ *  save under way is told as such, never by what is left of the list. */
+export const aiSaveBarState = <Section extends string>({
+  refused,
+  saving,
+  unsavedSections,
+}: AISaveBarStateOptions<Section>): AISaveBarState<Section> => {
+  if (saving) {
+    return { type: "saving" };
+  }
+  const [first, ...rest] = unsavedSections;
+  if (first === undefined) {
+    return { type: "hidden" };
+  }
+  return refused
+    ? { type: "refused" }
+    : { type: "unsaved", sections: [first, ...rest] };
+};

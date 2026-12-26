@@ -10,6 +10,7 @@ import {
 } from "@/components/ai-config-role-models.logic";
 
 import {
+  aiSaveBarState,
   canSaveAIConfig,
   deriveInitialAIConfig,
   providerModes,
@@ -193,4 +194,25 @@ test("one Save click reports saved only when a section saved and none failed", (
   expect(savedEverySection(["failed"])).toBe(false);
   expect(savedEverySection(["unchanged"])).toBe(false);
   expect(savedEverySection([])).toBe(false);
+});
+
+test("the save bar names unsaved sections only while there are some", () => {
+  for (const refused of [false, true]) {
+    // Every section can be saved before the whole save has ended.
+    for (const unsavedSections of [[], ["providers"]]) {
+      expect(
+        aiSaveBarState({ saving: true, refused, unsavedSections }),
+      ).toEqual({ type: "saving" });
+    }
+    expect(
+      aiSaveBarState({ saving: false, refused, unsavedSections: [] }),
+    ).toEqual({ type: "hidden" });
+  }
+  const unsavedSections = ["providers", "deepl"];
+  expect(
+    aiSaveBarState({ saving: false, refused: true, unsavedSections }),
+  ).toEqual({ type: "refused" });
+  expect(
+    aiSaveBarState({ saving: false, refused: false, unsavedSections }),
+  ).toEqual({ type: "unsaved", sections: ["providers", "deepl"] });
 });

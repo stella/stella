@@ -36,6 +36,7 @@ import { useAISettingsKeys } from "@/routes/_protected.settings/organization/-ho
 import { useAISettingsToggles } from "@/routes/_protected.settings/organization/-hooks/use-ai-settings-toggles";
 
 import {
+  aiSaveBarState,
   canSaveAIConfig,
   hasAIConfigEdits,
   savedEverySection,
@@ -331,14 +332,16 @@ export const useAIConfigForm = ({
     toggleSections,
     blocker,
     saving: saveState === "saving",
-    hasChangesToSave,
     /** What the page's one save would write; the page's other texts have
      *  saves of their own. */
-    unsavedSections: [
-      ...(isAIDirty ? (["providers"] as const) : []),
-      ...dirtyAuxiliaryNames,
-    ],
-    saveRefused,
+    saveBar: aiSaveBarState({
+      refused: saveRefused,
+      saving: saveState === "saving",
+      unsavedSections: [
+        ...(isAIDirty ? (["providers"] as const) : []),
+        ...dirtyAuxiliaryNames,
+      ],
+    }),
     canClickSave: hasChangesToSave && canSaveSettings,
     saveSettings,
     feedback,

@@ -183,10 +183,15 @@ const SettingsError = ({ error }: SettingsErrorProps) => {
   );
 };
 
-type UnsavedSectionName = AIConfigFormState["unsavedSections"][number];
+type SaveBarState = AIConfigFormState["saveBar"];
+type UnsavedSectionName = Extract<
+  SaveBarState,
+  { type: "unsaved" }
+>["sections"][number];
 
-/** Each section the page's one save covers, by the name it has on the page. */
-const useUnsavedSectionNames = () => {
+/** What the page's one save says: each section it covers goes by the name it
+ *  has on the page. */
+const useSaveBarStatus = () => {
   const t = useTranslations();
   const names = {
     providers: t("organization.aiConfig.providersPanel"),
@@ -198,8 +203,21 @@ const useUnsavedSectionNames = () => {
     memoryExtraction: t(MEMORY_EXTRACTION_CARD.title),
   } satisfies Record<UnsavedSectionName, string>;
   const format = useFormatter();
-  return (sections: readonly UnsavedSectionName[]) =>
-    format.list(sections.map((section) => names[section]));
+  return (state: Exclude<SaveBarState, { type: "hidden" }>) => {
+    switch (state.type) {
+      case "saving":
+        return t("common.saving");
+      case "refused":
+        return t("settings.organization.aiPage.saveIncomplete");
+      case "unsaved":
+        return t("settings.organization.aiPage.unsavedSections", {
+          sections: format.list(state.sections.map((name) => names[name])),
+        });
+      default:
+        state satisfies never;
+        return panic("Unhandled state of the page's save");
+    }
+  };
 };
 
 /** Shown only where Anchor Verification is offered to the organization. */
@@ -220,8 +238,7 @@ export const AIConfigForm = ({
   const { id: userId } = useAuthenticatedUser();
   const form = useAIConfigForm({ readState, organizationId, userId });
   const t = useTranslations("organization.aiConfig");
-  const pageT = useTranslations("settings.organization.aiPage");
-  const unsavedSectionNames = useUnsavedSectionNames();
+  const saveBarStatus = useSaveBarStatus();
   // A failed read leaves the providers without their line.
   const availabilityView = queryView(
     useQuery(aiAvailabilityOptions({ organizationId, userId })),
@@ -368,16 +385,8 @@ export const AIConfigForm = ({
         ) : undefined
       }
     >
-      {(form.hasChangesToSave || form.saving) && (
-        <SettingsSaveBar
-          status={
-            form.saveRefused && !form.saving
-              ? pageT("saveIncomplete")
-              : pageT("unsavedSections", {
-                  sections: unsavedSectionNames(form.unsavedSections),
-                })
-          }
-        >
+      {form.saveBar.type !== "hidden" && (
+        <SettingsSaveBar status={saveBarStatus(form.saveBar)}>
           <Button
             size="sm"
             disabled={!form.canClickSave || form.saving}

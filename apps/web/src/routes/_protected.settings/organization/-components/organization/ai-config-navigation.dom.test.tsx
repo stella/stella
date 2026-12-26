@@ -774,6 +774,34 @@ test("the page's save names the changes it covers, not the texts saved on their 
   );
 });
 
+test("the page's save says it is saving until all of it has ended", async () => {
+  await mount();
+  const told: (string | undefined)[] = [];
+  const status = () =>
+    document.querySelector('[data-slot="settings-save-bar"] [role="status"]')
+      ?.textContent;
+  dirtyKey();
+  const watching = new MutationObserver(() => told.push(status()));
+  watching.observe(document.body, {
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.saveChanges }),
+  );
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  await waitFor(() => expect(status()).toBeUndefined());
+  watching.disconnect();
+  // The saved providers leave the list first; the bar never names nothing.
+  expect(told).toContain(messages.common.saving);
+  expect(
+    told.filter(
+      (text) => text !== undefined && text !== messages.common.saving,
+    ),
+  ).toEqual([]);
+});
+
 test("saving the key clears the navigation prompt", async () => {
   const appRouter = await mount();
   dirtyKey();
