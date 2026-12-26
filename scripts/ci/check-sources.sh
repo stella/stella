@@ -42,9 +42,9 @@ fi
 # Drizzle splits files on exact comment bytes. Formatting a migration can
 # turn its --> statement-breakpoint into an ordinary comment.
 if ((${#migrations[@]})); then
-  node_modules/.bin/squawk check "${migrations[@]}"
+  bun --bun squawk check "${migrations[@]}"
 fi
 if ((${#sql_files[@]})); then
-  node_modules/.bin/squawk check --no-assume-in-transaction "${sql_files[@]}"
-  node_modules/.bin/squawk format --check "${sql_files[@]}"
+  bun --bun squawk check --no-assume-in-transaction "${sql_files[@]}"
+  bun --bun squawk format --check "${sql_files[@]}"
 fi
