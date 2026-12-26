@@ -1313,15 +1313,15 @@ describe("reading a document's file", () => {
 
     const files = start();
     expect(paths).toEqual([]);
-    const first = files.read();
-    expect(files.read()).toBe(first);
+    const first = files.read().documents;
+    expect(files.read().documents).toBe(first);
     expect(await first).toEqual([]);
-    expect(await start().read()).toEqual([saved]);
+    expect(await start().read().documents).toEqual([saved]);
     expect(paths).toEqual([
       "/v1/chat/threads/thread-1/file-documents",
       "/v1/chat/threads/thread-1/file-documents",
     ]);
-    expect(await start().read()).toBeNull();
+    expect(await start().read().documents).toBeNull();
   });
 
   test("a delivered file opens its document once saved, and offers a save only to who may add one", () => {

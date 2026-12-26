@@ -249,34 +249,33 @@ export const createEntityVersionFromBuffer = async ({
     mimeType,
   });
 
-  if (keepsCurrentBytes(writePolicy)) {
-    const looked = await safeDb(
-      async (tx) =>
-        await findKeptVersion({
-          authority,
-          entityId,
-          organizationId,
-          sha256Hex,
-          tx,
-          workspaceId,
-        }),
-    );
-    if (Result.isError(looked)) {
-      throw looked.error;
-    }
-    if (looked.value !== null) {
-      return Result.ok(keptVersion(entityId, looked.value));
-    }
+  const kept = keepsCurrentBytes(writePolicy)
+    ? await safeDb(
+        async (tx) =>
+          await findKeptVersion({
+            authority,
+            entityId,
+            organizationId,
+            sha256Hex,
+            tx,
+            workspaceId,
+          }),
+      )
+    : Result.ok(null);
+  if (Result.isOk(kept) && kept.value !== null) {
+    return Result.ok(keptVersion(entityId, kept.value));
   }
 
-  const savedRooms = REPLACES_OUTSIDE_SHARED_EDITS[writePolicy.type]
-    ? await dependencies.readSavedFolioCollabRooms({
-        safeDb,
-        organizationId,
-        workspaceId,
-        entityId,
-      })
-    : Result.ok([]);
+  const readSavedRooms = async () =>
+    REPLACES_OUTSIDE_SHARED_EDITS[writePolicy.type]
+      ? await dependencies.readSavedFolioCollabRooms({
+          safeDb,
+          organizationId,
+          workspaceId,
+          entityId,
+        })
+      : Result.ok([]);
+  const savedRooms = Result.isError(kept) ? kept : await readSavedRooms();
   if (Result.isError(savedRooms)) {
     throw savedRooms.error;
   }

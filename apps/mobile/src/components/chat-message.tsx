@@ -175,7 +175,7 @@ const StoredDeliveredFile = ({ file }: { file: ShownFile }) => {
   const thread = use(ThreadSteps) ?? panic("A delivered file needs its thread");
   return (
     <DeliveredFileRow
-      documents={use(thread.fileDocuments.read())}
+      documents={use(thread.fileDocuments.read().documents)}
       file={file}
     />
   );

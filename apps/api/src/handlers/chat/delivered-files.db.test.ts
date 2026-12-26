@@ -181,7 +181,7 @@ test("a file of a compacted answer keeps its address in the prompt", async () =>
   ]);
   const [first, answer, kept] = messageIds;
   if (first === undefined || answer === undefined || kept === undefined) {
-    return panic("The thread was seeded with four messages");
+    panic("The thread was seeded with four messages");
   }
   await seedActiveChatCompaction({
     firstKeptMessageId: kept,

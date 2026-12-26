@@ -90,7 +90,6 @@ export const createChatFileDocuments = ({
   source,
   threadId,
 }: ChatFileDocumentsOptions) => {
-  let documents: Promise<readonly ChatFileDocument[] | null> | undefined;
   const load = async () => {
     const read = await requestApi({
       fetch,
@@ -100,11 +99,12 @@ export const createChatFileDocuments = ({
     });
     return Result.isOk(read) ? read.value.documents : null;
   };
+  let started: { readonly documents: ReturnType<typeof load> } | undefined;
   return {
     // The held promise is the same one on every render.
     read: () => {
-      documents ??= load();
-      return documents;
+      started ??= { documents: load() };
+      return started;
     },
   };
 };
