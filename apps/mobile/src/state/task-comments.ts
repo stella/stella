@@ -1,4 +1,4 @@
-import type { Result } from "better-result";
+import { Result } from "better-result";
 import * as v from "valibot";
 
 import { NOTIFICATION_MUTE_STATE } from "@stll/api-contract/notifications";
