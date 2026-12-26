@@ -119,6 +119,8 @@ export const useSendInvitations = () => {
   const settleDirectory = useDirectorySettlement();
 
   return useMutation({
+    // Offline the list ends at once instead of going out unseen later.
+    networkMode: "always",
     mutationFn: async (vars: SendInvitationsVars) =>
       await sendInvitations({
         ...vars,

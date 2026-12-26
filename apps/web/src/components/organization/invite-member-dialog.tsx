@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { assignableRoles } from "@stll/permissions";
+import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -38,6 +39,7 @@ import {
 } from "@/components/organization/invite-member-trigger.pending";
 import { InviteOutcomeList } from "@/components/organization/invite-outcome-list";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import type { Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -53,7 +55,10 @@ import {
   defaultInviteRole,
   roleAssignmentOptions,
 } from "@/lib/organization/role-assignment.logic";
-import { unsentAddresses } from "@/lib/organization/send-invitations";
+import {
+  refusedAddresses,
+  retryableAddresses,
+} from "@/lib/organization/send-invitations";
 import type { InviteOutcomes } from "@/lib/organization/send-invitations";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -120,14 +125,18 @@ const useAddressNote = (isOpen: boolean) => {
     useQuery({
       ...organizationOptions(activeOrganizationId),
       enabled: isOpen,
+      // Who is named here is left out, so an old answer will not do.
+      staleTime: 0,
     }),
   );
   useQueryViewError(directory, "InviteMemberDialog:directory");
   const notes = new Map<string, string>();
   if (directory.type === "items") {
     const { invitations, members } = directory.items;
-    for (const { email, status } of invitations) {
-      if (status === "pending") {
+    const now = Temporal.Now.instant().epochMilliseconds;
+    for (const { email, expiresAt, status } of invitations) {
+      // An invitation that ran out keeps its status; the server takes a new one.
+      if (status === "pending" && new Date(expiresAt).getTime() > now) {
         notes.set(
           email.toLowerCase(),
           t("organization.invitations.alreadyInvited"),
@@ -163,6 +172,7 @@ const InviteMemberForm = ({
   const [role, setRole] = useState(defaultRole);
   const [run, setRun] = useState<InviteRun | null>(null);
   const sendInvitations = useSendInvitations();
+  const flight = useSingleFlight();
   const noteOf = useAddressNote(isOpen);
   const roles = roleAssignmentOptions(currentUserRole).map(({ value }) => ({
     label: t(roleTranslationKeys[value].labelKey),
@@ -190,11 +200,11 @@ const InviteMemberForm = ({
   };
 
   const finish = (outcomes: InviteOutcomes) => {
-    const unsent = unsentAddresses(outcomes);
-    const invited = [...outcomes.values()].filter(
-      ({ type }) => type === "invited",
-    ).length;
-    const everyoneInvited = invited === outcomes.size;
+    const others = [...outcomes].flatMap(([email, { type }]) =>
+      type === "invited" ? [] : [email],
+    );
+    const invited = outcomes.size - others.length;
+    const everyoneInvited = others.length === 0;
     if (everyoneInvited) {
       setIsOpen(false);
       start(undefined);
@@ -202,7 +212,7 @@ const InviteMemberForm = ({
     // While the dialog is open its list says it all.
     if (everyoneInvited || !openNow.current) {
       stellaToast.add(
-        unsent.length === 0
+        everyoneInvited
           ? {
               title: t("organization.invitations.peopleInvited", {
                 count: invited,
@@ -210,10 +220,8 @@ const InviteMemberForm = ({
               type: "success",
             }
           : {
-              description: unsent.join(", "),
-              title: t("organization.invitations.peopleNotInvited", {
-                count: unsent.length,
-              }),
+              description: others.join(", "),
+              title: t("organization.invitations.checkThese"),
               type: "warning",
             },
       );
@@ -252,17 +260,35 @@ const InviteMemberForm = ({
     if (run !== null || taken.invalid.length > 0 || emails.length === 0) {
       return;
     }
-    detached(send(emails, new Map(), role), "invite-member-dialog.submit");
+    detached(
+      flight.run(async () => await send(emails, new Map(), role)),
+      "invite-member-dialog.submit",
+    );
   };
 
-  const unsent = run === null ? [] : unsentAddresses(run.outcomes);
+  const retryable = run === null ? [] : retryableAddresses(run.outcomes);
+
+  /** Back to the list with everyone not invited yet: the refused addresses in
+   *  the field, `email` first, and the rest as they were. */
+  const edit = ({ outcomes, role: as }: InviteRun, email: string) => {
+    const refused = refusedAddresses(outcomes).filter(
+      (other) => other !== email,
+    );
+    setOpening(inviteDraft());
+    setDraft({
+      ...inviteDraft(retryableAddresses(outcomes)),
+      text: [email, ...refused].join(", "),
+    });
+    setRole(as);
+    setRun(null);
+  };
 
   return (
     <Dialog
       onOpenChange={(open) => {
         setIsOpen(open);
-        // A list still on its way keeps going, and is shown again on return.
-        if (run === null || run.settled) {
+        // A list closed on its way keeps going, and is shown again on return.
+        if (run === null || (run.settled && !open)) {
           start(open ? suggestedEmail : undefined);
         }
       }}
@@ -329,7 +355,10 @@ const InviteMemberForm = ({
                 </Field>
               </>
             ) : (
-              <InviteOutcomeList outcomes={run.outcomes} />
+              <InviteOutcomeList
+                onEdit={run.settled ? (email) => edit(run, email) : undefined}
+                outcomes={run.outcomes}
+              />
             )}
           </DialogPanel>
           <DialogFooter>
@@ -354,7 +383,7 @@ const InviteMemberForm = ({
                   render={
                     <Button
                       variant={
-                        run.settled && unsent.length === 0
+                        run.settled && retryable.length === 0
                           ? "default"
                           : "outline"
                       }
@@ -363,12 +392,15 @@ const InviteMemberForm = ({
                 >
                   {run.settled ? t("common.done") : t("common.close")}
                 </DialogClose>
-                {(!run.settled || unsent.length > 0) && (
+                {(!run.settled || retryable.length > 0) && (
                   <Button
                     loading={!run.settled}
                     onClick={() =>
                       detached(
-                        send(unsent, run.outcomes, run.role),
+                        flight.run(
+                          async () =>
+                            await send(retryable, run.outcomes, run.role),
+                        ),
                         "invite-member-dialog.retry",
                       )
                     }
@@ -376,7 +408,7 @@ const InviteMemberForm = ({
                   >
                     {run.settled
                       ? t("organization.invitations.retryAddresses", {
-                          count: unsent.length,
+                          count: retryable.length,
                         })
                       : t("common.sending")}
                   </Button>

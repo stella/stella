@@ -44,6 +44,8 @@ const refusal =
     Response.json({ code, message: code }, { status });
 const MEMBER = refusal("USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION");
 const INVITED = refusal("USER_IS_ALREADY_INVITED_TO_THIS_ORGANIZATION");
+const LATER = "2100-01-01T00:00:00.000Z";
+const EARLIER = "2020-01-01T00:00:00.000Z";
 const NO_ANSWER: Answer = async () =>
   await Promise.reject(new TypeError("Failed to fetch"));
 
@@ -205,8 +207,9 @@ test("an address that is none keeps the list back until it is put right", async 
 test("members and people already invited are named and not asked again", async () => {
   directory = {
     invitations: [
-      { email: "ben@firm.example", status: "pending" },
-      { email: "carl@firm.example", status: "canceled" },
+      { email: "ben@firm.example", expiresAt: LATER, status: "pending" },
+      { email: "carl@firm.example", expiresAt: LATER, status: "canceled" },
+      { email: "dana@firm.example", expiresAt: EARLIER, status: "pending" },
     ],
     members: [{ user: { email: "Ana@firm.example" } }],
   };
@@ -220,10 +223,14 @@ test("members and people already invited are named and not asked again", async (
   await send(view);
   expect(asked).toEqual([]);
 
-  type(view, "carl@firm.example");
+  // A canceled invitation and one that ran out leave room for a new one.
+  type(view, "carl@firm.example, dana@firm.example");
   await send(view);
   await gone(view);
-  expect(asked.map(({ email }) => email)).toEqual(["carl@firm.example"]);
+  expect(asked.map(({ email }) => email)).toEqual([
+    "carl@firm.example",
+    "dana@firm.example",
+  ]);
 });
 
 test("each address says what became of it, and only the unsent are retried", async () => {
@@ -252,12 +259,12 @@ test("each address says what became of it, and only the unsent are retried", asy
   // The lost answer had come through: the server knows the address already.
   answers = new Map([["eva@firm.example", INVITED]]);
   asked = [];
-  await press(view, "Retry 3 addresses");
+  await press(view, "Retry 2 addresses");
   await outcome(view, "fay@firm.example", words.outcomeInvited);
   await outcome(view, "eva@firm.example", words.alreadyInvited);
-  await outcome(view, "dana@firm.example", words.outcomeInvited);
+  // The address the server will not take is no part of a retry.
+  await outcome(view, "dana@firm.example", codes.disposableEmailNotAllowed);
   expect(asked.map(({ email }) => email)).toEqual([
-    "dana@firm.example",
     "eva@firm.example",
     "fay@firm.example",
   ]);
@@ -283,6 +290,74 @@ test.each([
   },
 );
 
+test("a refused address goes back to the field with the rest of the list", async () => {
+  answers = new Map([
+    ["dana@firm.example", refusal("DISPOSABLE_EMAIL_NOT_ALLOWED")],
+    ["eva@firm.example", refusal("DISPOSABLE_EMAIL_NOT_ALLOWED")],
+    ["fay@firm.example", refusal("SOMETHING_ELSE", 403)],
+  ]);
+  const view = renderDialog();
+  await openDialog(view);
+  type(
+    view,
+    "ana@firm.example dana@firm.example eva@firm.example fay@firm.example gil@firm.example",
+  );
+  await send(view);
+  // One person's refusal does not hold the next one back.
+  await outcome(view, "gil@firm.example", words.outcomeInvited);
+  await press(view, "Edit eva@firm.example");
+  expect(field(view).value).toBe("eva@firm.example, dana@firm.example");
+  expect(listed(view)).toEqual(["fay@firm.example"]);
+
+  answers = new Map();
+  asked = [];
+  type(view, "eva@office.example, dana@office.example");
+  await press(view, "Send 3 invitations");
+  await gone(view);
+  expect(asked.map(({ email }) => email)).toEqual([
+    "fay@firm.example",
+    "eva@office.example",
+    "dana@office.example",
+  ]);
+});
+
+test("two presses in one moment send the list once", async () => {
+  const view = renderDialog();
+  await openDialog(view);
+  type(view, "ana@firm.example");
+  const button = view.getByRole("button", { name: /^Send/u });
+  await act(async () => {
+    button.click();
+    button.click();
+  });
+  await gone(view);
+  expect(asked).toHaveLength(1);
+});
+
+test("a wrong address does not run into the next one", async () => {
+  const view = renderDialog();
+  await openDialog(view);
+  type(view, "bad");
+  fireEvent.keyDown(field(view), { key: "," });
+  expect(field(view).value).toBe("bad, ");
+  type(view, `${field(view).value}ana@firm.example`);
+  await send(view);
+  expect(asked).toEqual([]);
+  expect(field(view).value).toBe("bad");
+});
+
+test("a list pasted over selected text takes its place", async () => {
+  const view = renderDialog();
+  await openDialog(view);
+  type(view, "wrong@firm.example");
+  field(view).setSelectionRange(0, "wrong@firm.example".length);
+  fireEvent.paste(field(view), {
+    clipboardData: { getData: () => "right@firm.example" },
+  });
+  expect(listed(view)).toEqual(["right@firm.example"]);
+  expect(field(view).value).toBe("");
+});
+
 test("a list closed on its way goes on and ends in a toast", async () => {
   const addToast = spyOn(stellaToast, "add");
   const first = Promise.withResolvers<Response>();
@@ -300,9 +375,14 @@ test("a list closed on its way goes on and ends in a toast", async () => {
   await waitFor(() => expect(addToast).toHaveBeenCalledTimes(1));
   expect(addToast).toHaveBeenCalledWith({
     description: "ben@firm.example",
-    title: "1 person not invited",
+    title: words.checkThese,
     type: "warning",
   });
+
+  // What became of the list is still there to be read.
+  await openDialog(view);
+  await outcome(view, "ana@firm.example", words.outcomeInvited);
+  await outcome(view, "ben@firm.example", codes.disposableEmailNotAllowed);
 });
 
 test.each([

@@ -45,14 +45,30 @@ export const InviteAddressField = ({
 
   const take = (raw: string) => onDraftChange(takeInviteText(draft, raw));
 
+  /** The text as it would be with `inserted` in place of what is selected. */
+  const withInserted = (input: HTMLInputElement, inserted: string) =>
+    text.slice(0, input.selectionStart ?? text.length) +
+    inserted +
+    text.slice(input.selectionEnd ?? text.length);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) {
       return;
     }
     if (text.trim() !== "") {
-      if (event.key === "Enter" || event.key === "," || event.key === ";") {
+      if (event.key === "Enter") {
         event.preventDefault();
         take(text);
+      } else if (event.key === "," || event.key === ";") {
+        event.preventDefault();
+        const next = takeInviteText(
+          draft,
+          withInserted(event.currentTarget, event.key),
+        );
+        // What stays behind must not run into the next address.
+        onDraftChange(
+          next.text === "" ? next : { ...next, text: `${next.text}, ` },
+        );
       } else if (event.key === "Tab" && !event.shiftKey) {
         // Focus moves on as well: a wrong address must not hold it.
         take(text);
@@ -70,7 +86,7 @@ export const InviteAddressField = ({
       return;
     }
     event.preventDefault();
-    take(`${text}\n${pasted}`);
+    take(withInserted(event.currentTarget, `\n${pasted}\n`));
   };
 
   return (

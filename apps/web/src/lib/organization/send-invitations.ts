@@ -15,7 +15,10 @@ export type InviteOutcome =
   | { type: "invited" }
   | { type: "alreadyInvited" }
   | { type: "alreadyMember" }
+  /** The address itself is not taken; asking again gets the same answer. */
   | { type: "refused"; reason: string }
+  /** Turned down for now, for a reason that can pass. */
+  | { type: "failed"; reason: string }
   /** No answer came, so the invitation may or may not exist. */
   | { type: "unconfirmed" }
   /** Never asked for, because an earlier answer stopped the list. */
@@ -23,20 +26,44 @@ export type InviteOutcome =
 
 export type InviteOutcomes = ReadonlyMap<string, InviteOutcome>;
 
-/** The addresses worth another try. The server refuses a second invitation to
- *  the same address, so none of these can receive two. */
-export const unsentAddresses = (outcomes: InviteOutcomes): string[] =>
+const addressesWith = (
+  outcomes: InviteOutcomes,
+  types: readonly InviteOutcome["type"][],
+): string[] =>
   [...outcomes].flatMap(([email, { type }]) =>
-    type === "refused" || type === "unconfirmed" || type === "notSent"
-      ? [email]
-      : [],
+    types.includes(type) ? [email] : [],
   );
+
+/** The addresses worth another try as they are. The server refuses a second
+ *  invitation to an address that has one. */
+export const retryableAddresses = (outcomes: InviteOutcomes): string[] =>
+  addressesWith(outcomes, ["failed", "unconfirmed", "notSent"]);
+
+/** The addresses that have to be put right before they can be invited. */
+export const refusedAddresses = (outcomes: InviteOutcomes): string[] =>
+  addressesWith(outcomes, ["refused"]);
+
+/** Everyone who may still be without an invitation. */
+export const unsentAddresses = (outcomes: InviteOutcomes): string[] =>
+  addressesWith(outcomes, ["refused", "failed", "unconfirmed", "notSent"]);
 
 type InviteAnswer = { outcome: InviteOutcome; goesOn: boolean };
 
-// These hold for the rest of the list as well: too many requests, or no right
-// or no room to invite anyone.
-const STOPPING_STATUSES: ReadonlySet<number> = new Set([401, 403, 429]);
+const ADDRESS_REFUSALS: ReadonlySet<string | undefined> = new Set([
+  "DISPOSABLE_EMAIL_NOT_ALLOWED",
+  "INVALID_EMAIL",
+]);
+
+// These hold for the rest of the list as well: signed out, too many requests,
+// or no right or no room to invite anyone. Any other refusal is one person's.
+const STOPPING_STATUSES: ReadonlySet<number> = new Set([401, 429]);
+const STOPPING_CODES: ReadonlySet<string | undefined> = new Set([
+  "INVITATION_LIMIT_REACHED",
+  "YOU_ARE_NOT_ALLOWED_TO_INVITE_USERS_TO_THIS_ORGANIZATION",
+  "YOU_ARE_NOT_ALLOWED_TO_INVITE_USER_WITH_THIS_ROLE",
+  "organization_access_state_required",
+  "organization_member_capacity_reached",
+]);
 
 const inviteOne = async (
   email: string,
@@ -70,8 +97,12 @@ const inviteOne = async (
     return { goesOn: true, outcome: { type: "unconfirmed" } };
   }
   return {
-    goesOn: !STOPPING_STATUSES.has(error.status),
-    outcome: { reason: refusal.message, type: "refused" },
+    goesOn:
+      !STOPPING_STATUSES.has(error.status) && !STOPPING_CODES.has(error.code),
+    outcome: {
+      reason: refusal.message,
+      type: ADDRESS_REFUSALS.has(error.code) ? "refused" : "failed",
+    },
   };
 };
 

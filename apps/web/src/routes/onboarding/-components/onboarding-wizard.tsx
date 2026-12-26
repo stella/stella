@@ -373,9 +373,7 @@ export const OnboardingWizard = () => {
           if (unsent.length > 0) {
             stellaToast.add({
               description: unsent.join(", "),
-              title: t("onboarding.someInvitesFailed", {
-                count: unsent.length,
-              }),
+              title: t("organization.invitations.checkThese"),
               type: "warning",
             });
           }

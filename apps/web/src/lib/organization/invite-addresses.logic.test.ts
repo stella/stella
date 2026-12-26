@@ -36,8 +36,9 @@ describe("reading a list of people", () => {
     ],
     [
       '"Black, Ben" <ben@firm.example>, ana@firm.example',
-      ["ana@firm.example", "ben@firm.example"],
+      ["ben@firm.example", "ana@firm.example"],
     ],
+    ["Jan Black, Ph.D., LL.M. <jan@firm.example>", ["jan@firm.example"]],
     ["Ben Black\tben@firm.example", ["ben@firm.example"]],
   ])("%p", (raw, addresses) => {
     expect(read(raw)).toEqual({
@@ -56,6 +57,18 @@ describe("reading a list of people", () => {
       text: "ben@firm, carl",
     });
     expect(read("Ben <ben@firm>").invalid).toEqual(["ben@firm"]);
+  });
+
+  test.each([
+    ["Ana <ana@firm.example>, ben.firm.example", "ben.firm.example"],
+    ["ben.firm.example, Ana <ana@firm.example>", "ben.firm.example"],
+    ["Ana <ana@firm.example>, Ben", "Ben"],
+    ["ana@firm.example\tben.firm.example", "ben.firm.example"],
+    ["ana@firm.example\tben@firm", "ben@firm"],
+  ])("beside an address, %p still says what it could not read", (raw, left) => {
+    const draft = read(raw);
+    expect(draft.addresses).toEqual(["ana@firm.example"]);
+    expect(draft.invalid).toEqual([left]);
   });
 
   test("an address entered again is named and listed once", () => {
@@ -101,6 +114,31 @@ describe("reading a list of people", () => {
           );
           expect(draft.addresses.length).toBe(new Set(draft.addresses).size);
           expect(draft.invalid).toEqual([]);
+        },
+      ),
+    );
+  });
+
+  test("every entry of a mixed list is listed or left to be put right", () => {
+    const broken = fc
+      .tuple(word, word, fc.boolean())
+      .map(([name, host, signed]) => ({
+        email: null,
+        text: signed ? `${name}@${host}` : `${name}.${host}.example`,
+      }));
+    assertProperty(
+      "every entry of a mixed list is listed or left to be put right",
+      fc.property(
+        fc.array(fc.oneof(written, broken), { minLength: 1, maxLength: 12 }),
+        fc.constantFrom(", ", "; ", "\n", "\r\n", "\t"),
+        (people, separator) => {
+          const draft = read(people.map(({ text }) => text).join(separator));
+          const listed = people.flatMap(({ email }) => email ?? []);
+          const left = people.flatMap(({ email, text }) =>
+            email === null ? [text] : [],
+          );
+          expect(new Set(draft.addresses)).toEqual(new Set(listed));
+          expect(new Set(draft.invalid)).toEqual(new Set(left));
         },
       ),
     );

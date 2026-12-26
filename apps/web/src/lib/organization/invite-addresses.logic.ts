@@ -36,30 +36,36 @@ const spaced = (piece: string) => {
     : [piece];
 };
 
-/** A row copied from a table: its cells without an address are names. */
+/** `ben.example.com`: an address that lost its sign, not somebody's name. */
+const LOOKS_LIKE_HOST = /^\S+\.\p{L}{2,}$/u;
+
+const isName = (piece: string) =>
+  !piece.includes("@") && !LOOKS_LIKE_HOST.test(piece);
+
+/** A row copied from a table: beside an address, the other cells are names. */
 const cells = (row: string) => {
   const all = pieces(row, "\t");
-  const withAddress = all.filter((cell) => cell.includes("@"));
-  return withAddress.length > 0 ? withAddress : all;
+  return all.some((cell) => cell.includes("@"))
+    ? all.filter((cell) => !isName(cell))
+    : all;
 };
 
 const entriesOf = (person: string): string[] => {
-  const bracketed = [...person.matchAll(BRACKETED)].map(([, address = ""]) =>
-    address.trim(),
-  );
-  if (bracketed.length === 0) {
-    return pieces(person, ",").flatMap(spaced);
+  const entries: string[] = [];
+  let end = 0;
+  for (const match of person.matchAll(BRACKETED)) {
+    const [whole, address = ""] = match;
+    // What leads up to a bracket is a name, unless it is an address too.
+    const before = person.slice(end, match.index).replaceAll(QUOTED_NAME, " ");
+    for (const piece of pieces(before, ",").flatMap(spaced)) {
+      if (!isName(piece)) {
+        entries.push(piece);
+      }
+    }
+    entries.push(address.trim());
+    end = match.index + whole.length;
   }
-  // What stands outside the brackets is names, unless it is an address too.
-  const outside = person
-    .replaceAll(QUOTED_NAME, " ")
-    .replaceAll(BRACKETED, ",");
-  return [
-    ...pieces(outside, ",")
-      .flatMap(spaced)
-      .filter((piece) => piece.includes("@")),
-    ...bracketed,
-  ];
+  return [...entries, ...pieces(person.slice(end), ",").flatMap(spaced)];
 };
 
 const addressSchema = emailSchema("");
