@@ -29,8 +29,9 @@ type NoticeRoomOptions = {
 
 /**
  * Room for the notices spread out, as pointing at them shows them, unless the
- * dialog needs it: they get at most two fifths of the usable screen, and never
- * what a dialog's title and buttons take (`--stella-dialog-floor`).
+ * dialog needs it: they get at most two fifths of the usable screen, and leave
+ * what a dialog's title and buttons take (`--stella-dialog-floor`). 4rem, one
+ * line of a notice, always stays, also on a screen too low for both.
  */
 export const noticeRoom = ({ height, count, screen }: NoticeRoomOptions) => {
   const usable = `${String(screen)}px - var(--safe-area-top) - var(--safe-area-bottom)`;
