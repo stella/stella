@@ -1,3 +1,4 @@
+import { TaggedError } from "better-result";
 import { expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -12,13 +13,19 @@ test("cleans up once after the operation succeeds", async () => {
       steps.push("work");
       return 42;
     },
-    () => steps.push("cleanup"),
+    () => {
+      steps.push("cleanup");
+    },
   );
   expect(result).toBe(42);
   expect(steps).toEqual(["work", "cleanup"]);
 });
 
-const failure = { type: "failed" };
+class OperationFailure extends TaggedError("OperationFailure")<{
+  message: string;
+}> {}
+
+const failure = new OperationFailure({ message: "The operation failed" });
 
 test.each([
   ["rejects", async () => await Promise.reject(failure)],
