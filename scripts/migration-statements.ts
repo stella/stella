@@ -456,6 +456,40 @@ const TRIGGER_ROUTINE_PREFIX_PATTERN = /\bRETURNS\s+trigger\b/iu;
 const RELATION_ACCESS_PATTERN =
   /\b(?:FROM|JOIN|UPDATE|INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO)\b/iu;
 
+// These unpack a value the routine already holds; they read no relation.
+const VALUE_SOURCE_PATTERN =
+  /\bFROM\s+(?:pg_catalog\.)?(?:unnest|generate_series|jsonb?_array_elements(?:_text)?)\s*(?=\()/giu;
+
+/** The index just past the parenthesis that closes the one at `open`. */
+const closingParenthesisEnd = (sql: string, open: number): number => {
+  let depth = 0;
+  for (let index = open; index < sql.length; index += 1) {
+    if (sql[index] === "(") {
+      depth += 1;
+    } else if (sql[index] === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return index + 1;
+      }
+    }
+  }
+  return sql.length;
+};
+
+// A comma after the call can bring a relation into the same FROM list.
+const LISTED_SOURCE_PATTERN = /^\s*(?:AS\s+)?(?:\w+\s*)?(?:\([^()]*\)\s*)?,/iu;
+
+const accessesRelation = (sql: string): boolean => {
+  const withoutValueSources = sql.replace(
+    VALUE_SOURCE_PATTERN,
+    (source, offset: number) => {
+      const end = closingParenthesisEnd(sql, offset + source.length);
+      return LISTED_SOURCE_PATTERN.test(sql.slice(end)) ? source : " ";
+    },
+  );
+  return RELATION_ACCESS_PATTERN.test(withoutValueSources);
+};
+
 const surfaceQuotedBody = ({
   prefix,
   body,
@@ -475,7 +509,7 @@ const surfaceQuotedBody = ({
   const rowLoop =
     !(deferred && TRIGGER_ROUTINE_PREFIX_PATTERN.test(prefix)) &&
     ROW_LOOP_PATTERN.test(maskedBody) &&
-    RELATION_ACCESS_PATTERN.test(maskedBody);
+    accessesRelation(maskedBody);
   const literalFragments = bodyStatements.flatMap(({ literals }) =>
     literals.map(({ value }) => value),
   );

@@ -678,6 +678,19 @@ describe("check-migration-safety", () => {
           `CREATE FUNCTION copy_documents() RETURNS void LANGUAGE plpgsql AS $$ BEGIN FOR item IN SELECT id FROM documents LOOP INSERT INTO documents_v2 (id) VALUES (item.id); END LOOP; END $$;`,
           "pre-deploy-row-loop",
         ],
+        // Unpacking a value beside a relation is still a loop over rows.
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) AS wanted(id), documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM jsonb_array_elements(ids) wanted JOIN documents d ON true LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT value FROM unnest(ARRAY(SELECT id FROM documents)) value LOOP PERFORM item.value; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
         // A trigger routine is not callable, but a DO block that loops is
         // refused whatever routine it sits beside.
         [
@@ -690,6 +703,19 @@ describe("check-migration-safety", () => {
       for (const [sql, ruleId] of refused) {
         expectFinding(runChecker(sql), ruleId);
       }
+    });
+
+    it("allows a loop over a value the routine already holds", () => {
+      expectClean(
+        runChecker(`
+          CREATE FUNCTION first_parent(refs jsonb, ids uuid[]) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN
+            FOR reference IN SELECT value FROM jsonb_array_elements(coalesce(refs, to_jsonb(ids))) LOOP
+              ids := ARRAY(SELECT DISTINCT id FROM unnest(ids) id ORDER BY id);
+            END LOOP;
+            RETURN reference;
+          END $$;
+        `),
+      );
     });
 
     it("allows additive DDL and fixed seed rows", () => {
