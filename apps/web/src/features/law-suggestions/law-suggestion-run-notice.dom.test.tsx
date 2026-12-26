@@ -178,6 +178,36 @@ test("a stop whose answer was lost, but which the server stored, is no failure",
   ).toBe(true);
 });
 
+// timeout: the message waits three seconds for the read before it shows
+test("a failed stop says so while the read after it hangs, until that shows it stored", async () => {
+  const { fetch, server } = mount({ state: { ...AGREED, running: "running" } });
+  await screen.findByText(running);
+  const hanging = Promise.withResolvers<null>();
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "POST") {
+        await fetch(request);
+        return Response.json({ message: "Unavailable" }, { status: 500 });
+      }
+      await hanging.promise;
+      return await fetch(request);
+    },
+    { preconnect: () => undefined },
+  );
+  const { acceptFailed } = messages.chat.answerEdit;
+
+  await stop();
+  // real-time: the message gives the read three seconds before it shows
+  await screen.findByText(acceptFailed, undefined, { timeout: 5000 });
+  expect(server.writes).toEqual([{ type: "stop" }]);
+
+  hanging.resolve(null);
+  await waitFor(() =>
+    expect(screen.queryByText(acceptFailed) === null).toBe(true),
+  );
+}, 15_000);
+
 test("nothing is asked for a member whose computer takes no work", async () => {
   const { client, server } = mount({ computer: { status: "feature_off" } });
   await waitFor(() => {

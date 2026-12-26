@@ -13,6 +13,8 @@ import {
   RESOURCE_TYPE,
 } from "@stll/api-contract";
 import { isLawSuggestionChangeStored } from "@stll/api-contract/law-suggestion-computer";
+import { sleep } from "@stll/concurrency/sleep";
+import { stellaToast } from "@stll/ui/toast";
 
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -21,6 +23,7 @@ import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
+import { createUuid } from "@/lib/uuid";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
@@ -30,6 +33,8 @@ type LawSuggestionComputerCaller = {
 };
 
 const HTTP_NOT_FOUND = 404;
+/** How long the message of a failed change waits for what is stored. */
+const FAILURE_WAITS_MS = 3000;
 
 /**
  * Whether the member agreed that their own computer writes law change
@@ -122,32 +127,46 @@ export const useChangeLawSuggestionComputer = () => {
     userId: user.id,
     organizationId: user.activeOrganizationId,
   });
-  /**
-   * Refused or unanswered, what is stored may differ from what is shown, so
-   * it is read first. A change whose answer was lost may be stored after all.
-   */
-  const settleFailure = async (
-    error: Error,
-    change: LawSuggestionComputerChange,
-  ) => {
+  /** Whether the server holds what the change asked for, read again. */
+  const readIsStored = async ({ type }: LawSuggestionComputerChange) => {
     const stored = await Result.tryPromise(
       async () =>
         await queryClient.query({
           ...options,
-          // Offline the read fails at once instead of holding the message.
+          // Offline a read of its own fails at once. One that is already on
+          // its way is joined instead, and may take until the network is back.
           networkMode: "always",
           staleTime: 0,
         }),
     );
-    if (
-      isAnswerChanged(error) ||
-      (Result.isOk(stored) &&
-        stored.value !== null &&
-        isLawSuggestionChangeStored(change.type, stored.value))
-    ) {
+    return (
+      Result.isOk(stored) &&
+      stored.value !== null &&
+      isLawSuggestionChangeStored(type, stored.value)
+    );
+  };
+  /**
+   * Refused or unanswered, what is stored may differ from what is shown, so
+   * it is read first. A change whose answer was lost may be stored after all:
+   * a message that did not wait for the read any longer is then taken back.
+   */
+  const settleFailure = async (
+    failure: Error,
+    change: LawSuggestionComputerChange,
+  ) => {
+    const isStored = readIsStored(change);
+    if (isAnswerChanged(failure)) {
+      await isStored;
       return;
     }
-    notifyUserError(error, t("chat.answerEdit.acceptFailed"));
+    if (await Promise.race([isStored, sleep(FAILURE_WAITS_MS)])) {
+      return;
+    }
+    const id = createUuid();
+    notifyUserError(failure, t("chat.answerEdit.acceptFailed"), { id });
+    if (await isStored) {
+      stellaToast.close(id);
+    }
   };
   return useMutation({
     // Answers reach the server in the order they were given.
