@@ -116,8 +116,6 @@
     "connect": "Připojit",
     "connected": "Připojeno",
     "connecting": "Připojování…",
-    "connectionLost": "Spojení ztraceno",
-    "connectionLostDescription": "Ztratili jsme spojení se serverem. Automaticky opakujeme.",
     "contactUs": "Kontaktujte nás",
     "convertTo": "Převést na",
     "copied": "Zkopírováno",
@@ -407,6 +405,7 @@
     "nextMatch": "Další výskyt",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Žádné změny k uložení.",
+    "noConnection": "Aplikace stella není připojena",
     "noDateToClear": "Není zadáno žádné datum.",
     "noFileChosen": "Žádný soubor nebyl vybrán",
     "noFiltersToClear": "Nejsou nastaveny žádné filtry.",
@@ -455,6 +454,7 @@
     "reason": "Důvod",
     "recommended": "Doporučené",
     "reconnect": "Připojit znovu",
+    "reconnectFailed": "Několik pokusů o obnovení spojení selhalo.",
     "reconnecting": "Obnovování spojení…",
     "reference": "Reference",
     "refresh": "Obnovit",
@@ -906,10 +906,12 @@
   "routeError": {
     "backToMatters": "Zpět na spisy",
     "copyReference": "Kopírovat referenci chyby",
-    "descriptionAdministrator": "Zkuste to znovu. Pokud problém přetrvává, vraťte se ke svým spisům nebo kontaktujte správce s referencí níže.",
-    "descriptionNone": "Zkuste to znovu. Pokud problém přetrvává, vraťte se ke svým spisům.",
-    "descriptionReport": "Zkuste to znovu. Pokud problém přetrvává, vraťte se ke svým spisům nebo jej nahlaste s referencí níže.",
+    "descriptionAdministrator": "Zkuste to za chvíli znovu. Pokud se to opakuje, pošlete správci referenci z části Detaily.",
+    "descriptionNone": "Zkuste to za chvíli znovu.",
+    "descriptionReport": "Zkuste to za chvíli znovu. Pokud se to opakuje, nahlaste to v části Detaily.",
     "errorReferencePending": "Počkejte, až se zobrazí identifikátor chyby.",
+    "notAvailable": "Tato stránka není dostupná",
+    "notAvailableDescription": "Byla přesunuta nebo smazána, nebo s vámi nebyla sdílena.",
     "reference": "Reference chyby",
     "reportProblem": "Nahlásit problém",
     "title": "Tuto stránku se nepodařilo otevřít"
@@ -1035,6 +1037,8 @@
     }
   },
   "session": {
+    "ended": "Vaše přihlášení skončilo",
+    "endedDescription": "Po přihlášení se vrátíte na tuto stránku.",
     "expired": "Vaše přihlášení vypršelo",
     "expiredDescription": "Přihlaste se na nové kartě. To, co jste napsali, na této stránce zůstane.",
     "noOrganization": {

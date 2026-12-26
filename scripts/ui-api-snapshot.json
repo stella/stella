@@ -2217,6 +2217,7 @@
   "props": {
     "AccordionContent.size": ["compact", "default", "sm"],
     "AccordionPanel.size": ["compact", "default", "sm"],
+    "AccordionTrigger.align": ["center", "start"],
     "AccordionTrigger.size": ["compact", "default", "sm"],
     "AccordionTrigger.variant": ["default", "muted"],
     "ActionRow.density": ["compact", "default"],

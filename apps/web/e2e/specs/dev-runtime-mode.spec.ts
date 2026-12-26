@@ -11,7 +11,7 @@ test("dev playgrounds match the web runtime mode", async ({ page }) => {
     // Production builds leave the dev routes out, so /dev is an unknown page.
     await expect(
       page.getByRole("heading", {
-        name: "We could not find what you requested.",
+        name: "This page is not available",
       }),
     ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
     await expect(page).toHaveURL(/\/dev\?visual=ui$/u);

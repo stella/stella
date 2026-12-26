@@ -1580,7 +1580,6 @@ const customCssClassNames = [
   "document-preview-surface",
   "draft-line",
   "entity-span",
-  "error-gradient",
   "folio-ai-bar-editor",
   "folio-ai-bar-editor--custom-placeholder",
   "folio-ai-host",

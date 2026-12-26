@@ -116,8 +116,6 @@
     "connect": "Connect",
     "connected": "Connected",
     "connecting": "Connecting…",
-    "connectionLost": "Connection lost",
-    "connectionLostDescription": "We lost the connection to the server. Retrying automatically.",
     "contactUs": "Contact us",
     "convertTo": "Convert to",
     "copied": "Copied",
@@ -407,6 +405,7 @@
     "nextMatch": "Next match",
     "noAuthor": "No author",
     "noChangesToSave": "There are no changes to save.",
+    "noConnection": "No connection to stella",
     "noDateToClear": "There is no date to clear.",
     "noFileChosen": "No file selected",
     "noFiltersToClear": "There are no filters to clear.",
@@ -455,6 +454,7 @@
     "reason": "Reason",
     "recommended": "Recommended",
     "reconnect": "Reconnect",
+    "reconnectFailed": "Several attempts to reconnect have failed.",
     "reconnecting": "Reconnecting…",
     "reference": "Reference",
     "refresh": "Refresh",
@@ -906,10 +906,12 @@
   "routeError": {
     "backToMatters": "Return to matters",
     "copyReference": "Copy error reference",
-    "descriptionAdministrator": "Try again. If the problem continues, return to your matters or contact your administrator with the reference below.",
-    "descriptionNone": "Try again. If the problem continues, return to your matters.",
-    "descriptionReport": "Try again. If the problem continues, return to your matters or report it with the reference below.",
+    "descriptionAdministrator": "Try again in a moment. If it keeps happening, send your administrator the reference under Details.",
+    "descriptionNone": "Try again in a moment.",
+    "descriptionReport": "Try again in a moment. If it keeps happening, report it under Details.",
     "errorReferencePending": "Wait for the error reference to appear.",
+    "notAvailable": "This page is not available",
+    "notAvailableDescription": "It was moved or deleted, or it was not shared with you.",
     "reference": "Error reference",
     "reportProblem": "Report problem",
     "title": "This page couldn’t be opened"
@@ -1035,6 +1037,8 @@
     }
   },
   "session": {
+    "ended": "Your session has ended",
+    "endedDescription": "After signing in, you return to this page.",
     "expired": "Session expired",
     "expiredDescription": "Sign in from a new tab. What you typed stays on this page.",
     "noOrganization": {
