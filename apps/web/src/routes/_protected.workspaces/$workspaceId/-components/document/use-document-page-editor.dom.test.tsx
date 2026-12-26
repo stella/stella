@@ -32,10 +32,12 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const DOCUMENT = "/document?entity=entity-1&field=field-1";
+const DOCUMENT_ROUTE = "/workspaces/$workspaceId/$viewId/document";
+const PAGE = "/workspaces/matter-1/view-1/document";
+const DOCUMENT = `${PAGE}?entity=entity-1&field=field-1`;
 const EDITED = `${DOCUMENT}&editing=true`;
 const REVIEW = `${DOCUMENT}&pane=review`;
-const SAVED = "/document?entity=entity-1&field=field-2";
+const SAVED = `${PAGE}?entity=entity-1&field=field-2`;
 
 const documentSearch = v.object({
   entity: v.string(),
@@ -50,7 +52,7 @@ const openPage = async () => {
   const rootRoute = createRootRoute();
   const DocumentOnPage = ({ field }: { field: string }) => {
     const [fieldId, setFieldId] = useState(field);
-    const navigate = useNavigate({ from: "/document" });
+    const navigate = useNavigate({ from: DOCUMENT_ROUTE });
     seen.push(
       useDocumentPageEditor({
         fieldId,
@@ -95,7 +97,7 @@ const openPage = async () => {
     // The page reads its document again before a navigation is through.
     validateSearch: documentSearch,
     loaderDeps: ({ search }) => search,
-    path: "/document",
+    path: DOCUMENT_ROUTE,
     loader: async () => await Promise.resolve(null),
   });
   const mattersRoute = createRoute({
@@ -260,7 +262,7 @@ test.each([
   { name: "another page", href: "/matters" },
   {
     name: "another document",
-    href: "/document?entity=entity-2&field=field-3",
+    href: `${PAGE}?entity=entity-2&field=field-3`,
   },
   { name: "another version", href: SAVED },
 ])(
