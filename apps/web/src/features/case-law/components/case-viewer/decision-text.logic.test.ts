@@ -601,15 +601,19 @@ describe("apparatus block ids", () => {
 describe("the mark on the court's own headnote", () => {
   test("carries the chip where the read abbreviated the court", () => {
     expect(
-      courtHeadnoteOrigin({
-        court: "Nejvyšší soud",
-        courtAbbreviation: "NS",
-        courtTier: "supreme",
-      }),
+      courtHeadnoteOrigin(
+        {
+          court: "Nejvyšší soud",
+          courtAbbreviation: "NS",
+          courtTier: "supreme",
+        },
+        "not-stated",
+      ),
     ).toEqual({
       type: "court",
       chip: { abbreviation: "NS", tier: "supreme" },
       court: "Nejvyšší soud",
+      standing: "not-stated",
     });
   });
 
@@ -618,21 +622,28 @@ describe("the mark on the court's own headnote", () => {
       type: "court",
       chip: null,
       court: "Nejvyšší soud",
+      standing: "not-stated",
     };
 
     expect(
-      courtHeadnoteOrigin({
-        court: "Nejvyšší soud",
-        courtAbbreviation: null,
-        courtTier: "other",
-      }),
+      courtHeadnoteOrigin(
+        {
+          court: "Nejvyšší soud",
+          courtAbbreviation: null,
+          courtTier: "other",
+        },
+        "not-stated",
+      ),
     ).toEqual(unmarked);
     expect(
-      courtHeadnoteOrigin({
-        court: "Nejvyšší soud",
-        courtAbbreviation: "",
-        courtTier: "supreme",
-      }),
+      courtHeadnoteOrigin(
+        {
+          court: "Nejvyšší soud",
+          courtAbbreviation: "",
+          courtTier: "supreme",
+        },
+        "not-stated",
+      ),
     ).toEqual(unmarked);
   });
 });

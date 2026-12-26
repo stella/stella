@@ -611,7 +611,7 @@ const CourtSentenceBlocks = ({
   records: readonly CourtSentenceRecord[];
 }) => {
   const messages = useReaderMessages();
-  const origin = courtHeadnoteOrigin(decision);
+  const origin = courtHeadnoteOrigin(decision, "not-stated");
   return records.map(({ source, sentences, keywords }) => {
     const href = sanitizeHref(source.url);
     return (

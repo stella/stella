@@ -61,17 +61,36 @@ const { bodySource: _bodySource, ...WITHOUT_BODY_SOURCE } = decisionOf(
 );
 const NOT_STATED = { type: "not-stated", source: "court.example" } as const;
 
-for (const [what, source, decision] of [
+for (const [what, source, decision, standing] of [
   [
     "Czech headnote",
     field("legalSentence"),
     decisionOf("cz-ns", "Nejvyšší soud"),
+    "not-stated",
   ],
-  ["Czech annotation", field("abstract"), decisionOf("cz-ns", "Nejvyšší soud")],
+  [
+    "Czech annotation",
+    field("abstract"),
+    decisionOf("cz-ns", "Nejvyšší soud"),
+    "not-stated",
+  ],
+  [
+    "Czech Constitutional Court's legal sentence",
+    field("legalSentence"),
+    decisionOf("cz-us", "Ústavní soud"),
+    "not-part-of-decision",
+  ],
+  [
+    "Czech Constitutional Court's abstract",
+    field("abstract"),
+    decisionOf("cz-us", "Ústavní soud"),
+    "not-part-of-decision",
+  ],
   [
     "Polish thesis",
     blocks("headnotes", "headnotes"),
     decisionOf("pl-nsa", "Wojewódzki Sąd Administracyjny w Krakowie"),
+    "not-stated",
   ],
 ] as const) {
   test(`a ${what} its source says the court wrote names the court`, () => {
@@ -79,6 +98,7 @@ for (const [what, source, decision] of [
       type: "court",
       chip: { abbreviation: "SC", tier: "supreme" },
       court: decision.court,
+      standing,
     });
   });
 }

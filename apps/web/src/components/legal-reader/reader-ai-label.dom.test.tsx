@@ -218,7 +218,12 @@ describe("the AI mark at each place the reader marks generated text", () => {
           content="beside-decision"
           defaultOpen={false}
           label={messages.caseLaw.viewer.abstract}
-          origin={{ type: "court", chip: null, court: COURT }}
+          origin={{
+            type: "court",
+            chip: null,
+            court: COURT,
+            standing: "not-stated",
+          }}
         >
           {COURT_ABSTRACT}
         </HeadnoteBlock>
@@ -265,6 +270,7 @@ describe("the AI mark at each place the reader marks generated text", () => {
             type: "court",
             chip: { abbreviation: "NS", tier: "supreme" },
             court: COURT,
+            standing: "not-part-of-decision",
           }}
         >
           {COURT_ABSTRACT}
@@ -287,6 +293,9 @@ describe("the AI mark at each place the reader marks generated text", () => {
         "<bdi>{court}</bdi>",
         () => COURT,
       ),
+    );
+    expect(dialog.textContent).toContain(
+      messages.caseLaw.viewer.courtWordsNotPart,
     );
     // No AI disclosure on the court's own words.
     expect(disclosureShown()).toBe(false);
@@ -331,7 +340,12 @@ describe("the AI mark at each place the reader marks generated text", () => {
             content="beside-decision"
             defaultOpen
             label={catalogue.caseLaw.viewer.legalSentence}
-            origin={{ type: "court", chip: null, court: COURT }}
+            origin={{
+              type: "court",
+              chip: null,
+              court: COURT,
+              standing: "not-stated",
+            }}
           >
             {COURT_ABSTRACT}
           </HeadnoteBlock>
@@ -349,6 +363,10 @@ describe("the AI mark at each place the reader marks generated text", () => {
       expect(
         Array.from(dialog.querySelectorAll("bdi"), (name) => name.textContent),
       ).toEqual([COURT]);
+      // Said only where the court itself says it.
+      expect(dialog.textContent).not.toContain(
+        catalogue.caseLaw.viewer.courtWordsNotPart,
+      );
     });
   }
 

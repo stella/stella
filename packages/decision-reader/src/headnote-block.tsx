@@ -66,7 +66,14 @@ const HeadnoteByline = ({
               <span id={authorId}>
                 <DottedDetail
                   data-slot="court-label"
-                  detail={messages.courtWordsPublished(origin.court)}
+                  detail={
+                    <>
+                      {messages.courtWordsPublished(origin.court)}
+                      {origin.standing === "not-part-of-decision" && (
+                        <> {messages["caseLaw.viewer.courtWordsNotPart"]}</>
+                      )}
+                    </>
+                  }
                   title={messages["caseLaw.viewer.courtWordsTitle"]}
                 >
                   {words}

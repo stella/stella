@@ -15,6 +15,7 @@ export const READER_MESSAGE_KEYS = {
   "caseLaw.reader.otherEdition": "caseLaw.reader.otherEdition",
   "caseLaw.reader.searchAdaptation": "caseLaw.reader.searchAdaptation",
   "caseLaw.notesFilter.ai": "caseLaw.notesFilter.ai",
+  "caseLaw.viewer.courtWordsNotPart": "caseLaw.viewer.courtWordsNotPart",
   "caseLaw.viewer.courtWordsTitle": "caseLaw.viewer.courtWordsTitle",
   "aiDisclosure.title": "aiDisclosure.title",
   "statutes.wordingVersionUnknown": "statutes.wordingVersionUnknown",

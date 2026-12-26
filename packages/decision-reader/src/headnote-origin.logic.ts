@@ -9,6 +9,12 @@ import type { ReaderDecision } from "./reader-types";
 type CourtChip = { abbreviation: string; tier: CourtTierLabel };
 
 /**
+ * What the court says its text is beside the decision, where it says so. Text
+ * a court wrote is not thereby part of what it decided.
+ */
+type CourtTextStanding = "not-part-of-decision" | "not-stated";
+
+/**
  * Who wrote a block of top matter, named only where that is established.
  *
  * `not-stated` is what a headnote is unless its source says otherwise: the
@@ -18,7 +24,12 @@ type CourtChip = { abbreviation: string; tier: CourtTierLabel };
  */
 export type HeadnoteOrigin =
   | { type: "ai" }
-  | { type: "court"; chip: CourtChip | null; court: string }
+  | {
+      type: "court";
+      chip: CourtChip | null;
+      court: string;
+      standing: CourtTextStanding;
+    }
   /** `source`: the host the text was published at, where the read names it. */
   | { type: "not-stated"; source: string | null };
 
@@ -29,6 +40,7 @@ type CourtWritten = {
   courts: RegExp;
   fields: readonly TopMatterField[];
   roles: readonly PublisherSummaryRole[];
+  standing: CourtTextStanding;
 };
 
 /**
@@ -47,6 +59,21 @@ export const COURT_WRITTEN_TOP_MATTER: ReadonlyMap<string, CourtWritten> =
         courts: /^Nejvyšší soud$/u,
         fields: ["legalSentence", "abstract"],
         roles: [],
+        standing: "not-stated",
+      },
+    ],
+    // The Czech Constitutional Court's database states it on the abstract page
+    // itself (stored: `cz-us-abstract-i-us-549-2000.html.gz` in the ingestion
+    // adapters' fixtures): its analytical department writes the abstracts, the
+    // judge rapporteur or their office the legal sentences, and neither is
+    // part of the decision; both are for information only.
+    [
+      "cz-us",
+      {
+        courts: /^Ústavní soud$/u,
+        fields: ["legalSentence", "abstract"],
+        roles: [],
+        standing: "not-part-of-decision",
       },
     ],
     // The Polish administrative courts' database: the thesis (`Tezy`) is the
@@ -57,38 +84,42 @@ export const COURT_WRITTEN_TOP_MATTER: ReadonlyMap<string, CourtWritten> =
         courts: /^(?:Naczelny|Wojewódzki) Sąd Administracyjny/u,
         fields: [],
         roles: ["headnotes"],
+        standing: "not-stated",
       },
     ],
   ]);
 
-const courtWrote = (
+/** What the source establishes about this text, or `null` where nothing. */
+const courtWritten = (
   source: TopMatterSource,
   {
     bodySource,
     court,
     source: publisher,
   }: Pick<ReaderDecision, "bodySource" | "court" | "source">,
-): boolean => {
+): CourtWritten | null => {
   const written =
     publisher === undefined
       ? undefined
       : COURT_WRITTEN_TOP_MATTER.get(publisher.adapterKey);
   if (written === undefined || !written.courts.test(court)) {
-    return false;
+    return null;
   }
   if (source.type === "text") {
     return written.fields.some(
       (field) => SUPPLEMENT_PIECE_IDS[field] === source.pieceId,
-    );
+    )
+      ? written
+      : null;
   }
   // Blocks may come from a collection that printed the decision, which the
   // decision's own source says nothing about.
-  return (
-    bodySource?.textSource === "host" &&
+  return bodySource?.textSource === "host" &&
     source.blocks.every(({ role }) =>
       written.roles.some((established) => established === role),
     )
-  );
+    ? written
+    : null;
 };
 
 /**
@@ -98,21 +129,22 @@ const courtWrote = (
  * No chip is invented for a court the registry did not answer for: the read
  * then states no abbreviation and a placeholder tier (`courtPresentation`).
  */
-export const courtHeadnoteOrigin = ({
-  courtAbbreviation,
-  courtTier,
+export const courtHeadnoteOrigin = (
+  {
+    courtAbbreviation,
+    courtTier,
+    court,
+  }: Pick<ReaderDecision, "court" | "courtAbbreviation" | "courtTier">,
+  standing: CourtTextStanding,
+): Extract<HeadnoteOrigin, { type: "court" }> => ({
+  type: "court",
+  chip:
+    courtAbbreviation !== null && courtAbbreviation !== ""
+      ? { abbreviation: courtAbbreviation, tier: courtTier }
+      : null,
   court,
-}: Pick<ReaderDecision, "court" | "courtAbbreviation" | "courtTier">): Extract<
-  HeadnoteOrigin,
-  { type: "court" }
-> =>
-  courtAbbreviation !== null && courtAbbreviation !== ""
-    ? {
-        type: "court",
-        chip: { abbreviation: courtAbbreviation, tier: courtTier },
-        court,
-      }
-    : { type: "court", chip: null, court };
+  standing,
+});
 
 const publishedAt = ({
   bodySource,
@@ -127,7 +159,9 @@ const publishedAt = ({
 export const topMatterOrigin = (
   source: TopMatterSource,
   decision: ReaderDecision,
-): HeadnoteOrigin =>
-  courtWrote(source, decision)
-    ? courtHeadnoteOrigin(decision)
-    : { type: "not-stated", source: publishedAt(decision) };
+): HeadnoteOrigin => {
+  const written = courtWritten(source, decision);
+  return written === null
+    ? { type: "not-stated", source: publishedAt(decision) }
+    : courtHeadnoteOrigin(decision, written.standing);
+};

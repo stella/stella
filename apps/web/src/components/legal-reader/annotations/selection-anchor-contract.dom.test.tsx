@@ -55,7 +55,9 @@ const messages = {
     "Further text of this decision from the source",
   "caseLaw.reader.searchAdaptation": "The text was adapted for search.",
   "caseLaw.notesFilter.ai": "AI",
-  "caseLaw.viewer.courtWordsTitle": "The court’s own words",
+  "caseLaw.viewer.courtWordsNotPart":
+    "The court says this text is for information only and is not part of the decision.",
+  "caseLaw.viewer.courtWordsTitle": "Written by the court",
   "aiDisclosure.title": "Written by AI",
   "statutes.wordingVersionUnknown": "Wording version unknown",
   "common.openInSidePanel": "Open in side panel",

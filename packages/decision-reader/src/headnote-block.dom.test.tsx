@@ -118,7 +118,12 @@ const fixture = (
       defaultOpen={defaultOpen}
       forceOpen={forceOpen}
       label={LABEL}
-      origin={{ type: "court", chip: null, court: "Supreme Court" }}
+      origin={{
+        type: "court",
+        chip: null,
+        court: "Supreme Court",
+        standing: "not-stated",
+      }}
     >
       <p data-anchor="holding">{WORDS}</p>
     </HeadnoteBlock>
@@ -192,7 +197,12 @@ test("two sections of one name are told apart by who wrote them", () => {
     <DecisionReaderProvider adapters={fakeReaderAdapters}>
       {(
         [
-          { type: "court", chip: null, court: "Supreme Court" },
+          {
+            type: "court",
+            chip: null,
+            court: "Supreme Court",
+            standing: "not-stated",
+          },
           { type: "ai" },
           { type: "not-stated", source: "court.example" },
           { type: "not-stated", source: null },
