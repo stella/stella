@@ -1,9 +1,23 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { CHAT_LOCAL_RUN_STEP_MAX_BYTES } from "@stll/api-contract/chat-local-run-step-output";
+import { assertProperty } from "@stll/property-testing";
 
 import {
+  CREDENTIALS,
+  OPAQUE_TOKEN,
+  PRIVATE_KEY_HEADER,
+} from "@/api/tests/helpers/credential-fixtures";
+
+import {
+  openCredentialStart,
   sanitizeCredentialText,
   sanitizeFeedbackSecrets,
+  sanitizeOutputCredentials,
 } from "./credential-text";
+
+const REDACTED = "[redacted-secret]";
 
 test("removes echoed credentials and keeps the full surrounding diagnostic", () => {
   const diagnostic = `${"Provider: ".repeat(
@@ -67,4 +81,183 @@ test("redacts masked key fragments a provider echoes and credentials in URLs", (
       "A task-force reviewed https://provider.example.test",
     ).text,
   ).toBe("A task-force reviewed https://provider.example.test");
+});
+
+/** Text a run on a computer produces or reads that holds no credential. */
+const ORDINARY_TEXT = [
+  // Locales, names and identifiers that start as a key does.
+  'const LOCALES = ["cs-CZ", "sk-SK", "en-GB"]; // sk-SK, sk-Latn-SK',
+  "Uložené: sk-rozsudok-najvyssieho-sudu-5Cdo-128-2023.pdf",
+  "from huggingface_hub import hf_hub_download, hf_api",
+  "npm_config_registry npm_package_version npm_lifecycle_event",
+  "export const sk_live_mode = false;",
+  "organization.settings.permissions.canManageBilling",
+  "com.kancelarhorak.spisovna.dokumenty.PrilohaController",
+  // Git, hashes and lockfiles.
+  "commit 9f2c4e7ab1d05836fe92c7410bd6a358e47f0c19",
+  "index 3b18e512dba7..c9d8b2f04e61 100644",
+  "sha256:4a5c9e1f7b2d8063ea94c7f105b6d82e3917fa0cbd45826e7139f0a2c64d8be1",
+  '"integrity": "sha512-Zk3vQm9sT1xYb7RcNf4LwHe8UaPj2DgKo5MiVz6XtSqBnErJyCuWlOhGdIpAf0+7/9=="',
+  "origin  git@github.com:stella/stella.git (fetch)",
+  "origin  ssh://git@github.com/stella/stella.git (push)",
+  "+  resolved git+ssh://git@github.com/stella/folio.git#4be1d7",
+  "4e1c7b52-93ad-4f0e-8b61-2d7f0a9c5e38",
+  // Addresses, with other values on the same line.
+  '{"web":"https://justice.cz","mail":"podatelna@justice.cz"}',
+  "https://justice.cz,podatelna@justice.cz",
+  "[web](https://justice.cz), podatelna@justice.cz",
+  "http://localhost:3000, admin@kancelar.cz",
+  "https://eur-lex.europa.eu/legal-content/CS/TXT/?uri=CELEX:32016R0679",
+  "https://registry.npmjs.org/@types/node/-/node-22.1.0.tgz",
+  "https://kancelar.cz/sdilet?komu=jana.horakova@kancelar.cz",
+  "postgres://$PGUSER:$PGPASSWORD@$PGHOST/spisy",
+  // Prose and legal text.
+  "The bearer of this instrument is entitled to payment.",
+  "Bearer shares (akcie na doručitele) were converted in 2014.",
+  "bearer Inhaberschuldverschreibungen",
+  "Authorization: bearer token required",
+  "Der Inhaber (bearer) gemäß § 793 BGB",
+  "Rozsudek Nejvyššího soudu sp. zn. 29 Cdo 2543/2019, ECLI:CZ:NS:2020:29.CDO.2543.2019.1",
+  "Smluvní strany: Horák & Syn, s. r. o., IČO 27074358, č. ú. 19-2000145399/0800",
+  "§ 2913 odst. 1 zákona č. 89/2012 Sb.",
+  "2024-06-11_Smlouva_o_dilo_Horak_v3-final(2).docx",
+  // Code about credentials.
+  `if (text.includes("${PRIVATE_KEY_HEADER}")) { return parseKey(text); }`,
+  `headers: { Authorization: \`Bearer \${token}\` },`,
+  'const auth = req.headers["authorization"]?.split(" ")[1];',
+];
+
+describe("credentials in ordinary output", () => {
+  test("text without one stays as it is", () => {
+    for (const text of ORDINARY_TEXT) {
+      expect(sanitizeOutputCredentials(text)).toBe(text);
+    }
+    const diff = [
+      "--- a/apps/web/src/i18n/locales.ts",
+      "+++ b/apps/web/src/i18n/locales.ts",
+      "@@ -1,3 +1,3 @@",
+      ...ORDINARY_TEXT.map((line) => `-${line}`),
+      ...ORDINARY_TEXT.map((line) => `+${line}`),
+    ].join("\n");
+    expect(sanitizeOutputCredentials(diff)).toBe(diff);
+  });
+
+  test("every recognized shape is removed, wherever output puts it", () => {
+    for (const credential of Object.values(CREDENTIALS)) {
+      const inJson = JSON.stringify({ line: `a\n${credential}\nb` });
+      const around: [string, string][] = [
+        ["", ""],
+        ["-", ""],
+        ["+KEY=", "\n"],
+        ["\u001B[32m", "\u001B[0m"],
+        ['key: "', '",'],
+        ["(", ")."],
+      ];
+      for (const [before, after] of around) {
+        expect(
+          sanitizeOutputCredentials(`${before}${credential}${after}`),
+        ).toBe(`${before}${REDACTED}${after}`);
+      }
+      const masked = sanitizeOutputCredentials(inJson);
+      expect(JSON.parse(masked)).toEqual({ line: `a\n${REDACTED}\nb` });
+    }
+  });
+
+  test("a header's or a URL's credential goes and what names it stays", () => {
+    const basic = Buffer.from("jana:h7Kd2mQ9").toString("base64");
+    const password = OPAQUE_TOKEN.slice(0, 12);
+    for (const [text, expected] of [
+      [`> Authorization: Basic ${basic}`, `> Authorization: Basic ${REDACTED}`],
+      [
+        `{"authorization":"Bearer ${OPAQUE_TOKEN}"}`,
+        `{"authorization":"Bearer ${REDACTED}"}`,
+      ],
+      [`bearer ${OPAQUE_TOKEN}.`, `bearer ${REDACTED}.`],
+      [
+        `postgres://spis:${password}@db.kancelar.cz:5432/spisy`,
+        `postgres://${REDACTED}@db.kancelar.cz:5432/spisy`,
+      ],
+      [
+        `https://${OPAQUE_TOKEN}@github.com/stella/stella.git`,
+        `https://${REDACTED}@github.com/stella/stella.git`,
+      ],
+    ] as const) {
+      expect(sanitizeOutputCredentials(text)).toBe(expected);
+    }
+  });
+
+  test("redacting redacted text changes nothing", () => {
+    const pieces = fc.constantFrom(
+      ...Object.values(CREDENTIALS),
+      ...ORDINARY_TEXT,
+      `Bearer ${OPAQUE_TOKEN}`,
+      "https://",
+      "Authorization: ",
+      "Bearer ",
+      ":",
+      "@",
+      "-",
+      " ",
+      "\n",
+    );
+    assertProperty(
+      "output credential redaction is idempotent",
+      fc.property(fc.array(pieces, { maxLength: 8 }), (parts) => {
+        const once = sanitizeOutputCredentials(parts.join(""));
+        expect(sanitizeOutputCredentials(once)).toBe(once);
+      }),
+    );
+  });
+
+  test("a text's settled start reads the same whatever follows it", () => {
+    const pieces = fc.constantFrom(
+      ...Object.values(CREDENTIALS),
+      ...ORDINARY_TEXT,
+      `Authorization: Bearer ${OPAQUE_TOKEN}`,
+      `https://spis:${OPAQUE_TOKEN}@db.kancelar.cz`,
+      " ",
+      "\n",
+    );
+    assertProperty(
+      "a settled start holds no part of a later credential",
+      fc.property(
+        fc.array(pieces, { minLength: 1, maxLength: 5 }),
+        fc.nat(),
+        (parts, at) => {
+          const text = parts.join(" ");
+          const read = text.slice(0, at % (text.length + 1));
+          const start = openCredentialStart(read);
+          expect(
+            sanitizeOutputCredentials(text.slice(0, start)) +
+              sanitizeOutputCredentials(text.slice(start)),
+          ).toBe(sanitizeOutputCredentials(text));
+        },
+      ),
+      { numRuns: 1000 },
+    );
+  });
+
+  test("the largest step text is read within one test's time", () => {
+    // Each repeats what a shape begins with, so a pattern that rescans what
+    // it already read would take minutes and run into the test's timeout.
+    const seeds = [
+      "a-",
+      "sk-",
+      "sk-a",
+      "://a:",
+      "eyJhbGciOiJ.",
+      "[0;",
+      PRIVATE_KEY_HEADER,
+      "authorization: ",
+      "bearer ",
+      " ",
+    ];
+    for (const seed of seeds) {
+      const text = seed.repeat(
+        Math.floor(CHAT_LOCAL_RUN_STEP_MAX_BYTES.text / seed.length),
+      );
+      expect(sanitizeOutputCredentials(text)).toBe(text);
+      expect(openCredentialStart(text)).toBeLessThanOrEqual(text.length);
+    }
+  });
 });
