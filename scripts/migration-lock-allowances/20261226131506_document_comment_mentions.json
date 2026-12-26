@@ -1,4 +1,5 @@
 {
+  "add-column": "The three nullable jsonb columns have no default, so each statement changes only the catalog; the lock is awaited up to 1s and the statement runs up to 5s.",
   "create-policy": "The row policies are catalog-only additions to document_comment_mentions, created empty in this migration, bounded by 1s lock_timeout and 5s statement_timeout.",
   "row-level-security": "ENABLE RLS is a catalog-only change on the table created empty in this migration, bounded by 1s lock_timeout and 5s statement_timeout.",
   "add-foreign-key": "The foreign keys on the table created empty in this migration briefly take SHARE ROW EXCLUSIVE on their parents with no existing rows to validate, bounded by 1s lock_timeout and 5s statement_timeout.",
