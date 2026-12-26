@@ -24,6 +24,7 @@ import {
   withAggregateLock,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import { readLeading } from "@/api/lib/db/read-bounded";
 import type {
   DesktopRunnerDoorbell,
   DesktopRunnerRunBell,
@@ -244,25 +245,27 @@ export const readOwnersWithoutMatters = async (
   { organizationId }: Pick<RunOwner, "organizationId">,
 ): Promise<RunOwner[]> =>
   (
-    await db
-      .select({ userId: runs.userId })
-      .from(member)
-      .innerJoin(
-        runs,
-        and(
-          eq(runs.userId, member.userId),
-          eq(runs.organizationId, member.organizationId),
-        ),
-      )
-      .where(
-        and(
-          eq(member.organizationId, organizationId),
-          inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
-          not(runReachesItsMattersSql()),
-        ),
-      )
-      .groupBy(runs.userId)
-      .limit(OWNERS_PER_CHANGE)
+    await readLeading(
+      db
+        .select({ userId: runs.userId })
+        .from(member)
+        .innerJoin(
+          runs,
+          and(
+            eq(runs.userId, member.userId),
+            eq(runs.organizationId, member.organizationId),
+          ),
+        )
+        .where(
+          and(
+            eq(member.organizationId, organizationId),
+            inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+            not(runReachesItsMattersSql()),
+          ),
+        )
+        .groupBy(runs.userId),
+      OWNERS_PER_CHANGE,
+    )
   ).map((row) => ({
     organizationId,
     userId: brandPersistedUserId(row.userId),
