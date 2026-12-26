@@ -18,7 +18,7 @@ import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
   type DueQueuedChatMessage,
   holdDueChatQueueOnTx,
-  releaseComputerAwayHoldOfHeadOnTx,
+  nextQueuedMessageIdSql,
 } from "@/api/lib/db/chat-queue-gate";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -42,7 +42,7 @@ type DueQueueHead = DueQueuedChatMessage & {
 };
 
 /**
- * The thread's first queued message when the drain may try it: no active turn,
+ * The thread's next queued message when the drain may try it: no active turn,
  * and either no hold or a `computer-away` hold (`readDrainableChatQueueHeadOnTx`
  * decides again under the member's own connection and the thread lock).
  */
@@ -64,12 +64,11 @@ export const readDueQueueHeadOnTx = async ({
       .from(chatQueuedMessages)
       .where(
         and(
-          eq(chatQueuedMessages.threadId, threadId),
+          eq(chatQueuedMessages.id, nextQueuedMessageIdSql(threadId)),
           sql`NOT EXISTS (SELECT 1 FROM ${chatQueueHolds} WHERE ${chatQueueHolds.threadId} = ${threadId} AND ${chatQueueHolds.reason} <> ${CHAT_QUEUE_HOLD_REASON.computerAway})`,
           sql`NOT EXISTS (SELECT 1 FROM ${chatTurns} WHERE ${chatTurns.threadId} = ${threadId} AND ${inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES)})`,
         ),
       )
-      .orderBy(asc(chatQueuedMessages.position))
       .limit(1)
   ).at(0);
   return head === undefined
@@ -120,8 +119,8 @@ export const sweepThreadsWithDueQueueOnTx = async ({
 };
 
 /**
- * Threads held for `computer-away` whose head queued message (`position = 1`)
- * belongs to `(organizationId, userId)` and has no active turn. Read-only:
+ * Threads held for `computer-away` whose next queued message belongs to
+ * `(organizationId, userId)` and has no active turn. Read-only:
  * the drain alone decides whether each thread's message can go now.
  */
 export const readComputerAwayThreadsOfSenderOnTx = async ({
@@ -139,8 +138,13 @@ export const readComputerAwayThreadsOfSenderOnTx = async ({
     .innerJoin(
       chatQueuedMessages,
       and(
+        // The sender's few threads first: which message is next is read of
+        // those alone.
         eq(chatQueuedMessages.threadId, chatQueueHolds.threadId),
-        eq(chatQueuedMessages.position, 1),
+        eq(
+          chatQueuedMessages.id,
+          nextQueuedMessageIdSql(chatQueueHolds.threadId),
+        ),
       ),
     )
     .where(
@@ -296,8 +300,8 @@ export const holdQueueOfUnavailableMemberOnTx = async ({
   if (!(await lockChatThreadForTurnOnTx({ threadId, tx }))) {
     return;
   }
-  await releaseComputerAwayHoldOfHeadOnTx({ head, threadId, tx });
   await holdDueChatQueueOnTx({
+    allowComputerAway: true,
     head,
     hold: {
       reason: CHAT_QUEUE_HOLD_REASON.sendRefused,

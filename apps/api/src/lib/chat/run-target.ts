@@ -427,6 +427,73 @@ export const queuedTurnRunTarget = async <E>({
   });
 };
 
+/** What a queued message says of where it goes, as its row stores it. */
+type QueuedPlace = {
+  runTarget?: ChatRunTarget | undefined;
+  shownPlace?: ChatRunPlace | undefined;
+};
+
+type EditedQueuedPlace =
+  { type: "placed"; place: QueuedPlace } | { type: "target-required" };
+
+/**
+ * Where a queued message goes once it is edited; no edit raises the level it is
+ * stored with. An edit that says nothing of the place keeps the stored one, and
+ * one that names a target keeps its level within the stored target's. One that
+ * only shows a place, or asks for a consult or the agent sandbox, keeps the
+ * stored target in that same place and the stored level on stella. One that
+ * only shows another agent has to name the target: a shown place has no level
+ * to hold.
+ */
+export const editedQueuedPlace = ({
+  edited,
+  stored,
+}: {
+  edited: SendPlacement & QueuedPlace;
+  stored: QueuedPlace;
+}): EditedQueuedPlace => {
+  const { runTarget: named, shownPlace: shown } = edited;
+  const { runTarget: kept } = stored;
+  if (kept === undefined) {
+    return {
+      type: "placed",
+      place:
+        named === undefined
+          ? { shownPlace: shown ?? stored.shownPlace }
+          : { runTarget: named, shownPlace: shown },
+    };
+  }
+  if (named !== undefined) {
+    const approvals = approvalModeWithin({
+      mode: named.approvals,
+      ceiling: kept.approvals,
+    });
+    return {
+      type: "placed",
+      place: { runTarget: { ...named, approvals }, shownPlace: shown },
+    };
+  }
+  const place =
+    threadPlacementBasis(edited) === "thread"
+      ? shown
+      : chatRunPlaceOf(CHAT_CLOUD_RUN_TARGET);
+  if (place === undefined || runsInPlace(kept, place)) {
+    return {
+      type: "placed",
+      place: { runTarget: kept, shownPlace: shown },
+    };
+  }
+  return place.kind === "cloud"
+    ? {
+        type: "placed",
+        place: {
+          runTarget: chatCloudRunTarget(kept.approvals),
+          shownPlace: shown,
+        },
+      }
+    : { type: "target-required" };
+};
+
 /**
  * The context meter of a thread whose turns run on the member's computer:
  * what its harness reported after the thread's latest answer, which the next

@@ -9,8 +9,8 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
-import { PG_ERROR } from "@/api/lib/pg-error";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isRowStillReferenced } from "@/api/lib/pg-error";
 import { deletePlaybookPositionColumns } from "@/api/lib/properties/delete-playbook-columns";
 
 const config = {
@@ -123,10 +123,7 @@ const deleteProperty = createSafeHandler(
     });
 
     if (Result.isError(deleteResult)) {
-      if (
-        DatabaseError.is(deleteResult.error) &&
-        deleteResult.error.code === PG_ERROR.FOREIGN_KEY_VIOLATION
-      ) {
+      if (isRowStillReferenced(deleteResult.error)) {
         return Result.err(
           new HandlerError({
             status: 400,

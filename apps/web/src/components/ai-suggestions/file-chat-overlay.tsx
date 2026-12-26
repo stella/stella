@@ -232,6 +232,7 @@ import {
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fileOverlaySkillDocument } from "@/lib/prompts/chat-skill-availability.logic";
+import { holdQueryRead } from "@/lib/react-query";
 import {
   matchReservedChatCommand,
   runReservedChatCommand,
@@ -1520,6 +1521,7 @@ const FileChatOverlayInner = ({
       threadRef,
       stored: { type: "items", items: data },
       queryKey: threadQueryOptions.queryKey,
+      holdRead: (client) => holdQueryRead(threadQueryOptions, client),
       activeLegal,
       hasDocxEditSurface,
     });
@@ -1549,6 +1551,8 @@ const FileChatOverlayInner = ({
     activitySession,
     clientStatus,
     error,
+    hasSentMessages,
+    hasSentOrQueuedMessages,
     messages,
     refreshAnswers,
     olderCursor,
@@ -1606,6 +1610,7 @@ const FileChatOverlayInner = ({
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
     workspaceId,
   });
@@ -2161,8 +2166,7 @@ const FileChatOverlayInner = ({
   ]);
 
   const threadScrollRef = useRef<HTMLDivElement>(null);
-  const hasMessages = messages.length > 0;
-  const hasThreadContent = hasMessages || error !== undefined;
+  const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
   // A draft handed over from another surface (a review finding's "Ask in
   // chat", a passage selected in the document): it lands in this file's
   // composer, opens the thread, and is acknowledged so a later mount does not
@@ -2560,7 +2564,7 @@ const FileChatOverlayInner = ({
         },
         "rename-chat": (args) => {
           editorController.setContent(composerText(""));
-          if (!hasMessages) {
+          if (!hasSentOrQueuedMessages) {
             stellaToast.add({
               title: t("chat.renameUnavailableEmptyThread"),
               type: "info",
@@ -2575,7 +2579,7 @@ const FileChatOverlayInner = ({
         },
         "make-skill": (args) => {
           editorController.setContent(composerText(""));
-          if (!hasMessages) {
+          if (!hasSentMessages) {
             stellaToast.add({
               title: t("chat.makeSkill.emptyThread"),
               type: "info",
@@ -2675,7 +2679,7 @@ const FileChatOverlayInner = ({
   // One action for both new-chat entry points (the (+) menu row and the
   // dock button), so they can never disagree on when a new thread is offered.
   const newThreadAction =
-    hasMessages &&
+    hasSentOrQueuedMessages &&
     draftPersistence.status !== "saving" &&
     offersNewThread(newThreadChoice)
       ? () => {
@@ -2752,7 +2756,7 @@ const FileChatOverlayInner = ({
             titleSlot={
               <FileChatTitleSlot
                 activeOrganizationId={activeOrganizationId}
-                hasMessages={hasMessages}
+                hasSentMessages={hasSentMessages}
                 persistedThread={data}
                 threadRef={threadRef}
                 usedAnonymization={data.usedAnonymization}
@@ -2857,7 +2861,7 @@ const FileChatOverlayInner = ({
           mcpOrganizationId={activeOrganizationId}
           models={composerModels}
           onNewThread={newThreadAction}
-          reservedCommands={{ hasPersistedThread: hasMessages }}
+          reservedCommands={{ hasSentMessages, hasSentOrQueuedMessages }}
           skillChat={{
             contextMatterIds,
             ...fileOverlaySkillDocument({
@@ -2907,7 +2911,7 @@ const FileChatOverlayInner = ({
           pendingCount={0}
           presets={presets}
           queueWhileGenerating
-          threadHasMessages={hasMessages}
+          threadHasMessages={hasSentOrQueuedMessages}
           sendDisabled={readerTargetPending}
           sendDisabledReason={sendDisabledReason}
           status={isGenerating ? "generating" : "idle"}

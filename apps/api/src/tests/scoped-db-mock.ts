@@ -353,6 +353,11 @@ const LEGAL_HOLD_ORGANIZATION_FENCE =
 // so it answers that the message is admitted.
 const MEMBER_MESSAGE_ADMISSION = /^\s*WITH awaiting AS \(/u;
 
+// A chat's row is locked in one statement that takes the hold fence first
+// (`lockChatThreadWithLegalHoldFence`); the double finds the row.
+const CHAT_THREAD_WITH_LEGAL_HOLD_FENCE =
+  /^\s*WITH fence AS MATERIALIZED \(SELECT pg_advisory_xact_lock_shared\(/u;
+
 const executeWithLegalHoldFence = async (
   tx: unknown,
   statement: SQLWrapper | string,
@@ -360,6 +365,9 @@ const executeWithLegalHoldFence = async (
   const text = statementText(statement);
   if (LEGAL_HOLD_ORGANIZATION_FENCE.test(text)) {
     return [];
+  }
+  if (CHAT_THREAD_WITH_LEGAL_HOLD_FENCE.test(text)) {
+    return [{ id: "locked-chat-thread" }];
   }
   if (MEMBER_MESSAGE_ADMISSION.test(text)) {
     return [

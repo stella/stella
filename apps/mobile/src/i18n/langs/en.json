@@ -316,6 +316,7 @@
       "edit": "Edit",
       "held": {
         "computer-away": "Waiting for your computer: queued messages are sent once it connects.",
+        "computer_away_expired": "Not sent: your computer did not connect within 3 days. Resume to try again.",
         "member": "Queue paused.",
         "send-refused": "Queue paused: the first message could not be sent. Edit or remove it, then resume.",
         "turn-failed": "Queue paused: the last response failed. Resume to send the next message.",
@@ -326,6 +327,7 @@
       "moveUp": "Move up",
       "noLongerQueued": "That message is no longer queued.",
       "notSent": "Could not be sent",
+      "notSentComputerAway": "Not sent: your computer did not connect within 3 days. Choose Send now to try again.",
       "notice": "Queued: sends when the current response finishes",
       "pause": "Pause queue",
       "prompt": "Send when the agent finishes",

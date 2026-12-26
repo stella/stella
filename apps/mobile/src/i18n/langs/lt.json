@@ -316,6 +316,7 @@
       "edit": "Redaguoti",
       "held": {
         "computer-away": "Laukiama jūsų kompiuterio: eilėje esančios žinutės bus išsiųstos, kai jis prisijungs.",
+        "computer_away_expired": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Tęskite eilę ir bandykite dar kartą.",
         "member": "Eilė pristabdyta.",
         "send-refused": "Eilė pristabdyta: pirmosios žinutės išsiųsti nepavyko. Pakeiskite ją arba pašalinkite, tada tęskite.",
         "turn-failed": "Eilė pristabdyta: paskutinis atsakymas nepavyko. Tęskite, kad išsiųstumėte kitą žinutę.",
@@ -326,6 +327,7 @@
       "moveUp": "Perkelti aukštyn",
       "noLongerQueued": "Šios žinutės eilėje nebėra.",
       "notSent": "Nepavyko išsiųsti",
+      "notSentComputerAway": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Norėdami bandyti dar kartą, pasirinkite „Siųsti dabar“.",
       "notice": "Eilėje: bus išsiųsta, kai baigsis dabartinis atsakymas",
       "pause": "Pristabdyti eilę",
       "prompt": "Siųsti, kai agentas baigs",

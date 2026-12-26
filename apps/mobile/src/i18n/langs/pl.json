@@ -316,6 +316,7 @@
       "edit": "Edytuj",
       "held": {
         "computer-away": "Oczekiwanie na Twój komputer: wiadomości z kolejki zostaną wysłane, gdy się połączy.",
+        "computer_away_expired": "Nie wysłano: Twój komputer nie połączył się w ciągu 3 dni. Wznów kolejkę, aby spróbować ponownie.",
         "member": "Kolejka wstrzymana.",
         "send-refused": "Kolejka wstrzymana: nie udało się wysłać pierwszej wiadomości. Edytuj ją lub usuń, a potem wznów.",
         "turn-failed": "Kolejka wstrzymana: ostatnia odpowiedź nie powiodła się. Wznów, aby wysłać następną wiadomość.",
@@ -326,6 +327,7 @@
       "moveUp": "Przesuń w górę",
       "noLongerQueued": "Tej wiadomości nie ma już w kolejce.",
       "notSent": "Nie udało się wysłać",
+      "notSentComputerAway": "Nie wysłano: Twój komputer nie połączył się w ciągu 3 dni. Wybierz „Wyślij teraz”, aby spróbować ponownie.",
       "notice": "W kolejce: zostanie wysłana po zakończeniu bieżącej odpowiedzi",
       "pause": "Wstrzymaj kolejkę",
       "prompt": "Wyślij, gdy agent skończy",

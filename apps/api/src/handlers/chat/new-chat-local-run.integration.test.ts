@@ -8,9 +8,16 @@ import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
 } from "@stll/api-contract/chat-command";
+import {
+  CHAT_QUEUE_ERROR_CODE,
+  CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
+  CHAT_SEND_QUEUES_INSTEAD_CODE,
+} from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOCAL_RUN_REFUSAL,
   chatCloudRunTarget,
   type ChatLocalRunTarget,
   type ChatRunPlace,
@@ -18,25 +25,34 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 import {
+  DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerHarnessReport,
   MAX_RUN_ATTACHMENTS,
 } from "@stll/api-contract/desktop-runner";
 import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
   chatMessages,
+  chatQueuedMessages,
+  chatQueueHolds,
   chatRunOnUserChoices,
   chatThreads,
   chatTurns,
   entities,
+  entityDeletionCleanupRequests,
   entityVersions,
   featureEnrolments,
   fields,
+  organizationSettings,
   properties,
   userFiles,
 } from "@/api/db/schema";
@@ -54,6 +70,15 @@ import {
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
 import getMessages from "@/api/handlers/chat/messages/list";
 import { fixedPromptSection } from "@/api/handlers/chat/prompt-sections";
+import { queuedSendBody } from "@/api/handlers/chat/queue/chat-queue-drain";
+import {
+  enqueueChatMessageOnTx,
+  parseQueuedChatSend,
+  replaceQueuedChatMessageOnTx,
+} from "@/api/handlers/chat/queue/chat-queue-store";
+import { placeQueuedSend } from "@/api/handlers/chat/queue/queued-send-place";
+import replaceQueuedChatMessage from "@/api/handlers/chat/queue/replace";
+import { storeQueuedSend } from "@/api/handlers/chat/queue/store-queued-send";
 import { localRunInstructions } from "@/api/handlers/chat/run-instructions";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import {
@@ -61,19 +86,28 @@ import {
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
 import { streamChat } from "@/api/handlers/chat/stream-chat";
+import getThreads from "@/api/handlers/chat/threads/list";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ChatStreamPlace } from "@/api/handlers/chat/turn-stream-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { createHttpApp } from "@/api/http/app";
+import { routes } from "@/api/http/route";
+import type { RouteDefinition } from "@/api/http/route";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { answerChatQueueDoorbell } from "@/api/lib/chat/chat-queue-doorbell";
 import { TENANT_ID_REDACTION_PLACEHOLDER } from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   chatRunTargetOf,
   storedChatRunTarget,
 } from "@/api/lib/chat/run-target";
+import {
+  holdChatQueueOnTx,
+  releaseChatQueueOnTx,
+} from "@/api/lib/db/chat-queue-gate";
 import {
   createDesktopRunnerControl,
   fitsRunStartWireFrame,
@@ -88,6 +122,8 @@ import {
   createLocalRunBell,
 } from "@/api/lib/desktop-runner/doorbell";
 import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
@@ -96,11 +132,16 @@ import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
+import { serveForTest } from "@/api/tests/helpers/test-server";
 import {
   asTestConnectorTools,
   asTestRaw,
 } from "@/api/tests/helpers/test-tool-set";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -149,20 +190,20 @@ const testState = createTestState({ file: import.meta.path, config: env });
 const streamChatMock = createChatStreamMock();
 const picks: { harness: string; userId: string }[] = [];
 const starts: StartLocalRunInput[] = [];
+let nextPickedDesktop: PickedDesktop = {
+  type: "available",
+  desktopId: DESKTOP_ID,
+  harness: CODEX_READY,
+  linkedFolders: [],
+  approvedFolderIds: [],
+};
 const control = asTestRaw<DesktopRunnerControl>({
   pickDesktop: async ({
     owner,
     harness,
   }: Parameters<DesktopRunnerControl["pickDesktop"]>[0]) => {
     picks.push({ harness, userId: owner.userId });
-    const picked: PickedDesktop = {
-      type: "available",
-      desktopId: DESKTOP_ID,
-      harness: CODEX_READY,
-      linkedFolders: [],
-      approvedFolderIds: [],
-    };
-    return await Promise.resolve(Result.ok(picked));
+    return await Promise.resolve(Result.ok(nextPickedDesktop));
   },
   readChatRunSession: async () =>
     await Promise.resolve(Result.ok({ type: "fresh" })),
@@ -211,7 +252,7 @@ type SendMessageCtx = Parameters<typeof sendMessage.handler>[0];
 
 let testDb: TestDatabase;
 let ids: TestIds;
-let safeDb: SafeDb;
+let safeDb: ReturnType<typeof toSafeDbMock>;
 let scopedDb: ScopedDb;
 const threadIds: SafeId<"chatThread">[] = [];
 let emailVerifiedBefore = false;
@@ -252,6 +293,9 @@ testState.beforeAll(async () => {
 
 afterAll(async () => {
   if (threadIds.length > 0) {
+    await testDb
+      .delete(userFiles)
+      .where(inArray(userFiles.threadId, threadIds));
     await testDb.delete(chatThreads).where(inArray(chatThreads.id, threadIds));
   }
   await testDb
@@ -460,8 +504,8 @@ describe("a new chat's first send bound for the member's computer", () => {
     const result = await sendMessage.handler(firstSend(threadId, CODEX));
 
     expect(result).toBeInstanceOf(Response);
-    // The send picks no computer: the turn's run does, once it is stored.
-    expect(picks).toEqual([]);
+    // Direct send checks routing once before acceptance so offline sends wait.
+    expect(picks).toEqual([{ harness: "codex", userId: ids.userA1 }]);
     expect(handedOff()?.harness).toBe("codex");
     expect(await storedRunTarget(threadId)).toEqual(CODEX);
   });
@@ -486,8 +530,8 @@ describe("a new chat's first send bound for the member's computer", () => {
     const result = await sendMessage.handler(firstSend(threadId, CODEX));
 
     expect(result).toBeInstanceOf(Response);
-    // The send picks no computer: the turn's run does, once it is stored.
-    expect(picks).toEqual([]);
+    // Direct send checks routing once before acceptance so offline sends wait.
+    expect(picks).toEqual([{ harness: "codex", userId: ids.userA1 }]);
     expect(handedOff()?.harness).toBe("codex");
     expect(await storedRunTarget(threadId)).toEqual(CODEX);
   });
@@ -1238,5 +1282,936 @@ describe("a send to a thread that runs on the member's computer", () => {
     expect(result).toBeInstanceOf(Response);
     expect(handedOff()).toBeUndefined();
     expect(await storedRunTarget(threadId)).toEqual(CODEX);
+  });
+});
+
+describe("a direct send bound for an offline computer", () => {
+  /** What a client receives: the handler's answer as the HTTP layer sends it. */
+  const answerOverHttp = async (route: RouteDefinition): Promise<Response> => {
+    const server = serveForTest(
+      createHttpApp({
+        middleware: [],
+        routes: routes({ "/v1/chat": { POST: route } }),
+      }),
+    );
+    try {
+      const response = await server.fetch("http://localhost/v1/chat", {
+        method: "POST",
+      });
+      return new Response(await response.text(), response);
+    } finally {
+      await server.stop();
+    }
+  };
+
+  const sendOverHttp = async (request: SendMessageCtx): Promise<Response> =>
+    await answerOverHttp({
+      access: "public",
+      config: sendMessage.config,
+      run: async () => await sendMessage.handler(request),
+    });
+
+  const withComputerOffline = async <T>(run: () => Promise<T>): Promise<T> => {
+    const previous = nextPickedDesktop;
+    nextPickedDesktop = { type: "no_computer" };
+    try {
+      return await run();
+    } finally {
+      nextPickedDesktop = previous;
+    }
+  };
+
+  const queuedIn = async (threadId: SafeId<"chatThread">) =>
+    await testDb
+      .select({
+        id: chatQueuedMessages.id,
+        request: chatQueuedMessages.request,
+        revision: chatQueuedMessages.revision,
+        uploadedFileIds: chatQueuedMessages.uploadedFileIds,
+      })
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, threadId))
+      .orderBy(chatQueuedMessages.position);
+
+  /**
+   * What the queue's sender does once the computer is back: the message is
+   * placed as the drain places it, by what the thread stores by then.
+   */
+  const sendFromQueue = async (threadId: SafeId<"chatThread">) => {
+    const [queued] = await queuedIn(threadId);
+    const id = queued?.id ?? panic("No message was queued");
+    const send = parseQueuedChatSend(queued?.request);
+    await testDb.transaction(async (tx) => {
+      await releaseChatQueueOnTx({ threadId, tx: testTransaction(tx) });
+    });
+    const base = firstSend(threadId, CODEX);
+    const owner = { organizationId: ids.orgA, userId: ids.userA1 };
+    const place = (
+      await placeQueuedSend({
+        caller: {
+          featureAccessSnapshot: buildFeatureAccessSnapshot({
+            ...owner,
+            identity: { email: "member@example.test", emailVerified: true },
+            enrolments: [{ ...owner, featureId: DESKTOP_RUNNER_FEATURE_ID }],
+          }),
+          safeDb,
+        },
+        owner,
+        readApprovalCeiling: async () =>
+          await Promise.resolve(Result.ok("full_auto" as const)),
+        readMemberRunners: async () =>
+          await Promise.resolve(
+            Result.ok([
+              {
+                desktopId: DESKTOP_ID,
+                appVersion: "1.0.0",
+                connected: true,
+                lastSeenAt: new Date(0),
+                // Every level, so nothing but the message's place limits it.
+                harnesses: [
+                  {
+                    ...CODEX_READY,
+                    approvalModes: [...DESKTOP_RUNNER_APPROVAL_MODES],
+                  },
+                ],
+                linkedFolders: [],
+                approvedFolderIds: [],
+              },
+            ]),
+          ),
+        send,
+        shownPlace: send.shownPlace,
+        thread:
+          (await storedRunTarget(threadId)) ?? panic("The chat is not stored"),
+      })
+    ).unwrap();
+    const placement =
+      place.type === "placed"
+        ? place.placement
+        : panic(`The message was not placed: ${place.type}`);
+    const body = queuedSendBody(send, threadId);
+    if (!body.success) {
+      return panic("The queued message is no request");
+    }
+    const answer = await sendMessage.handler(
+      asTestRaw<SendMessageCtx>({
+        ...base,
+        body: body.output,
+        session: {
+          activeOrganizationId: ids.orgA,
+          serverStartedTurn: {
+            type: "queue",
+            queuedMessageId: id,
+            revision: queued?.revision ?? 0,
+            placement,
+            onPlaceChanged: () => undefined,
+          },
+        },
+      }),
+    );
+    return { answer, placed: placement.runTarget };
+  };
+
+  /** The send with a file attached, as the composer uploads it. */
+  const withUploadedLease = (request: SendMessageCtx): SendMessageCtx => {
+    const message = {
+      ...request.body.forwardedProps.message,
+      parts: [
+        ...request.body.forwardedProps.message.parts,
+        createChatAttachmentPart({
+          filename: "lease.txt",
+          mimeType: PLAIN_TEXT_MIME_TYPE,
+          url: `data:${PLAIN_TEXT_MIME_TYPE};base64,${Buffer.from("Lease of office space").toString("base64")}`,
+        }),
+      ],
+    };
+    const forwardedProps = { ...request.body.forwardedProps, message };
+    return asTestRaw<SendMessageCtx>({
+      ...request,
+      body: {
+        ...request.body,
+        messages: [message],
+        data: forwardedProps,
+        forwardedProps,
+      },
+    });
+  };
+
+  /** The ids in the member's chat history, as every client lists it. */
+  const listedThreadIds = async () => {
+    const listed = await getThreads.handler(
+      asTestRaw<Parameters<typeof getThreads.handler>[0]>({
+        memberRole: sessionMemberRole("owner"),
+        query: { limit: 100 },
+        request: new Request("http://localhost/v1/chat/threads"),
+        route: "/v1/chat/threads" satisfies ApiRoutePath,
+        safeDb,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+      }),
+    );
+    return "code" in listed
+      ? panic("The chat history could not be read")
+      : listed.global.map(({ id }) => id);
+  };
+
+  test("holds the first message of a new chat with 202, persists thread target, and starts no turn", async () => {
+    await withComputerOffline(async () => {
+      const threadId = newThreadId();
+      streamChatMock.mockClear();
+      const firstRequest = firstSend(threadId, CODEX);
+
+      const result = await sendOverHttp(firstRequest);
+
+      expect(result.status).toBe(202);
+      expect(result.headers.get("content-type")).toContain("application/json");
+      const payload: unknown = await result.json();
+      expect(payload).toMatchObject({
+        queued: true,
+        item: { position: 1 },
+        hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+      });
+      expect(handedOff()).toBeUndefined();
+
+      expect(await storedRunTarget(threadId)).toEqual(CODEX);
+      const threadRow = (
+        await testDb
+          .select({ title: chatThreads.title })
+          .from(chatThreads)
+          .where(eq(chatThreads.id, threadId))
+      ).at(0);
+      expect(threadRow?.title).toBe("Run the tests");
+
+      const turns = await testDb
+        .select({ id: chatTurns.id })
+        .from(chatTurns)
+        .where(eq(chatTurns.threadId, threadId));
+      expect(turns).toHaveLength(0);
+
+      const queuedRow = (
+        await testDb
+          .select({
+            createdAt: chatQueuedMessages.createdAt,
+            computerWaitStartedAt: chatQueuedMessages.computerWaitStartedAt,
+            computerWaitEndedAt: chatQueuedMessages.computerWaitEndedAt,
+          })
+          .from(chatQueuedMessages)
+          .where(eq(chatQueuedMessages.threadId, threadId))
+      ).at(0);
+      const holdRow = (
+        await testDb
+          .select({ reason: chatQueueHolds.reason })
+          .from(chatQueueHolds)
+          .where(eq(chatQueueHolds.threadId, threadId))
+      ).at(0);
+      expect(holdRow?.reason).toBe(CHAT_QUEUE_HOLD_REASON.computerAway);
+      const createdAt = queuedRow?.createdAt ?? panic("No message was queued");
+      expect(queuedRow).toEqual({
+        createdAt,
+        computerWaitStartedAt: createdAt,
+        computerWaitEndedAt: null,
+      });
+
+      // Retrying the same message while queued returns 202 with the same single row.
+      const retry = await sendOverHttp(firstRequest);
+      expect(retry.status).toBe(202);
+      const queuedRows = await testDb
+        .select({ id: chatQueuedMessages.id })
+        .from(chatQueuedMessages)
+        .where(eq(chatQueuedMessages.threadId, threadId));
+      expect(queuedRows).toHaveLength(1);
+
+      // Sending a second message while held appends at position 2 and keeps the hold.
+      const second = await sendOverHttp(firstSend(threadId, CODEX));
+      expect(second.status).toBe(202);
+      expect(await second.json()).toMatchObject({
+        queued: true,
+        item: { position: 2 },
+      });
+    });
+  });
+
+  test("lists the chat, rings its queue after the hold is stored, and keeps the message when its wait expired", async () => {
+    await withComputerOffline(async () => {
+      const threadId = newThreadId();
+      const rung: SafeId<"chatThread">[] = [];
+      const stopBell = answerChatQueueDoorbell((id) => {
+        rung.push(id);
+      });
+      try {
+        const request = firstSend(threadId, CODEX);
+        expect((await sendOverHttp(request)).status).toBe(202);
+        expect(rung).toEqual([threadId]);
+        // Sent again, it waits already.
+        expect((await sendOverHttp(request)).status).toBe(202);
+        expect(rung).toEqual([threadId]);
+      } finally {
+        stopBell();
+      }
+      expect(await listedThreadIds()).toContain(threadId);
+
+      const [queued] = await queuedIn(threadId);
+      await testDb.transaction(async (tx) => {
+        await holdChatQueueOnTx({
+          hold: {
+            reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+            queuedMessageId: queued?.id ?? panic("No message was queued"),
+            refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+          },
+          threadId,
+          tx: testTransaction(tx),
+        });
+      });
+      expect(await listedThreadIds()).toContain(threadId);
+
+      await testDb
+        .delete(chatQueuedMessages)
+        .where(eq(chatQueuedMessages.threadId, threadId));
+      expect(await listedThreadIds()).not.toContain(threadId);
+    });
+  });
+
+  test("keeps the chat, the message and its file when the hold is stored but its commit reports an error", async () => {
+    const s3 = startFakeS3();
+    try {
+      await withComputerOffline(async () => {
+        const threadId = newThreadId();
+        let lost = false;
+        // The transaction that queues the message commits; its answer is lost.
+        const losingSafeDb = interceptSafeDb(
+          safeDb,
+          (run) => async (fn, retry) => {
+            const answer = await run(fn, retry);
+            if (lost || (await queuedIn(threadId)).length === 0) {
+              return answer;
+            }
+            lost = true;
+            return Result.err(
+              new DatabaseError({
+                message: "Database query failed",
+                cause: new TypeError("connection lost"),
+                code: "08006",
+              }),
+            );
+          },
+        );
+        const request = withUploadedLease(firstSend(threadId, CODEX));
+
+        const result = await sendMessage.handler({
+          ...request,
+          safeDb: losingSafeDb,
+        });
+
+        expect(lost).toBe(true);
+        expect(result).not.toBeInstanceOf(Response);
+        expect(await storedRunTarget(threadId)).toEqual(CODEX);
+        const [queued] = await queuedIn(threadId);
+        expect(queued?.uploadedFileIds).toHaveLength(1);
+        expect(
+          await testDb
+            .select({ id: userFiles.id })
+            .from(userFiles)
+            .where(eq(userFiles.threadId, threadId)),
+        ).toEqual((queued?.uploadedFileIds ?? []).map((id) => ({ id })));
+
+        // The page sends it again and hears that it waits.
+        expect((await sendOverHttp(request)).status).toBe(202);
+        expect(await queuedIn(threadId)).toHaveLength(1);
+      });
+    } finally {
+      s3.stop();
+    }
+  });
+
+  test("keeps a sent message's file when the send that queued it lost its answer, and deletes the file of a repeat", async () => {
+    const s3 = startFakeS3();
+    const connected = nextPickedDesktop;
+    try {
+      await withComputerOffline(async () => {
+        const threadId = newThreadId();
+        let accepted: unknown;
+        // The transaction that queues the message commits, the queue sends it,
+        // and only then does the send hear that its write failed.
+        const losingSafeDb = interceptSafeDb(
+          safeDb,
+          (run) => async (fn, retry) => {
+            const answer = await run(fn, retry);
+            if (
+              accepted !== undefined ||
+              (await queuedIn(threadId)).length === 0
+            ) {
+              return answer;
+            }
+            nextPickedDesktop = connected;
+            ({ answer: accepted } = await sendFromQueue(threadId));
+            nextPickedDesktop = { type: "no_computer" };
+            return Result.err(
+              new DatabaseError({
+                message: "Database query failed",
+                cause: new TypeError("connection lost"),
+                code: "08006",
+              }),
+            );
+          },
+        );
+        const request = withUploadedLease(firstSend(threadId, CODEX));
+
+        const result = await sendMessage.handler({
+          ...request,
+          safeDb: losingSafeDb,
+        });
+
+        expect(accepted).toBeInstanceOf(Response);
+        expect(result).not.toBeInstanceOf(Response);
+        expect(await queuedIn(threadId)).toEqual([]);
+        const files = async () =>
+          await testDb
+            .select({ id: userFiles.id, s3Key: userFiles.s3Key })
+            .from(userFiles)
+            .where(eq(userFiles.threadId, threadId));
+        const kept = await files();
+        expect(kept).toHaveLength(1);
+        const [message] = await testDb
+          .select({ content: chatMessages.content })
+          .from(chatMessages)
+          .where(
+            and(
+              eq(chatMessages.threadId, threadId),
+              eq(chatMessages.role, "user"),
+            ),
+          );
+        const file = kept.at(0) ?? panic("The message's file is gone");
+        expect(JSON.stringify(message?.content)).toContain(
+          toUserFileUrl(file.id),
+        );
+        const cleanupKeys = async () =>
+          (
+            await testDb
+              .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
+              .from(entityDeletionCleanupRequests)
+          ).flatMap(({ s3Keys }) => s3Keys);
+        expect(await cleanupKeys()).not.toContain(file.s3Key);
+
+        // Sent again, it is refused: the new copy of the file is deleted, the
+        // sent message's stays.
+        const before = (await cleanupKeys()).length;
+        const repeat = await sendMessage.handler(request);
+        expect(repeat).not.toBeInstanceOf(Response);
+        expect(await files()).toEqual(kept);
+        const after = await cleanupKeys();
+        expect(after.length).toBeGreaterThan(before);
+        expect(after).not.toContain(file.s3Key);
+      });
+    } finally {
+      s3.stop();
+    }
+  });
+
+  test("sends the message with its file and matters once the computer connects", async () => {
+    const s3 = startFakeS3();
+    try {
+      const threadId = newThreadId();
+      await withComputerOffline(async () => {
+        const held = await sendOverHttp(
+          withUploadedLease(
+            firstSend(threadId, CODEX, { pinned: [ids.wsA1, ids.wsA2] }),
+          ),
+        );
+        expect(held.status).toBe(202);
+      });
+      const [queued] = await queuedIn(threadId);
+      const id = queued?.id ?? panic("No message was queued");
+      expect(parseQueuedChatSend(queued?.request).contextMatterIds).toEqual([
+        ids.wsA1,
+        ids.wsA2,
+      ]);
+
+      const { answer } = await sendFromQueue(threadId);
+
+      expect(answer).toBeInstanceOf(Response);
+      expect(await queuedIn(threadId)).toEqual([]);
+      const [thread] = await testDb
+        .select({ contextMatterIds: chatThreads.contextMatterIds })
+        .from(chatThreads)
+        .where(eq(chatThreads.id, threadId));
+      expect(thread?.contextMatterIds).toEqual([ids.wsA1, ids.wsA2]);
+      const [message] = await testDb
+        .select({ content: chatMessages.content })
+        .from(chatMessages)
+        .where(eq(chatMessages.id, id));
+      const [fileId] = queued?.uploadedFileIds ?? [];
+      expect(JSON.stringify(message?.content)).toContain(
+        toUserFileUrl(fileId ?? panic("The message names no file")),
+      );
+      expect(handedOff()).toBeDefined();
+    } finally {
+      s3.stop();
+    }
+  });
+
+  /** The member chooses another place or level for the chat. */
+  const moveChat = async (
+    threadId: SafeId<"chatThread">,
+    target: ChatRunTarget,
+  ) => {
+    await testDb
+      .update(chatThreads)
+      .set(storedChatRunTarget(target))
+      .where(eq(chatThreads.id, threadId));
+  };
+
+  const FULL_AUTO: ChatLocalRunTarget = { ...CODEX, approvals: "full_auto" };
+
+  test.each<{
+    name: string;
+    /** What the chat stores before its first message; null for none yet. */
+    chosen: ChatLocalRunTarget | null;
+    named: ChatLocalRunTarget | undefined;
+    /** Whether the client says where it showed that the chat runs. */
+    shows: "place" | "nothing";
+    /** What the chat's member chooses while the message waits. */
+    meanwhile: ChatRunTarget | null;
+  }>([
+    {
+      name: "that names its place",
+      chosen: null,
+      named: CODEX,
+      shows: "place",
+      meanwhile: null,
+    },
+    {
+      name: "that names its place, in a chat moved to stella meanwhile",
+      chosen: null,
+      named: CODEX,
+      shows: "place",
+      meanwhile: chatCloudRunTarget("ask"),
+    },
+    {
+      name: "that was shown its place",
+      chosen: CODEX,
+      named: undefined,
+      shows: "place",
+      meanwhile: null,
+    },
+    {
+      name: "that was shown its place, in a chat whose level was lowered meanwhile",
+      chosen: FULL_AUTO,
+      named: undefined,
+      shows: "place",
+      meanwhile: CODEX,
+    },
+    {
+      name: "that was shown its place, in a chat moved to stella meanwhile",
+      chosen: FULL_AUTO,
+      named: undefined,
+      shows: "place",
+      meanwhile: chatCloudRunTarget("ask"),
+    },
+    {
+      name: "that says nothing of its place, in a chat moved to stella meanwhile",
+      chosen: CODEX,
+      named: undefined,
+      shows: "nothing",
+      meanwhile: chatCloudRunTarget("ask"),
+    },
+  ])(
+    "a new chat's first message $name waits as it was sent and runs on the computer once it connects",
+    async ({ chosen, meanwhile, named, shows }) => {
+      const threadId = newThreadId();
+      const shownPlace: ChatRunPlace = { kind: "local", harness: "codex" };
+      if (chosen !== null) {
+        await testDb.insert(chatThreads).values({
+          id: threadId,
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+          title: CHAT_THREAD_PLACEHOLDER_TITLE,
+          ...storedChatRunTarget(chosen),
+        });
+      }
+      await withComputerOffline(async () => {
+        const held = await sendOverHttp(
+          firstSend(threadId, named, shows === "place" ? { shownPlace } : {}),
+        );
+        expect(held.status).toBe(202);
+      });
+      const [queued] = await queuedIn(threadId);
+      const { runTarget, shownPlace: kept } = parseQueuedChatSend(
+        queued?.request,
+      );
+      expect(runTarget).toEqual(named);
+      expect(kept).toEqual(shownPlace);
+
+      const accepted = chosen ?? named;
+      expect(await storedRunTarget(threadId)).toEqual(accepted);
+
+      if (meanwhile !== null) {
+        await moveChat(threadId, meanwhile);
+      }
+      const { answer, placed } = await sendFromQueue(threadId);
+
+      expect(answer).toBeInstanceOf(Response);
+      expect(placed).toEqual(CODEX);
+      expect(handedOff()?.harness).toBe("codex");
+      expect(await queuedIn(threadId)).toEqual([]);
+      expect(await storedRunTarget(threadId)).toEqual(meanwhile ?? accepted);
+    },
+  );
+
+  /** Queues a message as its member does while a reply runs, or a script. */
+  const queueMessage = async (
+    threadId: SafeId<"chatThread">,
+    runTarget: ChatRunTarget,
+  ) => {
+    const stored = await storeQueuedSend({
+      organizationId: ids.orgA,
+      recordAuditEvent: async () => undefined,
+      safeDb,
+      send: {
+        message: {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          parts: [{ content: "next", type: "text" }],
+          role: "user",
+        },
+        runTarget,
+        sendMode: CHAT_SEND_MODE.rawOverride,
+      },
+      threadId,
+      uploadedFiles: [],
+      userId: ids.userA1,
+      workspaceId: null,
+    });
+    expect(stored.isOk()).toBe(true);
+  };
+
+  test.each<{
+    name: string;
+    /** Where the chat runs when the message is queued. */
+    runsOn: ChatRunTarget;
+    named: ChatRunTarget;
+    meanwhile: ChatRunTarget | null;
+    runsAt: ChatRunTarget;
+  }>([
+    {
+      name: "naming the level the chat had, lowered meanwhile",
+      runsOn: chatCloudRunTarget("auto"),
+      named: chatCloudRunTarget("auto"),
+      meanwhile: chatCloudRunTarget("ask"),
+      runsAt: chatCloudRunTarget("ask"),
+    },
+    {
+      name: "naming the computer in a chat on stella",
+      runsOn: chatCloudRunTarget("ask"),
+      named: CODEX,
+      meanwhile: null,
+      runsAt: CODEX,
+    },
+  ])(
+    "a queued message $name leaves the chat's place as it is",
+    async ({ meanwhile, named, runsAt, runsOn }) => {
+      const threadId = newThreadId();
+      expect(
+        await sendMessage.handler(firstSend(threadId, runsOn)),
+      ).toBeInstanceOf(Response);
+      await testDb.delete(chatTurns).where(eq(chatTurns.threadId, threadId));
+      await queueMessage(threadId, named);
+      expect(await storedRunTarget(threadId)).toEqual(runsOn);
+      if (meanwhile !== null) {
+        await moveChat(threadId, meanwhile);
+      }
+
+      const { answer, placed } = await sendFromQueue(threadId);
+
+      expect(answer).toBeInstanceOf(Response);
+      expect(placed).toEqual(runsAt);
+      expect(await storedRunTarget(threadId)).toEqual(meanwhile ?? runsOn);
+    },
+  );
+
+  test.each<{
+    name: string;
+    held: ChatLocalRunTarget | undefined;
+    edited: ChatLocalRunTarget | undefined;
+    meanwhile: ChatRunTarget;
+  }>([
+    {
+      name: "that says nothing of its place, edited to say nothing either, in a chat moved to stella",
+      held: undefined,
+      edited: undefined,
+      meanwhile: chatCloudRunTarget("ask"),
+    },
+    {
+      name: "that names its place, edited to say nothing of it, in a chat moved to stella",
+      held: CODEX,
+      edited: undefined,
+      meanwhile: chatCloudRunTarget("ask"),
+    },
+    {
+      name: "that names its level, edited to name a higher one, in a chat raised to that",
+      held: CODEX,
+      edited: FULL_AUTO,
+      meanwhile: FULL_AUTO,
+    },
+  ])(
+    "a waiting message $name runs where and at the level it was accepted for",
+    async ({ edited, held, meanwhile }) => {
+      const threadId = newThreadId();
+      await testDb.insert(chatThreads).values({
+        id: threadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        title: CHAT_THREAD_PLACEHOLDER_TITLE,
+        ...storedChatRunTarget(CODEX),
+      });
+      await withComputerOffline(async () => {
+        const answer = await sendOverHttp(firstSend(threadId, held));
+        expect(answer.status).toBe(202);
+      });
+      const [queued] = await queuedIn(threadId);
+      const messageId = queued?.id ?? panic("No message was queued");
+      const changed = await testDb.transaction(
+        async (tx) =>
+          await replaceQueuedChatMessageOnTx({
+            expectedRevision: 0,
+            id: messageId,
+            send: {
+              message: {
+                id: messageId,
+                parts: [{ content: "Run the tests again", type: "text" }],
+                role: "user",
+              },
+              sendMode: CHAT_SEND_MODE.rawOverride,
+              ...(edited === undefined ? {} : { runTarget: edited }),
+            },
+            threadId,
+            tx: testTransaction(tx),
+          }),
+      );
+      expect(changed.type).toBe("changed");
+      await moveChat(threadId, meanwhile);
+
+      const { answer, placed } = await sendFromQueue(threadId);
+
+      expect(answer).toBeInstanceOf(Response);
+      expect(placed).toEqual(CODEX);
+      expect(await storedRunTarget(threadId)).toEqual(meanwhile);
+    },
+  );
+
+  test("an edit that only shows another agent is refused, and leaves the waiting message as it was", async () => {
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+      ...storedChatRunTarget(CODEX),
+    });
+    await queueMessage(threadId, CODEX);
+    const before = await queuedIn(threadId);
+    const messageId = before.at(0)?.id ?? panic("No message was queued");
+    const edit = async (
+      where: Pick<ChatSendRequest, "runTarget" | "shownPlace">,
+    ) =>
+      await answerOverHttp({
+        access: "public",
+        config: replaceQueuedChatMessage.config,
+        run: async () =>
+          await replaceQueuedChatMessage.handler(
+            asTestRaw<Parameters<typeof replaceQueuedChatMessage.handler>[0]>({
+              body: {
+                revision: 0,
+                send: {
+                  message: {
+                    id: messageId,
+                    parts: [{ content: "Run the tests again", type: "text" }],
+                    role: "user",
+                  },
+                  sendMode: CHAT_SEND_MODE.rawOverride,
+                  ...where,
+                },
+              },
+              memberRole: sessionMemberRole("member"),
+              params: { messageId, threadId },
+              recordAuditEvent: async () => undefined,
+              request: new Request("http://localhost/v1/chat"),
+              route: "/v1/chat/threads/:threadId/queue/:messageId",
+              safeDb,
+              session: { activeOrganizationId: ids.orgA },
+              user: { id: ids.userA1 },
+            }),
+          ),
+      });
+
+    const refused = await edit({
+      shownPlace: { kind: "local", harness: "claude-code" },
+    });
+
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({
+      code: CHAT_QUEUE_ERROR_CODE.targetRequired,
+      message: expect.stringContaining("runTarget"),
+    });
+    expect(await queuedIn(threadId)).toEqual(before);
+
+    // Naming the target, as the refusal asks, moves it at no higher level.
+    const claude = { ...CODEX, harness: "claude-code" } as const;
+    const moved = await edit({ runTarget: { ...claude, approvals: "auto" } });
+
+    expect(moved.status).toBe(200);
+    const [after] = await queuedIn(threadId);
+    expect(after?.revision).toBe(1);
+    expect(parseQueuedChatSend(after?.request).runTarget).toEqual(claude);
+  });
+
+  test("the first message queued in a chat decides where the chat runs, as it is queued", async () => {
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+    });
+    await queueMessage(threadId, CODEX);
+    expect(await storedRunTarget(threadId)).toEqual(CODEX);
+
+    // The next one is not the chat's first, though none was sent yet.
+    await queueMessage(threadId, { ...CODEX, approvals: "auto" });
+    expect(await storedRunTarget(threadId)).toEqual(CODEX);
+
+    const { answer, placed } = await sendFromQueue(threadId);
+
+    expect(answer).toBeInstanceOf(Response);
+    expect(placed).toEqual(CODEX);
+    expect(await storedRunTarget(threadId)).toEqual(CODEX);
+  });
+
+  test("only messages bound for the computer wait for it: one shown stella does not, queued before the hold or under it", async () => {
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: "Existing chat",
+      ...storedChatRunTarget(CODEX),
+    });
+    const enqueueShown = async (shownPlace: ChatRunPlace) => {
+      const id = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+      await testDb.transaction(
+        async (tx) =>
+          await enqueueChatMessageOnTx({
+            id,
+            send: {
+              sendMode: CHAT_SEND_MODE.rawOverride,
+              shownPlace,
+              message: {
+                id,
+                role: "user",
+                parts: [{ type: "text", content: "next" }],
+              },
+            },
+            senderUserId: ids.userA1,
+            threadId,
+            tx: testTransaction(tx),
+            uploadedFileIds: [],
+          }),
+      );
+    };
+    const both: ChatRunPlace[] = [
+      { kind: "local", harness: "codex" },
+      { kind: "cloud" },
+    ];
+    for (const place of both) {
+      await enqueueShown(place);
+    }
+    await testDb.transaction(async (tx) => {
+      await holdChatQueueOnTx({
+        hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
+        threadId,
+        tx: testTransaction(tx),
+      });
+    });
+    for (const place of both) {
+      await enqueueShown(place);
+    }
+
+    const waits = await testDb
+      .select({ since: chatQueuedMessages.computerWaitStartedAt })
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, threadId))
+      .orderBy(chatQueuedMessages.position);
+    expect(waits.map(({ since }) => since !== null)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  test("refuses with 403 when desktop AI actions are off instead of holding", async () => {
+    await withComputerOffline(async () => {
+      await testDb
+        .update(organizationSettings)
+        .set({ desktopAIActions: "off" })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+      try {
+        const threadId = newThreadId();
+        const result = await sendMessage.handler(firstSend(threadId, CODEX));
+        expect(result).not.toBeInstanceOf(Response);
+        expect(result).toMatchObject({
+          code: 403,
+          response: { code: CHAT_LOCAL_RUN_REFUSAL.organizationOff },
+        });
+        const queuedRows = await testDb
+          .select({ id: chatQueuedMessages.id })
+          .from(chatQueuedMessages)
+          .where(eq(chatQueuedMessages.threadId, threadId));
+        expect(queuedRows).toHaveLength(0);
+      } finally {
+        await testDb
+          .update(organizationSettings)
+          .set({ desktopAIActions: "preferred" })
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+      }
+    });
+  });
+
+  test("refuses with 409 chat_queued_ahead when unheld messages already wait", async () => {
+    await withComputerOffline(async () => {
+      const threadId = newThreadId();
+      await testDb.insert(chatThreads).values({
+        id: threadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        title: "Existing chat",
+        workspaceId: null,
+        contextMatterIds: [],
+        dataWorkspaceIds: [],
+        chatLocalRunTarget: CODEX,
+      });
+      await testDb.insert(chatQueuedMessages).values({
+        id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+        threadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        position: 1,
+        request: {
+          sendMode: CHAT_SEND_MODE.rawOverride,
+          message: {
+            id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+            role: "user",
+            parts: [{ type: "text", content: "ahead" }],
+          },
+          runTarget: CODEX,
+        },
+        uploadedFileIds: [],
+      });
+
+      const result = await sendMessage.handler(firstSend(threadId, CODEX));
+      expect(result).not.toBeInstanceOf(Response);
+      expect(result).toMatchObject({
+        code: 409,
+        response: { code: CHAT_SEND_QUEUES_INSTEAD_CODE.queuedAhead },
+      });
+    });
   });
 });

@@ -30,6 +30,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { envBase } from "@/api/env-base";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import {
   type ChatSendRequest,
@@ -46,7 +47,11 @@ import deleteThread from "@/api/handlers/chat/threads/delete";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { AUDIT_RESOURCE_TYPE, createAuditRecorder } from "@/api/lib/audit-log";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createAuditRecorder,
+} from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -188,8 +193,11 @@ const userMessage = (
   role: "user",
 });
 
+const LEASE_FILE = { filename: "najem.txt", mimeType: "text/plain" };
+
 const withFile = (
   message: ChatSendRequest["message"],
+  { filename, mimeType }: { filename: string; mimeType: string } = LEASE_FILE,
 ): ChatSendRequest["message"] => ({
   ...message,
   parts: [
@@ -200,11 +208,11 @@ const withFile = (
         type: "url",
         value: toDataUrl(
           new TextEncoder().encode("Nájemce platí měsíčně."),
-          "text/plain",
+          mimeType,
         ),
-        mimeType: "text/plain",
+        mimeType,
       },
-      metadata: { filename: "najem.txt" },
+      metadata: { filename },
     },
   ],
 });
@@ -809,12 +817,30 @@ describe("a refused message leaves its chat's settings as they were", () => {
       code: 409,
       response: await scopeLockedOn(ids.wsA1),
     });
-    expect(
-      fakeS3.requests
-        .slice(uploadsBefore)
-        .some(({ method }) => method === "PUT"),
-    ).toBe(true);
+    const uploadedKeys = fakeS3.requests
+      .slice(uploadsBefore)
+      .flatMap(({ key, method }) => (method === "PUT" ? [key] : []));
+    expect(uploadedKeys).not.toEqual([]);
     expect(await fileCountOf(threadId)).toBe(0);
+    const removals = await testDb
+      .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
+      .from(entityDeletionCleanupRequests);
+    expect(removals.flatMap(({ s3Keys }) => s3Keys)).toEqual(
+      expect.arrayContaining(uploadedKeys),
+    );
+    // The chat stays, so its log says what became of the file.
+    expect(
+      await testDb
+        .select({ id: auditLogs.id })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.action, AUDIT_ACTION.DELETE),
+            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.CHAT_FILE),
+            sql`${auditLogs.metadata} ->> 'threadId' = ${threadId}`,
+          ),
+        ),
+    ).toHaveLength(1);
     expect(await messageIdsOf(threadId)).toEqual(messagesBefore);
     expect(await settingsOf(threadId)).toEqual(storedSettings([]));
     expect(
@@ -872,6 +898,150 @@ describe("a refused message leaves its chat's settings as they were", () => {
     expect(await messageIdsOf(threadId)).toEqual(messagesBefore);
     expect(await settingsOf(threadId)).toEqual(storedSettings([]));
     expect(audited).toEqual([]);
+  });
+});
+
+describe("the first message of a chat that does not exist yet, refused before it is stored", () => {
+  const NO_EXECUTION_FREE = "No execution is free";
+  const refuseAdmission = async () =>
+    Result.err(new HandlerError({ message: NO_EXECUTION_FREE, status: 500 }));
+
+  const chatsStored = async (threadId: SafeId<"chatThread">) =>
+    await testDb.$count(chatThreads, eq(chatThreads.id, threadId));
+
+  /** What happened to the chat itself, as the audit log tells it. */
+  const chatAudit = async (threadId: SafeId<"chatThread">) =>
+    (
+      await testDb
+        .select({ action: auditLogs.action })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.resourceId, threadId),
+            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.CHAT_THREAD),
+          ),
+        )
+        .orderBy(auditLogs.createdAt, auditLogs.id)
+    ).map(({ action }) => action);
+
+  test.each([
+    {
+      dependencies: {},
+      message: "Failed to store chat attachment",
+      name: "when its second file cannot be stored",
+      refuse: () =>
+        fakeS3.failNext({
+          // Not a status the storage client tries again.
+          code: "AccessDenied",
+          keyIncludes: ".csv",
+          method: "PUT",
+          status: 403,
+        }),
+    },
+    {
+      dependencies: { startAdmission: refuseAdmission },
+      message: NO_EXECUTION_FREE,
+      name: "when no execution is free",
+      refuse: () => ({ triggered: true }),
+    },
+  ])(
+    "takes its new chat and files along, says why, and is answered when sent again, $name",
+    async ({ dependencies, message, refuse }) => {
+      const threadId = newThreadId();
+      const question = withFile(withFile(userMessage("Shrň smlouvu")), {
+        filename: "platby.csv",
+        mimeType: "text/csv",
+      });
+      const requestsBefore = fakeS3.requests.length;
+      const refusal = refuse();
+
+      const { result } = await send({
+        dependencies,
+        message: question,
+        threadId,
+      });
+
+      expect(refusal.triggered).toBe(true);
+      expect(result).toMatchObject({ code: 500, response: { message } });
+      expect(await chatsStored(threadId)).toBe(0);
+      expect(await messageIdsOf(threadId)).toEqual([]);
+      expect(await fileCountOf(threadId)).toBe(0);
+      expect(await chatAudit(threadId)).toEqual([
+        AUDIT_ACTION.CREATE,
+        AUDIT_ACTION.DELETE,
+      ]);
+      // Every file that reached the storage is gone from it or named for the
+      // deletion that follows.
+      const leftKeys = fakeS3.requests
+        .slice(requestsBefore)
+        .flatMap(({ key, method }) =>
+          method === "PUT" && fakeS3.objects.has(`${envBase.S3_BUCKET}/${key}`)
+            ? [key]
+            : [],
+        );
+      expect(leftKeys).not.toEqual([]);
+      const removals = await testDb
+        .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
+        .from(entityDeletionCleanupRequests);
+      expect(removals.flatMap(({ s3Keys }) => s3Keys)).toEqual(
+        expect.arrayContaining(leftKeys),
+      );
+
+      const again = await send({ message: question, threadId });
+      expect(again.result).toBeInstanceOf(Response);
+      expect(await messageIdsOf(threadId)).toContain(
+        toSafeId<"chatMessage">(question.id),
+      );
+      expect(await fileCountOf(threadId)).toBe(2);
+    },
+  );
+
+  test("leaves the chat to a message that was stored in it meanwhile", async () => {
+    const threadId = newThreadId();
+    const other = userMessage("A co výpověď?");
+    const { result } = await send({
+      dependencies: {
+        startAdmission: async () => {
+          const stored = await send({ message: other, threadId });
+          expect(stored.result).toBeInstanceOf(Response);
+          return await refuseAdmission();
+        },
+      },
+      message: withFile(userMessage("Shrň nájemní smlouvu")),
+      threadId,
+    });
+
+    expect(result).toMatchObject({ code: 500 });
+    expect(await chatsStored(threadId)).toBe(1);
+    expect(await messageIdsOf(threadId)).toContain(
+      toSafeId<"chatMessage">(other.id),
+    );
+    expect(await fileCountOf(threadId)).toBe(0);
+    expect(await chatAudit(threadId)).not.toContain(AUDIT_ACTION.DELETE);
+  });
+
+  test("leaves the chat to another send that took it over, still without a message", async () => {
+    const threadId = newThreadId();
+    const { result } = await send({
+      dependencies: {
+        startAdmission: async () => {
+          const other = await send({
+            dependencies: { startAdmission: refuseAdmission },
+            message: userMessage("A co výpověď?"),
+            threadId,
+          });
+          expect(other.result).toMatchObject({ code: 500 });
+          return await refuseAdmission();
+        },
+      },
+      message: userMessage("Shrň nájemní smlouvu"),
+      threadId,
+    });
+
+    expect(result).toMatchObject({ code: 500 });
+    expect(await chatsStored(threadId)).toBe(1);
+    expect(await messageIdsOf(threadId)).toEqual([]);
+    expect(await chatAudit(threadId)).toEqual([AUDIT_ACTION.CREATE]);
   });
 });
 

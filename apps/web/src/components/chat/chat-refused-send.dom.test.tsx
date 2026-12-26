@@ -176,6 +176,7 @@ const serve = (history: StoredMessage[]) => {
         id: toSafeId<"chatMessage">(REFUSED_ID),
         position: 1,
         preview: REFUSED_TEXT,
+        refusalCode: null,
         revision: 0,
         runTarget: null,
         senderUserId: "00000000-0000-7000-8000-0000000000d1",

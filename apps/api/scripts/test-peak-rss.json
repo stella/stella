@@ -9349,14 +9349,6 @@
         "job": "measure-3"
       }
     },
-    "src/handlers/chat/send-message-side-effects.test.ts": {
-      "peakMb": 288,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
-      }
-    },
     "src/handlers/chat/send-message-skill-continuation.integration.test.ts": {
       "peakMb": 1266,
       "baselineMb": 217,
@@ -16005,20 +15997,12 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/workspaces/duplicate-commit.db.test.ts": {
+    "src/handlers/workspaces/duplicate.db.test.ts": {
       "peakMb": 987,
       "baselineMb": 204,
       "source": {
         "runId": "51597768751",
         "job": "measure-3"
-      }
-    },
-    "src/handlers/workspaces/duplicate.test.ts": {
-      "peakMb": 342,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
       }
     },
     "src/handlers/workspaces/get.test.ts": {
@@ -18459,14 +18443,6 @@
       "source": {
         "runId": "51597768751",
         "job": "measure-3"
-      }
-    },
-    "src/lib/billing/vat-rates.test.ts": {
-      "peakMb": 336,
-      "baselineMb": 223,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-1"
       }
     },
     "src/lib/brand-invariants.test.ts": {
@@ -39661,7 +39637,7 @@
         "job": "measure-1"
       }
     },
-    "src/tests/workflows/style-sets.create.test.ts": {
+    "src/tests/workflows/style-sets.create.postgres.test.ts": {
       "peakMb": 988,
       "baselineMb": 217,
       "source": {
@@ -39677,7 +39653,7 @@
         "job": "measure-3"
       }
     },
-    "src/tests/workflows/style-sets.from-editor.create.test.ts": {
+    "src/tests/workflows/style-sets.from-editor.create.postgres.test.ts": {
       "peakMb": 986,
       "baselineMb": 223,
       "source": {
@@ -39837,7 +39813,7 @@
         "job": "measure-2"
       }
     },
-    "src/tests/workflows/templates.clauses.link.test.ts": {
+    "src/tests/workflows/templates.clauses.link.postgres.test.ts": {
       "peakMb": 990,
       "baselineMb": 204,
       "source": {
@@ -39861,7 +39837,7 @@
         "job": "measure-2"
       }
     },
-    "src/tests/workflows/templates.create.test.ts": {
+    "src/tests/workflows/templates.create.postgres.test.ts": {
       "peakMb": 995,
       "baselineMb": 204,
       "source": {
@@ -39901,7 +39877,7 @@
         "job": "measure-1"
       }
     },
-    "src/tests/workflows/templates.fills.create.test.ts": {
+    "src/tests/workflows/templates.fills.create.postgres.test.ts": {
       "peakMb": 1026,
       "baselineMb": 217,
       "source": {

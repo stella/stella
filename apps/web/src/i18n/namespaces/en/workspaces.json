@@ -343,7 +343,6 @@
         "assignedOnly": "Only the people assigned to this matter can open it."
       },
       "description": "Everyone who can open this matter will be able to read the files here, even people SharePoint does not let open them.",
-      "more": "and {count, plural, one {# other person} other {# other people}}",
       "readers": "Besides you:",
       "title": "Who will be able to read these files?"
     },
@@ -562,6 +561,7 @@
     "hardDeadlineOverdue": "Hard deadline overdue",
     "linkEntity": "Link item",
     "linkedEntities": "Linked items",
+    "markDone": "Mark as done",
     "myTasksTitle": "My tasks",
     "myWorkTitle": "My work",
     "newDeadline": "New deadline",
@@ -1100,6 +1100,7 @@
         "title": "What do you want to keep track of?"
       }
     },
+    "matterActions": "Matter actions",
     "matterInfo": "Matter info",
     "mattersCount": "{count, plural, one {# matter} other {# matters}}",
     "members": {
@@ -1176,9 +1177,7 @@
           "team": "Matter team"
         },
         "list": {
-          "actor": "Actor",
-          "dateTime": "Date and time",
-          "provenance": "Origin"
+          "actor": "Actor"
         },
         "loading": "Loading…",
         "provenance": {
@@ -1232,13 +1231,12 @@
       "askAboutMatter": "Ask about this matter",
       "matterDetails": "Matter details",
       "membersCount": "{count, plural, one {# member} other {# members}}",
-      "nextDeadline": "Next deadline",
+      "noRecentDocuments": "No document has changed lately",
       "noUpcomingTasks": "No upcoming tasks",
-      "openTasks": "Open agenda",
       "recentActivity": "Recent activity",
+      "runningWorkflows": "{count, plural, one {# workflow running} other {# workflows running}}",
       "timeAndTeam": "Time & Team",
       "timeThisWeek": "Time this week",
-      "totalDocuments": "Total documents",
       "totalItems": "Items",
       "totalThisWeek": "Total this week",
       "upcomingTasks": "Upcoming agenda"

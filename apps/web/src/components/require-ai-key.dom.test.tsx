@@ -147,6 +147,11 @@ globalThis.fetch = Object.assign(
           instanceProvisioned: false,
           decisionInstanceProvisioned: false,
           verificationDecisionModel: { enabled: false, available: false },
+          lawSuggestions: {
+            enabled: false,
+            available: false,
+            usedUpToday: null,
+          },
         } satisfies OrganizationAIConfig);
       }
       return configStatus === 200
@@ -155,6 +160,11 @@ globalThis.fetch = Object.assign(
             instanceProvisioned: false,
             decisionInstanceProvisioned: false,
             verificationDecisionModel: { enabled: false, available: false },
+            lawSuggestions: {
+              enabled: false,
+              available: false,
+              usedUpToday: null,
+            },
             providerDefaultModels: [],
             defaultModels: {
               chat: null,
@@ -1211,7 +1221,10 @@ const CanaryComposer = ({
           models={null}
           sendGate={sendGate}
           variant="large"
-          reservedCommands={{ hasPersistedThread: false }}
+          reservedCommands={{
+            hasSentMessages: false,
+            hasSentOrQueuedMessages: false,
+          }}
           onSubmit={async (draft) => {
             if (!(await sendGate.ensureAvailable())) {
               return CHAT_SEND_KEPT;

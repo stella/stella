@@ -21,7 +21,7 @@ import { detached } from "@/lib/detached";
 
 type ChatTitleSuggestButtonProps = {
   usedAnonymization: boolean;
-  hasMessages: boolean;
+  hasSentMessages: boolean;
   isPending: boolean;
   /**
    * Fires on `click`, so keyboard activation works too. `onMouseDown` calls
@@ -41,7 +41,7 @@ type ChatTitleSuggestButtonProps = {
  */
 export const ChatTitleSuggestButton = ({
   usedAnonymization,
-  hasMessages,
+  hasSentMessages,
   isPending,
   onTrigger,
   className,
@@ -49,7 +49,7 @@ export const ChatTitleSuggestButton = ({
   const t = useTranslations();
 
   let label = t("chat.suggestTitle");
-  if (!hasMessages) {
+  if (!hasSentMessages) {
     label = t("chat.renameUnavailableEmptyThread");
   }
   if (usedAnonymization) {
@@ -63,7 +63,7 @@ export const ChatTitleSuggestButton = ({
     <Button
       aria-label={label}
       className={cn("shrink-0", className)}
-      disabled={usedAnonymization || !hasMessages || isPending}
+      disabled={usedAnonymization || !hasSentMessages || isPending}
       disabledReason={label}
       onClick={onTrigger}
       onMouseDown={(event) => {
@@ -103,8 +103,8 @@ type ChatTitleRenameProps = {
   title: string;
   /** Whether any persisted turn in this thread used anonymization. */
   usedAnonymization: boolean;
-  /** Whether the thread has at least one persisted message; gates the wand. */
-  hasMessages: boolean;
+  /** Whether a message of the thread was sent; gates the wand. */
+  hasSentMessages: boolean;
   /**
    * Whether this instance consumes `/rename-chat` requests from the command
    * store. Exactly one mounted instance per thread may own the command (the
@@ -148,7 +148,7 @@ const ChatTitleRenameSession = ({
   threadRef,
   title,
   usedAnonymization,
-  hasMessages,
+  hasSentMessages,
   ownsRenameCommand,
   renderView,
   inputClassName,
@@ -207,7 +207,7 @@ const ChatTitleRenameSession = ({
     // suggestions (server-enforced with a 403), and a message-less thread
     // has nothing to summarize. Open the plain editor instead of firing a
     // doomed request; the disabled wand inside it explains why.
-    if (usedAnonymization || !hasMessages) {
+    if (usedAnonymization || !hasSentMessages) {
       return;
     }
     detached(suggestIntoDraft(), "chat-title-rename.suggest-into-draft");
@@ -250,7 +250,7 @@ const ChatTitleRenameSession = ({
           inputAriaLabel={t("common.name")}
           action={
             <ChatTitleSuggestButton
-              hasMessages={hasMessages}
+              hasSentMessages={hasSentMessages}
               isPending={isSuggesting}
               onTrigger={() => {
                 detached(

@@ -42,6 +42,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
     "Account-owned export ledger: an organization audit archive belongs to the requesting account and keeps no reference to the organization.",
   organization_settings:
     "Keep operator settings. The sweep clears document designs and uploaded stationery separately.",
+  agent_skill_law_call_days:
+    "Daily spending limit: a reset must not hand out the day's model calls again.",
   sso_provider: "Sign-in configuration set by operators, not reviewer content.",
   organization_sso_policy:
     "Sign-in policy set by operators, not reviewer content.",

@@ -148,6 +148,7 @@ import {
   useSuggestedSkills,
 } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
+import { holdQueryRead } from "@/lib/react-query";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -314,6 +315,7 @@ export const ChatThreadPage = ({
       threadRef,
       stored: { type: "items", items: data },
       queryKey: threadQueryOptions.queryKey,
+      holdRead: (client) => holdQueryRead(threadQueryOptions, client),
     }),
   );
   const { getRunTarget } = composerModels;
@@ -388,6 +390,9 @@ export const ChatThreadPage = ({
     startUserMessageEdit,
     holdQueueForMessageEdit,
     editUserMessage,
+    hasSentMessages,
+    hasSentOrQueuedMessages,
+    isEmptyChat,
     handleAlwaysAllow,
     handleApproveForRun,
     handleCreateDocumentResolve,
@@ -420,6 +425,7 @@ export const ChatThreadPage = ({
       usageLimit.handle(nextError);
     },
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
     workspaceId,
   });
@@ -659,7 +665,7 @@ export const ChatThreadPage = ({
         },
         "rename-chat": (args) => {
           controller.setContent(composerText(""));
-          if (messages.length === 0) {
+          if (!hasSentOrQueuedMessages) {
             stellaToast.add({
               title: t("chat.renameUnavailableEmptyThread"),
               type: "info",
@@ -676,7 +682,7 @@ export const ChatThreadPage = ({
         },
         "make-skill": (args) => {
           controller.setContent(composerText(""));
-          if (messages.length === 0) {
+          if (!hasSentMessages) {
             stellaToast.add({
               title: t("chat.makeSkill.emptyThread"),
               type: "info",
@@ -859,7 +865,7 @@ export const ChatThreadPage = ({
                     />
                   ))}
                   <NewChatButton
-                    hasMessages={messages.length > 0}
+                    hasSentOrQueuedMessages={hasSentOrQueuedMessages}
                     threadRef={threadRef}
                   />
                 </ChromeHeaderActions>
@@ -876,7 +882,7 @@ export const ChatThreadPage = ({
                   key={threadRef.threadId}
                 >
                   <ConversationContent className={CHAT_THREAD_TRANSCRIPT_CLASS}>
-                    {messages.length === 0 && !isGenerating && !error ? (
+                    {isEmptyChat && !isGenerating && !error ? (
                       <div className="m-auto flex w-full max-w-md flex-col gap-6 px-4">
                         {activeSkill ? (
                           <ChatActiveSkillIntro
@@ -1107,7 +1113,8 @@ export const ChatThreadPage = ({
                       mcpOrganizationId={ownerOnly(activeOrganizationId)}
                       models={composerModels.models}
                       reservedCommands={{
-                        hasPersistedThread: messages.length > 0,
+                        hasSentMessages,
+                        hasSentOrQueuedMessages,
                       }}
                       skillChat={{
                         contextMatterIds: selectedContextMatterIds,
@@ -1294,16 +1301,16 @@ const useChatWebSearchSeed = ({
 };
 
 const NewChatButton = ({
-  hasMessages,
+  hasSentOrQueuedMessages,
   threadRef,
 }: {
-  hasMessages: boolean;
+  hasSentOrQueuedMessages: boolean;
   threadRef: ChatThreadRef;
 }) => {
   const t = useTranslations();
   // Empty draft? Stay put. Otherwise spawn a fresh thread via the
   // /chat/new (or workspace-scoped) redirect helper.
-  if (!hasMessages) {
+  if (!hasSentOrQueuedMessages) {
     return (
       <Button
         disabled

@@ -280,7 +280,8 @@ import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatQueueView } from "@/features/chat/chat-queue";
 import {
-  CHAT_QUEUE_HOLD_NOTICE_KEYS,
+  chatQueueHoldNoticeKey,
+  queuedMessageNoticeKey,
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
 import {
@@ -2589,6 +2590,14 @@ const QueuedUserMessages = ({
   // Send now over a turn that waits on the member ends what it waits on:
   // the member confirms it first.
   const [confirming, setConfirming] = useState<string | null>(null);
+  const rightsOf = (senderUserId: string) =>
+    viewer === undefined
+      ? { sendNow: true, edit: true, move: true, remove: true }
+      : queuedMessageRights({
+          seat: viewer.seat,
+          senderUserId,
+          viewerUserId: viewer.userId,
+        });
   const sendNow = (id: string) => {
     if (actions.sendNow(id) === "confirm") {
       setConfirming(id);
@@ -2633,7 +2642,13 @@ const QueuedUserMessages = ({
         <p className="min-w-0 flex-1" role="status">
           {hold === null
             ? t("chat.queuedNotice")
-            : t(CHAT_QUEUE_HOLD_NOTICE_KEYS[hold.reason])}
+            : t(
+                chatQueueHoldNoticeKey({
+                  hold,
+                  items,
+                  maySend: (senderUserId) => rightsOf(senderUserId).sendNow,
+                }),
+              )}
         </p>
         <Button
           className="shrink-0"
@@ -2654,18 +2669,14 @@ const QueuedUserMessages = ({
           id: queued.id,
           items,
         });
-        const refused =
-          hold?.reason === "send-refused" && hold.queuedMessageId === queued.id;
         // In a shared chat each waiting message shows who queued it, and
         // only what the API lets this member do with it is offered.
-        const rights =
-          viewer === undefined
-            ? { sendNow: true, edit: true, move: true, remove: true }
-            : queuedMessageRights({
-                seat: viewer.seat,
-                senderUserId: queued.senderUserId,
-                viewerUserId: viewer.userId,
-              });
+        const rights = rightsOf(queued.senderUserId);
+        const notice = queuedMessageNoticeKey({
+          hold,
+          item: queued,
+          maySend: rights.sendNow,
+        });
         const sender =
           viewer === undefined ? null : viewer.senderOf(queued.senderUserId);
         const itemActions: EntityAction[] = [
@@ -2746,9 +2757,9 @@ const QueuedUserMessages = ({
                       })}
                     </span>
                   )}
-                  {refused && (
+                  {notice !== null && (
                     <span className="text-destructive text-xs">
-                      {t("chat.queue.notSent")}
+                      {t(notice)}
                     </span>
                   )}
                 </MessageContent>

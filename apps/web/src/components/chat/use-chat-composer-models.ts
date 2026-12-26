@@ -5,7 +5,6 @@ import {
   hashKey,
   type QueryClient,
   type QueryKey,
-  QueryObserver,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -63,7 +62,7 @@ import { newChatRunTarget } from "@/features/chat/new-chat-target.logic";
 import {
   applyChatModelChange,
   localRunnersOptions,
-  removeUnshownDraftStarts,
+  refreshUnshownChatStarts,
 } from "@/features/chat/queries";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import {
@@ -100,12 +99,16 @@ type StoredChatModelsView =
 
 type ComposerRunOn = "choice" | "cloud_only";
 
+type HoldRead = (queryClient: QueryClient) => () => void;
+
 type UseChatComposerModelsOptions = {
   activeOrganizationId: string;
   threadRef: ChatThreadRef;
   stored: StoredChatModelsView;
   /** The cache entry `stored` was read from; every stored write lands there. */
   queryKey: DataTag<QueryKey, StoredChatModels, Error>;
+  /** Holds that entry while a send waits on it (`holdQueryRead`). */
+  holdRead: HoldRead;
   /**
    * `cloud_only` for a surface whose turns need tools only stella's own
    * models drive in this page (the file chat's review queue): its menu offers
@@ -180,7 +183,14 @@ type ThreadChoice = {
   owner: ComposerChoiceOwner<ModelPersistError>;
   /** The cache entry its page last read it from. */
   queryKey: UseChatComposerModelsOptions["queryKey"];
-  start: ThreadStart;
+  /**
+   * Where its turns start, by `read`, the chat as the cache holds it. What
+   * shows, picks or sends a place asks here, so all compose on one start; the
+   * start kept so far is nobody else's to read.
+   */
+  startFor: (read: StoredChatModels | undefined) => ThreadStart;
+  /** Keeps the start `read` decides, once that is up to date. */
+  keepStart: (read: StoredChatModels | undefined) => void;
   /** The wait for the read that decides the start, shared by all who need it. */
   reading: Promise<boolean> | null;
   /** Starts the turns where the member picked, with no choice to store it in. */
@@ -200,25 +210,6 @@ const withinStartWait = async <T>(
   const outcome = await Promise.race([read, elapsed.promise]);
   clearTimeout(timer);
   return outcome;
-};
-
-/**
- * Keeps a chat's stored choice in the cache, and its read under way, while a
- * send waits on them, also when the composer shows another chat meanwhile: a
- * read nobody observes is cancelled.
- */
-const holdQuery = (
-  queryClient: QueryClient,
-  queryKey: QueryKey,
-): (() => void) => {
-  const query = queryClient.getQueryCache().find({ queryKey, exact: true });
-  return query === undefined
-    ? () => undefined
-    : new QueryObserver(queryClient, {
-        ...query.options,
-        queryKey,
-        enabled: false,
-      }).subscribe(() => undefined);
 };
 
 /** The start as decided, read when a send or a pick happens. */
@@ -350,8 +341,7 @@ const isPlaceRead = ({
 type StoredChoiceShownOptions = {
   queryClient: QueryClient;
   queryKey: DataTag<QueryKey, StoredChatModels, Error>;
-  runOn: ComposerRunOn;
-  start: ThreadStart;
+  startFor: ThreadChoice["startFor"];
   threadRef: ChatThreadRef;
 };
 
@@ -359,15 +349,14 @@ type StoredChoiceShownOptions = {
 const storedChoiceShown = ({
   queryClient,
   queryKey,
-  runOn,
-  start,
+  startFor,
   threadRef,
 }: StoredChoiceShownOptions): ComposerChoice | null => {
   const read = queryClient.getQueryData(queryKey);
   return read === undefined
     ? null
     : choiceOf(read, {
-        start: startAsRead({ read, runOn, start }),
+        start: startFor(read),
         anonymized: getChatSendMode(threadRef) === CHAT_SEND_MODE.anonymized,
       });
 };
@@ -389,11 +378,14 @@ const createThreadChoice = ({
   runOn,
   threadRef,
 }: CreateThreadChoiceOptions): ThreadChoice => {
+  let kept: ThreadStart = { type: "undecided" };
+  const startFor: ThreadChoice["startFor"] = (read) =>
+    startAsRead({ read, runOn, start: kept });
   const created: ThreadChoice = {
     owner: createComposerChoice<ModelPersistError>({
       write: async (choice) => await writeChatThreadModel(threadRef, choice),
       stored: (choice) => {
-        created.start = { type: "stored" };
+        kept = { type: "stored" };
         applyChatModelChange({
           ...choice,
           queryClient,
@@ -417,14 +409,16 @@ const createThreadChoice = ({
             }),
         }),
       failed,
-      shown: () =>
-        storedChoiceShown({ ...created, queryClient, runOn, threadRef }),
+      shown: () => storedChoiceShown({ ...created, queryClient, threadRef }),
     }),
     queryKey,
-    start: { type: "undecided" },
+    startFor,
+    keepStart: (read) => {
+      kept = startFor(read);
+    },
     reading: null,
     startOn: (target) => {
-      created.start = { type: "picked", target };
+      kept = { type: "picked", target };
     },
   };
   return created;
@@ -446,6 +440,7 @@ const startAsRead = ({
 
 type ChatSendWaitOptions = {
   activeOrganizationId: string;
+  holdRead: HoldRead;
   queryClient: QueryClient;
   queryKey: DataTag<QueryKey, StoredChatModels, Error>;
   threadRef: ChatThreadRef;
@@ -462,6 +457,7 @@ type ChatSendWaitOptions = {
  */
 const chatSendWait = ({
   activeOrganizationId,
+  holdRead,
   queryClient,
   queryKey,
   runOn,
@@ -479,7 +475,7 @@ const chatSendWait = ({
       targetOf(
         {
           owner,
-          start: startAsRead({ read, runOn, start: thread.start }),
+          start: thread.startFor(read),
           anonymized: getChatSendMode(threadRef) === CHAT_SEND_MODE.anonymized,
         },
         read,
@@ -489,13 +485,17 @@ const chatSendWait = ({
       ),
     );
   };
-  const isStartKnown = () =>
-    runOn === "cloud_only" ||
-    isPlaceRead({
-      desired: owner.desired(),
-      start: thread.start,
-      stored: queryClient.getQueryData(queryKey),
-    });
+  const isStartKnown = () => {
+    const stored = queryClient.getQueryData(queryKey);
+    return (
+      runOn === "cloud_only" ||
+      isPlaceRead({
+        desired: owner.desired(),
+        start: thread.startFor(stored),
+        stored,
+      })
+    );
+  };
   const isStartUnreadable = () =>
     !isStartKnown() && queryClient.getQueryState(queryKey)?.status === "error";
   const readStart = async (): Promise<boolean> => {
@@ -547,7 +547,7 @@ const chatSendWait = ({
         ? target
         : await settle();
     };
-    const release = holdQuery(queryClient, queryKey);
+    const release = holdRead(queryClient);
     return await settle().finally(release);
   };
   return {
@@ -595,6 +595,7 @@ export const useChatComposerModels = ({
   threadRef,
   stored: storedView,
   queryKey,
+  holdRead,
   runOn = "choice",
 }: UseChatComposerModelsOptions): ChatComposerModels => {
   const t = useTranslations();
@@ -623,9 +624,14 @@ export const useChatComposerModels = ({
       return created;
     })();
   thread.queryKey = queryKey;
-  thread.start = startAsRead({ read: stored, runOn, start: thread.start });
+  const start = thread.startFor(stored);
+  // A read from before something it depends on changed is on its way again:
+  // it is shown until then, and the new one decides.
+  if (queryClient.getQueryState(queryKey)?.isInvalidated !== true) {
+    thread.keepStart(stored);
+  }
   const anonymized = useChatAnonymized(threadRef);
-  const passedOver = passedOverComputer(thread.start);
+  const passedOver = passedOverComputer(start);
   const runnersView = queryView(
     useQuery({
       ...localRunnersOptions(activeOrganizationId),
@@ -641,21 +647,22 @@ export const useChatComposerModels = ({
     desired ??
     (stored === undefined
       ? undefined
-      : choiceOf(stored, { start: thread.start, anonymized }));
+      : choiceOf(stored, { start, anonymized }));
   // Before the first read the row shows no place, with its menus and model
   // chip pending, and a send waits for that read (`awaitRunTarget`).
   const choiceTarget = useEffectiveRunTarget(
     activeOrganizationId,
     runOn === "choice"
-      ? targetOf({ owner, start: thread.start, anonymized }, stored)
+      ? targetOf({ owner, start, anonymized }, stored)
       : undefined,
   );
-  const placeOfChoice = isPlaceRead({ desired, start: thread.start, stored })
+  const placeOfChoice = isPlaceRead({ desired, start, stored })
     ? choiceTarget
     : null;
   const runTarget = runOn === "choice" ? placeOfChoice : CHAT_CLOUD_RUN_TARGET;
   const sendWait = chatSendWait({
     activeOrganizationId,
+    holdRead,
     queryClient,
     queryKey,
     runOn,
@@ -723,7 +730,7 @@ export const useChatComposerModels = ({
     const current = queryClient.getQueryData(queryKey);
     if (current !== undefined) {
       owner.pick(
-        choiceOf(current, { start: thread.start, anonymized }),
+        choiceOf(current, { start: thread.startFor(current), anonymized }),
         change,
       );
       return;
@@ -740,9 +747,12 @@ export const useChatComposerModels = ({
     });
     if (update !== null) {
       detached(rememberLastRunOn(update), "chat-composer.remember-run-on");
-      // A draft read before this pick, and shown by no composer
+      // A new chat read before this pick, and shown by no composer
       // now, starts from it when it is opened again.
-      removeUnshownDraftStarts(queryClient, activeOrganizationId);
+      detached(
+        refreshUnshownChatStarts(queryClient, activeOrganizationId),
+        "chat-composer.refresh-starts",
+      );
     }
     // Picking the member's computer while none is connected
     // opens stella desktop now, so it is ready by the send.

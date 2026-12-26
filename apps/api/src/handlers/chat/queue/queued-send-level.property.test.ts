@@ -29,7 +29,10 @@ import { assertProperty } from "@stll/property-testing";
 
 import { queuedSendBody } from "@/api/handlers/chat/queue/chat-queue-drain";
 import { createSafeId } from "@/api/lib/branded-types";
-import { queuedTurnRunTarget } from "@/api/lib/chat/run-target";
+import {
+  editedQueuedPlace,
+  queuedTurnRunTarget,
+} from "@/api/lib/chat/run-target";
 
 const LEVELS = DESKTOP_RUNNER_APPROVAL_MODES;
 const rank = (level: DesktopRunnerApprovalMode) => LEVELS.indexOf(level);
@@ -62,8 +65,8 @@ const targetArb: fc.Arbitrary<ChatRunTarget> = fc.oneof(cloudArb, localArb);
 
 /** What the client queued: the web names a target, the phone shows a place. */
 type Queued = {
-  runTarget?: ChatRunTarget;
-  shownPlace?: ChatRunPlace;
+  runTarget?: ChatRunTarget | undefined;
+  shownPlace?: ChatRunPlace | undefined;
   consult?: ChatConsultRequest;
   runMode?: ChatRunMode;
 };
@@ -281,5 +284,63 @@ test("a queued message names nothing for its chat to store", async () => {
       expect(forwardedProps).not.toHaveProperty("runTarget");
       expect(forwardedProps).not.toHaveProperty("shownPlace");
     }),
+  );
+});
+
+test("an edited message keeps the place it does not name again, and never runs above any level it was stored or edited with", async () => {
+  await assertProperty(
+    "queued-send-level: an edit raises no level",
+    fc.asyncProperty(
+      queuedArb,
+      fc.array(queuedArb, { maxLength: 4 }),
+      settingsArb,
+      async (queued, edits, now) => {
+        let row = queued;
+        const named = [queued.runTarget?.approvals];
+        for (const edited of edits) {
+          const before = row;
+          const outcome = editedQueuedPlace({ edited, stored: before });
+          if (outcome.type === "target-required") {
+            // Only a target could say what the message may do there.
+            const { runTarget: kept } = before;
+            const { runTarget, shownPlace } = edited;
+            expect(runTarget).toBeUndefined();
+            expect(shownPlace?.kind).toBe("local");
+            expect(
+              kept !== undefined &&
+                shownPlace !== undefined &&
+                !runsInPlace(kept, shownPlace),
+            ).toBe(true);
+            continue;
+          }
+          row = { ...edited, ...outcome.place };
+          named.push(edited.runTarget?.approvals);
+          expect(
+            before.runTarget === undefined || row.runTarget !== undefined,
+          ).toBe(true);
+          if (
+            edited.runTarget === undefined &&
+            edited.shownPlace === undefined &&
+            edited.consult === undefined &&
+            edited.runMode === undefined
+          ) {
+            expect(row.runTarget).toEqual(before.runTarget);
+            expect(row.shownPlace).toEqual(
+              before.runTarget === undefined ? before.shownPlace : undefined,
+            );
+          }
+        }
+        const placed = (await place(row, now)).unwrap();
+        if (placed.type === "placed") {
+          const within = [
+            now.thread.approvals,
+            ...named.filter((level) => level !== undefined),
+          ];
+          expect(
+            rank(placed.placement.runTarget.approvals),
+          ).toBeLessThanOrEqual(Math.min(...within.map(rank)));
+        }
+      },
+    ),
   );
 });

@@ -322,6 +322,8 @@ type UseChatSessionOptions = {
    * the page does.
    */
   sendGate: Pick<ChatSendGate, "awaitPlace">;
+  /** Whether the server stores the thread, as its last read said. */
+  threadExists: boolean;
   threadRef: ChatThreadRef;
   /** Where the conversation is shown; every send is timed under it. */
   timingSurface: ChatTimingSurface;
@@ -537,6 +539,7 @@ export const useChatSession = ({
   onError,
   playbookPane,
   sendGate,
+  threadExists,
   threadRef,
   timingSurface,
   workspaceId,
@@ -964,8 +967,9 @@ export const useChatSession = ({
 
   // The chat's queue is the server's: it sends the first message as the
   // member once the turn has ended and nothing holds it. Read for a thread
-  // the server stores (one with messages), and again on every queue change
-  // and every turn's start or end (the user stream).
+  // the server stores, also one without messages (its first one may wait
+  // here), and again on every queue change and every turn's start or end (the
+  // user stream).
   const queueThread = useMemo(
     () => ({
       activeOrganizationId: organizationId,
@@ -977,12 +981,18 @@ export const useChatSession = ({
   const chatQueueView = queryView(
     useQuery({
       ...chatQueueOptions(queueThread),
-      enabled: messages.length > 0,
+      enabled: threadExists || messages.length > 0,
     }),
   );
   useQueryViewError(chatQueueView, "useChatSession:queue");
   const chatQueue: ChatQueue =
     chatQueueView.type === "items" ? chatQueueView.items : EMPTY_CHAT_QUEUE;
+  /** Whether the chat holds a message that was sent: something to read, name
+   *  the chat after or learn from. */
+  const hasSentMessages = messages.length > 0;
+  /** Whether the chat was begun: a message was sent, or still waits in the
+   *  queue. */
+  const hasSentOrQueuedMessages = hasSentMessages || chatQueue.items.length > 0;
   /** The queue as last read, for decisions made in event handlers. */
   const readQueue = useCallback(
     (): ChatQueue =>
@@ -995,6 +1005,22 @@ export const useChatSession = ({
       queryKey: chatQueueOptions(queueThread).queryKey,
     });
   }, [queryClient, queueThread]);
+  /**
+   * Read the queue now, also before the page has seen the thread stored. The
+   * member is told when that fails: a message of theirs may wait unseen.
+   */
+  const readQueueAgain = useCallback(async () => {
+    const read = await Result.tryPromise(
+      async () =>
+        await queryClient.query({
+          ...chatQueueOptions(queueThread),
+          staleTime: 0,
+        }),
+    );
+    if (Result.isError(read)) {
+      notifyUserError(read.error, t("common.loadFailed"));
+    }
+  }, [queryClient, queueThread, t]);
   const draftManager = useOptionalChatEditorManager();
   /** Queued messages this page removed (or handed to a turn): their leaving
    *  the queue is no turn the server started. */
@@ -1156,7 +1182,9 @@ export const useChatSession = ({
     }
     detached(
       (async () => {
-        const settled = await settleRouteHandoff(chat, handoff);
+        const settled = await settleRouteHandoff(chat, handoff, {
+          readQueue: readQueueAgain,
+        });
         if (settled.type === "sent") {
           return;
         }
@@ -1165,7 +1193,7 @@ export const useChatSession = ({
       })(),
       "use-chat-session.settle-route-handoff",
     );
-  }, [chat, notifySendRefused, restoreIntoComposer]);
+  }, [chat, notifySendRefused, readQueueAgain, restoreIntoComposer]);
 
   /**
    * Queue `message` at the end of the chat's queue, as it would be sent now
@@ -1473,6 +1501,12 @@ export const useChatSession = ({
       if (acceptance.status === "accepted") {
         return CHAT_SEND_SENT;
       }
+      if (acceptance.status === "queued") {
+        // The queue first: the message is on screen throughout.
+        await readQueueAgain();
+        await showStoredChatThread(sender, shownBefore);
+        return CHAT_SEND_SENT;
+      }
       if (acceptance.status === "not_started") {
         // Nothing of it was shown or posted: the request the page was still
         // busy with goes first, and the queue sends this one after it.
@@ -1500,6 +1534,7 @@ export const useChatSession = ({
       notifyReplyKept,
       notifySendRefused,
       notifySteerRefused,
+      readQueueAgain,
       readThreadSend,
       steerQueuedMessage,
       t,
@@ -2188,7 +2223,10 @@ export const useChatSession = ({
             buildEditedUserMessage({ edit, messageId }),
             { ...options, timingSurface },
           );
-          if (acceptance.status === "accepted") {
+          if (
+            acceptance.status === "accepted" ||
+            acceptance.status === "queued"
+          ) {
             // The edit's acceptance released the queue: nothing to resume.
             editPauseRef.current.paused = false;
             return { type: "accepted" };
@@ -2868,6 +2906,12 @@ export const useChatSession = ({
     refreshAnswers,
     error,
     messages,
+    hasSentMessages,
+    hasSentOrQueuedMessages,
+    /** Nothing was sent here yet; false while the queue is still read. */
+    isEmptyChat:
+      !hasSentOrQueuedMessages &&
+      !(threadExists && chatQueueView.type === "pending"),
     loadOlder,
     olderPages,
     olderCursor,

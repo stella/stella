@@ -6,7 +6,6 @@ import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { startRefusalFailure } from "@/api/handlers/chat/local-run-chunks";
 import type { SessionMemberCaller } from "@/api/lib/auth";
 import { readChatLastRunOn } from "@/api/lib/chat/last-run-on";
-import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import { agentOnComputer } from "@/api/lib/chat/new-chat-start";
 import {
   queuedTurnRunTarget,
@@ -17,7 +16,7 @@ import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 
 type PlaceQueuedSendOptions = Pick<
   Parameters<typeof queuedTurnRunTarget>[0],
-  "send" | "shownPlace" | "thread"
+  "readApprovalCeiling" | "send" | "shownPlace" | "thread"
 > & {
   caller: Pick<SessionMemberCaller, "featureAccessSnapshot" | "safeDb">;
   owner: RunOwner;
@@ -27,7 +26,7 @@ type PlaceQueuedSendOptions = Pick<
 };
 
 /** Where a queued message runs now, or why it cannot go there. */
-type QueuedSendPlace =
+export type QueuedSendPlace =
   | { type: "placed"; placement: TurnPlacement }
   /** No connected computer has reported the agent it was shown. */
   | { type: "computer-away" }
@@ -60,8 +59,6 @@ export const placeQueuedSend = async ({
           agentOnComputer({ desktopId, harness, lastChoice, runners }),
         );
       }),
-    readApprovalCeiling: async () =>
-      await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),
   });
   return placed.map((place): QueuedSendPlace => {
     if (place.type === "placed") {

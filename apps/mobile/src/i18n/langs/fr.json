@@ -316,6 +316,7 @@
       "edit": "Modifier",
       "held": {
         "computer-away": "En attente de votre ordinateur : les messages en file d’attente partent dès qu’il se connecte.",
+        "computer_away_expired": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Reprenez la file pour réessayer.",
         "member": "File d’attente en pause.",
         "send-refused": "File d’attente en pause : le premier message n’a pas pu être envoyé. Modifiez-le ou retirez-le, puis reprenez.",
         "turn-failed": "File d’attente en pause : la dernière réponse a échoué. Reprenez pour envoyer le message suivant.",
@@ -326,6 +327,7 @@
       "moveUp": "Monter",
       "noLongerQueued": "Ce message n’est plus dans la file d’attente.",
       "notSent": "Envoi impossible",
+      "notSentComputerAway": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Choisissez « Envoyer maintenant » pour réessayer.",
       "notice": "En file d’attente : envoi à la fin de la réponse en cours",
       "pause": "Mettre la file en pause",
       "prompt": "Envoyer quand l’agent aura terminé",

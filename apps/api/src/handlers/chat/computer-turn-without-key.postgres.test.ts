@@ -872,23 +872,44 @@ describe.skipIf(!runPostgresTests)(
       ]);
     });
 
-    test("says that no computer took it, not that a key is missing, when the computer is gone", async () => {
+    test("waits for the computer, not refused for a missing key, when the computer is gone", async () => {
       const member = await signInMember();
       const threadId = createSafeId<"chatThread">();
+      const question = "When does the lease end?";
 
-      await sendAnswered(member, {
+      const response = await send(member, {
         threadId,
-        text: "When does the lease end?",
+        text: question,
         runTarget: CODEX,
       });
-
-      const [question, answer] = await reload(member, threadId);
-      expect(question?.role).toBe("user");
-      expect(answer?.metadata?.turnOutcome).toMatchObject({
-        type: "failed",
-        error: "local_runner_no_computer",
+      expect(response.status, await response.clone().text()).toBe(202);
+      expect(await response.json()).toMatchObject({
+        queued: true,
+        item: { position: 1, preview: question, refusalCode: null },
+        hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
       });
-      expect((await storedRows(member)).turns).toEqual([{ status: "failed" }]);
+      // It is no message of the chat yet, and no turn ran or failed.
+      expect(await reload(member, threadId)).toEqual([]);
+      expect(await storedRows(member)).toMatchObject({
+        threads: [{ id: threadId }],
+        messages: 0,
+        turns: [],
+      });
+
+      // Once the computer is there, it is answered as it was sent.
+      const computer = await connectComputer(member);
+      const stopSender = startChatQueueSender();
+      try {
+        ringChatQueue(threadId);
+        await computer.answerNextRun("The lease ends on 30 April 2027.");
+        await turnsAnswered(member, 1);
+      } finally {
+        stopSender();
+      }
+      expect(transcript(await reload(member, threadId))).toEqual([
+        { role: "user", text: question },
+        { role: "assistant", text: "The lease ends on 30 April 2027." },
+      ]);
     });
 
     test.each<{ runsOn: ChatRunTarget }>([

@@ -95,6 +95,7 @@ export const ReasonField = ({
           {missing && <FieldError match>{t("avt.reason.required")}</FieldError>}
           <div className="flex items-center gap-1.5">
             <Button
+              enterSends={draft.text.trim() !== ""}
               disabled={disabled || draft.saving}
               disabledReason={
                 draft.saving

@@ -1,7 +1,7 @@
 import { constraintRepairs } from "./constraint-repairs";
 import type { OnlineConstraintValidation } from "./online-ddl";
 
-const INTRODUCED_BY = "20261225210351_chat_turn_placed_approvals";
+const INTRODUCED_BY = "20261226001613_chat_turn_placed_approvals";
 
 /** Added NOT VALID with its nullable column, so every stored row fits it. */
 export const CHAT_TURN_PLACED_APPROVALS_CONSTRAINTS = [

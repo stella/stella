@@ -932,7 +932,7 @@ mechanics, and similar), not gaps in coverage.
 | Reason | Count |
 | --- | --- |
 | account_lifecycle | 8 |
-| agent_autonomy_ceiling | 4 |
+| agent_autonomy_ceiling | 5 |
 | assistant_chat | 31 |
 | auth_plumbing | 69 |
 | billing_ui | 1 |
@@ -953,5 +953,5 @@ mechanics, and similar), not gaps in coverage.
 | search_ui | 28 |
 | session_token_exchange | 27 |
 | ui_navigation_state | 16 |
-| upload_mechanics | 40 |
+| upload_mechanics | 41 |
 | url_preview | 2 |

@@ -3,6 +3,8 @@ import { panic } from "better-result";
 import { CHAT_SEND_MODE, type ChatSendMode } from "@stll/anonymize-chat";
 import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import {
+  CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
@@ -261,6 +263,63 @@ export const CHAT_QUEUE_HOLD_NOTICE_KEYS = {
   "usage-limit": "chat.queue.heldUsageLimit",
   "computer-away": "chat.queue.heldComputerAway",
 } as const satisfies Record<ChatQueueHoldReason, TranslationKey>;
+
+/**
+ * What the queue banner says for a hold. It speaks of the member's computer
+ * and of Resume only where one of the expired messages is theirs to send, and
+ * of the first message only where the refused one is first; else it says that
+ * the queue is paused, and the message concerned is marked.
+ */
+export const chatQueueHoldNoticeKey = ({
+  hold,
+  items,
+  maySend,
+}: {
+  hold: NonNullable<ChatQueue["hold"]>;
+  items: readonly Pick<ChatQueueItem, "id" | "senderUserId">[];
+  /** Whether the member sends what `senderUserId` queued. */
+  maySend: (senderUserId: string) => boolean;
+}): TranslationKey => {
+  if (hold.reason !== CHAT_QUEUE_HOLD_REASON.sendRefused) {
+    return CHAT_QUEUE_HOLD_NOTICE_KEYS[hold.reason];
+  }
+  if (hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired) {
+    return items.some(({ senderUserId }) => maySend(senderUserId))
+      ? "chat.queue.heldComputerAwayExpired"
+      : CHAT_QUEUE_HOLD_NOTICE_KEYS.member;
+  }
+  return items.at(0)?.id === hold.queuedMessageId
+    ? CHAT_QUEUE_HOLD_NOTICE_KEYS["send-refused"]
+    : CHAT_QUEUE_HOLD_NOTICE_KEYS.member;
+};
+
+/**
+ * What a queued message says of itself when it does not go in its turn; null
+ * for one that waits like any other. One that waited out its time for the
+ * computer says so beside messages that still go, whose notice is the
+ * queue's; where the queue's notice says it already, or the message is not
+ * the member's to send, the mark is short.
+ */
+export const queuedMessageNoticeKey = ({
+  hold,
+  item,
+  maySend,
+}: {
+  hold: ChatQueue["hold"];
+  item: Pick<ChatQueueItem, "id" | "refusalCode">;
+  maySend: boolean;
+}): TranslationKey | null => {
+  const isShort =
+    !maySend ||
+    hold?.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired;
+  if (item.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired) {
+    return isShort ? "chat.queue.notSent" : "chat.queue.notSentComputerAway";
+  }
+  return hold?.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
+    hold.queuedMessageId === item.id
+    ? "chat.queue.notSent"
+    : null;
+};
 
 /**
  * Whether the server refused a sent message so that it is queued instead: a

@@ -9,6 +9,7 @@ import {
   type ChatLastRunOnUpdate,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import { Temporal } from "@stll/time";
 
 import { getTranslator } from "@/i18n/translator";
 import { browserStorage } from "@/lib/account/browser-storage";
@@ -115,35 +116,66 @@ export const rememberLastRunOn = async (
 
 const BROWSER_CHOICES_KEY = "stella.chat.runOnPreference";
 const browserChoicesSchema = v.object({
-  state: v.object({ byOrganization: v.record(v.string(), v.unknown()) }),
+  state: v.object({
+    byOrganization: v.record(v.string(), v.unknown()),
+    /** When a choice's hand-over last failed, by its organization. */
+    handOverFailedAt: v.optional(v.record(v.string(), v.number()), {}),
+  }),
 });
+type BrowserChoices = v.InferOutput<typeof browserChoicesSchema>["state"];
 
 /** Every organization's choice in this browser, of the member signed in. */
-const readBrowserChoices = (): Record<string, unknown> => {
+const readBrowserChoices = (): BrowserChoices => {
   const parsed = v.safeParse(
     v.pipe(v.string(), v.parseJson(), browserChoicesSchema),
     browserStorage("local")?.getItem(userStorageKey(BROWSER_CHOICES_KEY)),
   );
-  return parsed.success ? parsed.output.state.byOrganization : {};
+  return parsed.success
+    ? parsed.output.state
+    : { byOrganization: {}, handOverFailedAt: {} };
+};
+
+const writeBrowserChoices = (state: BrowserChoices) => {
+  browserStorage("local")?.setItem(
+    userStorageKey(BROWSER_CHOICES_KEY),
+    JSON.stringify({ state, version: 1 }),
+  );
 };
 
 /** Drops one organization's choice; another's still waits for its own chat. */
 const forgetBrowserChoice = (organizationId: string) => {
-  const storage = browserStorage("local");
-  const key = userStorageKey(BROWSER_CHOICES_KEY);
-  const { [organizationId]: _handedOver, ...others } = readBrowserChoices();
-  if (Object.keys(others).length === 0) {
-    storage?.removeItem(key);
+  const choices = readBrowserChoices();
+  const { [organizationId]: _handedOver, ...byOrganization } =
+    choices.byOrganization;
+  if (Object.keys(byOrganization).length === 0) {
+    browserStorage("local")?.removeItem(userStorageKey(BROWSER_CHOICES_KEY));
     return;
   }
-  storage?.setItem(
-    key,
-    JSON.stringify({ state: { byOrganization: others }, version: 1 }),
-  );
+  const { [organizationId]: _failedAt, ...handOverFailedAt } =
+    choices.handOverFailedAt;
+  writeBrowserChoices({ byOrganization, handOverFailedAt });
 };
 
-/** Whether a hand-over failed since the page was opened. */
-let handOverFailed = false;
+/** Keeps with a choice that its hand-over failed; one gone since needs none. */
+const markHandOverFailed = (organizationId: string) => {
+  const choices = readBrowserChoices();
+  if (choices.byOrganization[organizationId] === undefined) {
+    return;
+  }
+  writeBrowserChoices({
+    ...choices,
+    handOverFailedAt: {
+      ...choices.handOverFailedAt,
+      [organizationId]: Temporal.Now.instant().epochMilliseconds,
+    },
+  });
+};
+
+/** Whether it failed since this page was opened: a later page waits again. */
+const handOverFailedOnThisPage = (organizationId: string): boolean => {
+  const failedAt = readBrowserChoices().handOverFailedAt[organizationId];
+  return failedAt !== undefined && failedAt >= performance.timeOrigin;
+};
 
 /**
  * A choice this browser remembered before the server kept them goes to the
@@ -157,7 +189,7 @@ const handOverBrowserChoice = async (organizationId: string) => {
   const owner = storageOwner();
   const remembered = v.safeParse(
     chatLastRunOnSchema,
-    readBrowserChoices()[organizationId],
+    readBrowserChoices().byOrganization[organizationId],
   );
   if (remembered.success) {
     const stored = await store({
@@ -165,7 +197,9 @@ const handOverBrowserChoice = async (organizationId: string) => {
       origin: CHAT_LAST_RUN_ON_ORIGIN.browser,
     });
     if (Result.isError(stored)) {
-      handOverFailed = true;
+      if (isCurrentStorageOwner(owner)) {
+        markHandOverFailed(organizationId);
+      }
       getAnalytics().captureError(stored.error, {
         fingerprintKey: "chat:hand-over-run-on",
         scope: { type: "handler", handlerId: "chat:hand-over-run-on" },
@@ -184,17 +218,19 @@ const handOverBrowserChoice = async (organizationId: string) => {
  * to the server; `null` when the server holds it already. It never fails:
  * everything that asks where a new chat starts waits for it, and the chat
  * opens either way. A hand-over that failed once on this page is tried again
- * beside the next chat, which no longer waits for it.
+ * beside that member's next chat in the organization, which no longer waits.
  */
 export const unsettledLastRunOn = (
   organizationId: string,
 ): (() => Promise<void>) | null =>
-  storing === null && readBrowserChoices()[organizationId] === undefined
+  storing === null &&
+  readBrowserChoices().byOrganization[organizationId] === undefined
     ? null
     : async () => {
         await storing;
+        const failedBefore = handOverFailedOnThisPage(organizationId);
         const handedOver = handOverBrowserChoice(organizationId);
-        if (handOverFailed) {
+        if (failedBefore) {
           detached(handedOver, "last-run-on.hand-over");
           return;
         }

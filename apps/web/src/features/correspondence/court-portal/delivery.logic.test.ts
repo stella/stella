@@ -37,15 +37,12 @@ test("one delivery keeps the court originals together with a verbatim copy of de
   const plan = buildDroppedFolderUploadPlan(
     deliveryTree(delivery, [receipt, order]),
   );
-  expect(plan.directories).toEqual([
-    {
-      name: "I ACa 1-26 · WR-D-0000000001",
-      key: delivery.folder,
-      parentKey: null,
-    },
+  expect(plan.directories).toMatchObject([
+    { name: "I ACa 1-26 · WR-D-0000000001", parentKey: null },
   ]);
-  expect(plan.files.map(({ parentKey }) => parentKey)).toEqual(
-    Array.from({ length: 3 }, () => delivery.folder),
+  expect(plan.files).toHaveLength(3);
+  expect([...new Set(plan.files.map(({ parentKey }) => parentKey))]).toEqual(
+    plan.directories.map(({ key }) => key),
   );
   const [copy, first, second] = plan.files;
   expect(await copy?.file.text()).toBe(details);

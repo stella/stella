@@ -130,6 +130,16 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-chat-queued-messages-computer-wait",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-chat-turn-placed-approvals-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-chat-turns-handed-over-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3133,12 +3143,22 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-chat-queued-messages-computer-wait",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-chat-run-text-boundaries",
     "lifecycle": "finalized",
     "type": "repairs"
   },
   {
     "id": "repairs-chat-turn-ordinal-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-turn-placed-approvals-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
   },
