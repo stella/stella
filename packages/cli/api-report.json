@@ -248,7 +248,6 @@
         "./capabilities/lists.graph.nodes.list.json",
         "./capabilities/lists.graph.paths.list.json",
         "./capabilities/lists.items.activity.list.json",
-        "./capabilities/lists.items.comments.create.json",
         "./capabilities/lists.items.fact-details.update.json",
         "./capabilities/lists.items.list.json",
         "./capabilities/lists.items.reviews.update.json",

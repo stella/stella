@@ -391,7 +391,6 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `lists.graph.nodes.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists graph-nodes-list` | `GET /v1/lists/:workspaceId/graph/nodes` |
 | `lists.graph.paths.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists graph-paths-list` | `GET /v1/lists/:workspaceId/graph/paths` |
 | `lists.items.activity.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-activity-list` | `GET /v1/lists/:workspaceId/:listId/items/:itemEntityId/activity` |
-| `lists.items.comments.create` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-comments-create` | `POST /v1/lists/:workspaceId/item-comments` |
 | `lists.items.fact-details.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-fact-details-update` | `PUT /v1/lists/:workspaceId/item-fact-details` |
 | `lists.items.list` | read | stella:read | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-list` | `GET /v1/lists/:workspaceId/:listId/items` |
 | `lists.items.reviews.update` | write | stella:matters_write | FEATURE_LEGAL_LISTS | generic invoke → `stella capability lists items-reviews-update` | `POST /v1/lists/:workspaceId/item-reviews` |

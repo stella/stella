@@ -18,6 +18,7 @@ import {
   entityVersions,
   flowDefinitions,
   flowRuns,
+  legalListItemComments,
   legalListItems,
   legalLists,
   mcpConnectors,
@@ -35,7 +36,6 @@ import {
   markRlsDatabase,
 } from "@/api/db/scoped";
 import { env } from "@/api/env";
-import createItemComment from "@/api/handlers/lists/items/comments/create";
 import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
 import addAssignee from "@/api/handlers/tasks/assignees/add";
 import createTaskComment from "@/api/handlers/tasks/comments/create";
@@ -456,26 +456,25 @@ test("a colleague a comment mentions is told later, once", async () => {
     addedBy: ids.userA1,
   });
 
-  const comment = await withLostCommitEffects(
-    async () =>
-      await createItemComment.handler(
-        createTestHandlerContext<
-          Parameters<typeof createItemComment.handler>[0]
-        >({
-          ...member(),
-          body: {
-            listId,
-            itemEntityId,
-            body: `@${colleague.email} prosím ověřit datum`,
-          },
-        }),
-      ),
-  );
-  expect(comment).toEqual({ id: expect.any(String) });
-  if (!("id" in comment)) {
-    return panic("The comment was refused", comment);
-  }
-  const commentId = comment.id;
+  const commentId = createSafeId<"legalListItemComment">();
+  const owe = async () =>
+    await testDb.transaction(async (tx) => {
+      await oweWork(testTransaction(tx), {
+        kind: "list_comment_mention",
+        sourceId: commentId,
+        organizationId: ids.orgA,
+        payload: { commentId, workspaceId: ids.wsA1 },
+      });
+    });
+  await testDb.insert(legalListItemComments).values({
+    id: commentId,
+    workspaceId: ids.wsA1,
+    listId,
+    itemEntityId,
+    body: `@${colleague.email} prosím ověřit datum`,
+    authorId: ids.userA1,
+  });
+  await owe();
   const told = async () =>
     await testDb
       .select({ userId: notifications.userId, kind: notifications.kind })
@@ -489,17 +488,9 @@ test("a colleague a comment mentions is told later, once", async () => {
   expect(await owed(commentId)).toEqual([]);
 
   // The process ended after the notification and before the row was removed.
-  await testDb.transaction(async (tx) => {
-    await oweWork(testTransaction(tx), {
-      kind: "list_comment_mention",
-      sourceId: commentId,
-      organizationId: ids.orgA,
-      payload: { commentId, workspaceId: ids.wsA1 },
-    });
-  });
+  await owe();
   await runDue();
   expect(await told()).toHaveLength(1);
-  return undefined;
 });
 
 test("a colleague made the assignee is told later, once, unless it was taken back", async () => {
