@@ -8,6 +8,7 @@ import {
   CHAT_TRANSPORT_ERROR_CODE,
 } from "@stll/anonymize-chat";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -366,6 +367,7 @@ describe("a turn's settlement count", () => {
         unwrap(
           await claimChatTurnForExecution({
             acceptedTurnId: null,
+            runTarget: CHAT_CLOUD_RUN_TARGET,
             continuationInteraction: interaction,
             incomingMessageId: checkpoint.id,
             incomingMessageRole: "assistant",

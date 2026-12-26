@@ -116,9 +116,11 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 /**
  * The queue sends a message as the member who queued it. One queued without
  * a target (the phone names only the place it showed) runs where its thread
- * runs, with the thread's settings of now: on the thread's computer, waiting
- * for it while it is away, never on stella's own models by default. Once the
- * thread moved, it runs in the place its member was shown, at Ask at most.
+ * runs: on the thread's computer, waiting for it while it is away, never on
+ * stella's own models by default. Once the thread moved, it runs in the place
+ * its member was shown, at Ask at most. One that names its target (the web's)
+ * keeps to it. None runs above the level it was accepted at, and a thread or
+ * limit lowered since lowers it. Neither changes what the thread stores.
  */
 
 // The sender reads the queue and proves the member through the root pool, so
@@ -820,6 +822,71 @@ if (!databaseUrl || !enabled) {
       },
     );
 
+    test.each(
+      (["target", "place", "nothing"] as const).flatMap((said) => [
+        { said, change: "raised", from: CODEX, to: "full_auto" as const },
+        {
+          said,
+          change: "lowered",
+          from: { ...CODEX, approvals: "full_auto" } as const,
+          to: "ask" as const,
+        },
+        {
+          said,
+          change: "raised on stella",
+          from: chatCloudRunTarget("ask"),
+          to: "full_auto" as const,
+        },
+      ]),
+    )(
+      "a message queued with $said of its place in a chat $change since runs at the lower level",
+      async ({ from, said, to }) => {
+        const fixture = await seedThread(from);
+        const raisedOrLowered: ChatRunTarget = { ...from, approvals: to };
+        try {
+          await enqueue(
+            fixture,
+            said === "target" ? from : undefined,
+            said === "place" ? { shownPlace: chatRunPlaceOf(from) } : {},
+          );
+          await moveThread(fixture.threadId, raisedOrLowered);
+          const { drainer, sent } = drainerWith(ROUTED, [
+            reporting(READY_CODEX),
+          ]);
+
+          await drainer.drain(fixture.threadId);
+
+          expect(sent).toEqual([
+            { named: undefined, placed: { ...from, approvals: "ask" } },
+          ]);
+          expect(await storedTargetOf(fixture.threadId)).toEqual(
+            raisedOrLowered,
+          );
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
+
+    test("a message stored without a level runs at Ask at most", async () => {
+      const picked: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+      const fixture = await seedThread(picked);
+      try {
+        await enqueue(fixture, picked);
+        await db
+          .update(chatQueuedMessages)
+          .set({ acceptedApprovals: null })
+          .where(eq(chatQueuedMessages.threadId, fixture.threadId));
+        const { drainer, sent } = drainerWith(ROUTED, [reporting(READY_CODEX)]);
+
+        await drainer.drain(fixture.threadId);
+
+        expect(sent).toEqual([{ named: undefined, placed: CODEX }]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
     test("a message shown its thread's place runs within the limit the organization lowered meanwhile", async () => {
       const picked: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
       const fixture = await seedThread(picked);
@@ -842,6 +909,77 @@ if (!databaseUrl || !enabled) {
         await fixture.cleanUp();
       }
     });
+
+    test.each<{
+      name: string;
+      named: ChatRunTarget;
+      thread: ChatRunTarget;
+      limit: ChatLocalRunApprovalCeiling;
+      placed: ChatRunTarget;
+    }>([
+      {
+        name: "the level its chat was lowered to",
+        named: { ...CODEX, approvals: "full_auto" },
+        thread: CODEX,
+        limit: "full_auto",
+        placed: CODEX,
+      },
+      {
+        name: "the level its chat on stella was lowered to",
+        named: chatCloudRunTarget("full_auto"),
+        thread: chatCloudRunTarget("ask"),
+        limit: "full_auto",
+        placed: chatCloudRunTarget("ask"),
+      },
+      {
+        name: "the level it names, in a chat raised since",
+        named: CODEX,
+        thread: { ...CODEX, approvals: "full_auto" },
+        limit: "full_auto",
+        placed: CODEX,
+      },
+      {
+        name: "the limit the organization lowered",
+        named: { ...CODEX, approvals: "full_auto" },
+        thread: { ...CODEX, approvals: "full_auto" },
+        limit: "ask",
+        placed: CODEX,
+      },
+      {
+        name: "Ask, with the model it names, in a chat that moved",
+        named: { ...CODEX, model: "gpt-5", approvals: "full_auto" },
+        thread: chatCloudRunTarget("full_auto"),
+        limit: "full_auto",
+        placed: { ...CODEX, model: "gpt-5" },
+      },
+    ])(
+      "a message that names its target runs there at $name",
+      async ({ limit, named, placed, thread }) => {
+        const fixture = await seedThread(named);
+        try {
+          await enqueue(fixture, named);
+          await moveThread(fixture.threadId, thread);
+          await db
+            .update(organizationSettings)
+            .set({ localRunMaxApprovalMode: limit })
+            .where(
+              eq(organizationSettings.organizationId, fixture.organizationId),
+            );
+          const { drainer, sent } = drainerWith(ROUTED, [
+            reporting(READY_CODEX),
+          ]);
+
+          await drainer.drain(fixture.threadId);
+
+          // The send is given no target it would store on the thread.
+          expect(sent).toEqual([{ named: undefined, placed }]);
+          expect(await holdOf(fixture.threadId)).toBeUndefined();
+          expect(await storedTargetOf(fixture.threadId)).toEqual(thread);
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
 
     test.each<{
       shown: ChatRunTarget;
@@ -942,6 +1080,137 @@ if (!databaseUrl || !enabled) {
         }
       },
     );
+
+    test("a message that names its target and shows its place still runs at its chat's level", async () => {
+      const named: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+      const fixture = await seedThread(named);
+      try {
+        await enqueue(fixture, named, { shownPlace: chatRunPlaceOf(named) });
+        await moveThread(fixture.threadId, CODEX);
+        const { drainer, sent } = drainerWith(ROUTED, [reporting(READY_CODEX)]);
+
+        await drainer.drain(fixture.threadId);
+
+        // The send names neither, so nothing of them is stored on the thread.
+        expect(sent).toEqual([{ named: undefined, placed: CODEX }]);
+        expect(await storedTargetOf(fixture.threadId)).toEqual(CODEX);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a message for a linked folder runs at a level the folder's computer offers", async () => {
+      const folderComputer = reporting({
+        ...READY_CODEX,
+        approvalModes: ["plan", "ask"],
+      });
+      const named: ChatRunTarget = {
+        ...CODEX,
+        approvals: "full_auto",
+        folder: {
+          desktopId: folderComputer.desktopId,
+          linkId: Bun.randomUUIDv7(),
+          name: "Lease",
+        },
+      };
+      const fixture = await seedThread(named);
+      try {
+        await enqueue(fixture, named);
+        await moveThread(fixture.threadId, { ...named, approvals: "auto" });
+        const { drainer, sent } = drainerWith(ROUTED, [
+          reporting({ ...READY_CODEX, approvalModes: ["auto"] }),
+          folderComputer,
+        ]);
+
+        await drainer.drain(fixture.threadId);
+
+        expect(sent).toEqual([
+          { named: undefined, placed: { ...named, approvals: "ask" } },
+        ]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a message the lowered limit refuses is placed again within it", async () => {
+      const named: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+      const fixture = await seedThread(named);
+      const placedTargets: ChatRunTarget[] = [];
+      let redrain: Promise<void> | undefined;
+      const drainer = createChatQueueDrainer({
+        send: asTestRaw<ChatQueueDrainDependencies["send"]>(
+          async (context: {
+            session: {
+              serverStartedTurn: { placement: { runTarget: ChatRunTarget } };
+            };
+          }) => {
+            placedTargets.push(
+              context.session.serverStartedTurn.placement.runTarget,
+            );
+            if (placedTargets.length > 1) {
+              return new Response(null);
+            }
+            await db
+              .update(organizationSettings)
+              .set({ localRunMaxApprovalMode: "ask" })
+              .where(
+                eq(organizationSettings.organizationId, fixture.organizationId),
+              );
+            return status(403, {
+              code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
+              message: "above the limit",
+            });
+          },
+        ),
+        routeLocalRun: async () => await Promise.resolve(Result.ok(ROUTED)),
+        readMemberRunners: async () =>
+          await Promise.resolve(Result.ok([reporting(READY_CODEX)])),
+        signal: new AbortController().signal,
+      });
+      const stopBell = answerChatQueueDoorbell((threadId) => {
+        redrain = drainer.drain(threadId);
+      });
+      try {
+        await enqueue(fixture, named);
+        await drainer.drain(fixture.threadId);
+        await redrain;
+        expect(placedTargets).toEqual([named, CODEX]);
+        expect(await holdOf(fixture.threadId)).toBeUndefined();
+      } finally {
+        await redrain;
+        stopBell();
+        await fixture.cleanUp();
+      }
+    });
+
+    test("a message that names an agent offering no level its chat allows is held with that reason", async () => {
+      const fixture = await seedThread(CODEX);
+      try {
+        await enqueue(fixture, CODEX);
+        await moveThread(fixture.threadId, chatCloudRunTarget("plan"));
+        const { drainer, sent } = drainerWith(ROUTED, [reporting(READY_CODEX)]);
+
+        await drainer.drain(fixture.threadId);
+
+        expect(sent).toEqual([]);
+        expect(
+          await db
+            .select({
+              reason: chatQueueHolds.reason,
+              refusalCode: chatQueueHolds.refusalCode,
+            })
+            .from(chatQueueHolds)
+            .where(eq(chatQueueHolds.threadId, fixture.threadId)),
+        ).toEqual([
+          {
+            reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+            refusalCode: AI_FAILURE_CODES.local_runner_approvals_unavailable,
+          },
+        ]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
 
     test("a message shown an agent no computer reports waits for one, off its thread's place", async () => {
       const fixture = await seedThread(CODEX);

@@ -998,6 +998,7 @@ describe("a thread's stored run target", () => {
           for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
             const place = (
               await queuedTurnRunTarget({
+                accepted: "full_auto",
                 readAgentOnComputer: async () =>
                   await Promise.resolve(
                     Result.ok({
@@ -1041,8 +1042,8 @@ describe("a thread's stored run target", () => {
     }
   });
 
-  test("a queued message that names its target, or is a consult, is placed as a send", async () => {
-    for (const send of [{ runTarget: LOCAL }, { consult: CONSULT }, SANDBOX]) {
+  test("a queued consult or agent sandbox message is placed as a send", async () => {
+    for (const send of [{ consult: CONSULT }, SANDBOX]) {
       const turn = {
         readApprovalCeiling: async () =>
           await Promise.resolve(Result.ok("ask" as const)),
@@ -1051,6 +1052,7 @@ describe("a thread's stored run target", () => {
       } as const;
       const queued = (
         await queuedTurnRunTarget({
+          accepted: "full_auto",
           ...turn,
           readAgentOnComputer: () => panic("Its shown place decides nothing"),
           shownPlace: chatRunPlaceOf(CHAT_CLOUD_RUN_TARGET),
@@ -1070,6 +1072,7 @@ describe("a thread's stored run target", () => {
     ) =>
       (
         await queuedTurnRunTarget({
+          accepted: "full_auto",
           readAgentOnComputer: async () =>
             await Promise.resolve(Result.ok(found)),
           readApprovalCeiling: () => panic("Nothing to hold to a ceiling"),
