@@ -92,7 +92,10 @@ testRlsWriteWorkflow(
         refused: input("lawyer", "missing"),
         refusal: {
           code: 400,
-          response: { message: "Unknown built-in report template: missing" },
+          response: {
+            code: "validation_error",
+            message: "Unknown built-in report template: missing",
+          },
         },
         retry: () => input("lawyer"),
         replay: "stored-response",
