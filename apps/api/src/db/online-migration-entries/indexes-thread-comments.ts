@@ -4,14 +4,14 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 // is deleted.
 export default {
   id: "indexes-thread-comments",
-  introducedBy: "20261226110000_thread_comments",
+  introducedBy: "20261226130615_thread_comments",
   lifecycle: "pending",
   type: "indexes",
   values: [
     {
       createSql: `CREATE INDEX CONCURRENTLY "comments_thread_id_idx" ON public."comments" USING btree ("thread_id", "id")`,
       definitionBody: `ON public.comments USING btree (thread_id, id)`,
-      introducedBy: "20261226110000_thread_comments",
+      introducedBy: "20261226130615_thread_comments",
       isUnique: false,
       name: "comments_thread_id_idx",
       tableName: "comments",
