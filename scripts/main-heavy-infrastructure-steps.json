@@ -1115,6 +1115,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Checkout",
+      "Check desktop workspace formatting",
       "Clippy",
       "Fetch Rust dependencies",
       "Install the Vulkan SDK",

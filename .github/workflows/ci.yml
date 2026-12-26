@@ -6797,7 +6797,7 @@ jobs:
         with:
           toolchain: 1.100.1
           targets: ${{ matrix.target }}
-          components: clippy
+          components: clippy,rustfmt
 
       # desktop-rust-tests saves this cache on main. desktop-rust-lint never
       # runs in the main suites, so it restores the same one: Clippy reuses the
@@ -6976,6 +6976,9 @@ jobs:
       - *desktop_rust_cache
       - *desktop_rust_fetch
       - *desktop_vulkan_sdk
+      - name: Check desktop workspace formatting
+        shell: pwsh
+        run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --all -- --check
       - name: Clippy
         shell: pwsh
         run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features dev-runner-stand-in --target ${{ matrix.target }} --frozen -- -D warnings

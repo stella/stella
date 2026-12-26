@@ -2,7 +2,7 @@
 # Run after prepare-wasm-rust.sh. Keep path dependencies outside the lint scope.
 set -euo pipefail
 
-locks=$(git ls-files 'packages/*/Cargo.lock')
+locks=$(bun scripts/ci/wasm-locks.ts)
 [[ -n $locks ]]
 while IFS= read -r lock; do
   (

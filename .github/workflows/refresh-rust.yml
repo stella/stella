@@ -16,6 +16,15 @@ defaults:
   run:
     shell: bash
 
+env:
+  GIT_CONFIG_COUNT: "3"
+  GIT_CONFIG_KEY_0: maintenance.auto
+  GIT_CONFIG_VALUE_0: "false"
+  GIT_CONFIG_KEY_1: gc.auto
+  GIT_CONFIG_VALUE_1: "0"
+  GIT_CONFIG_KEY_2: gc.autoDetach
+  GIT_CONFIG_VALUE_2: "false"
+
 jobs:
   refresh:
     if: github.repository == 'stella/stella' && github.ref == 'refs/heads/main'
@@ -25,14 +34,6 @@ jobs:
       fail-fast: false
       matrix:
         input: [toolchain, pdf]
-    env:
-      GIT_CONFIG_COUNT: "3"
-      GIT_CONFIG_KEY_0: maintenance.auto
-      GIT_CONFIG_VALUE_0: "false"
-      GIT_CONFIG_KEY_1: gc.auto
-      GIT_CONFIG_VALUE_1: "0"
-      GIT_CONFIG_KEY_2: gc.autoDetach
-      GIT_CONFIG_VALUE_2: "false"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,6 +94,10 @@ jobs:
           bash scripts/retry.sh bun ci --ignore-scripts
           bash scripts/retry.sh bash packages/scan-engine/scripts/wasm-toolchain.sh
           bash scripts/retry.sh bash scripts/ci/prepare-wasm-rust.sh
+
+      - name: Configure flaky-test quarantine
+        if: steps.inputs.outputs.changed == 'true'
+        uses: ./.github/actions/flaky-test-quarantine
 
       - name: Verify the pins and rebuild affected bindings
         if: steps.inputs.outputs.changed == 'true'

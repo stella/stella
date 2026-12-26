@@ -1784,6 +1784,7 @@ export const OUTPUT_RULES = {
           "packages/recording-wasm/*",
           "packages/pdf-engine/*",
           "scripts/ci/prepare-wasm-rust.sh",
+          "scripts/ci/wasm-locks.ts",
           "scripts/ci/wasm-rust.sh",
           ".cargo/config.toml",
           "apps/api/src/lib/files/pdf-signing/fonts/DejaVuSans.ttf",

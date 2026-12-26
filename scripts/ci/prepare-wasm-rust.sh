@@ -21,7 +21,7 @@ prepare_pdf pdf-engine
 prepare_pdf pdf-engine/editor
 case ${1:-prepare} in
   prepare)
-    locks=$(git ls-files 'packages/*/Cargo.lock')
+    locks=$(bun scripts/ci/wasm-locks.ts)
     [[ -n $locks ]]
     while IFS= read -r lock; do
       cargo fetch --locked --manifest-path "${lock%/*}/Cargo.toml"
