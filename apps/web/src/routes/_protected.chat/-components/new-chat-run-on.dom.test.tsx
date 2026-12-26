@@ -477,6 +477,9 @@ const serve = ({
       if (/\/chat\/threads\/[^/]+\/suggested-prompts$/u.test(pathname)) {
         return Response.json({ prompts: [] });
       }
+      if (/\/chat\/threads\/[^/]+\/comments$/u.test(pathname)) {
+        return Response.json({ items: [], nextCursor: null });
+      }
       if (/\/chat\/threads\/[^/]+\/background-tasks$/u.test(pathname)) {
         return Response.json({ count: 0 });
       }

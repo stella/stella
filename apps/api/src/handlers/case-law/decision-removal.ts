@@ -199,6 +199,12 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
       "A tenant's copy names the decision without a foreign key, so no delete reaches it: the row and its content stay, read as withdrawn through the recorded removal.",
   })),
   {
+    table: "case_law_reread_items",
+    type: "kept",
+    reason:
+      "Listed decision ids in sealed re-read runs outlive a deleted decision without a foreign key; a trigger clears kept prior_state on delete.",
+  },
+  {
     table: "case_law_held_decision_attachments",
     type: "refused-while-present",
     reason:

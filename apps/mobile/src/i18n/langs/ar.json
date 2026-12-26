@@ -54,6 +54,17 @@
     "attachment": "مرفق",
     "attachmentReading": "جارٍ التجهيز…",
     "attachmentUploading": "جارٍ الرفع…",
+    "comments": {
+      "cannotOpenYet": "{names}: لا وصول إلى هذه الدردشة بعد.",
+      "earlierVersion": "تعليقات على نسخة سابقة من الإجابة",
+      "mentionNotReader": "لا يمكن ذكر إلا من يستطيع فتح هذه الدردشة بالفعل. أزل الاسم وحاول مرة أخرى.",
+      "messageGone": "لم تعد هذه الرسالة موجودة في الدردشة.",
+      "notSharedYet": "لم تتم المشاركة بعد",
+      "onlyPeople": "يراها الأشخاص فقط.",
+      "reply": "رد",
+      "shareAndComment": "مشاركة للعرض والتعليق",
+      "shareExplained": "المشاركة تُظهر الدردشة كاملة، والرسائل اللاحقة أيضًا. ويتوقف الذكاء الاصطناعي هنا عن استخدام ذاكرتك الشخصية وموصّلاتك."
+    },
     "composerMenu": "فتح قائمة المرفقات والأدوات",
     "composerPlaceholder": "اسأل stella",
     "dictate": "إملاء",
@@ -617,6 +628,10 @@
       "light": "المظهر: فاتح",
       "system": "المظهر: تلقائي"
     },
+    "comments": {
+      "gone": "لم يعد هذا التعليق موجودًا في المستند.",
+      "notTold": "تعذّر إشعار الأشخاص المذكورين في التعليق."
+    },
     "details": "التفاصيل",
     "edit": {
       "cancel": "إبقاء الوضع الحالي",
@@ -1059,6 +1074,8 @@
     "empty": "لا توجد إشعارات بعد",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi>: تعليق جديد في دردشة",
+      "chatShared": "<bdi>{actorName}</bdi>: مشاركة دردشة معك",
       "comment": "<bdi>{actorName}</bdi>: تعليق جديد على مهمة",
       "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
       "flowRunCompleted": "اكتمل مسار العمل <bdi>{flowName}</bdi>",
@@ -1082,6 +1099,14 @@
         "announcement": {
           "description": "عندما تنشر مؤسستك إعلانًا.",
           "title": "الإعلانات"
+        },
+        "chatComment": {
+          "description": "عندما يعلّق أحد في دردشتك أو بعد تعليقك في دردشة مشتركة.",
+          "title": "التعليقات في الدردشات"
+        },
+        "chatShared": {
+          "description": "عندما يشارك أحد دردشة معك بالاسم.",
+          "title": "الدردشات المشتركة معك"
         },
         "comment": {
           "description": "عندما يعلّق أحد على مهمتك أو على مهمة علّقت عليها.",

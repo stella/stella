@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { matchesTimeZone, timeZoneOptions } from "@/lib/time-zone-picker.logic";
+import { rankBySearchQuery } from "@/i18n/search-rank.logic";
+import { timeZoneOptions, timeZoneTexts } from "@/lib/time-zone-picker.logic";
 import { jurisdictionTimeZones } from "@/lib/timezones";
 
 const REFERENCE_INSTANT = new Date("2026-01-15T12:00:00.000Z");
@@ -19,9 +20,9 @@ const options = timeZoneOptions({
 });
 
 const matchingValues = (query: string) =>
-  options
-    .filter((option) => matchesTimeZone(option, query))
-    .map(({ value }) => value);
+  rankBySearchQuery({ items: options, query, fields: timeZoneTexts }).map(
+    ({ value }) => value,
+  );
 
 describe("time zone options", () => {
   test("keeps a saved zone this browser does not know, without an offset", () => {

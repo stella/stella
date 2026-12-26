@@ -62,6 +62,7 @@ const row = (
   entityId: "t1",
   workspaceId: "w1",
   commentId: "c1",
+  documentComment: null,
   readAt: null,
   createdAt: "2026-12-01T09:00:00.000Z",
   item: { status: "available", name: "Draft the lease" },
@@ -84,6 +85,47 @@ describe("the notifications list", () => {
       params: { commentId: "c1", entityId: "t1", workspaceId: "w1" },
     });
     expect(sent).toEqual(["GET /v1/notifications?cursor=a%20b"]);
+  });
+
+  test("a document and a chat open at the comment their row tells of, and neither once it cannot be opened", () => {
+    const document = row({
+      commentId: null,
+      documentComment: {
+        date: "2026-12-01T09:00:00Z",
+        paraId: "5A3B1C2D",
+        propertyId: "p2",
+      },
+      entityId: "d1",
+      entityType: "document",
+      kind: "mention",
+    });
+    const chat = row({
+      entityId: "thread-1",
+      entityType: "chat_thread",
+      kind: "chat_comment",
+      workspaceId: null,
+    });
+    expect([document, chat].map(routeForNotification)).toEqual([
+      {
+        pathname: "/document/[workspaceId]/[entityId]",
+        params: {
+          comment: "5A3B1C2D@2026-12-01T09:00:00Z",
+          entityId: "d1",
+          file: "p2",
+          workspaceId: "w1",
+        },
+      },
+      {
+        pathname: "/thread/[threadId]",
+        params: { commentId: "c1", threadId: "thread-1" },
+      },
+    ]);
+    const item = { status: "unavailable" } as const;
+    expect(
+      [document, chat, row()].map((shown) =>
+        routeForNotification({ ...shown, item }),
+      ),
+    ).toEqual([null, null, null]);
   });
 
   test("a kind and an item type of a newer server keep their row", async () => {

@@ -8,6 +8,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  or,
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -129,6 +130,7 @@ const newestEventIds = (
 type PageRow = Pick<
   typeof notifications.$inferSelect,
   | "commentId"
+  | "documentComment"
   | "entityId"
   | "entityType"
   | "id"
@@ -157,6 +159,7 @@ const readUnreadEvents = async (
       unread.set(row.id, {
         count: 1,
         commentId: row.commentId,
+        documentComment: row.documentComment,
         mentionMetadata:
           row.kind === NOTIFICATION_KIND.MENTION ? row.metadata : null,
       });
@@ -176,9 +179,17 @@ const readUnreadEvents = async (
     .where(unreadOfItem)
     .as("total");
   const comment = tx
-    .select({ commentId: event.commentId })
+    .select({
+      commentId: event.commentId,
+      documentComment: event.documentComment,
+    })
     .from(event)
-    .where(and(unreadOfItem, isNotNull(event.commentId)))
+    .where(
+      and(
+        unreadOfItem,
+        or(isNotNull(event.commentId), isNotNull(event.documentComment)),
+      ),
+    )
     .orderBy(desc(event.createdAt), desc(event.id))
     .limit(1)
     .as("newest_comment");
@@ -194,6 +205,7 @@ const readUnreadEvents = async (
       id: notifications.id,
       count: total.count,
       commentId: comment.commentId,
+      documentComment: comment.documentComment,
       mentionMetadata: mention.metadata,
     })
     .from(notifications)
@@ -246,8 +258,9 @@ const listNotifications = createSafeRootHandler(
             metadata: notifications.metadata,
             entityType: notifications.entityType,
             entityId: notifications.entityId,
-            workspaceId: notifications.workspaceId,
             commentId: notifications.commentId,
+            documentComment: notifications.documentComment,
+            workspaceId: notifications.workspaceId,
             readAt: notifications.readAt,
             createdAt: notifications.createdAt,
             createdAtCursor:

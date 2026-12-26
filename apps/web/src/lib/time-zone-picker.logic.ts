@@ -2,8 +2,6 @@ import { Result } from "better-result";
 
 import { Temporal } from "@stll/time";
 
-import { matchesComboboxItem } from "@/components/combobox-filter.logic";
-
 export type TimeZoneOption = {
   value: string;
   label: string;
@@ -70,9 +68,9 @@ export const timeZoneOptions = ({
       ];
 };
 
-export const matchesTimeZone = (item: TimeZoneOption, query: string): boolean =>
-  matchesComboboxItem(
-    item,
-    query,
-    (zone) => `${zone.value} ${zone.label} ${zone.offset}`,
-  );
+/** What a search finds a zone by. */
+export const timeZoneTexts = ({ label, offset, value }: TimeZoneOption) => [
+  label,
+  value,
+  offset,
+];

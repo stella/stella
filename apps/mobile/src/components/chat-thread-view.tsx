@@ -57,6 +57,12 @@ import { ReadingAnchoredList } from "@/components/reading-anchor";
 import type { ReadingAnchoredListHandle } from "@/components/reading-anchor";
 import { PagingFooter, RetryButton } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
+import {
+  EarlierVersionComments,
+  SoughtComment,
+  ThreadCommentsProvider,
+  ThreadCommentsStatus,
+} from "@/components/thread-comments";
 import { ThreadDrafts, useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
@@ -135,6 +141,8 @@ type ThreadProps = {
   shareId: string | undefined;
   /** Place the owner's Share button in the navigation bar instead of above the messages. */
   shareInHeader?: boolean | undefined;
+  /** The comment a notification opened the chat at. */
+  soughtCommentId?: string | undefined;
   source: AccessTokenSource;
   threadId: string;
 };
@@ -145,6 +153,7 @@ export const ChatThreadView = (props: ThreadProps) => (
       props.matterId,
       props.threadId,
       props.fresh,
+      props.soughtCommentId,
     ])}
     {...props}
   />
@@ -183,6 +192,7 @@ const ThreadVisit = ({
   matterId,
   shareId,
   shareInHeader = false,
+  soughtCommentId,
   source,
   threadId,
 }: ThreadProps) => {
@@ -252,6 +262,7 @@ const ThreadVisit = ({
               onReload={reload}
               refreshing={refreshing}
               shareInHeader={shareInHeader}
+              soughtCommentId={soughtCommentId}
               source={source}
               threadId={threadId}
             />
@@ -268,6 +279,7 @@ const LoadedThread = ({
   onReload,
   refreshing,
   shareInHeader,
+  soughtCommentId,
   source,
   threadId,
 }: {
@@ -276,6 +288,7 @@ const LoadedThread = ({
   onReload: () => void;
   refreshing: boolean;
   shareInHeader: boolean;
+  soughtCommentId: string | undefined;
   source: AccessTokenSource;
   threadId: string;
 }) => {
@@ -302,6 +315,7 @@ const LoadedThread = ({
       onReload={onReload}
       refreshing={refreshing}
       shareInHeader={shareInHeader}
+      soughtCommentId={soughtCommentId}
       source={source}
       threadId={threadId}
     />
@@ -372,6 +386,7 @@ const ThreadEnd = ({
   const { live } = turn;
   return (
     <View style={styles.live}>
+      <ThreadCommentsStatus />
       {live === null ? null : (
         <LiveTurnView accepted={turn.accepted} self={self} turn={live} />
       )}
@@ -451,23 +466,78 @@ const shownBeside = (
         entry.id !== live?.replaces),
   );
 
+/** Every message on screen: the live turn shows its own question. */
+const messageIdsOf = (
+  shown: readonly ChatEntry[],
+  live: LiveTurn | null,
+): string[] => {
+  const question = live?.question;
+  const ids = shown.map(({ id }) => id);
+  return question === undefined ? ids : [...ids, question.id];
+};
+
+/** Brings a message into view, or with none the end of the chat. */
+const revealMessage = (
+  list: ReadingAnchoredListHandle | null,
+  live: LiveTurn | null,
+  messageId: string | null,
+): void => {
+  // The live turn, with its question, is below every row.
+  if (messageId === null || messageId === live?.question?.id) {
+    list?.scrollToStart();
+  } else {
+    list?.scrollToRow(messageId);
+  }
+};
+
+type ThreadEntryProps = {
+  entry: ChatEntry;
+  onLongPress: (() => void) | undefined;
+  onRetry: (() => void) | undefined;
+};
+
+/** A message, then the drafts it wrote, each opening its pages, and what was
+ *  said about an answer replaced after it. */
+const ThreadEntry = ({ entry, onLongPress, onRetry }: ThreadEntryProps) => {
+  const message = (
+    <ChatMessage entry={entry} onLongPress={onLongPress} onRetry={onRetry} />
+  );
+  return (
+    <>
+      {entry.drafts.length === 0 ? (
+        message
+      ) : (
+        <View style={styles.live}>
+          {message}
+          <ChatDraftDocuments drafts={entry.drafts} />
+        </View>
+      )}
+      <EarlierVersionComments afterMessageId={entry.id} />
+    </>
+  );
+};
+
+type ThreadMessagesProps = {
+  firstPage: ChatMessagesPage;
+  matterId: string | undefined;
+  onReload: () => void;
+  refreshing: boolean;
+  shareInHeader: boolean;
+  soughtCommentId: string | undefined;
+  source: AccessTokenSource;
+  threadId: string;
+};
+
 const ThreadMessages = ({
   firstPage,
   matterId,
   onReload,
   refreshing,
   shareInHeader,
+  soughtCommentId,
   source,
   threadId,
-}: {
-  firstPage: ChatMessagesPage;
-  matterId: string | undefined;
-  onReload: () => void;
-  refreshing: boolean;
-  shareInHeader: boolean;
-  source: AccessTokenSource;
-  threadId: string;
-}) => {
+}: ThreadMessagesProps) => {
   const t = useTranslations("chat");
   const colors = useAppColors();
   const { end } = useSession();
@@ -546,13 +616,9 @@ const ThreadMessages = ({
           turn.regenerate(retry);
         };
 
-  const messageOf = (entry: ChatEntry) => (
-    <ChatMessage
-      entry={entry}
-      onLongPress={actsOn(entry) ? edits.longPressOf(entry) : undefined}
-      onRetry={retryFor(entry)}
-    />
-  );
+  const readOlderPage = () => {
+    void loadOlder();
+  };
 
   /**
    * Reads the thread again and shows it as stored; `null` when it could not
@@ -679,106 +745,116 @@ const ThreadMessages = ({
   }
 
   return (
-    <View style={styles.fill}>
-      <ChatThreadShareBar
-        access={access}
-        inHeader={shareInHeader}
-        matterId={matterId}
-        seat={seat}
-        source={source}
-        stored={entries.length > 0}
-        threadId={threadId}
-      />
-      <View style={styles.listFrame}>
-        <ReadingAnchoredList
-          contentContainerStyle={styles.content}
-          data={[...shown].reverse()}
-          handle={listHandle}
-          inverted
-          keyExtractor={(entry) => entry.id}
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-          // Inverted, the footer sits above the oldest message.
-          ListFooterComponent={
-            <PagingFooter
-              label={t("loadOlderFailed")}
-              onRetry={() => {
-                void loadOlder();
-              }}
-              state={older}
-            />
-          }
-          // And the header below the newest.
-          ListHeaderComponent={
-            <ThreadEnd
-              answerable={actsOn(pausedEntryOf(entries, pending))}
-              inputNotice={inputNotice}
-              onAnswer={answer}
-              onRefresh={refreshPending}
-              pending={pending}
-              self={self}
-              source={source}
-              storedTurnId={storedTurnId}
-              threadId={threadId}
-              turn={turn}
-            />
-          }
-          onAwayFromStartChange={setAwayFromLatest}
-          onEndReached={() => {
-            void loadOlder();
-          }}
-          onEndReachedThreshold={0.5}
-          refreshControl={
-            <RefreshControl
-              // Remounting the transcript aborts the request. Wait until the
-              // server has named a turn that the new view can rejoin.
-              onRefresh={turn.busy && !turn.accepted ? undefined : onReload}
-              refreshing={refreshing}
-              tintColor={colors.muted}
-            />
-          }
-          renderItem={({ item }) =>
-            item.drafts.length === 0 ? (
-              messageOf(item)
-            ) : (
-              // The drafts the answer wrote follow it, each opening its pages.
-              <View style={styles.live}>
-                {messageOf(item)}
-                <ChatDraftDocuments drafts={item.drafts} />
-              </View>
-            )
-          }
+    <ThreadCommentsProvider
+      loaded={{
+        hasOlder: cursor !== null,
+        messageIds: messageIdsOf(shown, live),
+      }}
+      sought={soughtCommentId}
+      source={source}
+      stored={stored}
+      threadId={threadId}
+    >
+      <View style={styles.fill}>
+        <ChatThreadShareBar
+          access={access}
+          inHeader={shareInHeader}
+          matterId={matterId}
+          seat={seat}
+          source={source}
+          stored={entries.length > 0}
+          threadId={threadId}
         />
-        {awayFromLatest ? (
-          <ScrollToLatestButton
-            onPress={() => {
-              listHandle.current?.scrollToStart();
+        <View style={styles.listFrame}>
+          <SoughtComment
+            loadOlder={readOlderPage}
+            older={older}
+            reveal={(messageId) => {
+              revealMessage(listHandle.current, live, messageId);
             }}
           />
-        ) : null}
+          <ReadingAnchoredList
+            contentContainerStyle={styles.content}
+            data={[...shown].reverse()}
+            handle={listHandle}
+            inverted
+            keyExtractor={(entry) => entry.id}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            // Inverted, the footer sits above the oldest message.
+            ListFooterComponent={
+              <PagingFooter
+                label={t("loadOlderFailed")}
+                onRetry={readOlderPage}
+                state={older}
+              />
+            }
+            // And the header below the newest.
+            ListHeaderComponent={
+              <ThreadEnd
+                answerable={actsOn(pausedEntryOf(entries, pending))}
+                inputNotice={inputNotice}
+                onAnswer={answer}
+                onRefresh={refreshPending}
+                pending={pending}
+                self={self}
+                source={source}
+                storedTurnId={storedTurnId}
+                threadId={threadId}
+                turn={turn}
+              />
+            }
+            onAwayFromStartChange={setAwayFromLatest}
+            onEndReached={readOlderPage}
+            onEndReachedThreshold={0.5}
+            refreshControl={
+              <RefreshControl
+                // Remounting the transcript aborts the request. Wait until the
+                // server has named a turn that the new view can rejoin.
+                onRefresh={turn.busy && !turn.accepted ? undefined : onReload}
+                refreshing={refreshing}
+                tintColor={colors.muted}
+              />
+            }
+            renderItem={({ item }) => (
+              <ThreadEntry
+                entry={item}
+                onLongPress={actsOn(item) ? edits.longPressOf(item) : undefined}
+                onRetry={retryFor(item)}
+              />
+            )}
+          />
+          {awayFromLatest ? (
+            <ScrollToLatestButton
+              onPress={() => {
+                listHandle.current?.scrollToStart();
+              }}
+            />
+          ) : null}
+        </View>
+        <ThreadBottom
+          editForm={edits.form}
+          markFailure={markFailure}
+          matterId={matterId}
+          onQueue={queue}
+          onSend={send}
+          onSteer={steer}
+          onSentByServer={followServerTurn}
+          place={place}
+          queuedRightsOf={queuedRightsOf}
+          seat={seat}
+          personOf={personOf}
+          questionPlaceholder={placeholderKey && t(placeholderKey)}
+          self={self}
+          shared={shared}
+          source={source}
+          steerOffered={steerOffered}
+          threadId={threadId}
+          turn={turn}
+          waiting={pending !== null}
+        />
       </View>
-      <ThreadBottom
-        editForm={edits.form}
-        markFailure={markFailure}
-        matterId={matterId}
-        onQueue={queue}
-        onSend={send}
-        onSteer={steer}
-        onSentByServer={followServerTurn}
-        place={place}
-        queuedRightsOf={queuedRightsOf}
-        seat={seat}
-        personOf={personOf}
-        questionPlaceholder={placeholderKey && t(placeholderKey)}
-        self={self}
-        shared={shared}
-        source={source}
-        steerOffered={steerOffered}
-        threadId={threadId}
-        turn={turn}
-        waiting={pending !== null}
-      />
-    </View>
+    </ThreadCommentsProvider>
   );
 };
 
@@ -1209,10 +1285,13 @@ const LiveTurnView = ({
   return (
     <View style={styles.live}>
       {turn.question === undefined ? null : (
-        <ChatMessage
-          entry={namedOwn(turn.question, self)}
-          uploading={uploading}
-        />
+        <>
+          <ChatMessage
+            entry={namedOwn(turn.question, self)}
+            uploading={uploading}
+          />
+          <EarlierVersionComments afterMessageId={turn.question.id} />
+        </>
       )}
       {/* A run that retries or goes silent before it writes anything still
           says so. */}

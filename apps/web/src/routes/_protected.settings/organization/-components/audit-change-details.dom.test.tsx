@@ -100,9 +100,7 @@ test("the arrow from before to after turns with the reading direction", () => {
   );
   const summary = view.getByTestId("summary");
   expect(summary.textContent).not.toContain("→");
-  expect(summary.textContent).toContain(
-    arabicMessages.settings.organization.auditLogsChangedTo,
-  );
+  expect(summary.textContent).toContain(arabicMessages.common.changedTo);
   expect(summary.querySelector("svg")?.getAttribute("class")).toContain(
     "rtl:-scale-x-100",
   );

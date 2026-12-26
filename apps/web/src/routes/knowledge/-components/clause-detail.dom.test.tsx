@@ -306,6 +306,10 @@ const pickLanguage = async (name: string) => {
     input.focus();
     fireEvent.keyDown(input, { key: "ArrowDown" });
   });
+  // The list opens with the likely languages; a search finds the others.
+  await act(async () => {
+    fireEvent.change(input, { target: { value: name } });
+  });
   await choose(new RegExp(`^${name}`, "u"));
   expect(input).toHaveProperty("value", name);
 };

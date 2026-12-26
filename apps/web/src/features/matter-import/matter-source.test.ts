@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { ZipArchive } from "@stll/docx-core/zip";
+
+import { planLinkedRecords } from "./linked-records";
 import { previewMatters, runMatterImport } from "./matter-import.logic";
 import {
   loadProfile,
@@ -171,4 +174,99 @@ test("source IDs compare the same way when linking related records", async () =>
     );
   expect((await read(["a", " a "])).isErr()).toBe(true);
   expect((await read([" a "])).unwrap().sourceIds).toEqual(["a"]);
+});
+
+test("a single ZIP preserves linked destinations and documents through mapping, preview and report recovery", async () => {
+  const archive = new ZipArchive();
+  archive.set(
+    "matters.json",
+    JSON.stringify([
+      { id: "lease", name: "Lease", reference: "007", client: "North" },
+      { id: "appeal", name: "Appeal" },
+    ]),
+  );
+  archive.set(
+    "records.json",
+    JSON.stringify([
+      { kind: "task", id: "t1", matterId: "appeal", name: "Review" },
+      { kind: "document", id: "d1", matterId: "lease", fileName: "Lease.pdf" },
+    ]),
+  );
+  archive.set("documents/Lease.pdf", "bytes");
+  const file = new File([await archive.generate()], "migration.ZIP");
+  const source = (await readMatterSource(file)).unwrap();
+  expect(source.mapping).toEqual({ name: 0, reference: 1, client: 2 });
+  const options = {
+    ...source,
+    existing: [],
+    contacts: [{ id: "north", displayName: "North" }],
+  };
+  const preview = previewMatters(options);
+  const creations: string[] = [];
+  const results = await runMatterImport({
+    preview,
+    onProgress: () => {},
+    create: async (matter) => {
+      creations.push(matter.name);
+      return { id: `target-${matter.name}` };
+    },
+  });
+  const context = {
+    organizationId: "org",
+    inputFingerprint: "file",
+    mapping: source.mapping,
+  };
+  const report = matterReport(results, context);
+  const restored = restoreMatterReport({
+    ...source,
+    ...context,
+    input: report,
+    workspaceIds: new Set(["target-Lease", "target-Appeal"]),
+  });
+  if (!restored || !source.linked) {
+    expect.unreachable("Package report must restore its linked records");
+  }
+  const resumed = await runMatterImport({
+    preview: previewMatters({ ...options, ...restored }),
+    create: async (matter) => {
+      creations.push(matter.name);
+      return { id: "unexpected" };
+    },
+    onProgress: () => {},
+  });
+  expect(creations).toEqual(["Lease", "Appeal"]);
+  expect(matterReport(resumed, context)).toEqual(report);
+  const linkedInput = {
+    manifest: source.linked.records,
+    report,
+    files: source.linked.files,
+    organizationId: "org",
+    userId: "user",
+    documentsLabel: "Documents",
+    matters: [
+      { id: "target-Lease", name: "Lease", reference: "007" },
+      { id: "target-Appeal", name: "Appeal", reference: null },
+    ],
+  };
+  const missing = await planLinkedRecords({ ...linkedInput, matters: [] });
+  expect(missing.isErr()).toBe(true);
+  const review = (await planLinkedRecords(linkedInput)).unwrap();
+  expect(review.steps.map((step) => step.record.workspaceId)).toEqual([
+    "target-Appeal",
+    "target-Lease",
+  ]);
+  expect(review.entries.every((entry) => !entry.createdId)).toBe(true);
+  expect(await source.linked.files.at(0)?.text()).toBe("bytes");
+});
+
+test("a ZIP without linked rows stays in the matter-only flow and invalid packages fail before review", async () => {
+  const archive = new ZipArchive();
+  archive.set("matters.json", '[{"id":"only","name":"Matter"}]');
+  const source = (
+    await readMatterSource(new File([await archive.generate()], "single.zip"))
+  ).unwrap();
+  expect(source.linked).toBeUndefined();
+  expect(source.sourceIds).toEqual(["only"]);
+  const bad = await readMatterSource(new File(["invalid"], "bad.zip"));
+  expect(bad.isErr()).toBe(true);
 });

@@ -127,7 +127,17 @@ const mount = () => {
   });
   // One open chat's queue.
   const chatQueue = chatKeys.queue(ORGANIZATION, USER, "thread-one");
-  for (const key of [chatQueue, contactsList, otherFirmContacts]) {
+  // What people said in one open chat.
+  const chatComments = [
+    ...chatKeys.commentLists(ORGANIZATION, USER),
+    "thread-one",
+  ];
+  for (const key of [
+    chatComments,
+    chatQueue,
+    contactsList,
+    otherFirmContacts,
+  ]) {
     queryClient.setQueryData(key, { seeded: true });
   }
   // The floating timer, a matter's time totals and the approver's count.
@@ -171,6 +181,7 @@ const mount = () => {
     queryClient.getQueryState(key)?.isInvalidated === true;
   return {
     activeRuns: activeRuns.queryKey,
+    chatComments,
     chatQueue,
     chatThreads: chatThreads.queryKey,
     contactsList,
@@ -474,6 +485,7 @@ test("a reopen after a drop re-reads everything the stream keeps fresh", async (
   expect(view.isStale(view.activeRuns)).toBe(true);
   expect(view.isStale(view.chatThreads)).toBe(true);
   expect(view.isStale(view.chatQueue)).toBe(true);
+  expect(view.isStale(view.chatComments)).toBe(true);
   expect(view.isStale(view.notifications)).toBe(true);
   expect(view.isStale(view.contactsList)).toBe(true);
   expect(view.isStale(view.timers)).toBe(true);

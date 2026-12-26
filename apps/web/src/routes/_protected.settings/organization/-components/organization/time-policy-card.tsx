@@ -46,6 +46,7 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
+import { SettingsSaveBar } from "@/routes/_protected.settings/-components/settings-save-bar";
 import { MonthLockPicker } from "@/routes/_protected.settings/organization/-components/organization/month-lock-picker";
 import { TimePolicyCardPending } from "@/routes/_protected.settings/organization/-components/organization/time-policy-card.pending";
 import {
@@ -510,19 +511,18 @@ const TimePolicyForm = ({
         {conflict && !submission.pending && (
           <TimePolicyConflict onReload={release} />
         )}
-        {canEdit && !conflict && (
-          <Button
-            className="self-start"
-            disabled={!dirty || mutation.isPending}
-            disabledReason={
-              mutation.isPending
-                ? t("common.saving")
-                : t("common.noChangesToSave")
-            }
-            type="submit"
-          >
-            {t("common.saveChanges")}
-          </Button>
+        {canEdit && !conflict && dirty && (
+          <SettingsSaveBar status={t("common.unsavedChanges")}>
+            <Button
+              disabled={mutation.isPending}
+              disabledReason={t("common.saving")}
+              loading={mutation.isPending}
+              size="sm"
+              type="submit"
+            >
+              {t("common.saveChanges")}
+            </Button>
+          </SettingsSaveBar>
         )}
       </BlockingFields>
     </Form>

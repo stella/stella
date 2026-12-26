@@ -61,9 +61,9 @@ export const routePresentation = (
 
 /** A route whose search params open a view inside it, named in the trail. */
 export const routePresentationWithSearchView = (
-  breadcrumb: Extract<RouteBreadcrumb, { type: "label" }>,
+  presentation: RoutePresentation,
   searchView: RouteSearchView,
-): RoutePresentation => ({ breadcrumb, searchView });
+): RoutePresentation => ({ ...presentation, searchView });
 
 /** A page that records link to, whose trail leads back to the one it was
  *  opened from. */

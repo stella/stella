@@ -76,3 +76,69 @@ export const commentContent = <TUserId extends string>(
     })),
   };
 };
+
+/** The comments of a chat by where they stand, each in the order written. */
+export type ThreadCommentPlaces<Comment> = {
+  /** On a message of the chat, by its id. */
+  onMessage: ReadonlyMap<string, readonly Comment[]>;
+  /** On a message since replaced: by the last one kept before it. */
+  afterMessage: ReadonlyMap<string, readonly Comment[]>;
+  /** The same, where nothing kept says where the conversation was cut. */
+  atEnd: readonly Comment[];
+};
+
+type PlacedComment = {
+  afterMessageId: string | null;
+  messageId: string | null;
+};
+
+type LoadedThread = { hasOlder: boolean; messageIds: readonly string[] };
+
+/** A comment after a message further up waits until that page is loaded. */
+export const threadCommentPlaces = <Comment extends PlacedComment>(
+  comments: readonly Comment[],
+  { hasOlder, messageIds }: LoadedThread,
+): ThreadCommentPlaces<Comment> => {
+  const loaded = new Set(messageIds);
+  const onMessage = new Map<string, Comment[]>();
+  const afterMessage = new Map<string, Comment[]>();
+  const atEnd: Comment[] = [];
+  const put = (
+    places: Map<string, Comment[]>,
+    messageId: string,
+    comment: Comment,
+  ) => {
+    const there = places.get(messageId);
+    if (there === undefined) {
+      places.set(messageId, [comment]);
+    } else {
+      there.push(comment);
+    }
+  };
+  for (const comment of comments) {
+    const { afterMessageId, messageId } = comment;
+    if (messageId !== null) {
+      put(onMessage, messageId, comment);
+    } else if (afterMessageId !== null && loaded.has(afterMessageId)) {
+      put(afterMessage, afterMessageId, comment);
+    } else if (afterMessageId === null || !hasOlder) {
+      atEnd.push(comment);
+    }
+  }
+  return { onMessage, afterMessage, atEnd };
+};
+
+/** Whom sending `content` also shares the chat with: those it names who
+ *  cannot open the chat yet, each once. */
+export const sharedByComment = (
+  content: CommentContent,
+  readerIds: ReadonlySet<string>,
+): { names: string[]; userIds: string[] } => {
+  const named = new Map<string, string>();
+  for (const part of commentParts(content)) {
+    if (part.type === "person" && !readerIds.has(part.userId)) {
+      named.set(part.userId, part.name);
+    }
+  }
+  return { names: [...named.values()], userIds: [...named.keys()] };
+};

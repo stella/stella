@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
+
+import { libraryImportPlanSchema } from "@stll/api-contract/library-import-plan";
 
 import {
   cutoffOfNewEdition,
@@ -105,7 +108,7 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
     expect(derived.sequenceNumber).toBe(4);
   });
 
-  test("groups multi-file chapter drops into one book, sorts naturally, and flags gaps & duplicates", () => {
+  test("groups multi-file chapter drops into one book, sorts naturally, and flags gaps & duplicates", async () => {
     const emptyBytes = new Uint8Array(0);
     const files = [
       deriveLibraryFileMetadata({
@@ -139,6 +142,8 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
       workTitleBySha256: new Map([["a".repeat(64), "Existing Book"]]),
     });
 
+    const payload: unknown = await Response.json(plan).json();
+    expect(v.parse(libraryImportPlanSchema, payload)).toStrictEqual(plan);
     expect(plan.recommendedMode).toBe("one_book");
     expect(plan.groups).toHaveLength(1);
     const group = plan.groups[0]!;

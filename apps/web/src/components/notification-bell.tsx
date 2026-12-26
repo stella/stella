@@ -26,6 +26,7 @@ import {
   MessageSquareIcon,
   SquareCheckIcon,
   TriangleAlertIcon,
+  UsersIcon,
   WorkflowIcon,
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
@@ -369,6 +370,8 @@ const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
 const NOTIFICATION_MARK = {
   [NOTIFICATION_KIND.MENTION]: { icon: AtSignIcon, tone: null },
   [NOTIFICATION_KIND.COMMENT]: { icon: MessageSquareIcon, tone: null },
+  [NOTIFICATION_KIND.CHAT_COMMENT]: { icon: MessageSquareIcon, tone: null },
+  [NOTIFICATION_KIND.CHAT_SHARED]: { icon: UsersIcon, tone: null },
   [NOTIFICATION_KIND.TASK_ASSIGNED]: { icon: SquareCheckIcon, tone: null },
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: {
     icon: FileCheckIcon,
@@ -399,6 +402,8 @@ const notificationActor = ({ kind, metadata }: Notification): string | null => {
   if (
     kind !== NOTIFICATION_KIND.MENTION &&
     kind !== NOTIFICATION_KIND.COMMENT &&
+    kind !== NOTIFICATION_KIND.CHAT_COMMENT &&
+    kind !== NOTIFICATION_KIND.CHAT_SHARED &&
     kind !== NOTIFICATION_KIND.TASK_ASSIGNED
   ) {
     return null;
@@ -436,11 +441,14 @@ const NotificationAvatar = ({
 
 type NotificationTarget =
   | {
+      commentId: string | null;
       entityId: string;
       entityType: typeof NOTIFICATION_ENTITY_TYPE.CHAT_THREAD;
       workspaceId: string | null;
     }
   | {
+      /** The comment to show, where a document was opened for one. */
+      documentComment: Notification["documentComment"];
       entityId: string;
       entityType: Exclude<
         NotificationEntityType,
@@ -458,6 +466,8 @@ type NotificationTarget =
  * A chat opens by its id alone, inside or outside a matter.
  */
 const notificationTarget = ({
+  commentId,
+  documentComment,
   entityId,
   entityType,
   item,
@@ -471,9 +481,11 @@ const notificationTarget = ({
     return null;
   }
   if (entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
-    return { entityId, entityType, workspaceId };
+    return { commentId, entityId, entityType, workspaceId };
   }
-  return workspaceId === null ? null : { entityId, entityType, workspaceId };
+  return workspaceId === null
+    ? null
+    : { documentComment, entityId, entityType, workspaceId };
 };
 
 type NotificationLinkProps = {
@@ -517,6 +529,7 @@ const NotificationLink = ({
             className={className}
             onClick={onRead}
             {...chatThreadRoute({
+              commentId: target.commentId,
               threadId: target.entityId,
               workspaceId: target.workspaceId,
             })}
@@ -527,7 +540,7 @@ const NotificationLink = ({
       </PopoverClose>
     );
   }
-  const { entityId, entityType, workspaceId } = target;
+  const { documentComment, entityId, entityType, workspaceId } = target;
   // The tree reveals the document first, so the inspector opens over its
   // matter, as a document found in search does.
   const openDocument = async () => {
@@ -543,6 +556,7 @@ const NotificationLink = ({
       return;
     }
     await openEntityInInspector({
+      comment: documentComment ?? undefined,
       documentOnScreen: getCurrentWorkspaceDocument(router.state.matches),
       entityId,
       // The pointer carries no name; the tab takes the one the entity read
@@ -656,6 +670,8 @@ const NotificationLink = ({
 const NOTIFICATION_MESSAGE_KEY = {
   [NOTIFICATION_KIND.MENTION]: "notifications.kind.mention",
   [NOTIFICATION_KIND.COMMENT]: "notifications.kind.comment",
+  [NOTIFICATION_KIND.CHAT_COMMENT]: "notifications.kind.chatComment",
+  [NOTIFICATION_KIND.CHAT_SHARED]: "notifications.kind.chatShared",
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "notifications.kind.taskAssigned",
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]:
     "notifications.kind.reportExportSucceeded",
@@ -720,6 +736,16 @@ const NotificationMessage = ({
       });
     case NOTIFICATION_KIND.COMMENT:
       return t.rich("notifications.kind.comment", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.CHAT_COMMENT:
+      return t.rich("notifications.kind.chatComment", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.CHAT_SHARED:
+      return t.rich("notifications.kind.chatShared", {
         actorName: parameter(metadata, "actorName"),
         bdi,
       });

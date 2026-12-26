@@ -218,7 +218,7 @@ const NotificationRow = ({
   const { item, unreadEventCount } = notification;
   const unread = notification.readAt === null;
   const unavailable = item.status === "unavailable";
-  const href = unavailable ? null : routeForNotification(notification);
+  const href = routeForNotification(notification);
   const news = useNotificationMessage(notification);
   const message = unavailable ? t("cannotOpen") : news;
   const name = item.status === "available" ? item.name : null;
@@ -301,6 +301,10 @@ const useNotificationMessage = ({
       return t.rich("mention", { actorName: parameter("actorName"), bdi });
     case NOTIFICATION_KIND.COMMENT:
       return t.rich("comment", { actorName: parameter("actorName"), bdi });
+    case NOTIFICATION_KIND.CHAT_COMMENT:
+      return t.rich("chatComment", { actorName: parameter("actorName"), bdi });
+    case NOTIFICATION_KIND.CHAT_SHARED:
+      return t.rich("chatShared", { actorName: parameter("actorName"), bdi });
     case NOTIFICATION_KIND.TASK_ASSIGNED:
       return t.rich("taskAssigned", { actorName: parameter("actorName"), bdi });
     case NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED:

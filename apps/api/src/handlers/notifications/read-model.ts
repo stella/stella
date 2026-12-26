@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import type {
+  DocumentCommentRef,
   NotificationEntityType,
   NotificationKind,
   NotificationMetadataValue,
@@ -71,8 +72,13 @@ type NotificationEvent = {
    * and for a pointer whose matter has since been deleted.
    */
   workspaceId: SafeId<"workspace"> | null;
-  /** The comment the item opens at: the newest unread one, else the newest event's. */
+  /**
+   * The comment the item opens at, a task's or a chat's: the newest unread one,
+   * else the newest event's.
+   */
   commentId: SafeId<"comment"> | null;
+  /** The same for a document, whose comments are in its file. */
+  documentComment: DocumentCommentRef | null;
   /** Null while any event of the item is unread. */
   readAt: string | null;
   /** When the newest event happened. */
@@ -89,7 +95,9 @@ export type NotificationListItem = NotificationEvent & {
 /** What the unread events of an item add to its newest one. */
 export type UnreadNotificationEvents = {
   count: number;
+  /** The newest unread comment, in whichever of the two its item has. */
   commentId: SafeId<"comment"> | null;
+  documentComment: DocumentCommentRef | null;
   /** The metadata of the newest unread mention, null when there is none. */
   mentionMetadata: NotificationMetadataValue | null;
 };
@@ -115,6 +123,7 @@ export const toNotificationListItem = (
       entityId: newest.entityId,
       workspaceId: newest.workspaceId,
       commentId: null,
+      documentComment: null,
       readAt:
         unread === undefined ? (newest.readAt?.toISOString() ?? null) : null,
       createdAt: newest.createdAt.toISOString(),
@@ -131,6 +140,7 @@ export const toNotificationListItem = (
     entityId: newest.entityId,
     workspaceId: newest.workspaceId,
     commentId: unread?.commentId ?? newest.commentId,
+    documentComment: unread?.documentComment ?? newest.documentComment,
     readAt:
       unread === undefined ? (newest.readAt?.toISOString() ?? null) : null,
     createdAt: newest.createdAt.toISOString(),

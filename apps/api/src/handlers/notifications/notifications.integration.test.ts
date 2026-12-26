@@ -15,12 +15,19 @@ import {
   NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_KIND,
 } from "@stll/api-contract/notifications";
+import type { DocumentCommentRef } from "@stll/api-contract/notifications";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
-import { comments, entities, notifications } from "@/api/db/schema";
+import {
+  chatThreads,
+  chatThreadShares,
+  comments,
+  entities,
+  notifications,
+} from "@/api/db/schema";
 import {
   createMembershipSafeDb,
   createMembershipScopedDb,
@@ -40,6 +47,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { LIMITS } from "@/api/lib/limits";
+import type { NotificationPointer } from "@/api/lib/notifications/notification-items";
 import {
   createNotificationsInTransaction,
   fanOutNotifications,
@@ -876,6 +884,82 @@ describe("a notification about a comment follows the comment's item", () => {
   });
 });
 
+describe("a notification about a comment in a chat follows the chat", () => {
+  const actor = () => ({ userId: ids.userA2, organizationId: ids.orgA });
+
+  test("who reads the chat sees it whatever the lists feature is, and nobody else does", async () => {
+    setListsEnabled(false);
+    const { unreadCount: before } = await listAs(actor());
+    const threadId = createSafeId<"chatThread">();
+    const commentId = createSafeId<"comment">();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: "Limitation periods",
+    });
+    await testDb.insert(chatThreadShares).values({
+      threadId,
+      organizationId: ids.orgA,
+      role: "view",
+      invitedByUserId: ids.userA1,
+      targetKind: "member",
+      userId: ids.userA2,
+    });
+    await testDb.insert(comments).values({
+      id: commentId,
+      threadId,
+      messageId: createSafeId<"chatMessage">(),
+      body: "Please check, @Bob",
+      authorId: ids.userA1,
+    });
+    const idempotencyKey = `test:chat-comment:${commentId}`;
+    await fanOutNotifications(
+      [
+        {
+          kind: NOTIFICATION_KIND.CHAT_COMMENT,
+          metadata: { actorName: "Ada" },
+          entityType: "chat_thread",
+          entityId: threadId,
+          workspaceId: null,
+          commentId,
+          organizationId: ids.orgA,
+          userId: ids.userA2,
+          idempotencyKey,
+        },
+      ],
+      fanOutDb(),
+    );
+    const [filed] = await testDb
+      .select({
+        id: notifications.id,
+        gate: notifications.entityFeatureGate,
+        gatedBy: notifications.entityFeatureWorkspaceIds,
+      })
+      .from(notifications)
+      .where(eq(notifications.idempotencyKey, idempotencyKey));
+    const row = filed ?? panic("the chat comment was not filed");
+    seeded.push(row.id);
+    expect({ gate: row.gate, gatedBy: row.gatedBy }).toEqual({
+      gate: "open",
+      gatedBy: [],
+    });
+
+    const shown = await listAs(actor());
+    expect(shown.items.map(({ id }) => id)).toContain(row.id);
+    expect(shown.unreadCount).toBe(before + 1);
+
+    await testDb
+      .delete(chatThreadShares)
+      .where(eq(chatThreadShares.threadId, threadId));
+    const withdrawn = await listAs(actor());
+    expect(withdrawn.items.map(({ id }) => id)).not.toContain(row.id);
+    expect(withdrawn.unreadCount).toBe(before);
+
+    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+  });
+});
+
 describe("the stored gate of a notification", () => {
   const gateOf = async (id: SafeId<"notification">) => {
     const [row] = await testDb
@@ -1089,26 +1173,29 @@ describe("one row per item", () => {
     return id;
   };
 
-  type TaskEvent = {
+  type ItemEvent = {
     /** Microseconds after a fixed start, finer than a JavaScript date. */
     at: number;
     actorName?: string;
     commentId?: SafeId<"comment">;
+    documentComment?: DocumentCommentRef;
     inInbox?: boolean;
-    kind?: "comment" | "mention" | "task_assigned";
+    kind?:
+      "chat_comment" | "chat_shared" | "comment" | "mention" | "task_assigned";
     readAt?: Date;
   };
 
-  const fileTaskEvent = async (
-    taskId: string,
+  const fileEvent = async (
+    pointer: NotificationPointer,
     {
       actorName = "Ada",
       at,
       commentId,
+      documentComment,
       inInbox = true,
       kind = NOTIFICATION_KIND.COMMENT,
       readAt,
-    }: TaskEvent,
+    }: ItemEvent,
   ) => {
     const id = createSafeId<"notification">();
     await testDb.insert(notifications).values({
@@ -1117,10 +1204,9 @@ describe("one row per item", () => {
       organizationId: ids.orgA,
       kind,
       metadata: { actorName },
-      entityType: NOTIFICATION_ENTITY_TYPE.TASK,
-      entityId: taskId,
-      workspaceId: ids.wsA1,
+      ...pointer,
       commentId: commentId ?? null,
+      documentComment: documentComment ?? null,
       idempotencyKey: `test:item:${id}`,
       inInbox,
       readAt: readAt ?? null,
@@ -1129,6 +1215,16 @@ describe("one row per item", () => {
     seeded.push(id);
     return id;
   };
+
+  const fileTaskEvent = async (taskId: string, event: ItemEvent) =>
+    await fileEvent(
+      {
+        entityId: taskId,
+        entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+        workspaceId: ids.wsA1,
+      },
+      event,
+    );
 
   const markRead = async (notificationId: SafeId<"notification">) =>
     await markNotificationRead.handler(
@@ -1211,6 +1307,122 @@ describe("one row per item", () => {
     ]);
   });
 
+  const newDocument = async (name: string) => {
+    const id = createSafeId<"entity">();
+    await testDb
+      .insert(entities)
+      .values({ id, workspaceId: ids.wsA1, kind: "document", name });
+    tasks.push(id);
+    return {
+      entityId: id,
+      entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+      workspaceId: ids.wsA1,
+    };
+  };
+
+  /** A comment in a document's file, told apart by its paragraph and date. */
+  const inFile = (paraId: string): DocumentCommentRef => ({
+    date: "2026-12-01T09:00:00Z",
+    paraId,
+    propertyId: "property-1",
+  });
+
+  test("a document opens at its newest comment, and its unread mention outranks what came after", async () => {
+    const document = await newDocument("Share purchase agreement");
+    const mention = await fileEvent(document, {
+      actorName: "Tom Novak",
+      at: 1,
+      documentComment: inFile("5A3B1C2D"),
+      kind: "mention",
+    });
+    const last = await fileEvent(document, {
+      at: 2,
+      documentComment: inFile("5A3B1C2E"),
+    });
+    const line = async () => (await listAs(actor())).items;
+    const shown = {
+      commentId: null,
+      documentComment: inFile("5A3B1C2E"),
+      id: last,
+      item: { status: "available", name: "Share purchase agreement" },
+    };
+
+    expect(await line()).toMatchObject([
+      {
+        ...shown,
+        kind: "mention",
+        metadata: { actorName: "Tom Novak" },
+        unreadEventCount: 2,
+      },
+    ]);
+    await markRead(mention);
+    expect(await line()).toMatchObject([
+      { ...shown, kind: "comment", unreadEventCount: 1 },
+    ]);
+    // Read, it still opens where its newest news is.
+    await markRead(last);
+    expect(await line()).toMatchObject([{ ...shown, unreadEventCount: 0 }]);
+  });
+
+  test("a chat opens at its newest unread comment, its unread mention outranks what came after, and a deleted chat leaves nothing", async () => {
+    const threadId = createSafeId<"chatThread">();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: "Limitation periods",
+    });
+    const chat = {
+      entityId: threadId,
+      entityType: NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+      workspaceId: null,
+    };
+    const newChatComment = async () => {
+      const id = createSafeId<"comment">();
+      await testDb.insert(comments).values({
+        id,
+        threadId,
+        messageId: createSafeId<"chatMessage">(),
+        body: "Please check",
+        authorId: ids.userAdmin,
+      });
+      return id;
+    };
+    const mentioned = await newChatComment();
+    const newest = await newChatComment();
+    const mention = await fileEvent(chat, {
+      actorName: "Tom Novak",
+      at: 1,
+      commentId: mentioned,
+      kind: "mention",
+    });
+    await fileEvent(chat, { at: 2, commentId: newest, kind: "chat_comment" });
+    // Tells of no comment, so it leads to none of its own.
+    const last = await fileEvent(chat, { at: 3, kind: "chat_shared" });
+    const line = async () => (await listAs(actor())).items;
+    const shown = {
+      commentId: newest,
+      documentComment: null,
+      id: last,
+      item: { status: "available", name: "Limitation periods" },
+    };
+
+    expect(await line()).toMatchObject([
+      {
+        ...shown,
+        kind: "mention",
+        metadata: { actorName: "Tom Novak" },
+        unreadEventCount: 3,
+      },
+    ]);
+    await markRead(mention);
+    expect(await line()).toMatchObject([
+      { ...shown, kind: "chat_shared", unreadEventCount: 2 },
+    ]);
+    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+    expect(await listAs(actor())).toMatchObject({ items: [], unreadCount: 0 });
+  });
+
   test("reading an item reads what was on screen: not what came after, not another item, not an alert still waiting", async () => {
     const taskId = await newTask("Draft the lease");
     const other = await newTask("Send the notice");
@@ -1256,11 +1468,21 @@ describe("one row per item", () => {
       createdAt: new Date("2026-11-01T09:00:00.000Z"),
     });
     seeded.push(run);
-    await testDb.delete(entities).where(eq(entities.id, taskId));
+    const document = await newDocument("Disclosure letter");
+    const inDocument = await fileEvent(document, {
+      actorName: "Eva Novak",
+      at: 1,
+      documentComment: inFile("5A3B1C2D"),
+      kind: "mention",
+    });
+    await testDb
+      .delete(entities)
+      .where(inArray(entities.id, [taskId, document.entityId]));
 
     const page = await listAs(actor());
     const gone = {
       commentId: null,
+      documentComment: null,
       item: { status: "unavailable" },
       metadata: {},
       readAt: null,
@@ -1268,14 +1490,23 @@ describe("one row per item", () => {
     };
     expect(page.items).toMatchObject([
       { ...gone, entityId: taskId, id: last, kind: "comment" },
+      {
+        ...gone,
+        entityId: document.entityId,
+        id: inDocument,
+        kind: "mention",
+      },
       { ...gone, entityId: runId, id: run, kind: "flow_run_failed" },
     ]);
-    expect(page.items.map(({ metadata }) => metadata)).toEqual([{}, {}]);
-    expect(JSON.stringify(page)).not.toMatch(/Novak|Merger|Draft/u);
+    expect(page.items.map(({ metadata }) => metadata)).toEqual([{}, {}, {}]);
+    expect(JSON.stringify(page)).not.toMatch(
+      /Novak|Merger|Draft|Disclosure|5A3B1C2D/u,
+    );
 
-    expect(await markRead(last)).toEqual({ unreadCount: 1 });
+    expect(await markRead(last)).toEqual({ unreadCount: 2 });
     expect((await listAs(actor())).items).toMatchObject([
       { id: last, metadata: {}, unreadEventCount: 0 },
+      { id: inDocument, metadata: {}, unreadEventCount: 1 },
       { id: run, unreadEventCount: 1 },
     ]);
   });

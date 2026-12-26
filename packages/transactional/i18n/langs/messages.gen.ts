@@ -25,7 +25,7 @@ type Messages = {
   };
   "newDeviceLogin": {
     "action": "Review signed-in devices";
-    "actionNote": "The button opens Settings › Security at this sign-in.";
+    "actionNote": "The button opens Settings › Sign-in at this sign-in.";
     "body": "Someone just signed in to your account from a new device or location.";
     "device": "Device";
     "deviceName": {
@@ -58,6 +58,7 @@ type Messages = {
     "matter": "Matter";
     "mentionedBy": "Mentioned by";
     "report": "Report";
+    "sharedBy": "Shared by";
     "task": "Task";
     "workflow": "Workflow";
   };
@@ -66,6 +67,7 @@ type Messages = {
     "detailsNotice": "Your organization includes details in notification emails. An admin can turn them off in the organization settings.";
     "line": {
       "announcement": "Open stella to read it.";
+      "chatShared": "Open stella to read the chat.";
       "flowRunAwaitingApproval": "Open stella to review the step and approve it.";
       "flowRunCompleted": "Open stella to see the result.";
       "flowRunFailed": "Open stella to see what went wrong.";
@@ -96,6 +98,8 @@ type Messages = {
   };
   "pushAlert": {
     "announcement": "Your organization posted an announcement";
+    "chatComment": "There is a new comment in a chat";
+    "chatShared": "A chat was shared with you";
     "comment": "There is a new comment on a task";
     "flowRunAwaitingApproval": "A workflow is waiting for your approval";
     "flowRunCompleted": "A workflow finished";
@@ -118,7 +122,7 @@ type Messages = {
   };
   "securityAlert": {
     "action": "Review security settings";
-    "actionNote": "The button opens Settings › Security.";
+    "actionNote": "The button opens Settings › Sign-in.";
     "guidance": "If you made this change, you don't need to do anything. If you didn't, open stella and review your security settings right away.";
     "organizationRoleElevated": {
       "body": "Your role in {organizationName} was changed to {role, select, owner {owner} other {admin}}.";

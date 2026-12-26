@@ -553,6 +553,7 @@ export { OCR_EXPORT_STATUSES } from "./ocr-export";
 export type { OcrExportStatus } from "./ocr-export";
 export {
   chatBackgroundTasksChangedRealtimeEvent,
+  chatCommentsChangedRealtimeEvent,
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,

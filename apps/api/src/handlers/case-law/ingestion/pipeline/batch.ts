@@ -491,16 +491,22 @@ const settlePack = ({
   for (const [decisionId, indexes] of queued) {
     const outcome = flushed.value.get(decisionId);
     const settlement = processResultForCorpusOutcome(outcome, { decisionId });
-    if (settlement.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-      countWriteFailure(
-        tally,
-        corpusWriteFailureKind(outcome) ??
-          panic("A settled corpus outcome was retried"),
-      );
-      for (const index of indexes) {
-        unsettlePayload(tally, index);
-      }
-      continue;
+    switch (settlement.status) {
+      case PROCESS_DECISION_STATUS.COMPLETE:
+        break;
+      case PROCESS_DECISION_STATUS.RETRYABLE:
+        countWriteFailure(
+          tally,
+          corpusWriteFailureKind(outcome) ??
+            panic("A settled corpus outcome was retried"),
+        );
+        for (const index of indexes) {
+          unsettlePayload(tally, index);
+        }
+        continue;
+      default:
+        settlement satisfies never;
+        panic("Unhandled corpus settlement status");
     }
     if (outcome?.type === "redacted-or-missing") {
       for (const index of indexes) {

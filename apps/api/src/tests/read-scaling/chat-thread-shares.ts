@@ -10,6 +10,7 @@ import {
   chatMessages,
   chatThreads,
   chatThreadShares,
+  comments,
   entities,
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
@@ -17,8 +18,18 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import {
+  createMembershipScopedDb,
+  createSafeDb,
+  markRlsDatabase,
+} from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import createThreadComment from "@/api/handlers/chat/comments/create";
+import createSharingThreadComment from "@/api/handlers/chat/comments/create-sharing";
+import deleteThreadComment from "@/api/handlers/chat/comments/delete";
+import listThreadComments from "@/api/handlers/chat/comments/list";
+import listThreadPeople from "@/api/handlers/chat/comments/people";
+import updateThreadComment from "@/api/handlers/chat/comments/update";
 import listChatFileDocuments from "@/api/handlers/chat/file-documents/list";
 import getMessageRewrite from "@/api/handlers/chat/messages/rewrites/get";
 import leaveChatThread from "@/api/handlers/chat/thread-shares/leave";
@@ -145,6 +156,32 @@ export const seedChatThreadSharesScaling = async (
       content: question("Jiná otázka"),
     })),
   ]);
+  // The owner's comment on the question, beside one in every other thread.
+  const commentId = createSafeId<"comment">();
+  await db.insert(comments).values([
+    {
+      id: commentId,
+      threadId,
+      messageId: questionId,
+      authorId: people.owner,
+      body: "Check the date.",
+    },
+    // Its answer was replaced since.
+    {
+      id: createSafeId<"comment">(),
+      threadId,
+      messageId: createSafeId<"chatMessage">(),
+      authorId: people.owner,
+      body: "Too short.",
+    },
+    ...otherThreadIds.map((id, index) => ({
+      id: createSafeId<"comment">(),
+      threadId: id,
+      messageId: otherQuestionIds[index] ?? panic("A question id is missing"),
+      authorId: people.otherOwner,
+      body: "Another matter.",
+    })),
+  ]);
   const keptAt = new Date("2026-12-01T09:00:00.000Z");
   await db.insert(chatMessageRewrites).values([
     {
@@ -242,11 +279,18 @@ export const seedChatThreadSharesScaling = async (
         organizationId,
         userId,
       ),
+      // The receipt of a repeated create is claimed in a scope of its own.
+      scopedDb: createMembershipScopedDb(markRlsDatabase(db), {
+        organizationId,
+        serverValidatedWorkspaceIds: [workspaceId],
+        userId,
+      }),
       session: { activeOrganizationId: organizationId },
       user: { id: userId },
     });
 
   return {
+    commentId,
     contextOf,
     people,
     questionId,
@@ -342,6 +386,98 @@ export const chatThreadShareScalingScenarios = [
       ),
   },
   {
+    name: "chat comment list",
+    definition: listThreadComments,
+    measure: async (fixture: ChatThreadSharesFixture) =>
+      await measureShareRequest(
+        async () =>
+          await listThreadComments.handler(
+            asTestRaw<Parameters<typeof listThreadComments.handler>[0]>(
+              fixture.contextOf(fixture.people.owner, {
+                params: { threadId: fixture.threadId },
+                query: {},
+              }),
+            ),
+          ),
+      ),
+  },
+  {
+    name: "people a chat comment can name",
+    definition: listThreadPeople,
+    measure: async (fixture: ChatThreadSharesFixture) =>
+      await measureShareRequest(
+        async () =>
+          await listThreadPeople.handler(
+            asTestRaw<Parameters<typeof listThreadPeople.handler>[0]>(
+              fixture.contextOf(fixture.people.owner, {
+                params: { threadId: fixture.threadId },
+              }),
+            ),
+          ),
+      ),
+  },
+  {
+    name: "chat comment create",
+    definition: createThreadComment,
+    measure: async (fixture: ChatThreadSharesFixture) =>
+      await measureShareRequest(
+        async () =>
+          await createThreadComment.handler(
+            asTestRaw<Parameters<typeof createThreadComment.handler>[0]>(
+              fixture.contextOf(fixture.people.owner, {
+                params: {
+                  threadId: fixture.threadId,
+                  messageId: fixture.questionId,
+                },
+                body: {
+                  body: "@Scaling member",
+                  mentions: [
+                    { userId: fixture.people.departing, start: 0, end: 15 },
+                  ],
+                },
+              }),
+            ),
+          ),
+      ),
+  },
+  {
+    name: "chat comment update",
+    definition: updateThreadComment,
+    measure: async (fixture: ChatThreadSharesFixture) =>
+      await measureShareRequest(
+        async () =>
+          await updateThreadComment.handler(
+            asTestRaw<Parameters<typeof updateThreadComment.handler>[0]>(
+              fixture.contextOf(fixture.people.owner, {
+                params: {
+                  threadId: fixture.threadId,
+                  commentId: fixture.commentId,
+                },
+                body: { body: "Settled.", mentions: [] },
+              }),
+            ),
+          ),
+      ),
+  },
+  {
+    name: "chat comment delete",
+    definition: deleteThreadComment,
+    measure: async (fixture: ChatThreadSharesFixture) =>
+      await measureShareRequest(
+        async () =>
+          await deleteThreadComment.handler(
+            asTestRaw<Parameters<typeof deleteThreadComment.handler>[0]>(
+              fixture.contextOf(fixture.people.owner, {
+                params: {
+                  threadId: fixture.threadId,
+                  commentId: fixture.commentId,
+                },
+              }),
+            ),
+          ),
+      ),
+  },
+  {
     name: "chat thread share create",
     definition: shareChatThread,
     measure: async (fixture: ChatThreadSharesFixture) =>
@@ -367,6 +503,31 @@ export const chatThreadShareScalingScenarios = [
             asTestRaw<Parameters<typeof leaveChatThread.handler>[0]>(
               fixture.contextOf(fixture.people.colleague, {
                 params: { threadId: fixture.threadId },
+              }),
+            ),
+          ),
+      ),
+  },
+  {
+    name: "chat comment that shares its chat",
+    definition: createSharingThreadComment,
+    measure: async (fixture: ChatThreadSharesFixture) =>
+      await measureShareRequest(
+        async () =>
+          await createSharingThreadComment.handler(
+            asTestRaw<Parameters<typeof createSharingThreadComment.handler>[0]>(
+              fixture.contextOf(fixture.people.owner, {
+                params: {
+                  threadId: fixture.threadId,
+                  messageId: fixture.questionId,
+                },
+                body: {
+                  body: "@Scaling member",
+                  mentions: [
+                    { userId: fixture.people.colleague, start: 0, end: 15 },
+                  ],
+                  shareWith: [fixture.people.colleague],
+                },
               }),
             ),
           ),

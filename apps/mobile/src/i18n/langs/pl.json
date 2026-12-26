@@ -54,6 +54,17 @@
     "attachment": "Załącznik",
     "attachmentReading": "Przygotowywanie…",
     "attachmentUploading": "Przesyłanie…",
+    "comments": {
+      "cannotOpenYet": "{names}: jeszcze bez dostępu do tego czatu.",
+      "earlierVersion": "Komentarze do wcześniejszej wersji odpowiedzi",
+      "mentionNotReader": "Wspomnieć można tylko osoby, które już mogą otworzyć ten czat. Usuń imię i spróbuj ponownie.",
+      "messageGone": "Tej wiadomości nie ma już w czacie.",
+      "notSharedYet": "Jeszcze nie udostępniono",
+      "onlyPeople": "Widzą to tylko ludzie.",
+      "reply": "Odpowiedz",
+      "shareAndComment": "Udostępnij do odczytu i skomentuj",
+      "shareExplained": "Udostępnienie pokazuje cały czat, także późniejsze wiadomości. AI przestaje wtedy używać tutaj Twojej pamięci osobistej i konektorów."
+    },
     "composerMenu": "Otwórz menu załączników i narzędzi",
     "composerPlaceholder": "Zapytaj aplikację stella",
     "dictate": "Dyktuj",
@@ -617,6 +628,10 @@
       "light": "Wygląd: jasny",
       "system": "Wygląd: automatyczny"
     },
+    "comments": {
+      "gone": "Tego komentarza nie ma już w dokumencie.",
+      "notTold": "Nie udało się powiadomić osób wspomnianych w komentarzu."
+    },
     "details": "Szczegóły",
     "edit": {
       "cancel": "Zachowaj bieżący tryb",
@@ -1059,6 +1074,8 @@
     "empty": "Brak powiadomień",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi>: nowy komentarz w czacie",
+      "chatShared": "<bdi>{actorName}</bdi>: czat udostępniony Tobie",
       "comment": "<bdi>{actorName}</bdi>: nowy komentarz do zadania",
       "flowRunAwaitingApproval": "Przepływ pracy <bdi>{flowName}</bdi> czeka na Twoje zatwierdzenie",
       "flowRunCompleted": "Przepływ pracy <bdi>{flowName}</bdi> został zakończony",
@@ -1082,6 +1099,14 @@
         "announcement": {
           "description": "Gdy Twoja organizacja opublikuje ogłoszenie.",
           "title": "Ogłoszenia"
+        },
+        "chatComment": {
+          "description": "Gdy ktoś doda komentarz w Twoim czacie lub po Twoim komentarzu w udostępnionym czacie.",
+          "title": "Komentarze w czatach"
+        },
+        "chatShared": {
+          "description": "Gdy ktoś udostępni czat imiennie Tobie.",
+          "title": "Czaty udostępnione Tobie"
         },
         "comment": {
           "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",

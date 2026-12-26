@@ -1,18 +1,26 @@
 import { panic } from "better-result";
 
+import { documentCommentKey } from "@stll/api-contract/document-comment";
 import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
-import type { NotificationEntityType } from "@stll/api-contract/notifications";
+import type {
+  DocumentCommentRef,
+  NotificationEntityType,
+} from "@stll/api-contract/notifications";
 
 /** What a notification points at, as its row stores it, and a document's file. */
 export type NotificationDestination = {
   workspaceId: string | null;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  /** The comment it tells of, which a chat opens at. */
+  commentId: string | null;
   /**
    * The current file of the document pointed at, which the row leaves out;
    * null for other targets.
    */
   documentFieldId: string | null;
+  /** The comment pointed at in the document, if the notification is of one. */
+  documentComment: DocumentCommentRef | null;
 };
 
 const segment = (value: string) => encodeURIComponent(value);
@@ -28,6 +36,8 @@ const DEFAULT_VIEW_SEGMENT = "all";
  * notification that points at nothing opens stella.
  */
 export const notificationAppPath = ({
+  commentId,
+  documentComment,
   documentFieldId,
   entityId,
   entityType,
@@ -37,9 +47,11 @@ export const notificationAppPath = ({
     return "/";
   }
   if (entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
-    return workspaceId === null
-      ? `/chat/${segment(entityId)}`
-      : `/chat/workspaces/${segment(workspaceId)}/${segment(entityId)}`;
+    const chat =
+      workspaceId === null
+        ? `/chat/${segment(entityId)}`
+        : `/chat/workspaces/${segment(workspaceId)}/${segment(entityId)}`;
+    return commentId === null ? chat : `${chat}?comment=${segment(commentId)}`;
   }
   if (workspaceId === null) {
     return null;
@@ -50,7 +62,7 @@ export const notificationAppPath = ({
     case NOTIFICATION_ENTITY_TYPE.DOCUMENT:
       return documentFieldId === null
         ? null
-        : `${matter}/${DEFAULT_VIEW_SEGMENT}/document?entity=${segment(entityId)}&field=${segment(documentFieldId)}`;
+        : `${matter}/${DEFAULT_VIEW_SEGMENT}/document?entity=${segment(entityId)}&field=${segment(documentFieldId)}${documentComment === null ? "" : `&comment=${segment(documentCommentKey(documentComment))}`}`;
     // A mention on a list item opens Lists, the surface the comment sits on.
     case NOTIFICATION_ENTITY_TYPE.ENTITY:
       return `${matter}/lists`;

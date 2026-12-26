@@ -163,6 +163,10 @@ const useRunsStream = (
     },
     // Read by an open chat's own background count, not by this list.
     [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => undefined,
+    // An open chat reads its people's comments again.
+    [USER_EVENT_READ.CHAT_COMMENTS]: () => {
+      changed("chatComments");
+    },
     // An open chat reads its queue again.
     [USER_EVENT_READ.CHAT_QUEUES]: () => {
       changed("chatQueues");
@@ -178,9 +182,12 @@ const useRunsStream = (
   });
   const onResync = useLatestCallback(reread);
   const onReopen = useLatestCallback(() => {
-    changed("chats");
-    changed("notifications");
-    changed("timers");
+    for (const stale of Object.values(USER_EVENT_READ)) {
+      // Every open, this one too, reads the runs itself.
+      if (stale !== USER_EVENT_READ.ACTIVE_CHAT_RUNS) {
+        readsAgain[stale]();
+      }
+    }
   });
   const signOut = useLatestCallback((refused: AccessTokenSource) => {
     end(refused);

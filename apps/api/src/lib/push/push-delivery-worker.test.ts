@@ -37,6 +37,7 @@ const notification: PushNotificationPointer = {
   entityType: "flow_run",
   entityId: "run-1",
   commentId: null,
+  documentComment: null,
   details: null,
 };
 
@@ -141,6 +142,8 @@ describe("push delivery", () => {
       entityType: "flow_run",
       entityId: "run-1",
       commentId: null,
+      documentCommentId: null,
+      documentPropertyId: null,
     });
   });
 

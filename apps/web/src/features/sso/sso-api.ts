@@ -1,3 +1,4 @@
+import { queryOptions } from "@tanstack/react-query";
 import { Result } from "better-result";
 import * as v from "valibot";
 
@@ -21,12 +22,25 @@ import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-export const fetchOrgSsoSettings = async (signal?: AbortSignal) =>
+/** The query the SSO settings page reads and every mutation refreshes. */
+export const SSO_SETTINGS_QUERY_KEY = ["org-sso-settings"] as const;
+
+const fetchOrgSsoSettings = async (signal?: AbortSignal) =>
   unwrapApiResponse(
     await api["organization-settings"].sso.get(
       signal ? { fetch: { signal } } : undefined,
     ),
+  );
+
+export const orgSsoSettingsOptions = () =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: SSO_SETTINGS_QUERY_KEY,
+      queryFn: async ({ signal }) => await fetchOrgSsoSettings(signal),
+    }),
+    { type: "independent" },
   );
 
 export const saveOrgSsoPolicy = async (body: UpdateOrganizationSsoPolicyBody) =>

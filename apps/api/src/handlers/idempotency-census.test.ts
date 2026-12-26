@@ -474,6 +474,16 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // The body and the people named are replaced whole; a repeat names nobody
+  // new. A repeated delete answers that the comment is gone.
+  "PATCH /v1/chat/threads/:threadId/comments/:commentId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/chat/threads/:threadId/comments/:commentId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/chat/threads/:threadId/read-state": {
     type: "non-replay",
     reason: "current-state",
@@ -724,6 +734,11 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/chat/threads/:threadId/title/suggest": {
     type: "non-replay",
     reason: "stream",
+  },
+  // A repeat within the time a stop has to be answered asks nothing new.
+  "POST /v1/chat/threads/:threadId/background-tasks/stop": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "POST /v1/chat/threads/:threadId/turns/:turnId/cancel": {
     type: "non-replay",
@@ -1303,6 +1318,12 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/skills": { type: "replay" },
+  "POST /v1/chat/threads/:threadId/messages/:messageId/comments": {
+    type: "replay",
+  },
+  "POST /v1/chat/threads/:threadId/shares/messages/:messageId/comments": {
+    type: "replay",
+  },
   "POST /v1/skills/:skillId/comments": { type: "replay" },
   "POST /v1/skills/:skillId/proposals": { type: "replay" },
   "POST /v1/skills/:skillId/proposals/:proposalId/review": {
@@ -1653,6 +1674,11 @@ const CREATE_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason:
       "SMTP and SES delivery cannot roll back with a JSON response receipt: the send commits pending state before transport and records delivery in a separate transaction. The send row is the receipt: a repeated requestId answers from it and starts no transport.",
+  },
+  "src/handlers/entities/comment-mentions/create.ts": {
+    type: "non-replay",
+    reason:
+      "A repeat replaces what the same author's comment already waits with, and each person is stored once per comment, so it converges without a receipt.",
   },
   "src/handlers/lists/verifications/claim-rechecks/bulk/create.ts": {
     type: "non-replay",

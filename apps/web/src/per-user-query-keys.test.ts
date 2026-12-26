@@ -26,6 +26,7 @@ import { chatFileDocumentsOptions } from "@/features/chat/chat-file-documents-qu
 import { chatLimitReminderOptions } from "@/features/chat/chat-limit-reminder";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
+import { threadCommentsOptions } from "@/features/chat/comments/thread-comments-queries";
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { lawHistoryKeys } from "@/features/law-search-history/law-search-history-query";
 import { libraryKeys } from "@/features/library/library-queries";
@@ -417,6 +418,18 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       chatFileDocumentsOptions({
         activeOrganizationId: ORG,
         threadRef: { scope: "global", threadId: toChatThreadId("thread") },
+        userId: USER,
+      }).queryKey,
+    ],
+  },
+  "chat/comments/list.ts": {
+    kind: "keyed",
+    calls: ["api.chat.threads().comments.get"],
+    files: ["features/chat/comments/thread-comments-queries.ts"],
+    keys: () => [
+      threadCommentsOptions({
+        activeOrganizationId: ORG,
+        threadId: "thread",
         userId: USER,
       }).queryKey,
     ],

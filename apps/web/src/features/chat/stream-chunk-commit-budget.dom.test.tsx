@@ -493,6 +493,13 @@ const createStreamingServer = (
     ) {
       return Response.json({ hold: null, items: [] });
     }
+    // Nobody has commented on it.
+    if (
+      method === "GET" &&
+      url.pathname === `/v1/chat/threads/${THREAD_ID}/comments`
+    ) {
+      return Response.json({ items: [], nextCursor: null });
+    }
     unexpected.push(`${method} ${url.pathname}`);
     return Response.json({ message: "Not served" }, { status: 404 });
   };

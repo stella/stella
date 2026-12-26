@@ -4,10 +4,10 @@ import * as v from "valibot";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { assignableRoles } from "@stll/permissions";
 
+import { inviteMemberSchema } from "./invite-member-schema.logic";
 import {
   defaultInviteRole,
   hasOrganizationManagementAccess,
-  inviteMemberSchema,
   roleAssignmentOptions,
 } from "./role-assignment.logic";
 
