@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import { isLawSuggestionChangeStored } from "@stll/api-contract/law-suggestion-computer";
+import type { LawSuggestionChange } from "@stll/api-contract/law-suggestion-computer";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -23,8 +25,6 @@ const stateSchema = v.object({
 
 /** Whether the person agreed, and what their computer does with it now. */
 export type LawSuggestionComputerState = v.InferOutput<typeof stateSchema>;
-
-export type LawSuggestionComputerChange = "agree" | "decline" | "stop";
 
 export type LawSuggestionComputerView =
   | { readonly status: "loading" }
@@ -57,9 +57,14 @@ const isAnswerChanged = (error: ApiError) =>
   error._tag === "ApiRequestError" &&
   error.code === API_VERSION_CONFLICT_ERROR_CODE;
 
+type FailedChange = {
+  readonly change: LawSuggestionChange;
+  readonly error: ApiError;
+};
+
 const sendChange = async (
   connection: Connection,
-  change: LawSuggestionComputerChange,
+  change: LawSuggestionChange,
   revision: string | null,
 ): Promise<Result<LawSuggestionComputerState, ApiError>> => {
   const request = {
@@ -98,6 +103,8 @@ export const createLawSuggestionComputerStore = (connection: Connection) => {
   const listeners = new Set<() => void>();
   /** Counts reads and changes; a read answers only while it is the newest. */
   let latest = 0;
+  /** Something changed during a save, whose answer may be from before it. */
+  let missed = false;
 
   const publish = (next: LawSuggestionComputerView) => {
     view = next;
@@ -106,7 +113,8 @@ export const createLawSuggestionComputerStore = (connection: Connection) => {
     }
   };
 
-  const read = async (refusal: ApiError | null): Promise<void> => {
+  /** `failed`: the change that failed before this read, unless it is stored. */
+  const read = async (failed: FailedChange | null): Promise<void> => {
     latest += 1;
     const asked = latest;
     const answer = await requestApi({
@@ -122,7 +130,12 @@ export const createLawSuggestionComputerStore = (connection: Connection) => {
         status: "ready",
         state: answer.value,
         saving: "idle",
-        refusal,
+        // A change whose answer was lost may be stored after all.
+        refusal:
+          failed === null ||
+          isLawSuggestionChangeStored(failed.change, answer.value)
+            ? null
+            : failed.error,
       });
       return;
     }
@@ -136,16 +149,25 @@ export const createLawSuggestionComputerStore = (connection: Connection) => {
             status: "ready",
             state: view.state,
             saving: "idle",
-            refusal,
+            refusal: failed?.error ?? null,
           }
         : { status: "failed", error: answer.error },
     );
   };
 
   const refresh = async (): Promise<void> => {
-    // A change on its way reads what it stored itself.
-    if (view.status !== "ready" || view.saving === "idle") {
-      await read(null);
+    if (view.status === "ready" && view.saving === "saving") {
+      missed = true;
+      return;
+    }
+    await read(null);
+  };
+
+  /** Reads what the save missed, once; what failed is still said. */
+  const catchUp = async (failed: FailedChange | null): Promise<void> => {
+    if (missed) {
+      missed = false;
+      await read(failed);
     }
   };
 
@@ -163,7 +185,7 @@ export const createLawSuggestionComputerStore = (connection: Connection) => {
       publish({ status: "loading" });
       await read(null);
     },
-    change: async (change: LawSuggestionComputerChange): Promise<void> => {
+    change: async (change: LawSuggestionChange): Promise<void> => {
       if (view.status !== "ready" || view.saving === "saving") {
         return;
       }
@@ -183,9 +205,16 @@ export const createLawSuggestionComputerStore = (connection: Connection) => {
           saving: "idle",
           refusal: null,
         });
+        await catchUp(null);
         return;
       }
-      await read(isAnswerChanged(saved.error) ? null : saved.error);
+      const failed = isAnswerChanged(saved.error)
+        ? null
+        : { change, error: saved.error };
+      // This read begins after whatever the save missed.
+      missed = false;
+      await read(failed);
+      await catchUp(failed);
     },
   };
 };

@@ -149,7 +149,10 @@ const createServer = ({ state, reads = "answered" }: ServerOptions) => {
   const stored: {
     reads: NonNullable<ServerOptions["reads"]>;
     state: LawSuggestionComputerState;
+    /** What happens once a write is stored, before its answer arrives. */
+    onStored: () => void;
   } = {
+    onStored: () => undefined,
     reads,
     state: {
       organization: "on",
@@ -168,7 +171,9 @@ const createServer = ({ state, reads = "answered" }: ServerOptions) => {
       ...changed,
       revision: `revision-${writes.length}`,
     };
-    return Response.json(stored.state);
+    const answer = Response.json(stored.state);
+    stored.onStored();
+    return answer;
   };
   const conflict = () =>
     Response.json({ code: API_VERSION_CONFLICT_ERROR_CODE }, { status: 409 });
@@ -192,7 +197,7 @@ const createServer = ({ state, reads = "answered" }: ServerOptions) => {
     if (path === "/my-law-suggestions/stop") {
       writes.push({ path, body: init.body });
       return stored.state.answer === "agreed"
-        ? save({ running: "idle", pausedUntil: "2026-11-04T00:00:00.000Z" })
+        ? save({ running: "idle", pausedUntil: "2126-11-04T00:00:00.000Z" })
         : conflict();
     }
     const body = v.parse(answerBody, await new Request(input, init).json());
@@ -296,10 +301,12 @@ const open = async (options: ServerOptions = {}) => {
     });
     await settle();
   };
+  const stream = () => container.querySelector<HTMLElement>("[data-stream]");
   return {
     ...server,
-    announce: async () =>
-      await click(container.querySelector<HTMLElement>("[data-stream]")),
+    announce: async () => await click(stream()),
+    /** Announces it while the phone is in the middle of something. */
+    announceNow: () => stream()?.click(),
     shown: () => container.textContent,
     isOn: () => control()?.getAttribute("aria-checked"),
     isDisabled: () =>
@@ -436,3 +443,34 @@ test.each(["missing", "refused"] as const)(
     expect(phone.shown()).toBe("");
   },
 );
+
+test("a suggestion that begins before the answer to a change arrives is shown", async () => {
+  const phone = await open();
+  phone.stored.onStored = () => {
+    phone.stored.state = { ...phone.stored.state, running: "running" };
+    phone.announceNow();
+  };
+  await phone.press();
+  expect(phone.isOn()).toBe("true");
+  expect(phone.shown()).toContain(text.running);
+});
+
+test("a change whose answer was lost, but which the server stored, is no failure", async () => {
+  const phone = await open();
+  phone.stored.onStored = () => {
+    throw new TypeError("Network request failed");
+  };
+  await phone.press();
+  expect(phone.isOn()).toBe("true");
+  expect(phone.shown()).not.toContain(
+    messages.notifications.preferences.saveFailed,
+  );
+
+  phone.stored.state = { ...phone.stored.state, running: "running" };
+  await phone.announce();
+  await phone.pressButton(messages.chat.stop, "stop");
+  expect(phone.shown()).toContain(text.stopped);
+  expect(phone.shown()).not.toContain(
+    messages.notifications.preferences.saveFailed,
+  );
+});
