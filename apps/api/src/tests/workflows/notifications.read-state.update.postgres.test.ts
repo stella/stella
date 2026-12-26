@@ -13,22 +13,21 @@ import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { shownBy } from "@/api/tests/helpers/rls-actors";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
-const listed = v.object({
-  unreadCount: v.number(),
-  items: v.array(
-    v.object({
-      id: v.string(),
-      documentComment: v.nullable(
-        v.object({ paraId: v.string(), propertyId: v.string() }),
-      ),
-    }),
-  ),
-});
-
 testPostgresWriteWorkflow(
   markNotificationRead,
   "reading one mention leaves the other unread, and both still point at their comments",
   async (verify, databaseUrl) => {
+    const listed = v.object({
+      unreadCount: v.number(),
+      items: v.array(
+        v.object({
+          id: v.string(),
+          documentComment: v.nullable(
+            v.object({ paraId: v.string(), propertyId: v.string() }),
+          ),
+        }),
+      ),
+    });
     await withEntityWorkflow(databaseUrl, async (matter) => {
       const { context, database, organizationId, target, userId, workspaceId } =
         matter;
