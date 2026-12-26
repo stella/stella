@@ -62,11 +62,17 @@ export type TemplatesSource = {
   selectedCategoryId: string | null;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  /** The last read failed while the rows of an earlier one still stand. */
+  hasFailedRead: boolean;
 };
 
 /** What the template list can do. The route decides what each one means. */
 export type TemplatesActions = {
   loadMore: () => void;
+  /** Asks again for the read that failed. */
+  retry?: (() => void) | undefined;
+  /** Present when the viewer may narrow the list to a category. */
+  clearCategory?: (() => void) | undefined;
   /** Present when the viewer may add a template by dropping a file on the list. */
   dropFile?: ((file: File) => void) | undefined;
 };

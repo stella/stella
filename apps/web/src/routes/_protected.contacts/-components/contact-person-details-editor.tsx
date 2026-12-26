@@ -2,15 +2,23 @@ import { useRef, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
+import { useFormatter } from "@/i18n/formatting-context";
 import { useUpdateContact } from "@/lib/contacts/mutations";
+import type { PersonDateOfBirth } from "@/lib/contacts/mutations";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
-import { DetailSection } from "@/routes/_protected.contacts/-components/detail-section.pending";
+import { UTC_LONG_DATE_FORMAT } from "@/lib/relative-time";
+import {
+  DetailRows,
+  DetailSection,
+} from "@/routes/_protected.contacts/-components/detail-section.pending";
+import { InfoRow } from "@/routes/_protected.contacts/-components/info-row";
 import { PersonDetailsFields } from "@/routes/_protected.contacts/-components/person-details-fields";
 import {
   birthDateDraft,
@@ -18,6 +26,7 @@ import {
 } from "@/routes/_protected.contacts/-components/person-details-fields.logic";
 import type { BirthDateDraft } from "@/routes/_protected.contacts/-components/person-details-fields.logic";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
+import { useCanEditContact } from "@/routes/_protected.contacts/-components/use-can-edit-contact";
 
 // A refresh owns untouched fields. Only a user edit can create a patch,
 // and a divergent read of that same field cannot be resolved by leaving.
@@ -47,11 +56,71 @@ const useDetailDraft = <T,>(current: T, key: (value: T) => string) => {
 const birthKey = ({ precision, year, month, day }: BirthDateDraft) =>
   year || month || day ? [precision, year, month, day].join(":") : "";
 
+/** When and where the person is from: edited, or read by who may not. */
 export const ContactPersonDetailsEditor = ({
   contact,
 }: {
   contact: ContactData;
+}) =>
+  useCanEditContact() ? (
+    <PersonDetailsEditor contact={contact} />
+  ) : (
+    <PersonDetailsFacts contact={contact} />
+  );
+
+/** A date known to its precision: 1990, April 1990, 5 April 1990. */
+const BIRTH_DATE_FORMATS = {
+  year: { year: "numeric", timeZone: "UTC" },
+  month: { month: "long", year: "numeric", timeZone: "UTC" },
+  day: UTC_LONG_DATE_FORMAT,
+} as const satisfies Record<
+  PersonDateOfBirth["precision"],
+  Intl.DateTimeFormatOptions
+>;
+
+/** The date at UTC midnight; a part the record does not know is the first. */
+const birthDateInstant = (date: PersonDateOfBirth): number =>
+  Temporal.PlainDate.from({
+    year: date.year,
+    month: date.precision === "year" ? 1 : date.month,
+    day: date.precision === "day" ? date.day : 1,
+  }).toZonedDateTime("UTC").epochMilliseconds;
+
+const PersonDetailsFacts = ({
+  contact: { dateOfBirth, nationalityCodes },
+}: {
+  contact: ContactData;
 }) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  return (
+    <DetailSection title={t("contacts.personalDetails")}>
+      <DetailRows>
+        {dateOfBirth !== null && (
+          <InfoRow
+            label={t("common.anonymizationLabels.dateOfBirth")}
+            value={format.dateTime(
+              birthDateInstant(dateOfBirth),
+              BIRTH_DATE_FORMATS[dateOfBirth.precision],
+            )}
+          />
+        )}
+        {nationalityCodes.length > 0 && (
+          <InfoRow
+            label={t("contacts.fields.nationalities")}
+            value={format.list(
+              nationalityCodes.map(
+                (code) => format.displayName(code, { type: "region" }) ?? code,
+              ),
+            )}
+          />
+        )}
+      </DetailRows>
+    </DetailSection>
+  );
+};
+
+const PersonDetailsEditor = ({ contact }: { contact: ContactData }) => {
   const t = useTranslations();
   const updateContact = useUpdateContact();
   const [scope] = useState(() => ({

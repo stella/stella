@@ -5,6 +5,11 @@
 // the face and the control that replaces it share one box.
 
 import { cn } from "../lib/utils";
+import {
+  STRIP_ITEM_HEIGHT_CLASS,
+  STRIP_PRESSED_CHIP_CLASS,
+  STRIP_WELL_CLASS,
+} from "./strip-look-classes";
 
 /** The group's tray around its items. */
 export const TOGGLE_GROUP_CLASS_NAME =
@@ -13,6 +18,24 @@ export const TOGGLE_GROUP_CLASS_NAME =
 /** The chosen item: lifted onto the background, distinct from hover. */
 export const TOGGLE_GROUP_ITEM_CLASS_NAME =
   "data-pressed:bg-background data-pressed:text-foreground";
+
+/**
+ * How a group looks: `tray` is the outlined tray of a view control; `strip`
+ * is the grey strip of a filter over a list, with the look of a `sm` tab
+ * strip (./strip-look-classes.ts), so it is as tall as the `sm` search field and a
+ * loading view can draw it with `TabsFace`.
+ */
+export type ToggleGroupAppearance = "strip" | "tray";
+
+export const TOGGLE_GROUP_APPEARANCE_CLASS_NAMES = {
+  strip: `${STRIP_WELL_CLASS} border-0`,
+  tray: "",
+} as const satisfies Record<ToggleGroupAppearance, string>;
+
+export const TOGGLE_GROUP_ITEM_APPEARANCE_CLASS_NAMES = {
+  strip: `${STRIP_ITEM_HEIGHT_CLASS} ${STRIP_PRESSED_CHIP_CLASS} text-foreground-label data-pressed:inset-ring-0`,
+  tray: "",
+} as const satisfies Record<ToggleGroupAppearance, string>;
 
 /** A segmented icon toggle's sizes (./segmented-icon-toggle.tsx). */
 export type SegmentedIconToggleSize = "compact" | "touch";

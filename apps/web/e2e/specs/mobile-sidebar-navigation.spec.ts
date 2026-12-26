@@ -1,3 +1,10 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
+import { apiDelete, apiUploadTemplate, apiWrite } from "../helpers/api";
+import { waitForStableGeometry } from "../helpers/stable-geometry";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -42,5 +49,83 @@ test("phone sidebar closes once a matter it opened has loaded", async ({
     await deleteTestWorkspace(request, workspace.id, {
       leave: { page, testInfo },
     });
+  }
+});
+
+const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
+const CONTROLS =
+  "button, [data-slot=input-group], [data-slot=segmented-icon-toggle], [data-slot=toggle-group]";
+
+/** A row's controls as drawn: a control inside another one (a tray's items, a
+ *  field's clear action) is part of it, and a hidden one is not there. */
+const drawnControls = (row: Element, selector: string) =>
+  [...row.querySelectorAll(selector)]
+    .filter((control) => {
+      const outer = control.parentElement?.closest(selector);
+      return (
+        control.getBoundingClientRect().width > 0 &&
+        (outer === null || outer === undefined || !row.contains(outer))
+      );
+    })
+    .map((control) => {
+      const { height, left } = control.getBoundingClientRect();
+      return { height: Math.round(height * 10) / 10, left };
+    });
+
+test("a library's toolbar and category row share one height and one edge", async ({
+  page,
+  request,
+}) => {
+  const template = await apiUploadTemplate(request, {
+    file: {
+      buffer: await readFile(DOCX_PATH),
+      mimeType: DOCX_MIME_TYPE,
+      name: "supply.docx",
+    },
+    name: "Supply agreement",
+  });
+  const clause = await apiWrite(request, {
+    body: {
+      body: [{ text: "Each party bears its own costs." }],
+      title: "Costs",
+    },
+    method: "put",
+    path: "v1/clauses",
+  });
+  const pages = [
+    { path: "/knowledge/templates", toolbar: "templates-toolbar" },
+    { path: "/knowledge/clauses", toolbar: "clause-list-toolbar" },
+  ];
+
+  try {
+    for (const { path: url, toolbar } of pages) {
+      await page.goto(url, { waitUntil: "commit" });
+      const categories = page.locator("[data-slot=category-filter-bar]");
+      await expect(categories.getByRole("button").first()).toBeVisible({
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      });
+      await waitForStableGeometry(page, categories);
+
+      const above = await page
+        .locator(`[data-slot=${toolbar}]`)
+        .evaluate(drawnControls, CONTROLS);
+      const below = await categories.evaluate(drawnControls, CONTROLS);
+      expect(above.length, url).toBeGreaterThan(1);
+      expect(below.length, url).toBeGreaterThan(0);
+      expect(
+        new Set([...above, ...below].map(({ height }) => height)),
+        `${url}: one control height`,
+      ).toHaveProperty("size", 1);
+      expect(below.at(0)?.left, `${url}: one left edge`).toBe(
+        above.at(0)?.left,
+      );
+      await expect(
+        categories.getByRole("button", { pressed: true }),
+        `${url}: one chosen category`,
+      ).toHaveCount(1);
+    }
+  } finally {
+    await apiDelete(request, `/templates/${template.id}`);
+    await apiDelete(request, `/clauses/${clause.id}`);
   }
 });

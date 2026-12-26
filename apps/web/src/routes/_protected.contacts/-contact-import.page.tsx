@@ -20,7 +20,7 @@ import {
   type ContactType,
 } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
+import { Button, buttonVariants } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { openFilePicker } from "@stll/ui/file-picker";
@@ -75,6 +75,7 @@ import {
 import type { ImportReview } from "@/routes/_protected.contacts/-import-review";
 
 import {
+  ChooseFileContent,
   ContactImportShell,
   ImportSteps,
   UploadDropSurface,
@@ -488,6 +489,11 @@ const UploadStep = ({
         {/* The drop surface: it fills the step and lights up while a file is
             dragged over the screen. */}
         <UploadDropSurface
+          action={
+            <span className={cn(buttonVariants({ size: "sm" }))}>
+              <ChooseFileContent />
+            </span>
+          }
           className={cn(
             isDropTarget &&
               "bg-primary/5 outline-primary/40 outline-2 -outline-offset-8 outline-dashed",

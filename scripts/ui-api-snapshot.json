@@ -2744,6 +2744,7 @@
       "xs"
     ],
     "Toggle.variant": ["ghost", "muted", "outline"],
+    "ToggleGroup.appearance": ["strip", "tray"],
     "ToggleGroup.size": [
       "chip",
       "default",

@@ -109,11 +109,11 @@ test("carries the sign-in sky per phase without adding web utility colours", () 
   --auth-gradient-end: #1a3a5c;
 }
 ${sky("dawn", "#fad8cb", "#3b2638")}${sky("golden", "#f7dcb4", "#3d2a1c")}${sky("dusk", "#e5daf8", "#2a2148")}
-@utility category-tile {
-  background-color: oklch(0.94 0.045 var(--cat-hue));
+@utility example-tile {
+  background-color: oklch(0.94 0.045 var(--example-hue));
 
   @variant dark {
-    background-color: oklch(0.32 0.05 var(--cat-hue));
+    background-color: oklch(0.32 0.05 var(--example-hue));
   }
 }
 `;

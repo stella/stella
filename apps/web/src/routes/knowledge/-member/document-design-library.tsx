@@ -20,7 +20,7 @@ import {
 } from "@stll/ui/dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { FileInput } from "@stll/ui/file-input";
-import { CogIcon, PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
+import { PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -41,8 +41,8 @@ import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 import {
   StyleSetDefaultBadge,
-  StyleSetList,
   StyleSetRow,
+  StyleSetsBody,
   StyleSetSection,
 } from "@/routes/knowledge/-member/styles.pending";
 
@@ -208,63 +208,42 @@ export const DocumentDesignLibrary = ({
         )
       }
     >
-      <StyleSetList>
-        <StyleSetRow
-          description={
-            <TruncatedText className="text-muted-foreground text-xs">
-              {t("styleSets.stellaDescription")}
-            </TruncatedText>
-          }
-          name={
-            <TruncatedText className="text-sm font-medium">
-              {t("styleSets.stellaStyle")}
-            </TruncatedText>
-          }
-          trailing={
-            <div className="flex items-center gap-2">
-              <StyleSetDefaultBadge>
-                {t("styleSets.compose.defaultStyle")}
-              </StyleSetDefaultBadge>
-              {styleActions && (
-                <Button
-                  aria-label={t("styleSets.editor.createFromStella")}
-                  onClick={styleActions.onCreate}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <CogIcon />
-                </Button>
-              )}
-            </div>
-          }
-        />
-        {children}
-      </StyleSetList>
+      <StyleSetRow
+        description={
+          <TruncatedText className="text-muted-foreground text-xs">
+            {t("styleSets.stellaDescription")}
+          </TruncatedText>
+        }
+        name={
+          <TruncatedText className="text-sm font-medium">
+            {t("styleSets.stellaStyle")}
+          </TruncatedText>
+        }
+        trailing={
+          <StyleSetDefaultBadge>
+            {t("styleSets.compose.defaultStyle")}
+          </StyleSetDefaultBadge>
+        }
+      />
+      {children}
     </StyleSetSection>
   );
   if (catalog.failed || catalog.pending) {
     return (
-      <>
-        <div className="p-6">
-          {catalog.roleFailed ? (
-            <QueryViewFeedback view={catalog.roleView} />
-          ) : (
-            <QueryViewFeedback view={catalog.view} />
-          )}
-        </div>
+      <StyleSetsBody>
+        {catalog.roleFailed ? (
+          <QueryViewFeedback view={catalog.roleView} />
+        ) : (
+          <QueryViewFeedback view={catalog.view} />
+        )}
         {styleSets}
-      </>
+      </StyleSetsBody>
     );
   }
   return (
-    <>
-      <StyleSetSection title={t("styleSets.compose.saved")}>
-        {catalog.designs.length === 0 && (
-          <p className="text-muted-foreground px-6 pt-2 text-sm">
-            {t("styleSets.compose.empty")}
-          </p>
-        )}
-        <StyleSetList>
+    <StyleSetsBody>
+      {catalog.designs.length > 0 && (
+        <StyleSetSection title={t("styleSets.compose.saved")}>
           {catalog.designs.map((design) => (
             <StyleSetRow
               key={design.id}
@@ -297,8 +276,8 @@ export const DocumentDesignLibrary = ({
               }
             />
           ))}
-        </StyleSetList>
-      </StyleSetSection>
+        </StyleSetSection>
+      )}
       {styleSets}
       {(catalog.canManage ||
         catalog.configured ||
@@ -319,48 +298,48 @@ export const DocumentDesignLibrary = ({
             )
           }
         >
-          <StyleSetList>
-            {(catalog.canManage || catalog.configured) && (
-              <StyleSetRow
-                name={
-                  <span className="text-sm font-medium">
-                    {t("common.letterhead.title")}
+          {(catalog.canManage || catalog.configured) && (
+            <StyleSetRow
+              name={
+                <span className="text-sm font-medium">
+                  {t("common.letterhead.title")}
+                </span>
+              }
+              description={
+                catalog.canManage && (
+                  <Link
+                    className="text-muted-foreground text-xs underline"
+                    to="/settings/organization/general"
+                  >
+                    {t("styleSets.compose.manageDefault")}
+                  </Link>
+                )
+              }
+              trailing={
+                catalog.configured ? (
+                  <StyleSetDefaultBadge>
+                    {t("styleSets.defaultBadge")}
+                  </StyleSetDefaultBadge>
+                ) : (
+                  <span className="text-muted-foreground text-sm">
+                    {t("common.none")}
                   </span>
-                }
-                description={
-                  catalog.canManage && (
-                    <Link
-                      className="text-muted-foreground text-xs underline"
-                      to="/settings/organization/general"
-                    >
-                      {t("styleSets.compose.manageDefault")}
-                    </Link>
-                  )
-                }
-                trailing={
-                  catalog.configured ? (
-                    <StyleSetDefaultBadge>
-                      {t("styleSets.defaultBadge")}
-                    </StyleSetDefaultBadge>
-                  ) : (
-                    t("common.none")
-                  )
-                }
-              />
-            )}
-            {catalog.letterheads.map(({ id, name }) => (
-              <StyleSetRow
-                key={id}
-                name={
-                  <TruncatedText className="text-sm font-medium">
-                    {name}
-                  </TruncatedText>
-                }
-                description={null}
-                trailing={removeButton({ type: "letterhead", id, name })}
-              />
-            ))}
-          </StyleSetList>
+                )
+              }
+            />
+          )}
+          {catalog.letterheads.map(({ id, name }) => (
+            <StyleSetRow
+              key={id}
+              name={
+                <TruncatedText className="text-sm font-medium">
+                  {name}
+                </TruncatedText>
+              }
+              description={null}
+              trailing={removeButton({ type: "letterhead", id, name })}
+            />
+          ))}
         </StyleSetSection>
       )}
       {catalog.canManage && adding && (
@@ -396,6 +375,6 @@ export const DocumentDesignLibrary = ({
           title={t("common.confirmAction")}
         />
       )}
-    </>
+    </StyleSetsBody>
   );
 };

@@ -1,3 +1,6 @@
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
+
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -34,17 +37,32 @@ import {
   TableRow,
 } from "@stll/ui/table";
 
-import { registryDetailLabel } from "@/components/company-registry-labels";
-import { parseRegistryCalendarDate } from "@/components/company-registry-preview.logic";
 import {
+  companyRecordHit,
+  companyRecordQueryOptions,
+} from "@/components/company-record-query";
+import {
+  REGISTRY_ID_FIELDS,
+  registryDetailLabel,
+  registryTermKey,
+} from "@/components/company-registry-labels";
+import {
+  emptyAresRegisters,
+  parseRegistryCalendarDate,
+  registryAddressOf,
+  registryFacts,
+} from "@/components/company-registry-preview.logic";
+import type { RegistryAddress } from "@/components/company-registry-preview.logic";
+import {
+  CompanyRecordName,
   CompanyRegistryPreviewFrame,
   CompanyRegistryPreviewPending,
 } from "@/components/company-registry-preview.pending";
+import type { CompanyRecordPlacement } from "@/components/company-registry-preview.pending";
 import { CompanySpecification } from "@/components/company-specification";
 import { RegistryCredentialSetup } from "@/components/registry-credential-setup";
 import type { RegistryHit } from "@/components/templates/registry-autofill";
 import type { LookupRegistryOption } from "@/components/templates/registry-options";
-import { businessRegistryQueryOptions } from "@/components/templates/registry-queries";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -55,27 +73,20 @@ import { CALENDAR_DATE_FORMAT } from "@/lib/relative-time";
 type CompanyRegistryPreviewProps = {
   companyId: string;
   registry: LookupRegistryOption["slug"];
-  initialSettingsVisibility?: "closed" | "open";
+  placement?: CompanyRecordPlacement | undefined;
 };
 
 /** Full company record shared by global search and registry citations. */
 export const CompanyRegistryPreview = ({
   companyId,
   registry,
-  initialSettingsVisibility = "closed",
+  placement = "panel",
 }: CompanyRegistryPreviewProps) => {
   const t = useTranslations();
   const organizationId = useAuthenticatedUser().activeOrganizationId;
   const explicit = isBusinessRegistryExplicitOnly(registry);
   const { data, error, isFetching, isPending, refetch } = useQuery({
-    ...businessRegistryQueryOptions({
-      organizationId,
-      registry,
-      query: companyId,
-      ...(registry === "orsr"
-        ? { purpose: "commercial-register-extract" }
-        : {}),
-    }),
+    ...companyRecordQueryOptions({ companyId, organizationId, registry }),
     enabled: !explicit,
   });
   if (explicit && isPending && !isFetching) {
@@ -92,7 +103,7 @@ export const CompanyRegistryPreview = ({
     );
   }
   if (isPending) {
-    return <CompanyRegistryPreviewPending />;
+    return <CompanyRegistryPreviewPending placement={placement} />;
   }
 
   if (data?.type === "name-search-not-found") {
@@ -135,10 +146,7 @@ export const CompanyRegistryPreview = ({
     );
   }
 
-  const hit: RegistryHit | null =
-    data?.type === "lookup"
-      ? data.hit
-      : (data?.hits.find((candidate) => candidate.id === companyId) ?? null);
+  const hit = companyRecordHit(data, companyId);
 
   if (error) {
     if (
@@ -180,72 +188,70 @@ export const CompanyRegistryPreview = ({
 
   return (
     <CompanyRegistryPreviewFrame className="overflow-y-auto overscroll-contain">
-      <CompanyIdentity hit={hit} registry={registry} />
-      <CompanySpecification
-        companyId={hit.id}
-        initialSettingsVisibility={initialSettingsVisibility}
-        registry={registry}
-      />
-      {hit.details ? <RegistryDetails details={hit.details} /> : null}
+      <CompanyIdentity hit={hit} placement={placement} />
+      <CompanySpecification companyId={hit.id} registry={registry} />
+      <CompanyFacts hit={hit} registry={registry} />
     </CompanyRegistryPreviewFrame>
   );
 };
 
+/** Who the company is, and its own page in the register. */
 const CompanyIdentity = ({
   hit,
-  registry,
+  placement,
 }: {
   hit: RegistryHit;
-  registry: LookupRegistryOption["slug"];
+  placement: CompanyRecordPlacement;
 }) => {
   const t = useTranslations();
   const sourceUrl = sanitizeHref(hit.registryUrl);
   return (
-    <section className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <Heading level={2} variant="section" dir="auto">
-            {hit.name}
-          </Heading>
-          <p className="text-muted-foreground text-sm tabular-nums">
-            {t(identifierLabelKey(registry))}: <bdi>{hit.id}</bdi>
-          </p>
-        </div>
-        {sourceUrl ? (
-          <Button
-            className="min-h-11 shrink-0"
-            render={
-              <a
-                aria-label={t("common.source")}
-                href={sanitizeHref(sourceUrl)}
-                rel="noopener noreferrer"
-                target="_blank"
-              />
-            }
-            size="sm"
-            variant="link"
-          >
-            <ExternalLinkIcon className="size-3.5" />
-            {t("common.source")}
-          </Button>
-        ) : null}
+    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+      <div className="min-w-0">
+        <CompanyRecordName placement={placement}>{hit.name}</CompanyRecordName>
       </div>
-      {hit.address?.textAddress ? (
-        <p className="text-sm leading-6 select-text" dir="auto">
-          {hit.address.textAddress}
-        </p>
+      {sourceUrl ? (
+        <Button
+          className="shrink-0"
+          render={
+            <a
+              aria-label={t("search.registryDetails.openInRegister")}
+              href={sanitizeHref(sourceUrl)}
+              rel="noopener noreferrer"
+              target="_blank"
+            />
+          }
+          size="sm"
+          variant="ghost"
+        >
+          <ExternalLinkIcon />
+          {t("search.registryDetails.openInRegister")}
+        </Button>
       ) : null}
-    </section>
+    </div>
   );
 };
 
-const identifierLabelKey = (registry: LookupRegistryOption["slug"]) => {
-  if (registry === "ares") {
-    return "contacts.create.icoPlaceholder" as const;
+/** The number the list leads with, by the app's term or its register's own. */
+const RegistryIdLabel = ({
+  registry,
+}: {
+  registry: LookupRegistryOption["slug"];
+}) => {
+  const t = useTranslations();
+  switch (registry) {
+    case "ares":
+      return t("contacts.create.icoPlaceholder");
+    case "eru":
+      return t("search.registryDetails.licenceNumber");
+    default:
+      return (
+        <RegistryDetailLabel
+          detailKey={REGISTRY_ID_FIELDS[registry]}
+          registry={registry}
+        />
+      );
   }
-  return registry === "eru"
-    ? ("search.registryDetails.licenceNumber" as const)
-    : ("contacts.fields.registrationNumber" as const);
 };
 
 type RegistryDetailsValue = NonNullable<RegistryHit["details"]>;
@@ -322,101 +328,234 @@ const getRegistryRecord = (details: RegistryDetailsValue) => {
   }
 };
 
-const RegistryDetails = ({ details }: { details: RegistryDetailsValue }) => {
-  const t = useTranslations();
-  const entries = registryDetailEntries(getRegistryRecord(details)).filter(
-    ([key, value]) =>
-      value !== null &&
-      value !== "" &&
-      key !== "name" &&
-      key !== "registryUrl" &&
-      key !== "vrEnrichmentStatus" &&
-      !["activityCode", "czNace", "industryCodes", "sic", "sicCodes"].includes(
-        key,
-      ) &&
-      !(
-        details.registry === "ares" &&
-        (key === "statutoryBodies" || key === "actingClause" || key === "rzp")
-      ) &&
-      // The identity header shows the licence number, holder and source.
-      !(
-        details.registry === "eru" &&
-        (key === "licenceNumber" || key === "holder" || key === "source_url")
-      ),
-  );
-  const enrichmentUnavailable =
-    details.registry === "ares" &&
-    details.company.vrEnrichmentStatus === "unavailable";
+/** Fields a record holds that the page states elsewhere or never shows. */
+const isShownElsewhere = (details: RegistryDetailsValue, key: string) => {
+  switch (details.registry) {
+    case "ares":
+      return ["actingClause", "rzp", "statutoryBodies"].includes(key);
+    case "eru":
+      return ["holder", "licenceNumber", "source_url"].includes(key);
+    default:
+      return false;
+  }
+};
 
+const HIDDEN_DETAIL_KEYS: ReadonlySet<string> = new Set([
+  "activityCode",
+  "czNace",
+  "industryCodes",
+  "name",
+  "registryUrl",
+  "sic",
+  "sicCodes",
+  "vrEnrichmentStatus",
+]);
+
+/** What the register says about the company: one list, each fact once. */
+const CompanyFacts = ({
+  hit,
+  registry,
+}: {
+  hit: RegistryHit;
+  registry: LookupRegistryOption["slug"];
+}) => {
+  const t = useTranslations();
+  const { details } = hit;
+  const { address, emptyKeys, facts } = registryFacts({
+    entries: details
+      ? registryDetailEntries(getRegistryRecord(details)).filter(
+          ([key]) =>
+            !HIDDEN_DETAIL_KEYS.has(key) && !isShownElsewhere(details, key),
+        )
+      : [],
+    id: hit.id,
+    idField: REGISTRY_ID_FIELDS[registry],
+    textAddress: hit.address?.textAddress ?? null,
+  });
   return (
     <section className="space-y-4">
-      <Heading level={3} variant="label">
-        {t("common.details")}
-      </Heading>
-      {enrichmentUnavailable ? (
-        <p className="text-muted-foreground text-sm" role="status">
-          {t("search.registryDetails.enrichmentUnavailable")}
-        </p>
-      ) : null}
-      {details.registry === "eru" ? (
-        <p className="text-muted-foreground text-sm">
-          {t("search.registryDetails.informationalExtract")}
-        </p>
-      ) : null}
-      {details.registry === "eru" && details.licence.holder.ico ? (
-        <p className="text-sm tabular-nums">
-          <RegistryDetailLabel registry="eru" detailKey="ico" />:{" "}
-          <bdi>{details.licence.holder.ico}</bdi>
-        </p>
-      ) : null}
-      <Table className="table-fixed">
+      <Table aria-label={t("common.details")} className="table-fixed">
         <TableBody>
-          {entries.map(([key, value]) => (
-            <TableRow className="hover:bg-transparent" key={key}>
-              <TableHead
-                scope="row"
-                className="h-auto w-2/5 px-0 py-3 pe-4 align-baseline text-xs leading-5 font-normal wrap-break-word whitespace-normal"
-              >
-                <RegistryDetailLabel
-                  registry={details.registry}
-                  detailKey={key}
-                />
-              </TableHead>
-              <TableCell className="px-0 py-3 align-baseline text-sm leading-5 wrap-break-word whitespace-normal select-text">
-                {details.registry === "orsr" &&
-                key === "courtFile" &&
-                details.company.courtFile ? (
-                  <div className="space-y-1">
-                    <bdi className="block">
-                      {details.company.courtFile.section}{" "}
-                      {details.company.courtFile.insertNumber}/
-                      {details.company.courtFile.court}
-                    </bdi>
-                    {details.company.courtFile.courtName ? (
-                      <bdi className="text-muted-foreground block">
-                        {details.company.courtFile.courtName}
-                      </bdi>
-                    ) : null}
-                  </div>
-                ) : (
-                  <RegistryDetailValue
-                    registry={details.registry}
-                    detailKey={key}
-                    value={value}
-                  />
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
+          <FactRow label={<RegistryIdLabel registry={registry} />}>
+            <bdi className="tabular-nums">{hit.id}</bdi>
+          </FactRow>
+          {details?.registry === "eru" && details.licence.holder.ico ? (
+            <FactRow
+              label={<RegistryDetailLabel registry="eru" detailKey="ico" />}
+            >
+              <bdi className="tabular-nums">{details.licence.holder.ico}</bdi>
+            </FactRow>
+          ) : null}
+          {address === null ? null : (
+            <FactRow label={t("common.anonymizationLabels.address")}>
+              <bdi>{address}</bdi>
+            </FactRow>
+          )}
+          {details
+            ? facts.map(([key, value]) => (
+                <FactRow
+                  key={key}
+                  label={
+                    <RegistryDetailLabel
+                      registry={details.registry}
+                      detailKey={key}
+                    />
+                  }
+                >
+                  <FactValue detailKey={key} details={details} value={value} />
+                </FactRow>
+              ))
+            : null}
         </TableBody>
       </Table>
-      {details.registry === "ares" ? (
+      {details ? (
+        <RegistryNotes details={details} emptyKeys={emptyKeys} />
+      ) : null}
+      {details?.registry === "ares" ? (
         <>
           <AresGovernance company={details.company} />
           <AresTradeRegister rzp={details.company.rzp} />
         </>
       ) : null}
     </section>
+  );
+};
+
+const FactRow = ({
+  children,
+  label,
+}: {
+  children: ReactNode;
+  label: ReactNode;
+}) => (
+  <TableRow className="hover:bg-transparent">
+    <TableHead
+      scope="row"
+      className="h-auto w-32 px-0 py-2.5 pe-4 align-baseline text-sm leading-5 font-normal wrap-break-word whitespace-normal sm:w-48"
+    >
+      {label}
+    </TableHead>
+    <TableCell className="px-0 py-2.5 align-baseline text-sm leading-5 wrap-break-word whitespace-normal select-text">
+      {children}
+    </TableCell>
+  </TableRow>
+);
+
+const FactValue = ({
+  detailKey,
+  details,
+  value,
+}: {
+  detailKey: string;
+  details: RegistryDetailsValue;
+  value: unknown;
+}) => {
+  if (
+    details.registry === "orsr" &&
+    detailKey === "courtFile" &&
+    details.company.courtFile
+  ) {
+    const { court, courtName, insertNumber, section } =
+      details.company.courtFile;
+    return (
+      <div className="space-y-1">
+        <bdi className="block">
+          {section} {insertNumber}/{court}
+        </bdi>
+        {courtName ? (
+          <bdi className="text-muted-foreground block">{courtName}</bdi>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <RegistryDetailValue
+      registry={details.registry}
+      detailKey={detailKey}
+      value={value}
+    />
+  );
+};
+
+/** What the register could not say or does not hold, in quiet lines. */
+const RegistryNotes = ({
+  details,
+  emptyKeys,
+}: {
+  details: RegistryDetailsValue;
+  emptyKeys: readonly string[];
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const labelOf = useRegistryDetailLabel();
+  const ares = details.registry === "ares" ? details.company : null;
+  const empty = [
+    ...emptyKeys,
+    ...(ares === null ? [] : emptyAresRegisters(ares)),
+  ].map((key) => labelOf({ registry: details.registry, key }));
+  return (
+    <div className="text-muted-foreground space-y-1 text-sm empty:hidden">
+      {ares?.vrEnrichmentStatus === "unavailable" ? (
+        <p role="status">{t("search.registryDetails.enrichmentUnavailable")}</p>
+      ) : null}
+      {ares?.rzp.status === "unavailable" ? (
+        <p role="status">
+          {t("search.registryDetails.tradeRegisterUnavailable")}
+        </p>
+      ) : null}
+      {details.registry === "eru" ? (
+        <p>{t("search.registryDetails.informationalExtract")}</p>
+      ) : null}
+      {empty.length > 0 ? (
+        <p>
+          {t("search.registryDetails.nothingListed", {
+            registers: format.list(empty),
+          })}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
+/** An address on one line; the parts the register splits it into open under
+ *  it when asked for. */
+const RegistryAddressValue = ({
+  address,
+  registry,
+}: {
+  address: RegistryAddress;
+  registry: LookupRegistryOption["slug"];
+}) => {
+  const t = useTranslations();
+  const partsId = useId();
+  const [showsParts, setShowsParts] = useState(false);
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        {/* The line wraps on the page's side, whichever way its own words run. */}
+        <span className="min-w-0">
+          <bdi>{address.line}</bdi>
+        </span>
+        {Object.keys(address.parts).length > 0 ? (
+          <Button
+            aria-controls={partsId}
+            aria-expanded={showsParts}
+            onClick={() => setShowsParts(!showsParts)}
+            size="inline"
+            variant="muted"
+          >
+            {t(
+              showsParts
+                ? "search.registryDetails.hideAddressParts"
+                : "search.registryDetails.showAddressParts",
+            )}
+          </Button>
+        ) : null}
+      </div>
+      <div hidden={!showsParts} id={partsId}>
+        <RegistryDetailTable registry={registry} value={address.parts} />
+      </div>
+    </div>
   );
 };
 
@@ -498,47 +637,37 @@ const ARES_LICENCE_STATUS_LABELS = {
 
 const AresTradeRegister = ({ rzp }: { rzp: AresCompany["rzp"] }) => {
   const t = useTranslations();
-  if (rzp.status === "not_requested") {
+  if (rzp.status !== "complete" || rzp.licences.length === 0) {
     return null;
   }
 
   const licences = new Map(
-    rzp.status === "complete"
-      ? rzp.licences.map((licence) => [JSON.stringify(licence), licence])
-      : [],
+    rzp.licences.map((licence) => [JSON.stringify(licence), licence]),
   );
   return (
     <section className="space-y-2">
       <Heading level={3} variant="label">
         <RegistryDetailLabel registry="ares" detailKey="rzp" />
       </Heading>
-      {licences.size > 0 ? (
-        <Accordion hiddenUntilFound={false}>
-          {[...licences].map(([key, { subject, status, ...fields }]) => (
-            <AccordionItem value={key} key={key}>
-              <AccordionTrigger
-                size="sm"
-                trailing={ARES_LICENCE_STATUS_LABELS[status]}
-              >
-                <bdi>{subject ?? t("search.registryDetails.tradeLicence")}</bdi>
-              </AccordionTrigger>
-              <AccordionPanel size="sm">
-                <RegistryDetailValue
-                  registry="ares"
-                  detailKey="licences"
-                  value={fields}
-                />
-              </AccordionPanel>
-            </AccordionItem>
-          ))}
-        </Accordion>
-      ) : (
-        <p className="text-muted-foreground text-sm" role="status">
-          {rzp.status === "unavailable"
-            ? t("search.registryDetails.tradeRegisterUnavailable")
-            : t("search.registryDetails.tradeLicencesAbsent")}
-        </p>
-      )}
+      <Accordion hiddenUntilFound={false}>
+        {[...licences].map(([key, { subject, status, ...fields }]) => (
+          <AccordionItem value={key} key={key}>
+            <AccordionTrigger
+              size="sm"
+              trailing={ARES_LICENCE_STATUS_LABELS[status]}
+            >
+              <bdi>{subject ?? t("search.registryDetails.tradeLicence")}</bdi>
+            </AccordionTrigger>
+            <AccordionPanel size="sm">
+              <RegistryDetailValue
+                registry="ares"
+                detailKey="licences"
+                value={fields}
+              />
+            </AccordionPanel>
+          </AccordionItem>
+        ))}
+      </Accordion>
     </section>
   );
 };
@@ -609,33 +738,61 @@ const RegistryDetailValue = ({
   if (typeof value !== "object" || value === null) {
     return <>—</>;
   }
-  return (
-    <Table className="table-fixed">
-      <TableBody>
-        {registryDetailEntries(value).map(([key, child]) =>
-          child === null ||
-          child === "" ||
-          (Array.isArray(child) && child.length === 0) ? null : (
-            <TableRow className="border-0 hover:bg-transparent" key={key}>
-              <TableHead
-                scope="row"
-                className="h-auto w-2/5 px-0 py-1 pe-2 align-baseline text-xs leading-5 font-normal wrap-break-word whitespace-normal"
-              >
-                <RegistryDetailLabel registry={registry} detailKey={key} />
-              </TableHead>
-              <TableCell className="px-0 py-1 align-baseline leading-5 wrap-break-word whitespace-normal">
-                <RegistryDetailValue
-                  registry={registry}
-                  detailKey={key}
-                  value={child}
-                />
-              </TableCell>
-            </TableRow>
-          ),
-        )}
-      </TableBody>
-    </Table>
+  const address = registryAddressOf(value);
+  return address === null ? (
+    <RegistryDetailTable registry={registry} value={value} />
+  ) : (
+    <RegistryAddressValue address={address} registry={registry} />
   );
+};
+
+/** A field made of fields: its own labels and values, those that hold
+ *  something. */
+const RegistryDetailTable = ({
+  registry,
+  value,
+}: {
+  registry: LookupRegistryOption["slug"];
+  value: object;
+}) => (
+  <Table className="table-fixed">
+    <TableBody>
+      {registryDetailEntries(value).map(([key, child]) =>
+        child === null ||
+        child === "" ||
+        (Array.isArray(child) && child.length === 0) ? null : (
+          <TableRow className="border-0 hover:bg-transparent" key={key}>
+            <TableHead
+              scope="row"
+              className="h-auto w-2/5 px-0 py-1 pe-2 align-baseline text-xs leading-5 font-normal wrap-break-word whitespace-normal"
+            >
+              <RegistryDetailLabel registry={registry} detailKey={key} />
+            </TableHead>
+            <TableCell className="px-0 py-1 align-baseline leading-5 wrap-break-word whitespace-normal">
+              <RegistryDetailValue
+                registry={registry}
+                detailKey={key}
+                value={child}
+              />
+            </TableCell>
+          </TableRow>
+        ),
+      )}
+    </TableBody>
+  </Table>
+);
+
+/** A field's label: the app's term where it has one, else the register's own
+ *  title. */
+const useRegistryDetailLabel = () => {
+  const t = useTranslations();
+  return (field: {
+    key: string;
+    registry: RegistryDetailsValue["registry"];
+  }) => {
+    const termKey = registryTermKey(field);
+    return termKey === null ? registryDetailLabel(field) : t(termKey);
+  };
 };
 
 const RegistryDetailLabel = ({
@@ -644,7 +801,7 @@ const RegistryDetailLabel = ({
 }: {
   detailKey: string;
   registry: RegistryDetailsValue["registry"];
-}) => <bdi>{registryDetailLabel({ registry, key: detailKey })}</bdi>;
+}) => <bdi>{useRegistryDetailLabel()({ registry, key: detailKey })}</bdi>;
 
 const registryDetailEntries = (value: object): [string, unknown][] =>
   Object.entries(value);
