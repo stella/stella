@@ -273,6 +273,53 @@ describe("Codex turn failures", () => {
       },
       lost: "session_not_saved",
     },
+    {
+      // The shape the provider sends, with the code in its JSON alone.
+      failed: "a refused encrypted history in the provider's JSON",
+      error: {
+        message: JSON.stringify({
+          error: {
+            type: "invalid_request_error",
+            code: "invalid_encrypted_content",
+            message: "Encrypted content could not be decrypted or parsed.",
+          },
+          headers: {},
+          status: 400,
+        }),
+        codexErrorInfo: "other",
+      },
+      lost: "session_not_saved",
+    },
+    {
+      failed: "an error whose text quotes that code",
+      error: {
+        message:
+          'The page says "invalid_encrypted_content: could not decrypt history".',
+        codexErrorInfo: "other",
+      },
+      lost: null,
+    },
+    {
+      failed: "another JSON error whose message quotes that code",
+      error: {
+        message: JSON.stringify({
+          error: {
+            code: "context_too_long",
+            message: "Too long near invalid_encrypted_content.",
+          },
+        }),
+        codexErrorInfo: "other",
+      },
+      lost: null,
+    },
+    {
+      failed: "a longer code that starts the same",
+      error: {
+        message: "invalid_encrypted_content_type: unsupported attachment",
+        codexErrorInfo: "other",
+      },
+      lost: null,
+    },
     { failed: "a usage limit", error: usageLimit, lost: null },
     {
       failed: "a refused sign-in",
