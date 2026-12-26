@@ -10,6 +10,7 @@ import {
   DialogClose,
   DialogDescription,
   DialogFooter,
+  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -407,6 +408,10 @@ const LinkedBody = ({
   });
   return (
     <DialogPanel className="flex flex-col gap-3">
+      <DialogFormState
+        dirty={unsaved || (!plan && Boolean(inputs.receipt))}
+        submitting={running}
+      />
       {problem && (
         <p role="alert">
           {problem === "lookup" ? common("failed") : t(`linked.${problem}`)}
