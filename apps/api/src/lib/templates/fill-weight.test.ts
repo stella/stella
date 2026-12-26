@@ -9,7 +9,10 @@ import {
   LARGE_DOCUMENT_WEIGHT,
   webFillTime,
 } from "@/api/lib/templates/fill-request-time";
-import { fillWeight } from "@/api/lib/templates/fill-weight";
+import {
+  BYTES_PER_CHARACTER,
+  fillWeight,
+} from "@/api/lib/templates/fill-weight";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { manualRequestBudget } from "@/api/tests/helpers/request-budget";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
@@ -29,22 +32,33 @@ const MEASURED = [
   { pages: 340, weight: 2_007_228, build: 8100, convert: 17_900 },
 ] as const;
 
+type Bodies = Parameters<typeof fillWeight>[0]["bodies"];
+
+const paragraphXml = (text: string) =>
+  `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+
+/** What the paragraphs weigh; the file's own size, a rounding, is taken off. */
+const weightOfXml = async (
+  xml: string,
+  values: Record<string, unknown> = {},
+  bodies: Bodies = {},
+) => {
+  const file = testDocxFile(await minimalDocx(xml));
+  const weight = await fillWeight({ file, values, bodies });
+  return Math.round(weight - file.bytes.byteLength / BYTES_PER_CHARACTER);
+};
+
 const weightOf = async (
   paragraphs: readonly string[],
-  values: Record<string, unknown> = {},
-  bodies: Parameters<typeof fillWeight>[0]["bodies"] = {},
-) =>
-  await fillWeight({
-    file: testDocxFile(
-      await minimalDocx(
-        paragraphs
-          .map((text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`)
-          .join(""),
-      ),
-    ),
-    values,
-    bodies,
-  });
+  values?: Record<string, unknown>,
+  bodies?: Bodies,
+) => await weightOfXml(paragraphs.map(paragraphXml).join(""), values, bodies);
+
+/** A table of one row, with the given paragraphs in each cell. */
+const rowXml = (cells: readonly (readonly string[])[]) =>
+  `<w:tbl><w:tr>${cells
+    .map((cell) => `<w:tc>${cell.map(paragraphXml).join("")}</w:tc>`)
+    .join("")}</w:tr></w:tbl>`;
 
 const loopOf = (rows: number) => ({
   rows: Array.from({ length: rows }, () => ({ name: "A" })),
@@ -89,6 +103,96 @@ describe("the weight of a fill's document", () => {
         "{% endif %}",
       ]),
     ).toBeGreaterThan(2 * (await lineWeight()));
+  });
+
+  test("a loop around a row weighs the same in its cells and in paragraphs of its own", async () => {
+    await assertProperty(
+      "a loop around a row weighs the same in its cells and in paragraphs of its own",
+      fc.asyncProperty(
+        fc.array(fc.stringMatching(/^[a-z]{1,20}$/u), {
+          minLength: 2,
+          maxLength: 5,
+        }),
+        fc.nat({ max: 8 }),
+        async (cells, rows) => {
+          const open = "{% for row in rows %}";
+          const close = "{% endfor %}";
+          const last = cells.length - 1;
+          const hugging = cells.map((text, index) => [
+            `${index === 0 ? open : ""}${text}${index === last ? close : ""}`,
+          ]);
+          const apart = cells.map((text, index) => [
+            ...(index === 0 ? [open] : []),
+            text,
+            ...(index === last ? [close] : []),
+          ]);
+          const values = loopOf(rows);
+          const weight = await weightOfXml(rowXml(hugging), values);
+          expect(weight).toBe(await weightOfXml(rowXml(apart), values));
+          expect(
+            (await weightOfXml(rowXml(hugging), loopOf(rows + 1))) - weight,
+          ).toBeGreaterThanOrEqual(100 * cells.length);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  test("a loop inside a paragraph or a linked clause counts once per row", async () => {
+    const inline = `Parties: {% for row in rows %}${line}{% endfor %}`;
+    const grown = async (
+      paragraphs: readonly string[],
+      bodies?: Bodies,
+    ): Promise<number> => {
+      const values = [loopOf(3), loopOf(7)] as const;
+      const [three, seven] = await Promise.all(
+        values.map(
+          async (rows) =>
+            (await weightOf(paragraphs, rows, bodies)) -
+            (await weightOf([], rows)),
+        ),
+      );
+      return (seven ?? 0) - (three ?? 0);
+    };
+    expect(await grown([inline])).toBe(4 * line.length);
+    const slot = '{{ clause("Terms") }}';
+    expect(
+      await grown([slot], {
+        "@clause:Terms": [
+          { text: "{% for row in rows %}", isDirective: true },
+          { text: line },
+          { text: "{% endfor %}", isDirective: true },
+          { text: inline },
+        ],
+      }),
+    ).toBe(4 * ((await lineWeight()) + line.length));
+    // A clause in a loop reads that loop's rows.
+    const nested = { rows: [{ items: [1, 2] }, { items: [3] }] };
+    const bodies = {
+      "@clause:Terms": [
+        { text: `{% for item in row.items %}${line}{% endfor %}` },
+      ],
+    };
+    const looped = ["{% for row in rows %}", slot, "{% endfor %}"];
+    expect(
+      (await weightOf(looped, nested, bodies)) -
+        (await weightOf(looped, nested)),
+    ).toBe(2 * 100 + 3 * line.length);
+  });
+
+  test("a template's photos have the time they took", async () => {
+    // Twice a build of 35 MB on a whole core, and its conversion on half one.
+    const weight = (35 * 1024 * 1024) / BYTES_PER_CHARACTER;
+    expect(
+      fillReserveMs("docx", weight) - fillReserveMs("docx", 0) + 1000,
+    ).toBeGreaterThanOrEqual(3800);
+    const file = testDocxFile(await minimalDocx(paragraphXml(line)));
+    expect(await fillWeight({ file, values: {}, bodies: {} })).toBeGreaterThan(
+      await weightOf([line]),
+    );
+    expect(
+      fillReserveMs("pdf", weight) - fillReserveMs("docx", weight),
+    ).toBeGreaterThanOrEqual(6100);
   });
 
   test("a document never weighs less for another paragraph or row", async () => {
