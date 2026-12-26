@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
+import {
+  CHAT_THREAD_PARTICIPANT_ROLE,
+  CHAT_THREAD_PARTICIPANT_ROLES,
+} from "@stll/api-contract/chat-thread-shares";
+import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import type { OrganizationRoleName } from "@stll/auth-model";
 
@@ -15,6 +20,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readChatQueueAudienceOnTx } from "@/api/lib/db/chat-queue-system";
 import {
   memberReadsChatThreadSql,
   readChatThreadPeopleOnTx,
@@ -33,8 +39,9 @@ import {
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-// Who reads a chat, asked about a named member, against what each member's own
-// row policy shows them, over every way a chat is shared and scoped.
+// Who reads a chat, asked about a named member, and who hears of its queue,
+// against what each member's own row policy shows them, over every way a chat
+// is shared and scoped.
 
 const organizationId = mintAuthProviderId<"organization">();
 const people = {
@@ -119,8 +126,13 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-const DRAWS_ON = [[], ["home"], ["other"], ["deleting"]] as const;
-const SHARES = ["none", "member", "matter"] as const;
+// A list may hold a null, which reaches nothing.
+const DRAWS_ON = [[], ["home"], ["other"], ["deleting"], [null]] as const;
+const matterList = (names: (typeof DRAWS_ON)[number]) => {
+  const ids = names.map((name) => (name === null ? "NULL" : matters[name]));
+  return sql`${`{${ids.join(",")}}`}::uuid[]`;
+};
+const SHARES = ["none", "member", "matter", "other-matter"] as const;
 const CASES = ([null, "home", "deleting"] as const).flatMap((matter) =>
   DRAWS_ON.flatMap((data) =>
     DRAWS_ON.flatMap((pinned) =>
@@ -145,9 +157,9 @@ const seedThread = async ({
     id,
     organizationId,
     userId: people.owner.id,
-    workspaceId,
-    dataWorkspaceIds: data.map((name) => matters[name]),
-    contextMatterIds: pinned.map((name) => matters[name]),
+    workspaceId: shared === "other-matter" ? matters.other : workspaceId,
+    dataWorkspaceIds: matterList(data),
+    contextMatterIds: matterList(pinned),
     title: "Vady díla: promlčení",
   });
   const share = {
@@ -168,8 +180,35 @@ const seedThread = async ({
     await db
       .insert(chatThreadShares)
       .values({ ...share, targetKind: "matter" as const, workspaceId });
+  } else if (shared === "other-matter") {
+    // One left from before the chat moved to where it is now.
+    await db.insert(chatThreadShares).values({
+      ...share,
+      targetKind: "matter" as const,
+      workspaceId: matters.other,
+    });
+    await db
+      .update(chatThreads)
+      .set({ workspaceId })
+      .where(eq(chatThreads.id, id));
   }
   return id;
+};
+
+const audienceOf = async (
+  threadId: SafeId<"chatThread">,
+  roles: readonly ChatThreadParticipantRole[],
+) => {
+  const audience = await db.transaction(
+    async (tx) =>
+      await readChatQueueAudienceOnTx({
+        organizationId,
+        roles,
+        threadIds: [threadId],
+        tx: testTransaction(tx),
+      }),
+  );
+  return audience.toSorted();
 };
 
 test("who reads a chat, asked about a member, is who their own row policy shows it", async () => {
@@ -206,7 +245,21 @@ test("who reads a chat, asked about a member, is who their own row policy shows 
       ...given,
       readers: asked.map((row) => row.userId).toSorted(),
     }).toEqual({ ...given, readers: shown.toSorted() });
-    // Told of a change and offered to name: the same readers, but for those
+    expect({
+      ...given,
+      audience: await audienceOf(threadId, CHAT_THREAD_PARTICIPANT_ROLES),
+    }).toEqual({ ...given, audience: shown.toSorted() });
+    // A share of a role that does not read the queue adds nobody.
+    expect({
+      ...given,
+      audience: await audienceOf(threadId, [
+        CHAT_THREAD_PARTICIPANT_ROLE.cowork,
+      ]),
+    }).toEqual({
+      ...given,
+      audience: shown.filter((id) => id === people.owner.id),
+    });
+    // Told of a comment and offered to name: the same readers, but for those
     // whose role opens no chats.
     const opens = shown.filter((id) => id !== people.external.id).toSorted();
     const told = await db.transaction(

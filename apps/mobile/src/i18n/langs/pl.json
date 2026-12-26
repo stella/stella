@@ -145,6 +145,7 @@
       "aiOutputModerated": "Dostawca AI objął odpowiedź moderacją. Przeformułuj żądanie lub wybierz inny model.",
       "aiPromptBlocked": "Dostawca AI zablokował to żądanie. Przeformułuj je lub wybierz inny model.",
       "aiUnknown": "Żądanie AI nie powiodło się. Spróbuj ponownie.",
+      "errorAccessEnded": "Twój dostęp do sprawy w tym czacie lub do agentów na Twoim komputerze wygasł, więc agent się zatrzymał. Jeśli nadal go potrzebujesz, zwróć się do administratora.",
       "errorActionsUnchecked": "Agent programistyczny na Twoim komputerze nie mógł sprawdzić niektórych swoich działań, więc nie zostały wykonane. Wybierz inną opcję w menu Uprawnienia, aby pytał Cię o nie, i wyślij to ponownie.",
       "errorFailed": "Agent na Twoim komputerze zakończył tę odpowiedź bez podania przyczyny. Spróbuj ponownie.",
       "errorFolderUnavailable": "Folder powiązany z tym czatem jest niedostępny na Twoim komputerze. Sprawdź go w stella desktop, a potem wyślij to ponownie.",

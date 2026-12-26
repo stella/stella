@@ -1113,10 +1113,14 @@ mod tests {
   /// The audio that is worth the first request.
   const FIRST_UPLOAD: usize = FIRST_UPLOAD_MILLIS / 1_000 * SECOND;
 
-  /// A tone loud enough to count as speech.
+  /// A tone loud enough to count as speech that rises and falls four times
+  /// a second, as syllables do.
   fn tone(length: usize) -> Vec<f32> {
     (0..length)
-      .map(|index| 0.3 * ((index as f32) * 0.05).sin())
+      .map(|index| {
+        let swell = (std::f32::consts::TAU * 4.0 * index as f32 / SECOND as f32).sin();
+        0.3 * (0.6 + 0.4 * swell) * ((index as f32) * 0.05).sin()
+      })
       .collect()
   }
 
@@ -1872,6 +1876,42 @@ mod tests {
     assert_eq!(fake.cloud_calls.len(), 1);
     assert_eq!(quiet.cloud_calls.len(), 1);
     assert!(fake.cloud_lengths[0] > quiet.cloud_lengths[0]);
+  }
+
+  #[test]
+  fn a_long_recording_of_steady_noise_sends_nothing_to_be_transcribed() {
+    use crate::{
+      dictation_pauses::Segmenter,
+      dictation_test_sounds::{Noise, Seeded, Voice, length, noise, over, speech},
+    };
+
+    // Longer than one chunk, so the recording is cut while it goes on.
+    let whole = length(80.0);
+    let transcribed = |audio: &[f32], destination: Destination| {
+      let transcription = Transcription::new(Fake::default(), destination, true);
+      let mut live =
+        Live::start(transcription, MODEL_SAMPLE_RATE, Arc::default()).unwrap();
+      let mut segmenter = Segmenter::new(MODEL_SAMPLE_RATE);
+      for block in audio.chunks(1_600) {
+        for stretch in segmenter.push(block) {
+          live.send(stretch);
+        }
+      }
+      live.send_rest(segmenter.finish());
+      assert_eq!(live.sent(), 2, "cut once");
+      let (_, fake) = live.finish().unwrap();
+      fake.local_calls.len() + fake.cloud_calls.len()
+    };
+    for (seed, kind) in [(1, Noise::White), (2, Noise::Hum)] {
+      for destination in [Destination::Local, Destination::Cloud] {
+        let mut random = Seeded::new(seed);
+        let steady = noise(&mut random, kind, whole, -35.0);
+        assert_eq!(transcribed(&steady, destination), 0, "{kind:?}");
+        let sentence = speech(&mut random, Voice::Voiced, length(3.0), -30.0);
+        let spoken = over(steady, length(10.0), &sentence);
+        assert_eq!(transcribed(&spoken, destination), 1, "{kind:?}");
+      }
+    }
   }
 
   /// Room noise with the click of the key coming up in it.

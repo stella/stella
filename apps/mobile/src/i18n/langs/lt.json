@@ -145,6 +145,7 @@
       "aiOutputModerated": "DI teikėjas moderavo išvestį. Performuluokite užklausą arba pasirinkite kitą modelį.",
       "aiPromptBlocked": "DI teikėjas užblokavo šią užklausą. Performuluokite ją arba pasirinkite kitą modelį.",
       "aiUnknown": "DI užklausa nepavyko. Bandykite dar kartą.",
+      "errorAccessEnded": "Jūsų prieiga prie šio pokalbio bylos arba prie agentų jūsų kompiuteryje baigėsi, todėl agentas sustojo. Jei jos vis dar reikia, kreipkitės į administratorių.",
       "errorActionsUnchecked": "Programavimo agentas jūsų kompiuteryje negalėjo patikrinti kai kurių savo veiksmų, todėl jie nebuvo atlikti. Pasirinkite kitą parinktį meniu Leidimai, kad agentas jūsų apie juos paklaustų, ir išsiųskite dar kartą.",
       "errorFailed": "Jūsų kompiuterio agentas užbaigė šį atsakymą nenurodęs priežasties. Bandykite dar kartą.",
       "errorFolderUnavailable": "Su šiuo pokalbiu susietas aplankas jūsų kompiuteryje nepasiekiamas. Patikrinkite jį stella desktop, tada išsiųskite tai dar kartą.",

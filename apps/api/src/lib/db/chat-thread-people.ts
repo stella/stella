@@ -3,18 +3,20 @@ import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { CHAT_THREAD_SHARE_TARGET } from "@stll/api-contract/chat-thread-shares";
-import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { roleGrantsAction } from "@stll/permissions/role-grants";
 
 import { member, user } from "@/api/db/auth-schema";
-import { chatThreads, chatThreadShares, workspaces } from "@/api/db/schema";
+import { chatThreads, chatThreadShares } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
+import {
+  memberReachesMatterSql,
+  memberReachesMattersSql,
+} from "@/api/lib/workspaces/authorized-workspace-ids";
 
 /**
  * Who may read a chat thread, asked about a named member rather than the
@@ -39,26 +41,18 @@ type ThreadMember = {
   userId: SQLWrapper;
 };
 
-// A matter being deleted is no longer reached here, as in the row policy; a
-// null id reaches nothing.
-const reachesEvery = (
-  { organizationId, userId }: ThreadMember,
-  matterIds: SQLWrapper,
-): SQL => sql`NOT EXISTS (
-  SELECT 1 FROM pg_catalog.unnest(${matterIds}) AS needed(workspace_id)
-  WHERE (
-    ${memberReachesMatterSql({ organizationId, userId }, sql`needed.workspace_id`)}
-    AND EXISTS (
-      SELECT 1 FROM ${workspaces} kept
-      WHERE kept.id = needed.workspace_id
-        AND kept.status <> ${WORKSPACE_STATUS.deleting}
-    )
-  ) IS NOT TRUE
+/** Reads as the row policy does: an empty list asks nothing of the reader. */
+const reachesEvery = (reader: ThreadMember, matterIds: SQLWrapper): SQL => sql`(
+  pg_catalog.cardinality(${matterIds}) = 0
+  OR ${memberReachesMattersSql(reader, sql`${matterIds}::text[]`)}
 )`;
 
-/** The thread names this member, through a share or as its owner. */
-// sql-perf-allow: bounded by one thread id per caller; the share probe seeks chat_thread_shares_target_key
-const namedOnThread = ({ userId }: ThreadMember): SQL => sql`(
+/**
+ * The thread in the enclosing statement is the member's own, or a share of it
+ * names them or its matter.
+ */
+// sql-perf-allow: index chat_thread_shares_target_key; each probe seeks at most one row of it by thread, target kind and member
+const threadIsOwnOrSharedSql = ({ userId }: ThreadMember): SQL => sql`(
   ${chatThreads.userId} = ${userId}
   OR EXISTS (
     SELECT 1 FROM ${chatThreadShares} named
@@ -67,33 +61,39 @@ const namedOnThread = ({ userId }: ThreadMember): SQL => sql`(
       AND named.target_kind = ${CHAT_THREAD_SHARE_TARGET.member}
       AND named.user_id = ${userId}
   )
+  OR EXISTS (
+    SELECT 1 FROM ${chatThreadShares} matter_share
+    WHERE matter_share.thread_id = ${chatThreads.id}
+      AND matter_share.organization_id = ${chatThreads.organizationId}
+      AND matter_share.target_kind = ${CHAT_THREAD_SHARE_TARGET.matter}
+      AND matter_share.workspace_id = ${chatThreads.workspaceId}
+  )
+)`;
+
+/**
+ * Whether the member reaches the matters of the thread in the enclosing
+ * statement: its own, those it draws on and, unless it is their thread, those
+ * pinned to it. On its own only where the statement already joins the share
+ * that covers them, or asks about the owner.
+ */
+export const memberReachesChatThreadMattersSql = (
+  reader: ThreadMember,
+): SQL<boolean> => sql<boolean>`(
+  ${chatThreads.organizationId} = ${reader.organizationId}
+  AND (
+    ${chatThreads.workspaceId} IS NULL
+    OR ${memberReachesMatterSql(reader, chatThreads.workspaceId)}
+  )
+  AND ${reachesEvery(reader, chatThreads.dataWorkspaceIds)}
+  AND (
+    ${chatThreads.userId} = ${reader.userId}
+    OR ${reachesEvery(reader, chatThreads.contextMatterIds)}
+  )
 )`;
 
 /** Whether the member reads the `chat_threads` row in the enclosing statement. */
-// sql-perf-allow: bounded by one thread id per caller; the share probes seek chat_thread_shares_target_key
 export const memberReadsChatThreadSql = (reader: ThreadMember): SQL<boolean> =>
-  sql<boolean>`(
-    ${chatThreads.organizationId} = ${reader.organizationId}
-    AND (
-      ${namedOnThread(reader)}
-      OR EXISTS (
-        SELECT 1 FROM ${chatThreadShares} matter_share
-        WHERE matter_share.thread_id = ${chatThreads.id}
-          AND matter_share.organization_id = ${chatThreads.organizationId}
-          AND matter_share.target_kind = ${CHAT_THREAD_SHARE_TARGET.matter}
-          AND matter_share.workspace_id = ${chatThreads.workspaceId}
-      )
-    )
-    AND (
-      ${chatThreads.workspaceId} IS NULL
-      OR ${memberReachesMatterSql(reader, chatThreads.workspaceId)}
-    )
-    AND ${reachesEvery(reader, chatThreads.dataWorkspaceIds)}
-    AND (
-      ${chatThreads.userId} = ${reader.userId}
-      OR ${reachesEvery(reader, chatThreads.contextMatterIds)}
-    )
-  )`;
+  sql<boolean>`(${threadIsOwnOrSharedSql(reader)} AND ${memberReachesChatThreadMattersSql(reader)})`;
 
 /**
  * Whom the thread's owner may share it with: in a matter, who can open the
@@ -156,7 +156,6 @@ export const readChatThreadPeopleOnTx = async ({
           userIds === undefined
             ? undefined
             : inArray(member.userId, [...userIds]),
-          // sql-perf-allow: bounded by one thread and the organization membership limit
           or(
             readsThread,
             and(eq(chatThreads.userId, viewerId), shareableWith(person)),

@@ -315,6 +315,7 @@ type LocalRunFailure =
   | typeof AI_FAILURE_CODES.local_runner_relinked
   | typeof AI_FAILURE_CODES.local_runner_turned_off
   | typeof AI_FAILURE_CODES.local_runner_unlinked
+  | typeof AI_FAILURE_CODES.local_runner_access_ended
   | typeof AI_FAILURE_CODES.local_runner_restoring
   | typeof AI_FAILURE_CODES.local_runner_folder_unavailable
   | typeof AI_FAILURE_CODES.local_runner_no_computer
@@ -346,6 +347,8 @@ const FAILURE_MESSAGE = {
     "Agents on the member's computer were turned off, so the run stopped.",
   [AI_FAILURE_CODES.local_runner_unlinked]:
     "The computer was unlinked, so the run on it stopped.",
+  [AI_FAILURE_CODES.local_runner_access_ended]:
+    "The member's access to a matter of the run or to agents on their computer ended, so the run stopped.",
   [AI_FAILURE_CODES.local_runner_restoring]:
     "The computer is still undoing an earlier turn's file changes.",
   [AI_FAILURE_CODES.local_runner_folder_unavailable]:
@@ -1391,8 +1394,9 @@ const finishedRunChunks = ({
  * key, which can never continue it; the member turned their agents off, or
  * the computer was unlinked; it never reached a computer (or the relink ended
  * it before one accepted it); or its computer took it and never came back
- * (`local_runner_lost`). An account that lost its access reads no more than
- * that the computer stopped: there is nothing for it to turn on.
+ * (`local_runner_lost`). A member who lost access to a matter the run held, or
+ * to agents in the organization, reads that: no setting of theirs brings it
+ * back.
  */
 const lostRunFailure = (run: DesktopRunnerRunView): LocalRunFailure => {
   switch (run.lostReason) {
@@ -1403,7 +1407,7 @@ const lostRunFailure = (run: DesktopRunnerRunView): LocalRunFailure => {
     case "computer_unlinked":
       return AI_FAILURE_CODES.local_runner_unlinked;
     case "access_removed":
-      return AI_FAILURE_CODES.local_runner_unavailable;
+      return AI_FAILURE_CODES.local_runner_access_ended;
     case "not_reached":
       return AI_FAILURE_CODES.local_runner_not_reached;
     case null:

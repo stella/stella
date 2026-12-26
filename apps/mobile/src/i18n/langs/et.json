@@ -145,6 +145,7 @@
       "aiOutputModerated": "Tehisintellekti teenusepakkuja modereeris väljundit. Sõnastage taotlus ümber või valige teine mudel.",
       "aiPromptBlocked": "Tehisintellekti teenusepakkuja blokeeris selle taotluse. Sõnastage see ümber või valige teine mudel.",
       "aiUnknown": "Tehisintellekti taotlus nurjus. Proovige uuesti.",
+      "errorAccessEnded": "Teie juurdepääs selle vestluse toimikule või teie arvutis töötavatele agentidele lõppes, seega agent peatus. Kui vajate seda endiselt, pöörduge administraatori poole.",
       "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
       "errorFailed": "Teie arvutis töötav agent lõpetas selle vastuse põhjust nimetamata. Proovige uuesti.",
       "errorFolderUnavailable": "Selle vestlusega seotud kaust pole teie arvutis saadaval. Kontrollige seda stella desktopis ja saatke see siis uuesti.",

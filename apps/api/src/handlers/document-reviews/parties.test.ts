@@ -9,6 +9,7 @@ import { Result } from "better-result";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
 
 import {
   documentReviewParties,
@@ -297,7 +298,7 @@ describe("reviewParties", () => {
     try {
       expect(await handler.handler(context)).toMatchObject({
         code: 503,
-        response: { code: "service_unavailable" },
+        response: { code: REQUEST_OUT_OF_TIME_CODE },
       });
     } finally {
       clock.mockRestore();

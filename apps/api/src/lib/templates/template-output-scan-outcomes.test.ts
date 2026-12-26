@@ -12,6 +12,7 @@ import type { Mock } from "bun:test";
 
 import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { fillHandler } from "@/api/handlers/templates/fill";
@@ -24,12 +25,19 @@ import {
 } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import * as conversionModule from "@/api/lib/files/gotenberg";
+import {
+  RequestOutOfTimeError,
+  STORE_RESERVE_MS,
+} from "@/api/lib/load/request-budget";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
+import * as fillTimeModule from "@/api/lib/templates/fill-request-time";
 import * as libraryUsageModule from "@/api/lib/templates/library-usage/record";
 import * as recordModule from "@/api/lib/templates/record-use";
 import * as inputScanModule from "@/api/lib/templates/scan-template-upload";
 import * as fillModule from "@/api/lib/templates/template-fill-service";
 import type { FilledDocx } from "@/api/lib/templates/template-fill-service";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
+import { manualRequestBudget } from "@/api/tests/helpers/request-budget";
 import {
   testDocxFile,
   testScannedFile,
@@ -186,7 +194,10 @@ const context = () => {
 const assertConversion = (status: number) => {
   expect(convert).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   if (status === 200) {
-    expect(convert).toHaveBeenCalledWith(passFile);
+    // The conversion has the request's time but for storing the PDF.
+    expect(convert).toHaveBeenCalledWith(passFile, {
+      limitMs: REQUEST_WORK_LIMIT_MS - STORE_RESERVE_MS,
+    });
   }
 };
 
@@ -219,6 +230,7 @@ describe("template PDF output inspection", () => {
   test.each(cases)("raw PDF download answers $name", async (item) => {
     scan.mockResolvedValue(item.scan);
     const response = await fillHandler({
+      budget: manualRequestBudget().budget,
       ...context(),
       body: {
         file: new File([bytes], "template.docx", { type: DOCX_MIME_TYPE }),
@@ -253,6 +265,7 @@ describe("template PDF output inspection", () => {
     scan.mockResolvedValue(item.scan);
     const outcome = await Result.gen(() =>
       fillByIdLogic({
+        budget: manualRequestBudget().budget,
         ...context(),
         templateId,
         body: { values: {} },
@@ -297,6 +310,7 @@ test("a stored PDF download whose conversion fails records no fill and no use", 
   );
   const outcome = await Result.gen(() =>
     fillByIdLogic({
+      budget: manualRequestBudget().budget,
       ...context(),
       templateId,
       body: { values: {} },
@@ -315,6 +329,7 @@ test.each(["raw", "stored"] as const)(
     scan.mockResolvedValue(Result.err(failure));
     if (surface === "raw") {
       const response = await fillHandler({
+        budget: manualRequestBudget().budget,
         ...context(),
         body: {
           file: new File([bytes], "template.docx", { type: DOCX_MIME_TYPE }),
@@ -330,6 +345,7 @@ test.each(["raw", "stored"] as const)(
       const result = Result.unwrap(
         await Result.gen(() =>
           fillByIdLogic({
+            budget: manualRequestBudget().budget,
             ...context(),
             templateId,
             body: { values: {} },
@@ -344,3 +360,120 @@ test.each(["raw", "stored"] as const)(
     expect(convert).not.toHaveBeenCalled();
   },
 );
+
+describe("the time a fill's texts leave its document", () => {
+  /** A fill whose texts take all their time, then `buildMs` for its document. */
+  const fillAfterAllTexts = async ({
+    surface,
+    format,
+    buildMs,
+    convertMs = fillTimeModule.LARGE_DOCUMENT_MS.convert,
+  }: {
+    surface: "raw" | "stored";
+    format: "docx" | "pdf";
+    buildMs: number;
+    convertMs?: number;
+  }) => {
+    const time = manualRequestBudget();
+    const openTime = fillTimeModule.webFillTime;
+    const opened: fillTimeModule.FillModelTimeOf[] = [];
+    spyOn(fillTimeModule, "webFillTime").mockImplementation((...options) => {
+      const modelTime = openTime(...options);
+      opened.push(modelTime);
+      return modelTime;
+    });
+    scan.mockResolvedValue(Result.ok(passFile));
+    fill.mockImplementation(async () => {
+      const [modelTime = panic("No limit was set for the texts")] = opened;
+      const { requestMs } = modelTime(fillTimeModule.LARGE_DOCUMENT_WEIGHT);
+      time.advance(requestMs + buildMs);
+      return await Promise.resolve(filled);
+    });
+    convert.mockImplementation(async (_document, options) => {
+      const limit = options?.limitMs ?? panic("The conversion has no limit");
+      time.advance(Math.min(convertMs, limit));
+      return await Promise.resolve(
+        convertMs <= limit
+          ? Result.ok({ buffer: bytes.slice().buffer, sizeBytes: bytes.length })
+          : asTestRaw<
+              Awaited<ReturnType<typeof conversionModule.convertToPdf>>
+            >(Result.err(new Error("The conversion took too long"))),
+      );
+    });
+    const call = { ...context(), budget: time.budget };
+    const answer =
+      surface === "raw"
+        ? await fillHandler({
+            ...call,
+            body: {
+              file: new File([bytes], "template.docx", {
+                type: DOCX_MIME_TYPE,
+              }),
+              values: "{}",
+            },
+            query: { format },
+          })
+        : await Result.gen(() =>
+            fillByIdLogic({
+              ...call,
+              templateId,
+              body: { values: {} },
+              query: { format },
+              recordAuditEvent: async () => {},
+            }),
+          );
+    return { answer, budget: time.budget };
+  };
+
+  test.each([
+    { surface: "raw", format: "docx" },
+    { surface: "raw", format: "pdf" },
+    { surface: "stored", format: "docx" },
+    { surface: "stored", format: "pdf" },
+  ] as const)(
+    "a large $surface $format is built and stored after texts that took all theirs",
+    async ({ surface, format }) => {
+      const { answer, budget } = await fillAfterAllTexts({
+        surface,
+        format,
+        buildMs: fillTimeModule.LARGE_DOCUMENT_MS.build,
+      });
+      expect(answer).not.toBeInstanceOf(Response);
+      expect(answer).not.toMatchObject({ status: "error" });
+      expect(budget.remaining(STORE_RESERVE_MS).isOk()).toBe(true);
+    },
+  );
+
+  test.each(["docx", "pdf"] as const)(
+    "a stored %s with no time left to send it records no fill and no use",
+    async (format) => {
+      const { answer } = await fillAfterAllTexts({
+        surface: "stored",
+        format,
+        buildMs: REQUEST_WORK_LIMIT_MS,
+      });
+      expect(answer).toMatchObject({
+        status: "error",
+        error: expect.any(RequestOutOfTimeError),
+      });
+      expect(recordFill).not.toHaveBeenCalled();
+      expect(recordLibraryUses).not.toHaveBeenCalled();
+    },
+  );
+
+  test("a conversion its request had no time for says so", async () => {
+    const { answer } = await fillAfterAllTexts({
+      surface: "raw",
+      format: "pdf",
+      buildMs: fillTimeModule.LARGE_DOCUMENT_MS.build,
+      convertMs: REQUEST_WORK_LIMIT_MS,
+    });
+    if (!(answer instanceof Response)) {
+      panic("Expected a refusal");
+    }
+    expect(answer.status).toBe(503);
+    expect(await answer.json()).toMatchObject({
+      code: REQUEST_OUT_OF_TIME_CODE,
+    });
+  });
+});

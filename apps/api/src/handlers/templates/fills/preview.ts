@@ -1,10 +1,18 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
+import type { MemberCallsDeps } from "@/api/lib/ai-execution/member-action";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { fillPreviewLogic } from "@/api/lib/templates/fill-preview-logic";
+import { webFillTime } from "@/api/lib/templates/fill-request-time";
 
 const fillPreviewBodySchema = v.object({
   values: jsonObjectSchema,
@@ -37,26 +45,46 @@ const config = {
   permissions: { template: ["use"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: { type: "covered", by: "fill_template", readClass: "tenant" },
   params: fillPreviewParamsSchema,
   body: fillPreviewBodySchema,
 } satisfies HandlerConfig;
 
-const fillTemplatePreview = createSafeRootHandler(
-  config,
-  async function* ({ safeDb, scopedDb, session, user, params, body }) {
-    const preview = yield* Result.await(
-      fillPreviewLogic({
-        safeDb,
-        scopedDb,
-        organizationId: session.activeOrganizationId,
-        userId: user.id,
-        templateId: params.templateId,
-        body,
-      }),
-    );
-    return Result.ok(preview);
-  },
-);
+export const createFillTemplatePreview = (
+  completionDeps?: (safeDb: SafeDb) => MemberCallsDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      safeDb,
+      scopedDb,
+      session,
+      user,
+      params,
+      body,
+      getOrgAISettings,
+      request,
+    }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
+      const preview = yield* Result.await(
+        fillPreviewLogic({
+          safeDb,
+          scopedDb,
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+          templateId: params.templateId,
+          body,
+          getOrgAISettings,
+          completionDeps,
+          modelTime: webFillTime(budget, "docx"),
+        }),
+      );
+      return Result.ok(preview);
+    },
+  );
 
-export default fillTemplatePreview;
+export default createFillTemplatePreview();

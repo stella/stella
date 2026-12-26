@@ -391,7 +391,7 @@ fn run_test(
         LEVEL_EVENT,
         LevelEvent {
           reading,
-          device: recorder.device.clone(),
+          device: recorder.device_now(),
         },
       ),
       "microphone level was not sent",
