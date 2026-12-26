@@ -9,7 +9,12 @@ import {
 import { CHAT_THREAD_SHARE_TARGET } from "@stll/api-contract/chat-thread-shares";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
-import { chatQueuedMessages, chatQueueHolds, chatTurns } from "@/api/db/schema";
+import {
+  chatQueuedMessages,
+  chatQueueHolds,
+  chatThreads,
+  chatTurns,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -20,10 +25,10 @@ import {
   holdDueChatQueueOnTx,
   nextQueuedMessageIdSql,
 } from "@/api/lib/db/chat-queue-gate";
+import { memberReadsChatThreadSql } from "@/api/lib/db/chat-thread-people";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
-import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 /**
  * The queue's reads and writes that no member's connection can make: which
@@ -202,11 +207,12 @@ const CHAT_QUEUE_AUDIENCE_LIMIT = 500;
  * Who reads the queues of `threadIds` in `organizationId`, so a change one of
  * them makes reaches the others' open chats: each thread's owner, every
  * member a share of one of `roles` names, and every member who reaches the
- * matter a matter share of one of `roles` names. Which roles read the queue
- * is the reader view's decision (`QUEUE_READING_ROLES`). No member's
- * connection can list these: a co-worker sees only the share that names
- * them. Ids only; each member reads the queue again under their own row
- * policies, so a member listed here who lost the thread since reads nothing.
+ * matter a matter share of one of `roles` names, as far as each of them reads
+ * the thread (`memberReadsChatThreadSql`). Which roles read the queue is the
+ * reader view's decision (`QUEUE_READING_ROLES`). No member's connection can
+ * list these: a co-worker sees only the share that names them. Ids only; each
+ * member reads the queue again under their own row policies, so a member
+ * listed here who lost the thread since reads nothing.
  */
 export const readChatQueueAudienceOnTx = async ({
   organizationId,
@@ -227,48 +233,38 @@ export const readChatQueueAudienceOnTx = async ({
     sql`, `,
   );
   const sharedRole = sql`cts.role = ANY(${`{${roles.join(",")}}`}::text[])`;
-  // A participant reads the queue only while they reach the thread's matter
-  // and every matter pinned to it, as its row policies require.
-  const reachesThread = (userId: SQL) => sql`(
-    (ct.workspace_id IS NULL OR ${memberReachesMatterSql(
-      { organizationId, userId },
-      sql`ct.workspace_id`,
-    )})
-    AND NOT EXISTS (
-      SELECT 1 FROM unnest(ct.context_matter_ids) AS pin(workspace_id)
-      WHERE NOT ${memberReachesMatterSql(
-        { organizationId, userId },
-        sql`pin.workspace_id`,
-      )}
-    )
-  )`;
+  // Each candidate below is kept by the thread's own read rule.
+  const readsThread = (userId: SQL) =>
+    memberReadsChatThreadSql({ organizationId, userId });
   const rows = executedRows(
     await tx.execute(sql`
       SELECT audience.user_id
       FROM (
-        SELECT ct.user_id, 0 AS rank
-        FROM chat_threads ct
-        WHERE ct.id IN (${threads}) AND ct.organization_id = ${organizationId}
+        SELECT ${chatThreads.userId} AS user_id, 0 AS rank
+        FROM ${chatThreads}
+        WHERE ${chatThreads.id} IN (${threads})
+          AND ${readsThread(sql`${chatThreads.userId}`)}
         UNION ALL
         SELECT cts.user_id, 1 AS rank
         FROM chat_thread_shares cts
-        JOIN chat_threads ct ON ct.id = cts.thread_id
+        JOIN ${chatThreads} ON ${chatThreads.id} = cts.thread_id
         WHERE cts.thread_id IN (${threads})
           AND cts.organization_id = ${organizationId}
           AND ${sharedRole}
           AND cts.target_kind = ${CHAT_THREAD_SHARE_TARGET.member}
           AND cts.user_id IS NOT NULL
-          AND ${reachesThread(sql`cts.user_id`)}
+          AND ${readsThread(sql`cts.user_id`)}
         UNION ALL
         SELECT m.user_id, 2 AS rank
         FROM chat_thread_shares cts
-        JOIN chat_threads ct ON ct.id = cts.thread_id
+        JOIN ${chatThreads} ON ${chatThreads.id} = cts.thread_id
+          AND ${chatThreads.workspaceId} = cts.workspace_id
         JOIN member m ON m.organization_id = cts.organization_id
         WHERE cts.thread_id IN (${threads})
           AND cts.organization_id = ${organizationId}
           AND ${sharedRole}
           AND cts.target_kind = ${CHAT_THREAD_SHARE_TARGET.matter}
-          AND ${reachesThread(sql`m.user_id`)}
+          AND ${readsThread(sql`m.user_id`)}
       ) audience
       GROUP BY audience.user_id
       ORDER BY min(audience.rank), audience.user_id
