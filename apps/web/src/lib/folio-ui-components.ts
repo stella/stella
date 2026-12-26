@@ -44,10 +44,9 @@ import {
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { retainOutlinePageNumbers } from "@/components/docx/folio-outline-items.logic";
+import { FolioPopupContext } from "@/components/docx/folio-popup-context";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
-
-import { FolioPopupContext } from "./folio-popup-context";
 
 const LocalizedColorPicker = ({
   onClear,

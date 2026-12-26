@@ -29,7 +29,6 @@ import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIsInFolioPopup } from "@/lib/folio-popup-context";
 import { isFileDisplayable } from "@/lib/types";
 import { entitiesWindowOptions } from "@/lib/workspaces/queries/entities";
 
@@ -40,6 +39,7 @@ import {
   isEvidenceTitle,
 } from "./evidence-reference";
 import type { EvidenceReference } from "./evidence-reference";
+import { useIsInFolioPopup } from "./folio-popup-context";
 
 type EvidenceReferencesButtonProps = {
   canInsert: boolean;
