@@ -116,7 +116,7 @@ const readEarlyUploadResponse = async (port: string) =>
         `POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\ncontent-type: application/json\r\ncontent-length: ${DECLARED_UPLOAD_BYTES}\r\n\r\n`,
       );
       // Ten body limits of a declared hundred: past the drain bound, while the
-      // upload remains incomplete. Receiving a response proves the server stopped reading.
+      // upload remains incomplete. Receiving a response proves the server did not wait for it.
       socket.write(Buffer.alloc(SENT_UPLOAD_BYTES, 120));
     });
     const settleFromResponse = () => {
@@ -285,95 +285,62 @@ describe("shared documentation MCP HTTP server", () => {
     const { baseUrl } = await startHttpServer();
     const { port } = new URL(baseUrl);
     // Half-open: the client does not close its side when the server's FIN
-    // arrives, so only the server's linger bound can end the connection.
-    // Upload bytes keep arriving after the answer, as from a client that does
-    // not read until it has sent everything.
-    let uploading = true;
-    let sentBytes = 0;
-    const maxUploadBytes = 50 * 1024 * 1024;
-    const chunkBytes = 256 * 1024;
-    const stopUploading = () => {
-      uploading = false;
-    };
-    const socket = connect(
-      { port: Number(port), host: "127.0.0.1", allowHalfOpen: true },
-      () => {
-        socket.write(
-          `POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\ncontent-type: application/json\r\ncontent-length: ${100 * 1024 * 1024}\r\n\r\n`,
-        );
-        // Ten MiB of a declared hundred: past the drain bound, and capped at 50 MiB so the upload never completes.
-        const initialBytes = 10 * 1024 * 1024;
-        sentBytes += initialBytes;
-        if (socket.write(Buffer.alloc(initialBytes, 120))) {
-          setImmediate(pumpUpload);
-        } else {
-          socket.once("drain", pumpUpload);
-        }
-      },
-    );
-    const pumpUpload = () => {
-      if (
-        !uploading ||
-        !socket.writable ||
-        socket.destroyed ||
-        sentBytes >= maxUploadBytes
-      ) {
-        return;
-      }
-      const remaining = maxUploadBytes - sentBytes;
-      const nextBytes = Math.min(chunkBytes, remaining);
-      sentBytes += nextBytes;
-      const canContinue = socket.write(Buffer.alloc(nextBytes, 120));
-      if (canContinue) {
-        setImmediate(pumpUpload);
-      } else {
-        socket.once("drain", pumpUpload);
+    // arrives, so only the server can end the connection. The upload runs until
+    // then and can never complete: neither its end nor a pause in it can be
+    // what closes the connection.
+    const socket = connect({
+      port: Number(port),
+      host: "127.0.0.1",
+      allowHalfOpen: true,
+    });
+    const piece = Buffer.alloc(1024, 120);
+    // The server sends its FIN a moment before it closes, and after a FIN this
+    // client learns of the close only from a refused write. Any fixed number
+    // of writes can fit into that gap, so it stops only when refused.
+    const keepUploading = () => {
+      if (socket.writable) {
+        socket.write(piece, () => {
+          setImmediate(keepUploading);
+        });
       }
     };
-    const socketClosed = new Promise<void>((resolve) => {
-      // The server sends its FIN a moment before it closes, and after a FIN
-      // this half-open client learns of the close only from a refused write.
-      // Any fixed number of writes can fit into that gap, so it writes until
-      // the connection ends.
-      const probe = Buffer.alloc(1, 120);
-      const probePeer = () => {
-        if (uploading && socket.writable && !socket.destroyed) {
-          socket.write(probe, () => {
-            setImmediate(probePeer);
-          });
-        }
-      };
-      socket.once("end", probePeer);
-      socket.once("close", () => {
-        stopUploading();
-        resolve();
-      });
+    socket.once("connect", () => {
+      socket.write(
+        `POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\ncontent-type: application/json\r\ncontent-length: ${Number.MAX_SAFE_INTEGER}\r\n\r\n`,
+      );
+      // Past the drain bound of eight MiB at once.
+      socket.write(Buffer.alloc(10 * 1024 * 1024, 120));
+      keepUploading();
+    });
+    let received = "";
+    socket.on("data", (data) => {
+      received += data.toString();
     });
     try {
-      const statusLine = await new Promise<string>((resolve, reject) => {
-        let received = "";
-        socket.on("data", (data) => {
-          received += data.toString();
-          if (received.includes("\r\n")) {
-            resolve(received.split("\r\n")[0] ?? "");
-          }
-        });
-        // Before the status line any socket error is a failure; after it, the
-        // server's close of the unfinished upload is expected.
+      // The server drops the unfinished upload after its linger window. One
+      // that kept it open never closes, and fails on the test's default timeout.
+      await new Promise<void>((resolve, reject) => {
+        // The refused write is expected once the answer is in; without an
+        // answer the error is the failure.
         socket.on("error", (error) => {
-          if (!received.includes("\r\n")) {
+          if (received === "") {
             reject(error);
           }
         });
+        socket.once("close", () => resolve());
       });
-      expect(statusLine).toContain(" 413 ");
-      // The server does not keep reading the unfinished upload indefinitely: it
-      // drops the connection after its linger window, while the client is still
-      // uploading. The test awaits that close itself; a server that kept the
-      // upload open never closes it and fails on the test's default timeout.
-      await socketClosed;
+      const [head = "", body = ""] = received.split("\r\n\r\n");
+      expect(head.split("\r\n").at(0)).toBe("HTTP/1.1 413 Payload Too Large");
+      expect(JSON.parse(body)).toEqual({
+        jsonrpc: "2.0",
+        error: {
+          code: -32_000,
+          message: `Request body exceeds ${1024 * 1024} bytes`,
+        },
+        id: null,
+      });
+      await expectHealthy(baseUrl);
     } finally {
-      stopUploading();
       socket.destroy();
     }
   });
