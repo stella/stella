@@ -67,6 +67,8 @@ const CACHE_FREE_BUN_JOBS: Record<string, string> = {
     "plans which mobile builds a release ships",
   ".github/workflows/network-baseline-deliver.yml#deliver":
     "validates and publishes the immutable main network recording",
+  ".github/workflows/refresh-rust.yml#refresh":
+    "compiles newly resolved dependencies without sharing a cache",
   ".github/workflows/refresh-upstream-pins.yml#regenerate":
     "runs freshly refreshed upstream code, so it saves no cache that later jobs restore",
   ".github/workflows/release-mobile-ios.yml#testflight":

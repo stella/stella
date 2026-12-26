@@ -87,8 +87,7 @@ impl PdfSources {
 
 fn image_stream(
     doc: &mut EditDoc,
-    width: u32,
-    height: u32,
+    (width, height): (u32, u32),
     grey: bool,
     binary: bool,
     jpeg: bool,
@@ -138,8 +137,7 @@ impl PageEditor {
         }
         let image = image_stream(
             &mut self.doc,
-            width,
-            height,
+            (width, height),
             true,
             binary,
             false,
@@ -152,6 +150,10 @@ impl PageEditor {
     /// Append an encoded image from the API worker. Placement is page size
     /// followed by the six coefficients of the EXIF display transform.
     #[wasm_bindgen(js_name = imagePage)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Keep the positional JavaScript binding stable"
+    )]
     pub fn image_page(
         &mut self,
         width: u32,
@@ -175,8 +177,7 @@ impl PageEditor {
         let mask = (!alpha.is_empty()).then(|| {
             image_stream(
                 &mut self.doc,
-                width,
-                height,
+                (width, height),
                 true,
                 false,
                 false,
@@ -184,7 +185,15 @@ impl PageEditor {
                 None,
             )
         });
-        let image = image_stream(&mut self.doc, width, height, grey, false, jpeg, data, mask);
+        let image = image_stream(
+            &mut self.doc,
+            (width, height),
+            grey,
+            false,
+            jpeg,
+            data,
+            mask,
+        );
         self.pages.push(Page {
             pick: Pick {
                 source: 0,
@@ -511,8 +520,7 @@ impl TextPdf {
         embed_font(
             &mut self.doc,
             &mut self.fonts,
-            resource,
-            name,
+            (resource, name),
             file,
             cmap,
             metrics,
@@ -593,7 +601,7 @@ impl DocumentEditor {
         let (w, h) = PageGeom::of(&self.0, id).size();
         let words = lines
             .into_iter()
-            .zip(boxes.chunks_exact(4))
+            .zip(boxes.as_chunks::<4>().0.iter())
             .map(|(text, b)| {
                 let (x, y, right, bottom) = (b[0] * w, b[1] * h, b[2] * w, b[3] * h);
                 edit::LayerWord {
@@ -662,6 +670,10 @@ impl DocumentEditor {
         Ok(())
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Keep the positional JavaScript binding stable"
+    )]
     pub fn invoice(
         &mut self,
         title: String,
@@ -722,7 +734,9 @@ impl DocumentEditor {
         let [a, b, c, d, e, f] = PageGeom::of(doc, id).to_page().as_coeffs();
         let point = |x, y| (a * x + c * y + e, b * x + d * y + f);
         let rects = boxes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|r| {
                 let (x, y) = point(r[0], r[1]);
                 let (u, v) = point(r[0] + r[2], r[1] + r[3]);
@@ -789,8 +803,7 @@ mod signing;
 fn embed_font(
     doc: &mut EditDoc,
     fonts: &mut Dict,
-    resource: &str,
-    name: &str,
+    (resource, name): (&str, &str),
     file: &[u8],
     cmap: &[u8],
     metrics: &[f64],
@@ -799,7 +812,8 @@ fn embed_font(
     let [left, bottom, right, top, italic, ascent, descent, cap] = *metrics else {
         return Err("invalid_font_metrics".into());
     };
-    if widths.len() % 2 != 0 {
+    let (advances_by_glyph, remainder) = widths.as_chunks::<2>();
+    if !remainder.is_empty() {
         return Err("invalid_widths".into());
     }
     let mut lengths = Dict::new();
@@ -829,7 +843,7 @@ fn embed_font(
     cid.set("FontDescriptor", doc.add(Obj::Dict(descriptor)));
     cid.set("CIDToGIDMap", Obj::name(b"Identity"));
     let mut advances = Vec::new();
-    for pair in widths.chunks_exact(2) {
+    for pair in advances_by_glyph {
         advances.push(Obj::Int(pair[0] as i64));
         advances.push(Obj::Array(vec![Obj::Int(pair[1] as i64)]));
     }

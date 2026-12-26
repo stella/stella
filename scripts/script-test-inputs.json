@@ -505,6 +505,9 @@
     "scripts/ratchet-scan.test.ts": ["**"],
     "scripts/realtime-invalidation-census.test.ts": ["**"],
     "scripts/refresh-pr-decision.test.sh": ["**"],
+    "scripts/refresh-rust-toolchain.test.sh": [
+      "scripts/ci/refresh-rust-toolchain.sh"
+    ],
     "scripts/refresh-upstream-pins.test.ts": [
       ".github/workflows/refresh-upstream-pins.yml",
       "packages/deadlines/scripts/export-holidays.py",
