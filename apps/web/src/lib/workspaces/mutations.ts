@@ -114,7 +114,7 @@ export const useCreateWorkspace = ({
         // replays the first answer instead of opening a second matter.
         const send = async () =>
           await queryResultWithExpectedRefusal({
-            isExpectedRefusal: APIError.is,
+            isExpectedRefusal: (error): error is APIError => APIError.is(error),
             run: async () =>
               unwrapApiResponse(
                 await api.workspaces.put(
