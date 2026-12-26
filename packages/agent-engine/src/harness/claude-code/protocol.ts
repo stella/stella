@@ -746,11 +746,54 @@ export const permissionModeConfirmed = (
  */
 export const BackgroundTasksChangedSchema = v.object({
   subtype: v.literal("background_tasks_changed"),
-  tasks: v.array(v.object({ task_id: v.string(), task_type: v.string() })),
+  tasks: v.array(
+    v.object({
+      task_id: v.string(),
+      task_type: v.string(),
+      /** Names the task in the origin of the turn that reports its end. */
+      run_id: v.optional(v.string()),
+    }),
+  ),
 });
 
-/** A background shell command (the Bash tool's `run_in_background`). */
-export const CLAUDE_BACKGROUND_COMMAND_TASK = "local_bash";
+/** The CLI starts a turn: a user message's, or one it opens itself. */
+const TurnInitSchema = v.object({ subtype: v.literal("init") });
+
+export const isClaudeTurnInit = (type: string, raw: unknown) =>
+  type === "system" && v.is(TurnInitSchema, raw);
+
+const TaskReportResultSchema = v.object({
+  origin: v.object({ runId: v.string() }),
+});
+
+/** The run of the background task whose end the turn of `result` reports. */
+export const claudeReportedRun = (result: unknown): string | null => {
+  const parsed = v.safeParse(TaskReportResultSchema, result);
+  return parsed.success ? parsed.output.origin.runId : null;
+};
+
+/**
+ * The kinds of background task a finished turn may leave running: a shell
+ * command (the Bash tool's `run_in_background`) and a sub-agent (the Agent
+ * tool's). The CLI has other kinds, and new versions add more.
+ */
+const CLAUDE_KEPT_TASKS: ReadonlySet<string> = new Set([
+  "local_bash",
+  "local_agent",
+]);
+
+export const isClaudeKeptTask = (kind: string) => CLAUDE_KEPT_TASKS.has(kind);
+
+/**
+ * A message of a sub-agent rather than of the CLI's own turn: it names the
+ * tool call that started the agent. One without a usable name is the turn's.
+ */
+const SubagentMessageSchema = v.object({
+  parent_tool_use_id: v.pipe(v.string(), v.nonEmpty()),
+});
+
+export const isClaudeSubagentMessage = (raw: unknown) =>
+  v.is(SubagentMessageSchema, raw);
 
 export const isClaudeControlRequestSubtype = (
   subtype: string,

@@ -8,7 +8,7 @@ import { parsePlainDate } from "@stll/time";
 export const plainDateEpoch = (date: string) =>
   parsePlainDate(date)?.toZonedDateTime("UTC").epochMilliseconds ?? 0;
 
-export const SHORT_DATE = {
+const SHORT_DATE = {
   day: "numeric",
   month: "short",
   timeZone: "UTC",
@@ -18,3 +18,10 @@ export const MEDIUM_DATE = {
   dateStyle: "medium",
   timeZone: "UTC",
 } as const satisfies Intl.DateTimeFormatOptions;
+
+/**
+ * A plain date in a list: day and month, and the year where it is not this
+ * one. `today` is the reader's day, YYYY-MM-DD.
+ */
+export const listDate = (date: string, today: string) =>
+  date.slice(0, 4) === today.slice(0, 4) ? SHORT_DATE : MEDIUM_DATE;

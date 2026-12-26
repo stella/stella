@@ -14,7 +14,10 @@ import { Checkbox } from "@stll/ui/checkbox";
 import { Form } from "@stll/ui/form";
 import { Label } from "@stll/ui/label";
 
-import { DurationInput } from "@/components/billing/duration-input";
+import {
+  DateAndDurationRow,
+  DurationInput,
+} from "@/components/billing/duration-input";
 import { MissingRateNotice } from "@/components/billing/missing-rate-notice";
 import { StoredNow } from "@/components/billing/stored-now";
 import { TimeEntryDateField } from "@/components/billing/time-entry-date-field";
@@ -264,8 +267,7 @@ export const ManualTimeEntryForm = ({
       <BlockingFields pending={pending}>
         <div className="flex min-w-0 flex-col gap-4">
           {leading}
-          {/* Two digits and the longest unit word fit each half of the duration. */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_3fr]">
+          <DateAndDurationRow>
             <div className="flex flex-col gap-1.5">
               <TimeEntryDateField
                 dates={dates}
@@ -291,7 +293,7 @@ export const ManualTimeEntryForm = ({
               />
               <StoredNow change={stored.durationMinutes} />
             </div>
-          </div>
+          </DateAndDurationRow>
 
           <TimeEntryNarrativeField
             languagePicker={submission.picker("language")}

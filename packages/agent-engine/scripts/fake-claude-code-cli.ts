@@ -88,7 +88,7 @@ export type FakeStep =
    * the fixture library and report each call and the answer, or call every
    * stella tool.
    */
-  | { act: "browse" | "call_stella_tools" };
+  | { act: "browse" | "call_stella_tools" | "save_report" };
 
 /** A scenario that starts differently when the client resumes a session. */
 type FakeScenario =
@@ -516,6 +516,69 @@ const devServer: FakeStep[] = [
   toolResult("call-serve", "Command running in background with ID: task-serve"),
 ];
 
+/** Sub-agents the agent runs in the background, by task id. */
+const FAKE_AGENT_CALLS = {
+  "task-agent": "call-agent",
+  "task-agent-b": "call-agent-b",
+} as const;
+
+const startAgent = (task: keyof typeof FAKE_AGENT_CALLS): FakeStep[] => [
+  assistant(`msg-${task}`, [
+    toolUse(FAKE_AGENT_CALLS[task], "Agent", {
+      description: "Check the annexes",
+      prompt: "Check the annexes.",
+      run_in_background: true,
+    }),
+  ]),
+  toolResult(FAKE_AGENT_CALLS[task], `Agent running in background: ${task}`),
+];
+
+/** What a background sub-agent writes while it works. */
+const agentWorks = (task: keyof typeof FAKE_AGENT_CALLS): FakeStep =>
+  assistant(`msg-${task}-works`, [{ type: "text", text: "Reading annex 2." }], {
+    parent_tool_use_id: FAKE_AGENT_CALLS[task],
+  });
+
+/** A turn the CLI opens itself to report a task, interrupted by the client. */
+const interruptedOwnTurn: FakeStep[] = [
+  assistant("msg-own", [{ type: "text", text: "A task ended." }]),
+  { expect: "interrupt", response: {} },
+  result({
+    subtype: "error_during_execution",
+    is_error: true,
+    errors: ["Request was aborted."],
+  }),
+];
+
+/**
+ * A turn the CLI opens itself that waits for its model: nothing after its
+ * start. The report is saved only once the turn ended.
+ */
+const waitingOwnTurn: FakeStep[] = [
+  { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+  { expect: "interrupt", response: {} },
+  { sleep: 200 },
+  { act: "save_report" },
+  result({
+    subtype: "error_during_execution",
+    is_error: true,
+    errors: ["Request was aborted."],
+  }),
+];
+
+/** The chat's next user message in a kept process, and its answer. */
+const nextTurn = (
+  tasks: readonly (readonly [string, string])[],
+): FakeStep[] => [
+  // The next turn first sets the process to its own mode.
+  { expect: "set_permission_mode", response: {} },
+  { expectUser: true },
+  { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+  backgroundTasks(tasks),
+  assistant("msg-2", [{ type: "text", text: "The annexes match." }]),
+  result(),
+];
+
 /** What `structured_answer` answers through the structured output tool. */
 export const FAKE_STRUCTURED_ANSWER = { title: "Warehouse lease renewal" };
 
@@ -755,10 +818,126 @@ export const FAKE_SCENARIOS = {
     ],
     resume: [...freshTurn(), result()],
   },
+  /** A turn that leaves only a sub-agent, which works on until it is ended. */
+  background_agent: [
+    ...freshTurn(),
+    ...startAgent("task-agent"),
+    backgroundTasks([["task-agent", "local_agent"]]),
+    result(),
+    { sleep: 100 },
+    agentWorks("task-agent"),
+    { untilClosed: true },
+  ],
   /**
-   * A turn that leaves a dev server and a sub-agent running in the
-   * background. The sub-agent is stopped at the turn's end, and the turn
-   * the CLI then opens itself to report it is interrupted.
+   * Two sub-agents, of which one ends first: the CLI opens a turn to report
+   * it, which is interrupted, while the other works on. That one then asks
+   * to run a command between turns, is refused, and ends all the same.
+   */
+  background_two_agents: [
+    ...freshTurn(),
+    ...startAgent("task-agent"),
+    ...startAgent("task-agent-b"),
+    backgroundTasks([
+      ["task-agent", "local_agent"],
+      ["task-agent-b", "local_agent"],
+    ]),
+    result(),
+    { sleep: 200 },
+    backgroundTasks([["task-agent-b", "local_agent"]]),
+    ...interruptedOwnTurn,
+    agentWorks("task-agent-b"),
+    canUseTool("call-agent-bash", "Bash", { command: "touch made-by-agent" }),
+    {
+      byDecision: {
+        approved: [{ exit: 96 }],
+        denied: [agentWorks("task-agent-b"), backgroundTasks([])],
+      },
+    },
+  ],
+  /**
+   * A sub-agent that ends while the chat waits; the next user message comes
+   * while the CLI's own turn about it still runs, and a second sub-agent
+   * works on through it.
+   */
+  background_agent_next_turn: [
+    ...freshTurn(),
+    ...startAgent("task-agent"),
+    ...startAgent("task-agent-b"),
+    backgroundTasks([
+      ["task-agent", "local_agent"],
+      ["task-agent-b", "local_agent"],
+    ]),
+    result(),
+    { sleep: 200 },
+    assistant("msg-own", [{ type: "text", text: "A task ended." }]),
+    { expect: "interrupt", response: {} },
+    // The client's signal that the interrupt went out; the result is late.
+    backgroundTasks([["task-agent-b", "local_agent"]]),
+    { sleep: 300 },
+    result({
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: ["Request was aborted."],
+    }),
+    ...nextTurn([["task-agent-b", "local_agent"]]),
+    { untilClosed: true },
+  ],
+  /** A sub-agent that ends, whose report waits in the CLI's own turn. */
+  background_agent_report_waits: [
+    ...freshTurn(),
+    ...startAgent("task-agent"),
+    backgroundTasks([["task-agent", "local_agent"]]),
+    result(),
+    { sleep: 200 },
+    backgroundTasks([]),
+    ...waitingOwnTurn,
+  ],
+  /** As `background_agent_report_waits`, and the next message comes then. */
+  background_agent_report_then_turn: [
+    ...freshTurn(),
+    ...startAgent("task-agent"),
+    backgroundTasks([["task-agent", "local_agent"]]),
+    result(),
+    { sleep: 200 },
+    backgroundTasks([]),
+    { sleep: 100 },
+    ...waitingOwnTurn,
+    ...nextTurn([]),
+  ],
+  /** A turn interrupted while a sub-agent it started works on. */
+  background_agent_turn_interrupted: [
+    ...freshTurn(),
+    ...startAgent("task-agent"),
+    backgroundTasks([["task-agent", "local_agent"]]),
+    assistant("msg-main", [
+      toolUse("call-long", "Bash", { command: "sleep 9" }),
+    ]),
+    { expect: "interrupt", response: {} },
+    result({
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: ["Request was aborted."],
+    }),
+    { untilClosed: true },
+  ],
+  /** A sub-agent that starts a task of a kind that is not kept. */
+  background_agent_starts_other: [
+    ...freshTurn(),
+    ...startAgent("task-agent"),
+    backgroundTasks([["task-agent", "local_agent"]]),
+    result(),
+    { sleep: 200 },
+    backgroundTasks([
+      ["task-agent", "local_agent"],
+      ["task-other", "local_workflow"],
+    ]),
+    { expect: "stop_task", response: {} },
+    backgroundTasks([]),
+  ],
+  /**
+   * A turn that leaves commands, a sub-agent and a task of a kind that is
+   * not kept. That task is stopped at the turn's end, and the turn the CLI
+   * then opens itself to report it is interrupted.
    */
   background_own_turn: [
     ...freshTurn(),
@@ -767,6 +946,7 @@ export const FAKE_SCENARIOS = {
       ["task-serve", "local_bash"],
       ["task-watch", "local_bash"],
       ["task-agent", "local_agent"],
+      ["task-other", "local_workflow"],
     ]),
     result(),
     { expect: "stop_task", response: {} },
@@ -775,7 +955,10 @@ export const FAKE_SCENARIOS = {
     assistant("msg-own", [{ type: "text", text: "The watcher exited." }]),
     { expect: "interrupt", response: {} },
     // Only once the interrupt came: the client sees it as its signal.
-    backgroundTasks([["task-serve", "local_bash"]]),
+    backgroundTasks([
+      ["task-serve", "local_bash"],
+      ["task-agent", "local_agent"],
+    ]),
     result({
       subtype: "error_during_execution",
       is_error: true,
@@ -814,22 +997,22 @@ export const FAKE_SCENARIOS = {
     result(),
   ],
   /**
-   * A turn that leaves a dev server and a sub-agent running, where the
-   * sub-agent cannot be stopped at the turn's end.
+   * A turn that leaves a dev server and a task of a kind that is not kept,
+   * which cannot be stopped at the turn's end.
    */
-  background_agent_unstoppable: [
+  background_other_unstoppable: [
     ...freshTurn(),
     ...devServer,
     backgroundTasks([
       ["task-serve", "local_bash"],
-      ["task-agent", "local_agent"],
+      ["task-other", "local_workflow"],
     ]),
     result(),
     { expect: "stop_task", error: "The task could not be stopped." },
   ],
   /**
-   * A turn the CLI opens itself while the completed turn's sub-agent is
-   * still being stopped; the chat's next user message comes before it ends.
+   * A turn the CLI opens itself while a task the completed turn left, of a
+   * kind that is not kept, is still being stopped; the chat's next user message comes before it ends.
    */
   background_own_turn_while_stopping: [
     ...freshTurn(),
@@ -837,10 +1020,10 @@ export const FAKE_SCENARIOS = {
     backgroundTasks([
       ["task-serve", "local_bash"],
       ["task-watch", "local_bash"],
-      ["task-agent", "local_agent"],
+      ["task-other", "local_workflow"],
     ]),
     result(),
-    assistant("msg-own", [{ type: "text", text: "The agent stopped." }]),
+    assistant("msg-own", [{ type: "text", text: "The task stopped." }]),
     { expect: "stop_task", response: {} },
     { expect: "interrupt", response: {} },
     { sleep: 300 },
@@ -2811,7 +2994,14 @@ const playBrowse = async ({
   });
 };
 
-const ACTS = { browse: playBrowse, call_stella_tools: playStellaTools };
+const ACTS = {
+  browse: playBrowse,
+  call_stella_tools: playStellaTools,
+  /** The CLI saves what a background task reported. */
+  save_report: ({ log }: { log: (entry: object) => void }) => {
+    log({ savedReport: true });
+  },
+};
 
 export const run = async (
   steps: readonly FakeStep[],

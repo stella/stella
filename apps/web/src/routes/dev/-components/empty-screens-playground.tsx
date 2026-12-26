@@ -10,9 +10,11 @@ import {
   ClausesPreview,
   ContactsPreview,
   DocumentsPreview,
+  ExpensesPreview,
   InvoicesPreview,
   MattersPreview,
   TemplatesPreview,
+  TimePreview,
   WorkflowsPreview,
 } from "@/components/empty-screen-scenes";
 import type { TranslationKey } from "@/i18n/types";
@@ -52,6 +54,16 @@ const SCREENS = [
     description: "clauses.emptyDescription",
     label: "clauses.createClause",
     scene: <ClausesPreview />,
+  },
+  {
+    description: "billing.month.timeDescription",
+    label: "common.logTime",
+    scene: <TimePreview />,
+  },
+  {
+    description: "billing.month.expensesDescription",
+    label: "billing.expenses.addExpense",
+    scene: <ExpensesPreview />,
   },
 ] as const satisfies readonly {
   description: TranslationKey;
