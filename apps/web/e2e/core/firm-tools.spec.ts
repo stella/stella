@@ -55,7 +55,7 @@ test(
       method: "POST",
       path: `/v1${BILLING_DRAFTS}`,
     });
-    await page.goto("/settings/organization/ai", { waitUntil: "commit" });
+    await page.goto("/settings/organization/models", { waitUntil: "commit" });
     const drafts = page.getByRole("switch", {
       exact: true,
       name: "AI billing drafts",
@@ -189,8 +189,8 @@ test(
       });
     }
 
-    // This installation offers no SharePoint: the page says so and names who
-    // can change it.
+    // The old connections address leads to SharePoint. This installation
+    // offers none: the page says so and names who can change it.
     await page.goto("/settings/organization/connections", {
       waitUntil: "commit",
     });

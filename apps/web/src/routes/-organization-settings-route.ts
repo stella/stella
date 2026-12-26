@@ -1,12 +1,15 @@
-import type * as v from "valibot";
+import { redirect } from "@tanstack/react-router";
+import * as v from "valibot";
 
+import { toolsSearchSchema } from "@/features/knowledge/views/tools/tools-search.logic";
+import { ssoSetupSearchSchema } from "@/features/sso/sso-setup-search.logic";
 import {
   optionalSearchStringSchema,
   routeSearchSchema,
 } from "@/route-search-params";
+import { movedSettings } from "@/routes/-moved-settings.logic";
+import type { MovedSettingsAddress } from "@/routes/-moved-settings.logic";
 
-const ADMIN_PREFIX = "/admin";
-const ORGANIZATION_SETTINGS_PREFIX = "/settings/organization";
 const LEGACY_ADMIN_ROUTE_ID_PREFIX = "/_protected/admin";
 
 export const isLegacyAdminRouteId = (routeId: string): boolean =>
@@ -17,22 +20,37 @@ export const organizationSettingsSearchSchema = routeSearchSchema({
   q: optionalSearchStringSchema(),
 });
 
-export type OrganizationSettingsSearch = v.InferOutput<
-  typeof organizationSettingsSearchSchema
->;
+/** What a page an old address leads to may read from it: a member search, a
+ *  tool to open, a step of the sign-in setup. */
+export const movedSettingsSearchSchema = routeSearchSchema({
+  ...organizationSettingsSearchSchema.entries,
+  ...ssoSetupSearchSchema.entries,
+  ...toolsSearchSchema.entries,
+});
 
-/** Owns root and legacy routing so a destination cannot omit validated search. */
+type MovedSettingsSearch = v.InferOutput<typeof movedSettingsSearchSchema>;
+
+/** Where an old settings address leads, with its search and the setting it was
+ *  about, so no redirect can omit either. */
 export const organizationSettingsDestination = (
   pathname: string,
-  search: OrganizationSettingsSearch,
+  search: MovedSettingsSearch,
 ) => {
-  const suffix = pathname.startsWith(ADMIN_PREFIX)
-    ? pathname.slice(ADMIN_PREFIX.length)
-    : "";
-  return {
-    to: `${ORGANIZATION_SETTINGS_PREFIX}${
-      suffix === "" || suffix === "/" ? "/general" : suffix
-    }`,
-    search,
-  };
+  const { setting, to } = movedSettings(pathname);
+  return { to, search, hash: setting ?? "" };
+};
+
+/** Sends whoever opened an old settings address to where its page went. */
+export const redirectMovedSettings = (
+  address: MovedSettingsAddress,
+  search: object,
+): void => {
+  redirect({
+    ...organizationSettingsDestination(
+      address,
+      v.parse(movedSettingsSearchSchema, search),
+    ),
+    replace: true,
+    throw: true,
+  });
 };

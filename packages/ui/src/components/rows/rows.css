@@ -5,8 +5,6 @@
 
 :root {
   --rows-max-width: 44rem;
-  --rows-page-inset: 24px;
-  --rows-header-gap: 24px;
   --rows-section-gap: 28px;
   --rows-heading-gap: 8px;
   --rows-min-height: 56px;
@@ -17,7 +15,6 @@
 }
 
 [data-density="compact"] {
-  --rows-header-gap: 20px;
   --rows-section-gap: 24px;
   --rows-min-height: 48px;
   --rows-inset-x: 14px;

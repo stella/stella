@@ -73,7 +73,12 @@ export const StyleSetsPending = framePendingView(() => {
       <div className="min-h-0 flex-1 overflow-hidden">
         <StyleSetsBody>
           <StyleSetSection
-            title={<PendingText barClassName="w-24" id="styleSets.title" />}
+            title={
+              <PendingText
+                barClassName="w-24"
+                id="knowledge.library.kinds.styles.title"
+              />
+            }
             actions={
               canCreate && (
                 <ButtonFace size="xs" variant="ghost">

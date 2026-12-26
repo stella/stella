@@ -1021,6 +1021,14 @@ export const DOC_SOURCE_EXCLUSIONS = [
     reason: "no-llms-txt",
   },
   {
+    checkedAt: "2026-12-26T00:00:00.000Z",
+    dependency: "cldr-core",
+    explanation:
+      "https://cldr.unicode.org/llms.txt and https://raw.githubusercontent.com/unicode-org/cldr-json/HEAD/llms.txt return 404. The package ships data only (Unicode CLDR as JSON); use the README at https://github.com/unicode-org/cldr-json and the specification at https://www.unicode.org/reports/tr35/ directly.",
+    expiresAt: "2027-01-25T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
     checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "world-atlas",
     explanation:

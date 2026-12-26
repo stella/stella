@@ -8,7 +8,6 @@ import {
   DOCUMENT_TRANSLATION_TARGET_LANGUAGES,
   type DocumentTranslationTargetLanguageCode,
 } from "@stll/api-contract/document-translation";
-import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 
 const DEFAULT_TARGET_LANG: DocumentTranslationTargetLanguageCode = "EN-GB";
 
@@ -45,21 +44,3 @@ export const defaultTargetLanguage = (
   locale: string,
 ): DocumentTranslationTargetLanguageCode =>
   languageForLocale(locale) ?? DEFAULT_TARGET_LANG;
-
-type LanguageQueryCandidate = {
-  code: string;
-  label: string;
-};
-
-/**
- * A language matches on its localized name or its code, diacritics-insensitive
- * and anywhere in the string: "brit" finds "English (British)", "lotewski"
- * finds "Łotewski", and "pt" finds both Portuguese entries.
- */
-export const matchesLanguageQuery = (
-  { code, label }: LanguageQueryCandidate,
-  query: string,
-): boolean => {
-  const matches = createSearchQueryMatcher(query);
-  return matches(label) || matches(code);
-};

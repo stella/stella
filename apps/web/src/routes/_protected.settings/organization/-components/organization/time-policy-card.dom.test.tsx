@@ -106,11 +106,14 @@ const mountPolicy = () => {
     });
   const save = () =>
     view.getByRole("button", { name: messages.common.saveChanges });
-  return { view, editor, days, save };
+  /** The save stands there only while something waits to be saved. */
+  const offersSave = () =>
+    view.queryByRole("button", { name: messages.common.saveChanges }) !== null;
+  return { view, editor, days, save, offersSave };
 };
 
 test("the next policy edit starts from the acknowledged value before the settings read catches up", async () => {
-  const { view, editor, days, save } = mountPolicy();
+  const { view, editor, days, save, offersSave } = mountPolicy();
   fireEvent.keyDown(days(7), { key: "ArrowUp" });
   await waitFor(() => expect(days(8)).toBeDefined());
   fireEvent.click(save());
@@ -118,7 +121,7 @@ test("the next policy edit starts from the acknowledged value before the setting
   held.resolve(Response.json({ timeEditWindowDays: 8 }));
   await waitFor(() => {
     expect(days(8).closest("fieldset")?.disabled).toBe(false);
-    expect(save().getAttribute("aria-disabled")).toBe("true");
+    expect(offersSave()).toBe(false);
   });
 
   fireEvent.keyDown(days(8), { key: "ArrowUp" });
@@ -139,13 +142,13 @@ test("the next policy edit starts from the acknowledged value before the setting
 });
 
 test("reverting all policy edits releases the original settings snapshot", async () => {
-  const { view, editor, days, save } = mountPolicy();
+  const { view, editor, days, offersSave } = mountPolicy();
   fireEvent.keyDown(days(7), { key: "ArrowUp" });
   await waitFor(() => expect(days(8)).toBeDefined());
   fireEvent.keyDown(days(8), { key: "ArrowDown" });
   await waitFor(() => {
     expect(days(7)).toBeDefined();
-    expect(save().getAttribute("aria-disabled")).toBe("true");
+    expect(offersSave()).toBe(false);
   });
   view.rerender(editor({ ...SETTINGS, timeEditWindowDays: 12 }, 2));
   expect(days(12)).toBeDefined();
@@ -204,7 +207,7 @@ test("a policy refresh during a refused save retains the draft until explicit re
 });
 
 test("reading back a save whose reply was lost settles its draft", async () => {
-  const { view, editor, days, save } = mountPolicy();
+  const { view, editor, days, save, offersSave } = mountPolicy();
   fireEvent.keyDown(days(7), { key: "ArrowUp" });
   await waitFor(() => expect(days(8)).toBeDefined());
   fireEvent.click(save());
@@ -216,7 +219,7 @@ test("reading back a save whose reply was lost settles its draft", async () => {
 
   view.rerender(editor({ ...SETTINGS, timeEditWindowDays: 8 }, 2));
   expect(days(8)).toBeDefined();
-  expect(save().getAttribute("aria-disabled")).toBe("true");
+  expect(offersSave()).toBe(false);
   expect(
     view.queryByRole("button", { name: messages.common.reload }),
   ).toBeNull();

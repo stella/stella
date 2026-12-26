@@ -2,12 +2,13 @@ import type { ReactNode } from "react";
 
 import { InputFace } from "@stll/ui/control-face";
 import { SearchIcon } from "@stll/ui/icons";
-import { RowsPage, RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
+import { RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 
 import { PendingText, useRowsLabel } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { AssistantSetupPending } from "@/routes/_protected.settings/-components/assistant-setup.pending";
+import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
 /*
@@ -29,15 +30,13 @@ type ConnectionsPageShellProps = {
 export const ConnectionsPageShell = ({
   children,
   search,
-}: ConnectionsPageShellProps) => {
-  const label = useRowsLabel();
-  return (
-    <RowsPage title={label("settings.connections.title")}>
-      {search}
-      {children}
-    </RowsPage>
-  );
-};
+}: ConnectionsPageShellProps) => (
+  <>
+    <SettingsPageHeaderPending page="/settings/account/connections" />
+    {search}
+    {children}
+  </>
+);
 
 const CONNECTION_GROUPS_PENDING = [
   {

@@ -4,7 +4,6 @@ import {
   toLanguageCode,
   UI_LANGUAGES,
 } from "@stll/locales";
-import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 
 /** One language a picker offers: the stored code, its display label, and
  *  every name a reader may type to find it. */
@@ -97,10 +96,3 @@ export const selectedLanguagePickerOption = (
     null
   );
 };
-
-/** The combobox `filter` for language options: a query finds a row by its
- *  label, the language's own name, or its code. */
-export const matchesLanguagePickerOption = (
-  option: LanguagePickerOption,
-  query: string,
-): boolean => option.searchTerms.some(createSearchQueryMatcher(query));

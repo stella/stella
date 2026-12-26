@@ -27,7 +27,7 @@ export const NotificationsPageShell = ({
   browser: ReactNode;
 }) => (
   <>
-    <SettingsPageHeaderPending title="notifications.title" />
+    <SettingsPageHeaderPending page="/settings/account/notifications" />
     {channels}
     {browser}
   </>

@@ -6,7 +6,7 @@ sidebar:
 ---
 
 Every assistant or app connected through OAuth appears in stella under
-**Settings → Account → Connections**, together with the permissions it was
+**Settings → Connections**, together with the permissions it was
 granted.
 
 ## Review connections

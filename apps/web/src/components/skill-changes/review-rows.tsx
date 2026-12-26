@@ -16,6 +16,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { useShowMoreLabel } from "@/components/capped-items";
+import { ChangedToArrow } from "@/components/changed-to-arrow";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { SkillFileChangeBadge } from "@/components/skill-publishing/skill-change-row";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -159,7 +160,7 @@ const FileHeader = ({
               {previousPath !== null && (
                 <>
                   <BidiText>{previousPath}</BidiText>
-                  {" → "}
+                  <ChangedToArrow />
                 </>
               )}
               <BidiText>{path}</BidiText>
@@ -340,10 +341,9 @@ const OtherFile = ({
   return (
     <Note>
       <span className="tabular-nums">
-        {[before, after]
-          .filter((side) => side !== null)
-          .map(size)
-          .join(" → ")}
+        {before !== null && size(before)}
+        {before !== null && after !== null && <ChangedToArrow />}
+        {after !== null && size(after)}
       </span>
       {onOpenSide !== undefined && before !== null && (
         <Button

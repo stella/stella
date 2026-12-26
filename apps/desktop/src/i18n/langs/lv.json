@@ -278,7 +278,7 @@
     "newEntry": "Jauns ieraksts",
     "nextDay": "Nākamā diena",
     "noMatters": "Lietas nav atrastas. Izmēģiniet citu meklējumu.",
-    "notAvailableHint": "Lai ierakstītu, ieslēdziet Darbību lietotnē stella: Iestatījumi › Konts › Beta funkcijas. Tai nepieciešama funkcija Laiks un norēķini.",
+    "notAvailableHint": "Lai ierakstītu, ieslēdziet Darbību lietotnē stella: Iestatījumi › Profils › Beta funkcijas. Tai nepieciešama funkcija Laiks un norēķini.",
     "notRecording": "Netiek ierakstīts",
     "openAccessibilitySettings": "Atvērt Pieejamības iestatījumus",
     "otherAccountHistory": "Saglabāts šajā ierīcē: {days, plural, zero {# dienu} one {# diena} other {# dienas}}.",
@@ -1312,7 +1312,7 @@
   "notification": {
     "activityStoppedKeychainBodyMac": "Atslēgu saišķis neatbildēja laikus. Darbība atsāks ierakstīšanu, tiklīdz tas atbildēs.",
     "activityStoppedKeychainBodyPc": "Šī datora paroļu krātuve neatbildēja laikus. Darbība atsāks ierakstīšanu, tiklīdz tā atbildēs.",
-    "activityStoppedNotAvailableBody": "Darbība šim kontam nav ieslēgta. Ieslēdziet to lietotnē stella: Iestatījumi › Konts › Beta funkcijas; tai nepieciešama funkcija Laiks un norēķini. Ierakstītais paliek šajā datorā.",
+    "activityStoppedNotAvailableBody": "Darbība šim kontam nav ieslēgta. Ieslēdziet to lietotnē stella: Iestatījumi › Profils › Beta funkcijas; tai nepieciešama funkcija Laiks un norēķini. Ierakstītais paliek šajā datorā.",
     "activityStoppedNotConfirmedBody": "Kopš lietotnes palaišanas stella nav bijusi sasniedzama. Darbība atsāks ierakstīšanu, tiklīdz tas būs iespējams.",
     "activityStoppedPolicyBody": "Jūsu organizācija izslēdza Darbību šajā datorā. Ierakstītais paliek šajā datorā.",
     "activityStoppedReconnectBody": "Atkārtoti pieslēdzieties savam stella kontam, lai turpinātu ierakstīšanu.",
