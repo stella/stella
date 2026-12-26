@@ -190,6 +190,8 @@ export const LIMITS = {
   /** Addresses one comment may mention. Caps both the lookup and the fan-out
    *  so a pasted address list cannot become a broadcast. */
   mentionTargetsMax: 10,
+  /** People the comments of one unsaved document may wait to tell. */
+  documentCommentMentionsMax: 200,
   /** Comments one page of a task's conversation returns. */
   taskCommentsPageSize: 100,
   /** Members one announcement may reach. A larger organization is refused

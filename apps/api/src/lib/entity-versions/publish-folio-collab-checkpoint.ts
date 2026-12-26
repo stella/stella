@@ -26,6 +26,7 @@ import {
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { COLLABORATION_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
+import { oweDocumentCommentMentions } from "@/api/lib/entities/comments/document-mentions";
 import { lockDocxEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type { WriteFileVersionResult } from "@/api/lib/entity-versions/write-file-version";
@@ -231,6 +232,8 @@ const lockPublicationRoom = async ({
           entityId: folioCollabRooms.entityId,
           generation: folioCollabRooms.generation,
           propertyId: folioCollabRooms.propertyId,
+          sourceVersionId: folioCollabRooms.sourceVersionId,
+          commentMentionIntents: folioCollabRooms.commentMentionIntents,
           savedSnapshotCut: folioCollabRooms.savedSnapshotCut,
         })
         .from(folioCollabRooms),
@@ -602,6 +605,19 @@ export const publishCheckpointInTransaction = async ({
       sourceId: versionId,
       organizationId,
       payload: { entityId: room.entityId, versionId, workspaceId, userId },
+    });
+    // The room keeps them until the version is seen to hold their comments:
+    // one written after this checkpoint waits for the next version.
+    await oweDocumentCommentMentions(tx, {
+      entityId: room.entityId,
+      propertyId: room.propertyId,
+      versionId,
+      startedFromVersionId: room.sourceVersionId,
+      workspaceId,
+      organizationId,
+      roomId,
+      intents: room.commentMentionIntents,
+      sourceId: versionId,
     });
   }
   return publicationOutcome(versionWrite, room.entityId);
