@@ -4,23 +4,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-import {
-  Dialog,
-  DialogFooter,
-  DialogFormState,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "@stll/ui/dialog";
 import { stellaToast } from "@stll/ui/toast";
 
-import {
-  MatterTargetPicker,
-  useResolveMatterTarget,
-} from "@/components/matter-target-picker";
-import type { MatterTarget } from "@/components/matter-target-picker.logic";
+import { SaveToMatterDialog } from "@/components/save-to-matter-dialog";
+import type { SaveToMatterDestination } from "@/components/save-to-matter-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -29,9 +16,6 @@ import { workspacesKeys } from "@/lib/workspaces/queries";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type FilePartSource = { fieldId: string; workspaceId: string };
-
-/** Where a part is saved: a matter, and a folder in it or its root. */
-type FilePartDestination = { workspaceId: string; parentId: string | null };
 
 /**
  * Download and save-to-matter for the parts of one file, shared by every
@@ -54,7 +38,7 @@ export const useFilePartActions = ({
   /** Saves the part; resolves whether it was saved. */
   const save = async (
     part: string,
-    destination: FilePartDestination,
+    destination: SaveToMatterDestination,
   ): Promise<boolean> => {
     if (savingRef.current) {
       return false;
@@ -114,11 +98,11 @@ export const useFilePartActions = ({
     );
   };
 
-  const saveToPicked = async (destination: FilePartDestination) =>
+  const saveToPicked = async (destination: SaveToMatterDestination) =>
     pickerPart === null ? false : await save(pickerPart, destination);
 
   const dialog = (
-    <FilePartMatterDialog
+    <SaveToMatterDialog
       excludeWorkspaceId={workspaceId}
       onClose={() => setPickerPart(null)}
       onSave={saveToPicked}
@@ -148,101 +132,3 @@ export const useFilePartActions = ({
 };
 
 export type FilePartActions = ReturnType<typeof useFilePartActions>;
-
-/** Picks the matter (or a new one) a part is saved to. */
-const FilePartMatterDialog = ({
-  excludeWorkspaceId,
-  onClose,
-  onSave,
-  open,
-  saving,
-}: {
-  excludeWorkspaceId: string;
-  onClose: () => void;
-  onSave: (destination: FilePartDestination) => Promise<boolean>;
-  open: boolean;
-  saving: boolean;
-}) => {
-  const t = useTranslations();
-  const resolveTarget = useResolveMatterTarget();
-  const [matterTarget, setMatterTarget] = useState<MatterTarget | null>(null);
-  const [resolving, setResolving] = useState(false);
-  const busy = saving || resolving;
-
-  const close = () => {
-    setMatterTarget(null);
-    onClose();
-  };
-  const submit = (target: MatterTarget) => {
-    setResolving(true);
-    detached(
-      (async () => {
-        const resolved = await resolveTarget(target);
-        setResolving(false);
-        if (Result.isError(resolved)) {
-          notifyUserError(resolved.error, t("errors.actionFailed"));
-          return;
-        }
-        if (target.type === "pending") {
-          // A staged folder now exists; keep it so a retry after a failed
-          // save does not create a second one.
-          setMatterTarget({
-            type: "existing",
-            workspaceId: resolved.value.workspaceId,
-            parentId: resolved.value.parentId,
-          });
-        }
-        if (await onSave(resolved.value)) {
-          close();
-        }
-      })(),
-      "file-part.save-to-matter",
-    );
-  };
-
-  return (
-    <Dialog
-      onOpenChange={(next) => {
-        if (!next) {
-          close();
-        }
-      }}
-      open={open}
-    >
-      <DialogPopup className="max-w-lg">
-        <DialogFormState
-          dirty={matterTarget !== null}
-          onDiscard={() => setMatterTarget(null)}
-        />
-        <DialogHeader>
-          <DialogTitle>{t("common.selectAMatter")}</DialogTitle>
-        </DialogHeader>
-        <DialogPanel>
-          <MatterTargetPicker
-            excludeWorkspaceId={excludeWorkspaceId}
-            onChange={setMatterTarget}
-            value={matterTarget}
-          />
-        </DialogPanel>
-        <DialogFooter>
-          <Button onClick={close} variant="ghost">
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={matterTarget === null || busy}
-            disabledReason={
-              busy ? t("common.saving") : t("common.selectAMatter")
-            }
-            onClick={() => {
-              if (matterTarget !== null) {
-                submit(matterTarget);
-              }
-            }}
-          >
-            {busy ? t("common.loading") : t("common.save")}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
-};

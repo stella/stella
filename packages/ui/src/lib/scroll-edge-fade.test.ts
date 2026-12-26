@@ -5,7 +5,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register();
 
-const { writeScrollEdgeFade } = await import("./scroll-edge-fade");
+const { writeScrollBlockFade, writeScrollEdgeFade } =
+  await import("./scroll-edge-fade");
 
 afterAll(async () => unregisterDomEnvironment());
 
@@ -71,4 +72,24 @@ test("leaves the style untouched while the capped widths hold", () => {
   scrollLeft = 290;
   writeScrollEdgeFade(node);
   expect(writes).toEqual(["--scroll-fade-right"]);
+});
+
+test("fades the top and the bottom of a vertical scroller by what is beyond them", () => {
+  const measure = (scrollTop: number, scrollHeight: number) => {
+    const node = document.createElement("div");
+    Object.defineProperties(node, {
+      clientHeight: { value: 100 },
+      scrollTop: { value: scrollTop },
+      scrollHeight: { value: scrollHeight },
+    });
+    writeScrollBlockFade(node);
+    return [
+      node.style.getPropertyValue("--scroll-fade-top"),
+      node.style.getPropertyValue("--scroll-fade-bottom"),
+    ];
+  };
+  expect(measure(0, 100)).toEqual(["0px", "0px"]);
+  expect(measure(0, 300)).toEqual(["0px", "64px"]);
+  expect(measure(190, 300)).toEqual(["64px", "10px"]);
+  expect(measure(200, 300)).toEqual(["64px", "0px"]);
 });

@@ -212,6 +212,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One set of citation occurrences per indexed document, replaced on reindex and cascade-deleted with its source version, document or matter.",
   },
+  chat_file_documents: {
+    boundedBy:
+      "At most one row per chat file and matter; deleting the chat file, the document or the matter cascades it.",
+  },
   waiting_extraction_starts: {
     boundedBy:
       "At most `MAX_WAITING_STARTS_PER_MATTER` rows a matter; each leaves when a run takes it over, its requester may no longer start it or its tries are used up, and matter deletion cascades it.",

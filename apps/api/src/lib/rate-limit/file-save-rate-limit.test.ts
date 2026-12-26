@@ -4,7 +4,7 @@ import { createTestClock } from "@stll/test-kit";
 
 import { API_RATE_LIMITS } from "@/api/lib/limits";
 
-import { consumeFilePartSaveRateLimit } from "./part-save-rate-limit";
+import { consumeFilePartSaveRateLimit } from "./file-save-rate-limit";
 
 test("saving a part of a file consumes the shared upload budget", async () => {
   const clock = createTestClock();

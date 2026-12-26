@@ -169,6 +169,7 @@ const writeTestFile = async (
         source: null,
         scanWarnings: options.scanWarnings,
         versionMetadata: options.versionMetadata,
+        savedRooms: [],
         writePolicy: options.writePolicy ?? { type: "replace-current-file" },
       }),
   );

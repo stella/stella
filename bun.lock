@@ -781,6 +781,7 @@
         "@stll/api-contract": "workspace:*",
         "@stll/browser-page": "workspace:*",
         "@stll/collections": "workspace:*",
+        "@stll/concurrency": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",
         "@stll/portable-path": "workspace:*",
@@ -960,7 +961,7 @@
         "@stll/country-codes": "workspace:*",
         "@stll/fetch": "workspace:*",
         "@stll/html": "workspace:*",
-        "@stll/stdnum": "^2.3.4",
+        "@stll/stdnum": "^2.3.5",
         "@stll/text-normalize": "workspace:*",
         "better-result": "catalog:",
         "saxes": "catalog:",
@@ -1823,7 +1824,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
-        "@stll/stdnum": "^2.3.4",
+        "@stll/stdnum": "^2.3.5",
         "better-result": "catalog:",
       },
       "devDependencies": {
@@ -3941,19 +3942,19 @@
 
     "@stll/start-runtime": ["@stll/start-runtime@workspace:packages/start-runtime"],
 
-    "@stll/stdnum": ["@stll/stdnum@2.3.4", "", { "optionalDependencies": { "@stll/stdnum-darwin-arm64": "2.3.4", "@stll/stdnum-darwin-x64": "2.3.4", "@stll/stdnum-linux-arm64-gnu": "2.3.4", "@stll/stdnum-linux-x64-gnu": "2.3.4", "@stll/stdnum-wasm": "2.3.4", "@stll/stdnum-win32-x64-msvc": "2.3.4" } }, "sha512-KXlgHb9UsoBcfJm3D5Ti4bgevyABYDo9Nzp8zbUND/pEj271rs6YA5KPR2Q79UTubwoPpZUJeHov6Ng70iRrwA=="],
+    "@stll/stdnum": ["@stll/stdnum@2.3.5", "", { "optionalDependencies": { "@stll/stdnum-darwin-arm64": "2.3.5", "@stll/stdnum-darwin-x64": "2.3.5", "@stll/stdnum-linux-arm64-gnu": "2.3.5", "@stll/stdnum-linux-x64-gnu": "2.3.5", "@stll/stdnum-wasm": "2.3.5", "@stll/stdnum-win32-x64-msvc": "2.3.5" } }, "sha512-iCn+cwpkn36AAZhIcPG9RhpgaTNI7OTcckUG3dby72YbiKbAOngL5xywLSH/yDqHTp9Kq2LLGoW1mimNEAUF+g=="],
 
-    "@stll/stdnum-darwin-arm64": ["@stll/stdnum-darwin-arm64@2.3.4", "", { "os": "darwin", "cpu": "arm64" }, "sha512-vLMzoaENCZPMFdWqWympOrKv8ToHE4Top24Kc8IX41tfXGOzmODZsbqmWoUxM9klFcw7I1xKNKOdNT6zHiXWNw=="],
+    "@stll/stdnum-darwin-arm64": ["@stll/stdnum-darwin-arm64@2.3.5", "", { "os": "darwin", "cpu": "arm64" }, "sha512-v2gb+74soGT+2DVDElOLw3zidKEHKobWlR9wGyMXCgxT6yRCgaUBBQluNVrJL9P/BHtw5GrLRU5OB8qK3NlM/Q=="],
 
-    "@stll/stdnum-darwin-x64": ["@stll/stdnum-darwin-x64@2.3.4", "", { "os": "darwin", "cpu": "x64" }, "sha512-bz32I6AlYxWYgc9HkhfA7yCfR7dvZFWVe9b2IUMO6AkSnw5Ft4jVn/54LIlzjOnBgCTgkOUiY7vnEFd9PLFXRw=="],
+    "@stll/stdnum-darwin-x64": ["@stll/stdnum-darwin-x64@2.3.5", "", { "os": "darwin", "cpu": "x64" }, "sha512-GuKAgut6kB1feDhObEAuit95Ira9s0M91+3Z2IvzS+ivMNK5Fy5hFK5G+Laqyv47PGA5VbEeqUqb8ILGB6lByg=="],
 
-    "@stll/stdnum-linux-arm64-gnu": ["@stll/stdnum-linux-arm64-gnu@2.3.4", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-zEjOvFrnMCm9gO3sLEyNIR7IJXKkzA98qgTdrNEW+9GKlP+i5isZRRiAxP/n4AhxnoywmxlKX9uuFXQZVFXCpg=="],
+    "@stll/stdnum-linux-arm64-gnu": ["@stll/stdnum-linux-arm64-gnu@2.3.5", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-WOc2D7uNBSf+FDTGLN47CIJ7nzejHdwXSfs1xqY0EI432h4PsGKCuvUbulMGZZ9pFPGP6JSMrkkIv9Xz4misbg=="],
 
-    "@stll/stdnum-linux-x64-gnu": ["@stll/stdnum-linux-x64-gnu@2.3.4", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-27MthMBpQC/VO9A9QKXKMED9YXJazYIIGzXLWnrveJWq0GW9Y6T9xnwBm/7qUNE5tj36V8JLmEB8g6iHZeGozg=="],
+    "@stll/stdnum-linux-x64-gnu": ["@stll/stdnum-linux-x64-gnu@2.3.5", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-fzQJ4wKlNaykQUNoPLgFmEdN5Z1VgUn8qYJdNm9nHD+39g8e4nF9lcDo4gzX5GYxGiqzmvgnOpwCOUqUG5SC0w=="],
 
-    "@stll/stdnum-wasm": ["@stll/stdnum-wasm@2.3.4", "", {}, "sha512-pyW9M54h1az7OhMQXOFept7puhA0rrWgupHdpTNxeh8C1jC0IUOwPuB0WtCc3+wr6F6QsimYS/ws9BF6fpUq+A=="],
+    "@stll/stdnum-wasm": ["@stll/stdnum-wasm@2.3.5", "", {}, "sha512-ZySrHya+1BeofMxeI+5BDCtQ8pF8XBPDDrXcx4XxpBCxJmc3qOSTx/PUUS5aQS1E8Vnx2Yck2AVgPhweXfNU1g=="],
 
-    "@stll/stdnum-win32-x64-msvc": ["@stll/stdnum-win32-x64-msvc@2.3.4", "", { "os": "win32", "cpu": "x64" }, "sha512-e8ZoqCcb2/WYyUlygHPpqIVtkK0+uVFUftpMJcgKTphkuVSvlyaC5a3WYJzRnKvScQV1E8hWKhM01ngHh1d/uQ=="],
+    "@stll/stdnum-win32-x64-msvc": ["@stll/stdnum-win32-x64-msvc@2.3.5", "", { "os": "win32", "cpu": "x64" }, "sha512-IkVp8rNiGpTbHUB06MiXxo2pQlUE+hbxZ/v9PYflqUAeWOHRR8ztrxY6/Z5zzgKCv2W0FCs8dQHgMaF321yb7g=="],
 
     "@stll/template-conditions": ["@stll/template-conditions@workspace:packages/template-conditions"],
 

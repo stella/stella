@@ -936,7 +936,7 @@ mechanics, and similar), not gaps in coverage.
 | assistant_chat | 31 |
 | auth_plumbing | 69 |
 | billing_ui | 1 |
-| chat_thread_ui | 55 |
+| chat_thread_ui | 57 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 31 |

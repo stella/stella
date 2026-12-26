@@ -251,6 +251,14 @@ const ALWAYS_ON_ROUTE_PREFIXES: ReadonlyMap<string, string> = new Map([
     "A member's own chat files what their paired browser extension downloaded for it on every deployment that serves chat; the document write owner decides each matter write",
   ],
   [
+    "/v1/chat/threads/:threadId/files/:fileId/document",
+    "A member saves a file of a chat they can read to a matter on every deployment that serves chat; the document write owner decides each matter write",
+  ],
+  [
+    "/v1/chat/threads/:threadId/file-documents",
+    "A member sees where a chat's files were saved on every deployment that serves chat",
+  ],
+  [
     "/v1/chat/browser-site-grants",
     "A member's standing website approvals for chat's browser actions are listed, added and removed on every deployment that serves chat; the browser tool itself needs the member's paired extension",
   ],
