@@ -290,7 +290,6 @@
     "templates.studio.namePlaceholder",
     "templates.studio.slashEmpty",
     "templates.tags",
-    "translate.settings.apiKeyLabel",
     "translate.settings.tierFree",
     "workspaces.deleteWorkspace",
     "workspaces.filters.date.last30d",
@@ -1075,6 +1074,15 @@
     ],
     "settings.organization.dictation.exportFileName": [
       "it"
+    ],
+    "settings.organization.logo": [
+      "cs",
+      "de",
+      "et",
+      "fr",
+      "it",
+      "pl",
+      "sk"
     ],
     "settings.organization.sso.active.providerDomains": [
       "de"

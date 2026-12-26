@@ -114,6 +114,12 @@ const Screens = () => {
     headerTintColor: colors.text,
     headerTitleStyle: { color: colors.text },
   } as const;
+  const sheetScreen = {
+    ...pushedScreen,
+    presentation: "formSheet" as const,
+    sheetAllowedDetents: [0.75, 1],
+    sheetGrabberVisible: true,
+  };
 
   const shortcuts = useShortcuts(tab, tabAction);
 
@@ -261,15 +267,7 @@ const Screens = () => {
                 sheetGrabberVisible: true,
               }}
             />
-            <Stack.Screen
-              name="matter/new"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
+            <Stack.Screen name="matter/new" options={sheetScreen} />
             <Stack.Screen
               name="scan/index"
               options={{
@@ -278,24 +276,9 @@ const Screens = () => {
                 presentation: "fullScreenModal",
               }}
             />
-            <Stack.Screen
-              name="scan/save"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
-            <Stack.Screen
-              name="part/save"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
+            <Stack.Screen name="scan/save" options={sheetScreen} />
+            <Stack.Screen name="part/save" options={sheetScreen} />
+            <Stack.Screen name="chat-file/save" options={sheetScreen} />
             <Stack.Screen
               name="share/[shareId]"
               options={{ ...pushedScreen, presentation: "modal" }}
@@ -314,33 +297,9 @@ const Screens = () => {
             />
             <Stack.Screen name="pins" options={pushedScreen} />
             <Stack.Screen name="timers/index" options={pushedScreen} />
-            <Stack.Screen
-              name="timers/new"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
-            <Stack.Screen
-              name="chat-share/[threadId]"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
-            <Stack.Screen
-              name="task/new"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
-            />
+            <Stack.Screen name="timers/new" options={sheetScreen} />
+            <Stack.Screen name="chat-share/[threadId]" options={sheetScreen} />
+            <Stack.Screen name="task/new" options={sheetScreen} />
             <Stack.Screen
               name="law/index"
               options={{
@@ -355,12 +314,7 @@ const Screens = () => {
             />
             <Stack.Screen
               name="matter/[workspaceId]/info"
-              options={{
-                ...pushedScreen,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.75, 1],
-                sheetGrabberVisible: true,
-              }}
+              options={sheetScreen}
             />
             <Stack.Screen
               name="matter/[workspaceId]/tasks"

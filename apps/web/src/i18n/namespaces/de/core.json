@@ -371,8 +371,11 @@
     "legislation": "Gesetzgebung",
     "letterhead": {
       "description": "Wählen Sie eine DOCX-Datei mit Kopf- oder Fußzeilen, auch für die erste Seite. Bestehende Dokumente bleiben unverändert.",
+      "name": "Briefpapier",
       "remove": "Briefpapier für zukünftige Dokumente und Vorlagen entfernen?",
+      "removeFailed": "Das Briefpapier konnte nicht entfernt werden",
       "replace": "DOCX ersetzen",
+      "saveFailed": "Das Briefpapier konnte nicht gespeichert werden",
       "template": "Briefpapier hinzufügen, wenn die Vorlage keine Kopf- oder Fußzeilen hat",
       "title": "Briefpapier der Organisation",
       "use": "Briefpapier der Organisation verwenden"
@@ -1086,7 +1089,6 @@
   },
   "validation": {
     "invalidEmail": "Geben Sie eine gültige E-Mail-Adresse ein.",
-    "organizationNameRequired": "Organisationsname ist erforderlich",
-    "slugFormat": "Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten"
+    "organizationNameRequired": "Organisationsname ist erforderlich"
   }
 }

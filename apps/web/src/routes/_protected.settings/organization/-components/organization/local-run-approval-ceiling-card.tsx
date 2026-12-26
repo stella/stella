@@ -1,5 +1,3 @@
-import { useId } from "react";
-
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
@@ -7,7 +5,6 @@ import {
   CHAT_LOCAL_RUN_APPROVAL_CEILINGS,
   type ChatLocalRunApprovalCeiling,
 } from "@stll/api-contract/chat-run-target";
-import { Label } from "@stll/ui/label";
 import {
   Select,
   SelectItem,
@@ -15,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
-import { SettingsRow, SettingsSection } from "@stll/ui/settings";
+import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 
 import { LOCAL_RUN_PERMISSION_KEYS } from "@/components/chat/chat-run-target-menu.logic";
 import { localRunnersOptions } from "@/features/chat/queries";
@@ -25,29 +22,36 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
+
+/** Names the row's title, line and select (`settingsRowIds`). */
+const LOCAL_RUN_CEILING_ROW_ID = "ai-local-run-ceiling";
 
 const isApprovalCeiling = (
   value: unknown,
 ): value is ChatLocalRunApprovalCeiling =>
   CHAT_LOCAL_RUN_APPROVAL_CEILINGS.some((mode) => mode === value);
 
+type LocalRunApprovalCeilingState =
+  | { status: "absent" }
+  | {
+      status: "offered";
+      selected: ChatLocalRunApprovalCeiling;
+      /** Reads the stored ceiling again. */
+      reread: () => Promise<unknown>;
+    };
+
 /**
- * The most a coding agent running a chat on a member's computer may do
- * without asking. Shown to an administrator who can run chats on a computer
- * themselves, as the feature is offered per person; the API holds every
- * member's turns to it either way.
+ * The organization's ceiling, for an administrator who can run chats on a
+ * computer themselves, as the feature is offered per person; the API holds
+ * every member's turns to it either way.
  */
-export const LocalRunApprovalCeilingCard = () => {
-  const t = useTranslations();
-  const selectId = useId();
-  const queryClient = useQueryClient();
+export const useLocalRunApprovalCeiling = (): LocalRunApprovalCeilingState => {
   const user = useAuthenticatedUser();
-  const canEdit = usePermissions({ organizationSettings: ["update"] });
   const runnersView = queryView(
     useQuery(localRunnersOptions(user.activeOrganizationId)),
   );
@@ -58,6 +62,35 @@ export const LocalRunApprovalCeilingCard = () => {
     }),
   );
   const settingsView = queryView(settingsQuery);
+  if (
+    runnersView.type !== "items" ||
+    runnersView.items.status !== "enabled" ||
+    settingsView.type !== "items"
+  ) {
+    return { status: "absent" };
+  }
+  return {
+    status: "offered",
+    selected: settingsView.items.localRunMaxApprovalMode,
+    reread: settingsQuery.refetch,
+  };
+};
+
+/**
+ * The most a coding agent running a chat on a member's computer may do
+ * without asking.
+ */
+export const LocalRunApprovalCeilingCard = ({
+  reread,
+  selected,
+}: {
+  reread: () => Promise<unknown>;
+  selected: ChatLocalRunApprovalCeiling;
+}) => {
+  const t = useTranslations();
+  const ids = settingsRowIds(LOCAL_RUN_CEILING_ROW_ID);
+  const queryClient = useQueryClient();
+  const canEdit = usePermissions({ organizationSettings: ["update"] });
   const saveCeiling = resourceMutation({
     mutation: "updateLocalRunApprovalCeiling",
     queryClient,
@@ -85,10 +118,7 @@ export const LocalRunApprovalCeilingCard = () => {
       // A save another administrator beat is refused; the stored ceiling is
       // read again so the selector shows it before the next choice.
       if (!isUnconfirmedWriteError(error)) {
-        detached(
-          settingsQuery.refetch(),
-          "local-run-approval-ceiling.reread-after-refusal",
-        );
+        detached(reread(), "local-run-approval-ceiling.reread-after-refusal");
       }
     },
     successToast: { title: t("settings.organization.localRuns.updated") },
@@ -98,53 +128,40 @@ export const LocalRunApprovalCeilingCard = () => {
     },
   });
 
-  if (
-    runnersView.type !== "items" ||
-    runnersView.items.status !== "enabled" ||
-    settingsView.type !== "items"
-  ) {
-    return null;
-  }
-  const selected = settingsView.items.localRunMaxApprovalMode;
-
   return (
-    <SettingsSection>
-      <SettingsRow
-        description={t("settings.organization.localRuns.description")}
-        footer={
-          <p className="text-muted-foreground text-2xs text-pretty">
-            {t(LOCAL_RUN_PERMISSION_KEYS[selected].description)}
-          </p>
-        }
-        title={
-          <Label className="text-sm font-medium" htmlFor={selectId}>
-            {t("settings.organization.localRuns.title")}
-          </Label>
-        }
+    <SettingsRow
+      control="fill"
+      description={t(LOCAL_RUN_PERMISSION_KEYS[selected].description)}
+      id={LOCAL_RUN_CEILING_ROW_ID}
+      title={t("settings.organization.localRuns.title")}
+    >
+      <Select
+        disabled={!canEdit || mutation.isPending}
+        onValueChange={(next) => {
+          if (isApprovalCeiling(next) && next !== selected) {
+            mutation.mutate(next);
+          }
+        }}
+        value={selected}
       >
-        <Select
-          disabled={!canEdit || mutation.isPending}
-          onValueChange={(next) => {
-            if (isApprovalCeiling(next) && next !== selected) {
-              mutation.mutate(next);
-            }
-          }}
-          value={selected}
+        <SelectTrigger
+          aria-describedby={ids.description}
+          aria-labelledby={ids.label}
+          className="w-56"
+          id={ids.control}
         >
-          <SelectTrigger className="w-56" id={selectId}>
-            <SelectValue>
-              {t(LOCAL_RUN_PERMISSION_KEYS[selected].label)}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {CHAT_LOCAL_RUN_APPROVAL_CEILINGS.map((mode) => (
-              <SelectItem key={mode} value={mode}>
-                {t(LOCAL_RUN_PERMISSION_KEYS[mode].label)}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </SettingsRow>
-    </SettingsSection>
+          <SelectValue>
+            {t(LOCAL_RUN_PERMISSION_KEYS[selected].label)}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectPopup>
+          {CHAT_LOCAL_RUN_APPROVAL_CEILINGS.map((mode) => (
+            <SelectItem key={mode} value={mode}>
+              {t(LOCAL_RUN_PERMISSION_KEYS[mode].label)}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </SettingsRow>
   );
 };

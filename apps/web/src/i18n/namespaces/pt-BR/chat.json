@@ -399,6 +399,8 @@
     "dictationDenied": "O ditado precisa do microfone. Permita para este site no seu navegador.",
     "dictationFailed": "Não foi possível transcrever a gravação. Tente de novo.",
     "dictationFinish": "Concluir ditado",
+    "dictationMicrophoneEnded": "O microfone parou de funcionar. O que foi gravado até agora está sendo transcrito.",
+    "dictationMicrophoneMuted": "O microfone está mudo. Ative-o para continuar ditando.",
     "dictationNoMicrophone": "Nenhum microfone foi encontrado. Conecte um microfone e tente novamente.",
     "dictationSilent": "Nenhuma fala foi ouvida.",
     "dictationTranscribing": "Transcrevendo…",
@@ -1398,10 +1400,8 @@
   "webSearch": {
     "settings": {
       "description": "Use suas próprias chaves de API de pesquisa na web para que o chat possa pesquisar na web e ler páginas com sua própria conta do provedor. Sem elas, o chat usa as chaves compartilhadas da plataforma quando disponíveis. A leitura de páginas funciona sem chave; adicione uma para aumentar os limites de uso.",
-      "fetchTitle": "Chave do leitor de páginas (Jina)",
-      "platformFallback": "A chave compartilhada da plataforma está em uso. Adicione a sua para usar sua própria conta e cota do provedor.",
-      "searchTitle": "Chave do provedor de pesquisa (Tavily)",
-      "title": "Chaves de pesquisa na web"
+      "fetchDescription": "Lê páginas da web para o chat. Funciona sem chave; a sua aumenta os limites.",
+      "searchDescription": "Pesquisa na web para o chat."
     }
   }
 }

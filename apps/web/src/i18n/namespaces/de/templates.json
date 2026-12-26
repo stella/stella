@@ -532,11 +532,9 @@
       "example": "Beispieltext nur in der Vorschau anzeigen",
       "heading": "Abschnittsüberschrift",
       "inUse": "Entfernen Sie zuerst das gespeicherte Design, das dieses Element verwendet.",
-      "letterhead": "Briefpapier",
       "letterheadName": "Name des Briefpapiers",
       "letterheads": "Briefpapiere",
       "library": "Dokumentdesign",
-      "manageDefault": "Briefpapier der Organisation verwalten",
       "missing": "Ein Stil oder Briefpapier ist nicht mehr verfügbar. Wählen Sie eine andere Option.",
       "none": "Kein Briefpapier",
       "organizationDefault": "Als Standard für neue Dokumente in dieser Organisation verwenden",
@@ -1034,13 +1032,10 @@
       "title": "Übersetzung fehlgeschlagen"
     },
     "settings": {
-      "apiKeyLabel": "API-Schlüssel",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Gespeicherter Schlüssel",
-      "description": "Konfigurieren Sie einen DeepL-API-Schlüssel, um die Dokumentübersetzung zu aktivieren. Free- und Pro-Schlüssel werden beide unterstützt.",
+      "description": "Übersetzt Dokumente. Free- und Pro-Schlüssel funktionieren beide.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL-Übersetzung"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Gespeichert als „{fileName}“",

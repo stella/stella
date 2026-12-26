@@ -39,6 +39,8 @@ import {
   isUnconfirmedWriteError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { schemaFormOptions } from "@/lib/schema";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
@@ -54,8 +56,6 @@ import {
   timePolicyPatch,
   type TimePolicySettings,
 } from "@/routes/_protected.settings/organization/-components/organization/time-policy.logic";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 export const TimePolicyCard = () => {
   const t = useTranslations();
@@ -347,6 +347,7 @@ const TimePolicyForm = ({
           <form.Field name="timeMinimumUnitMinutes">
             {(field) => (
               <SettingsRow
+                control="fill"
                 description={t(
                   "settings.organization.timePolicy.minimumUnitHelp",
                 )}
@@ -396,6 +397,7 @@ const TimePolicyForm = ({
           <form.Field name="timeEditWindowDays">
             {(field) => (
               <SettingsRow
+                control="fill"
                 description={t(
                   "settings.organization.timePolicy.editWindowHelp",
                 )}
@@ -427,6 +429,7 @@ const TimePolicyForm = ({
           <form.Field name="timeLockedThroughMonth">
             {(field) => (
               <SettingsRow
+                control="fill"
                 description={t(
                   "settings.organization.timePolicy.lockedThroughHelp",
                 )}

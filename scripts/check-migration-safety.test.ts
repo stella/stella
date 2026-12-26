@@ -7,7 +7,6 @@ import path from "node:path";
 
 import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
-import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
 import {
   checkIndexReaders,
   checkMigrationSources,
@@ -363,24 +362,25 @@ describe("check-migration-safety", () => {
       );
     });
 
-    it("allows the same SQL in the pending-contract registry", () => {
-      // A live entry: a named one leaves the registry when its contract ships.
-      const pending = PENDING_CONTRACT_MIGRATIONS.at(0);
-      if (pending === undefined) {
-        throw new Error(
-          "the pending-contract registry is empty: give this case a fixture registry",
-        );
-      }
-      const [result] = checkMigrationSources([
+    it("allows the same SQL only for a step in the pending-contract registry", () => {
+      const name = "20260101000000_documents_external_id_contract";
+      const sources = [
         {
-          file: `apps/api/src/lib/db/pending-contract-migrations/${pending.name}.sql`,
+          file: `apps/api/src/lib/db/pending-contract-migrations/${name}.sql`,
           source: `${TIMEOUTS}CREATE UNIQUE INDEX "documents_external_id_unique" ON "documents" ("external_id");`,
         },
-      ]);
+      ];
+      const [registered] = checkMigrationSources(sources, [{ name }]);
 
-      expect(result?.guardedFindings).toEqual([]);
-      expect(result?.invariantFindings).toEqual([]);
-      expect(result?.acknowledgementErrors).toEqual([]);
+      expect(registered?.guardedFindings).toEqual([]);
+      expect(registered?.invariantFindings).toEqual([]);
+      expect(registered?.acknowledgementErrors).toEqual([]);
+
+      const [unregistered] = checkMigrationSources(sources, []);
+
+      expect(
+        unregistered?.guardedFindings.map(({ ruleId }) => ruleId),
+      ).toContain("add-unique-constraint");
     });
 
     it("allows inline uniqueness on a table created in the migration", () => {

@@ -150,14 +150,21 @@ const mountCard = async (role: "owner" | "member" = "owner") => {
       )?.status,
     ).toBe("success");
   });
+  // The countries wait behind the row's field, which names the chosen ones.
+  const field = await view.findByRole("button", { name: /^Jurisdictions:/u });
+  testing.fireEvent.click(field);
+  await view.findByRole("textbox");
   const countryButton = (name: RegExp) => {
-    const button = view.getByText(name).closest("button");
+    const button = testing
+      .within(view.getByRole("dialog"))
+      .getByText(name)
+      .closest("button");
     if (!button) {
       throw new Error("Expected a country selection button");
     }
     return button;
   };
-  return { client, view, countryButton };
+  return { client, view, countryButton, field };
 };
 
 // The picker renders a "make primary" star for every selected country once
@@ -323,6 +330,13 @@ test("a change from an older list keeps the countries a colleague added", async 
     { countryCode: "SK", isPrimary: true },
   ]);
   await drain();
+  client.clear();
+});
+
+test("the field names the chosen countries, the primary one first", async () => {
+  server.practiceJurisdictions = [{ countryCode: "SK", isPrimary: false }, CZ];
+  const { client, field } = await mountCard();
+  expect(field.textContent).toBe("Czechia and Slovakia");
   client.clear();
 });
 

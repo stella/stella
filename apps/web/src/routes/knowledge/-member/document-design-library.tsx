@@ -1,6 +1,5 @@
 import { type ReactNode, useId, useState } from "react";
 
-import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { MAX_DESIGN_NAME_LENGTH } from "@stll/api-contract/document-design";
@@ -29,6 +28,11 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { OrganizationLetterheadRow } from "@/components/letterhead/organization-letterhead-row";
+import {
+  StyleSetDefaultBadge,
+  StyleSetRow,
+} from "@/components/letterhead/style-set-list.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { DesignDescription } from "@/features/style-sets/design-description";
 import {
@@ -40,8 +44,6 @@ import { APIError } from "@/lib/errors/api";
 import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 import {
-  StyleSetDefaultBadge,
-  StyleSetRow,
   StyleSetsBody,
   StyleSetSection,
 } from "@/routes/knowledge/-member/styles.pending";
@@ -228,6 +230,79 @@ export const DocumentDesignLibrary = ({
       {children}
     </StyleSetSection>
   );
+  // The organization's letterhead has a read of its own, so it stays in reach
+  // while the saved designs load or cannot be read.
+  const letterheads = (catalog.canManage ||
+    catalog.configured ||
+    catalog.letterheads.length > 0) && (
+    <StyleSetSection
+      title={t("styleSets.compose.letterheads")}
+      actions={
+        catalog.canManage && (
+          <Button
+            aria-label={t("styleSets.compose.addLetterhead")}
+            variant="ghost"
+            size="xs"
+            onClick={() => setAdding(true)}
+          >
+            <PlusIcon />
+            {t("common.add")}
+          </Button>
+        )
+      }
+    >
+      {(catalog.canManage || catalog.configured) && (
+        <OrganizationLetterheadRow />
+      )}
+      {catalog.letterheads.map(({ id, name }) => (
+        <StyleSetRow
+          key={id}
+          name={
+            <TruncatedText className="text-sm font-medium">
+              {name}
+            </TruncatedText>
+          }
+          description={null}
+          trailing={removeButton({ type: "letterhead", id, name })}
+        />
+      ))}
+    </StyleSetSection>
+  );
+  const uploadDialog = catalog.canManage && adding && (
+    <UploadLetterhead
+      upload={writes.uploadLetterhead}
+      close={() => setAdding(false)}
+    />
+  );
+  // Letterheads can be removed while the saved designs are read again, so the
+  // question stands beside both views.
+  const removeDialog = catalog.canManage && target && (
+    <DestructiveConfirmDialog
+      cancelLabel={t("common.cancel")}
+      confirmation={target.name}
+      confirmLabel={t("common.remove")}
+      description={
+        target.type === "design"
+          ? t("styleSets.compose.removeDesign")
+          : t("styleSets.compose.removeLetterhead")
+      }
+      describeFailure={(error) =>
+        APIError.is(error) && error.status === 409
+          ? t("styleSets.compose.inUse")
+          : describeUserError(error, t("errors.actionFailed"))
+      }
+      inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
+      loading={writes.saving}
+      onConfirm={remove}
+      onOpenChange={(open) => {
+        if (!open) {
+          setTarget(null);
+        }
+      }}
+      open
+      title={t("common.confirmAction")}
+    />
+  );
   if (catalog.failed || catalog.pending) {
     return (
       <StyleSetsBody>
@@ -237,6 +312,9 @@ export const DocumentDesignLibrary = ({
           <QueryViewFeedback view={catalog.view} />
         )}
         {styleSets}
+        {letterheads}
+        {uploadDialog}
+        {removeDialog}
       </StyleSetsBody>
     );
   }
@@ -279,102 +357,9 @@ export const DocumentDesignLibrary = ({
         </StyleSetSection>
       )}
       {styleSets}
-      {(catalog.canManage ||
-        catalog.configured ||
-        catalog.letterheads.length > 0) && (
-        <StyleSetSection
-          title={t("styleSets.compose.letterheads")}
-          actions={
-            catalog.canManage && (
-              <Button
-                aria-label={t("styleSets.compose.addLetterhead")}
-                variant="ghost"
-                size="xs"
-                onClick={() => setAdding(true)}
-              >
-                <PlusIcon />
-                {t("common.add")}
-              </Button>
-            )
-          }
-        >
-          {(catalog.canManage || catalog.configured) && (
-            <StyleSetRow
-              name={
-                <span className="text-sm font-medium">
-                  {t("common.letterhead.title")}
-                </span>
-              }
-              description={
-                catalog.canManage && (
-                  <Link
-                    className="text-muted-foreground text-xs underline"
-                    to="/settings/organization/general"
-                  >
-                    {t("styleSets.compose.manageDefault")}
-                  </Link>
-                )
-              }
-              trailing={
-                catalog.configured ? (
-                  <StyleSetDefaultBadge>
-                    {t("styleSets.defaultBadge")}
-                  </StyleSetDefaultBadge>
-                ) : (
-                  <span className="text-muted-foreground text-sm">
-                    {t("common.none")}
-                  </span>
-                )
-              }
-            />
-          )}
-          {catalog.letterheads.map(({ id, name }) => (
-            <StyleSetRow
-              key={id}
-              name={
-                <TruncatedText className="text-sm font-medium">
-                  {name}
-                </TruncatedText>
-              }
-              description={null}
-              trailing={removeButton({ type: "letterhead", id, name })}
-            />
-          ))}
-        </StyleSetSection>
-      )}
-      {catalog.canManage && adding && (
-        <UploadLetterhead
-          upload={writes.uploadLetterhead}
-          close={() => setAdding(false)}
-        />
-      )}
-      {catalog.canManage && target && (
-        <DestructiveConfirmDialog
-          cancelLabel={t("common.cancel")}
-          confirmation={target.name}
-          confirmLabel={t("common.remove")}
-          description={
-            target.type === "design"
-              ? t("styleSets.compose.removeDesign")
-              : t("styleSets.compose.removeLetterhead")
-          }
-          describeFailure={(error) =>
-            APIError.is(error) && error.status === 409
-              ? t("styleSets.compose.inUse")
-              : describeUserError(error, t("errors.actionFailed"))
-          }
-          inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
-          loading={writes.saving}
-          onConfirm={remove}
-          onOpenChange={(open) => {
-            if (!open) {
-              setTarget(null);
-            }
-          }}
-          open
-          title={t("common.confirmAction")}
-        />
-      )}
+      {letterheads}
+      {uploadDialog}
+      {removeDialog}
     </StyleSetsBody>
   );
 };
