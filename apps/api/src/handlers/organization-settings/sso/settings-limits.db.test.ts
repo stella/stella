@@ -693,6 +693,16 @@ describe("the number of identity providers", () => {
       added.providerId,
       ...listed.slice(0, -1),
     ]);
+    // Another member's binding does not change the list.
+    const colleague = await createFirm();
+    await db.insert(member).values({
+      id: Bun.randomUUIDv7(),
+      organizationId: firm.organizationId,
+      userId: colleague.userId,
+      role: "member",
+      createdAt: SEEDED_AT,
+    });
+    expect(await listedFor(colleague.userId)).toEqual(listed);
   });
 
   test("another organization's providers do not count", async () => {
