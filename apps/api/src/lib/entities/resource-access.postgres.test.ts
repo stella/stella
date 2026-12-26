@@ -123,38 +123,38 @@ describe.skipIf(!enabled)("which ids a request may name on PostgreSQL", () => {
 
   test("a hidden id beside a visible one of another kind refuses the request", async () => {
     await withTwoMatters(async (own, foreign) => {
-      const answers = await Promise.all(
-        KINDS.map(
-          async (hidden) =>
-            await resourcesAreVisible({
-              scopedDb: own.scopedDb,
-              inputs: KINDS.map((kind) => ({
-                schema: v.object({ id: resourceIdSchema(kind) }),
-                value: { id: (kind === hidden ? foreign : own).ids[kind] },
-              })),
-            }),
-        ),
-      );
-      expect(answers).toEqual([false, false, false]);
+      const reaches = async (hidden: (typeof KINDS)[number] | null) =>
+        await resourcesAreVisible({
+          scopedDb: own.scopedDb,
+          inputs: KINDS.map((kind) => ({
+            schema: v.object({ id: resourceIdSchema(kind) }),
+            value: { id: (kind === hidden ? foreign : own).ids[kind] },
+          })),
+        });
+      expect(await reaches(null)).toBe(true);
+      expect(await Promise.all(KINDS.map(reaches))).toEqual([
+        false,
+        false,
+        false,
+      ]);
     });
   });
 
-  test("an id the request is about to create needs no row", async () => {
-    await withTwoMatters(async (own) => {
-      expect(
-        await resourcesAreVisible({
-          scopedDb: own.scopedDb,
-          inputs: [
-            {
-              schema: v.object({
-                target: resourceIdSchema("entity", { usage: "creation" }),
-              }),
-              value: { target: createSafeId<"entity">() },
-            },
-          ],
-        }),
-      ).toBe(true);
-    });
+  test("a request without ids of existing rows never opens the database", async () => {
+    expect(
+      await resourcesAreVisible({
+        scopedDb: async () => panic("Nothing to look up"),
+        inputs: [
+          {
+            schema: v.object({
+              name: v.string(),
+              target: resourceIdSchema("entity", { usage: "creation" }),
+            }),
+            value: { name: "Ordinary", target: createSafeId<"entity">() },
+          },
+        ],
+      }),
+    ).toBe(true);
   });
 
   test("an endpoint answers not found for a hidden id and never runs", async () => {
