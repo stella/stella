@@ -24,7 +24,7 @@ const CLAUDE = {
   aiClientAccess: "allowed",
 } as const satisfies OAuthConsentInfo;
 
-/** Every web flow's outcome screen, as its route renders it. */
+/** Every web flow's outcome screen, in the playground's own page. */
 const FLOWS = [
   { flow: "consent", label: "Consent connected" },
   { flow: "agent", label: "Agent connected" },
@@ -49,15 +49,22 @@ const FlowScreen = ({ flow }: { flow: Flow }) => {
             ...MCP_DEFAULT_RESOURCE_SCOPES,
             ...MCP_OAUTH_PROTOCOL_SCOPES,
           ]}
+          surface="embedded"
         />
       );
     case "agent":
-      return <AgentClaimConnected organizationName={ORGANIZATION} />;
+      return (
+        <AgentClaimConnected
+          organizationName={ORGANIZATION}
+          surface="embedded"
+        />
+      );
     case "mcp-connected":
       return (
         <McpOAuthOutcomeScreen
           outcome={{ status: "connected" }}
           slug="linear"
+          surface="embedded"
         />
       );
     case "mcp-failed":
@@ -65,6 +72,7 @@ const FlowScreen = ({ flow }: { flow: Flow }) => {
         <McpOAuthOutcomeScreen
           outcome={{ status: "error", reason: "token-exchange" }}
           slug="linear"
+          surface="embedded"
         />
       );
     default:

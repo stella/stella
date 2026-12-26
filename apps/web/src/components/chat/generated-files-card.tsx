@@ -14,6 +14,7 @@ import { Loader } from "@stll/ui/loader";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CappedItems } from "@/components/capped-items";
 import {
   DATA_URL_PREFIX,
   decodeBase64DataUrl,
@@ -261,7 +262,6 @@ const GeneratedFiles = ({
 }: GeneratedFilesProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const [isExpanded, setIsExpanded] = useState(false);
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
@@ -272,15 +272,6 @@ const GeneratedFiles = ({
     threadId !== undefined &&
     messageId !== undefined;
   const canDownloadAll = downloadableItems.length === 1 || canBulkZip;
-
-  const hiddenCount = Math.max(
-    0,
-    items.length - GENERATED_FILES_COLLAPSE_LIMIT,
-  );
-  const visibleItems =
-    isExpanded || hiddenCount === 0
-      ? items
-      : items.slice(0, GENERATED_FILES_COLLAPSE_LIMIT);
 
   const handleDownloadAll = async () => {
     if (isDownloadingAll || !canDownloadAll) {
@@ -402,132 +393,121 @@ const GeneratedFiles = ({
       </div>
 
       <ul className="divide-border/50 divide-y">
-        {visibleItems.map((item) => {
-          const isUnavailable = item.contentUrl === null;
-          const isRowDownloading = downloadingKey === item.key;
-          const { stem, extension } = splitFileNameForTruncation(item.title);
-          const docFormat = documentFormat(item.mimeType, item.title);
-          const typeKey = fileTypeLabelKey(docFormat.kind);
-          const typeLabel =
-            typeKey !== null
-              ? t(typeKey)
-              : (docFormat.label ?? t("chat.generatedFiles.fileTypes.file"));
-          const secondaryText = formatSecondaryLine({
-            isUnavailable,
-            typeLabel,
-            sizeBytes: item.sizeBytes,
-            unavailableLabel: t("common.unavailable"),
-            matterName:
-              item.fileId === null
-                ? undefined
-                : saves?.documentOf(item.fileId)?.workspaceName,
-            format,
-          });
+        <CappedItems
+          className="mx-2.5 my-1.5"
+          items={items}
+          limit={GENERATED_FILES_COLLAPSE_LIMIT}
+          placement="compact"
+        >
+          {(item) => {
+            const isUnavailable = item.contentUrl === null;
+            const isRowDownloading = downloadingKey === item.key;
+            const { stem, extension } = splitFileNameForTruncation(item.title);
+            const docFormat = documentFormat(item.mimeType, item.title);
+            const typeKey = fileTypeLabelKey(docFormat.kind);
+            const typeLabel =
+              typeKey !== null
+                ? t(typeKey)
+                : (docFormat.label ?? t("chat.generatedFiles.fileTypes.file"));
+            const secondaryText = formatSecondaryLine({
+              isUnavailable,
+              typeLabel,
+              sizeBytes: item.sizeBytes,
+              unavailableLabel: t("common.unavailable"),
+              matterName:
+                item.fileId === null
+                  ? undefined
+                  : saves?.documentOf(item.fileId)?.workspaceName,
+              format,
+            });
 
-          const rowContent = (
-            <>
-              <span className="bg-background border-border/60 flex size-8 shrink-0 items-center justify-center rounded-lg border">
-                <DocumentIcon
-                  className="size-4 shrink-0"
-                  fileName={item.title}
-                  mimeType={item.mimeType}
-                />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col text-start">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <bdi className="text-foreground flex min-w-0 items-baseline text-sm font-medium">
-                    <TruncatedText hint={false}>{stem}</TruncatedText>
-                    {extension !== "" ? (
-                      <span className="shrink-0">{extension}</span>
-                    ) : null}
-                  </bdi>
-                  <UnscannedContentMark reasons={item.unscannedReasons} />
+            const rowContent = (
+              <>
+                <span className="bg-background border-border/60 flex size-8 shrink-0 items-center justify-center rounded-lg border">
+                  <DocumentIcon
+                    className="size-4 shrink-0"
+                    fileName={item.title}
+                    mimeType={item.mimeType}
+                  />
                 </span>
-                <TruncatedText
-                  className="text-muted-foreground text-xs"
-                  hint={false}
-                >
-                  {secondaryText}
-                </TruncatedText>
-              </span>
-            </>
-          );
+                <span className="flex min-w-0 flex-1 flex-col text-start">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <bdi className="text-foreground flex min-w-0 items-baseline text-sm font-medium">
+                      <TruncatedText hint={false}>{stem}</TruncatedText>
+                      {extension !== "" ? (
+                        <span className="shrink-0">{extension}</span>
+                      ) : null}
+                    </bdi>
+                    <UnscannedContentMark reasons={item.unscannedReasons} />
+                  </span>
+                  <TruncatedText
+                    className="text-muted-foreground text-xs"
+                    hint={false}
+                  >
+                    {secondaryText}
+                  </TruncatedText>
+                </span>
+              </>
+            );
 
-          return (
-            <li
-              className={cn(
-                "group/row flex items-center gap-2 px-2.5 py-2",
-                isUnavailable
-                  ? "opacity-50"
-                  : "hover:bg-muted/60 focus-within:bg-muted/60",
-              )}
-              key={item.key}
-            >
-              {renderRowLinkOrAction(item, rowContent)}
+            return (
+              <li
+                className={cn(
+                  "group/row flex items-center gap-2 px-2.5 py-2",
+                  isUnavailable
+                    ? "opacity-50"
+                    : "hover:bg-muted/60 focus-within:bg-muted/60",
+                )}
+                key={item.key}
+              >
+                {renderRowLinkOrAction(item, rowContent)}
 
-              {saves !== null && item.fileId !== null && !isUnavailable && (
-                <GeneratedFileSaveControl
-                  fileId={item.fileId}
-                  fileName={item.title}
-                  saves={saves}
-                />
-              )}
+                {saves !== null && item.fileId !== null && !isUnavailable && (
+                  <GeneratedFileSaveControl
+                    fileId={item.fileId}
+                    fileName={item.title}
+                    saves={saves}
+                  />
+                )}
 
-              {!isUnavailable && (
-                <Button
-                  aria-label={t("common.download")}
-                  className={cn(
-                    "shrink-0 transition-opacity",
-                    isRowDownloading
-                      ? "opacity-100"
-                      : "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
-                  )}
-                  disabled={isRowDownloading}
-                  disabledReason={t("common.downloading")}
-                  onClick={() => {
-                    detached(
-                      handleDownloadRow(item),
-                      "generated-files-card.download-row",
-                    );
-                  }}
-                  size="icon-xs"
-                  tooltip={t("common.download")}
-                  type="button"
-                  variant="ghost"
-                >
-                  {isRowDownloading ? (
-                    <Loader
-                      className="size-3.5"
-                      label={t("common.downloading")}
-                      size="sm"
-                    />
-                  ) : (
-                    <DownloadIcon className="size-3.5" />
-                  )}
-                </Button>
-              )}
-            </li>
-          );
-        })}
+                {!isUnavailable && (
+                  <Button
+                    aria-label={t("common.download")}
+                    className={cn(
+                      "shrink-0 transition-opacity",
+                      isRowDownloading
+                        ? "opacity-100"
+                        : "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
+                    )}
+                    disabled={isRowDownloading}
+                    disabledReason={t("common.downloading")}
+                    onClick={() => {
+                      detached(
+                        handleDownloadRow(item),
+                        "generated-files-card.download-row",
+                      );
+                    }}
+                    size="icon-xs"
+                    tooltip={t("common.download")}
+                    type="button"
+                    variant="ghost"
+                  >
+                    {isRowDownloading ? (
+                      <Loader
+                        className="size-3.5"
+                        label={t("common.downloading")}
+                        size="sm"
+                      />
+                    ) : (
+                      <DownloadIcon className="size-3.5" />
+                    )}
+                  </Button>
+                )}
+              </li>
+            );
+          }}
+        </CappedItems>
       </ul>
-
-      {hiddenCount > 0 && (
-        <div className="border-border/60 border-t px-2.5 py-1.5">
-          <Button
-            aria-expanded={isExpanded}
-            onClick={() => setIsExpanded((prev) => !prev)}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            {isExpanded
-              ? t("chat.generatedFiles.showLess")
-              : t("common.showMoreCount", {
-                  count: format.number(hiddenCount),
-                })}
-          </Button>
-        </div>
-      )}
     </div>
   );
 };

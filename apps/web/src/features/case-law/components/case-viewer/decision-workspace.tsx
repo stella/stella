@@ -1462,8 +1462,8 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                   </div>
                 </aside>
 
-                {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- a click in a paragraph focuses it for the margin; the keyboard path is the paragraph's permalink, whose Enter click bubbles here */}
-                <main
+                {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a click in a paragraph focuses it for the margin; the keyboard path is the paragraph's permalink, whose Enter click bubbles here */}
+                <div
                   className={DECISION_PAPER_CLASS_NAME}
                   onClick={containedEventHandler((event) =>
                     marginCitations.focusParagraphAt(event.target),
@@ -1530,7 +1530,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                     loadingMessage={t("caseLaw.restLoading")}
                     rest={props.rest}
                   />
-                </main>
+                </div>
               </div>
             </ReaderScrollViewport>
           </LegalReaderAIChat>

@@ -716,10 +716,11 @@ const createDocument = async ({
 
   // LOOP-GUARD INVARIANT: this is the server-side entity-creation path (flow
   // `create-document` step, template fill, translation, legal-source import). It
-  // must NOT invoke `maybeStartUploadTriggeredFlows` — only genuine USER uploads
+  // must NOT owe `uploadFlowsWork` itself — only genuine USER uploads
   // fire the file-upload trigger, so a flow-created document can never spawn
   // another flow run. Keep the upload trigger out of this call site.
   afterCommit(() => {
+    // recovered-by: documentProcessing.dispatchNativeExtraction
     detached(
       async () =>
         dependencies
@@ -735,6 +736,7 @@ const createDocument = async ({
     );
   });
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () =>
         dependencies
@@ -751,6 +753,7 @@ const createDocument = async ({
   });
 
   afterCommit(() => {
+    // recovered-by: files.repairDerivatives
     detached(
       async () =>
         dependencies
@@ -773,6 +776,7 @@ const createDocument = async ({
   });
 
   afterCommit(() => {
+    // recovered-by: files.repairDerivatives
     detached(
       async () =>
         dependencies

@@ -8,7 +8,11 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
+import {
+  oweUploadFlows,
+  uploadFlowsWork,
+} from "@/api/lib/flows/upload-flows-work";
+import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { consumeFilePartSaveRateLimit } from "@/api/lib/rate-limit/file-save-rate-limit";
 import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -94,17 +98,19 @@ const saveChatFileDocument = createSafeRootHandler(
           safeDb,
           recordAuditEvent: createAuditRecorder({ workspaceId }),
         },
+        afterCreate: async (tx, { entityId, fileName }) => {
+          await oweUploadFlows(tx, {
+            organizationId,
+            entityId,
+            workspaceId,
+            fileName,
+          });
+        },
         signal: request.signal,
       }),
     );
     if (saved.outcome === "created") {
-      // It reports its own failures and never fails the save.
-      await maybeStartUploadTriggeredFlows({
-        entityId: saved.entityId,
-        workspaceId,
-        organizationId,
-        fileName: saved.name,
-      });
+      startOwedWork(uploadFlowsWork, { sourceId: saved.entityId });
       broadcastOrganizationResourceSetUpdated(
         organizationId,
         RESOURCE_TYPE.WORKSPACE,
