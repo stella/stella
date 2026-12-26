@@ -1648,12 +1648,14 @@ describe("the reason for returning checked entries", () => {
 
 describe("one press decides one entry", () => {
   // A browser that counts taps says 2 on the next row too; another says 1.
+  // The page outlives a case, so each presses at a place of its own: in any
+  // order, no press continues one of another case.
   test.each([
-    { second: 2, start: 10_000 },
-    { second: 1, start: 20_000 },
+    { second: 2, clientX: 300 },
+    { second: 1, clientX: 600 },
   ])(
     "the second press of two, counted $second, never approves the expense that moved up",
-    async ({ second, start }) => {
+    async ({ second, clientX }) => {
       resetServer([], [expense("expense-a"), expense("expense-b")]);
       await mount("owner", approvalPage);
       await testing.screen.findByText("Expense expense-a");
@@ -1673,11 +1675,16 @@ describe("one press decides one entry", () => {
           testing.fireEvent(button, click);
         });
       };
-      const point = { clientX: 300, clientY: 200 };
+      const start = 10_000;
+      const point = { clientX, clientY: 200 };
       await press(start, { ...point, detail: 1 });
       // The request and the refresh are over before the second press lands.
       await testing.waitFor(() => expect(waiting().length).toBe(1));
-      await press(start + 300, { ...point, clientX: 310, detail: second });
+      await press(start + 300, {
+        ...point,
+        clientX: clientX + 10,
+        detail: second,
+      });
       expect(server.expenseCalls).toMatchObject([{ id: "expense-a" }]);
 
       // Whoever goes down the list at one spot is not held up.
