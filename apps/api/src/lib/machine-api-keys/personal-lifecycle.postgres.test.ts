@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import type { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, getTableName, inArray, sql } from "drizzle-orm";
+import { and, eq, getTableName, inArray, sql } from "drizzle-orm";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
@@ -12,6 +12,7 @@ import {
   session,
   user,
 } from "@/api/db/auth-schema";
+import { auditLogs } from "@/api/db/schema";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -26,6 +27,8 @@ import {
   createPersonalApiKey,
   issueMachineApiKey,
   listPersonalApiKeys,
+  revokeMachineApiKey,
+  rotateMachineApiKey,
 } from "@/api/lib/machine-api-keys/personal-lifecycle";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
@@ -344,6 +347,173 @@ if (!databaseUrl || !runPostgres) {
         });
       },
       15_000,
+    );
+
+    // The first change waits inside its own audit write, so it holds its locks
+    // while the second arrives.
+    test.each([
+      {
+        first: "rotate",
+        second: "rotate",
+        secondStatus: 409,
+        endedAs: "rotated",
+        enabledKeys: 1,
+      },
+      {
+        first: "rotate",
+        second: "revoke",
+        secondStatus: "ok",
+        endedAs: "rotated",
+        enabledKeys: 1,
+      },
+      {
+        first: "revoke",
+        second: "rotate",
+        secondStatus: 409,
+        endedAs: "revoked",
+        enabledKeys: 0,
+      },
+    ] as const)(
+      "a machine key is ended once: $first, then $second while it is still open",
+      async ({ first, second, secondStatus, endedAs, enabledKeys }) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db: firstDb } = openClient();
+          const { db: secondDb } = openClient();
+          const { sql: observer } = openClient();
+          const organizationId = mintAuthProviderId<"organization">();
+          const userId = mintAuthProviderId<"user">();
+          await firstDb.insert(user).values({
+            id: userId,
+            name: "Fixture member",
+            email: `${userId}@example.test`,
+            emailVerified: true,
+          });
+          await firstDb.insert(organization).values({
+            id: organizationId,
+            name: "Key race fixture",
+            slug: organizationId,
+            createdAt: sql`now()`,
+          });
+          await firstDb.insert(member).values({
+            id: mintAuthProviderIdValue(),
+            organizationId,
+            userId,
+            role: "admin",
+            createdAt: sql`now()`,
+          });
+          const liveSession = liveSessionRow(userId);
+          await firstDb.insert(session).values(liveSession);
+          const recordAuditEvent = racingAuditRecorder({
+            organizationId,
+            userId,
+            sessionId: liveSession.id,
+            database: firstDb,
+          });
+          const pidOf = async (database: typeof firstDb) =>
+            (
+              await database
+                .select({ pid: sql<number>`pg_backend_pid()` })
+                .from(organization)
+                .where(eq(organization.id, organizationId))
+            ).at(0)?.pid ?? panic("The fixture organization must exist");
+          try {
+            const issued = await ISSUERS["machine key"]({
+              organizationId,
+              userId,
+              sessionId: liveSession.id,
+              database: firstDb,
+            });
+            if (issued.isErr()) {
+              panic(issued.error.message);
+            }
+            const keyId = issued.value.id;
+            const change = {
+              rotate: async (
+                options: Parameters<typeof revokeMachineApiKey>[0],
+              ) =>
+                await rotateMachineApiKey({
+                  ...options,
+                  sessionId: liveSession.id,
+                }),
+              revoke: revokeMachineApiKey,
+            };
+            const pids = {
+              waitingPid: await pidOf(secondDb),
+              holdingPid: await pidOf(firstDb),
+            };
+            const holding = Promise.withResolvers<undefined>();
+            const release = Promise.withResolvers<undefined>();
+            const principal = { keyId, organizationId, userId };
+            const firstChange = change[first]({
+              ...principal,
+              database: firstDb,
+              recordAuditEvent: async (tx, event) => {
+                holding.resolve(undefined);
+                await release.promise;
+                await recordAuditEvent(tx, event);
+              },
+            });
+            // A first change that ends before its audit write fails here.
+            await Promise.race([
+              holding.promise,
+              firstChange.then(() =>
+                panic("The first change must reach its audit write"),
+              ),
+            ]);
+            const secondChange = change[second]({
+              ...principal,
+              database: secondDb,
+              recordAuditEvent,
+            });
+            try {
+              await waitForBlockedPid(observer, pids);
+            } finally {
+              release.resolve(undefined);
+              await Promise.all([firstChange, secondChange]);
+            }
+
+            expect((await firstChange).isOk()).toBe(true);
+            const secondResult = await secondChange;
+            expect(
+              secondResult.isErr() ? secondResult.error.status : "ok",
+            ).toBe(secondStatus);
+            const keys = await firstDb
+              .select({ id: apikey.id, enabled: apikey.enabled })
+              .from(apikey)
+              .where(eq(apikey.referenceId, userId));
+            expect(keys.filter(({ enabled }) => enabled)).toHaveLength(
+              enabledKeys,
+            );
+            expect(keys.find(({ id }) => id === keyId)?.enabled).toBe(false);
+            const ends = await firstDb
+              .select({
+                keyId: auditLogs.resourceId,
+                metadata: auditLogs.metadata,
+              })
+              .from(auditLogs)
+              .where(
+                and(
+                  eq(auditLogs.organizationId, organizationId),
+                  eq(
+                    auditLogs.resourceType,
+                    AUDIT_RESOURCE_TYPE.MACHINE_API_KEY,
+                  ),
+                  eq(auditLogs.action, AUDIT_ACTION.DELETE),
+                ),
+              );
+            expect(ends).toEqual([
+              {
+                keyId,
+                metadata: expect.objectContaining({ reason: endedAs }),
+              },
+            ]);
+          } finally {
+            await firstDb.delete(apikey).where(eq(apikey.referenceId, userId));
+            await deleteOrganizationsForTest(firstDb, [organizationId]);
+            await firstDb.delete(user).where(eq(user.id, userId));
+          }
+        });
+      },
     );
 
     test("a desktop credential whose audit receipt fails leaves no key", async () => {

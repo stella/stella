@@ -378,9 +378,8 @@
     }
   },
   "apps/api/src/lib/machine-api-key-queries.ts::names-contacts-table": {
-    "reason": "Machine API key queries: lists and finds organization machine keys inside withOwnerOrganizationScope with options.organizationId / organizationId, the validated organization of the caller.",
+    "reason": "Machine API key queries: lists organization machine keys inside withOwnerOrganizationScope with options.organizationId, the validated organization of the caller.",
     "sites": {
-      "findOrganizationMachineApiKey#withOwnerOrganizationScope(organizationId)": 1,
       "listOrganizationMachineApiKeys#withOwnerOrganizationScope(options.organizationId)": 1
     }
   },
