@@ -1779,12 +1779,20 @@ export class SidecarHost {
     };
     this.live.set(workspaceDir, entry);
     this.options.log("kept a harness process for its background work");
+    let told: number | null = null;
+    // A process held for an unread result alone reported its 0 already.
+    const tell = (count: number) => {
+      if (count !== told) {
+        told = count;
+        this.reportTasks(entry.runId, count);
+      }
+    };
     const forgetEnded = () => {
       if (this.live.get(workspaceDir) !== entry) {
         return;
       }
       this.forgetLive(entry);
-      this.reportTasks(entry.runId, 0);
+      tell(0);
       this.dropEndpoints(entry);
       this.track(this.reportLateLoss(entry));
     };
@@ -1795,12 +1803,12 @@ export class SidecarHost {
         return;
       }
       if (this.live.get(workspaceDir) === entry) {
-        this.reportTasks(entry.runId, count);
+        tell(count);
       }
     });
     // A session that held only a result had no count left to change.
     this.detached(session.ended.then(forgetEnded), "sidecar.live.ended");
-    this.reportTasks(entry.runId, session.backgroundTasks);
+    tell(session.backgroundTasks);
   }
 
   /** Take a kept process out of the folder's keeping. */

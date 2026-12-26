@@ -4114,11 +4114,11 @@ describe("Claude Code background work after a turn", () => {
 
   /** The tasks of a kind that is not kept were reported, `count` of them. */
   const expectNotKept = (count: number) => {
-    expect(backgroundErrors.splice(0)).toEqual(
-      Array.from({ length: count }, () =>
-        expect.objectContaining({ _tag: "ClaudeTaskKindNotKept" }),
-      ),
-    );
+    const errors = backgroundErrors.splice(0);
+    expect(errors).toHaveLength(count);
+    for (const error of errors) {
+      expect(error).toMatchObject({ _tag: "ClaudeTaskKindNotKept" });
+    }
   };
 
   test("a sub-agent alone keeps the process, works on, and is stopped before the process ends", async () => {
