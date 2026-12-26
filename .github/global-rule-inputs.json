@@ -361,6 +361,10 @@
       "reason": "Runs as the Tailwind sources root check in ci-checks-rest; its declared inputs in scripts/ci-root-check-inputs.json, which include this script, select it."
     },
     {
+      "path": "scripts/ci/check-sources.sh",
+      "reason": "The PR gate checks the full contents of added, modified and renamed shell, Swift and SQL files against the entry base."
+    },
+    {
       "path": "scripts/fork-contributor-commands.sh",
       "reason": "Runs as the fork contributor commands root check in ci-checks-rest; its declared inputs in scripts/ci-root-check-inputs.json, which include this script, select it."
     },
