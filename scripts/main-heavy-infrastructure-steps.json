@@ -1040,6 +1040,7 @@
     "displayName": { "prefix": "scan-engine-wasm-drift", "suffix": "" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
+      "Check Rust formatting and Clippy on host and WebAssembly",
       "Check generated WebAssembly from a fresh Cargo cache",
       "Checkout",
       "Fetch Rust dependencies and wasm-bindgen",
@@ -1047,6 +1048,7 @@
       "Install cargo-deny",
       "Install dependencies",
       "License audit",
+      "Prepare WebAssembly crates and pinned PDF sources",
       "Record fresh WebAssembly checksums",
       "Restore Rust build cache",
       "Save Rust build cache",
