@@ -568,7 +568,7 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
       thread::sleep,
     );
   }
-  let device = capture.recorder.device.clone();
+  let device = capture.recorder.device_now();
   let mut moved = None;
   let outcome = match finish(
     app,
@@ -1548,12 +1548,14 @@ struct Tape {
   /// The system default took over from a chosen microphone midway, and the
   /// speaker was not told yet.
   fallback: Option<Fallback>,
+  /// The name of the microphone a stalled recording went on with.
+  device: Option<String>,
 }
 
 /// A chosen microphone that stopped delivering, and the one recorded since.
-struct Fallback {
-  missing: String,
-  using: Option<String>,
+pub(crate) struct Fallback {
+  pub(crate) missing: String,
+  pub(crate) using: Option<String>,
 }
 
 impl Tape {
@@ -1717,8 +1719,8 @@ pub(crate) struct Recorder {
   pub(crate) rate: u32,
   /// The samples the stream records at most, all channels counted.
   limit: usize,
-  /// The input device's name, as the OS shows it.
-  pub(crate) device: Option<String>,
+  /// The name of the input device recording started on, as the OS shows it.
+  device: Option<String>,
   /// The chosen microphone's name when it was not connected and the system
   /// default records instead.
   missing: Option<String>,
@@ -1779,8 +1781,14 @@ impl Recorder {
     tape.taken + tape.samples.len() > 0
   }
 
+  /// The name of the input device recorded now, as the OS shows it.
+  pub(crate) fn device_now(&self) -> Option<String> {
+    let switched = lock(&self.tape).device.clone();
+    switched.or_else(|| self.device.clone())
+  }
+
   /// The switch to the system default the speaker was not told yet.
-  fn take_fallback(&self) -> Option<Fallback> {
+  pub(crate) fn take_fallback(&self) -> Option<Fallback> {
     lock(&self.tape).fallback.take()
   }
 
@@ -1997,6 +2005,8 @@ fn capture(
     return;
   };
   let started = Instant::now();
+  // The microphone recorded now, which a stall may have changed.
+  let mut device_id = opened.device_id.clone();
   keep_capturing(
     stream,
     &opened.tape,
@@ -2027,7 +2037,7 @@ fn capture(
     },
     |attempt| match attempt.trouble {
       Trouble::Failed(_) => reopen_stream_into_tape(
-        opened.device_id.as_deref(),
+        device_id.as_deref(),
         &opened.tape,
         opened.channels,
         opened.rate,
@@ -2037,14 +2047,18 @@ fn capture(
         attempt.generation,
         Instant::now() + attempt.remaining,
       ),
-      Trouble::Stalled => reopen_after_stall(
-        StallTarget::of(choice, attempt.number),
-        &opened,
-        metered,
-        signals,
-        attempt.generation,
-        attempt.remaining,
-      ),
+      Trouble::Stalled => {
+        let (stream, id) = reopen_after_stall(
+          StallTarget::of(choice, attempt.number),
+          &opened,
+          metered,
+          signals,
+          attempt.generation,
+          attempt.remaining,
+        )?;
+        device_id = id;
+        Some(stream)
+      }
     },
   );
 }
@@ -2434,6 +2448,9 @@ fn reopen_stream_into_tape(
   let (stream, format, learned) = select_reopened_candidate(
     candidates,
     |format| {
+      if signals.stopped_within(Duration::ZERO) {
+        return None;
+      }
       open_into_tape(
         &device,
         format,
@@ -2492,7 +2509,8 @@ impl<'a> StallTarget<'a> {
 
 /// Opens `target` onto the tape of a stalled recording. Only a stream that
 /// delivers counts: a stalled device often opens and starts all the same.
-/// Silence is no failure, as a muted microphone delivers it too.
+/// Silence is no failure, as a muted microphone delivers it too. Returned with
+/// the stable OS id of its device.
 fn reopen_after_stall(
   target: StallTarget<'_>,
   opened: &Opened,
@@ -2500,7 +2518,7 @@ fn reopen_after_stall(
   signals: &Signals,
   generation: u64,
   remaining: Duration,
-) -> Option<cpal::Stream> {
+) -> Option<(cpal::Stream, Option<String>)> {
   let deadline = Instant::now() + target.wait(remaining);
   let device = match target {
     StallTarget::Picked(choice) => pick_device(choice)?.0,
@@ -2511,13 +2529,18 @@ fn reopen_after_stall(
   let system = device.default_input_config().ok();
   let probe = remembered.is_none()
     && crate::permissions::microphone_status() == PermissionStatus::Granted;
-  let before = lock(&opened.tape).buffers;
-  let delivers = || lock(&opened.tape).buffers > before;
+  // Counted for each format: what one delivered says nothing about the next.
+  let before = Cell::new(lock(&opened.tape).buffers);
+  let delivers = || lock(&opened.tape).buffers > before.get();
   let mut interrupted = false;
   let settled = dictation_stream_format::settle(
     formats(&device, remembered, system.as_ref()),
     probe,
     |format| {
+      if signals.stopped_within(Duration::ZERO) {
+        return None;
+      }
+      before.set(lock(&opened.tape).buffers);
       open_into_tape(
         &device,
         format,
@@ -2544,18 +2567,21 @@ fn reopen_after_stall(
   {
     dictation_stream_format::remember(key.clone(), settled.format);
   }
+  let using = listed(&device).map(|device| device.name);
   // Told once: a recording that began on the system default said so then.
-  if opened.missing.is_none()
-    && let Some(choice) = target.choice()
-    && key.as_deref() != Some(choice.id.as_str())
-  {
-    let using = listed(&device).map(|device| device.name);
-    lock(&opened.tape).fallback = Some(Fallback {
-      missing: choice.name.clone(),
-      using,
-    });
+  let missing = target
+    .choice()
+    .filter(|choice| {
+      opened.missing.is_none() && key.as_deref() != Some(choice.id.as_str())
+    })
+    .map(|choice| choice.name.clone());
+  let mut tape = lock(&opened.tape);
+  tape.device.clone_from(&using);
+  if let Some(missing) = missing {
+    tape.fallback = Some(Fallback { missing, using });
   }
-  Some(settled.stream.0)
+  drop(tape);
+  Some((settled.stream.0, key))
 }
 
 /// What a stream reopened onto a tape in use delivers: sound, a second of

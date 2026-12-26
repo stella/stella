@@ -1510,6 +1510,9 @@ fn capture_live_mic(
     && !recorder.has_ended()
   {
     std::thread::sleep(LIVE_POLL_INTERVAL);
+    if let Some(fallback) = recorder.take_fallback() {
+      dictation::report_missing_microphone(app, &fallback.missing, fallback.using);
+    }
     if recording_paused.load(Ordering::SeqCst) {
       let _ = recorder.take_level();
       // The mix goes nowhere; the levels follow what is heard meanwhile.
@@ -1552,7 +1555,7 @@ fn capture_live_mic(
     }
   }
 
-  let device = recorder.device.clone();
+  let device = recorder.device_now();
   let (tail_raw, lost) = recorder.finish_capture();
   if abort.load(Ordering::SeqCst) || sender.is_closed() {
     if let Some(writer) = wav_writer {
