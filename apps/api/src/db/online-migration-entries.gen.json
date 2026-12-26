@@ -405,6 +405,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-notification-comment",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-notification-task-assigned-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -2423,6 +2428,19 @@
     ]
   },
   {
+    "id": "indexes-notifications-comment-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "notifications_comment_idx",
+        "tableName": "notifications",
+        "isUnique": false,
+        "definitionBody": "ON public.notifications USING btree (comment_id) WHERE (comment_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-number-series-allocations-invoice-idx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -3527,6 +3545,11 @@
   },
   {
     "id": "repairs-mcp-connection-write-policy-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-notification-comment",
     "lifecycle": "pending",
     "type": "repairs"
   },

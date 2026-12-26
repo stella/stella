@@ -130,6 +130,7 @@ export const taskCommentWork = defineOwedWork(
         entityType: "task",
         entityId: taskId,
         workspaceId,
+        commentId,
         organizationId,
         userId,
         idempotencyKey: `comment:${commentId}`,

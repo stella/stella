@@ -1,0 +1,3 @@
+{
+  "add-column": "A nullable column without a default changes only the catalog of the notifications table and rewrites no row. The migration has a one-second lock timeout and a five-second statement timeout."
+}

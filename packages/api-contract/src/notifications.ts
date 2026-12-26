@@ -105,6 +105,13 @@ export const NOTIFICATION_ENTITY_TYPES = [
 ] as const satisfies readonly NotificationEntityType[];
 
 /**
+ * How long an email waits for its notification to be read in the app. The
+ * wait is the job's own, kept in the queue, so a restart neither loses nor
+ * restarts it.
+ */
+export const NOTIFICATION_EMAIL_DELAY_SECONDS = 120;
+
+/**
  * Values a message parameter may take. Deliberately narrow: metadata is
  * message input, not a payload, so it can never carry nested state.
  */

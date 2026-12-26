@@ -2,24 +2,26 @@ import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { createTestState } from "@stll/test-state";
 
-import { notifications } from "@/api/db/schema";
+import { user } from "@/api/db/auth-schema";
+import { comments, entities, notifications } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
   createMembershipScopedDb,
   createScopedDb,
 } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import publishAnnouncement, {
   createPublishAnnouncementEndpoint,
 } from "@/api/handlers/notifications/announce";
@@ -31,6 +33,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { LIMITS } from "@/api/lib/limits";
 import {
   createNotificationsInTransaction,
@@ -51,6 +54,8 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 setDefaultTimeout(120_000);
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 type ListContext = Parameters<typeof listNotifications.handler>[0];
 type ReadContext = Parameters<typeof markNotificationRead.handler>[0];
@@ -154,7 +159,7 @@ let readA1: SafeId<"notification">;
 let otherOrgA1: SafeId<"notification">;
 let otherUser: SafeId<"notification">;
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -436,6 +441,7 @@ describe("fanOutNotifications", () => {
       entityType: "entity",
       entityId: ids.entityA1,
       workspaceId: ids.wsA1,
+      commentId: null,
       organizationId: ids.orgA,
       userId: ids.userA1,
       idempotencyKey: "test:mention-workspace",
@@ -548,6 +554,7 @@ describe("fanOutNotifications", () => {
         entityType: "entity",
         entityId: ids.entityA1,
         workspaceId: ids.wsA1,
+        commentId: null,
         organizationId: ids.orgA,
         userId: ids.userA1,
         idempotencyKey: `test:interrupted:${index}`,
@@ -727,6 +734,190 @@ describe("notifications follow matter access", () => {
   });
 });
 
+/** Whether the organization has the lists feature. */
+const setListsEnabled = (enabled: boolean) => {
+  testState.setConfig("FEATURE_LEGAL_LISTS", true);
+  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
+    [LEGAL_LISTS_FEATURE_ID]: enabled
+      ? [{ type: "organization", organizationId: ids.orgA }]
+      : [],
+  });
+};
+
+/** A comment by userA1 on an item of the lists, with a mention of userA2. */
+const mentionOnListItem = async () => {
+  const entityId = createSafeId<"entity">();
+  const commentId = createSafeId<"comment">();
+  await testDb.insert(entities).values({
+    id: entityId,
+    workspaceId: ids.wsA2,
+    kind: "task",
+    listItemType: "fact",
+    name: "Delivery date",
+  });
+  await testDb.insert(comments).values({
+    id: commentId,
+    workspaceId: ids.wsA2,
+    entityId,
+    body: "Please check, @Bob",
+    authorId: ids.userA1,
+  });
+  const idempotencyKey = `test:list-item-mention:${commentId}`;
+  await fanOutNotifications(
+    [
+      {
+        kind: NOTIFICATION_KIND.MENTION,
+        metadata: { actorName: "Ada" },
+        entityType: "entity",
+        entityId,
+        workspaceId: ids.wsA2,
+        commentId,
+        organizationId: ids.orgA,
+        userId: ids.userA2,
+        idempotencyKey,
+      },
+    ],
+    fanOutDb(),
+  );
+  const [row] = await testDb
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(eq(notifications.idempotencyKey, idempotencyKey));
+  const id = row?.id ?? panic("the mention was not filed");
+  seeded.push(id);
+  return { entityId, id };
+};
+
+const readAtOf = async (id: SafeId<"notification">) => {
+  const [row] = await testDb
+    .select({ readAt: notifications.readAt })
+    .from(notifications)
+    .where(eq(notifications.id, id));
+  return row?.readAt;
+};
+
+describe("a notification about a comment follows the comment's item", () => {
+  const actor = () => ({ userId: ids.userA2, organizationId: ids.orgA });
+  // A feature is granted only to a member who proved their address.
+  const setEmailVerified = async (emailVerified: boolean) => {
+    await testDb
+      .update(user)
+      .set({ emailVerified })
+      .where(eq(user.id, ids.userA2));
+  };
+  testState.beforeAll(async () => {
+    await setEmailVerified(true);
+  });
+  afterAll(async () => {
+    await setEmailVerified(false);
+  });
+
+  test("while the item's feature is off it is not listed, counted or marked read, and one about no comment is unaffected", async () => {
+    setListsEnabled(true);
+    const { entityId, id: aboutItem } = await mentionOnListItem();
+    const plain = await seedNotification({
+      ...actor(),
+      idempotencyKey: "test:no-comment",
+      workspaceId: ids.wsA2,
+    });
+
+    const open = await listAs(actor());
+    const openIds = open.items.map(({ id }) => id);
+    expect(openIds).toContain(aboutItem);
+    expect(openIds).toContain(plain);
+
+    setListsEnabled(false);
+    const closed = await listAs(actor());
+    const closedIds = closed.items.map(({ id }) => id);
+    expect(closedIds).not.toContain(aboutItem);
+    expect(closedIds).toContain(plain);
+    expect(closed.unreadCount).toBe(open.unreadCount - 1);
+
+    await markAllNotificationsRead.handler(
+      asTestRaw<ReadAllContext>(contextFor(actor())),
+    );
+    expect(await readAtOf(plain)).toBeInstanceOf(Date);
+    expect(await readAtOf(aboutItem)).toBeNull();
+
+    // Switched on again, it is there as it was: still unread.
+    setListsEnabled(true);
+    const reopened = await listAs(actor());
+    expect(reopened.unreadCount).toBe(1);
+    await markNotificationRead.handler(
+      asTestRaw<ReadContext>({
+        ...contextFor(actor()),
+        params: { notificationId: aboutItem },
+      }),
+    );
+    expect(await readAtOf(aboutItem)).toBeInstanceOf(Date);
+
+    // An item that becomes a plain task takes its notifications along.
+    setListsEnabled(false);
+    await testDb
+      .update(entities)
+      .set({ listItemType: null })
+      .where(eq(entities.id, entityId));
+    expect((await listAs(actor())).items.map(({ id }) => id)).toContain(
+      aboutItem,
+    );
+    await testDb.delete(entities).where(eq(entities.id, entityId));
+    expect((await listAs(actor())).items.map(({ id }) => id)).not.toContain(
+      aboutItem,
+    );
+  });
+});
+
+describe("the stored gate of a notification", () => {
+  const gateOf = async (id: SafeId<"notification">) => {
+    const [row] = await testDb
+      .select({ gate: notifications.entityFeatureGate })
+      .from(notifications)
+      .where(eq(notifications.id, id));
+    return row?.gate;
+  };
+
+  test("is derived again when the comment or the gate is written, and not when it is only read or emailed", async () => {
+    const { id } = await mentionOnListItem();
+    const [row] = await testDb
+      .select({ commentId: notifications.commentId })
+      .from(notifications)
+      .where(eq(notifications.id, id));
+    const commentId = row?.commentId ?? panic("the mention names no comment");
+    const write = async (values: Partial<typeof notifications.$inferInsert>) =>
+      await testDb
+        .update(notifications)
+        .set(values)
+        .where(eq(notifications.id, id));
+    expect(await gateOf(id)).toBe("legal-lists");
+
+    await write({ entityFeatureGate: "open" });
+    expect(await gateOf(id)).toBe("legal-lists");
+    await write({ commentId: null });
+    expect(await gateOf(id)).toBe("open");
+    await write({ commentId });
+    expect(await gateOf(id)).toBe("legal-lists");
+
+    // A stored gate no write derived shows which writes derive it.
+    await testDb.execute(
+      sql`ALTER TABLE notifications DISABLE TRIGGER entity_feature_gate_write`,
+    );
+    try {
+      await write({ entityFeatureGate: "open" });
+    } finally {
+      await testDb.execute(
+        sql`ALTER TABLE notifications ENABLE TRIGGER entity_feature_gate_write`,
+      );
+    }
+    const at = new Date("2026-11-02T08:30:00.000Z");
+    await write({ readAt: at });
+    await write({ emailClaimedAt: at });
+    await write({ emailClaimedAt: null });
+    expect(await gateOf(id)).toBe("open");
+    await write({ commentId });
+    expect(await gateOf(id)).toBe("legal-lists");
+  });
+});
+
 describe("push alerts for committed notifications", () => {
   const mention = (idempotencyKey: string): NewNotification => ({
     kind: NOTIFICATION_KIND.MENTION,
@@ -734,6 +925,7 @@ describe("push alerts for committed notifications", () => {
     entityType: "entity",
     entityId: ids.entityA1,
     workspaceId: ids.wsA1,
+    commentId: null,
     userId: ids.userA1,
     organizationId: ids.orgA,
     idempotencyKey,
