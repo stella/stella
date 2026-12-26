@@ -77,14 +77,19 @@ impl ChannelLevel {
     if !sample.is_finite() {
       return;
     }
+    // An input that delivers nothing is forgotten, its offset included: against
+    // an old offset its silence would count as sound.
+    if sample == 0.0 {
+      if let Some(offset) = &mut self.offset {
+        *offset -= steps.power * *offset;
+      }
+      self.power -= steps.power * self.power;
+      return;
+    }
     let sample = sample.clamp(-1.0, 1.0);
     let offset = self.offset.get_or_insert(sample);
     *offset += steps.offset * (sample - *offset);
     self.power += steps.power * ((sample - *offset).powi(2) - self.power);
-  }
-
-  fn fade(&mut self, steps: LevelSteps) {
-    self.power -= steps.power * self.power;
   }
 }
 
@@ -141,7 +146,7 @@ impl ChannelMixer {
     {
       if *first == 0.0 {
         for level in &mut self.levels {
-          level.fade(self.steps);
+          level.follow(0.0, self.steps);
         }
       }
       return *first;
@@ -454,6 +459,26 @@ mod tests {
       let mono = mixer.mix(&one_live_input(2, 1, &quiet, 0.0));
       let lost = level_dbfs(&quiet[heard_after..heard_after + 2_400])
         - level_dbfs(&mono[heard_after..heard_after + 2_400]);
+      assert!(
+        lost < 3.0,
+        "{lost} dB lost after {silent_frames} silent frames"
+      );
+    }
+  }
+
+  #[test]
+  fn an_input_that_goes_silent_leaves_no_offset_behind() {
+    // From its peak on, so the first sample is far from the steady offset.
+    let quarter_wave = MIXER_RATE as usize / 220 / 4;
+    let loud = tone_at_dbfs(-6.0, 1_100, MIXER_RATE)[quarter_wave..].to_vec();
+    let quiet = tone_at_dbfs(-46.0, 1_000, MIXER_RATE);
+    for silent_frames in [0, 14_400, 48_000] {
+      let mut mixer = ChannelMixer::new(2, MIXER_RATE);
+      mixer.mix(&one_live_input(2, 0, &loud, 0.0));
+      mixer.mix(&vec![0.0; 2 * silent_frames]);
+      let mono = mixer.mix(&one_live_input(2, 1, &quiet, 0.0));
+      let heard = 14_400..16_800;
+      let lost = level_dbfs(&quiet[heard.clone()]) - level_dbfs(&mono[heard]);
       assert!(
         lost < 3.0,
         "{lost} dB lost after {silent_frames} silent frames"
