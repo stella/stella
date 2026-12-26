@@ -14,6 +14,7 @@ import {
   indexSearchesOf,
   metricsFromPlan,
   placeCalledFunctions,
+  readScaleViolations,
   scaleViolations,
   scheduledJobBudgetProblems,
   shapeViolations,
@@ -870,6 +871,19 @@ test("a b-tree level may cost one page per index search, unless the searches gro
       double: 2 * searches,
       indexSearches: { size: searches, double: 2 * searches },
     }),
+  ).toHaveLength(1);
+});
+
+test("two measured runs are compared with the searches each one made", () => {
+  const run = (sharedBlocks: number, readIndexSearches: number) => ({
+    readMetrics: { sharedBlocks, executionTimeMs: 1 },
+    readIndexSearches,
+  });
+  expect(
+    readScaleViolations({ size: run(244, 60), double: run(333, 60) }),
+  ).toEqual([]);
+  expect(
+    readScaleViolations({ size: run(244, 60), double: run(333, 61) }),
   ).toHaveLength(1);
 });
 

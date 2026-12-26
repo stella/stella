@@ -18,6 +18,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
   explainCapturedStatement,
+  indexSearchesOf,
   metricsFromPlan,
   type QueryPerfMetrics,
   sumMetrics,
@@ -163,6 +164,7 @@ export const measureScheduledTaskReplay = async ({
   const measured: {
     kind: "read" | "write";
     metrics: QueryPerfMetrics;
+    indexSearches: number;
     discardedRows: number;
     writtenRows: number;
   }[] = [];
@@ -183,6 +185,7 @@ export const measureScheduledTaskReplay = async ({
             plan: plan.Plan,
           }),
           metrics: metricsFromPlan(plan),
+          indexSearches: indexSearchesOf(plan.Plan),
           discardedRows: discardedRows(plan.Plan),
         });
       }
@@ -197,6 +200,9 @@ export const measureScheduledTaskReplay = async ({
   return {
     metrics: metricsOf(),
     readMetrics: metricsOf("read"),
+    readIndexSearches: measured
+      .filter(({ kind }) => kind === "read")
+      .reduce((total, { indexSearches }) => total + indexSearches, 0),
     writeMetrics: metricsOf("write"),
     discardedRows: measured.reduce(
       (total, statement) => total + statement.discardedRows,

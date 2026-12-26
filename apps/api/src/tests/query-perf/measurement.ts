@@ -302,6 +302,28 @@ export const discardScaleViolations = ({
     : [];
 };
 
+type ScheduledReadMeasurement = {
+  readMetrics: QueryPerfMetrics;
+  readIndexSearches: number;
+};
+
+/** `scaleViolations` of two measured runs, with the searches each one made. */
+export const readScaleViolations = ({
+  size,
+  double,
+}: {
+  size: ScheduledReadMeasurement;
+  double: ScheduledReadMeasurement;
+}) =>
+  scaleViolations({
+    size: size.readMetrics.sharedBlocks,
+    double: double.readMetrics.sharedBlocks,
+    indexSearches: {
+      size: size.readIndexSearches,
+      double: double.readIndexSearches,
+    },
+  });
+
 type ScheduledWriteMeasurement = {
   writeMetrics: QueryPerfMetrics;
   writtenRows: number;
