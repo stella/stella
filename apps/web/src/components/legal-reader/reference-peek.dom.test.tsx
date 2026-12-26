@@ -9,6 +9,7 @@ import {
   describe,
   expect,
   jest,
+  mock,
   test,
 } from "bun:test";
 
@@ -296,12 +297,32 @@ describe("hover intent", () => {
 });
 
 describe("focus that has moved on", () => {
-  /** A peek hands focus back only once its card has left the page. */
-  const finishClosing = async () => await advance(500);
+  /** Every card's opening and closing motion lasts until `finish` is called. */
+  const holdMotion = () => {
+    const motion = Promise.withResolvers<null>();
+    Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+      configurable: true,
+      value: () => [{ finished: motion.promise, pending: false }],
+    });
+    return {
+      finish: () => motion.resolve(null),
+      restore: () =>
+        Reflect.deleteProperty(HTMLElement.prototype, "getAnimations"),
+    };
+  };
 
+  const cards = () =>
+    document.body.querySelectorAll('[data-slot="reference-peek"]');
+
+  /** A mouse press: the pointer goes down before the focus moves. */
   const press = async (trigger: HTMLElement) => {
+    const pointer = { bubbles: true, pointerType: "mouse" };
     await act(async () => {
+      trigger.dispatchEvent(new PointerEvent("pointerdown", pointer));
+      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       trigger.focus();
+      trigger.dispatchEvent(new PointerEvent("pointerup", pointer));
+      trigger.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
       trigger.click();
     });
   };
@@ -311,13 +332,28 @@ describe("focus that has moved on", () => {
     if (first === undefined || second === undefined) {
       panic("The two references were not drawn");
     }
-    await press(first);
-    await settle();
-    expect(isOpen(first)).toBe(true);
-    await press(second);
-    await finishClosing();
-    expect(isOpen(first)).toBe(false);
-    expect(isOpen(second)).toBe(true);
+    const motion = holdMotion();
+    try {
+      await press(first);
+      await settle();
+      expect(isOpen(first)).toBe(true);
+      await press(second);
+      await settle();
+      expect(isOpen(first)).toBe(false);
+      expect(isOpen(second)).toBe(true);
+      const focusTaken = mock(() => undefined);
+      first.addEventListener("focus", focusTaken);
+      // The first card leaves the page only now, with the second one open.
+      expect(cards()).toHaveLength(2);
+      motion.finish();
+      await settle();
+      await settle();
+      expect(cards()).toHaveLength(1);
+      expect(isOpen(second)).toBe(true);
+      expect(focusTaken).not.toHaveBeenCalled();
+    } finally {
+      motion.restore();
+    }
   });
 });
 
