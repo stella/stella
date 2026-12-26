@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -11,6 +11,7 @@ const PRINT_LOAD_TIMEOUT_MS = 30_000;
 
 class PrintFrameError extends TaggedError("PrintFrameError")<{
   message: string;
+  cause?: unknown;
 }> {}
 
 /** Settles once the print dialog was asked for, or could not be. */
@@ -22,38 +23,45 @@ export const printPdfBuffer = async (buffer: ArrayBuffer): Promise<void> => {
 
   const cleanup = () => {
     clearTimeout(cleanupTimer);
+    clearTimeout(loadTimer);
     URL.revokeObjectURL(url);
     frame.remove();
   };
   const cleanupTimer = setTimeout(cleanup, PRINT_IFRAME_CLEANUP_MS);
 
-  const loaded = Promise.withResolvers<undefined>();
-  const fail = () =>
-    loaded.reject(
-      new PrintFrameError({ message: "The printable PDF did not load" }),
-    );
-  // A browser that saves the file instead of showing it never loads the frame.
-  const loadTimer = setTimeout(fail, PRINT_LOAD_TIMEOUT_MS);
-  frame.addEventListener("load", () => loaded.resolve(undefined), {
-    once: true,
-  });
-  frame.addEventListener("error", fail, { once: true });
-  document.body.append(frame);
-
-  try {
-    await loaded.promise;
-    const { contentWindow } = frame;
-    if (!contentWindow) {
-      throw new PrintFrameError({ message: "The printable PDF has no window" });
-    }
-    contentWindow.addEventListener("afterprint", cleanup, { once: true });
-    contentWindow.print();
-  } catch (error: unknown) {
+  const asked = Promise.withResolvers<undefined>();
+  const fail = (message: string, cause?: unknown) => {
     cleanup();
-    throw error;
-  } finally {
-    clearTimeout(loadTimer);
-  }
+    asked.reject(new PrintFrameError({ message, cause }));
+  };
+  const failLoading = () => fail("The printable PDF did not load");
+  // A browser that saves the file instead of showing it never loads the frame.
+  const loadTimer = setTimeout(failLoading, PRINT_LOAD_TIMEOUT_MS);
+  frame.addEventListener("error", failLoading, { once: true });
+  frame.addEventListener(
+    "load",
+    () => {
+      clearTimeout(loadTimer);
+      const { contentWindow } = frame;
+      if (!contentWindow) {
+        fail("The printable PDF has no window");
+        return;
+      }
+      contentWindow.addEventListener("afterprint", cleanup, { once: true });
+      const printed = Result.try({
+        try: () => contentWindow.print(),
+        catch: (cause) => cause,
+      });
+      if (printed.isErr()) {
+        fail("The browser refused to print", printed.error);
+        return;
+      }
+      asked.resolve(undefined);
+    },
+    { once: true },
+  );
+  document.body.append(frame);
+  await asked.promise;
 };
 
 export const fetchPrintPdf = async ({

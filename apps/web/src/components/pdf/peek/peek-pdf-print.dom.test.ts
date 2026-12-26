@@ -61,10 +61,13 @@ test("a print settles once the dialog was asked for", async () => {
 });
 
 test("a PDF that cannot be printed fails for the caller", async () => {
-  const refused = startPrint(() => panic("Printing is not allowed"));
+  const refused = startPrint(() => {
+    throw new DOMException("Not allowed", "NotAllowedError");
+  });
   refused.frame.dispatchEvent(new Event("load"));
   expect(await rejectionOf(refused.printed)).toMatchObject({
-    message: "Printing is not allowed",
+    message: "The browser refused to print",
+    cause: { name: "NotAllowedError" },
   });
   expect(refused.frame.isConnected).toBe(false);
 
