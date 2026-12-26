@@ -2218,14 +2218,16 @@ const spawnLongLived = async (
   } as const;
   switch (placement) {
     case undefined:
-      return Bun.spawn([...argv], quiet).pid;
+    case "own_session":
+      return Bun.spawn([...argv], {
+        ...quiet,
+        detached: placement === "own_session",
+      }).pid;
     case "own_group":
       return Bun.spawn(
         ["perl", "-e", "setpgrp(0, 0); exec @ARGV", ...argv],
         quiet,
       ).pid;
-    case "own_session":
-      return Bun.spawn([...argv], { ...quiet, detached: true }).pid;
     case "orphan": {
       const shell = Bun.spawn(
         [

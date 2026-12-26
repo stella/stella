@@ -235,6 +235,7 @@ const packageLaunches = {
   "packages/agent-engine/src/harness/acp/antigravity.ts": 1,
   "packages/agent-engine/src/harness/codex/adapter.test.ts": 2,
   "packages/agent-engine/src/harness/codex/git-identity.ts": 1,
+  "packages/agent-engine/src/harness/process-tree.test.ts": 1,
   "packages/agent-engine/src/harness/process-tree.ts": 1,
   "packages/agent-engine/src/sidecar/browser/stella-browser/launch.ts": 1,
   "packages/api-client/src/replay-contract.test.ts": 1,
