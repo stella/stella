@@ -22,14 +22,21 @@ umask 077
 scratch=$(mktemp -d)
 command_pid=''
 watchdog=''
-stop_owned_jobs() {
-  trap '' TERM INT
+# A repeated stop signal must not disturb the cleanup. Bash reports a TERM that
+# is already pending when its trap becomes '' (ignore), so the trap stays a
+# no-op command. Unlike an ignored signal, a caught one ends a wait early and
+# ends the commands a cleanup starts: those steps repeat until they are done.
+hold_stop_signals() {
+  trap ':' TERM INT
   trap - EXIT
+}
+stop_owned_jobs() {
+  hold_stop_signals
   local owned_jobs pid
   # A startup TERM can be lost while GNU Bash initializes subshell traps.
   : >"$scratch/stop-watchdog"
   # Capture jobs before PID assignment too; cancellation can arrive after fork.
-  owned_jobs=$(jobs -p)
+  until owned_jobs=$(jobs -p); do :; done
   for pid in $owned_jobs; do
     if ((BASH_SUBSHELL > 0)); then
       # The disposable timer can lose TERM before exec too; it owns no cleanup.
@@ -40,16 +47,24 @@ stop_owned_jobs() {
   done
   for pid in $owned_jobs; do
     wait "$pid" 2>/dev/null || true
+    # A repeated signal ends the wait before the job does.
+    while kill -0 "$pid" 2>/dev/null; do
+      wait "$pid" 2>/dev/null || true
+    done
   done
 }
 cleanup() {
   # Early watchdog termination can run the inherited EXIT trap on GNU Bash.
   # Only the owning shell may remove response files or terminate commands.
   ((BASH_SUBSHELL == 0)) || return 0
-  trap '' TERM INT
-  trap - EXIT
+  hold_stop_signals
   stop_owned_jobs
-  rm -rf "$scratch"
+  local status=143
+  while ((status > 128)); do
+    status=0
+    # Only rm's own errors are shown, not bash's report of a stopped rm.
+    { rm -rf "$scratch" 2>&3 || status=$?; } 3>&2 2>/dev/null
+  done
 }
 report_status() {
   [[ -z "${GH_RETRY_STATUS_FILE:-}" ]] || printf '%s %s\n' "$1" "$2" >"$GH_RETRY_STATUS_FILE"
