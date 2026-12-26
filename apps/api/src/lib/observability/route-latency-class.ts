@@ -826,6 +826,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/entities/:workspaceId/bilingual": "crud",
   "POST /v1/entities/:workspaceId/check-stamp": "crud",
   "POST /v1/entities/:workspaceId/clip": "crud",
+  "POST /v1/entities/:workspaceId/comment-mentions": "crud",
   "POST /v1/entities/:workspaceId/copy-to-workspace": "crud",
   "POST /v1/entities/:workspaceId/create-from-legal-source": "crud",
   "POST /v1/entities/:workspaceId/desktop-edit-handoffs": "crud",

@@ -212,7 +212,11 @@ class PushDeliveryRetryError extends TaggedError("PushDeliveryRetryError")<{
 /** APNs refused an alert in a way a retry would not change. */
 class PushDeliveryRejectedError extends TaggedError(
   "PushDeliveryRejectedError",
-)<{ message: string; reason: string; status: number }> {}
+)<{
+  message: string;
+  reason: string;
+  status: number;
+}> {}
 
 const createDeliveryDeps = (
   db: BullMqWorkerContext["db"],
@@ -263,6 +267,7 @@ const createDeliveryDeps = (
           workspaceId: notifications.workspaceId,
           entityType: notifications.entityType,
           entityId: notifications.entityId,
+          documentComment: notifications.documentComment,
         })
         .from(notifications)
         .where(and(eq(notifications.id, notificationId), unread))

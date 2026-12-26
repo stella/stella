@@ -135,16 +135,10 @@ type RowsSkeletonProps = {
   title?: RowLabel | undefined;
   description?: RowLabel | undefined;
   media?: boolean | undefined;
-  control?: "toggle" | "select" | "button" | undefined;
+  /** `link`: a row that opens more; `value`: one that also says what it is
+   *  set to. */
+  control?: "toggle" | "select" | "button" | "link" | "value" | undefined;
 };
-type RowsPageProps = {
-  title: RowLabel;
-  description?: RowLabel | undefined;
-  /** One action that governs the page ("Review today"). */
-  action?: RowAction | undefined;
-  children: React.ReactNode;
-};
-
 type RowsSectionProps = {
   title?: RowLabel | undefined;
   description?: RowLabel | undefined;
@@ -219,11 +213,23 @@ type SelectRowProps<Value extends string> = RowBaseProps & {
 type ActionRowProps = RowBaseProps & { action: RowAction };
 
 /** The whole row is the control, so it carries no help of its own. */
-type LinkRowProps = Omit<RowBaseProps, "help"> & {
-  /** The current value or count, before the chevron. */
-  value?: string | undefined;
-  onOpen: () => void;
-};
+type LinkRowProps = Omit<RowBaseProps, "help" | "state"> & {
+  /** The current value or count, before the chevron; a long one wraps. */
+  value?: React.ReactNode;
+} & (
+    | {
+        onOpen: () => void;
+        link?: undefined;
+        state?: RowState | undefined;
+      }
+    | {
+        /** The app's own link element, for a row that is an address. */
+        link: React.ReactElement;
+        onOpen?: undefined;
+        /** An address cannot be disabled; a row that must be opens nothing. */
+        state?: Extract<RowState, { type: "ready" | "error" }> | undefined;
+      }
+  );
 
 type ItemRowProps = RowBaseProps & {
   /** Offered when the section acts on several items at once. */
@@ -301,13 +307,13 @@ export type {
   RowBaseProps,
   RowConfirmation,
   RowHelp,
+  RowLabel,
   RowMedia,
   RowMenuItem,
   RowSelection,
   RowsEmptyProps,
   RowsGridColumn,
   RowsGridProps,
-  RowsPageProps,
   RowsPanelProps,
   RowsSectionProps,
   RowsSkeletonProps,

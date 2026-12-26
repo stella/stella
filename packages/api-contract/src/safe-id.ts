@@ -208,6 +208,7 @@ export type SafeIdType =
   | "legalListGenerationSource"
   | "comment"
   | "commentMention"
+  | "documentCommentMention"
   | "legalListItemComment"
   | "legalListItemReview"
   | "legalListItemSource"

@@ -1654,6 +1654,11 @@ const CREATE_MUTATION_DISPOSITIONS = {
     reason:
       "SMTP and SES delivery cannot roll back with a JSON response receipt: the send commits pending state before transport and records delivery in a separate transaction. The send row is the receipt: a repeated requestId answers from it and starts no transport.",
   },
+  "src/handlers/entities/comment-mentions/create.ts": {
+    type: "non-replay",
+    reason:
+      "A repeat replaces what the same author's comment already waits with, and each person is stored once per comment, so it converges without a receipt.",
+  },
   "src/handlers/lists/verifications/claim-rechecks/bulk/create.ts": {
     type: "non-replay",
     reason:

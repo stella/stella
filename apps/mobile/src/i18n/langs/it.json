@@ -617,6 +617,10 @@
       "light": "Aspetto: chiaro",
       "system": "Aspetto: automatico"
     },
+    "comments": {
+      "gone": "Questo commento non è più nel documento.",
+      "notTold": "Non è stato possibile avvisare le persone menzionate nel commento."
+    },
     "details": "Dettagli",
     "edit": {
       "cancel": "Mantieni la modalità attuale",

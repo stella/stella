@@ -4,10 +4,12 @@ import { sessionsOptions } from "@/lib/account/queries";
 import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { sessionOptions } from "@/lib/auth-query-options";
-import { pageTitle } from "@/lib/page-title";
 import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
-import { routePresentation } from "@/routes/-route-presentation";
+import {
+  settingsPageTitle,
+  settingsPresentation,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 
 import { securitySearchSchema } from "./-account.security-search.logic";
 import { SecurityPage } from "./-account.security.page";
@@ -48,15 +50,11 @@ export const Route = createFileRoute("/_protected/settings/account/security")({
     ]);
   },
   staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "settings.account.security.title",
-      to: "/settings/account/security",
-    }),
+    presentation: settingsPresentation("/settings/account/security"),
   },
   component: SecurityPage,
   pendingComponent: SecurityPending,
   head: () => ({
-    meta: [{ title: pageTitle("settings.account.security.title") }],
+    meta: [{ title: settingsPageTitle("/settings/account/security") }],
   }),
 });

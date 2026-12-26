@@ -125,7 +125,11 @@ test("saved designs lead the library and their default is distinct from the defa
     screen
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent),
-  ).toEqual([compose.saved, messages.styleSets.title, compose.letterheads]);
+  ).toEqual([
+    compose.saved,
+    messages.knowledge.library.kinds.styles.title,
+    compose.letterheads,
+  ]);
   const [design, style] = screen.getAllByRole("listitem");
   ok(design && style);
   expect(within(design).getByText(compose.defaultDesign)).toBeTruthy();

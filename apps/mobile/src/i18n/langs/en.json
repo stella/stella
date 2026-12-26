@@ -617,6 +617,10 @@
       "light": "Appearance: light",
       "system": "Appearance: automatic"
     },
+    "comments": {
+      "gone": "This comment is no longer in the document.",
+      "notTold": "The people you mentioned in the comment could not be told."
+    },
     "details": "Details",
     "edit": {
       "cancel": "Keep current mode",

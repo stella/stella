@@ -46,6 +46,7 @@ import { createUserUpdateMutation } from "@/lib/account/update-user";
 import { api } from "@/lib/api";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { betaFeaturesAvailable } from "@/lib/beta-features";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -62,6 +63,7 @@ import {
   PROFILE_FIELDS,
   ProfilePageShell,
 } from "@/routes/_protected.settings/-account.profile.pending";
+import { BetaFeaturesSection } from "@/routes/_protected.settings/-components/account/beta-features-section";
 import { ChatTechnicalDetailsRow } from "@/routes/_protected.settings/-components/account/chat-technical-details-row";
 import { CheckCitationsWhileWritingRow } from "@/routes/_protected.settings/-components/account/check-citations-while-writing-row";
 import { DeletionTaskReassignments } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
@@ -350,6 +352,7 @@ function ProfilePageBody() {
 
   return (
     <ProfilePageShell
+      betaFeatures={betaFeaturesAvailable() && <BetaFeaturesSection />}
       chatPreferences={<ChatTechnicalDetailsRow />}
       deleteAccount={
         <ActionRow
@@ -369,7 +372,7 @@ function ProfilePageBody() {
       timeZone={
         <TimeZonePicker
           id="timezone-select"
-          label={t("settings.account.timezone")}
+          label={t("settings.organization.timeZone.title")}
           disabled={updateTimezone.isPending}
           jurisdictionCountries={
             organizationSettings.type === "items"

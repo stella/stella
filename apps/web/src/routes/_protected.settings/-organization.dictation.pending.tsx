@@ -24,7 +24,7 @@ export const DictationPageShell = ({
   <>
     <SettingsPageHeaderPending
       description="settings.organization.dictation.description"
-      title="settings.organization.dictation.title"
+      page="/settings/organization/dictation"
     />
     {children}
   </>

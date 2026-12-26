@@ -19,9 +19,6 @@ import { SsoOrganizationLinePending } from "@/routes/_protected.settings/-organi
  * Copy at `xs`; a link inside running text at `inline`.
  */
 
-/** The query the SSO settings page reads and every mutation refreshes. */
-export const SSO_SETTINGS_QUERY_KEY = ["org-sso-settings"] as const;
-
 /** The origin Better Auth answers on in this deployment. */
 export const ssoAuthOrigin = (): string => browserAuthBaseUrl();
 

@@ -550,6 +550,8 @@
   "document.appearance.dark": "Appearance: dark",
   "document.appearance.light": "Appearance: light",
   "document.appearance.system": "Appearance: automatic",
+  "document.comments.gone": "This comment is no longer in the document.",
+  "document.comments.notTold": "The people you mentioned in the comment could not be told.",
   "document.details": "Details",
   "document.edit.cancel": "Keep current mode",
   "document.edit.closeUnconfirmed": "There were no changes to save. We couldn’t confirm that the editing session ended.",

@@ -617,6 +617,10 @@
       "light": "Wygląd: jasny",
       "system": "Wygląd: automatyczny"
     },
+    "comments": {
+      "gone": "Tego komentarza nie ma już w dokumencie.",
+      "notTold": "Nie udało się powiadomić osób wspomnianych w komentarzu."
+    },
     "details": "Szczegóły",
     "edit": {
       "cancel": "Zachowaj bieżący tryb",

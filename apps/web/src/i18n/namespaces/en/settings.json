@@ -24,7 +24,6 @@
     "deleteRefusedSubscription": "This organization has a subscription that renews. Cancel it in Plan and usage first, then delete the organization.",
     "deleteTypeToConfirm": "Type {name} to confirm.",
     "deleteWithoutAuditArchive": "Its activity log is deleted too. Download the archive first (recommended).",
-    "firmSetup": "Firm setup",
     "general": "General",
     "leaveDescription": "You will lose access to this organization's matters and data. Your open tasks there will no longer be assigned to you.",
     "leaveOrganization": "Leave organization",
@@ -39,8 +38,7 @@
     "organizationId": "ID",
     "organizationLeft": "You have left the organization.",
     "planAndUsage": "Plan and usage",
-    "timeAndBilling": "Time and billing",
-    "toolsDescription": "Enable or disable native tools for everyone in this organization."
+    "toolsDescription": "What the AI can look up for everyone in this organization."
   },
   "appearance": {
     "calendar": "Calendar",
@@ -352,7 +350,7 @@
       }
     },
     "matterNumber": {
-      "nextPreview": "Next reference:",
+      "nextPreview": "Next reference",
       "padding": "Digits",
       "paddingDescription": "Minimum number of digits for the sequence number",
       "pattern": "Pattern",
@@ -413,7 +411,7 @@
   },
   "settings": {
     "account": {
-      "beta": "Beta Features",
+      "beta": "Beta features",
       "betaActivity": "Activity",
       "betaActivityDescription": "Record the apps and documents you work in with stella desktop and turn your day into draft time entries",
       "betaAvt": "AVT document verification",
@@ -567,9 +565,8 @@
         "title": "Sign-in methods",
         "unavailable": "Email delivery must be configured to disconnect sign-in methods."
       },
-      "timezone": "Timezone",
       "timezoneDescription": "Used for timestamps in notifications and emails",
-      "timezoneSaved": "Timezone updated",
+      "timezoneSaved": "Time zone updated",
       "title": "Account",
       "twoFactor": {
         "authenticatorApp": "Authenticator app",
@@ -660,8 +657,26 @@
       "writePolicyReadOnly": "Read-only",
       "writePolicyUpdateError": "Could not update write access"
     },
+    "menu": {
+      "billing": "Billing",
+      "keyMissing": "Provider key missing",
+      "mattersAndDocuments": "Matters and documents",
+      "notSetUp": "Not set up",
+      "numbersAndTypes": "Numbers and types",
+      "requiredForEveryone": "Required for everyone",
+      "search": "Search settings",
+      "signIn": "Sign-in",
+      "signingIn": "Signing in",
+      "terms": "{count, plural, one {# term} other {# terms}}",
+      "toolsOn": "{on, number} of {total, number} on",
+      "types": "{count, plural, one {# type} other {# types}}",
+      "vocabulary": "Your firm's vocabulary",
+      "whereFilesLive": "Where files live",
+      "whoDidWhat": "Who did what, and when",
+      "words": "{count, plural, one {# word} other {# words}}",
+      "yourFirm": "Your firm"
+    },
     "organization": {
-      "activeMembers": "Active members",
       "aiClientsAllMembers": "All members",
       "aiClientsAllMembersHint": "Members you allow in the AI assistants column of the table above keep their connections when you limit access.",
       "aiClientsAllowedMembers": "Only members you allow",
@@ -683,19 +698,19 @@
         "unsavedSections": "Unsaved changes: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Term to always mask (e.g. team name)",
+        "addPlaceholder": "Name or word",
         "deleteAction": "Delete term",
-        "deleteConfirm": "Remove \"{value}\" from the team-wide deny list? The anonymization pipeline will no longer always mask it.",
-        "description": "Curate the team-wide deny list of terms the anonymization pipeline always masks, and import a starter list from CSV, TXT, or JSON",
-        "emptyState": "No team-wide terms yet. Add one above or import a list.",
-        "entriesHeading": "Team-wide terms ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (one per line), or JSON",
+        "deleteConfirm": "Remove \"{value}\"? It will no longer always be anonymized for the team.",
+        "emptyState": "Nothing on the list yet.",
+        "importFiles": "Files you can import",
+        "importHint": "TXT with one name or word per line. CSV with the columns canonical, label and variants, where a | separates several variants. JSON with the same fields.",
         "importParseError": "Couldn't read that file. Use CSV, TXT, or JSON.",
         "importSuccessToast": "Imported {count, plural, one {# term} other {# terms}}.",
-        "labelPickerAriaLabel": "Match label",
-        "labelPickerEmpty": "No matching label.",
-        "labelPickerPlaceholder": "Label",
-        "termAddedToast": "Added \"{value}\" to the team-wide deny list.",
+        "labelPickerAriaLabel": "Kind of data",
+        "labelPickerEmpty": "No matching kind of data.",
+        "listDescription": "Names and words stella hides for the whole team whenever a text is anonymized.",
+        "listTitle": "Always anonymized",
+        "termAddedToast": "\"{value}\" will now always be anonymized for the whole team.",
         "title": "Anonymization"
       },
       "auditLogs": "Activity logs",
@@ -709,7 +724,6 @@
       "auditLogsAllActions": "All actions",
       "auditLogsAnyone": "Anyone",
       "auditLogsBefore": "Before",
-      "auditLogsChangedTo": "changed to",
       "auditLogsCopyEntryId": "Copy entry ID",
       "auditLogsDeletedResource": "deleted {kind}",
       "auditLogsEmpty": "No activity yet.",
@@ -997,7 +1011,7 @@
         "deleteSelectedTitle": "{count, plural, one {Remove # word?} other {Remove # words?}}",
         "deleteWord": "Remove {word}",
         "deletedToast": "{count, plural, one {Removed # word.} other {Removed # words.}}",
-        "description": "Words and names the whole team's dictation should spell correctly, such as client names or English terms used in another language. stella uses the ones each dictation needs, so the list can be long.",
+        "description": "Words and names everyone's dictation should spell correctly, such as client names.",
         "empty": "Add a word above, or add many from a list or a file.",
         "export": "Export list",
         "exportFileName": "dictation-words.txt",
@@ -1030,7 +1044,7 @@
       "documentTypes": {
         "addPlaceholder": "Add a document type (e.g. Employment Agreement)",
         "deleteFailed": "Couldn't delete document type",
-        "description": "Define the document types your organization reviews. Playbooks scope to these, and the AI classifier sorts documents into them.",
+        "description": "stella sorts documents into these types, and playbooks apply to them.",
         "empty": "No document types yet",
         "labelAria": "Document type name",
         "reorder": "Reorder document type",
@@ -1055,8 +1069,6 @@
       "logo": "Logo",
       "logoInvalid": "Choose a PNG, JPEG or WebP image up to 5 MB.",
       "matterNumbering": "Matter numbering",
-      "matterNumberingDescription": "Configure how new matter reference numbers are generated",
-      "membersDescription": "Manage who has access to this organization and any pending invitations",
       "memoryExtraction": {
         "description": "When on, stella reviews summarized chat threads in the background and proposes memories for a human to confirm before they influence the assistant. This runs on your organization's own AI provider key, so leave it off unless you want that background AI usage billed to your key.",
         "summary": "Suggests memories from past chats for a person to confirm. Billed to your own provider key.",
@@ -1239,7 +1251,7 @@
           "spValuesRail": "Copy values into Google",
           "spValuesTitle": "Copy the stella values into Google"
         },
-        "intro": "Members sign in with an account managed by your identity provider. Deactivating an account at the provider blocks new SSO sign-ins; with SCIM provisioning, the provider also removes the member from the organization. Until you require SSO, existing sign-in methods remain available.",
+        "intro": "Members sign in with an account managed by your identity provider.",
         "oidc": {
           "connectIntro": "Copy the issuer URL, client ID and client secret from the registered application.",
           "connectRail": "Enter provider details",
@@ -1380,9 +1392,6 @@
       "twoFactor": {
         "countsDescription": "{enrolled, number} with an authenticator app, {ssoIdentity, number} through SSO, {notSetUp, number} not set up",
         "enablerNotCovered": "Set up two-factor authentication for your own account first, or sign in through your organization's SSO.",
-        "intro": "Ask every member to confirm their sign-ins with an authenticator app.",
-        "notSetUpOptional": "These members have no authenticator app and no SSO sign-in. If you require two-factor authentication, they set it up at their next visit.",
-        "notSetUpRequired": "These members set up an authenticator app before they can use the organization.",
         "notSetUpTitle": "Not set up yet",
         "notSetUpTooMany": "Members not set up: {count, number}. There are too many to list here.",
         "require": "Require two-factor authentication",
@@ -1400,7 +1409,6 @@
         "title": "Two-factor authentication"
       },
       "uploadLogo": "Upload logo",
-      "usage": "Usage",
       "usageCheckoutProviderUnavailable": "The payment provider is unavailable for online checkout.",
       "usageDescription": "Usage limits and entitlement state for this organization",
       "usageEmptyDescription": "Configure a usage entitlement to enable metered AI features for this organization.",
@@ -1447,6 +1455,28 @@
         "unavailable": "No decision model is available to this organization.",
         "updated": "Verification setting updated"
       }
+    },
+    "words": {
+      "audit": "Audit log",
+      "bankAccount": "Bank account",
+      "closeAccount": "Close account",
+      "darkMode": "Dark mode",
+      "export": "Data export",
+      "inLibrary": "In Library.",
+      "inUserMenu": "In the menu under your name.",
+      "invitation": "Invitation",
+      "limit": "Usage limit",
+      "microphone": "Microphone",
+      "noPassword": "There is no password to change in stella. How you sign in is on the Sign-in page.",
+      "price": "Price",
+      "prices": "Prices",
+      "roles": "Roles",
+      "rounding": "Rounding",
+      "sessions": "Sessions",
+      "subscription": "Subscription",
+      "twoStep": "Two-step verification",
+      "vatNumber": "VAT number",
+      "webAddress": "Web address"
     }
   }
 }
