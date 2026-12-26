@@ -1944,7 +1944,8 @@ const resolveDecisionIdentityOnceTx = async (
 
   // A protected re-read owns no publisher identities. Even a failed attempt
   // must leave the canonical id and its reservations untouched.
-  if (storedFence === undefined || storedFence.replacement === undefined) {
+  const protectedReplacement = storedFence?.replacement;
+  if (protectedReplacement === undefined) {
     if (
       existing &&
       incomingSupersedesExisting &&
