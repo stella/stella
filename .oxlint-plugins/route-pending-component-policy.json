@@ -59,6 +59,7 @@
     "@/components/chat/chat-reading-column",
     "@/components/docx/docx-loading-sheet",
     "@/components/inspector/viewer-overlay-bar",
+    "@/components/page-main",
     "@/components/pending-cache",
     "@/components/pending-text",
     "@/components/workspaces/table/workspace-grid",

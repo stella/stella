@@ -1,7 +1,6 @@
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { DetailsListItemFace } from "@stll/ui/details-list-face";
 import {
   Select,
   SelectItem,
@@ -11,155 +10,148 @@ import {
 } from "@stll/ui/select";
 
 import {
-  ConsentActingAsLine,
-  ConsentActingAsPending,
-  ConsentDecisionBarFace,
-  ConsentOrganizationPending,
-  ConsentOrganizationValue,
-  OAuthAccountList,
-} from "@/components/oauth-consent/consent-control-faces.pending";
-import { OAuthAccountRow } from "@/components/oauth-consent/oauth-account";
+  ConsentDecisionFace,
+  consentLinePending,
+} from "@/components/oauth-consent/consent-step.pending";
+import {
+  SignedInAs,
+  UseAnotherAccount,
+} from "@/components/oauth-consent/oauth-account";
 
-type ConsentAccountRowsProps = {
-  activeOrganizationId: string | null;
-  disabled: boolean;
-  email: string;
-  onAccountSwitch: () => void;
-  onOrganizationSwitch: (organizationId: string) => void;
-  organizationName: string | null;
-  organizationsPending?: boolean;
-  organizations: readonly { id: string; name: string }[] | undefined;
-};
-
-/** Who is granting access, and in which organization the app will work. */
-export const ConsentAccountRows = ({
-  activeOrganizationId,
-  disabled,
+/** As whom and where the app will work, and that this can be ended. */
+export const ConsentLine = ({
   email,
-  onAccountSwitch,
-  onOrganizationSwitch,
-  organizationName,
-  organizations,
-  organizationsPending = false,
-}: ConsentAccountRowsProps) => {
-  const tCommon = useTranslations("common");
-  const tOrganization = useTranslations("organization");
-  return (
-    <OAuthAccountList>
-      <OAuthAccountRow
-        disabled={disabled}
-        email={email}
-        onAccountSwitch={onAccountSwitch}
-      />
-      {organizationName ? (
-        <DetailsListItemFace label={tCommon("organization")}>
-          {organizations !== undefined && organizations.length > 1 ? (
-            <Select
-              disabled={disabled}
-              onValueChange={(organizationId) => {
-                if (
-                  typeof organizationId === "string" &&
-                  organizationId !== activeOrganizationId
-                ) {
-                  onOrganizationSwitch(organizationId);
-                }
-              }}
-              value={activeOrganizationId}
-            >
-              <SelectTrigger
-                aria-label={tOrganization("switchOrganization")}
-                className="min-h-11 w-full"
-              >
-                <SelectValue>{() => organizationName}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {organizations.map((organization) => (
-                  <SelectItem key={organization.id} value={organization.id}>
-                    {organization.name}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          ) : (
-            <ConsentOrganizationValue>
-              {organizationName}
-            </ConsentOrganizationValue>
-          )}
-        </DetailsListItemFace>
-      ) : (
-        organizationsPending &&
-        activeOrganizationId !== null && <ConsentOrganizationPending />
-      )}
-    </OAuthAccountList>
-  );
-};
-
-export const ConsentActingAs = ({
   organizationName,
   pending,
-  clientName,
 }: {
+  email: string;
   organizationName: string | null;
   pending: boolean;
-  clientName: string;
 }) => {
   const t = useTranslations("consent");
   if (organizationName === null) {
-    return pending ? <ConsentActingAsPending /> : null;
+    return pending ? consentLinePending : <SignedInAs email={email} />;
   }
   return (
-    <ConsentActingAsLine>
-      {t("actingAs", { clientName, organizationName })}
-    </ConsentActingAsLine>
+    <>
+      {t.rich("connectLine", {
+        account: (chunks) => <bdi className="break-all">{chunks}</bdi>,
+        email,
+        organization: (chunks) => <bdi>{chunks}</bdi>,
+        organizationName,
+      })}
+    </>
   );
 };
 
-/** Decline and Allow, outside the scrolling body so they never leave view. */
-export const ConsentDecisionBar = ({
+type ConsentOrganizationSelectProps = {
+  activeOrganizationId: string | null;
+  disabled: boolean;
+  onOrganizationSwitch: (organizationId: string) => void;
+  organizationName: string | null;
+  organizations: readonly { id: string; name: string }[] | undefined;
+};
+
+/** Where the app will work, for a person with more than one organization. */
+export const ConsentOrganizationSelect = ({
+  activeOrganizationId,
+  disabled,
+  onOrganizationSwitch,
+  organizationName,
+  organizations,
+}: ConsentOrganizationSelectProps) => {
+  const t = useTranslations("organization");
+  if (organizations === undefined || organizations.length < 2) {
+    return null;
+  }
+  return (
+    <Select
+      disabled={disabled}
+      onValueChange={(organizationId) => {
+        if (
+          typeof organizationId === "string" &&
+          organizationId !== activeOrganizationId
+        ) {
+          onOrganizationSwitch(organizationId);
+        }
+      }}
+      value={activeOrganizationId}
+    >
+      <SelectTrigger
+        aria-label={t("switchOrganization")}
+        className="min-h-11 w-full"
+      >
+        <SelectValue>{() => organizationName}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {organizations.map((organization) => (
+          <SelectItem key={organization.id} value={organization.id}>
+            {organization.name}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+};
+
+export const ConsentDecision = ({
   allowDisabled,
   hasError,
   isPending,
+  onAccountSwitch,
   onDecide,
 }: {
   allowDisabled: boolean;
   hasError: boolean;
   isPending: boolean;
+  onAccountSwitch: () => void;
   onDecide: (accept: boolean) => void;
 }) => {
   const t = useTranslations("consent");
   const tCommon = useTranslations("common");
   return (
-    <ConsentDecisionBarFace
+    <ConsentDecisionFace
+      allow={
+        <Button
+          className="w-full"
+          disabled={isPending || allowDisabled}
+          disabledReason={
+            isPending ? tCommon("saving") : t("clientDetailsRequired")
+          }
+          loading={isPending}
+          onClick={() => {
+            onDecide(true);
+          }}
+          size="lg"
+          type="button"
+        >
+          {t("allow")}
+        </Button>
+      }
+      choices={
+        <>
+          <Button
+            disabled={isPending}
+            disabledReason={tCommon("saving")}
+            onClick={() => {
+              onDecide(false);
+            }}
+            type="button"
+            variant="ghost"
+          >
+            {tCommon("decline")}
+          </Button>
+          <UseAnotherAccount
+            disabled={isPending}
+            onAccountSwitch={onAccountSwitch}
+          />
+        </>
+      }
       error={
         hasError ? (
           <p className="text-destructive text-sm">{t("error")}</p>
         ) : null
       }
-    >
-      <Button
-        disabled={isPending}
-        disabledReason={tCommon("saving")}
-        onClick={() => {
-          onDecide(false);
-        }}
-        type="button"
-        variant="outline"
-      >
-        {tCommon("decline")}
-      </Button>
-      <Button
-        disabled={isPending || allowDisabled}
-        disabledReason={
-          isPending ? tCommon("saving") : t("clientDetailsRequired")
-        }
-        loading={isPending}
-        onClick={() => {
-          onDecide(true);
-        }}
-        type="button"
-      >
-        {t("allow")}
-      </Button>
-    </ConsentDecisionBarFace>
+    />
   );
 };

@@ -32,9 +32,10 @@ const forms = [
   },
   {
     path: "/auth/error",
-    title: '[data-slot="frame-panel-title"]',
-    control: '[data-slot="frame-panel"] :is(button, [data-slot="button-face"])',
-    loaded: '[data-slot="frame-panel"] button',
+    title: '[data-slot="sign-in-message"] h1',
+    control:
+      '[data-slot="sign-in-message"] :is(button, [data-slot="button-face"])',
+    loaded: '[data-slot="sign-in-message"] button',
   },
 ] as const;
 

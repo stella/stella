@@ -265,13 +265,20 @@ export const authClient = createStellaAuthClient("automatic");
  * Consent owns navigation and sends the signed request that was displayed
  * when the user made their decision.
  */
-export const submitOAuthConsent = async (
-  accept: boolean,
-  oauthQuery: string | null,
-) => {
+export const submitOAuthConsent = async ({
+  accept,
+  keptScopes,
+  oauthQuery,
+}: {
+  accept: boolean;
+  /** What the person left on; null keeps everything the app asked for. */
+  keptScopes: readonly string[] | null;
+  oauthQuery: string | null;
+}) => {
   const consentClient = createStellaAuthClient("manual");
   return await consentClient.oauth2.consent({
     accept,
+    ...(keptScopes === null ? {} : { scope: keptScopes.join(" ") }),
     ...(oauthQuery === null ? {} : { oauth_query: oauthQuery }),
   });
 };

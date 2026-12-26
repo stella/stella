@@ -231,6 +231,7 @@ import type {
 import { createMemberInvitationSectionsPlugin } from "@/api/lib/auth/member-invitation-sections";
 import { grantsProfileRead } from "@/api/lib/auth/microsoft365/capabilities";
 import { readProfilePhoto } from "@/api/lib/auth/microsoft365/profile-photo";
+import { narrowedOAuthConsent } from "@/api/lib/auth/narrowed-oauth-consent";
 import { sendNewDeviceNotice } from "@/api/lib/auth/new-device-notice";
 import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-resources";
 import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
@@ -478,7 +479,10 @@ import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignme
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { mapMembershipInvariantError } from "@/api/lib/membership-role-invariants";
-import { recordOAuthGrantingSession } from "@/api/lib/oauth-connections";
+import {
+  recordOAuthGrantingSession,
+  replaceNarrowedOAuthGrant,
+} from "@/api/lib/oauth-connections";
 import { resolveLoopbackClientRegistrationOverride } from "@/api/lib/oauth-loopback-registration";
 import {
   getAllowedClientResourceIdentifiers,
@@ -1748,6 +1752,45 @@ const oauthUiFragmentBridgePlugin = {
             loginProvider,
           });
           await Promise.resolve();
+        }),
+      },
+    ],
+  },
+} satisfies BetterAuthPlugin;
+
+/**
+ * An answer that leaves out some of what an app asked for ends what the app
+ * held before. It runs once the provider has stored the answer, and a failure
+ * here fails the answer, so the app never gets the code while older, wider
+ * access stays.
+ */
+const narrowedOAuthConsentPlugin = {
+  id: "stella-narrowed-oauth-consent",
+  hooks: {
+    after: [
+      {
+        matcher: (ctx: HookEndpointContext) => ctx.path === "/oauth2/consent",
+        handler: createAuthMiddleware(async (ctx) => {
+          const activeSession = ctx.context.session;
+          const narrowed = narrowedOAuthConsent(ctx.body);
+          const referenceId = getSessionActiveOrganizationId(
+            activeSession?.session,
+          );
+          if (
+            narrowed === null ||
+            activeSession === null ||
+            referenceId === undefined ||
+            ctx.context.returned instanceof Error
+          ) {
+            return;
+          }
+          await replaceNarrowedOAuthGrant({
+            ...narrowed,
+            referenceId: brandPersistedOrganizationId(referenceId),
+            request:
+              ctx.request ?? panic("A consent answer arrives as a request"),
+            userId: brandPersistedUserId(activeSession.user.id),
+          });
         }),
       },
     ],
@@ -3584,6 +3627,7 @@ export const createAuth = (
           },
         },
       ),
+      narrowedOAuthConsentPlugin,
       oauthUiFragmentBridgePlugin,
       createSocialLinkHintPlugin(getOAuthState),
       createSessionTokenRedactionPlugin(createAuthMiddleware),

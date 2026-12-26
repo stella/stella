@@ -1,0 +1,134 @@
+import type { ReactNode } from "react";
+
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { PlugIcon } from "@stll/ui/icons";
+import { List, ListItemSkeleton } from "@stll/ui/list-shell";
+
+import {
+  SignInChoices,
+  SignInHeading,
+  SignInStepShell,
+} from "@/components/auth/sign-in-panel-face.pending";
+import { PendingText } from "@/components/pending-text";
+
+/**
+ * The step that connects an app: who asks, as whom and where it will work,
+ * what it gets, and the answer. It is a sign-in step like the ones before it.
+ */
+export const ConsentStepShell = ({
+  title,
+  line,
+  children,
+  decision,
+}: {
+  title: ReactNode;
+  line: ReactNode;
+  children: ReactNode;
+  decision: ReactNode;
+}) => (
+  <div className="flex w-full max-w-md flex-col" data-slot="consent-step">
+    <SignInStepShell
+      heading={
+        <SignInHeading line={line} lineState="visible-reserved" title={title} />
+      }
+    >
+      {children}
+      {decision}
+    </SignInStepShell>
+  </div>
+);
+
+/** An icon beside up to three short lines about the app. */
+export const ConsentClientOriginShell = ({
+  children,
+  icon,
+}: {
+  children: ReactNode;
+  icon: ReactNode;
+}) => (
+  <div className="flex min-h-10 gap-2 text-sm" data-slot="consent-client">
+    <span
+      aria-hidden="true"
+      className="flex h-5 shrink-0 items-center [&_svg]:size-4"
+    >
+      {icon}
+    </span>
+    <div className="min-w-0">{children}</div>
+  </div>
+);
+
+/** The permission rows and the full list behind them. */
+export const ConsentPermissionsLayout = ({
+  all,
+  rows,
+}: {
+  all: ReactNode;
+  rows: ReactNode;
+}) => (
+  <div className="flex flex-col gap-1">
+    <List>{rows}</List>
+    {all}
+  </div>
+);
+
+/** The main answer over the full width, the quiet ones under it. */
+export const ConsentDecisionFace = ({
+  allow,
+  choices,
+  error,
+}: {
+  allow: ReactNode;
+  choices: ReactNode;
+  error?: ReactNode;
+}) => (
+  <div className="flex flex-col gap-3" data-slot="consent-decision">
+    {error}
+    {allow}
+    <SignInChoices>{choices}</SignInChoices>
+  </div>
+);
+
+export const consentTitlePending = (
+  <span className="flex">
+    <FaceLabelPending className="w-52" />
+  </span>
+);
+
+export const consentLinePending = <FaceLabelPending className="w-full" />;
+
+export const consentClientPending = (
+  <ConsentClientOriginShell icon={<PlugIcon />}>
+    <FaceLabelPending className="w-40" />
+  </ConsentClientOriginShell>
+);
+
+export const ConsentPermissionsPending = () => (
+  <ConsentPermissionsLayout
+    all={
+      <div aria-hidden="true" className="flex min-h-11 items-center text-sm">
+        <FaceLabelPending className="w-36" />
+      </div>
+    }
+    rows={<ListItemSkeleton index={0} media />}
+  />
+);
+
+export const ConsentDecisionPending = () => (
+  <ConsentDecisionFace
+    allow={
+      <ButtonFace className="w-full" size="lg" variant="default">
+        <PendingText id="consent.allow" barClassName="w-10" />
+      </ButtonFace>
+    }
+    choices={
+      <>
+        <ButtonFace size="default" variant="ghost">
+          <PendingText id="common.decline" barClassName="w-12" />
+        </ButtonFace>
+        <ButtonFace size="default" variant="ghost">
+          <PendingText id="consent.useAnotherAccount" barClassName="w-32" />
+        </ButtonFace>
+      </>
+    }
+  />
+);

@@ -158,6 +158,7 @@ describe("consent Allow", () => {
         clientInfoFailed: false,
         clientInfoLoaded: true,
         aiClientRefused: false,
+        organizationKnown: true,
         session: currentSession,
       }),
     ).toBe(false);
@@ -180,6 +181,7 @@ describe("consent Allow", () => {
         clientInfoFailed: false,
         clientInfoLoaded: true,
         aiClientRefused: false,
+        organizationKnown: true,
         session: staleSession,
       }),
     ).toBe(true);
@@ -199,7 +201,20 @@ describe("consent Allow", () => {
         clientInfoFailed: false,
         clientInfoLoaded: true,
         aiClientRefused: false,
+        organizationKnown: true,
         session: failedSession,
+      }),
+    ).toBe(true);
+  });
+
+  test("waits until the page names the organization the app will work in", () => {
+    expect(
+      isConsentAllowDisabled({
+        clientInfoFailed: false,
+        clientInfoLoaded: true,
+        aiClientRefused: false,
+        organizationKnown: false,
+        session: currentSession,
       }),
     ).toBe(true);
   });
@@ -210,6 +225,7 @@ describe("consent Allow", () => {
         clientInfoFailed: false,
         clientInfoLoaded: true,
         aiClientRefused: true,
+        organizationKnown: true,
         session: currentSession,
       }),
     ).toBe(true);
@@ -221,6 +237,7 @@ describe("consent Allow", () => {
         clientInfoFailed: false,
         clientInfoLoaded: false,
         aiClientRefused: false,
+        organizationKnown: true,
         session: currentSession,
       }),
     ).toBe(true);
@@ -229,6 +246,7 @@ describe("consent Allow", () => {
         clientInfoFailed: true,
         clientInfoLoaded: false,
         aiClientRefused: false,
+        organizationKnown: true,
         session: currentSession,
       }),
     ).toBe(true);

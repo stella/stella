@@ -67,7 +67,7 @@
     "changeInSettings": "Connectez-vous à stella pour modifier vos paramètres d’e-mail.",
     "confirmAction": "Désactiver ces e-mails",
     "confirmAllAction": "Désactiver tous les e-mails",
-    "confirmBody": "Désactivez les e-mails pour ce type de notification, ou tous les e-mails de notification de stella. Vous pourrez les réactiver dans vos paramètres.",
+    "confirmBody": "Les e-mails pour ce type de notification s’arrêteront. Vous pourrez les réactiver dans vos paramètres.",
     "confirmTitle": "Ne plus recevoir ces e-mails ?",
     "doneAllBody": "Vous ne recevrez plus d’e-mails de notification de stella. Vous pourrez les réactiver dans vos paramètres.",
     "doneKindBody": "Vous ne recevrez plus d’e-mails pour : {kind}. Vous pourrez les réactiver dans vos paramètres stella.",

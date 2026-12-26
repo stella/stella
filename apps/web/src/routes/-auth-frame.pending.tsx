@@ -78,9 +78,9 @@ export const AuthFrameShell = ({
         className="flex flex-1 flex-col gap-10 py-10 [--auth-anchor:clamp(0rem,calc(var(--room,100dvh)*0.45-15rem),12rem)] [--auth-message:max(0px,calc(45dvh-11.7rem-var(--auth-anchor)))] lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16 lg:[--auth-anchor:clamp(7rem,calc(50dvh-16rem),9rem)]"
       >
         <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
-          <h1 className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight">
+          <p className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight">
             <ClaimText />
-          </h1>
+          </p>
           <p className="text-muted-foreground mt-5 max-w-md text-base">
             <PendingText barClassName="w-64" id="auth.subtitle" />
           </p>

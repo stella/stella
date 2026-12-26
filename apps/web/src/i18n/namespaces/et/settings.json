@@ -67,7 +67,7 @@
     "changeInSettings": "E-posti seadete muutmiseks logige rakendusse stella sisse.",
     "confirmAction": "Lülita need e-kirjad välja",
     "confirmAllAction": "Lülita kõik e-kirjad välja",
-    "confirmBody": "Lülitage välja e-kirjad selle teavitustüübi jaoks või kõik stella teavituste e-kirjad. Saate need seadetes uuesti sisse lülitada.",
+    "confirmBody": "Selle teavitustüübi e-kirju enam ei saadeta. Saate need seadetes uuesti sisse lülitada.",
     "confirmTitle": "Kas lõpetada need e-kirjad?",
     "doneAllBody": "Te ei saa enam stella teavituste e-kirju. Saate need seadetes uuesti sisse lülitada.",
     "doneKindBody": "Te ei saa enam e-kirju teemal: {kind}. Saate need stella seadetes uuesti sisse lülitada.",

@@ -125,22 +125,27 @@ export const SignInStepShell = ({
   </div>
 );
 
+/** A step's quiet ways on, in one row under its main button. */
+export const SignInChoices = ({ children }: { children: ReactNode }) => (
+  <div className="-mx-3 flex flex-wrap items-center justify-between">
+    {children}
+  </div>
+);
+
 export const SignInHeading = ({
   title,
-  level = 2,
   line,
   lineId,
   lineState = "visible",
 }: {
   title: ReactNode;
-  level?: 1 | 2;
   /** One quiet line under the title: why, or where to look. */
   line?: ReactNode;
   lineId?: string;
   lineState?: "visible" | "visible-reserved" | "hidden-reserved";
 }) => (
   <div className="mb-3 flex flex-col gap-2">
-    <Heading level={level} variant="display" data-auth-heading="">
+    <Heading level={1} variant="display" data-auth-heading="">
       {title}
     </Heading>
     {line !== undefined && line !== null && (
@@ -168,14 +173,18 @@ export const SignInMessage = ({
   title,
   line,
   actions,
+  role,
 }: {
   title: ReactNode;
   line: ReactNode;
   actions: ReactNode;
+  /** Announces the message at once, for one that replaces a working step. */
+  role?: "alert";
 }) => (
   <div
     className="flex w-full max-w-md flex-col items-center pt-(--auth-message) text-center"
-    role="alert"
+    data-slot="sign-in-message"
+    role={role}
   >
     <Heading level={1} variant="display">
       {title}
@@ -223,6 +232,7 @@ export const SignInPanelPending = ({
   redirectTo = "/",
   reserveInvitationHint = false,
   showHeading = true,
+  reason,
   singleSignOn,
   professionalUse = "panel",
 }: {
@@ -231,6 +241,8 @@ export const SignInPanelPending = ({
   redirectTo?: string;
   reserveInvitationHint?: boolean | undefined;
   showHeading?: boolean;
+  /** The quiet line under the title: why this page asks for a sign-in. */
+  reason?: ReactNode;
   singleSignOn: "offered" | "none";
   professionalUse?: "panel" | "frame";
 }) => {
@@ -264,7 +276,9 @@ export const SignInPanelPending = ({
                   id="auth.signInBeforeInvitation"
                   barClassName="w-52"
                 />
-              ) : undefined
+              ) : (
+                reason
+              )
             }
           />
         )

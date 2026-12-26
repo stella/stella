@@ -1859,7 +1859,7 @@
     ],
     "./orientation-gate": ["OrientationGate"],
     "./orientation-gate-face": ["OrientationGateFace"],
-    "./outcome-screen": ["OutcomeScreen"],
+    "./outcome-screen": ["OutcomeScreen", "useCloseTab"],
     "./outcome-screen-face": ["OutcomeScreenFace"],
     "./outline-rail": [
       "OUTLINE_CONTROL_MIN_SIZE",
@@ -2528,7 +2528,13 @@
     "LandingRowIcon.tone": ["matter", "muted"],
     "ListGroupTitle.tone": ["default", "destructive"],
     "ListItem.layout": ["inline", "wrap"],
-    "ListItem.surface": ["chosen", "current", "plain", "pressable"],
+    "ListItem.surface": [
+      "chosen",
+      "current",
+      "plain",
+      "pressable",
+      "unavailable"
+    ],
     "ListItemDescription.variant": ["code", "paragraph", "text"],
     "ListItemMedia.variant": ["icon", "initial"],
     "ListItemSkeleton.trailing": ["text"],

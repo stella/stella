@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Uzyskany dostęp",
-    "accessReadSearch": "Dostęp do odczytu i wyszukiwania",
     "approve": "Zatwierdź",
     "codeLabel": "Wprowadź kod wyświetlony przez Twojego agenta",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Odczyt i wyszukiwanie",
     "connectedDescription": "Wróć do swojego agenta, aby kontynuować.",
     "connectedTitle": "Twój agent jest połączony",
-    "description": "Agent AI prosi o dostęp do Twojego obszaru roboczego stella w Twoim imieniu. Zatwierdź tylko wtedy, gdy sam to rozpocząłeś.",
+    "description": "stella nie zna nazwy tej aplikacji. Zatwierdź tylko kod wygenerowany na Twoje żądanie.",
     "error": "Coś poszło nie tak. Spróbuj ponownie.",
     "errorExpired": "To żądanie wygasło. Rozpocznij połączenie ponownie ze swojego agenta.",
     "errorInvalid": "Ten kod wygląda na nieprawidłowy. Sprawdź go i spróbuj ponownie.",

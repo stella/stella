@@ -97,26 +97,26 @@ const UnsubscribeQuestionForLink = ({ token }: { token: string | null }) => {
           onClick={() => {
             turnOff("kind");
           }}
+          size="lg"
         >
           {t("confirmAction")}
         </Button>
       }
       secondaryAction={
         <Button
-          className="w-full"
           disabled={unsubscribe.isPending}
           disabledReason={rootT("common.saving")}
           onClick={() => {
             turnOff("all");
           }}
-          variant="outline"
+          variant="ghost"
         >
           {t("confirmAllAction")}
         </Button>
       }
       settingsLink={
         <Link
-          className={cn(buttonVariants({ variant: "ghost" }), "w-full")}
+          className={cn(buttonVariants({ variant: "ghost" }))}
           to="/settings/account/notifications"
         >
           {rootT("capabilityActions.openSettings")}

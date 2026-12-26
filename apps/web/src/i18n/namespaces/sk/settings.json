@@ -67,7 +67,7 @@
     "changeInSettings": "Prihláste sa do aplikácie stella a zmeňte nastavenia e-mailov.",
     "confirmAction": "Vypnúť tieto e-maily",
     "confirmAllAction": "Vypnúť všetky e-maily",
-    "confirmBody": "Vypnite e-maily pre tento druh oznámení alebo všetky e-maily s oznámeniami od aplikácie stella. Znova ich môžete zapnúť v nastaveniach.",
+    "confirmBody": "E-maily pre tento druh oznámení prestanú chodiť. Znova ich môžete zapnúť v nastaveniach.",
     "confirmTitle": "Prestať posielať tieto e-maily?",
     "doneAllBody": "Už vám nebudú chodiť e-maily s oznámeniami od aplikácie stella. Znova ich môžete zapnúť v nastaveniach.",
     "doneKindBody": "Už vám nebudú chodiť e-maily pre: {kind}. Znova ich môžete zapnúť v nastaveniach aplikácie stella.",

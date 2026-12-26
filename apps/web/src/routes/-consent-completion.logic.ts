@@ -16,6 +16,8 @@ type ConsentAllowOptions<TSession, TError> = {
   clientInfoFailed: boolean;
   /** The organization does not let this member connect the app. */
   aiClientRefused: boolean;
+  /** The page names the organization the app will work in. */
+  organizationKnown: boolean;
   session: QueryView<TSession, TError>;
 };
 
@@ -28,11 +30,13 @@ export const isConsentAllowDisabled = <TSession, TError>({
   clientInfoLoaded,
   clientInfoFailed,
   aiClientRefused,
+  organizationKnown,
   session,
 }: ConsentAllowOptions<TSession, TError>): boolean =>
   clientInfoFailed ||
   !clientInfoLoaded ||
   aiClientRefused ||
+  !organizationKnown ||
   queryViewError(session) !== undefined;
 
 type ConsentCompletionOptions = {

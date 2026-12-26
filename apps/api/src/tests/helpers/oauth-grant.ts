@@ -239,39 +239,44 @@ export const continueOAuthClient = async (
 type ConsentOptions = {
   browser: Pick<HumanBrowser, "cookieHeader">;
   consentPage: URL;
+  /** The scopes the person leaves on; every requested one when left out. */
+  scopes?: readonly string[];
 };
 
-/** Accept on the consent page the provider sent the browser to; the redirect carries the code. */
-export const consentOAuthClient = async ({
+/** The consent page's accepting answer; returns the raw response. */
+export const requestOAuthConsent = async ({
   browser,
   consentPage,
-}: ConsentOptions): Promise<URL> => {
+  scopes,
+}: ConsentOptions): Promise<Response> => {
   if (consentPage.pathname !== OAUTH_CONSENT_PAGE_PATH) {
     panic(`expected the consent page, got ${consentPage.pathname}`);
   }
   const signedQuery = readSignedQuery(consentPage);
   const address = testClientAddress();
-  const consented = await readJson(
-    await sendAuthRequest(
-      getAuth(),
-      new Request(getAuthEndpointUrl("oauth2/consent"), {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          cookie: browser.cookieHeader(),
-          "x-forwarded-for": address,
-          [AUTH_CLIENT_ADDRESS_HEADER]: address,
-        },
-        body: JSON.stringify({
-          accept: true,
-          oauth_query: signedQuery,
-        }),
+  return await sendAuthRequest(
+    getAuth(),
+    new Request(getAuthEndpointUrl("oauth2/consent"), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: browser.cookieHeader(),
+        "x-forwarded-for": address,
+        [AUTH_CLIENT_ADDRESS_HEADER]: address,
+      },
+      body: JSON.stringify({
+        accept: true,
+        oauth_query: signedQuery,
+        ...(scopes === undefined ? {} : { scope: scopes.join(" ") }),
       }),
-    ),
-    redirectSchema,
+    }),
   );
-  return new URL(consented.url);
 };
+
+/** Accept on the consent page the provider sent the browser to; the redirect carries the code. */
+export const consentOAuthClient = async (
+  options: ConsentOptions,
+): Promise<URL> => await readOAuthRedirect(await requestOAuthConsent(options));
 
 type ConsentAndExchangeOptions = ConsentOptions & {
   client: RegisteredOAuthClient;
@@ -287,11 +292,16 @@ export const consentAndExchange = async ({
   codeVerifier,
   consentPage,
   redirectUri = REDIRECT_URI,
+  scopes,
 }: ConsentAndExchangeOptions): Promise<OAuthGrant> =>
   await exchangeOAuthCode({
     client,
     codeVerifier,
-    redirect: await consentOAuthClient({ browser, consentPage }),
+    redirect: await consentOAuthClient({
+      browser,
+      consentPage,
+      ...(scopes === undefined ? {} : { scopes }),
+    }),
     redirectUri,
   });
 

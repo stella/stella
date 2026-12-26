@@ -30,8 +30,8 @@ const consentHrefFor = (scope: string) => {
   });
   return `/consent#${getOauthHashFragment(query.toString())}`;
 };
-const consentBody = '[data-slot="consent-card"]';
-const decisionBar = '[data-slot="consent-decision-bar"]';
+const consentBody = '[data-slot="consent-step"]';
+const decisionBar = '[data-slot="consent-decision"]';
 const onboarding = '[data-slot="onboarding-layout"]';
 
 const consent = {
@@ -39,7 +39,7 @@ const consent = {
   href: consentHrefFor(commonScopes),
   variant: "common permissions",
   landmarks: [consentBody, `${consentBody} h1`, decisionBar],
-  loaded: '[data-slot="unverified-client-mark"]',
+  loaded: '[data-slot="permission-row"]',
   waitOn: "/api/auth/oauth2/consent-info",
 } as const;
 

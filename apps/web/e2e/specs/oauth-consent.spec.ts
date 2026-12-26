@@ -443,12 +443,11 @@ test("organization picker names the signed-in account and switches it without lo
     page.getByText("Select an organization", { exact: true }),
   ).toBeVisible();
 
-  const account = page.getByRole("definition").filter({ hasText: email ?? "" });
+  await expect(page.getByText(/^Signed in as /u)).toBeVisible();
   await expect(
-    page.getByRole("term").filter({ hasText: "Account" }),
+    page.getByRole("main").getByText(email ?? "", { exact: true }),
   ).toBeVisible();
-  await expect(account).toBeVisible();
-  await account.getByRole("button", { name: "Use another account" }).click();
+  await page.getByRole("button", { name: "Use another account" }).click();
 
   await expect(page).toHaveURL(
     (url) =>
@@ -545,9 +544,7 @@ test("a client asking for account selection gets the organization step with the 
     page.getByText("Select an organization", { exact: true }),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
   await expect(page).toHaveURL((url) => url.pathname === "/auth/organization");
-  await expect(
-    page.getByRole("term").filter({ hasText: "Account" }),
-  ).toBeVisible();
+  await expect(page.getByText(/^Signed in as /u)).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Use another account" }),
   ).toBeVisible();
