@@ -198,8 +198,8 @@ const CountryMenu = ({
       </MenuTrigger>
       <MenuPopup>
         <MenuRadioGroup
-          onValueChange={(value: unknown) => {
-            if (typeof value === "string" && value !== country) {
+          onValueChange={(value) => {
+            if (value !== country) {
               onCountryChange(value);
             }
           }}
