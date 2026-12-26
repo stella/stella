@@ -31,7 +31,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
-import { databaseContent } from "@/api/tests/helpers/database-content";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -305,36 +305,39 @@ test("every mounted route refuses a page that shows another member than the sess
     }
   };
 
-  const before = await databaseContent(db);
   const leftPage = { userId, organizationId: left };
   expect(organizationSessionRoutes.map(routeName).toSorted()).toEqual([
     "GET /v1/auth/sso/organization-providers",
     "GET /v1/me/two-factor-requirement",
     "POST /v1/ai-config/validate-provider",
   ]);
-  await expectPageRefused([...organizationSessionRoutes, ...memberRoutes], {
-    cookie,
-    page: leftPage,
+  const { changes } = await changedRows(db, {
+    act: async () => {
+      await expectPageRefused([...organizationSessionRoutes, ...memberRoutes], {
+        cookie,
+        page: leftPage,
+      });
+      await expectPageRefused(matterRoutes, {
+        cookie,
+        workspaceId,
+        page: leftPage,
+      });
+      const strangerPage = {
+        userId: stranger.owner.userId,
+        organizationId: open,
+      };
+      await expectPageRefused([...sessionRoutes, ...memberRoutes], {
+        cookie,
+        page: strangerPage,
+      });
+      await expectPageRefused(matterRoutes, {
+        cookie,
+        workspaceId,
+        page: strangerPage,
+      });
+    },
   });
-  await expectPageRefused(matterRoutes, {
-    cookie,
-    workspaceId,
-    page: leftPage,
-  });
-  const strangerPage = {
-    userId: stranger.owner.userId,
-    organizationId: open,
-  };
-  await expectPageRefused([...sessionRoutes, ...memberRoutes], {
-    cookie,
-    page: strangerPage,
-  });
-  await expectPageRefused(matterRoutes, {
-    cookie,
-    workspaceId,
-    page: strangerPage,
-  });
-  expect(await databaseContent(db)).toEqual(before);
+  expect(changes).toEqual({});
 
   // Any other account route acts on no organization, and a page outside any
   // names its user only.
@@ -396,10 +399,13 @@ test.each(Object.entries(sessionEndings))(
     await admitted(cookie);
     await end({ device, otherDevice });
 
-    const before = await databaseContent(db);
-    await expectRefusal(accountRoutes, { cookie }, 401);
-    await expectRefusal(matterRoutes, { cookie, workspaceId }, 401);
-    expect(await databaseContent(db)).toEqual(before);
+    const { changes } = await changedRows(db, {
+      act: async () => {
+        await expectRefusal(accountRoutes, { cookie }, 401);
+        await expectRefusal(matterRoutes, { cookie, workspaceId }, 401);
+      },
+    });
+    expect(changes).toEqual({});
 
     await admitted(otherDevice.cookieHeader());
   },

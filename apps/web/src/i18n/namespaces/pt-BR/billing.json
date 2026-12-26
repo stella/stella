@@ -143,6 +143,7 @@
       "durationSummary": "Trabalhado {elapsed} · {billedMinutes} min faturados",
       "matterInaccessible": "Escolha um caso ao qual você tenha acesso.",
       "narrativeRequired": "Adicione uma descrição antes de confirmar o tempo.",
+      "originalEntryChanged": "O lançamento de tempo vinculado a este cronômetro foi alterado. Revise esse lançamento e depois descarte o cronômetro.",
       "pause": "Pausar",
       "periodLocked": "Este mês está bloqueado. Peça a um administrador para desbloqueá-lo.",
       "resume": "Retomar",

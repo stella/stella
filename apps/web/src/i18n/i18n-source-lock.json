@@ -742,6 +742,7 @@
   "billing.globalTimer.durationSummary": "Worked {elapsed} · {billedMinutes} min billed",
   "billing.globalTimer.matterInaccessible": "Choose a matter you can access.",
   "billing.globalTimer.narrativeRequired": "Add a description before confirming time.",
+  "billing.globalTimer.originalEntryChanged": "The time entry linked to this timer has changed. Review that entry, then discard the timer.",
   "billing.globalTimer.pause": "Pause",
   "billing.globalTimer.periodLocked": "This month is locked. Ask an administrator to unlock it.",
   "billing.globalTimer.resume": "Resume",

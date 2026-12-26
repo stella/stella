@@ -59,6 +59,8 @@ export const commentMentionWork = defineOwedWork(
           entityType: "entity",
           entityId: comment.itemEntityId,
           workspaceId,
+          // Read from the former list comments, not from `comments`.
+          commentId: null,
           organizationId: owed.organizationId,
           userId: mentioned,
           idempotencyKey: `mention:${commentId}`,

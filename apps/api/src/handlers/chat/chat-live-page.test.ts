@@ -395,14 +395,17 @@ const cloudResponseChunks = function* (
 const ANSWER_ID = toSafeId<"chatMessage">(
   "018f0000-0000-7000-8000-0000000000ae",
 );
-const APPROVAL_ID = "approval-remove";
+const REMOVE_CALL_ID = "call-remove";
+// The id the chat engine gives the approval of this call. A decision under
+// an id it did not make leaves the call waiting.
+const APPROVAL_ID = `approval_${REMOVE_CALL_ID}`;
 const ASKED = "I would remove the draft. ";
 const remove = toolDefinition({
   name: "mcp__external__remove",
   description: "Remove a draft.",
   inputSchema: toTanStackToolSchema(v.strictObject({})),
   needsApproval: true,
-}).server(async () => await Promise.resolve({ removed: true }));
+});
 
 /** An answer that wrote on after the call it asks the member about. */
 const askingAnswer = (decision?: Decision) =>
@@ -412,7 +415,7 @@ const askingAnswer = (decision?: Decision) =>
     parts: [
       {
         type: "tool-call",
-        id: "call-remove",
+        id: REMOVE_CALL_ID,
         name: remove.name,
         arguments: "{}",
         input: {},
@@ -435,6 +438,7 @@ const cloudTurn = async (
 ): Promise<Turn> => {
   const responses = cloudResponses(moves);
   let asked = 0;
+  let removals = 0;
   const adapter = withProviderStreamContract({
     ...scriptedAdapterBase,
     async *chatStream({ runId, threadId }) {
@@ -484,7 +488,13 @@ const cloudTurn = async (
           messages: initialMessages,
           workspaceIds: [],
         }),
-        tools: [lookup, remove],
+        tools: [
+          lookup,
+          remove.server(async () => {
+            removals += 1;
+            return await Promise.resolve({ removed: true });
+          }),
+        ],
       }),
       () => {
         settled.push({
@@ -498,6 +508,9 @@ const cloudTurn = async (
   })) {
     log.push(chunk);
   }
+  // The turn goes on past the decision, and only an approved call runs.
+  expect(asked).toBe(responses.length);
+  expect(removals).toBe(decision?.approved === true ? 1 : 0);
   return {
     ...(decision === undefined ? {} : { decision }),
     log,

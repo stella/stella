@@ -143,6 +143,7 @@
       "durationSummary": "Trabajado {elapsed} · {billedMinutes} min facturados",
       "matterInaccessible": "Elige un asunto al que tengas acceso.",
       "narrativeRequired": "Añade una descripción antes de confirmar el tiempo.",
+      "originalEntryChanged": "El registro de tiempo vinculado a este temporizador ha cambiado. Revisa ese registro y luego descarta el temporizador.",
       "pause": "Pausar",
       "periodLocked": "Este mes está bloqueado. Pide a un administrador que lo desbloquee.",
       "resume": "Reanudar",
