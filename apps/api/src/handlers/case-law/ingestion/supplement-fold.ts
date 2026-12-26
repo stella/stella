@@ -34,6 +34,7 @@ import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipel
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
 import type {
+  ProcessSupplementResult,
   SupplementDisposition,
   SupplementStoredRawReader,
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
@@ -218,6 +219,32 @@ const selectFoldPage = async ({
 
 type FoldRow = Awaited<ReturnType<typeof selectFoldPage>>[number];
 
+const foldPlacementOutcome = (
+  placed: ProcessSupplementResult,
+  rowId: SafeId<"caseLawDecision">,
+): { outcome: SupplementFoldOutcome; detail?: string | undefined } => {
+  switch (placed.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return foldOutcomeOf(placed.disposition);
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return {
+        outcome: SUPPLEMENT_FOLD_OUTCOME.RETRYABLE,
+        detail: placed.reason,
+      };
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+      return {
+        outcome: SUPPLEMENT_FOLD_OUTCOME.REJECTED,
+        detail:
+          placed.retired === true
+            ? `decision ${placed.sourceDocumentId || rowId} is retired into an alias`
+            : `identity conflict on ${placed.sourceDocumentId}`,
+      };
+    default:
+      placed satisfies never;
+      return panic("Unhandled supplement placement status");
+  }
+};
+
 export const foldStoredSupplements = async ({
   scopedDb,
   sourceId,
@@ -354,15 +381,10 @@ export const foldStoredSupplements = async ({
     if (placement.isErr()) {
       return placement;
     }
-    const placed = placement.value;
-    if (placed.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-      return Result.ok({
-        ...base,
-        outcome: SUPPLEMENT_FOLD_OUTCOME.RETRYABLE,
-        detail: placed.reason,
-      });
-    }
-    return Result.ok({ ...base, ...foldOutcomeOf(placed.disposition) });
+    return Result.ok({
+      ...base,
+      ...foldPlacementOutcome(placement.value, row.id),
+    });
   };
 
   let cursor = after;

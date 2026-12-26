@@ -595,15 +595,20 @@ const refreshStoredRow = async ({
   if (written.isErr()) {
     return { type: "terminal", outcome: "write-rejected", ...extra };
   }
-  return {
-    type: "terminal",
-    outcome:
-      written.value.status === PROCESS_DECISION_STATUS.RETRYABLE ||
-      !written.value.inserted
-        ? "write-rejected"
-        : "refreshed",
-    ...extra,
-  };
+  const writtenOutcome = written.value;
+  switch (writtenOutcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return {
+        type: "terminal",
+        outcome: writtenOutcome.inserted ? "refreshed" : "write-rejected",
+        ...extra,
+      };
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return { type: "terminal", outcome: "write-rejected", ...extra };
+    default:
+      writtenOutcome satisfies never;
+      return panic("Unhandled decision write status");
+  }
 };
 
 const validateRunOptions = ({

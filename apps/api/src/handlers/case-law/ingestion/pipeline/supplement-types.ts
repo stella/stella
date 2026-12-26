@@ -9,6 +9,7 @@ import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestio
 import type {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
+  StoredIdentityConflictResult,
   SUPPLEMENT_RETRY_REASON,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion/supplement-absorption";
@@ -97,7 +98,8 @@ export type ProcessSupplementResult =
       reason:
         | (typeof PROCESS_DECISION_RETRY_REASON)[keyof typeof PROCESS_DECISION_RETRY_REASON]
         | (typeof SUPPLEMENT_RETRY_REASON)[keyof typeof SUPPLEMENT_RETRY_REASON];
-    };
+    }
+  | StoredIdentityConflictResult;
 
 export type SupplementStoredRawReader = (
   key: string,

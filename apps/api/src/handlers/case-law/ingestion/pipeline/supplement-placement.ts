@@ -527,8 +527,15 @@ export const keepSupplementStandalone = async (
   if (written.isErr()) {
     return written;
   }
-  if (written.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-    return Result.ok(written.value);
+  const writtenOutcome = written.value;
+  switch (writtenOutcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      break;
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return Result.ok(writtenOutcome);
+    default:
+      writtenOutcome satisfies never;
+      return panic("Unhandled decision write status");
   }
   // Standalone, the supplement is its own row's: that row stored the
   // payload under its prefix, and the supplement names the same object.

@@ -117,8 +117,19 @@ const leaveFormerHolder = async (
   if (rewritten.isErr()) {
     return rewritten;
   }
-  if (rewritten.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-    return Result.ok(rewritten.value);
+  const rewrittenOutcome = rewritten.value;
+  switch (rewrittenOutcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      break;
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+      // The former holder was not rewritten; leave the supplement attached
+      // where it is rather than detaching it from a judgment that still holds
+      // its text.
+      return Result.ok(rewrittenOutcome);
+    default:
+      rewrittenOutcome satisfies never;
+      return panic("Unhandled stored decision status");
   }
   // The rewrite parks a supplement it leaves out; one still naming the
   // former holder is detached here.
@@ -385,8 +396,16 @@ export const processSupplement = async (
   if (written.isErr()) {
     return written;
   }
-  if (written.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-    return Result.ok(written.value);
+  const writtenOutcome = written.value;
+  switch (writtenOutcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      break;
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+      return Result.ok(writtenOutcome);
+    default:
+      writtenOutcome satisfies never;
+      return panic("Unhandled stored decision status");
   }
 
   const after = (

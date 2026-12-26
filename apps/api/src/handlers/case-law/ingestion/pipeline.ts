@@ -1417,9 +1417,32 @@ const runScopedIngestionPipeline = async ({
         });
         continue;
       }
-      if (placed.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-        await flushIngestionFailures(failures);
-        return `Supplement ${supplement.document.sourceDocumentId} not placed (${placed.value.reason}); cursor held for retry`;
+      const placedOutcome = placed.value;
+      switch (placedOutcome.status) {
+        case PROCESS_DECISION_STATUS.COMPLETE:
+          break;
+        case PROCESS_DECISION_STATUS.RETRYABLE:
+          await flushIngestionFailures(failures);
+          return `Supplement ${supplement.document.sourceDocumentId} not placed (${placedOutcome.reason}); cursor held for retry`;
+        case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+          failures.push({
+            sourceId: source.id,
+            caseNumber: supplement.document.caseNumber,
+            language: supplement.document.language,
+            errorType: "IDENTITY_CONFLICT",
+            errorMessage: (placedOutcome.retired
+              ? `Supplement ${supplement.document.sourceDocumentId} judgment is retired into an alias`
+              : `Supplement ${supplement.document.sourceDocumentId} judgment has an identity conflict on ${placedOutcome.sourceDocumentId}`
+            ).slice(0, 2048),
+            cursor,
+            ...ingestionFailureRecordIdentity({
+              sourceDocumentId: supplement.document.sourceDocumentId,
+            }),
+          });
+          break;
+        default:
+          placedOutcome satisfies never;
+          return panic("Unhandled supplement placement status");
       }
     }
     return await flushIngestionFailures(failures);

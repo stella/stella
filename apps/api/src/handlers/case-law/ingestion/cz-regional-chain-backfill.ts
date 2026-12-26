@@ -98,6 +98,8 @@ export type CzRegionalChainBackfillReport = {
   unreadable: number;
   /** Rows the publisher did not answer for; a later run asks again. */
   deferred: number;
+  /** Rows refused because another decision already holds the adopted id. */
+  identityConflicts: number;
   requestsSpent: number;
 };
 
@@ -234,6 +236,7 @@ export const runCzRegionalChainBackfill = async ({
     applied: 0,
     unreadable: 0,
     deferred: 0,
+    identityConflicts: 0,
     requestsSpent: 0,
   };
 
