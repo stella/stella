@@ -10,6 +10,7 @@ import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-sav
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { getDisplayName } from "@/lib/get-display-name";
 
+import type { FolioCollaborationRoomState } from "./folio-collaboration-lifecycle";
 import { useCollaborationVersionPublisher } from "./use-collaboration-version-publisher";
 import { useFolioCollaborationRoom } from "./use-folio-collaboration-room";
 
@@ -37,6 +38,24 @@ type CollaborationRequestState =
 export type DocxBrowserCollaboration = ReturnType<
   typeof useDocxBrowserCollaboration
 >;
+
+const takesRoomEdits = ({
+  status,
+}: Pick<FolioCollaborationRoomState, "status">): boolean => {
+  switch (status) {
+    case "synced":
+    case "reconnecting":
+      return true;
+    case "connecting":
+    case "kept":
+    case "readOnly":
+    case "unavailable":
+      return false;
+    default:
+      status satisfies never;
+      return panic("Unhandled collaboration room status");
+  }
+};
 
 /**
  * The collaboration room this editor joins: whether it is requested, the
@@ -84,22 +103,23 @@ export const useDocxBrowserCollaboration = ({
   const currentUser = useMaybeAuthenticatedUser();
   const collaborationEnabled =
     env.VITE_FEATURE_FOLIO_COLLAB && env.VITE_COLLAB_URL !== undefined;
-  const collaborationState = useFolioCollaborationRoom({
-    enabled: collaborationEnabled && requested && canUnlock,
-    hasSessionChangesRef,
-    entityId,
-    propertyId,
-    user: currentUser
-      ? {
-          id: currentUser.id,
-          image: currentUser.image ?? null,
-          name:
-            getDisplayName(currentUser.name, currentUser.email) ??
-            currentUser.email,
-        }
-      : null,
-    workspaceId,
-  });
+  const { hasUnsentText, state: collaborationState } =
+    useFolioCollaborationRoom({
+      enabled: collaborationEnabled && requested && canUnlock,
+      hasSessionChangesRef,
+      entityId,
+      propertyId,
+      user: currentUser
+        ? {
+            id: currentUser.id,
+            image: currentUser.image ?? null,
+            name:
+              getDisplayName(currentUser.name, currentUser.email) ??
+              currentUser.email,
+          }
+        : null,
+      workspaceId,
+    });
   const collaborationSession = collaborationState.room;
   const cancelCollaboration = () => {
     setRequestState((previous) =>
@@ -115,7 +135,11 @@ export const useDocxBrowserCollaboration = ({
         : { status: "requested", targetKey },
     );
   };
+  // A room held for its unsent text can outlast the right to edit it.
+  const canEditCollaboratively =
+    canUnlock && takesRoomEdits(collaborationState);
   const publishCollaborationVersion = useCollaborationVersionPublisher({
+    canEditCollaboratively,
     userId: currentUser?.id ?? null,
     collaborationSession,
     collaborationStatus: collaborationState.status,
@@ -133,8 +157,8 @@ export const useDocxBrowserCollaboration = ({
     collaborationEnabled,
     collaborationSession,
     collaborationState,
-    canEditCollaboratively:
-      collaborationSession !== null && collaborationState.status !== "readOnly",
+    hasUnsentText,
+    canEditCollaboratively,
     isCollaborativeEditing: collaborationSession !== null,
     // The published version shows before its push starts.
     publishCollaborationVersion: holdingSharepointSave(

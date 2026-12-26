@@ -120,12 +120,14 @@ const Editor = ({
   editor,
   leave,
   onClose,
+  onSaved,
   sessionRef,
   setAutosaveStatus,
 }: {
   editor: SnapshotEditor | null;
   leave: () => Promise<boolean>;
   onClose: () => void;
+  onSaved: ((fieldId: string) => void) | undefined;
   sessionRef: Ref<EditSession>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
 }) => {
@@ -139,7 +141,7 @@ const Editor = ({
     fieldId: "019a0000-0000-7000-8000-000000000006",
     finalizedBufferRef: { current: null },
     onClose,
-    onSaved: undefined,
+    onSaved,
     optimisticPreviewRef: { current: null },
     preservedLoadedBufferRef: { current: null },
     previewFile: null,
@@ -244,6 +246,7 @@ const mount = (
     heldSuggestions?: { id: string; appliedMode: "direct" }[];
   },
   editor: SnapshotEditor | null = null,
+  onSaved?: (fieldId: string) => void,
 ) => {
   const checkpoints: Request[] = [];
   // Answers taken from here first; an error stands for a reply that was lost.
@@ -396,6 +399,7 @@ const mount = (
               editor={editor}
               leave={leave}
               onClose={onClose}
+              onSaved={onSaved}
               sessionRef={sessionRef}
               setAutosaveStatus={(status) => {
                 autosaveStatuses.push(status);
@@ -510,6 +514,33 @@ test("a late save cannot push to SharePoint after an organization switch", async
   expect(server.onClose).toHaveBeenCalledTimes(1);
   expect(server.pushes).toEqual([]);
 });
+
+test.each([
+  { name: "a new version", answer: FINALIZED, saved: 1, closed: 0 },
+  {
+    name: "no changes",
+    answer: { outcome: "no_changes" } as const,
+    saved: 0,
+    closed: 1,
+  },
+])(
+  "an edit that ends in $name is told once",
+  async ({ answer, saved, closed }) => {
+    const onSaved = mock((_fieldId: string) => {});
+    const server = mount(answer, undefined, null, onSaved);
+    const session = await server.opened();
+
+    await act(async () => {
+      expect(await session().finalize()).toBe(true);
+    });
+    await settled(server);
+
+    expect(onSaved.mock.calls).toEqual(
+      Array.from({ length: saved }, () => [FINALIZED.fieldId]),
+    );
+    expect(server.onClose).toHaveBeenCalledTimes(closed);
+  },
+);
 
 test("a save with no changes writes nothing to SharePoint", async () => {
   const server = mount({ outcome: "no_changes" });

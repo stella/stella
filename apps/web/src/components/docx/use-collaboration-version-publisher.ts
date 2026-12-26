@@ -103,6 +103,8 @@ const prepareCollaborationPublication = async ({
 };
 
 type UseCollaborationVersionPublisherOptions = {
+  /** Whether this person may change the room, so publish it as well. */
+  canEditCollaboratively: boolean;
   userId: string | null;
   collaborationSession: FolioCollaborationRoom | null;
   collaborationStatus: FolioCollaborationRoomState["status"];
@@ -120,6 +122,7 @@ type UseCollaborationVersionPublisherOptions = {
  * so a retry does not mint a second checkpoint of the same state.
  */
 export const useCollaborationVersionPublisher = ({
+  canEditCollaboratively,
   userId,
   collaborationSession,
   collaborationStatus,
@@ -136,6 +139,7 @@ export const useCollaborationVersionPublisher = ({
   const isPublishingCollaborationVersionRef = useRef(false);
   const publishCollaborationVersion = async () => {
     if (
+      !canEditCollaboratively ||
       userId === null ||
       collaborationSession === null ||
       collaborationStatus !== "synced" ||

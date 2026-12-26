@@ -11,6 +11,16 @@ export type FolioCollaborationRoom = {
   generation: number;
   getDocumentMutationRevision: () => number;
   getLocalMutationRevision: () => number;
+  /**
+   * Leaves a kept document for the current version. It stays on screen when
+   * the version cannot be joined, and the person is told.
+   */
+  openCurrentVersion: () => Promise<void>;
+  /**
+   * The person gives the text only this editor has up: from here the document
+   * goes as soon as nothing asks for its room.
+   */
+  releaseUnsentText: () => void;
   roomId: string;
   seedDocumentBuffer: ArrayBuffer;
 };
@@ -21,10 +31,22 @@ type FolioCollaborationFlush = {
   snapshotRevision: number;
 };
 
+/**
+ * Why a document stays on screen after its room is gone:
+ * - `newerVersion`: the room started over from another version.
+ * - `stopped`: this editor can no longer follow the room.
+ */
+export type KeptDocumentReason = "newerVersion" | "stopped";
+
 export type FolioCollaborationRoomState =
   | { status: "synced"; room: FolioCollaborationRoom }
   | { status: "reconnecting"; room: FolioCollaborationRoom }
   | { status: "readOnly"; room: FolioCollaborationRoom }
+  | {
+      status: "kept";
+      reason: KeptDocumentReason;
+      room: FolioCollaborationRoom;
+    }
   | { status: "connecting"; room: null }
   | { status: "unavailable"; room: null; message: string | null };
 
@@ -39,6 +61,9 @@ type RoomAccess = "editable" | "readOnly";
 /** The room takes no edits until the server holds its pristine first state. */
 type SeedReceipt = "pending" | "submitted" | "acknowledged";
 
+/** Whether the room confirmed every edit made here. */
+type LocalEdits = "confirmed" | "unconfirmed";
+
 /**
  * A room the server has not accepted this connection to. What the connection
  * may do there is unknown, so there is no access to read.
@@ -51,11 +76,12 @@ type UngrantedSession = {
 };
 
 /**
- * A room the server granted access to. Both facts hold beside the phase and
+ * A room the server granted access to. These facts hold beside the phase and
  * keep their value while the connection drops and returns.
  */
 type GrantedSession = {
   access: RoomAccess;
+  edits: LocalEdits;
   room: FolioCollaborationRoom;
   seedReceipt: SeedReceipt;
 };
@@ -91,6 +117,17 @@ export type RoomLifecycle =
   | { phase: "preparing" }
   | LivePhase
   | RejoiningPhase
+  /**
+   * The connection is over, and the document stays readable with whatever was
+   * never sent. Only the person leaves it, for the current version.
+   */
+  | {
+      phase: "kept";
+      reason: KeptDocumentReason;
+      room: FolioCollaborationRoom;
+    }
+  /** Terminal: another connection opens the room's current version. */
+  | { phase: "replaced" }
   /** Terminal: the last document stays readable, and nothing changes it. */
   | { phase: "viewOnly"; room: FolioCollaborationRoom }
   /** Terminal: the room failed and this connection never returns to it. */
@@ -117,6 +154,7 @@ export type RoomLifecycleEvent =
   /** The provider would open a new socket if it were asked to. */
   | { type: "socketClosed" }
   | { type: "accessRevoked" }
+  | { type: "editsChanged"; edits: LocalEdits }
   | { type: "seedSubmitted" }
   | { type: "seedAcknowledged" }
   | { type: "rejoinRequired"; socket: RoomSocket }
@@ -124,6 +162,12 @@ export type RoomLifecycleEvent =
   | { type: "rejoinFailed"; message: string }
   /** The room as it was: the server seeded it, or it would be a new one. */
   | { type: "rejoined" }
+  /** The join answered with a room that starts over from another version. */
+  | { type: "roomReplaced" }
+  /** The person asked for the current version, and it can be joined. */
+  | { type: "currentVersionOpened" }
+  /** The room's journal cannot be read, so nothing more is confirmed. */
+  | { type: "journalUnreadable"; message: string }
   | { type: "failed"; message: string }
   | { type: "disposed" };
 
@@ -167,7 +211,7 @@ const grantAccess = (state: LivePhase, access: RoomAccess): LivePhase => {
       const { contents, room, seedReceipt } = state.session;
       return {
         phase: contents === "held" ? "synced" : "authenticated",
-        session: { access, room, seedReceipt },
+        session: { access, edits: "confirmed", room, seedReceipt },
       };
     }
     case "authenticated":
@@ -179,6 +223,7 @@ const grantAccess = (state: LivePhase, access: RoomAccess): LivePhase => {
             phase: state.phase,
             session: {
               access,
+              edits: state.session.edits,
               room: state.session.room,
               seedReceipt: state.session.seedReceipt,
             },
@@ -256,10 +301,82 @@ const setSeedReceipt = (
         phase: state.phase,
         session: {
           access: state.session.access,
+          edits: state.session.edits,
           room: state.session.room,
           seedReceipt,
         },
       };
+    default:
+      state satisfies never;
+      return panic("Unhandled collaboration room phase");
+  }
+};
+
+/** An editor that was never let in has made no edit. */
+const setEdits = (state: LivePhase, edits: LocalEdits): LivePhase => {
+  switch (state.phase) {
+    case "connecting":
+    case "refused":
+      return state;
+    case "authenticated":
+    case "reconnecting":
+    case "synced":
+      return state.session.edits === edits
+        ? state
+        : {
+            phase: state.phase,
+            session: {
+              access: state.session.access,
+              edits,
+              room: state.session.room,
+              seedReceipt: state.session.seedReceipt,
+            },
+          };
+    default:
+      state satisfies never;
+      return panic("Unhandled collaboration room phase");
+  }
+};
+
+const holdsUnconfirmedEdits = (state: LivePhase): boolean => {
+  switch (state.phase) {
+    case "connecting":
+    case "refused":
+      return false;
+    case "authenticated":
+    case "reconnecting":
+    case "synced":
+      return state.session.edits === "unconfirmed";
+    default:
+      state satisfies never;
+      return panic("Unhandled collaboration room phase");
+  }
+};
+
+/** A room that is gone takes no edits with it that it never confirmed. */
+const endRoom = (state: LivePhase, message: string): RoomLifecycle =>
+  holdsUnconfirmedEdits(state)
+    ? { phase: "kept", reason: "stopped", room: state.session.room }
+    : { phase: "ended", message };
+
+const replaceRoom = (state: LivePhase): RoomLifecycle =>
+  holdsUnconfirmedEdits(state)
+    ? { phase: "kept", reason: "newerVersion", room: state.session.room }
+    : { phase: "replaced" };
+
+/**
+ * What an unreadable journal says of the edits is unknown too, so a document
+ * on screen stays there whether or not any is known to be unconfirmed.
+ */
+const loseJournal = (state: LivePhase, message: string): RoomLifecycle => {
+  switch (state.phase) {
+    case "connecting":
+    case "refused":
+    case "authenticated":
+      return endRoom(state, message);
+    case "reconnecting":
+    case "synced":
+      return { phase: "kept", reason: "stopped", room: state.session.room };
     default:
       state satisfies never;
       return panic("Unhandled collaboration room phase");
@@ -310,9 +427,17 @@ const transitionPreparing = (
       }
     : state;
 
+/** What happens to an open room beyond its end. */
 type RoomEvent = Exclude<
   RoomLifecycleEvent,
-  { type: "opened" | "failed" | "disposed" }
+  {
+    type:
+      | "currentVersionOpened"
+      | "disposed"
+      | "failed"
+      | "journalUnreadable"
+      | "opened";
+  }
 >;
 
 /** What an event of the connection does to a room, joined again or not. */
@@ -331,6 +456,8 @@ const transitionLive = (
       return goOffline(state);
     case "accessRevoked":
       return revokeAccess(state);
+    case "editsChanged":
+      return setEdits(state, event.edits);
     case "seedSubmitted":
       return state.session.seedReceipt === "pending"
         ? setSeedReceipt(state, "submitted")
@@ -342,6 +469,7 @@ const transitionLive = (
     case "socketClosed":
     case "rejoinFailed":
     case "rejoined":
+    case "roomReplaced":
       return state;
     default:
       event satisfies never;
@@ -373,6 +501,8 @@ const transitionRejoining = (
       return state;
     case "rejoinFailed":
       return endRejoin(state.offline, event.message);
+    case "roomReplaced":
+      return replaceRoom(state.offline);
     case "rejoined": {
       const offline = goOffline(setSeedReceipt(state.offline, "acknowledged"));
       return state.awaits === "join"
@@ -399,6 +529,7 @@ const transitionRejoining = (
     case "synced":
     case "connectionLost":
     case "accessRevoked":
+    case "editsChanged":
     case "seedSubmitted":
     case "seedAcknowledged": {
       // The socket being closed may still deliver: its facts count, but the
@@ -425,33 +556,47 @@ export const transitionRoomLifecycle = (
   if (state.phase === "disposed" || event.type === "disposed") {
     return state.phase === "disposed" ? state : { phase: "disposed" };
   }
+  if (state.phase === "kept" && event.type === "currentVersionOpened") {
+    return { phase: "replaced" };
+  }
   if (isRoomOver(state)) {
     return state;
   }
-  if (event.type === "failed") {
-    return { phase: "ended", message: event.message };
-  }
   if (state.phase === "preparing") {
-    return transitionPreparing(state, event);
+    return event.type === "failed"
+      ? { phase: "ended", message: event.message }
+      : transitionPreparing(state, event);
+  }
+  const room = state.phase === "rejoining" ? state.offline : state;
+  if (event.type === "failed") {
+    return endRoom(room, event.message);
+  }
+  if (event.type === "journalUnreadable") {
+    return loseJournal(room, event.message);
   }
   if (event.type === "opened") {
     return panic("The collaboration room is already open");
+  }
+  if (event.type === "currentVersionOpened") {
+    return state;
   }
   return state.phase === "rejoining"
     ? transitionRejoining(state, event)
     : transitionLive(state, event);
 };
 
-type TerminalPhase = Extract<
+type OverPhase = Extract<
   RoomLifecycle,
-  { phase: "disposed" | "ended" | "viewOnly" }
+  { phase: "disposed" | "ended" | "kept" | "replaced" | "viewOnly" }
 >;
 
 /** Whether the connection is over for good. */
-export const isRoomOver = (state: RoomLifecycle): state is TerminalPhase => {
+export const isRoomOver = (state: RoomLifecycle): state is OverPhase => {
   switch (state.phase) {
     case "disposed":
     case "ended":
+    case "kept":
+    case "replaced":
     case "viewOnly":
       return true;
     case "preparing":
@@ -461,6 +606,34 @@ export const isRoomOver = (state: RoomLifecycle): state is TerminalPhase => {
     case "synced":
     case "reconnecting":
     case "rejoining":
+      return false;
+    default:
+      state satisfies never;
+      return panic("Unhandled collaboration room phase");
+  }
+};
+
+/**
+ * Whether the document may hold text only this editor has. Such a room is
+ * left by the person, never because whatever asked for it stopped asking.
+ */
+export const holdsUnsentText = (state: RoomLifecycle): boolean => {
+  switch (state.phase) {
+    case "connecting":
+    case "refused":
+    case "authenticated":
+    case "synced":
+    case "reconnecting":
+      return holdsUnconfirmedEdits(state);
+    case "rejoining":
+      return holdsUnconfirmedEdits(state.offline);
+    case "kept":
+      return true;
+    case "preparing":
+    case "replaced":
+    case "viewOnly":
+    case "ended":
+    case "disposed":
       return false;
     default:
       state satisfies never;
@@ -480,6 +653,8 @@ export const awaitsSeedReceipt = (state: RoomLifecycle): boolean => {
     case "rejoining":
       return state.offline.session.seedReceipt === "pending";
     case "preparing":
+    case "kept":
+    case "replaced":
     case "viewOnly":
     case "ended":
     case "disposed":
@@ -511,6 +686,7 @@ export const publicRoomState = (
     case "preparing":
     case "connecting":
     case "authenticated":
+    case "replaced":
       // An editor binds only to a document that holds the room's contents.
       return ROOM_CONNECTING;
     case "synced":
@@ -518,6 +694,8 @@ export const publicRoomState = (
       return shownRoomState(state.session, state.phase);
     case "rejoining":
       return publicRoomState(state.offline);
+    case "kept":
+      return { status: "kept", reason: state.reason, room: state.room };
     case "viewOnly":
       return { status: "readOnly", room: state.room };
     case "refused":

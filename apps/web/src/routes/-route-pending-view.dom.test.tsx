@@ -8,6 +8,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import messages from "@/i18n/langs/en.json";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
+import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
@@ -19,7 +20,7 @@ const { IntlProvider } = await import("use-intl");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");
 const { RootPendingComponent } = await import("@/routes/-root-pending");
 const { framePendingView } = await import("@/routes/-pending-view.logic");
-const { LeafPendingView, redirectRouteComponent } =
+const { LeafPendingView, leavesAppFrame, redirectRouteComponent } =
   await import("@/routes/-route-pending-view");
 const { ProtectedPendingSkeleton } =
   await import("@/routes/-protected-pending-skeleton");
@@ -410,4 +411,41 @@ test("code-split lazyRouteComponent pending views still render inside the cold-l
   await testing.waitFor(() => {
     expect(view.queryByTestId("page-pending") !== null).toBe(true);
   });
+});
+
+test("a navigation leaves the frame only where another one is drawn", () => {
+  const rootRoute = router.createRootRoute();
+  const layout = (path: string, appFrame: AppFrameScope) =>
+    router.createRoute({
+      getParentRoute: () => rootRoute,
+      path,
+      staticData: { appFrame },
+    });
+  const page = (parent: ReturnType<typeof layout>, path: string) =>
+    router.createRoute({ getParentRoute: () => parent, path });
+  const matters = layout("/matters", APP_FRAME_SCOPE.member);
+  const knowledge = layout("/knowledge", APP_FRAME_SCOPE.knowledge);
+  const law = layout("/law", APP_FRAME_SCOPE.shell);
+  const tools = layout("/tools", APP_FRAME_SCOPE.shell);
+  const { routesById } = router.createRouter({
+    routeTree: rootRoute.addChildren([
+      matters.addChildren([page(matters, "/document")]),
+      knowledge.addChildren([page(knowledge, "/clauses")]),
+      law.addChildren([page(law, "/statutes")]),
+      tools,
+    ]),
+  });
+  const leaves = (current: string, next: string) =>
+    leavesAppFrame(routesById, {
+      current: { routeId: current },
+      next: { routeId: next },
+    });
+
+  expect(leaves("/matters/document", "/matters")).toBe(false);
+  expect(leaves("/matters/document", "/knowledge/clauses")).toBe(false);
+  expect(leaves("/law", "/law/statutes")).toBe(false);
+  expect(leaves("/matters/document", "/law/statutes")).toBe(true);
+  expect(leaves("/law/statutes", "/matters/document")).toBe(true);
+  expect(leaves("/law/statutes", "/tools")).toBe(true);
+  expect(leaves("/matters/document", "/nowhere")).toBe(true);
 });

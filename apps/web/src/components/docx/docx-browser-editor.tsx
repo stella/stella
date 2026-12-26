@@ -56,6 +56,7 @@ import {
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { StatusMessage } from "@/components/route-components";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import type { SharepointDocumentRef } from "@/features/sharepoint/sharepoint-queries";
 import { SharepointEditorNotice } from "@/features/sharepoint/sync/sharepoint-conflict-dialog";
@@ -85,6 +86,7 @@ import type {
   FolioCollaborationRoom,
   FolioCollaborationRoomState,
 } from "./folio-collaboration-lifecycle";
+import { KeptDocumentNotice } from "./kept-document-notice";
 import { useActiveDocxRegistration } from "./use-active-docx-registration";
 import { useDocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useDocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
@@ -102,10 +104,9 @@ import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 import { useDocxOpenTiming } from "./use-docx-open-timing";
 import { useDocxPreviewFile } from "./use-docx-preview-file";
 import { useDocxSessionEvents } from "./use-docx-session-events";
-import {
-  useDocxEditSession,
-  useDocxSessionFinish,
-} from "./use-docx-session-finish";
+import { useDocxEditSession } from "./use-docx-session-finish";
+import { useDocxSessionLeave } from "./use-docx-session-leave";
+import type { DocxSessionLeave } from "./use-docx-session-leave";
 import { useDocxUnlockTransition } from "./use-docx-unlock-transition";
 import { useDraftHistory } from "./use-draft-history";
 import { activeDraft } from "./use-edit-session.logic";
@@ -354,9 +355,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
 
   const historyProps = useDraftHistory(evidence.plugins, state, editorRef);
 
+  // Unsent text is still open in its pane: the pane asks before it goes.
+  const isHeldOpen = isUnlocked || collaborationRuntime.hasUnsentText;
   useExternalSyncEffect(() => {
-    onUnlockedChange?.(isUnlocked);
-  }, [isUnlocked, onUnlockedChange]);
+    onUnlockedChange?.(isHeldOpen);
+  }, [isHeldOpen, onUnlockedChange]);
 
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
@@ -383,7 +386,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     requestEditMode,
   });
 
-  const { handleFinalize } = useDocxSessionFinish({
+  const { handleFinalize, ...leaving } = useDocxSessionLeave({
     finishAfterCheckpoints: autosave.finishAfterCheckpoints,
     collaboration: collaborationRuntime,
     editSession,
@@ -475,6 +478,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       <DocxEditorNotices
         document={props}
         editSession={state}
+        leaving={leaving}
         onReopen={opening.reopenReleasedSession}
       />
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
@@ -737,13 +741,15 @@ const DocxAutosaveStatus = ({ status }: { status: AutosaveStatus }) => {
 const CollaborationStatusIndicator = ({
   status,
 }: {
-  status: "connecting" | "readOnly" | "reconnecting" | "synced";
+  status: Extract<
+    FolioCollaborationRoomState,
+    { room: FolioCollaborationRoom }
+  >["status"];
 }) => {
   const t = useTranslations();
   const label = (() => {
     switch (status) {
-      case "connecting":
-        return t("folio.syncing");
+      case "kept":
       case "readOnly":
         return t("folio.viewOnly");
       case "reconnecting":
@@ -760,9 +766,9 @@ const CollaborationStatusIndicator = ({
     switch (status) {
       case "synced":
         return <CheckCircle2Icon className="size-3.5" />;
+      case "kept":
       case "readOnly":
         return <EyeIcon className="size-3.5" />;
-      case "connecting":
       case "reconnecting":
         return <Loader className="size-3.5" size="sm" variant="decorative" />;
       default: {
@@ -1108,15 +1114,19 @@ const DraftConflictDialog = ({
 type DocxEditorNoticesProps = {
   document: SharepointDocumentRef & { sharepoint: SharepointPublishSync };
   editSession: EditSessionState;
+  leaving: Pick<DocxSessionLeave, "keptDocument" | "leaveQuestion">;
   onReopen: () => void;
 };
 
 const DocxEditorNotices = ({
   document: { workspaceId, entityId, sharepoint },
   editSession,
+  leaving: { keptDocument, leaveQuestion },
   onReopen,
 }: DocxEditorNoticesProps) => (
   <>
+    {keptDocument !== null && <KeptDocumentNotice {...keptDocument} />}
+    <UnsavedWorkDialog blocker={leaveQuestion} />
     {editSession.status === "released" && (
       <EditSessionReleasedNotice
         reasons={releasedReasons(editSession)}

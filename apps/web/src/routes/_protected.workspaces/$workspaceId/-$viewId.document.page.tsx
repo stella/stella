@@ -43,7 +43,6 @@ import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import type { DocxEditorSlotBindings } from "@/components/docx/docx-editor-host.logic";
 import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
 import { ReadOnlyDocxDocument } from "@/components/docx/read-only-docx-document";
-import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
 import { FileDropOverlay } from "@/components/file-drop-zone";
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
 import type { DocumentPane } from "@/components/inspector/document-pane";
@@ -69,7 +68,6 @@ import { TranslateDocumentDialog } from "@/components/translate-document-dialog"
 import { RecoverableViewerBoundary } from "@/components/viewer/recoverable-viewer-boundary";
 import { useSyncJustifications } from "@/components/workspaces/hooks/use-sync-justifications";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { getNativeOfficeViewerFormat } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -103,6 +101,7 @@ import {
   DocumentToolbarRow,
 } from "./-$viewId.document.pending";
 import { DocumentPanelFacet } from "./-components/document/document-panel-facet";
+import { useDocumentPageEditor } from "./-components/document/use-document-page-editor";
 
 const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -379,58 +378,37 @@ function RouteComponentInner({
     resetPdfViewerState();
   });
 
-  const [docxUnlocked, setDocxUnlocked] = useState(false);
-  const docxActionsRef = useRef<DocxBrowserEditorActions | null>(null);
-  const isLeavingDocxRef = useRef(false);
-  const leaveDocxBeforeNavigation = useLatestCallback(async () => {
-    if (!docxUnlocked) {
-      return false;
-    }
-
-    // Back to panel claims the same live editor before history navigation.
-    // The host will finish it if the panel never mounts.
-    const inspector = useInspectorTabsStore.getState();
-    if (
-      inspector.activeId === fieldId &&
-      inspector.tabs.some(
-        (tab) =>
-          tab.type === "pdf" &&
-          tab.id === fieldId &&
-          tab.metadataLane === "closed",
-      )
-    ) {
-      return false;
-    }
-
-    const actions = docxActionsRef.current;
-    if (!actions) {
-      return true;
-    }
-
-    isLeavingDocxRef.current = true;
-    const leaveResult = await Result.tryPromise(actions.leave);
-    if (Result.isError(leaveResult)) {
-      isLeavingDocxRef.current = false;
-      getAnalytics().captureError(leaveResult.error, {
-        fingerprintKey: "RouteComponentInner:failure",
-        scope: { type: "handler", handlerId: "RouteComponentInner:failure" },
-      });
-      return true;
-    }
-    isLeavingDocxRef.current = leaveResult.value;
-    return !leaveResult.value;
-  });
-  useUnsavedWork({
-    surface: "document-docx-editor",
-    guard: "decide-navigation",
-    isDirty: docxUnlocked,
-    // The side panel goes with the session too, so the editor is not handed
-    // over to it. The page itself stays until the session has changed.
-    onSessionChange: {
-      type: "save",
-      save: async () => (await docxActionsRef.current?.leave()) ?? false,
-    },
-    shouldBlockNavigation: leaveDocxBeforeNavigation,
+  const {
+    actionsRef: docxActionsRef,
+    handleClose: handleDocxClose,
+    handleSaved: handleDocxSaved,
+    isLeaving: isLeavingDocx,
+    isUnlocked: docxUnlocked,
+    setIsUnlocked: setDocxUnlocked,
+  } = useDocumentPageEditor({
+    fieldId,
+    onClosed: ({ replace }) =>
+      detached(
+        navigate({
+          replace,
+          search: (prev) => ({ ...prev, editing: undefined }),
+        }),
+        "document.navigate",
+      ),
+    onSaved: (savedFieldId) =>
+      detached(
+        navigate({
+          replace: true,
+          search: (prev) => ({
+            ...prev,
+            editing: undefined,
+            field: savedFieldId,
+            pdfPage: undefined,
+          }),
+        }),
+        "document.navigate",
+      ),
+    onSavedField: setActiveFieldId,
   });
   const [docxLatestVersionDialogOpen, setDocxLatestVersionDialogOpen] =
     useState(false);
@@ -441,35 +419,6 @@ function RouteComponentInner({
   const handleDocxBlockedUnlock = useLatestCallback(() => {
     setDocxLatestVersionDialogOpen(true);
   });
-  const handleDocxClose = useLatestCallback(() => {
-    setDocxUnlocked(false);
-    if (isLeavingDocxRef.current) {
-      return;
-    }
-    detached(
-      navigate({ search: (prev) => ({ ...prev, editing: undefined }) }),
-      "document.navigate",
-    );
-  });
-  const handleDocxSaved = useLatestCallback((savedFieldId: string) => {
-    setDocxUnlocked(false);
-    setActiveFieldId(savedFieldId);
-    if (isLeavingDocxRef.current) {
-      return;
-    }
-    detached(
-      navigate({
-        replace: true,
-        search: (prev) => ({
-          ...prev,
-          editing: undefined,
-          field: savedFieldId,
-          pdfPage: undefined,
-        }),
-      }),
-      "document.navigate",
-    );
-  });
   const docxEditorBindings = useMemo(
     () =>
       ({
@@ -479,7 +428,13 @@ function RouteComponentInner({
         onSaved: handleDocxSaved,
         onUnlockedChange: setDocxUnlocked,
       }) satisfies DocxEditorSlotBindings,
-    [handleDocxBlockedUnlock, handleDocxClose, handleDocxSaved],
+    [
+      docxActionsRef,
+      handleDocxBlockedUnlock,
+      handleDocxClose,
+      handleDocxSaved,
+      setDocxUnlocked,
+    ],
   );
   // Exit the organizer and reveal the upload receipt in one navigation.
   // Closing on the old field first lets a later version refresh choose the target.
@@ -722,7 +677,7 @@ function RouteComponentInner({
     );
     // Consume a peer publication once, even while the open room owns the view.
     // Losing write access later must never replay it as a new navigation.
-    if (docxUnlocked || isLeavingDocxRef.current) {
+    if (docxUnlocked || isLeavingDocx()) {
       return;
     }
     // The route owns the field id: the navigation below remounts this page
@@ -744,6 +699,7 @@ function RouteComponentInner({
   }, [
     docxUnlocked,
     fieldId,
+    isLeavingDocx,
     isPDFPageOrganizerOpen,
     latestFileFieldForProperty,
     navigate,

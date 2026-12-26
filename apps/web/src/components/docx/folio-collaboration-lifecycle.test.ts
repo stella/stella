@@ -7,6 +7,7 @@ import { Doc } from "yjs";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  holdsUnsentText,
   isRoomOver,
   publicRoomState,
   ROOM_PREPARING,
@@ -29,6 +30,8 @@ const room: FolioCollaborationRoom = {
   generation: 1,
   getDocumentMutationRevision: () => 0,
   getLocalMutationRevision: () => 0,
+  openCurrentVersion: () => panic("The lifecycle never opens a version"),
+  releaseUnsentText: () => panic("The lifecycle never releases a document"),
   roomId: "room-1",
   seedDocumentBuffer: new ArrayBuffer(0),
 };
@@ -57,11 +60,21 @@ const laterEvents = {
   connectionLost: fc.constant({ type: "connectionLost" }),
   socketClosed: fc.constant({ type: "socketClosed" }),
   accessRevoked: fc.constant({ type: "accessRevoked" }),
+  editsChanged: fc.record({
+    type: fc.constant("editsChanged"),
+    edits: fc.constantFrom("confirmed", "unconfirmed"),
+  }),
   seedSubmitted: fc.constant({ type: "seedSubmitted" }),
   seedAcknowledged: fc.constant({ type: "seedAcknowledged" }),
   rejoinRequired: fc.record({ type: fc.constant("rejoinRequired"), socket }),
   rejoinFailed: fc.record({ type: fc.constant("rejoinFailed"), message }),
   rejoined: fc.constant({ type: "rejoined" }),
+  roomReplaced: fc.constant({ type: "roomReplaced" }),
+  currentVersionOpened: fc.constant({ type: "currentVersionOpened" }),
+  journalUnreadable: fc.record({
+    type: fc.constant("journalUnreadable"),
+    message,
+  }),
   failed: fc.record({ type: fc.constant("failed"), message }),
   disposed: fc.constant({ type: "disposed" }),
 } as const satisfies {
@@ -133,9 +146,19 @@ test("a room that is over stays over", () => {
         expect(isRoomOver(over)).toBe(true);
         for (const { event, from, to } of follow(after, over).steps) {
           expect(isRoomOver(to)).toBe(true);
-          expect(["unavailable", "readOnly", "left"]).toContain(statusOf(to));
-          // Leaving is the one thing that may still happen to a failed room.
-          if (event.type !== "disposed") {
+          expect([
+            "unavailable",
+            "readOnly",
+            "kept",
+            "connecting",
+            "left",
+          ]).toContain(statusOf(to));
+          // Leaving is the one thing that may still happen to a failed room,
+          // and going on to the current version to a kept one.
+          const isLeft =
+            event.type === "disposed" ||
+            (from.phase === "kept" && event.type === "currentVersionOpened");
+          if (!isLeft) {
             expect(to).toBe(from);
           }
         }
@@ -170,6 +193,10 @@ test("a room takes edits only after an editable grant and a stored seed", () => 
             isSeeded ||= from.phase === "rejoining";
             break;
           case "authenticationFailed":
+          case "editsChanged":
+          case "roomReplaced":
+          case "currentVersionOpened":
+          case "journalUnreadable":
           case "synced":
           case "connectionLost":
           case "socketClosed":
@@ -288,6 +315,86 @@ const openedRoom: RoomLifecycleEvent = {
   room,
   seedReceipt: "acknowledged",
 };
+
+const sharedDocument: RoomLifecycleEvent[] = [
+  openedRoom,
+  { type: "authenticated", access: "editable" },
+  { type: "synced" },
+];
+const unsentEdit: RoomLifecycleEvent = {
+  type: "editsChanged",
+  edits: "unconfirmed",
+};
+
+/**
+ * A document on screen with an edit nobody confirmed, and what follows: often
+ * the connection being lost and the room joined again, which random events
+ * alone seldom line up.
+ */
+const unsentHistory = fc
+  .tuple(
+    fc.array(
+      fc.oneof(
+        laterEvent,
+        fc.constantFrom<RoomLifecycleEvent>(
+          { type: "connectionLost" },
+          { type: "rejoinRequired", socket: "closed" },
+          { type: "rejoinRequired", socket: "open" },
+          { type: "roomReplaced" },
+          { type: "editsChanged", edits: "unconfirmed" },
+        ),
+      ),
+      { maxLength: 20 },
+    ),
+  )
+  .map(([rest]): RoomLifecycleEvent[] => [
+    ...sharedDocument,
+    unsentEdit,
+    ...rest,
+  ]);
+
+test("unconfirmed text is never replaced without the click", () => {
+  assertProperty(
+    "unconfirmed text is never replaced without the click",
+    fc.property(unsentHistory, (events) => {
+      // Kept apart from the state: what the editor on screen said last.
+      let isUnconfirmed = false;
+      for (const { event, from, to } of follow(events).steps) {
+        const shown = publicRoomState(from)?.room ?? null;
+        if (shown === null) {
+          continue;
+        }
+        if (event.type === "editsChanged") {
+          isUnconfirmed = event.edits === "unconfirmed";
+        }
+        const isAskedFor =
+          event.type === "disposed" ||
+          (from.phase === "kept" && event.type === "currentVersionOpened");
+        if (isUnconfirmed && !isAskedFor) {
+          expect(publicRoomState(to)?.room).toBe(shown);
+        }
+        // Refused access leaves the document readable, and lets it be closed.
+        if (!isAskedFor && to.phase !== "viewOnly") {
+          expect(holdsUnsentText(to)).toBe(
+            isUnconfirmed || to.phase === "kept",
+          );
+        }
+      }
+    }),
+  );
+});
+
+test("a room replaced by another version gives way at once when it confirmed every edit", () => {
+  const replaced = follow([
+    ...sharedDocument,
+    unsentEdit,
+    { type: "rejoinRequired", socket: "closed" },
+    { type: "editsChanged", edits: "confirmed" },
+    { type: "roomReplaced" },
+  ]).state;
+  expect(replaced).toEqual({ phase: "replaced" });
+});
+
 const trail = (events: readonly RoomLifecycleEvent[]) =>
   follow(events).steps.map(({ to }) => [to.phase, statusOf(to)]);
 
@@ -358,4 +465,35 @@ test("a join refused for good keeps a document that was shown readable", () => {
       ...refused,
     ]).at(-1),
   ).toEqual(["viewOnly", "readOnly"]);
+});
+
+test("a room that ends keeps the document only for an edit it never confirmed", () => {
+  const failure: RoomLifecycleEvent = {
+    type: "failed",
+    message: "Could not open",
+  };
+  expect(trail([...sharedDocument, failure]).at(-1)).toEqual([
+    "ended",
+    "unavailable",
+  ]);
+  expect(follow([...sharedDocument, unsentEdit, failure]).state).toEqual({
+    phase: "kept",
+    reason: "stopped",
+    room,
+  });
+});
+
+test("an unreadable journal keeps a document that was shown, and only that", () => {
+  const unreadable: RoomLifecycleEvent = {
+    type: "journalUnreadable",
+    message: "Could not open",
+  };
+  expect(trail([openedRoom, unreadable]).at(-1)).toEqual([
+    "ended",
+    "unavailable",
+  ]);
+  expect(trail([...sharedDocument, unreadable]).at(-1)).toEqual([
+    "kept",
+    "kept",
+  ]);
 });
