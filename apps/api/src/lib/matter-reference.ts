@@ -2,8 +2,14 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { renderMatterReference } from "@stll/api-contract";
+import { WORKSPACES_PER_ORGANIZATION_MAX } from "@stll/api-contract/limits";
 
-import { documentReferenceCounters, matterCounters } from "@/api/db/schema";
+import { abortTransaction, withResultSavepoint } from "@/api/db/safe-db";
+import {
+  documentReferenceCounters,
+  matterCounters,
+  workspaces,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
   toNumberPatternScopeKey,
@@ -12,9 +18,12 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+import { createWorkspaceInTransaction } from "@/api/lib/workspaces/create-workspace-row";
 
-const MATTER_REFERENCE_BATCH_SIZE = 10;
-const MAX_MATTER_REFERENCE_ALLOCATION_ROUNDS = 10;
+const MATTER_REFERENCE_BATCH_SIZE = 100;
+const MAX_MATTER_REFERENCE_ALLOCATION_ROUNDS =
+  1 + Math.ceil(WORKSPACES_PER_ORGANIZATION_MAX / MATTER_REFERENCE_BATCH_SIZE);
 export const MAX_MATTER_REFERENCE_ALLOCATION_ATTEMPTS =
   MATTER_REFERENCE_BATCH_SIZE * MAX_MATTER_REFERENCE_ALLOCATION_ROUNDS;
 
@@ -30,6 +39,10 @@ export {
 } from "@stll/api-contract";
 
 type AllocateMatterReferenceOptions = {
+  workspace: Omit<
+    Parameters<typeof createWorkspaceInTransaction>[1],
+    "reference"
+  >;
   tx: Transaction;
   organizationId: SafeId<"organization">;
   pattern: string;
@@ -37,7 +50,9 @@ type AllocateMatterReferenceOptions = {
   now: Date;
 };
 
+/** Claim a reference by inserting the new matter under the counter lock. */
 export const allocateMatterReference = async ({
+  workspace,
   tx,
   organizationId,
   pattern,
@@ -106,8 +121,49 @@ export const allocateMatterReference = async ({
       .orderBy(documentReferenceCounters.reference)
       .limit(MATTER_REFERENCE_BATCH_SIZE)
       .for("update");
-    const unavailable = new Set(ledger.map(({ reference }) => reference));
-    selected = batch.find(({ reference }) => !unavailable.has(reference));
+    const occupied = await tx
+      .select({ reference: workspaces.reference })
+      .from(workspaces)
+      .where(
+        and(
+          eq(workspaces.organizationId, organizationId),
+          inArray(
+            workspaces.reference,
+            batch.map((candidate) => candidate.reference),
+          ),
+        ),
+      )
+      .limit(MATTER_REFERENCE_BATCH_SIZE);
+    const unavailable = new Set(
+      [...ledger, ...occupied].map(({ reference }) => reference),
+    );
+    // The visible list is only an optimization. The organization-wide unique
+    // constraint also covers concurrent inserts and matters outside this scope.
+    for (const candidate of batch) {
+      if (unavailable.has(candidate.reference)) {
+        continue;
+      }
+      const insert = await withResultSavepoint(tx, async (savepoint) => {
+        await createWorkspaceInTransaction(savepoint, {
+          ...workspace,
+          reference: candidate.reference,
+        });
+        return Result.ok(undefined);
+      });
+      if (insert.isOk()) {
+        selected = candidate;
+        break;
+      }
+      if (
+        !isPgConstraintError(
+          insert.error,
+          PG_ERROR.UNIQUE_VIOLATION,
+          "workspaces_org_reference_uidx",
+        )
+      ) {
+        abortTransaction(insert.error);
+      }
+    }
     if (selected !== undefined) {
       break;
     }

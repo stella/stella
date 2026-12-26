@@ -642,6 +642,42 @@ describe("numbering paths preserve issued stamps across counter state", () => {
   );
 });
 
+test("automatic numbering skips explicit matter references before their first document", async () => {
+  const pattern = "PATH-IMPORTED-{SEQ}";
+  await testDb
+    .update(organizationSettings)
+    .set({ matterNumberPattern: pattern, matterNumberPadding: 3 })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  const org = ids;
+  const database = testDb;
+  for (const reference of ["PATH-IMPORTED-001", undefined]) {
+    const workspaceId = createSafeId<"workspace">();
+    createdWorkspaceIds.push(workspaceId);
+    expectOk(
+      await Result.gen(() =>
+        createWorkspaceHandler({
+          userEmail: "standard@example.test",
+          safeDb: asTestRaw(createSafeDb(database, [], org.orgA, org.userA1)),
+          organizationId: org.orgA,
+          userId: org.userA1,
+          recordAuditEvent,
+          workspaceId,
+          body: {
+            name: "Reference assignment",
+            filePropertyName: "Documents",
+            ...(reference ? { reference } : {}),
+          },
+        }),
+      ),
+    );
+    const [row] = await testDb
+      .select({ reference: workspaces.reference })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId));
+    expect(row?.reference).toBe(reference ?? "PATH-IMPORTED-002");
+  }
+});
+
 test("matter creation skips an already numbered reference candidate", async () => {
   const pattern = "PATH-CREATE-SKIP-{SEQ}";
   const candidate = "PATH-CREATE-SKIP-001";
