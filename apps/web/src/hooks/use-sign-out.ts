@@ -7,6 +7,7 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { rootKeys } from "@/lib/auth-query-options";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { returnPathOf } from "@/lib/redirect";
 
 type SignOutOf =
   /** Open work is saved or asked about first. */
@@ -51,7 +52,7 @@ const useSignOutOf = (
     // The document reload disposes all client state instead of invoking the reset owner.
     await navigate({
       to: "/auth",
-      search: { redirectTo: routeLocation.pathname },
+      search: { redirectTo: returnPathOf(routeLocation) },
       reloadDocument: true,
     });
   };
