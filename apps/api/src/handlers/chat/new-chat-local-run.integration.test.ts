@@ -21,12 +21,14 @@ import {
   chatCloudRunTarget,
   type ChatLocalRunTarget,
   type ChatRunPlace,
+  chatRunPlaceOf,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_FEATURE_ID,
+  type DesktopRunnerApprovalMode,
   type DesktopRunnerHarnessReport,
   MAX_RUN_ATTACHMENTS,
 } from "@stll/api-contract/desktop-runner";
@@ -68,6 +70,7 @@ import {
   fitChatUntrustedPrompt,
 } from "@/api/handlers/chat/chat-prompt";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
+import { readChatLimitResumeOnTx } from "@/api/handlers/chat/limit-reminder/limit-resume";
 import getMessages from "@/api/handlers/chat/messages/list";
 import { fixedPromptSection } from "@/api/handlers/chat/prompt-sections";
 import { queuedSendBody } from "@/api/handlers/chat/queue/chat-queue-drain";
@@ -1325,6 +1328,7 @@ describe("a direct send bound for an offline computer", () => {
     await testDb
       .select({
         id: chatQueuedMessages.id,
+        acceptedApprovals: chatQueuedMessages.acceptedApprovals,
         request: chatQueuedMessages.request,
         revision: chatQueuedMessages.revision,
         uploadedFileIds: chatQueuedMessages.uploadedFileIds,
@@ -1348,6 +1352,7 @@ describe("a direct send bound for an offline computer", () => {
     const owner = { organizationId: ids.orgA, userId: ids.userA1 };
     const place = (
       await placeQueuedSend({
+        accepted: queued?.acceptedApprovals ?? null,
         caller: {
           featureAccessSnapshot: buildFeatureAccessSnapshot({
             ...owner,
@@ -1762,6 +1767,34 @@ describe("a direct send bound for an offline computer", () => {
 
   const FULL_AUTO: ChatLocalRunTarget = { ...CODEX, approvals: "full_auto" };
 
+  /** Edits the chat's one queued message, as a script does. */
+  const editQueued = async (
+    threadId: SafeId<"chatThread">,
+    where: Pick<ChatSendRequest, "runTarget" | "shownPlace">,
+  ) => {
+    const [queued] = await queuedIn(threadId);
+    const id = queued?.id ?? panic("No message was queued");
+    const changed = await testDb.transaction(
+      async (tx) =>
+        await replaceQueuedChatMessageOnTx({
+          expectedRevision: queued?.revision ?? 0,
+          id,
+          send: {
+            message: {
+              id,
+              parts: [{ content: "Run the tests again", type: "text" }],
+              role: "user",
+            },
+            sendMode: CHAT_SEND_MODE.rawOverride,
+            ...where,
+          },
+          threadId,
+          tx: testTransaction(tx),
+        }),
+    );
+    return changed.type;
+  };
+
   test.each<{
     name: string;
     /** What the chat stores before its first message; null for none yet. */
@@ -1860,7 +1893,8 @@ describe("a direct send bound for an offline computer", () => {
   /** Queues a message as its member does while a reply runs, or a script. */
   const queueMessage = async (
     threadId: SafeId<"chatThread">,
-    runTarget: ChatRunTarget,
+    runTarget: ChatRunTarget | undefined,
+    said: Pick<ChatSendRequest, "consult" | "runMode" | "shownPlace"> = {},
   ) => {
     const stored = await storeQueuedSend({
       organizationId: ids.orgA,
@@ -1872,7 +1906,8 @@ describe("a direct send bound for an offline computer", () => {
           parts: [{ content: "next", type: "text" }],
           role: "user",
         },
-        runTarget,
+        ...(runTarget === undefined ? {} : { runTarget }),
+        ...said,
         sendMode: CHAT_SEND_MODE.rawOverride,
       },
       threadId,
@@ -1994,6 +2029,244 @@ describe("a direct send bound for an offline computer", () => {
       expect(answer).toBeInstanceOf(Response);
       expect(placed).toEqual(CODEX);
       expect(await storedRunTarget(threadId)).toEqual(meanwhile);
+    },
+  );
+
+  const chatRunningOn = async (target: ChatRunTarget) => {
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: "Existing chat",
+      ...storedChatRunTarget(target),
+    });
+    return threadId;
+  };
+
+  const CLIENT_SHAPES = [
+    { shape: "naming its target", names: true, shows: false },
+    { shape: "showing its place only", names: false, shows: true },
+    { shape: "saying nothing of its place", names: false, shows: false },
+  ] as const;
+
+  test.each(
+    CLIENT_SHAPES.flatMap((client) => [
+      { ...client, change: "raised", queuedAt: CODEX, movedTo: FULL_AUTO },
+      { ...client, change: "lowered", queuedAt: FULL_AUTO, movedTo: CODEX },
+      {
+        ...client,
+        change: "raised on stella",
+        queuedAt: chatCloudRunTarget("ask"),
+        movedTo: chatCloudRunTarget("full_auto"),
+      },
+    ]),
+  )(
+    "a message queued $shape in a chat $change since runs at the lower level",
+    async ({ names, queuedAt, shows, movedTo }) => {
+      const threadId = await chatRunningOn(queuedAt);
+      await queueMessage(
+        threadId,
+        names ? queuedAt : undefined,
+        shows ? { shownPlace: chatRunPlaceOf(queuedAt) } : {},
+      );
+      await moveChat(threadId, movedTo);
+
+      const { answer, placed } = await sendFromQueue(threadId);
+
+      expect(answer).toBeInstanceOf(Response);
+      expect(placed).toEqual({ ...queuedAt, approvals: "ask" });
+      expect(await storedRunTarget(threadId)).toEqual(movedTo);
+    },
+  );
+
+  test("a chat's first queued message is accepted at the level it gives the chat", async () => {
+    const threadId = newThreadId();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: CHAT_THREAD_PLACEHOLDER_TITLE,
+    });
+    await queueMessage(threadId, FULL_AUTO);
+
+    const { placed } = await sendFromQueue(threadId);
+
+    expect(placed).toEqual(FULL_AUTO);
+  });
+
+  test("a message sent while the computer is away is accepted at the level it names", async () => {
+    const threadId = await chatRunningOn(CODEX);
+    await withComputerOffline(async () => {
+      const answer = await sendOverHttp(firstSend(threadId, FULL_AUTO));
+      expect(answer.status).toBe(202);
+    });
+
+    const { placed } = await sendFromQueue(threadId);
+
+    expect(placed).toEqual(FULL_AUTO);
+  });
+
+  test("a message stored without a level runs at Ask at most", async () => {
+    const threadId = await chatRunningOn(FULL_AUTO);
+    await queueMessage(threadId, FULL_AUTO);
+    await testDb
+      .update(chatQueuedMessages)
+      .set({ acceptedApprovals: null })
+      .where(eq(chatQueuedMessages.threadId, threadId));
+
+    const { placed } = await sendFromQueue(threadId);
+
+    expect(placed).toEqual(CODEX);
+  });
+
+  test("a message queued under a lower limit stays within it once the limit is raised", async () => {
+    const threadId = await chatRunningOn(FULL_AUTO);
+    await testDb
+      .insert(organizationSettings)
+      .values({
+        id: toSafeId<"organizationSettings">(Bun.randomUUIDv7()),
+        organizationId: ids.orgA,
+        localRunMaxApprovalMode: "ask",
+      })
+      .onConflictDoUpdate({
+        target: organizationSettings.organizationId,
+        set: { localRunMaxApprovalMode: "ask" },
+      });
+    try {
+      await queueMessage(threadId, undefined);
+    } finally {
+      await testDb
+        .update(organizationSettings)
+        .set({ localRunMaxApprovalMode: "full_auto" })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+    }
+
+    const { placed } = await sendFromQueue(threadId);
+
+    expect(placed).toEqual(CODEX);
+  });
+
+  test.each<{
+    edit: string;
+    where: Pick<ChatSendRequest, "runTarget" | "shownPlace">;
+  }>([
+    { edit: "names a higher level", where: { runTarget: FULL_AUTO } },
+    {
+      edit: "shows its place",
+      where: { shownPlace: chatRunPlaceOf(FULL_AUTO) },
+    },
+    { edit: "says nothing of its place", where: {} },
+  ])(
+    "an edit that $edit raises no level of a message in a chat raised since",
+    async ({ where }) => {
+      const threadId = await chatRunningOn(CODEX);
+      await queueMessage(threadId, undefined);
+      await moveChat(threadId, FULL_AUTO);
+
+      expect(await editQueued(threadId, where)).toBe("changed");
+
+      const { placed } = await sendFromQueue(threadId);
+      expect(placed).toEqual(CODEX);
+    },
+  );
+
+  test.each<{
+    kind: string;
+    said: Pick<ChatSendRequest, "consult" | "runMode">;
+  }>([
+    {
+      kind: "consult",
+      said: {
+        consult: {
+          workers: [
+            {
+              kind: "local",
+              harness: "claude-code",
+              modelId: "claude-sonnet-4-6",
+            },
+            { kind: "local", harness: "codex", modelId: "gpt-5-codex" },
+          ],
+        },
+      },
+    },
+    { kind: "sandbox run", said: { runMode: "agent" } },
+  ])(
+    "a queued $kind edited into an ordinary message stays on stella",
+    async ({ said }) => {
+      const threadId = await chatRunningOn(FULL_AUTO);
+      await queueMessage(threadId, undefined, said);
+
+      expect(await editQueued(threadId, {})).toBe("changed");
+
+      const { placed } = await sendFromQueue(threadId);
+      expect(placed).toEqual(chatCloudRunTarget("ask"));
+    },
+  );
+
+  test.each<{
+    ranAt: DesktopRunnerApprovalMode | null;
+    runsOn: ChatRunTarget;
+    resumesAt: DesktopRunnerApprovalMode;
+  }>([
+    { ranAt: "ask", runsOn: FULL_AUTO, resumesAt: "ask" },
+    { ranAt: null, runsOn: FULL_AUTO, resumesAt: "ask" },
+    { ranAt: "full_auto", runsOn: FULL_AUTO, resumesAt: "full_auto" },
+    { ranAt: "full_auto", runsOn: CODEX, resumesAt: "ask" },
+  ])(
+    "a turn a usage limit stopped at $ranAt is sent again at $resumesAt in a chat now at $runsOn.approvals",
+    async ({ ranAt, resumesAt, runsOn }) => {
+      const threadId = await chatRunningOn(runsOn);
+      const userMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+      const assistantMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+      const turnId = toSafeId<"chatTurn">(Bun.randomUUIDv7());
+      const stopped = new Date("2026-12-01T08:00:00.000Z");
+      await testDb.insert(chatMessages).values([
+        {
+          content: toPersistedChatMessageContentV3({
+            data: [{ content: "Run the tests", type: "text" }],
+          }),
+          id: userMessageId,
+          role: "user",
+          threadId,
+          userId: ids.userA1,
+        },
+        {
+          content: toPersistedChatMessageContentV3({ data: [] }),
+          id: assistantMessageId,
+          role: "assistant",
+          threadId,
+          userId: ids.userA1,
+        },
+      ]);
+      await testDb.insert(chatTurns).values({
+        assistantMessageId,
+        createdAt: stopped,
+        failureCode: "provider-error",
+        failureRetryable: false,
+        id: turnId,
+        organizationId: ids.orgA,
+        placedApprovals: ranAt,
+        settledAt: stopped,
+        status: "failed",
+        threadId,
+        userId: ids.userA1,
+        userMessageId,
+      });
+
+      const read = await testDb.transaction(
+        async (tx) =>
+          await readChatLimitResumeOnTx({
+            threadId,
+            turnId,
+            tx: testTransaction(tx),
+          }),
+      );
+
+      expect(read).toMatchObject({
+        type: "due",
+        runsOn: { ...CODEX, approvals: resumesAt },
+      });
     },
   );
 

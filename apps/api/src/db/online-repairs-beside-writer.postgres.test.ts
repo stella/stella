@@ -2745,6 +2745,11 @@ const SEEDS = {
     "chat_turns_interaction_values_check",
     `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, status, assistant_message_id, interaction_type, interaction_tool_call_id) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 'awaiting-user', '${ENTITY_ID}', 'approval', 'call')`,
   ),
+  chat_queued_messages_accepted_approvals_check: noRowSeed(
+    "chat_queued_messages",
+    "chat_queued_messages_accepted_approvals_check",
+    WAITED_QUEUED_MESSAGE,
+  ),
   chat_queued_messages_computer_wait_check: noRowSeed(
     "chat_queued_messages",
     "chat_queued_messages_computer_wait_check",

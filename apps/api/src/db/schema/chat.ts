@@ -1079,6 +1079,14 @@ export const chatQueuedMessages = p.pgTable(
     /** Raised by every edit; a send and an edit name the revision they read. */
     revision: p.integer("revision").notNull().default(0),
     /**
+     * The permission level the message was accepted at, or a lower one an edit
+     * named: it never runs above it. Null on a message stored before the
+     * column, which runs at Ask at most.
+     */
+    acceptedApprovals: p.text("accepted_approvals", {
+      enum: DESKTOP_RUNNER_APPROVAL_MODES,
+    }),
+    /**
      * The chat files the enqueue stored for this message's inline files.
      * Removing the message deletes them; sending it leaves them to the
      * message that now holds them.
@@ -1123,6 +1131,13 @@ export const chatQueuedMessages = p.pgTable(
       .onDelete("restrict"),
     p.check("chat_queued_messages_position_check", sql`${table.position} >= 1`),
     p.check("chat_queued_messages_revision_check", sql`${table.revision} >= 0`),
+    p.check(
+      "chat_queued_messages_accepted_approvals_check",
+      sql`${table.acceptedApprovals} IS NULL OR ${table.acceptedApprovals} IN (${sql.join(
+        DESKTOP_RUNNER_APPROVAL_MODES.map((mode) => sql`${mode}`),
+        sql`, `,
+      )})`,
+    ),
     p.check(
       "chat_queued_messages_computer_wait_check",
       sql`${table.computerWaitEndedAt} IS NULL OR (${table.computerWaitStartedAt} IS NOT NULL AND ${table.computerWaitEndedAt} >= ${table.computerWaitStartedAt})`,

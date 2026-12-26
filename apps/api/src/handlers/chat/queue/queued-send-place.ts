@@ -16,7 +16,7 @@ import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 
 type PlaceQueuedSendOptions = Pick<
   Parameters<typeof queuedTurnRunTarget>[0],
-  "readApprovalCeiling" | "send" | "shownPlace" | "thread"
+  "accepted" | "readApprovalCeiling" | "send" | "shownPlace" | "thread"
 > & {
   caller: Pick<SessionMemberCaller, "featureAccessSnapshot" | "safeDb">;
   owner: RunOwner;
@@ -39,7 +39,8 @@ export type QueuedSendPlace =
  * without (the phone's, which names the place it showed) runs where the thread
  * runs, or in the shown place once the thread left it: it then waits for that
  * computer, and the turn is placed there rather than left to guess. Neither
- * runs above the thread's level or the organization's limit of now.
+ * runs above the level it was accepted at, nor above the thread's level or the
+ * organization's limit once either was lowered.
  */
 export const placeQueuedSend = async ({
   caller,

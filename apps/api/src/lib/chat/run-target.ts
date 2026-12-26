@@ -326,6 +326,22 @@ type NamedQueuedTurnOptions<E> = {
   thread: ChatRunTarget;
 };
 
+/**
+ * A thread's target for a message the server sends later without a click of
+ * its member: at `accepted`, the level the message was sent at, at most. One
+ * whose level is not known runs at Ask at most.
+ */
+export const heldToAccepted = (
+  thread: ChatRunTarget,
+  accepted: DesktopRunnerApprovalMode | null,
+): ChatRunTarget => ({
+  ...thread,
+  approvals: approvalModeWithin({
+    mode: thread.approvals,
+    ceiling: accepted ?? CHAT_LOWEST_APPROVAL_CEILING,
+  }),
+});
+
 /** A queued message that names its target: there, at its thread's level. */
 const namedQueuedTurnRunTarget = async <E>({
   named,
@@ -356,9 +372,10 @@ const namedQueuedTurnRunTarget = async <E>({
   });
 
 /**
- * Where a queued message runs once its turn comes, with the settings of now,
- * not those of when it was queued. One that names a target runs there, at the
- * lowest of the level it names, its thread's and the organization's. One shown
+ * Where a queued message runs once its turn comes: never above the level it
+ * was accepted at (`acceptedQueuedLevel`), nor above what its thread and the
+ * organization allow by then. One that names a target runs there, at the
+ * lowest of these and the level it names. One shown
  * the place its thread still runs in is placed as a send now
  * (`turnRunTarget`). A thread that moved since leaves the message where it was
  * shown or named: at Ask at most, and never above the thread's level. Each
@@ -366,12 +383,15 @@ const namedQueuedTurnRunTarget = async <E>({
  * says why that place takes no turn.
  */
 export const queuedTurnRunTarget = async <E>({
+  accepted,
   readAgentOnComputer,
   readApprovalCeiling,
   send,
   shownPlace,
-  thread,
+  thread: threadNow,
 }: {
+  /** The level its row holds it to; null for a row stored without one. */
+  accepted: DesktopRunnerApprovalMode | null;
   readAgentOnComputer: ReadAgentOnComputer<E>;
   readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
   send: SendPlacement;
@@ -380,6 +400,7 @@ export const queuedTurnRunTarget = async <E>({
   /** The thread's stored target. */
   thread: ChatRunTarget;
 }): Promise<Result<QueuedTurnPlace, E>> => {
+  const thread = heldToAccepted(threadNow, accepted);
   if (send.runTarget !== undefined) {
     return await namedQueuedTurnRunTarget({
       named: send.runTarget,
@@ -433,64 +454,111 @@ type QueuedPlace = {
   shownPlace?: ChatRunPlace | undefined;
 };
 
+/**
+ * The level a message is accepted at as it is queued, which its row keeps: the
+ * one it would run at then. That is the lowest of the level it names, the
+ * organization's limit and its thread's level, off the thread's place at Ask
+ * at most.
+ */
+export const acceptedQueuedLevel = ({
+  limit,
+  send,
+  shownPlace,
+  thread,
+}: {
+  limit: DesktopRunnerApprovalMode;
+  send: SendPlacement;
+  shownPlace: ChatRunPlace | undefined;
+  thread: ChatRunTarget;
+}): DesktopRunnerApprovalMode => {
+  const place = queuedPlaceOf({ ...send, shownPlace });
+  const most =
+    place === undefined || runsInPlace(thread, place)
+      ? thread.approvals
+      : offPlaceLevel(thread);
+  const within = approvalModeWithin({ mode: most, ceiling: limit });
+  return send.runTarget === undefined
+    ? within
+    : approvalModeWithin({ mode: send.runTarget.approvals, ceiling: within });
+};
+
 type EditedQueuedPlace =
-  { type: "placed"; place: QueuedPlace } | { type: "target-required" };
+  | {
+      type: "placed";
+      place: QueuedPlace;
+      /** The level the row holds the message to from now on. */
+      accepted: DesktopRunnerApprovalMode;
+    }
+  | { type: "target-required" };
+
+/** The place a queued message itself says it goes to, if it says one. */
+const queuedPlaceOf = ({
+  shownPlace,
+  ...send
+}: SendPlacement & QueuedPlace): ChatRunPlace | undefined => {
+  if (send.runTarget !== undefined) {
+    return chatRunPlaceOf(send.runTarget);
+  }
+  return threadPlacementBasis(send) === "thread"
+    ? shownPlace
+    : chatRunPlaceOf(CHAT_CLOUD_RUN_TARGET);
+};
 
 /**
  * Where a queued message goes once it is edited; no edit raises the level it is
- * stored with. An edit that says nothing of the place keeps the stored one, and
- * one that names a target keeps its level within the stored target's. One that
- * only shows a place, or asks for a consult or the agent sandbox, keeps the
- * stored target in that same place and the stored level on stella. One that
+ * stored with, and one that names a lower level lowers it. An edit that says
+ * nothing of the place keeps the stored one: stella too, for a message queued
+ * as a consult or an agent sandbox run. One that only shows a place, or asks
+ * for a consult or the agent sandbox, keeps the stored target in that same
+ * place and the stored level on stella. One that
  * only shows another agent has to name the target: a shown place has no level
  * to hold.
  */
 export const editedQueuedPlace = ({
+  accepted: storedLevel,
   edited,
   stored,
 }: {
+  /** The level the row holds the message to; null for one stored without. */
+  accepted: DesktopRunnerApprovalMode | null;
   edited: SendPlacement & QueuedPlace;
-  stored: QueuedPlace;
+  stored: SendPlacement & QueuedPlace;
 }): EditedQueuedPlace => {
   const { runTarget: named, shownPlace: shown } = edited;
-  const { runTarget: kept } = stored;
-  if (kept === undefined) {
-    return {
-      type: "placed",
-      place:
-        named === undefined
-          ? { shownPlace: shown ?? stored.shownPlace }
-          : { runTarget: named, shownPlace: shown },
-    };
+  let accepted: DesktopRunnerApprovalMode =
+    storedLevel ?? CHAT_LOWEST_APPROVAL_CEILING;
+  for (const target of [stored.runTarget, named]) {
+    if (target !== undefined) {
+      accepted = approvalModeWithin({
+        mode: target.approvals,
+        ceiling: accepted,
+      });
+    }
   }
+  const placed = (place: QueuedPlace): EditedQueuedPlace => ({
+    type: "placed",
+    place,
+    accepted,
+  });
   if (named !== undefined) {
-    const approvals = approvalModeWithin({
-      mode: named.approvals,
-      ceiling: kept.approvals,
+    return placed({
+      runTarget: { ...named, approvals: accepted },
+      shownPlace: shown,
     });
-    return {
-      type: "placed",
-      place: { runTarget: { ...named, approvals }, shownPlace: shown },
-    };
   }
-  const place =
-    threadPlacementBasis(edited) === "thread"
-      ? shown
-      : chatRunPlaceOf(CHAT_CLOUD_RUN_TARGET);
+  const onStella = chatCloudRunTarget(accepted);
+  const kept =
+    stored.runTarget ??
+    (threadPlacementBasis(stored) === "thread" ? undefined : onStella);
+  if (kept === undefined) {
+    return placed({ shownPlace: shown ?? stored.shownPlace });
+  }
+  const place = queuedPlaceOf(edited);
   if (place === undefined || runsInPlace(kept, place)) {
-    return {
-      type: "placed",
-      place: { runTarget: kept, shownPlace: shown },
-    };
+    return placed({ runTarget: kept, shownPlace: shown });
   }
   return place.kind === "cloud"
-    ? {
-        type: "placed",
-        place: {
-          runTarget: chatCloudRunTarget(kept.approvals),
-          shownPlace: shown,
-        },
-      }
+    ? placed({ runTarget: onStella, shownPlace: shown })
     : { type: "target-required" };
 };
 

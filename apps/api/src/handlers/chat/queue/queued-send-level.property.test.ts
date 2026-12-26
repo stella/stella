@@ -30,6 +30,7 @@ import { assertProperty } from "@stll/property-testing";
 import { queuedSendBody } from "@/api/handlers/chat/queue/chat-queue-drain";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
+  acceptedQueuedLevel,
   editedQueuedPlace,
   queuedTurnRunTarget,
 } from "@/api/lib/chat/run-target";
@@ -96,6 +97,10 @@ const queuedArb: fc.Arbitrary<Queued> = fc
   )
   .map(([where, what]) => ({ ...where, ...what }));
 
+/** Whether the send is neither a consult nor an agent sandbox run. */
+const isPlain = ({ consult, runMode }: Queued): boolean =>
+  consult === undefined && runMode === undefined;
+
 /** The levels an agent offers; null while its computer does not report it. */
 type Offered = DesktopRunnerApprovalMode[] | null;
 
@@ -134,8 +139,19 @@ const offeredOn = (
   desktopId: string | undefined,
 ): Offered => (desktopId === FOLDER_DESKTOP ? offered.folder : offered.other);
 
-const place = async ({ shownPlace, ...send }: Queued, settings: Settings) =>
+/** The level a message is stored at; null for a row stored without one. */
+type Accepted = DesktopRunnerApprovalMode | null;
+
+const acceptedAs = ({ shownPlace, ...send }: Queued, at: Settings) =>
+  acceptedQueuedLevel({ limit: at.limit, send, shownPlace, thread: at.thread });
+
+const place = async (
+  { shownPlace, ...send }: Queued,
+  accepted: Accepted,
+  settings: Settings,
+) =>
   await queuedTurnRunTarget({
+    accepted,
     readAgentOnComputer: async ({ desktopId, harness }) =>
       await Promise.resolve(
         Result.ok({
@@ -157,7 +173,8 @@ const place = async ({ shownPlace, ...send }: Queued, settings: Settings) =>
     thread: settings.thread,
   });
 
-/** Where the message goes, and the levels none of which it may exceed. */
+/** Where the message goes with these settings, and the levels none of which it
+ *  may exceed: of when it was queued and of when it runs. */
 const expectedOf = (
   { consult, runMode, runTarget, shownPlace }: Queued,
   { limit, thread }: Settings,
@@ -199,19 +216,26 @@ const expectedOf = (
             approvals: "ask",
             reasoningEffort: null,
           },
-    within: [thread.approvals, "ask"],
+    within: [thread.approvals, limit, "ask"],
   };
 };
 
-test("a queued message runs in its place, at the highest level offered there within its own, its chat's and the limit", async () => {
+test("a queued message runs in its place, at the highest level offered there within what it was accepted at, its chat's and the limit", async () => {
   await assertProperty(
-    "queued-send-level: highest offered within named, chat and limit",
+    "queued-send-level: highest offered within accepted, chat and limit",
     fc.asyncProperty(
       queuedArb,
+      fc.constantFrom("stored", "stored-without-level"),
       settingsArb,
       changesArb,
       changesArb,
-      async (queued, queuedAt, whileQueued, whilePlacing) => {
+      async (queued, row, queuedAt, whileQueued, whilePlacing) => {
+        const sentAt = Math.min(
+          ...expectedOf(queued, queuedAt).within.map(rank),
+        );
+        const accepted = acceptedAs(queued, queuedAt);
+        expect(rank(accepted)).toBe(sentAt);
+        const stored = row === "stored" ? accepted : null;
         const apply = (from: Settings, changes: typeof whileQueued) => {
           let now = from;
           for (const change of changes) {
@@ -221,7 +245,7 @@ test("a queued message runs in its place, at the highest level offered there wit
         };
         const placedAt = apply(queuedAt, whileQueued);
         const acceptedAt = apply(placedAt, whilePlacing);
-        const first = (await place(queued, placedAt)).unwrap();
+        const first = (await place(queued, stored, placedAt)).unwrap();
         // The send holds its placement to the limit, then to the thread under
         // its lock. One that no longer holds is made again, with the settings
         // of then.
@@ -232,10 +256,10 @@ test("a queued message runs in its place, at the highest level offered there wit
         const at = isKept ? placedAt : acceptedAt;
         const placed = isKept
           ? first
-          : (await place(queued, acceptedAt)).unwrap();
+          : (await place(queued, stored, acceptedAt)).unwrap();
 
         const { target, within } = expectedOf(queued, at);
-        const most = Math.min(...within.map(rank));
+        const most = Math.min(rank(stored ?? "ask"), ...within.map(rank));
         const offered =
           target.kind === "local"
             ? offeredOn(at, target.folder?.desktopId)
@@ -255,6 +279,9 @@ test("a queued message runs in its place, at the highest level offered there wit
         expect(rank(level)).toBeLessThanOrEqual(
           Math.min(rank(acceptedAt.thread.approvals), rank(acceptedAt.limit)),
         );
+        if (row === "stored") {
+          expect(rank(level)).toBeLessThanOrEqual(sentAt);
+        }
       },
     ),
   );
@@ -287,22 +314,31 @@ test("a queued message names nothing for its chat to store", async () => {
   );
 });
 
-test("an edited message keeps the place it does not name again, and never runs above any level it was stored or edited with", async () => {
+test("an edited message keeps the place it does not name again, and never runs above the level it was accepted at or any it was edited with", async () => {
   await assertProperty(
     "queued-send-level: an edit raises no level",
     fc.asyncProperty(
       queuedArb,
       fc.array(queuedArb, { maxLength: 4 }),
       settingsArb,
-      async (queued, edits, now) => {
+      settingsArb,
+      async (queued, edits, queuedAt, now) => {
         let row = queued;
+        const sentAt = acceptedAs(queued, queuedAt);
+        let accepted: Accepted = sentAt;
         const named = [queued.runTarget?.approvals];
         for (const edited of edits) {
           const before = row;
-          const outcome = editedQueuedPlace({ edited, stored: before });
+          const outcome = editedQueuedPlace({
+            accepted,
+            edited,
+            stored: before,
+          });
           if (outcome.type === "target-required") {
             // Only a target could say what the message may do there.
-            const { runTarget: kept } = before;
+            const kept =
+              before.runTarget ??
+              (isPlain(before) ? undefined : CHAT_CLOUD_RUN_TARGET);
             const { runTarget, shownPlace } = edited;
             expect(runTarget).toBeUndefined();
             expect(shownPlace?.kind).toBe("local");
@@ -314,6 +350,8 @@ test("an edited message keeps the place it does not name again, and never runs a
             continue;
           }
           row = { ...edited, ...outcome.place };
+          expect(rank(outcome.accepted)).toBeLessThanOrEqual(rank(accepted));
+          ({ accepted } = outcome);
           named.push(edited.runTarget?.approvals);
           expect(
             before.runTarget === undefined || row.runTarget !== undefined,
@@ -321,19 +359,25 @@ test("an edited message keeps the place it does not name again, and never runs a
           if (
             edited.runTarget === undefined &&
             edited.shownPlace === undefined &&
-            edited.consult === undefined &&
-            edited.runMode === undefined
+            isPlain(edited)
           ) {
-            expect(row.runTarget).toEqual(before.runTarget);
-            expect(row.shownPlace).toEqual(
-              before.runTarget === undefined ? before.shownPlace : undefined,
-            );
+            if (before.runTarget !== undefined || isPlain(before)) {
+              expect(row.runTarget).toEqual(before.runTarget);
+              expect(row.shownPlace).toEqual(
+                before.runTarget === undefined ? before.shownPlace : undefined,
+              );
+            } else {
+              // A consult or sandbox run stays on stella without them.
+              expect(row.runTarget?.kind).toBe("cloud");
+            }
           }
         }
-        const placed = (await place(row, now)).unwrap();
+        const placed = (await place(row, accepted, now)).unwrap();
         if (placed.type === "placed") {
           const within = [
             now.thread.approvals,
+            now.limit,
+            sentAt,
             ...named.filter((level) => level !== undefined),
           ];
           expect(

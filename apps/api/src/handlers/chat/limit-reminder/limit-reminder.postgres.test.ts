@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/chat-limit-reminder";
 import { CHAT_QUEUE_HOLD_REASON } from "@stll/api-contract/chat-queue";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import { compareCodeUnit } from "@stll/collation";
 import { createTestClock } from "@stll/test-kit";
@@ -586,7 +587,10 @@ const suite = (
 
   describe("a resend refused after the reset", () => {
     /** A member's chat on their computer, asking to continue after its limit. */
-    const seedLocalResume = async (runsOn: ChatLocalRunTarget = CODEX) => {
+    const seedLocalResume = async (
+      runsOn: ChatLocalRunTarget = CODEX,
+      ranAt: DesktopRunnerApprovalMode | null = runsOn.approvals,
+    ) => {
       const owner = await seedOwner();
       const accepted = await recordAccountProfessionalUse({
         userId: owner.userId,
@@ -600,6 +604,10 @@ const suite = (
         .update(chatThreads)
         .set({ chatLocalRunTarget: runsOn })
         .where(eq(chatThreads.id, chat.threadId));
+      await database
+        .update(chatTurns)
+        .set({ placedApprovals: ranAt })
+        .where(eq(chatTurns.id, chat.firstTurnId));
       await remind(
         owner,
         chat.threadId,
@@ -694,6 +702,29 @@ const suite = (
 
       expect(sent).toEqual([{ named: undefined, placed: CODEX }]);
     });
+
+    test.each(["ask", null] as const)(
+      "runs at Ask in a chat raised since its turn ran at %p",
+      async (ranAt) => {
+        const { chat, owner } = await seedLocalResume(
+          { ...CODEX, approvals: "full_auto" },
+          ranAt,
+        );
+        const placed: unknown[] = [];
+
+        const { routed } = await resumeRefused(
+          owner,
+          chat,
+          async ({ session }) => {
+            placed.push(session.serverStartedTurn?.placement.runTarget);
+            await Promise.resolve();
+          },
+        );
+
+        expect(placed).toEqual([CODEX]);
+        expect(routed).toEqual(placed);
+      },
+    );
 
     test("runs at the most the organization allows by then", async () => {
       const { chat, owner } = await seedLocalResume({

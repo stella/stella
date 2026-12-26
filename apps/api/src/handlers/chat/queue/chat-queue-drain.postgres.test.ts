@@ -116,12 +116,11 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 /**
  * The queue sends a message as the member who queued it. One queued without
  * a target (the phone names only the place it showed) runs where its thread
- * runs, with the thread's settings of now: on the thread's computer, waiting
- * for it while it is away, never on stella's own models by default. Once the
- * thread moved, it runs in the place its member was shown, at Ask at most.
- * One that names its target (the web's) keeps to it, at the lowest of the level
- * it names, its thread's and the organization's limit of now. Neither changes
- * what the thread stores.
+ * runs: on the thread's computer, waiting for it while it is away, never on
+ * stella's own models by default. Once the thread moved, it runs in the place
+ * its member was shown, at Ask at most. One that names its target (the web's)
+ * keeps to it. None runs above the level it was accepted at, and a thread or
+ * limit lowered since lowers it. Neither changes what the thread stores.
  */
 
 // The sender reads the queue and proves the member through the root pool, so
@@ -822,6 +821,71 @@ if (!databaseUrl || !enabled) {
         }
       },
     );
+
+    test.each(
+      (["target", "place", "nothing"] as const).flatMap((said) => [
+        { said, change: "raised", from: CODEX, to: "full_auto" as const },
+        {
+          said,
+          change: "lowered",
+          from: { ...CODEX, approvals: "full_auto" } as const,
+          to: "ask" as const,
+        },
+        {
+          said,
+          change: "raised on stella",
+          from: chatCloudRunTarget("ask"),
+          to: "full_auto" as const,
+        },
+      ]),
+    )(
+      "a message queued with $said of its place in a chat $change since runs at the lower level",
+      async ({ from, said, to }) => {
+        const fixture = await seedThread(from);
+        const raisedOrLowered: ChatRunTarget = { ...from, approvals: to };
+        try {
+          await enqueue(
+            fixture,
+            said === "target" ? from : undefined,
+            said === "place" ? { shownPlace: chatRunPlaceOf(from) } : {},
+          );
+          await moveThread(fixture.threadId, raisedOrLowered);
+          const { drainer, sent } = drainerWith(ROUTED, [
+            reporting(READY_CODEX),
+          ]);
+
+          await drainer.drain(fixture.threadId);
+
+          expect(sent).toEqual([
+            { named: undefined, placed: { ...from, approvals: "ask" } },
+          ]);
+          expect(await storedTargetOf(fixture.threadId)).toEqual(
+            raisedOrLowered,
+          );
+        } finally {
+          await fixture.cleanUp();
+        }
+      },
+    );
+
+    test("a message stored without a level runs at Ask at most", async () => {
+      const picked: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+      const fixture = await seedThread(picked);
+      try {
+        await enqueue(fixture, picked);
+        await db
+          .update(chatQueuedMessages)
+          .set({ acceptedApprovals: null })
+          .where(eq(chatQueuedMessages.threadId, fixture.threadId));
+        const { drainer, sent } = drainerWith(ROUTED, [reporting(READY_CODEX)]);
+
+        await drainer.drain(fixture.threadId);
+
+        expect(sent).toEqual([{ named: undefined, placed: CODEX }]);
+      } finally {
+        await fixture.cleanUp();
+      }
+    });
 
     test("a message shown its thread's place runs within the limit the organization lowered meanwhile", async () => {
       const picked: ChatRunTarget = { ...CODEX, approvals: "full_auto" };

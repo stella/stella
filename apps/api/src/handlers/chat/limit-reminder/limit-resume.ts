@@ -34,7 +34,11 @@ import {
   endRefusedChatLimitResumeOnTx,
 } from "@/api/lib/chat/limit-reset-notification";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
-import { chatRunTargetOf, turnRunTarget } from "@/api/lib/chat/run-target";
+import {
+  chatRunTargetOf,
+  heldToAccepted,
+  turnRunTarget,
+} from "@/api/lib/chat/run-target";
 import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member";
 import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
@@ -168,8 +172,8 @@ type ChatLimitResumeRead =
       type: "due";
       workspaceId: SafeId<"workspace"> | null;
       usedAnonymization: boolean;
-      /** Where the thread runs now, as it stores it. */
-      threadRunTarget: ChatRunTarget;
+      /** Where the thread runs now, at the stopped turn's level at most. */
+      runsOn: ChatRunTarget;
       /** The stopped turn's message as the thread stores it, as Resend sends it. */
       message: {
         id: string;
@@ -180,9 +184,11 @@ type ChatLimitResumeRead =
 
 /**
  * The stopped turn's message and where its thread runs, while that turn is
- * still the thread's latest and failed. The caller holds the thread lock.
+ * still the thread's latest and failed. The member did not click this resend, so
+ * it runs at the level the stopped turn was placed at, at most. The caller
+ * holds the thread lock.
  */
-const readChatLimitResumeOnTx = async ({
+export const readChatLimitResumeOnTx = async ({
   threadId,
   turnId,
   tx,
@@ -207,6 +213,7 @@ const readChatLimitResumeOnTx = async ({
   const [latest] = await tx
     .select({
       id: chatTurns.id,
+      placedApprovals: chatTurns.placedApprovals,
       status: chatTurns.status,
       userMessageId: chatTurns.userMessageId,
     })
@@ -238,7 +245,7 @@ const readChatLimitResumeOnTx = async ({
     type: "due",
     workspaceId: thread.workspaceId,
     usedAnonymization: thread.usedAnonymization,
-    threadRunTarget: chatRunTargetOf(thread),
+    runsOn: heldToAccepted(chatRunTargetOf(thread), latest.placedApprovals),
     message: {
       id: asked.id,
       role: "user",
@@ -360,13 +367,13 @@ export const resumeChatAfterLimit = async ({
       return panic("Unhandled limit resume read");
   }
   const resend = read.value;
-  // The level was picked under the ceiling of its day: the resend names none,
-  // so it runs at the most the organization allows now.
+  // The stopped turn's level was picked under the ceiling of its day: the
+  // resend names none, so a limit lowered since holds it too.
   const placed = await turnRunTarget({
     readApprovalCeiling: async () =>
       await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),
     send: {},
-    thread: resend.threadRunTarget,
+    thread: resend.runsOn,
   });
   if (placed.isErr()) {
     return retryLater("run-target", placed.error);

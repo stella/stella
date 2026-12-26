@@ -129,7 +129,7 @@ export const queueDispositionOfRefusal = (
     return { type: "not-due" };
   }
   // The queue places no message above the limit, so the limit was lowered
-  // since: the message is placed again, within the one of now.
+  // since: the message is placed again, within the lowered one.
   if (code === CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit) {
     return { type: "place-changed" };
   }
@@ -544,6 +544,7 @@ const sendNextQueuedChatMessage = async ({
     owner.organizationId,
   );
   const placed = await placeQueuedSend({
+    accepted: head.acceptedApprovals,
     caller,
     owner,
     readApprovalCeiling: async () =>
