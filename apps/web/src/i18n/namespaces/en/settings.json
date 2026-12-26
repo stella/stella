@@ -76,6 +76,7 @@
     "invalidTitle": "This link is not valid"
   },
   "notifications": {
+    "cannotOpen": "You can no longer open this",
     "empty": "No notifications yet",
     "emptyUnread": "No unread notifications",
     "kind": {
@@ -94,6 +95,7 @@
     },
     "loadOlder": "Load older",
     "markAllRead": "Mark all as read",
+    "newCount": "{count, plural, one {# new} other {# new}}",
     "preferences": {
       "channel": {
         "inApp": "In-app",

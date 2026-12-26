@@ -1076,6 +1076,25 @@
     "offline": "Sin conexión · los cambios se sincronizarán al reconectar"
   },
   "notifications": {
+    "cannotOpen": "Este elemento ya no se puede abrir",
+    "empty": "Aún no hay notificaciones",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> ha comentado en un chat",
+      "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
+      "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
+      "flowRunAwaitingApproval": "El flujo de trabajo <bdi>{flowName}</bdi> espera tu aprobación",
+      "flowRunCompleted": "El flujo de trabajo <bdi>{flowName}</bdi> ha finalizado",
+      "flowRunFailed": "El flujo de trabajo <bdi>{flowName}</bdi> ha fallado",
+      "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
+      "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
+      "reportExportFailed": "Error al exportar tu informe",
+      "reportExportSucceeded": "Tu informe está listo",
+      "taskAssigned": "<bdi>{actorName}</bdi> te ha asignado una tarea"
+    },
+    "loadFailed": "No se pudieron cargar sus notificaciones.",
+    "markAllRead": "Marcar todo como leído",
+    "newCount": "{count, plural, one {# nueva} many {# nuevas} other {# nuevas}}",
     "preferences": {
       "channel": {
         "email": "Correo electrónico",
@@ -1138,7 +1157,8 @@
       "saveFailed": "No se pudo guardar este ajuste. Inténtelo de nuevo.",
       "saveUnconfirmed": "Su servidor no respondió, así que es posible que este ajuste no se haya guardado. Vuelva a cargar para ver lo que se guardó."
     },
-    "title": "Notificaciones"
+    "title": "Notificaciones",
+    "unreadLabel": "{count, plural, one {# notificación sin leer} other {# notificaciones sin leer} many {# notificaciones sin leer}}"
   },
   "palette": {
     "noResults": "Nada coincide con «{query}»",

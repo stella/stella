@@ -1076,6 +1076,25 @@
     "offline": "Neprisijungus · pakeitimai sinchronizuojami prisijungus"
   },
   "notifications": {
+    "cannotOpen": "Šio elemento nebegalima atidaryti",
+    "empty": "Pranešimų kol kas nėra",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> pakomentavo pokalbyje",
+      "chatShared": "<bdi>{actorName}</bdi> pasidalijo su jumis pokalbiu",
+      "comment": "<bdi>{actorName}</bdi> pakomentavo užduotį",
+      "flowRunAwaitingApproval": "Darbo eiga <bdi>{flowName}</bdi> laukia jūsų patvirtinimo",
+      "flowRunCompleted": "Darbo eiga <bdi>{flowName}</bdi> baigta",
+      "flowRunFailed": "Darbo eiga <bdi>{flowName}</bdi> nepavyko",
+      "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
+      "mention": "<bdi>{actorName}</bdi> paminėjo jus komentare",
+      "reportExportFailed": "Nepavyko eksportuoti ataskaitos",
+      "reportExportSucceeded": "Jūsų ataskaita paruošta",
+      "taskAssigned": "<bdi>{actorName}</bdi> jums priskyrė užduotį"
+    },
+    "loadFailed": "Nepavyko įkelti jūsų pranešimų.",
+    "markAllRead": "Žymėti visus kaip skaitytus",
+    "newCount": "{count, plural, one {# naujas} few {# nauji} many {# naujo} other {# naujų}}",
     "preferences": {
       "channel": {
         "email": "El. paštas",
@@ -1138,7 +1157,8 @@
       "saveFailed": "Šio nustatymo išsaugoti nepavyko. Bandykite dar kartą.",
       "saveUnconfirmed": "Jūsų serveris neatsakė, todėl šis nustatymas galėjo būti neišsaugotas. Įkelkite iš naujo ir pamatysite, kas išsaugota."
     },
-    "title": "Pranešimai"
+    "title": "Pranešimai",
+    "unreadLabel": "{count, plural, one {# neskaitytas pranešimas} few {# neskaityti pranešimai} many {# neskaityto pranešimo} other {# neskaitytų pranešimų}}"
   },
   "palette": {
     "noResults": "Niekas neatitinka „{query}“",

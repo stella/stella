@@ -14,6 +14,7 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
   preconnect: () => undefined,
 });
 
+const { useCallback, useState } = await import("react");
 const { Editor } = await import("@tiptap/react");
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
@@ -93,6 +94,8 @@ type Shown = {
   sought?: string;
   hasOlder?: boolean;
   loadOlder?: () => void;
+  /** What reading further up waits for before it fails; it goes well without. */
+  olderFailure?: Promise<null>;
   holdAt?: (element: HTMLElement) => void;
 };
 
@@ -105,6 +108,27 @@ const TRANSCRIPT = {
   scrollToBottom: () => {},
 };
 
+/** The transcript above, whose earlier page may fail to load. */
+const useOlderPages = (
+  load: () => void,
+  failure: Promise<null> | undefined,
+) => {
+  const [state, setState] = useState<"failed" | "idle" | "loading">("idle");
+  const loadOlder = useCallback(async () => {
+    load();
+    if (failure !== undefined) {
+      setState("loading");
+      await failure;
+      setState("failed");
+    }
+  }, [failure, load]);
+  return {
+    isLoadingOlder: state === "loading",
+    loadOlder,
+    loadOlderFailed: state === "failed",
+  };
+};
+
 const show = (
   answer: Answer,
   {
@@ -112,6 +136,7 @@ const show = (
     hasOlder = false,
     holdAt = () => {},
     loadOlder = () => {},
+    olderFailure,
   }: Shown = {},
 ) => {
   globalThis.fetch = Object.assign(
@@ -135,6 +160,31 @@ const show = (
       activeOrganizationId: ORGANIZATION,
     },
   });
+  const Chat = () => {
+    const older = useOlderPages(loadOlder, olderFailure);
+    return (
+      <ThreadCommentsProvider
+        loaded={{
+          messageIds: [QUESTION, ANSWER],
+          hasOlder,
+          ...older,
+        }}
+        sought={sought}
+        stored
+        threadId={THREAD}
+      >
+        <div data-testid="question">
+          <EarlierVersionComments afterMessageId={QUESTION} />
+        </div>
+        <div data-testid="answer">
+          <ActionRow density="default">
+            <MessageCommentButton messageId={ANSWER} />
+          </ActionRow>
+          <MessageComments messageId={ANSWER} />
+        </div>
+      </ThreadCommentsProvider>
+    );
+  };
   render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -152,28 +202,7 @@ const show = (
             }}
           >
             <StickToBottomContext value={{ ...TRANSCRIPT, holdAt }}>
-              <ThreadCommentsProvider
-                loaded={{
-                  messageIds: [QUESTION, ANSWER],
-                  hasOlder,
-                  isLoadingOlder: false,
-                  loadOlder,
-                  loadOlderFailed: false,
-                }}
-                sought={sought}
-                stored
-                threadId={THREAD}
-              >
-                <div data-testid="question">
-                  <EarlierVersionComments afterMessageId={QUESTION} />
-                </div>
-                <div data-testid="answer">
-                  <ActionRow density="default">
-                    <MessageCommentButton messageId={ANSWER} />
-                  </ActionRow>
-                  <MessageComments messageId={ANSWER} />
-                </div>
-              </ThreadCommentsProvider>
+              <Chat />
             </StickToBottomContext>
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -336,6 +365,25 @@ test("a link to a comment brings in the page its message is on, and marks the co
       document.querySelector("[data-chat-comment-sought]")?.textContent,
     ).toContain("Eva Nova"),
   );
+  expect(asked).toBe(1);
+});
+
+test("a page further up that cannot be read is not asked for again by itself", async () => {
+  let asked = 0;
+  const failure = Promise.withResolvers<null>();
+  show(chatServer([{ ...stored, messageId: OLDER_ANSWER }]).answer, {
+    sought: stored.id,
+    hasOlder: true,
+    loadOlder: () => {
+      asked += 1;
+    },
+    olderFailure: failure.promise,
+  });
+  await waitFor(() => expect(asked).toBe(1));
+  await act(async () => {
+    failure.resolve(null);
+    await failure.promise;
+  });
   expect(asked).toBe(1);
 });
 

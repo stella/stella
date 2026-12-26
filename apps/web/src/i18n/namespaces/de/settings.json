@@ -76,6 +76,7 @@
     "invalidTitle": "Dieser Link ist ungültig"
   },
   "notifications": {
+    "cannotOpen": "Lässt sich nicht mehr öffnen",
     "empty": "Noch keine Benachrichtigungen",
     "emptyUnread": "Keine ungelesenen Benachrichtigungen",
     "kind": {
@@ -94,6 +95,7 @@
     },
     "loadOlder": "Ältere laden",
     "markAllRead": "Alle als gelesen markieren",
+    "newCount": "{count, plural, one {# neu} other {# neu}}",
     "preferences": {
       "channel": {
         "inApp": "In der App",

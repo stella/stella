@@ -76,6 +76,7 @@
     "invalidTitle": "Šī saite nav derīga"
   },
   "notifications": {
+    "cannotOpen": "Šo vienumu vairs nevar atvērt",
     "empty": "Pagaidām nav paziņojumu",
     "emptyUnread": "Nav neizlasītu paziņojumu",
     "kind": {
@@ -94,6 +95,7 @@
     },
     "loadOlder": "Ielādēt vecākos",
     "markAllRead": "Atzīmēt visus kā izlasītus",
+    "newCount": "{count, plural, zero {# jaunu} one {# jauns} other {# jauni}}",
     "preferences": {
       "channel": {
         "inApp": "Lietotnē",

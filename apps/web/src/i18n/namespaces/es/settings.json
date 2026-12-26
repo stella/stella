@@ -76,6 +76,7 @@
     "invalidTitle": "Este enlace no es válido"
   },
   "notifications": {
+    "cannotOpen": "Este elemento ya no se puede abrir",
     "empty": "Aún no hay notificaciones",
     "emptyUnread": "No hay notificaciones sin leer",
     "kind": {
@@ -94,6 +95,7 @@
     },
     "loadOlder": "Cargar anteriores",
     "markAllRead": "Marcar todo como leído",
+    "newCount": "{count, plural, one {# nueva} many {# nuevas} other {# nuevas}}",
     "preferences": {
       "channel": {
         "inApp": "En la app",

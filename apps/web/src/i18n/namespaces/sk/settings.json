@@ -76,6 +76,7 @@
     "invalidTitle": "Tento odkaz nie je platný"
   },
   "notifications": {
+    "cannotOpen": "Túto položku už nie je možné otvoriť",
     "empty": "Zatiaľ žiadne oznámenia",
     "emptyUnread": "Žiadne neprečítané oznámenia",
     "kind": {
@@ -94,6 +95,7 @@
     },
     "loadOlder": "Načítať staršie",
     "markAllRead": "Označiť všetko ako prečítané",
+    "newCount": "{count, plural, one {# nové} few {# nové} many {# nového} other {# nových}}",
     "preferences": {
       "channel": {
         "inApp": "V aplikácii",

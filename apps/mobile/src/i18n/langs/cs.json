@@ -1076,6 +1076,25 @@
     "offline": "Offline · změny se synchronizují po připojení"
   },
   "notifications": {
+    "cannotOpen": "Tuto položku už nelze otevřít",
+    "empty": "Zatím žádná oznámení",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi>: nový komentář v chatu",
+      "chatShared": "<bdi>{actorName}</bdi>: sdílení chatu s vámi",
+      "comment": "<bdi>{actorName}</bdi>: nový komentář k úkolu",
+      "flowRunAwaitingApproval": "Pracovní postup <bdi>{flowName}</bdi> čeká na vaše schválení",
+      "flowRunCompleted": "Pracovní postup <bdi>{flowName}</bdi> byl dokončen",
+      "flowRunFailed": "Pracovní postup <bdi>{flowName}</bdi> selhal",
+      "localRunLimitReset": "Programovací agent ve vašem počítači může pokračovat ve vašem chatu",
+      "mention": "<bdi>{actorName}</bdi>: zmínka o vás v komentáři",
+      "reportExportFailed": "Export vaší zprávy se nezdařil",
+      "reportExportSucceeded": "Vaše zpráva je připravena",
+      "taskAssigned": "<bdi>{actorName}</bdi>: nový úkol pro vás"
+    },
+    "loadFailed": "Vaše oznámení se nepodařilo načíst.",
+    "markAllRead": "Označit vše jako přečtené",
+    "newCount": "{count, plural, one {# nové} few {# nová} many {# nového} other {# nových}}",
     "preferences": {
       "channel": {
         "email": "E-mail",
@@ -1138,7 +1157,8 @@
       "saveFailed": "Toto nastavení se nepodařilo uložit. Zkuste to znovu.",
       "saveUnconfirmed": "Server neodpověděl, takže toto nastavení možná není uložené. Načtěte znovu a uvidíte, co se uložilo."
     },
-    "title": "Oznámení"
+    "title": "Oznámení",
+    "unreadLabel": "{count, plural, one {# nepřečtené oznámení} few {# nepřečtená oznámení} other {# nepřečtených oznámení} many {# nepřečteného oznámení}}"
   },
   "palette": {
     "noResults": "Nic neodpovídá „{query}“",

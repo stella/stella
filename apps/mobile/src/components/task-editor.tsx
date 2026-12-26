@@ -70,7 +70,11 @@ import type { TaskChange, TaskDetail } from "@/state/tasks";
 import { useUiColors } from "@/theme";
 
 type TaskProps = {
+  /** The comment to open the task at. */
+  readonly commentId: string | undefined;
   readonly matterId: string;
+  /** That comment is laid out. */
+  readonly onCommentShown: (row: React.ComponentRef<typeof View>) => void;
   /** The task is gone: its sheet or pane closes. */
   readonly onDeleted: () => void;
   readonly source: AccessTokenSource;
@@ -125,6 +129,8 @@ const LoadedTask = ({
 };
 
 const TaskFields = ({
+  commentId,
+  onCommentShown,
   draft: stored,
   setDraft,
   matterId,
@@ -372,7 +378,13 @@ const TaskFields = ({
         source={source}
       />
       <LinkedItems task={task} />
-      <TaskComments matterId={matterId} source={source} taskId={taskId} />
+      <TaskComments
+        commentId={commentId}
+        matterId={matterId}
+        onCommentShown={onCommentShown}
+        source={source}
+        taskId={taskId}
+      />
       {deletable ? (
         <Button disabled={saving} onPress={remove} variant="destructive-ghost">
           {t("delete")}

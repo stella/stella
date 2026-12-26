@@ -15,7 +15,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   markNotificationRead,
-  "reading one mention leaves the other unread, and both still point at their comments",
+  "reading a document's news reads its earlier mention with it and leaves the other document's unread, and both still point at their comments",
   async (verify, databaseUrl) => {
     await withEntityWorkflow(databaseUrl, async (matter) => {
       const listed = v.object({
@@ -23,6 +23,8 @@ testPostgresWriteWorkflow(
         items: v.array(
           v.object({
             id: v.string(),
+            entityId: v.nullable(v.string()),
+            unreadEventCount: v.number(),
             documentComment: v.nullable(
               v.object({
                 date: v.nullable(v.string()),
@@ -33,9 +35,20 @@ testPostgresWriteWorkflow(
           }),
         ),
       });
-      const { context, database, organizationId, target, userId, workspaceId } =
-        matter;
-      const mention = async (paraId: string) => {
+      const {
+        context,
+        database,
+        organizationId,
+        sibling,
+        target,
+        userId,
+        workspaceId,
+      } = matter;
+      const mention = async (
+        entityId: SafeId<"entity">,
+        paraId: string,
+        createdAt: Date,
+      ) => {
         const id = createSafeId<"notification">();
         const documentComment = {
           date: "2026-12-01T09:00:00Z",
@@ -50,14 +63,29 @@ testPostgresWriteWorkflow(
           kind: NOTIFICATION_KIND.MENTION,
           metadata: { actorName: "Eva" },
           entityType: "document",
-          entityId: target.id,
+          entityId,
           documentComment,
           idempotencyKey: `read-state:${id}`,
+          createdAt,
         });
-        return { id, documentComment };
+        return { id, entityId, documentComment };
       };
-      const opened = await mention("5A3B1C2D");
-      const unopened = await mention("5A3B1C2E");
+      const earlier = await mention(
+        target.id,
+        "5A3B1C2C",
+        new Date("2026-12-01T09:00:00Z"),
+      );
+      const opened = await mention(
+        target.id,
+        "5A3B1C2D",
+        new Date("2026-12-01T10:00:00Z"),
+      );
+      // Older than what is read, so only its document keeps it unread.
+      const unopened = await mention(
+        sibling.id,
+        "5A3B1C2E",
+        new Date("2026-12-01T08:00:00Z"),
+      );
       const input = (notificationId: SafeId<"notification">) =>
         createTestHandlerContext<
           Parameters<typeof markNotificationRead.handler>[0]
@@ -96,10 +124,14 @@ testPostgresWriteWorkflow(
           unreadCount,
         };
       };
-      const items = new Set([opened, unopened]);
+      const other = { ...unopened, unreadEventCount: 1 };
       await verify({
         read,
-        before: { items, read: [], unreadCount: 2 },
+        before: {
+          items: new Set([{ ...opened, unreadEventCount: 2 }, other]),
+          read: [],
+          unreadCount: 2,
+        },
         refused: input(createSafeId<"notification">()),
         refusal: {
           code: 404,
@@ -107,7 +139,11 @@ testPostgresWriteWorkflow(
         },
         retry: input(opened.id),
         success: { unreadCount: 1 },
-        after: { items, read: [opened.id], unreadCount: 1 },
+        after: {
+          items: new Set([{ ...opened, unreadEventCount: 0 }, other]),
+          read: [earlier.id, opened.id],
+          unreadCount: 1,
+        },
       });
     });
   },

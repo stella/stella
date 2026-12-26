@@ -1076,6 +1076,25 @@
     "offline": "Offline · Änderungen werden bei Verbindung synchronisiert"
   },
   "notifications": {
+    "cannotOpen": "Lässt sich nicht mehr öffnen",
+    "empty": "Noch keine Benachrichtigungen",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
+      "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
+      "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
+      "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> wartet auf Ihre Freigabe",
+      "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> abgeschlossen",
+      "flowRunFailed": "Workflow <bdi>{flowName}</bdi> fehlgeschlagen",
+      "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
+      "mention": "<bdi>{actorName}</bdi> hat Sie in einem Kommentar erwähnt",
+      "reportExportFailed": "Ihr Berichtsexport ist fehlgeschlagen",
+      "reportExportSucceeded": "Ihr Bericht ist bereit",
+      "taskAssigned": "<bdi>{actorName}</bdi> hat Ihnen eine Aufgabe zugewiesen"
+    },
+    "loadFailed": "Ihre Benachrichtigungen konnten nicht geladen werden.",
+    "markAllRead": "Alle als gelesen markieren",
+    "newCount": "{count, plural, one {# neu} other {# neu}}",
     "preferences": {
       "channel": {
         "email": "E-Mail",
@@ -1138,7 +1157,8 @@
       "saveFailed": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "saveUnconfirmed": "Ihr Server hat nicht geantwortet, daher ist diese Einstellung möglicherweise nicht gespeichert. Laden Sie neu, um zu sehen, was gespeichert ist."
     },
-    "title": "Benachrichtigungen"
+    "title": "Benachrichtigungen",
+    "unreadLabel": "{count, plural, one {# ungelesene Benachrichtigung} other {# ungelesene Benachrichtigungen}}"
   },
   "palette": {
     "noResults": "Nichts passt zu „{query}“",

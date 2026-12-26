@@ -76,6 +76,7 @@
     "invalidTitle": "See link ei kehti"
   },
   "notifications": {
+    "cannotOpen": "Seda üksust ei saa enam avada",
     "empty": "Teavitusi veel pole",
     "emptyUnread": "Lugemata teavitusi pole",
     "kind": {
@@ -94,6 +95,7 @@
     },
     "loadOlder": "Laadi vanemad",
     "markAllRead": "Märgi kõik loetuks",
+    "newCount": "{count, plural, one {# uus} other {# uut}}",
     "preferences": {
       "channel": {
         "inApp": "Rakenduses",

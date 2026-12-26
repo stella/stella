@@ -130,7 +130,7 @@ export type MobilePushData = {
   workspaceId: string | null;
   entityType: NotificationEntityType | null;
   entityId: string | null;
-  /** The comment it tells of, which a chat opens at. */
+  /** The comment it tells of, which a task or a chat opens at. */
   commentId: string | null;
   /** The comment in the document pointed at, as `documentCommentKey` names it. */
   documentCommentId: string | null;
@@ -146,7 +146,7 @@ export type MobilePushPayload = {
      */
     alert: { title?: string; subtitle?: string; body: string };
     sound: "default";
-    /** The person's unread notifications in this organization. */
+    /** How many items hold unread news for the person in this organization. */
     badge?: number;
   };
   [MOBILE_PUSH_DATA_KEY]: MobilePushData;

@@ -76,6 +76,7 @@
     "invalidTitle": "Ez a hivatkozás érvénytelen"
   },
   "notifications": {
+    "cannotOpen": "Ez az elem már nem nyitható meg",
     "empty": "Még nincsenek értesítések",
     "emptyUnread": "Nincsenek olvasatlan értesítések",
     "kind": {
@@ -94,6 +95,7 @@
     },
     "loadOlder": "Régebbiek betöltése",
     "markAllRead": "Összes megjelölése olvasottként",
+    "newCount": "{count, plural, one {# új} other {# új}}",
     "preferences": {
       "channel": {
         "inApp": "Az appban",
