@@ -211,24 +211,34 @@ export const useAIActionAvailability = (
   }
 };
 
+const useMemberAvailability = () => {
+  const user = useMaybeAuthenticatedUser();
+  const query = useChromeQuery({
+    ...aiAvailabilityOptions({
+      organizationId: user?.activeOrganizationId ?? "",
+      userId: user?.id ?? "",
+    }),
+    enabled: user !== null,
+  });
+  useQueryViewError(queryView(query), "useMemberComputer:query");
+  return query;
+};
+
 /**
  * What the server knows of the member's own computers, for work it hands them
  * itself; undefined until it is read. An action asks by its kind instead.
  */
 export const useMemberComputer = ():
-  ComputerAIAvailability["status"] | undefined => {
-  const user = useMaybeAuthenticatedUser();
-  const view = queryView(
-    useChromeQuery({
-      ...aiAvailabilityOptions({
-        organizationId: user?.activeOrganizationId ?? "",
-        userId: user?.id ?? "",
-      }),
-      enabled: user !== null,
-    }),
-  );
-  useQueryViewError(view, "useMemberComputer:query");
-  return view.type === "items" ? view.items.computer.status : undefined;
+  ComputerAIAvailability["status"] | undefined =>
+  useMemberAvailability().data?.computer.status;
+
+/**
+ * When the server last said, with what every page reads, that the member's
+ * computer writes a law suggestion; null while the last answer does not say so.
+ */
+export const useLawSuggestionRunSaidAt = (): number | null => {
+  const { data, dataUpdatedAt } = useMemberAvailability();
+  return data?.lawSuggestionRun === "running" ? dataUpdatedAt : null;
 };
 
 /**

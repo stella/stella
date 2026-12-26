@@ -21,31 +21,32 @@ export type LawSuggestionComputerAgents =
 export type ComputerAgents = LawSuggestionComputerAgents | "unknown";
 
 type ComputerAgentsInput = {
-  /** The member's own switch; undefined until it is read. */
-  enrolled: boolean | undefined;
+  /** What came with the member's answer; undefined until it is read. */
+  stored: LawSuggestionComputerAgents | undefined;
   /** What was last read of their computers; undefined until it is read. */
   computer: ComputerAIAvailability["status"] | undefined;
 };
 
 /**
- * The member's own switch comes from their list of features, which follows
- * every change of it at once. What was read of their computers may be older,
- * so it only answers for the organization and for whether they may use AI.
+ * Both switches come with the member's answer, which is read again after
+ * every change of them. What was read of their computers may be older, so it
+ * only answers for whether the member may use AI there at all.
  */
 export const computerAgents = ({
-  enrolled,
+  stored,
   computer,
 }: ComputerAgentsInput): ComputerAgents => {
-  if (computer === "organization_off") {
-    return "organization_off";
+  if (stored === undefined) {
+    return "unknown";
   }
-  if (enrolled === false) {
-    return "off";
+  if (stored !== "on") {
+    return stored;
   }
-  if (enrolled === undefined || computer === undefined) {
+  if (computer === undefined) {
     return "unknown";
   }
   return computer === "feature_off" ||
+    computer === "organization_off" ||
     CHAT_TURN_ON_COMPUTER[computer] === "taken"
     ? "on"
     : "unknown";

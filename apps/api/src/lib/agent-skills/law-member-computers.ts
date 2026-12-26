@@ -145,6 +145,27 @@ const AGENTS_ON_COMPUTER = {
 const readAgentsOnComputer = async (tx: Reader, member: LawMember) =>
   AGENTS_ON_COMPUTER[await readComputerAccessIn(tx, member)];
 
+/** A run is over once its time is, whatever became of the process that ran it. */
+const runOf = (
+  runningUntil: Date | null,
+  now: Date,
+): LawComputerState["running"] =>
+  runningUntil !== null && runningUntil > now ? "running" : "idle";
+
+/** The one row, by key, that says whether a member's run stands. */
+export const lawRunRow = (tx: Reader, member: LawMember) =>
+  tx
+    .select({ runningUntil: members.runningUntil })
+    .from(members)
+    .where(rowOf(member))
+    .limit(1);
+
+/** Whether this member's computer writes a suggestion now. */
+export const readLawRun = async (tx: Reader, member: LawMember, now: Date) => {
+  const rows = await lawRunRow(tx, member);
+  return runOf(rows.at(0)?.runningUntil ?? null, now);
+};
+
 const stateOf = (
   stored: StoredState,
   agentsOnComputer: LawComputerState["agentsOnComputer"],
@@ -157,10 +178,7 @@ const stateOf = (
     stored.pausedUntil !== null && stored.pausedUntil > now
       ? stored.pausedUntil.toISOString()
       : null,
-  running:
-    stored.runningUntil !== null && stored.runningUntil > now
-      ? "running"
-      : "idle",
+  running: runOf(stored.runningUntil, now),
   revision: timestampCasTokenText(stored.revision),
 });
 

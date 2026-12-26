@@ -53,11 +53,11 @@ export const SkillLawSuggestions = ({
 /** Asked while the answer would have an effect, and never again after one. */
 const LawSuggestionQuestion = () => {
   const t = useTranslations();
-  const agents = useComputerAgents();
   const view = useLawSuggestionComputer();
   const change = useChangeLawSuggestionComputer();
   useQueryViewError(view, "LawSuggestionQuestion:query");
   const state = view.type === "items" ? view.items : null;
+  const agents = useComputerAgents(state);
   const asked =
     state?.answer === "never_asked" &&
     state.organization === "on" &&

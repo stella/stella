@@ -7,23 +7,23 @@ import {
 } from "./law-suggestion-computer";
 
 test.each([
-  { enrolled: true, computer: "ready", agents: "on" },
-  { enrolled: true, computer: "offline", agents: "on" },
+  { stored: "on", computer: "ready", agents: "on" },
+  { stored: "on", computer: "offline", agents: "on" },
   // Turned on since their computers were read.
-  { enrolled: true, computer: "feature_off", agents: "on" },
+  { stored: "on", computer: "feature_off", agents: "on" },
+  { stored: "on", computer: "organization_off", agents: "on" },
   // Turned off since their computers were read.
-  { enrolled: false, computer: "ready", agents: "off" },
-  { enrolled: false, computer: undefined, agents: "off" },
-  { enrolled: true, computer: "organization_off", agents: "organization_off" },
-  { enrolled: false, computer: "organization_off", agents: "organization_off" },
-  { enrolled: true, computer: "not_permitted", agents: "unknown" },
-  { enrolled: true, computer: "unreadable", agents: "unknown" },
-  { enrolled: true, computer: undefined, agents: "unknown" },
-  { enrolled: undefined, computer: "ready", agents: "unknown" },
+  { stored: "off", computer: "ready", agents: "off" },
+  { stored: "off", computer: undefined, agents: "off" },
+  { stored: "organization_off", computer: "ready", agents: "organization_off" },
+  { stored: "on", computer: "not_permitted", agents: "unknown" },
+  { stored: "on", computer: "unreadable", agents: "unknown" },
+  { stored: "on", computer: undefined, agents: "unknown" },
+  { stored: undefined, computer: "ready", agents: "unknown" },
 ] as const)(
-  "agents are $agents with the switch at $enrolled and computers $computer",
-  ({ enrolled, computer, agents }) => {
-    expect(computerAgents({ enrolled, computer })).toBe(agents);
+  "agents are $agents with the switches at $stored and computers $computer",
+  ({ stored, computer, agents }) => {
+    expect(computerAgents({ stored, computer })).toBe(agents);
   },
 );
 

@@ -1,7 +1,15 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  expect,
+  jest,
+  setSystemTime,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -28,15 +36,20 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
-const { useMemberComputer } =
-  await import("@/lib/organization/feature-access/capability-actions");
-const { lawSuggestionComputerOptions } =
+const { lawSuggestionComputerRefresh } =
   await import("./law-suggestion-computer-query");
 const { LawSuggestionRunNotice } = await import("./law-suggestion-run-notice");
 
 const { running } = messages.lawSuggestionsOnComputer;
+const { acceptFailed } = messages.chat.answerEdit;
+const CALLER = {
+  userId: MEMBER.id,
+  organizationId: MEMBER.activeOrganizationId,
+};
 
 afterEach(() => {
+  restoreRealTimers();
+  setSystemTime();
   cleanup();
   globalThis.fetch = idleFetch;
 });
@@ -45,64 +58,99 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-/** What the page last saw of the member's computers. */
-const ComputerStatus = () => <output>{useMemberComputer()}</output>;
+const OPENED = new Date("2026-06-01T10:00:00Z");
+const LATER = new Date("2026-06-01T10:00:01Z");
 
 const mount = (options: Parameters<typeof lawSuggestionsApi>[0]) => {
+  setSystemTime(OPENED);
   const api = lawSuggestionsApi(options);
   globalThis.fetch = api.fetch;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const availability = aiAvailabilityOptions({
-    organizationId: MEMBER.activeOrganizationId,
-    userId: MEMBER.id,
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <AuthenticatedUserProvider user={MEMBER}>
-          <ToastProvider closeLabel={messages.common.close}>
-            <LawSuggestionRunNotice />
-            <ComputerStatus />
-          </ToastProvider>
-        </AuthenticatedUserProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
-  /** What the user stream does once it says the state changed. */
-  const announce = async () =>
-    await act(async () => {
-      await client.invalidateQueries({
-        queryKey: lawSuggestionComputerOptions({
-          userId: MEMBER.id,
-          organizationId: MEMBER.activeOrganizationId,
-        }).queryKey,
-      });
-    });
-  /** The organization takes AI off its members' computers. */
-  const takeOffComputers = async () => {
-    client.setQueryData(availability.queryKey, (read) =>
-      read === undefined
-        ? read
-        : { ...read, computer: { status: "organization_off" as const } },
+  const availability = aiAvailabilityOptions(CALLER);
+  /** Opens a page over what the tab has read so far. */
+  const openPage = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <AuthenticatedUserProvider user={MEMBER}>
+            <ToastProvider closeLabel={messages.common.close}>
+              <LawSuggestionRunNotice />
+            </ToastProvider>
+          </AuthenticatedUserProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
     );
-    // The page has seen it, so what it no longer asks is no longer asked.
-    await screen.findByText("organization_off");
+  const page = openPage();
+  /** What the user stream does once it says that the state changed. */
+  const announce = async () => {
+    await act(async () => {
+      lawSuggestionComputerRefresh({
+        queryClient: client,
+        ...CALLER,
+      }).prepare();
+      await Promise.resolve();
+    });
   };
-  return { ...api, announce, client, takeOffComputers };
+  /** The page has read what every page reads, and nothing is on its way. */
+  const settled = async () =>
+    await waitFor(() => {
+      expect(client.getQueryData(availability.queryKey)).toBeDefined();
+      expect(client.isFetching()).toBe(0);
+    });
+  /** Reads it again, later than all that was read before. */
+  const readAvailability = async () => {
+    setSystemTime(LATER);
+    await act(async () => {
+      await client.query({ ...availability, staleTime: 0 });
+    });
+    await settled();
+  };
+  return {
+    ...api,
+    announce,
+    client,
+    openPage,
+    page,
+    readAvailability,
+    settled,
+  };
 };
 
 const AGREED = { answer: "agreed", revision: "stored" } as const;
+const RUNNING = { ...AGREED, running: "running" } as const;
 const stop = async () =>
   await pressWhenEnabled(() =>
     screen.getByRole("button", { name: messages.chat.stopResponse }),
   );
+const noticeGone = async () =>
+  await waitFor(() => expect(screen.queryByText(running) === null).toBe(true));
+
+test.each([
+  {
+    name: "whose organization has suggestions off",
+    state: { ...AGREED, organization: "off" as const },
+  },
+  {
+    name: "without agents on their computer",
+    state: { ...AGREED, agentsOnComputer: "off" as const },
+  },
+  {
+    name: "whose organization keeps AI off computers",
+    state: { ...AGREED, agentsOnComputer: "organization_off" as const },
+  },
+  { name: "who was never asked", state: {} },
+  { name: "whose computer writes nothing now", state: AGREED },
+])("a page asks for nothing more for a member $name", async ({ state }) => {
+  const { server, settled } = mount({ state });
+  await settled();
+  expect(server.answerReads).toBe(0);
+});
 
 test("the notice comes with a suggestion and goes when it ends", async () => {
-  const { announce, server } = mount({ state: AGREED });
-  await waitFor(() => expect(server.answerReads).toBe(1));
-  expect(screen.queryByText(running)).toBeNull();
+  const { announce, server, settled } = mount({ state: AGREED });
+  await settled();
 
   server.state = { ...server.state, running: "running" };
   await announce();
@@ -110,32 +158,89 @@ test("the notice comes with a suggestion and goes when it ends", async () => {
 
   server.state = { ...server.state, running: "idle" };
   await announce();
-  await waitFor(() => expect(screen.queryByText(running) === null).toBe(true));
+  await noticeGone();
+  expect(server.answerReads).toBe(2);
+});
+
+test("a page opened while a suggestion runs shows it, after one read", async () => {
+  const { server, settled } = mount({ state: RUNNING });
+  await screen.findByText(running);
+  await settled();
+  expect(server.answerReads).toBe(1);
+});
+
+test("an API that does not say what runs shows it from the next event", async () => {
+  const { announce, server, settled } = mount({
+    availabilityRun: "missing",
+    state: RUNNING,
+  });
+  await settled();
+  expect(server.answerReads).toBe(0);
+  expect(screen.queryByText(running)).toBeNull();
+
+  await announce();
+  await screen.findByText(running);
+});
+
+test("what was read of AI while it ran brings no ended suggestion back", async () => {
+  const { announce, client, openPage, page, server, settled } = mount({
+    state: RUNNING,
+  });
+  await screen.findByText(running);
+  server.state = { ...server.state, running: "idle" };
+  await announce();
+  await noticeGone();
+  const { answerReads } = server;
+
+  page.unmount();
+  openPage();
+  await settled();
+  // The older answer is still what the page knows of AI.
+  expect(
+    client.getQueryData(aiAvailabilityOptions(CALLER).queryKey)
+      ?.lawSuggestionRun,
+  ).toBe("running");
+  expect(screen.queryByText(running)).toBeNull();
+  expect(server.answerReads).toBe(answerReads);
+});
+
+test("a suggestion whose event was lost is shown once AI availability says it", async () => {
+  const { announce, readAvailability, server, settled } = mount({
+    state: AGREED,
+  });
+  await settled();
+  await announce();
+  await settled();
+  expect(server.answerReads).toBe(1);
+
+  server.state = { ...server.state, running: "running" };
+  await readAvailability();
+  await screen.findByText(running);
 });
 
 test("a suggestion that runs while the computer stops taking work is followed to its end", async () => {
-  const { announce, server, takeOffComputers } = mount({
-    state: { ...AGREED, running: "running" },
-  });
+  const { announce, readAvailability, server } = mount({ state: RUNNING });
   await screen.findByText(running);
-  await takeOffComputers();
+  server.state = { ...server.state, agentsOnComputer: "organization_off" };
+  await readAvailability();
+  expect(screen.queryByText(running)).not.toBeNull();
 
   server.state = { ...server.state, running: "idle" };
   await announce();
-  await waitFor(() => expect(screen.queryByText(running) === null).toBe(true));
+  await noticeGone();
 });
 
 test("Stop ends the suggestion and the notice, and the agreement stays", async () => {
-  const { server } = mount({ state: { ...AGREED, running: "running" } });
+  const { server } = mount({ state: RUNNING });
   await screen.findByText(running);
   await stop();
-  await waitFor(() => expect(screen.queryByText(running) === null).toBe(true));
+  await noticeGone();
   expect(server.writes).toEqual([{ type: "stop" }]);
   expect(server.state).toMatchObject({ answer: "agreed", running: "idle" });
 });
 
 test("a stop that failed can be tried again", async () => {
-  const { fetch, server } = mount({ state: { ...AGREED, running: "running" } });
+  const { fetch, server } = mount({ state: RUNNING });
   await screen.findByText(running);
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) =>
@@ -145,18 +250,16 @@ test("a stop that failed can be tried again", async () => {
     { preconnect: () => undefined },
   );
   await stop();
-  await screen.findByText(messages.chat.answerEdit.acceptFailed);
+  await screen.findByText(acceptFailed);
 
   globalThis.fetch = fetch;
   await stop();
   await waitFor(() => expect(server.writes).toEqual([{ type: "stop" }]));
-  await waitFor(() => expect(screen.queryByText(running) === null).toBe(true));
+  await noticeGone();
 });
 
 test("a stop whose answer was lost, but which the server stored, is no failure", async () => {
-  const { client, fetch, server } = mount({
-    state: { ...AGREED, running: "running" },
-  });
+  const { client, fetch, server } = mount({ state: RUNNING });
   await screen.findByText(running);
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -170,19 +273,32 @@ test("a stop whose answer was lost, but which the server stored, is no failure",
   );
 
   await stop();
-  await waitFor(() => expect(screen.queryByText(running) === null).toBe(true));
+  await noticeGone();
   await waitFor(() => expect(client.isMutating()).toBe(0));
   expect(server.writes).toEqual([{ type: "stop" }]);
-  expect(
-    screen.queryByText(messages.chat.answerEdit.acceptFailed) === null,
-  ).toBe(true);
+  expect(screen.queryByText(acceptFailed) === null).toBe(true);
 });
 
-// timeout: the message waits three seconds for the read before it shows
+/** Moves the fake clock, then lets what waited for it go on. */
+const advanceClock = async (milliseconds: number) => {
+  await act(async () => {
+    jest.advanceTimersByTime(milliseconds);
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  });
+};
+
 test("a failed stop says so while the read after it hangs, until that shows it stored", async () => {
-  const { fetch, server } = mount({ state: { ...AGREED, running: "running" } });
-  await screen.findByText(running);
+  jest.useFakeTimers();
+  const { fetch, server } = mount({ state: RUNNING });
+  // AI availability, then the member's state, then the notice.
+  await advanceClock(1);
+  await advanceClock(1);
+  await advanceClock(1);
+  expect(screen.queryByText(running)).not.toBeNull();
   const hanging = Promise.withResolvers<null>();
+  const reading = Promise.withResolvers<null>();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -190,29 +306,31 @@ test("a failed stop says so while the read after it hangs, until that shows it s
         await fetch(request);
         return Response.json({ message: "Unavailable" }, { status: 500 });
       }
+      reading.resolve(null);
       await hanging.promise;
       return await fetch(request);
     },
     { preconnect: () => undefined },
   );
-  const { acceptFailed } = messages.chat.answerEdit;
 
-  await stop();
-  // real-time: the message gives the read three seconds before it shows
-  await screen.findByText(acceptFailed, undefined, { timeout: 5000 });
+  const button = screen.getByRole("button", {
+    name: messages.chat.stopResponse,
+  });
+  await act(async () => {
+    button.click();
+    await reading.promise;
+  });
+  // The message gives the read three seconds before it shows.
+  await advanceClock(2000);
+  expect(screen.queryByText(acceptFailed)).toBeNull();
+  await advanceClock(1000);
+  expect(screen.queryByText(acceptFailed)).not.toBeNull();
   expect(server.writes).toEqual([{ type: "stop" }]);
 
   hanging.resolve(null);
-  await waitFor(() =>
-    expect(screen.queryByText(acceptFailed) === null).toBe(true),
-  );
-}, 15_000);
-
-test("nothing is asked for a member whose computer takes no work", async () => {
-  const { client, server } = mount({ computer: { status: "feature_off" } });
-  await waitFor(() => {
-    expect(client.isFetching()).toBe(0);
-    expect(client.getQueryCache().getAll()).toHaveLength(2);
-  });
-  expect(server.answerReads).toBe(0);
+  // The answer arrives, then the page draws it and puts the message away.
+  await advanceClock(1);
+  await advanceClock(1000);
+  await advanceClock(1000);
+  expect(screen.queryByText(acceptFailed)).toBeNull();
 });

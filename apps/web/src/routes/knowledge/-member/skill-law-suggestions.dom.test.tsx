@@ -175,11 +175,11 @@ test.each<{ name: string; options: ServeOptions }>([
   },
   {
     name: "an organization that keeps AI off members' computers",
-    options: { computer: { status: "organization_off" } },
+    options: { state: { agentsOnComputer: "organization_off" } },
   },
   {
     name: "a member without agents on their computer",
-    options: { agents: "off" },
+    options: { state: { agentsOnComputer: "off" } },
   },
   { name: "a failed read", options: { reads: "broken" } },
   { name: "an API without the routes", options: { reads: "missing" } },

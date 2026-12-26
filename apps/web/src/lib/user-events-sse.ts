@@ -20,7 +20,7 @@ import { activeChatRunsOptions } from "@/features/chat/active-runs";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { evictChatThreadServerQueries } from "@/features/chat/chat-runtime-registry";
 import { readCachedChatThread } from "@/features/chat/queries";
-import { lawSuggestionComputerOptions } from "@/features/law-suggestions/law-suggestion-computer-query";
+import { lawSuggestionComputerRefresh } from "@/features/law-suggestions/law-suggestion-computer-query";
 import {
   captureSessionQueryOwner,
   isObservedSessionQueryOwner,
@@ -340,9 +340,8 @@ export const useUserEventRefreshes = ({
     queryKey: chatKeys.queues(organizationId, userId),
   });
 
-  const lawSuggestionComputer = (): UserEventRefresh => ({
-    queryKey: lawSuggestionComputerOptions({ organizationId, userId }).queryKey,
-  });
+  const lawSuggestionComputer = (): UserEventRefresh =>
+    lawSuggestionComputerRefresh({ organizationId, queryClient, userId });
 
   // The timers reader declares its resource, so the refresh names the query.
   const timers = (owner: ResourceQueryOwner): UserEventRefresh[] =>

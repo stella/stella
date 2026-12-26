@@ -238,12 +238,12 @@ test.each([
   },
   {
     name: "the organization keeps AI off members' computers",
-    options: { computer: { status: "organization_off" as const } },
+    options: { state: { agentsOnComputer: "organization_off" as const } },
     reason: ORGANIZATION_OFF,
   },
   {
     name: "agents on the computer are off",
-    options: { agents: "off" as const },
+    options: { state: { agentsOnComputer: "off" as const } },
     reason: AGENTS_OFF,
   },
 ])("while $name it can be turned off, not on", async ({ options, reason }) => {

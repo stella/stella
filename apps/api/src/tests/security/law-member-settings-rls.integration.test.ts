@@ -14,6 +14,7 @@ import {
   organizationSettings,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { createReadAIAvailability } from "@/api/handlers/organization-settings/ai-availability/get";
 import updateLawSuggestions from "@/api/handlers/organization-settings/law-suggestions/update";
 import getMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/get";
 import stopMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/stop/create";
@@ -21,6 +22,7 @@ import updateMyLawSuggestions from "@/api/handlers/organization-settings/my-law-
 import {
   endOrganizationLawRuns,
   readLawComputer,
+  readLawRun,
 } from "@/api/lib/agent-skills/law-member-computers";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
@@ -161,6 +163,49 @@ test("turning suggestions off ends the runs, unless they are on again by then", 
   } finally {
     await turn(null);
   }
+});
+
+const readAvailability = createReadAIAvailability(
+  async () => await Promise.resolve({ status: "ready" }),
+);
+
+test("AI availability says a running suggestion to its own member only, until its time is over", async () => {
+  const runOf = async (userId: SafeId<"user">) => {
+    const availability = await readAvailability.handler(
+      createTestHandlerContext<Parameters<typeof readAvailability.handler>[0]>({
+        ...contextOf(userId),
+        lawSuggestions: "on",
+      }),
+    );
+    return "lawSuggestionRun" in availability
+      ? availability.lawSuggestionRun
+      : undefined;
+  };
+  const runUntil = async (runningUntil: Date) => {
+    await testDb
+      .update(agentSkillLawMemberSettings)
+      .set({ runningRunId: Bun.randomUUIDv7(), runningUntil })
+      .where(eq(agentSkillLawMemberSettings.userId, ids.userA1));
+  };
+  expect(await runOf(ids.userA1)).toBe("idle");
+  await answer(ids.userA1, { answer: "agreed", revision: null });
+  expect(await runOf(ids.userA1)).toBe("idle");
+  await runUntil(new Date("2098-01-01T00:00:00Z"));
+  expect(await runOf(ids.userA1)).toBe("running");
+  expect(await runOf(ids.userA2)).toBe("idle");
+  expect(
+    await contextOf(ids.userA2).scopedDb(
+      async (tx) =>
+        await readLawRun(
+          tx,
+          { organizationId: ids.orgA, userId: ids.userA1 },
+          new Date("2026-01-01T00:00:00Z"),
+        ),
+    ),
+  ).toBe("idle");
+  // The process that wrote it is gone and never said that it ended.
+  await runUntil(new Date("2026-01-01T00:00:00Z"));
+  expect(await runOf(ids.userA1)).toBe("idle");
 });
 
 test("every member reads the organization's switch, before and after their own answer", async () => {

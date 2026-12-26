@@ -93,6 +93,12 @@ export type OrganizationAIAvailability = {
   computer: ComputerAIAvailability;
   /** The kinds of AI action a member's computer runs. */
   computerActionKinds: readonly string[];
+  /**
+   * Whether the member's own computer writes a law change suggestion now.
+   * Missing is unknown: from an API that does not say it, and where none can
+   * begin because suggestions or the computer are off.
+   */
+  lawSuggestionRun?: "running" | "idle";
 };
 
 /**

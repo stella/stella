@@ -64,6 +64,37 @@ export const lawSuggestionComputerOptions = ({
     },
   );
 
+type LawSuggestionComputerRefreshOptions = LawSuggestionComputerCaller & {
+  queryClient: QueryClient;
+};
+
+/**
+ * What the user stream refreshes when it says that a suggestion began or
+ * ended or the answer changed. Pages do not ask on their own, so the refresh
+ * reads it itself, and also where nothing has asked for it yet.
+ */
+export const lawSuggestionComputerRefresh = ({
+  queryClient,
+  ...caller
+}: LawSuggestionComputerRefreshOptions) => {
+  const options = lawSuggestionComputerOptions(caller);
+  // A refresh only reaches what the cache knows.
+  queryClient
+    .getQueryCache()
+    .build(queryClient, queryClient.defaultQueryOptions(options));
+  return {
+    queryKey: options.queryKey,
+    prepare: () =>
+      detached(
+        // A read that failed is kept in the cache, and the notice reports it.
+        Result.tryPromise(
+          async () => await queryClient.query({ ...options, staleTime: 0 }),
+        ),
+        "law-suggestion-computer.read-after-event",
+      ),
+  };
+};
+
 type GetLawSuggestionComputer =
   (typeof api)["organization-settings"]["my-law-suggestions"]["get"];
 

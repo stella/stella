@@ -27,9 +27,9 @@ export const LawSuggestionsOnComputerGroup = () => {
   const t = useTranslations();
   const view = useLawSuggestionComputer();
   const mutation = useChangeLawSuggestionComputer();
-  const agents = useComputerAgents();
   useQueryViewError(view, "LawSuggestionsOnComputerGroup:query");
   const stored = view.type === "items" ? view.items : null;
+  const agents = useComputerAgents(stored);
   const pausedUntil = stored?.pausedUntil ?? null;
   // No event says that a pause is over.
   const pauseOver = useTimePassed(

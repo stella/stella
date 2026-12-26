@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-import type { ComputerAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 
 import type { LawSuggestionComputerState } from "./law-suggestion-computer-query";
 
@@ -41,10 +41,20 @@ type ServedMember = {
   answerReads: number;
 };
 
+/** What the server says of the computers while the switches stand like this. */
+const COMPUTERS = {
+  on: { status: "ready" },
+  off: { status: "feature_off" },
+  organization_off: { status: "organization_off" },
+} as const satisfies Record<
+  LawSuggestionComputerState["agentsOnComputer"],
+  OrganizationAIAvailability["computer"]
+>;
+
 type LawSuggestionsApiOptions = {
   state?: Partial<LawSuggestionComputerState>;
-  agents?: "on" | "off";
-  computer?: ComputerAIAvailability;
+  /** `missing`: an API that does not say with AI availability what runs. */
+  availabilityRun?: "said" | "missing";
   reads?: ServedReads;
   /** Answers what the member's own answer does not cover. */
   other?: (pathname: string) => Response | undefined;
@@ -57,8 +67,7 @@ type LawSuggestionsApiOptions = {
  */
 export const lawSuggestionsApi = ({
   state,
-  agents = "on",
-  computer = { status: "ready" },
+  availabilityRun = "said",
   reads = "answered",
   other,
 }: LawSuggestionsApiOptions = {}) => {
@@ -121,18 +130,9 @@ export const lawSuggestionsApi = ({
         ? Response.json({ message: "Unavailable" }, { status: 500 })
         : Response.json(server.state);
     }
-    if (pathname === `${SETTINGS_PATH}/feature-enrolments`) {
-      return Response.json({
-        features: [
-          {
-            featureId: "local-agents",
-            enrolled: agents === "on",
-            requires: [],
-          },
-        ],
-      });
-    }
     if (pathname === `${SETTINGS_PATH}/ai-availability`) {
+      const { agentsOnComputer, organization, running } = server.state;
+      const mayRun = agentsOnComputer === "on" && organization === "on";
       return Response.json({
         available: false,
         instanceProvisioned: false,
@@ -141,9 +141,12 @@ export const lawSuggestionsApi = ({
         providerConfiguration: "allowed",
         deferredServiceTierAvailable: false,
         mockAnswers: false,
-        computer,
+        computer: COMPUTERS[agentsOnComputer],
         computerActionKinds: [],
-      });
+        ...(availabilityRun === "said" && mayRun
+          ? { lawSuggestionRun: running }
+          : {}),
+      } satisfies OrganizationAIAvailability);
     }
     return other?.(pathname) ?? Response.json(null);
   };
