@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -320,11 +320,11 @@ describe("basis and finding projections agree", () => {
   })();
   const pool = [REFERENCE_WORKSPACE, OTHER_REFERENCE_WORKSPACE, TIERS_POSITION];
 
-  test("the basis projection shows reference prose exactly when the finding projection does", () => {
+  test("the basis projection shows reference prose exactly when the finding projection does", async () => {
     expect(withheldProse.length).toBeGreaterThan(0);
     const prose = withheldProse.join(" | ");
 
-    assertProperty(
+    await assertProperty(
       "the basis projection shows reference prose exactly when the finding projection does",
       fc.property(
         fc.record({

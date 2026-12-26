@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -27,8 +27,8 @@ describe("PKCE", () => {
     ).toBe("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
   });
 
-  test("base64url encoding round-trips and uses only the URL-safe alphabet", () => {
-    assertProperty(
+  test("base64url encoding round-trips and uses only the URL-safe alphabet", async () => {
+    await assertProperty(
       "base64url encoding round-trips and uses only the URL-safe alphabet",
       fc.property(fc.uint8Array({ maxLength: 96 }), (bytes) => {
         const encoded = encodeBase64Url(bytes);

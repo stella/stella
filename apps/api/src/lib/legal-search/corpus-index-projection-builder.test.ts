@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { resolveUsCourt } from "@stll/api-contract/us-courts";
@@ -2094,8 +2094,8 @@ const citedPath = fc.array(fc.constantFrom("a", "1", "A", "ii", "10", "B"), {
   maxLength: 5,
 });
 
-test("case_law_v13 documents carry a key at every depth of each printed section, and no other section's", () => {
-  assertProperty(
+test("case_law_v13 documents carry a key at every depth of each printed section, and no other section's", async () => {
+  await assertProperty(
     "case_law_v13 documents carry a key at every depth of each printed section, and no other section's",
     fc.property(
       fc.array(fc.record({ section: citedSection, path: citedPath }), {

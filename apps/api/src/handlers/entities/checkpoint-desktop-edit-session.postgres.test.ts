@@ -11,7 +11,7 @@ import {
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
@@ -1350,7 +1350,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     let elapsed = 0;
     await assertProperty(
       "a suggestion ends accepted exactly when its text is published",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.oneof(
             fc.record({

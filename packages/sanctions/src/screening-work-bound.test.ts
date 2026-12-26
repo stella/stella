@@ -54,7 +54,7 @@ const listed = (id: number): SanctionsEntry => ({
   sourceUrl: "https://lists.example/eu",
 });
 
-test("valid queries complete within the static work bound at real edition cardinality", () => {
+test("valid queries complete within the static work bound at real edition cardinality", async () => {
   const index = buildScreeningIndex([
     {
       version: { source: "eu", publishedAt: "2026-10-15", fileId: null },
@@ -114,7 +114,7 @@ test("valid queries complete within the static work bound at real edition cardin
       String.fromCodePoint(0x34_00 + id),
     ).join(""),
   );
-  assertProperty(
+  await assertProperty(
     "valid queries complete within the static work bound at real edition cardinality",
     fc.property(validName, assertComplete),
     { numRuns: 12 },

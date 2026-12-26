@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -86,8 +86,8 @@ const company = fc
   })
   .map((raw) => raw satisfies RechercheEntreprisesRawUniteLegale);
 
-test("legal entities retain nested establishment identities and named directors", () => {
-  assertProperty(
+test("legal entities retain nested establishment identities and named directors", async () => {
+  await assertProperty(
     "legal entities retain nested establishment identities and named directors",
     fc.property(company, registryString, (raw, queriedSiret) => {
       const matchedSiret =
@@ -207,7 +207,7 @@ const expectTypedOutput = (output: RechercheEntreprisesCompany) => {
 test("legal entity response mutations retain typed nested data or registry failures", async () => {
   await assertProperty(
     "legal entity response mutations retain typed nested data or registry failures",
-    fc.asyncProperty(
+    fc.property(
       company,
       fc.nat(),
       registryMutation,

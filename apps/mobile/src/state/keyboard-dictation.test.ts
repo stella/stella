@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -576,7 +576,7 @@ describe("keyboard dictations", () => {
   test("however pieces arrive and their texts return, the text keeps spoken order", async () => {
     await assertProperty(
       "however pieces arrive and their texts return, the text keeps spoken order",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 6 }).chain((count) =>
           fc.tuple(
             fc.constant(count),

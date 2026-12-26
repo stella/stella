@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -178,12 +178,12 @@ const TRACKED = new Set([
 // `--write` once sorted files with a bare localeCompare, whose order follows
 // the machine's default locale, so two machines wrote different files from
 // one tree. The bytes must depend on the findings alone.
-test("the serialized baseline is byte-identical in any report order", () => {
+test("the serialized baseline is byte-identical in any report order", async () => {
   const expected = serializeBacklog(
     backlogFromDiagnostics(DIAGNOSTICS, TRACKED),
   );
 
-  assertProperty(
+  await assertProperty(
     "the serialized baseline is byte-identical in any report order",
     fc.property(
       fc.shuffledSubarray(DIAGNOSTICS, { minLength: DIAGNOSTICS.length }),

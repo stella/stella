@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
@@ -149,8 +149,8 @@ test("merge groups select the batch union without narrowing API test files", () 
   ).toHaveLength(FULL_TEST_JOB_SHARDS.length);
 });
 
-test("plans skip exactly when no selected shard survives", () => {
-  assertProperty(
+test("plans skip exactly when no selected shard survives", async () => {
+  await assertProperty(
     "plans skip exactly when no selected shard survives",
     fc.property(
       fc.subarray([...FULL_TEST_JOB_SHARDS]),
@@ -265,14 +265,14 @@ test("an empty API selection reaches the shards as no explicit selection", () =>
   ).toEqual(["src/b.test.ts"]);
 });
 
-test("a selection of any size runs its files within the output limit", () => {
+test("a selection of any size runs its files within the output limit", async () => {
   // Names that barely compress, so a selection can reach the limit.
   const suite = Array.from(
     { length: 5000 },
     (_, index) => `src/${Bun.hash(String(index)).toString(36)}.test.ts`,
   );
   const modes = new Set<string>();
-  assertProperty(
+  await assertProperty(
     "a selection of any size runs its files within the output limit",
     fc.property(
       fc.integer({ min: 8, max: suite.length }),

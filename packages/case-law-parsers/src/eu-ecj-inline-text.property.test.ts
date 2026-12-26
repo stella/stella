@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml } from "@stll/case-law-parsers/eu-ecj";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -147,7 +147,7 @@ test(
   async () => {
     const page = await readFixture("62017CJ0258.pl.html.gz");
     expect(page).toContain(ANCHOR);
-    assertProperty(
+    await assertProperty(
       "nested and whitespace-only wrappers keep plain text equal to the joined inlines",
       fc.property(tree, tree, (before, after) => {
         const body = `${renderTree(before)} ${MARKER} ${renderTree(after)}`;

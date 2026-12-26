@@ -3,7 +3,7 @@ import { eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import { resolveUsCourt } from "@stll/api-contract/us-courts";
@@ -750,7 +750,7 @@ test(
   "a drain reopens exactly what the per-decision statement reopened, before, during and after the repair",
   async () => {
     const tally = emptyTally();
-    const samples = drawPropertySamples(corpusArbitrary, { numRuns: 12 });
+    const samples = await drawPropertySamples(corpusArbitrary, { numRuns: 12 });
     for (const { value: corpus, label } of samples) {
       const { decisionSeeds, citationSeeds } = seedsOf(corpus);
       // db-await-in-loop: one corpus at a time, each compared three ways
@@ -942,7 +942,7 @@ test("every write stores the key caseNumberMatchKey folds, whoever writes it", a
     [],
   );
   const citing = decisions.at(0)?.id ?? fail("no citing decision");
-  const samples = drawPropertySamples(
+  const samples = await drawPropertySamples(
     fc.record({
       key: keyArbitrary,
       value: fc.option(keyArbitrary, { nil: null }),
@@ -2217,10 +2217,13 @@ test(
   "stored links follow every gain and loss of text as a fresh resolution would",
   async () => {
     let moved = 0;
-    for (const { value, label } of drawPropertySamples(versionsArbitrary, {
-      numRuns: 20,
-      seed: 20_261_215,
-    })) {
+    for (const { value, label } of await drawPropertySamples(
+      versionsArbitrary,
+      {
+        numRuns: 20,
+        seed: 20_261_215,
+      },
+    )) {
       // db-await-in-loop: one corpus at a time, through its whole history
       const { held, citationIds } = await storeVersions(value);
       const listingOnly = value.holders.map(
@@ -2455,10 +2458,13 @@ test(
   "stored links follow every regrouping as a fresh resolution would",
   async () => {
     const moved = { regrouping: 0, removal: 0 };
-    for (const { value, label } of drawPropertySamples(regroupingsArbitrary, {
-      numRuns: 30,
-      seed: 20_261_216,
-    })) {
+    for (const { value, label } of await drawPropertySamples(
+      regroupingsArbitrary,
+      {
+        numRuns: 30,
+        seed: 20_261_216,
+      },
+    )) {
       // db-await-in-loop: one corpus at a time, through its whole history
       const { held, citationIds } = await storeVersions({
         holders: [...value.versions, ...value.rulings],

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -634,8 +634,8 @@ const textOnly = (segments: readonly RecoveredSegment[]): string =>
     .join("");
 
 describe("text recovery (properties)", () => {
-  test("splitting the input into chunks never changes the result", () => {
-    assertProperty(
+  test("splitting the input into chunks never changes the result", async () => {
+    await assertProperty(
       "splitting the input into chunks never changes the result",
       fc.property(
         fc.oneof(tagHeavyText, doc.map(renderDoc)),
@@ -656,8 +656,8 @@ describe("text recovery (properties)", () => {
     );
   });
 
-  test("a rendered call parses back to the same call in every format", () => {
-    assertProperty(
+  test("a rendered call parses back to the same call in every format", async () => {
+    await assertProperty(
       "a rendered call parses back to the same call in every format",
       fc.property(
         generatedCall,
@@ -687,8 +687,8 @@ describe("text recovery (properties)", () => {
     );
   });
 
-  test("recovered calls only name offered tools with accepted arguments", () => {
-    assertProperty(
+  test("recovered calls only name offered tools with accepted arguments", async () => {
+    await assertProperty(
       "recovered calls only name offered tools with accepted arguments",
       fc.property(
         tagHeavyText,
@@ -712,8 +712,8 @@ describe("text recovery (properties)", () => {
     );
   });
 
-  test("a call to a tool that was not offered stays its exact text", () => {
-    assertProperty(
+  test("a call to a tool that was not offered stays its exact text", async () => {
+    await assertProperty(
       "a call to a tool that was not offered stays its exact text",
       fc.property(
         renderedUnofferedCall,
@@ -734,8 +734,8 @@ describe("text recovery (properties)", () => {
     );
   });
 
-  test("text without recognised tags comes back unchanged", () => {
-    assertProperty(
+  test("text without recognised tags comes back unchanged", async () => {
+    await assertProperty(
       "text without recognised tags comes back unchanged",
       fc.property(
         fc.oneof(
@@ -759,8 +759,8 @@ describe("text recovery (properties)", () => {
     );
   });
 
-  test("with no tools offered only reasoning tags change the text", () => {
-    assertProperty(
+  test("with no tools offered only reasoning tags change the text", async () => {
+    await assertProperty(
       "with no tools offered only reasoning tags change the text",
       fc.property(tagHeavyText, (input) => {
         fc.pre(!input.includes("<think>") && !input.includes("</think>"));
@@ -775,8 +775,8 @@ describe("text recovery (properties)", () => {
     );
   });
 
-  test("only recognised blocks are removed from the text", () => {
-    assertProperty(
+  test("only recognised blocks are removed from the text", async () => {
+    await assertProperty(
       "only recognised blocks are removed from the text",
       fc.property(doc, (generated) => {
         expect(

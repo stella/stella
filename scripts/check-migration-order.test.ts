@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   copyFileSync,
   mkdirSync,
@@ -401,8 +401,8 @@ describe("new migration stamped ahead of the clock", () => {
   // Only the branch's own stamps are judged, and the bound grows with the
   // clock and the base, so a branch that passes once passes at every later
   // run, whatever lands on the base meanwhile.
-  test("a stamp that passes keeps passing as the clock and the base move on", () => {
-    assertProperty(
+  test("a stamp that passes keeps passing as the clock and the base move on", async () => {
+    await assertProperty(
       "a stamp that passes keeps passing as the clock and the base move on",
       fc.property(
         fc.integer({ min: -48 * 3600, max: 48 * 3600 }),

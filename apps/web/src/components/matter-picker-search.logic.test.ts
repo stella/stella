@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -117,7 +117,7 @@ describe("matter picker search", () => {
   });
 });
 
-test("matter picker filtering keeps the folded matches and selection rules", () => {
+test("matter picker filtering keeps the folded matches and selection rules", async () => {
   const text = fc
     .array(
       fc.constantFrom(
@@ -141,7 +141,7 @@ test("matter picker filtering keeps the folded matches and selection rules", () 
     )
     .map((parts) => parts.join(""));
 
-  assertProperty(
+  await assertProperty(
     "matter picker filtering keeps the folded matches and selection rules",
     fc.property(
       fc.array(fc.record({ id: text, name: text, clientLabel: text }), {

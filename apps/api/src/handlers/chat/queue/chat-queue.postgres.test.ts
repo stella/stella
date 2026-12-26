@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, asc, countDistinct, eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
@@ -808,7 +808,7 @@ const suite = (
       const owner = await seedOwner();
       await assertProperty(
         "chat-queue-exactly-once",
-        fc.asyncProperty(
+        fc.property(
           fc.array(operation, { minLength: 5, maxLength: 40 }),
           async (operations) => {
             const threadId = await seedThread(owner);

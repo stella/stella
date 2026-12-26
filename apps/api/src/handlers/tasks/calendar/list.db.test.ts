@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -406,7 +406,7 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
       );
       await assertProperty(
         "calendar-range-offset-invariance",
-        fc.asyncProperty(
+        fc.property(
           instant,
           instant,
           offset,

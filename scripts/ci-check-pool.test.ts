@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   closeSync,
   constants,
@@ -285,7 +285,7 @@ test("the registry rejects fields the pool cannot honour", () => {
 test("the pool bounds concurrency, reports in order and reports every failure", async () => {
   await assertProperty(
     "the pool bounds concurrency, reports in order and reports every failure",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.record({
           status: fc.constantFrom("selected", "skipped", "invalid"),
@@ -761,7 +761,7 @@ const admitted = async (
 test("memory admission keeps checks in flight within the budget", async () => {
   await assertProperty(
     "memory admission keeps checks in flight within the budget",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.integer({ min: 1, max: 6000 }), { maxLength: 12 }),
       fc.integer({ min: 1, max: 5 }),
       fc.integer({ min: 1000, max: 8000 }),

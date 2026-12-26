@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as slimdom from "slimdom";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -102,7 +102,7 @@ describe("property: parseNumeric rejects non-numeric identifiers", () => {
       .stringMatching(IDENT_UNDERSCORE_RE)
       .filter((s) => s.length > 0 && HAS_LETTER_RE.test(s));
 
-    assertProperty(
+    await assertProperty(
       "identifiers with underscores and letters resolve as paths, not numbers",
       fc.property(identifiersWithUnderscores, (ident) => {
         const data = { [ident]: "found" };
@@ -118,7 +118,7 @@ describe("property: parseNumeric rejects non-numeric identifiers", () => {
       .integer({ min: 1, max: 10 })
       .map((n) => "_".repeat(n));
 
-    assertProperty(
+    await assertProperty(
       "underscore-only strings never resolve as numeric",
       fc.property(underscoreOnly, (ident) => {
         // Should resolve as a path lookup, not a number
@@ -136,7 +136,7 @@ describe("property: parseNumeric rejects non-numeric identifiers", () => {
       .integer({ min: 0, max: 999 })
       .map((n) => `_${n}`);
 
-    assertProperty(
+    await assertProperty(
       "underscore-prefixed digits resolve as paths, not numbers",
       fc.property(underscoreDigit, (ident) => {
         const data = { [ident]: "found" };
@@ -157,7 +157,7 @@ describe("property: nested objects in #each items resolve", () => {
     // with nested objects, verify the output contains all values.
     await assertProperty(
       "all deep-path placeholders produce values in output",
-      fc.asyncProperty(
+      fc.property(
         identifier,
         identifier,
         identifier,
@@ -195,7 +195,7 @@ describe("property: nested objects in #each items resolve", () => {
   test("mixed field types in array items: strings, numbers, nested objects", async () => {
     await assertProperty(
       "mixed field types in array items: strings, numbers, nested objects",
-      fc.asyncProperty(
+      fc.property(
         identifier,
         leafValue,
         leafValue,
@@ -226,13 +226,13 @@ describe("property: nested objects in #each items resolve", () => {
 });
 
 describe("property: declared nested loop paths stay condition aliases", () => {
-  test("conditions resolve the current row at every generated nesting depth", () => {
+  test("conditions resolve the current row at every generated nesting depth", async () => {
     const nestedPath = fc.array(identifier, { minLength: 2, maxLength: 4 });
     const conditionRows = fc
       .array(fc.boolean(), { minLength: 1, maxLength: 6 })
       .filter((values) => values.includes(true));
 
-    assertProperty(
+    await assertProperty(
       "conditions resolve the current row at every generated nesting depth",
       fc.property(
         nestedPath,
@@ -288,7 +288,7 @@ describe("property: declared nested loop paths stay condition aliases", () => {
     );
   });
 
-  test("declared aliases preserve raw date values at every nesting depth", () => {
+  test("declared aliases preserve raw date values at every nesting depth", async () => {
     const nestedPath = fc.array(identifier, { minLength: 2, maxLength: 4 });
     const years = fc
       .array(fc.integer({ min: 2020, max: 2035 }), {
@@ -297,7 +297,7 @@ describe("property: declared nested loop paths stay condition aliases", () => {
       })
       .filter((values) => values.some((year) => year > 2028));
 
-    assertProperty(
+    await assertProperty(
       "declared aliases preserve raw date values at every nesting depth",
       fc.property(nestedPath, identifier, years, (segments, field, values) => {
         const paths = segments.map((_, index) =>
@@ -366,7 +366,7 @@ describe("property: arrays inside loop items are not recursed into", () => {
         P("{% endfor %}"),
       ].join(""),
     );
-    assertProperty(
+    await assertProperty(
       "array fields in items do not produce nonsensical patch keys",
       fc.property(
         identifier,
@@ -398,7 +398,7 @@ describe("property: compound condition inference per sub-expression", () => {
 
     await assertProperty(
       "truthiness-only variables inferred as boolean, comparison variables as string",
-      fc.asyncProperty(
+      fc.property(
         fc.tuple(identifier, identifier).filter(([a, b]) => a !== b),
         leafValue,
         async ([boolVar, strVar], strLiteral) => {
@@ -444,7 +444,7 @@ describe("property: compound condition inference per sub-expression", () => {
 
     await assertProperty(
       "and/or inside string literals do not split sub-expressions",
-      fc.asyncProperty(
+      fc.property(
         identifier.filter((s) => s !== LITERAL_LEFT && s !== LITERAL_RIGHT),
         async (varName) => {
           // Condition: `varName == "red and blue"`
@@ -616,7 +616,7 @@ describe("property: flattenTemplateData roundtrip", () => {
       }),
     });
 
-    assertProperty(
+    await assertProperty(
       "all leaf values are accessible via dot-path keys",
       fc.property(nestedObject, (obj) => {
         const flattened = flattenTemplateData(obj);
@@ -643,7 +643,7 @@ describe("property: flattenTemplateData roundtrip", () => {
 
 describe("property: evaluateCondition consistency", () => {
   test("negation inverts truthiness for any path", async () => {
-    assertProperty(
+    await assertProperty(
       "negation inverts truthiness for any path",
       fc.property(identifier, leafValue, (path, value) => {
         const data = { [path]: value };
@@ -656,7 +656,7 @@ describe("property: evaluateCondition consistency", () => {
   });
 
   test("comparison is symmetric for ==", async () => {
-    assertProperty(
+    await assertProperty(
       "comparison is symmetric for ==",
       fc.property(identifier, identifier, leafValue, (a, b, value) => {
         const data = { [a]: value, [b]: value };
@@ -676,7 +676,7 @@ describe("property: loop-expanded num() markers number sequentially", () => {
     // Expansion now scopes loop-local keys per iteration.
     await assertProperty(
       "n items yield clause numbers exactly 1..n in document order",
-      fc.asyncProperty(
+      fc.property(
         fc.array(leafValue, { minLength: 1, maxLength: 6 }),
         async (names) => {
           const xml = WRAP(
@@ -705,7 +705,7 @@ describe("property: loop-expanded num() markers number sequentially", () => {
   test("intra-iteration ref() always equals that iteration's num()", async () => {
     await assertProperty(
       "intra-iteration ref() always equals that iteration's num()",
-      fc.asyncProperty(fc.integer({ min: 1, max: 6 }), async (count) => {
+      fc.property(fc.integer({ min: 1, max: 6 }), async (count) => {
         const xml = WRAP(
           [
             P("{% for item in items %}"),
@@ -735,7 +735,7 @@ describe("property: loop-expanded num() markers number sequentially", () => {
   test("a ref() to a clause outside the loop resolves identically in every iteration", async () => {
     await assertProperty(
       "a ref() to a clause outside the loop resolves identically in every iteration",
-      fc.asyncProperty(fc.integer({ min: 1, max: 6 }), async (count) => {
+      fc.property(fc.integer({ min: 1, max: 6 }), async (count) => {
         const xml = WRAP(
           [
             P("Clause {{ num('base') }}. Base."),
@@ -778,7 +778,7 @@ describe("property: an inline loop may condition on its own position", () => {
   test("a comma-join renders every item with n-1 separators", async () => {
     await assertProperty(
       "a comma-join renders every item with n-1 separators",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom("Alice", "Bob", "Carol", "Dan", "Eve"), {
           minLength: 1,
           maxLength: 5,
@@ -806,7 +806,7 @@ describe("property: an inline loop may condition on its own position", () => {
   test("an item-field condition inside the loop reads that item", async () => {
     await assertProperty(
       "an item-field condition inside the loop reads that item",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.boolean(), { minLength: 1, maxLength: 5 }),
         async (leads) => {
           const xml = WRAP(

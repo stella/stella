@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { NOTIFICATION_CHANNELS } from "@stll/api-contract/notification-preferences";
 import type { NotificationChannel } from "@stll/api-contract/notification-preferences";
@@ -109,8 +109,8 @@ describe("notification preferences", () => {
     expect(serializeNotificationOverrides({})).toBeNull();
   });
 
-  test("every cell resolves to the person's last choice for it, or its default", () => {
-    assertProperty(
+  test("every cell resolves to the person's last choice for it, or its default", async () => {
+    await assertProperty(
       "every cell resolves to the person's last choice for it, or its default",
       fc.property(changes, (history) => {
         const overrides = apply(history);
@@ -128,8 +128,8 @@ describe("notification preferences", () => {
     );
   });
 
-  test("only cells that differ from the defaults are stored, and the stored form reads back the same", () => {
-    assertProperty(
+  test("only cells that differ from the defaults are stored, and the stored form reads back the same", async () => {
+    await assertProperty(
       "only cells that differ from the defaults are stored, and the stored form reads back the same",
       fc.property(changes, (history) => {
         const overrides = apply(history);
@@ -159,8 +159,8 @@ describe("notification preferences", () => {
     );
   });
 
-  test("turning every email off leaves the app and push as they were", () => {
-    assertProperty(
+  test("turning every email off leaves the app and push as they were", async () => {
+    await assertProperty(
       "turning every email off leaves the app and push as they were",
       fc.property(changes, (history) => {
         const before = resolveNotificationPreferences(apply(history));

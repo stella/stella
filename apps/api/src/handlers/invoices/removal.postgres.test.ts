@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
@@ -1354,7 +1354,7 @@ if (!databaseUrl || !runPostgres) {
     test("concurrent finalizes and deletes of the last number never reuse a live number", async () => {
       await assertProperty(
         "concurrent finalizes and deletes of the last number never reuse a live number",
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.constantFrom("finalize", "delete-last", "delete-any"), {
             minLength: 3,
             maxLength: 8,

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { parseCaseLawDecisionPath } from "@stll/api-contract/case-law-decision-route";
@@ -73,8 +73,8 @@ describe("search history normalization", () => {
     });
   });
 
-  test("search-history normalization is a fixed point", () => {
-    assertProperty(
+  test("search-history normalization is a fixed point", async () => {
+    await assertProperty(
       "search-history normalization is a fixed point",
       fc.property(fc.string({ maxLength: 500 }), (query) => {
         const canonical = canonicalSearchHistoryEntry({
@@ -90,8 +90,8 @@ describe("search history normalization", () => {
     );
   });
 
-  test("search-history equivalent spelling shares one match", () => {
-    assertProperty(
+  test("search-history equivalent spelling shares one match", async () => {
+    await assertProperty(
       "search-history equivalent spelling shares one match",
       fc.property(
         words,
@@ -132,7 +132,7 @@ describe("search history normalization", () => {
     );
     await assertProperty(
       "search-history document identity survives encrypted batching and latest-use selection",
-      fc.asyncProperty(
+      fc.property(
         fc.array(decisionIdentity, { minLength: 1, maxLength: 12 }),
         async (identities) => {
           const uses = identities.map((documentIdentity, index) => ({
@@ -187,7 +187,7 @@ describe("search history normalization", () => {
     );
     await assertProperty(
       "search-history statute identity preserves string citations and typed unknown values",
-      fc.asyncProperty(statuteIdentity, async (documentIdentity) => {
+      fc.property(statuteIdentity, async (documentIdentity) => {
         const rows = await prepareSearchHistoryRows(owner, [
           {
             entry: {
@@ -224,7 +224,7 @@ describe("search history normalization", () => {
   test("search-history equivalent uses fold once with temporal bounds and latest spelling", async () => {
     await assertProperty(
       "search-history equivalent uses fold once with temporal bounds and latest spelling",
-      fc.asyncProperty(
+      fc.property(
         words,
         fc.array(fc.integer({ min: 0, max: 10_000 }), {
           minLength: 1,

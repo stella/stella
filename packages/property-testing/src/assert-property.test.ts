@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
-import { propertyConfig } from "@stll/property-testing";
+import { propertyConfig, runDetails } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import {
@@ -10,6 +10,7 @@ import {
   PropertyAssertionError,
   runProperty,
 } from "./index";
+import { rejectionOf } from "./rejection";
 
 const ENV_KEYS = [
   "CI",
@@ -25,11 +26,7 @@ const neutralEnv = (): void => {
     state.deleteEnv(key);
   }
 };
-// Settles the run first, so assertions after it see the finished run.
-const rejectionOf = async (run: Promise<void>): Promise<unknown> =>
-  Promise.allSettled([run]).then(([settlement]): unknown =>
-    settlement.status === "fulfilled" ? undefined : settlement.reason,
-  );
+
 const FILE = "packages/property-testing/src/assert-property.test.ts";
 const PIN = {
   seed: 123,
@@ -38,14 +35,18 @@ const PIN = {
   date: "2026-09-30",
 };
 
-test("identifies the calling test with an explicit id", () => {
+test("identifies the calling test with an explicit id", async () => {
   neutralEnv();
-  expect(() =>
-    assertProperty(
-      "identifies the calling test with an explicit id",
-      fc.property(fc.constant(1), () => false),
+  expect(
+    String(
+      await rejectionOf(
+        assertProperty(
+          "identifies the calling test with an explicit id",
+          fc.property(fc.constant(1), () => false),
+        ),
+      ),
     ),
-  ).toThrow(`"${FILE}::identifies the calling test with an explicit id"`);
+  ).toContain(`"${FILE}::identifies the calling test with an explicit id"`);
 });
 
 test("replays pins before examples and generation for sync and async properties", async () => {
@@ -57,7 +58,7 @@ test("replays pins before examples and generation for sync and async properties"
       return true;
     };
     const property = asyncMode
-      ? fc.asyncProperty(fc.constant(1), predicate)
+      ? fc.property(fc.constant(1), predicate)
       : fc.property(fc.constant(1), predicate);
     await runProperty({
       file: FILE,
@@ -85,9 +86,9 @@ test("a pinned shrunk path tests its full count when most values are skipped", a
     };
     const arbitrary = fc.string({ maxLength: 200, minLength: 100 });
     const property = asyncMode
-      ? fc.asyncProperty(arbitrary, async (value) => predicate(value))
+      ? fc.property(arbitrary, async (value) => predicate(value))
       : fc.property(arbitrary, predicate);
-    const found = await fc.check(
+    const found = await runDetails(
       property,
       propertyConfig({ numRuns: 1, seed: 123 }),
     );
@@ -124,9 +125,9 @@ test("a pinned shrunk path runs no more values than the property's own count", a
     };
     const arbitrary = fc.string({ maxLength: 200, minLength: 100 });
     const property = asyncMode
-      ? fc.asyncProperty(arbitrary, async (value) => predicate(value))
+      ? fc.property(arbitrary, async (value) => predicate(value))
       : fc.property(arbitrary, predicate);
-    const found = await fc.check(
+    const found = await runDetails(
       property,
       propertyConfig({ numRuns: 1, seed: 123 }),
     );
@@ -184,7 +185,7 @@ test("a drawn failure replays from its report, whatever examples precede it", as
     const options = {
       file: FILE,
       id: "replay after examples",
-      property: fc.asyncProperty(
+      property: fc.property(
         fc.integer({ max: 1_000_000, min: 100 }),
         async (value) => {
           values.push(value);
@@ -225,7 +226,7 @@ test("a failing example is reported as one, with nothing to pin", async () => {
     runProperty({
       file: FILE,
       id: "failing example",
-      property: fc.asyncProperty(fc.nat({ max: 9 }), async (value) => {
+      property: fc.property(fc.nat({ max: 9 }), async (value) => {
         values.push(value);
         return value !== 99;
       }),
@@ -240,27 +241,31 @@ test("a failing example is reported as one, with nothing to pin", async () => {
   expect(String(failure)).toContain("Example 2 of the test's own fails");
 });
 
-test("a failing pin stops generation and carries a reproducible report", () => {
+test("a failing pin stops generation and carries a reproducible report", async () => {
   neutralEnv();
   let calls = 0;
-  expect(() =>
-    runProperty({
-      file: FILE,
-      id: "pinned failure",
-      property: fc.property(fc.constant(1), () => {
-        calls++;
-        return false;
-      }),
-      params: { numRuns: 1, examples: [[99]] },
-      pinned: [PIN],
-    }),
-  ).toThrow(
+  expect(
+    String(
+      await rejectionOf(
+        runProperty({
+          file: FILE,
+          id: "pinned failure",
+          property: fc.property(fc.constant(1), () => {
+            calls++;
+            return false;
+          }),
+          params: { numRuns: 1, examples: [[99]] },
+          pinned: [PIN],
+        }),
+      ),
+    ),
+  ).toMatch(
     /Replay: PROPERTY_TEST_SEED=123 PROPERTY_TEST_PATH='0' bun run --cwd/u,
   );
   expect(calls).toBe(1);
 });
 
-test("replay commands retain the owning runner and property preload", () => {
+test("replay commands retain the owning runner and property preload", async () => {
   neutralEnv();
   state.setEnv("PROPERTY_TEST_NUM_RUNS_FACTOR", "10");
   const preload = "--preload @stll/property-testing/preload";
@@ -290,31 +295,39 @@ test("replay commands retain the owning runner and property preload", () => {
       `bun test ${preload} './.oxlint-plugins/__tests__/example.test.ts'`,
     ],
   ] as const) {
-    expect(() =>
-      runProperty({
-        file,
-        id: "replay [id]",
-        property: fc.property(fc.constant(1), () => false),
-        params: { numRuns: 1 },
-        pinned: [PIN],
-      }),
-    ).toThrow(
+    expect(
+      String(
+        await rejectionOf(
+          runProperty({
+            file,
+            id: "replay [id]",
+            property: fc.property(fc.constant(1), () => false),
+            params: { numRuns: 1 },
+            pinned: [PIN],
+          }),
+        ),
+      ),
+    ).toContain(
       `Replay: PROPERTY_TEST_SEED=123 PROPERTY_TEST_PATH='0' PROPERTY_TEST_NUM_RUNS_FACTOR=10 ${command} -t 'replay \\[id\\]'`,
     );
   }
 });
 
-test("a table test's replay matches each case's title", () => {
+test("a table test's replay matches each case's title", async () => {
   neutralEnv();
-  expect(() =>
-    runProperty({
-      file: "packages/conditions/src/example.property.test.ts",
-      id: "%s holds for $name at 100%% [cases]",
-      property: fc.property(fc.constant(1), () => false),
-      params: { numRuns: 1 },
-      pinned: [PIN],
-    }),
-  ).toThrow("-t '.* holds for .* at 100% \\[cases\\]'");
+  expect(
+    String(
+      await rejectionOf(
+        runProperty({
+          file: "packages/conditions/src/example.property.test.ts",
+          id: "%s holds for $name at 100%% [cases]",
+          property: fc.property(fc.constant(1), () => false),
+          params: { numRuns: 1 },
+          pinned: [PIN],
+        }),
+      ),
+    ),
+  ).toContain("-t '.* holds for .* at 100% \\[cases\\]'");
 });
 
 test("honors an environment replay path only for its matching explicit seed", () => {
@@ -357,7 +370,7 @@ test("time boxes only exploratory generation and leaves interruption non-failing
   await runProperty({
     file: FILE,
     id: "time boxed",
-    property: fc.asyncProperty(fc.nat(), async () => {
+    property: fc.property(fc.nat(), async () => {
       calls++;
       await Bun.sleep(20);
       return true;
@@ -373,7 +386,7 @@ test("time boxes only exploratory generation and leaves interruption non-failing
   );
 });
 
-test("emits one CI marker per failure and omits redacted counterexamples", () => {
+test("emits one CI marker per failure and omits redacted counterexamples", async () => {
   neutralEnv();
   state.setEnv("CI", "true");
   state.setEnv("PROPERTY_TEST_NUM_RUNS_FACTOR", "1.1");
@@ -383,15 +396,17 @@ test("emits one CI marker per failure and omits redacted counterexamples", () =>
       if (redacted) {
         state.setEnv("PROPERTY_TEST_REDACT", "1");
       }
-      expect(() =>
-        runProperty({
-          file: FILE,
-          id: "marker",
-          property: fc.property(fc.constant("private"), () => false),
-          params: { numRuns: 1 },
-          pinned: [],
-        }),
-      ).toThrow(PropertyAssertionError);
+      expect(
+        await rejectionOf(
+          runProperty({
+            file: FILE,
+            id: "marker",
+            property: fc.property(fc.constant("private"), () => false),
+            params: { numRuns: 1 },
+            pinned: [],
+          }),
+        ),
+      ).toBeInstanceOf(PropertyAssertionError);
       const line = log.mock.calls.at(-1)?.at(0);
       expect(typeof line).toBe("string");
       if (typeof line !== "string") {
@@ -442,7 +457,7 @@ test("fingerprints ignore generated values but distinguish assertion and id", ()
 test("async failures reject with replay details before generated examples", async () => {
   neutralEnv();
   const values: number[] = [];
-  const property = fc.asyncProperty(fc.constant(1), async (value) => {
+  const property = fc.property(fc.constant(1), async (value) => {
     values.push(value);
     return false;
   });
@@ -460,32 +475,23 @@ test("async failures reject with replay details before generated examples", asyn
   expect(values).toEqual([1]);
 });
 
-test("pins retain their own paths under a different environment replay", () => {
+test("pins retain their own paths under a different environment replay", async () => {
   neutralEnv();
   state.setEnv("PROPERTY_TEST_SEED", "456");
   state.setEnv("PROPERTY_TEST_PATH", "999");
-  expect(() =>
-    runProperty({
-      file: FILE,
-      id: "own pinned path",
-      property: fc.property(fc.constant(1), () => false),
-      params: { numRuns: 1 },
-      pinned: [PIN],
-    }),
-  ).toThrow("PROPERTY_TEST_PATH='0'");
-});
-
-test("rejects custom reporters instead of allowing a failure to be swallowed", () => {
-  neutralEnv();
-  // Built untyped: the option is deprecated, and callers may still pass it.
-  const legacy = { reporter: () => {} };
-  expect(() =>
-    assertProperty(
-      "rejects custom reporters instead of allowing a failure to be swallowed",
-      fc.property(fc.constant(1), () => false),
-      legacy,
+  expect(
+    String(
+      await rejectionOf(
+        runProperty({
+          file: FILE,
+          id: "own pinned path",
+          property: fc.property(fc.constant(1), () => false),
+          params: { numRuns: 1 },
+          pinned: [PIN],
+        }),
+      ),
     ),
-  ).toThrow("custom reporters are unsupported");
+  ).toContain("PROPERTY_TEST_PATH='0'");
 });
 
 test("nightly time limits cannot truncate pinned replays", async () => {
@@ -494,7 +500,7 @@ test("nightly time limits cannot truncate pinned replays", async () => {
   state.setEnv("PROPERTY_TEST_TIME_LIMIT_MS", "1");
   state.setEnv("PROPERTY_TEST_SEED", "456");
   let calls = 0;
-  const property = fc.asyncProperty(fc.constant(1), async () => {
+  const property = fc.property(fc.constant(1), async () => {
     calls++;
     await Bun.sleep(2);
     return true;

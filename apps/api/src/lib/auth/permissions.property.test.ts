@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import {
@@ -160,8 +160,8 @@ const permissionInputArb = (
 const roleArb = fc.constantFrom(...ORGANIZATION_ROLE_NAMES);
 
 describe("organization permissions properties", () => {
-  test("client roleAllows matches server memberHasPermissions without billingAccess", () => {
-    assertProperty(
+  test("client roleAllows matches server memberHasPermissions without billingAccess", async () => {
+    await assertProperty(
       "client roleAllows matches server memberHasPermissions without billingAccess",
       fc.property(roleArb, permissionInputArb(), (role, permissions) => {
         expect(roleAllows(role, permissions)).toBe(
@@ -175,8 +175,8 @@ describe("organization permissions properties", () => {
     );
   });
 
-  test("billingAccess is monotonic", () => {
-    assertProperty(
+  test("billingAccess is monotonic", async () => {
+    await assertProperty(
       "billingAccess is monotonic",
       fc.property(roleArb, permissionInputArb(), (role, permissions) => {
         const withoutBilling = memberHasPermissions({
@@ -196,8 +196,8 @@ describe("organization permissions properties", () => {
     );
   });
 
-  test("billingAccess never leaks non-billing permissions", () => {
-    assertProperty(
+  test("billingAccess never leaks non-billing permissions", async () => {
+    await assertProperty(
       "billingAccess never leaks non-billing permissions",
       fc.property(
         roleArb,
@@ -213,8 +213,8 @@ describe("organization permissions properties", () => {
     );
   });
 
-  test("role hierarchy: owner >= admin >= member for every permission set", () => {
-    assertProperty(
+  test("role hierarchy: owner >= admin >= member for every permission set", async () => {
+    await assertProperty(
       "role hierarchy: owner >= admin >= member for every permission set",
       fc.property(
         fc.boolean(),
@@ -246,8 +246,8 @@ describe("organization permissions properties", () => {
     );
   });
 
-  test("withBillingRead always requires billing read and deduplicated workspace read", () => {
-    assertProperty(
+  test("withBillingRead always requires billing read and deduplicated workspace read", async () => {
+    await assertProperty(
       "withBillingRead always requires billing read and deduplicated workspace read",
       fc.property(
         fc.subarray([...statements.workspace]),
@@ -270,8 +270,8 @@ describe("organization permissions properties", () => {
     );
   });
 
-  test("assignableRoles prevents privilege escalation for every role", () => {
-    assertProperty(
+  test("assignableRoles prevents privilege escalation for every role", async () => {
+    await assertProperty(
       "assignableRoles prevents privilege escalation for every role",
       fc.property(roleArb, (role) => {
         const assignable = assignableRoles(role);

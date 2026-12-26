@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -56,8 +56,8 @@ const answerArb = fc.record({
   topology: fc.constantFrom(...CORPUS_INDEX_INGEST_TOPOLOGIES),
 });
 
-test("a refusal is only ever a single ingester's answer inside its persist timeout", () => {
-  assertProperty(
+test("a refusal is only ever a single ingester's answer inside its persist timeout", async () => {
+  await assertProperty(
     "a refusal is only ever a single ingester's answer inside its persist timeout",
     fc.property(answerArb, (answer) => {
       const classified = classifyCorpusIndexIngestAnswer(answer);
@@ -91,8 +91,8 @@ test("a refusal is only ever a single ingester's answer inside its persist timeo
   );
 });
 
-test("every timely refusal of a single ingester reads as refused", () => {
-  assertProperty(
+test("every timely refusal of a single ingester reads as refused", async () => {
+  await assertProperty(
     "every timely refusal of a single ingester reads as refused",
     fc.property(
       fc.integer({ min: 0, max: CORPUS_INDEX_ENGINE_PERSIST_TIMEOUT_MS - 1 }),
@@ -285,7 +285,7 @@ const runArb = (topology: CorpusIndexIngestTopology) =>
 test("an attempt never resends what a remote ingester may have written", async () => {
   await assertProperty(
     "an attempt never resends what a remote ingester may have written",
-    fc.asyncProperty(
+    fc.property(
       runArb("multi_ingester"),
       async ({ script, commitTimeoutSecs, random }) => {
         const { sends, copies } = await runScripted({
@@ -306,7 +306,7 @@ test("an attempt never resends what a remote ingester may have written", async (
 test("a single ingester's refusals are resent within the attempt's budget, and the revision lands once", async () => {
   await assertProperty(
     "a single ingester's refusals are resent within the attempt's budget, and the revision lands once",
-    fc.asyncProperty(
+    fc.property(
       runArb("single_ingester"),
       async ({ script, commitTimeoutSecs, random }) => {
         const budgetMs = corpusIndexCommittedIngestTimeoutMs(commitTimeoutSecs);

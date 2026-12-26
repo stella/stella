@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -447,8 +447,8 @@ const singleColumnDecoratedArb = fc
   .map(([fragments, decorations]) => [...fragments, ...decorations]);
 
 describe("PDF page lines in reading order", () => {
-  test("a page in one column reads exactly as LibPDF reads it", () => {
-    assertProperty(
+  test("a page in one column reads exactly as LibPDF reads it", async () => {
+    await assertProperty(
       "a page in one column reads exactly as LibPDF reads it",
       fc.property(singleColumnDecoratedArb, (fragments) => {
         const page = libpdfPage(fragments);
@@ -466,8 +466,8 @@ describe("PDF page lines in reading order", () => {
     );
   });
 
-  test("two columns read one after the other, between what spans them", () => {
-    assertProperty(
+  test("two columns read one after the other, between what spans them", async () => {
+    await assertProperty(
       "two columns read one after the other, between what spans them",
       fc.property(columnPageArb, ({ fragments, expected }) => {
         expect(readText(libpdfPage(fragments))).toBe(expected);
@@ -475,8 +475,8 @@ describe("PDF page lines in reading order", () => {
     );
   });
 
-  test("text set at an angle follows the columns, which read as without it", () => {
-    assertProperty(
+  test("text set at an angle follows the columns, which read as without it", async () => {
+    await assertProperty(
       "text set at an angle follows the columns, which read as without it",
       fc.property(
         columnPageArb,
@@ -498,8 +498,8 @@ describe("PDF page lines in reading order", () => {
     );
   });
 
-  test("busy level text in columns has no glyph set aside as turned", () => {
-    assertProperty(
+  test("busy level text in columns has no glyph set aside as turned", async () => {
+    await assertProperty(
       "busy level text in columns has no glyph set aside as turned",
       fc.property(busyColumnPageArb, (fragments) => {
         const page = libpdfPage(fragments);
@@ -508,8 +508,8 @@ describe("PDF page lines in reading order", () => {
     );
   });
 
-  test("every glyph is read exactly once; only gutter spaces are dropped", () => {
-    assertProperty(
+  test("every glyph is read exactly once; only gutter spaces are dropped", async () => {
+    await assertProperty(
       "every glyph is read exactly once; only gutter spaces are dropped",
       fc.property(
         fc.oneof(

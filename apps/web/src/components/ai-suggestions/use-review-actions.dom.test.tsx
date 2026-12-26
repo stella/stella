@@ -967,7 +967,7 @@ test("a suggestion is accepted in the draft exactly while its text is in it", as
   const review = await mountReview();
   await assertProperty(
     "a suggestion is accepted in the draft exactly while its text is in it",
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         mode: fc.constantFrom("direct", "tracked-changes"),
         isStaged: fc.boolean(),

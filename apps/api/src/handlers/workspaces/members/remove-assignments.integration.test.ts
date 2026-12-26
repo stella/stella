@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
@@ -302,7 +302,7 @@ test.each([
 test("membership-removal.task-preservation", async () => {
   await assertProperty(
     "membership-removal.task-preservation",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(
         null,
         TASK_STATUS.OPEN,

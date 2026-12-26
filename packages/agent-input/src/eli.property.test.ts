@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -52,8 +52,8 @@ const numberIsYear = ({ number }: Work): boolean =>
   number >= 1800 && number <= 2100;
 
 describe("legislation identifiers", () => {
-  test("every spelling of a work reads back to its canonical ELI", () => {
-    assertProperty(
+  test("every spelling of a work reads back to its canonical ELI", async () => {
+    await assertProperty(
       "every spelling of a work reads back to its canonical ELI",
       fc.property(workArb, fc.constantFrom(...SPELLINGS), (work, spell) => {
         const result = normalizeEli(spell(work), { hosts: HOSTS });
@@ -69,8 +69,8 @@ describe("legislation identifiers", () => {
     );
   });
 
-  test("a canonical ELI is a fixed point with nothing to report", () => {
-    assertProperty(
+  test("a canonical ELI is a fixed point with nothing to report", async () => {
+    await assertProperty(
       "a canonical ELI is a fixed point with nothing to report",
       fc.property(workArb, (work) => {
         expect(normalizeEli(canonicalOf(work), { hosts: HOSTS })).toEqual({

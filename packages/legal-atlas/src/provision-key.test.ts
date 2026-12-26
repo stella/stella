@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { formatProvisionKey } from "@stll/api-contract/provision-key";
@@ -43,8 +43,8 @@ const reference = fc.record({
 });
 
 describe("provision identity construction", () => {
-  test("generated provision references preserve identity through citation and key round-trips", () => {
-    assertProperty(
+  test("generated provision references preserve identity through citation and key round-trips", async () => {
+    await assertProperty(
       "generated provision references preserve identity through citation and key round-trips",
       fc.property(
         reference,
@@ -164,8 +164,8 @@ describe("provision identity construction", () => {
       workIdentifier: capture.workIdentifier,
     })),
   );
-  test("recorded anchors remain invariant under numeric padding and Unicode typography", () => {
-    assertProperty(
+  test("recorded anchors remain invariant under numeric padding and Unicode typography", async () => {
+    await assertProperty(
       "recorded anchors remain invariant under numeric padding and Unicode typography",
       fc.property(
         fc.constantFrom(...recorded),
@@ -217,8 +217,8 @@ describe("provision identity construction", () => {
       { minLength: 1, maxLength: 40 },
     )
     .map((parts) => parts.join(""));
-  test("non-provision anchors cannot become branded keys", () => {
-    assertProperty(
+  test("non-provision anchors cannot become branded keys", async () => {
+    await assertProperty(
       "non-provision anchors cannot become branded keys",
       fc.property(weightedAnchors, (anchor) => {
         expect(
@@ -228,8 +228,8 @@ describe("provision identity construction", () => {
     );
   });
 
-  test("controls and lone surrogates cannot enter provision keys", () => {
-    assertProperty(
+  test("controls and lone surrogates cannot enter provision keys", async () => {
+    await assertProperty(
       "controls and lone surrogates cannot enter provision keys",
       fc.property(
         fc.oneof(
@@ -343,9 +343,9 @@ describe("provision identity construction", () => {
     }
   });
 
-  test("non-ASCII case-fold lookalikes cannot become provision designators", () => {
+  test("non-ASCII case-fold lookalikes cannot become provision designators", async () => {
     const fields = ["sectionSuffix", "subsection", "letter"] as const;
-    assertProperty(
+    await assertProperty(
       "non-ASCII case-fold lookalikes cannot become provision designators",
       fc.property(
         fc.constantFrom("ſ", "\u212a", "ı"),
@@ -488,8 +488,8 @@ describe("provision identity construction", () => {
     }
   });
 
-  test("generated gazette identifiers equal the canonical work formatter", () => {
-    assertProperty(
+  test("generated gazette identifiers equal the canonical work formatter", async () => {
+    await assertProperty(
       "generated gazette identifiers equal the canonical work formatter",
       fc.property(
         fc.integer({ min: 1, max: 99_999 }),

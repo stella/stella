@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { SourceFieldInventory } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -48,51 +48,48 @@ describe("publisher field retention", () => {
   test("publisher-field-retention: every unmapped field is archived unchanged and counted once", async () => {
     await assertProperty(
       "publisher-field-retention: every unmapped field is archived unchanged and counted once",
-      fc.asyncProperty(
-        fc.dictionary(fc.string(), fc.jsonValue()),
-        async (extra) => {
-          const payload = { ...extra, known: "stored" };
-          const record = JSON.stringify(payload);
-          const sourceRaw = encodeSourceRawEnvelope({ record });
-          const result = Object.freeze({ sourceRaw });
-          const { reports, report } = captureReports();
-          await inspectPublisherFieldCoverage({
-            adapterKey: "fixture",
-            inventory,
-            result,
-            report,
-          });
-          expect(result.sourceRaw).toBe(sourceRaw);
-          expect(decodeSourceRawEnvelope(result.sourceRaw)?.["record"]).toBe(
-            record,
-          );
-          const count = Object.keys(payload).filter(
-            (field) => field !== "known",
-          ).length;
-          expect(reports).toEqual(
-            count === 0
-              ? []
-              : [
-                  [
-                    PUBLISHER_FIELD_COVERAGE_EVENT.UNMAPPED,
-                    {
-                      adapterKey: "fixture",
-                      recordCount: 1,
-                      unmappedFieldCount: count,
-                      retainedRaw: true,
-                    },
-                  ],
+      fc.property(fc.dictionary(fc.string(), fc.jsonValue()), async (extra) => {
+        const payload = { ...extra, known: "stored" };
+        const record = JSON.stringify(payload);
+        const sourceRaw = encodeSourceRawEnvelope({ record });
+        const result = Object.freeze({ sourceRaw });
+        const { reports, report } = captureReports();
+        await inspectPublisherFieldCoverage({
+          adapterKey: "fixture",
+          inventory,
+          result,
+          report,
+        });
+        expect(result.sourceRaw).toBe(sourceRaw);
+        expect(decodeSourceRawEnvelope(result.sourceRaw)?.["record"]).toBe(
+          record,
+        );
+        const count = Object.keys(payload).filter(
+          (field) => field !== "known",
+        ).length;
+        expect(reports).toEqual(
+          count === 0
+            ? []
+            : [
+                [
+                  PUBLISHER_FIELD_COVERAGE_EVENT.UNMAPPED,
+                  {
+                    adapterKey: "fixture",
+                    recordCount: 1,
+                    unmappedFieldCount: count,
+                    retainedRaw: true,
+                  },
                 ],
-          );
-        },
-      ),
+              ],
+        );
+      }),
     );
   });
 
   test("publisher-field-retention: empty observations alert and preserve every raw payload", async () => {
     await assertProperty(
       "publisher-field-retention: empty observations alert and preserve every raw payload",
-      fc.asyncProperty(fc.jsonValue(), async (value) => {
+      fc.property(fc.jsonValue(), async (value) => {
         const record = JSON.stringify(value);
         const sourceRaw = encodeSourceRawEnvelope({ record });
         const result = Object.freeze({ sourceRaw });

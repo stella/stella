@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CLAUSE_VERSION_LIMIT_ERROR_CODE } from "@stll/api-contract";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -319,7 +319,7 @@ describe("clause body preconditions", () => {
   test("clause body preconditions preserve paragraph content and order", async () => {
     await assertProperty(
       "clause body preconditions preserve paragraph content and order",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             text: fc

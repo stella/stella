@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -115,7 +115,12 @@ describe("stable block anchors", () => {
 
   test("a repeated court number keeps each block's anchor when another joins the group", () => {
     const numbered = (text: string) =>
-      ({ text, kind: "paragraph", number: 1, publisherAnchor: null }) as const;
+      ({
+        text,
+        kind: "paragraph",
+        number: 1,
+        publisherAnchor: null,
+      }) as const;
     const before = withStableBlockAnchors(
       parse([numbered("První odstavec výroku."), numbered("Druhý odstavec.")]),
     );
@@ -175,8 +180,8 @@ describe("stable block anchors", () => {
     });
   });
 
-  test("stable block anchors are unique, never positional, and keep publisher anchors", () => {
-    assertProperty(
+  test("stable block anchors are unique, never positional, and keep publisher anchors", async () => {
+    await assertProperty(
       "stable block anchors are unique, never positional, and keep publisher anchors",
       fc.property(drafts, (input) => {
         const ast = parse(input);
@@ -197,8 +202,8 @@ describe("stable block anchors", () => {
     );
   });
 
-  test("stable block anchors are a fixed point", () => {
-    assertProperty(
+  test("stable block anchors are a fixed point", async () => {
+    await assertProperty(
       "stable block anchors are a fixed point",
       fc.property(drafts, (input) => {
         const once = withStableBlockAnchors(parse(input));
@@ -208,8 +213,8 @@ describe("stable block anchors", () => {
     );
   });
 
-  test("stable block anchors survive unrelated insertions, removals and reclassification", () => {
-    assertProperty(
+  test("stable block anchors survive unrelated insertions, removals and reclassification", async () => {
+    await assertProperty(
       "stable block anchors survive unrelated insertions, removals and reclassification",
       fc.property(
         drafts,

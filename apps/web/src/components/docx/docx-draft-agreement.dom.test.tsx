@@ -1191,10 +1191,7 @@ const REDONE_UNDER_ANOTHER_ID: Step[] = [
 test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every order", async () => {
   await assertProperty(
     "a save names the suggestions in its bytes, and a version accepts the ones in it, in every order",
-    fc.asyncProperty(
-      fc.array(anyStep, { minLength: 6, maxLength: 24 }),
-      runSteps,
-    ),
+    fc.property(fc.array(anyStep, { minLength: 6, maxLength: 24 }), runSteps),
     {
       numRuns: 500,
       examples: [

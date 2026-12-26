@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { exactDecisionMatches } from "@stll/api-contract/decision-query-intent";
@@ -543,8 +543,8 @@ test("parser scope defects remain distinct from missing or unsupported source te
   ).toBe("no-usable-text");
 });
 
-test("CourtListener source types and text never infer a decision type", () => {
-  assertProperty(
+test("CourtListener source types and text never infer a decision type", async () => {
+  await assertProperty(
     "CourtListener source types and text never infer a decision type",
     fc.property(
       fc.constantFrom(...Object.keys(OPINION_TYPES)),
@@ -621,8 +621,8 @@ test("principal structure counts exclude separate opinions and apparatus", () =>
   );
 });
 
-test("recorded CourtListener fixtures preserve unstated types and deterministic structure", () => {
-  assertProperty(
+test("recorded CourtListener fixtures preserve unstated types and deterministic structure", async () => {
+  await assertProperty(
     "recorded CourtListener fixtures preserve unstated types and deterministic structure",
     fc.property(
       fc.constantFrom(...recordedClusters()),

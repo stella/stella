@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -109,8 +109,8 @@ describe("cx (clsx compatibility)", () => {
     expect(cn("text-sm", { "text-lg": true, hidden: false })).toBe("text-lg");
   });
 
-  test("property: matches reference flatten, is idempotent, and produces clean spacing", () => {
-    assertProperty(
+  test("property: matches reference flatten, is idempotent, and produces clean spacing", async () => {
+    await assertProperty(
       "property: matches reference flatten, is idempotent, and produces clean spacing",
       fc.property(fc.array(classValueArb, { maxLength: 6 }), (inputs) => {
         const result = joinClasses(...inputs);

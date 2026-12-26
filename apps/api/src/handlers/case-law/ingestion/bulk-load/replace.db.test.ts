@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import {
@@ -1384,7 +1384,7 @@ test(
     const corpus = corpusArbitrary(SIZE);
     await assertProperty(
       "replacing any stored corpus stores what inserting the newer one would, and replacing again writes nothing",
-      fc.asyncProperty(corpus, corpus, async (before, after) => {
+      fc.property(corpus, corpus, async (before, after) => {
         await clear();
         await insertAll(after, "run-oracle");
         const inserted = await contentByDocument();

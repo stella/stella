@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -370,8 +370,8 @@ describe("spreadsheets", () => {
 });
 
 describe("client invoice export attribution", () => {
-  test("every exported line retains its own matter and the complete invoice total", () => {
-    assertProperty(
+  test("every exported line retains its own matter and the complete invoice total", async () => {
+    await assertProperty(
       "every exported line retains its own matter and the complete invoice total",
       fc.property(
         fc.array(

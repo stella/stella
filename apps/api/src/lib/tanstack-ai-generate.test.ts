@@ -25,7 +25,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -2621,7 +2621,7 @@ describe("provider status recovery preserves failure ownership", () => {
     ).toBe(error);
   });
 
-  test("every foreign model-run failure leaves with an application-owned message and code", () => {
+  test("every foreign model-run failure leaves with an application-owned message and code", async () => {
     const SENTINEL = "SENTINEL_ARBITRARY_PROVIDER_TEXT";
     const sentinelText = fc.string().map((text) => `${SENTINEL}${text}`);
     const foreignFailure = fc.oneof(
@@ -2654,7 +2654,7 @@ describe("provider status recovery preserves failure ownership", () => {
             }),
         ),
     );
-    assertProperty(
+    await assertProperty(
       "every foreign model-run failure leaves with an application-owned message and code",
       fc.property(foreignFailure, (error) => {
         const recovered = withRecoveredProviderStatus({

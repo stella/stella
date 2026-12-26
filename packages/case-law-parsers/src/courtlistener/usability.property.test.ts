@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   classifyCourtListenerText,
@@ -142,8 +142,8 @@ const classificationBlock = fc.oneof(
   ruling.map((text) => ({ type: "ruling" as const, text })),
 );
 
-test("courtlistener-author-name-never-consumes-ruling-paragraph", () => {
-  assertProperty(
+test("courtlistener-author-name-never-consumes-ruling-paragraph", async () => {
+  await assertProperty(
     "courtlistener-author-name-never-consumes-ruling-paragraph",
     fc.property(
       readableSentence,
@@ -161,8 +161,8 @@ test("courtlistener-author-name-never-consumes-ruling-paragraph", () => {
 
 test(
   "CourtListener metadata and placeholder block mixes classify by their ruling content",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "CourtListener metadata and placeholder block mixes classify by their ruling content",
       fc.property(
         fc.array(classificationBlock, { minLength: 1, maxLength: 24 }),
@@ -186,8 +186,8 @@ test(
 
 test(
   "CourtListener metadata sequences contain no ruling until a ruling block is added",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "CourtListener metadata sequences contain no ruling until a ruling block is added",
       fc.property(
         fc.array(metadataHeader, { minLength: 1, maxLength: 40 }),
@@ -217,8 +217,8 @@ test("CourtListener long body without sentence breaks classifies within the norm
 
 test(
   "CourtListener readable sentences make every nonusable short body usable",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "CourtListener readable sentences make every nonusable short body usable",
       fc.property(readableSentence, (sentence) => {
         expect(classifyCourtListenerText(sentence)).toBe("usable");
@@ -244,8 +244,8 @@ test(
 
 test(
   "CourtListener ruling words make non-ruling bodies usable",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "CourtListener ruling words make non-ruling bodies usable",
       fc.property(
         noRulingText,
@@ -268,8 +268,8 @@ test(
 
 test(
   "CourtListener usable bodies remain usable with whitespace and attribution",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "CourtListener usable bodies remain usable with whitespace and attribution",
       fc.property(
         usableText,
@@ -343,8 +343,8 @@ const placeholderSpacing = fc.constantFrom(" ", "  ", "\n", "\t", " ");
 
 test(
   "CourtListener placeholder exclusion never rejects an accepted publisher sequence",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "CourtListener placeholder exclusion never rejects an accepted publisher sequence",
       fc.property(
         fc.array(fc.tuple(placeholderPart, placeholderSpacing), {

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseSync } from "oxc-parser";
@@ -1271,8 +1271,8 @@ describe("generated refusals through real dispatch over every served tool and au
 });
 
 describe("property test: hinted values pass normalizeAgentInput and real Valibot validators", () => {
-  test("every listed enum value, every admitted country, and both numeric bounds are accepted by Valibot", () => {
-    assertProperty(
+  test("every listed enum value, every admitted country, and both numeric bounds are accepted by Valibot", async () => {
+    await assertProperty(
       "every listed enum value, every admitted country, and both numeric bounds are accepted by Valibot",
       fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z][a-z0-9_-]{0,10}$/u), {

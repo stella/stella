@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -226,7 +226,7 @@ describe("a ledger at its limit", () => {
   test("says only what the server may have made of the attempts, whatever the tries", async () => {
     await assertProperty(
       "says only what the server may have made of the attempts, whatever the tries",
-      fc.asyncProperty(
+      fc.property(
         steps,
         fc.constantFrom(2, CONTENTS.length),
         async (tries, limit) => {

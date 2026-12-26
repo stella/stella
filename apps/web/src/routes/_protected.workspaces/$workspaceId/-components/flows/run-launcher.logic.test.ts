@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -90,8 +90,8 @@ describe("flow run entity search", () => {
   });
 });
 
-it("flow entity filtering keeps exactly the entities whose name matches", () => {
-  assertProperty(
+it("flow entity filtering keeps exactly the entities whose name matches", async () => {
+  await assertProperty(
     "flow entity filtering keeps exactly the entities whose name matches",
     fc.property(
       fc.array(

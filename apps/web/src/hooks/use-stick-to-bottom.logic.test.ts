@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -353,8 +353,8 @@ const viewportEvent: fc.Arbitrary<ViewportEvent> = fc.oneof(
 );
 
 describe("random reading sessions", () => {
-  test("the button shows exactly while following is paused, and only a paused reader is left in place", () => {
-    assertProperty(
+  test("the button shows exactly while following is paused, and only a paused reader is left in place", async () => {
+    await assertProperty(
       "the button shows exactly while following is paused, and only a paused reader is left in place",
       fc.property(
         fc.integer({ max: 6000, min: 0 }),

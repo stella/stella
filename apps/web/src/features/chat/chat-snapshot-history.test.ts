@@ -2,7 +2,7 @@ import { EventType, StreamProcessor, uiMessagesToWire } from "@tanstack/ai";
 import type { UIMessage as StreamUIMessage } from "@tanstack/ai";
 import type { UIMessage } from "@tanstack/ai-client";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -68,8 +68,8 @@ describe("keepPostedMessages", () => {
     }
   });
 
-  test("keeps every posted message, in the page's order, ahead of the run's", () => {
-    assertProperty(
+  test("keeps every posted message, in the page's order, ahead of the run's", async () => {
+    await assertProperty(
       "keeps every posted message, in the page's order, ahead of the run's",
       fc.property(caseArb, ({ posted, snapshot }) => {
         const ids = keepPostedMessages(posted, snapshot).map(({ id }) => id);

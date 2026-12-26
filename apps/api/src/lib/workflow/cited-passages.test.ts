@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -13,8 +13,8 @@ import {
 import { normalizeJustification } from "@/api/lib/workflow/parse-justifications";
 
 describe("sharePassages", () => {
-  test("every passage is sent once and every item can name its own", () => {
-    assertProperty(
+  test("every passage is sent once and every item can name its own", async () => {
+    await assertProperty(
       "every passage is sent once and every item can name its own",
       fc.property(
         fc.array(fc.array(fc.string({ minLength: 1 }).filter(hasVisibleText))),

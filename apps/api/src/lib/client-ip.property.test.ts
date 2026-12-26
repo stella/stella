@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -30,8 +30,8 @@ describe("client IP normalization", () => {
     expect(normalizeRateLimitClientAddress(address)).toBe(expected);
   });
 
-  test("normalizes equivalent address spellings to one key", () => {
-    assertProperty(
+  test("normalizes equivalent address spellings to one key", async () => {
+    await assertProperty(
       "normalizes equivalent address spellings to one key",
       fc.property(fc.oneof(fc.ipV4(), fc.ipV6(), fc.string()), (address) => {
         const normalized = normalizeRateLimitClientAddress(address);

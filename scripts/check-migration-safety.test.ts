@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1187,8 +1187,8 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
         return `${wrapper(fragment)}\n${executable}`;
       });
 
-    it("never fires on unsafe SQL inside comments, literals, or identifiers", () => {
-      assertProperty(
+    it("never fires on unsafe SQL inside comments, literals, or identifiers", async () => {
+      await assertProperty(
         "never fires on unsafe SQL inside comments, literals, or identifiers",
         fc.property(maskedSql, (sql) => {
           expect(findingsIn(sql)).toEqual([]);
@@ -1197,8 +1197,8 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
       );
     });
 
-    it("always fires on the same unsafe SQL when it executes", () => {
-      assertProperty(
+    it("always fires on the same unsafe SQL when it executes", async () => {
+      await assertProperty(
         "always fires on the same unsafe SQL when it executes",
         fc.property(executedSql, (sql) => {
           expect(findingsIn(sql).length).toBeGreaterThan(0);
@@ -1210,12 +1210,12 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     // The spawned CLI must agree with the in-process verdict the properties
     // assert: no finding exactly when it prints no error and exits 0. Ten
     // spawns measure ~1 s; 30 s leaves a cold runner a margin above 20x.
-    it("the CLI reports exactly the in-process findings for drawn samples", () => {
+    it("the CLI reports exactly the in-process findings for drawn samples", async () => {
       for (const { value: sql, label } of [
-        ...drawPropertySamples(maskedSql, { numRuns: 5 }).map(
+        ...(await drawPropertySamples(maskedSql, { numRuns: 5 })).map(
           ({ value, label: drawn }) => ({ value, label: `maskedSql ${drawn}` }),
         ),
-        ...drawPropertySamples(executedSql, { numRuns: 5 }).map(
+        ...(await drawPropertySamples(executedSql, { numRuns: 5 })).map(
           ({ value, label: drawn }) => ({
             value,
             label: `executedSql ${drawn}`,

@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
@@ -43,8 +43,8 @@ const rowArbitrary = fc.record({
   ),
 });
 
-test("the corpus slice contains exactly recent or pinned decisions", () => {
-  assertProperty(
+test("the corpus slice contains exactly recent or pinned decisions", async () => {
+  await assertProperty(
     "the corpus slice contains exactly recent or pinned decisions",
     fc.property(
       rowArbitrary,
@@ -68,8 +68,8 @@ test("the corpus slice contains exactly recent or pinned decisions", () => {
   );
 });
 
-test("the manifest groups every slice member and has an order-independent digest", () => {
-  assertProperty(
+test("the manifest groups every slice member and has an order-independent digest", async () => {
+  await assertProperty(
     "the manifest groups every slice member and has an order-independent digest",
     fc.property(
       fc.array(rowArbitrary, { maxLength: 40 }),

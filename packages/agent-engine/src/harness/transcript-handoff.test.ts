@@ -1,7 +1,7 @@
 import type { ModelMessage } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { assertProperty } from "@stll/property-testing";
@@ -206,8 +206,8 @@ describe("turn prompt from the portable transcript", () => {
     }
   });
 
-  test("history stays within budget, keeps the newest turn and the request", () => {
-    assertProperty(
+  test("history stays within budget, keeps the newest turn and the request", async () => {
+    await assertProperty(
       "history stays within budget, keeps the newest turn and the request",
       fc.property(
         fc.array(fc.string({ minLength: 1, maxLength: 30_000 }), {
@@ -270,8 +270,8 @@ describe("bounded transcript selection for wire admission", () => {
   const serializedBytes = (messages: readonly ModelMessage[]) =>
     new TextEncoder().encode(JSON.stringify(messages)).byteLength;
 
-  test("bounded transcript keeps latest request intact, respects count and byte budgets, preserves complete turns, and is idempotent", () => {
-    assertProperty(
+  test("bounded transcript keeps latest request intact, respects count and byte budgets, preserves complete turns, and is idempotent", async () => {
+    await assertProperty(
       "bounded transcript keeps latest request intact, respects count and byte budgets, preserves complete turns, and is idempotent",
       fc.property(
         fc.array(

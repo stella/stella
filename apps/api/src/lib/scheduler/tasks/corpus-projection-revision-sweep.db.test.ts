@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -177,7 +177,7 @@ test(
   async () => {
     await assertProperty(
       "the sweep keeps each generation's latest revision and only that, in bounded batches",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 12 }),
         fc.integer({ min: 0, max: 12 }),
         fc.integer({ min: 1, max: 5 }),

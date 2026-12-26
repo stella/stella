@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   SEARCH_PAGE_END,
@@ -293,7 +293,7 @@ describe("the counts read in one batch", () => {
   test("term decision counts: one batch answers what one read per query answers", async () => {
     await assertProperty(
       "term decision counts: one batch answers what one read per query answers",
-      fc.asyncProperty(answersArbitrary, async (planned) => {
+      fc.property(answersArbitrary, async (planned) => {
         const answer = async ({ query }: { query: string }) => {
           const { count, kind } =
             planned[Number(query)] ?? panic("Expected a planned query");
@@ -919,7 +919,7 @@ const coverageOutcome = (read: Awaited<ReturnType<typeof readTermCoverage>>) =>
 test("term coverage read in one batch answers as the term-by-term read did", async () => {
   await assertProperty(
     "term coverage read in one batch answers as the term-by-term read did",
-    fc.asyncProperty(
+    fc.property(
       coverageCaseArbitrary,
       async ({ ids, answers, wholeRequest }) => {
         const queries = answers.map((_, index) => `term${String(index)}`);

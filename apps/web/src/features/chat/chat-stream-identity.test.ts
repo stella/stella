@@ -4,7 +4,7 @@ import { ChatClient, fetchServerSentEvents } from "@tanstack/ai-client";
 import type { RunAgentInputContext, UIMessage } from "@tanstack/ai-client";
 import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -1066,7 +1066,7 @@ describe("streamed chunks keep what they do not change", () => {
     const reached = new Set<SessionPath>();
     await assertProperty(
       "every chunk leaves the messages and parts it does not touch as the same objects",
-      fc.asyncProperty(sessionArb, async (session) => {
+      fc.property(sessionArb, async (session) => {
         const { changed, emits, stopped } = await streamSession({ session });
         expectStableStreamIdentity({
           changed,
@@ -1574,8 +1574,8 @@ describe("snapshot and rejoin merges keep what the page shows", () => {
       return { posted, snapshot };
     });
 
-  test("a snapshot merge hands back the snapshot's own message objects", () => {
-    assertProperty(
+  test("a snapshot merge hands back the snapshot's own message objects", async () => {
+    await assertProperty(
       "a snapshot merge hands back the snapshot's own message objects",
       fc.property(caseArb, ({ posted, snapshot }) => {
         const reasoned = keepReasoningSteps(snapshot);

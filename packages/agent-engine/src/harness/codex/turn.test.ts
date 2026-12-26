@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { parseChatLocalRunToolResult } from "@stll/api-contract/chat-local-run-tool";
@@ -57,6 +57,13 @@ const WELL_FORMED = {
 } as const;
 
 type Kind = keyof typeof WELL_FORMED;
+
+/** A finished command whose exit status is no whole number. */
+const FRACTIONAL_EXIT = {
+  type: "commandExecution",
+  ...WELL_FORMED.commandExecution,
+  exitCode: -Number.MIN_VALUE,
+} as const;
 
 /** The kinds that only add to what chat shows of the main thread. */
 const presentationOnly = fc.constantFrom(
@@ -182,7 +189,7 @@ describe("Codex items that only add to what chat shows", () => {
   test("a subagent or image item of any shape is its step or an unsupported step once it completes, and the turn completes", async () => {
     await assertProperty(
       "a subagent or image item of any shape is its step or an unsupported step once it completes, and the turn completes",
-      fc.asyncProperty(notificationsOn(presentationOnly), async (sent) => {
+      fc.property(notificationsOn(presentationOnly), async (sent) => {
         const events = await eventsOf((notify) => {
           for (const { method, item } of sent) {
             notify(method, {
@@ -215,7 +222,7 @@ describe("Codex items that only add to what chat shows", () => {
   test("an item of any kind and shape on a subagent's thread is a step of the subagent or an unsupported one, and the turn completes", async () => {
     await assertProperty(
       "an item of any kind and shape on a subagent's thread is a step of the subagent or an unsupported one, and the turn completes",
-      fc.asyncProperty(notificationsOn(ofSubagent), async (sent) => {
+      fc.property(notificationsOn(ofSubagent), async (sent) => {
         const events = await eventsOf((notify) => {
           notify("item/completed", {
             threadId: MAIN_THREAD,
@@ -260,6 +267,19 @@ describe("Codex items that only add to what chat shows", () => {
           ),
         ).toEqual([]);
       }),
+      {
+        examples: [
+          [
+            [
+              {
+                kind: "commandExecution",
+                method: "item/completed",
+                item: FRACTIONAL_EXIT,
+              },
+            ],
+          ],
+        ],
+      },
     );
   });
 

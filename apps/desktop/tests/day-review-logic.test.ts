@@ -724,7 +724,7 @@ describe("local matter day review", () => {
     ]);
   });
 
-  test("no suggestion ever names a matter outside the accessible set of the same read", () => {
+  test("no suggestion ever names a matter outside the accessible set of the same read", async () => {
     const pool = ["a", "b", "c", "d", "e"].map((id, index) => ({
       ...ALPHA,
       id,
@@ -761,7 +761,7 @@ describe("local matter day review", () => {
       matterId: fc.option(pooledId, { nil: null }),
       title: windowTitle,
     });
-    assertProperty(
+    await assertProperty(
       "no suggestion ever names a matter outside the accessible set of the same read",
       fc.property(
         fc.array(standing, { minLength: pool.length, maxLength: pool.length }),
@@ -1080,8 +1080,8 @@ describe("time recorded elsewhere on a suggestion's matter", () => {
     ).toEqual({ type: "unknown" });
   });
 
-  test("this computer's own entries never add to the warning", () => {
-    assertProperty(
+  test("this computer's own entries never add to the warning", async () => {
+    await assertProperty(
       "this computer's own entries never add to the warning",
       fc.property(
         fc.uniqueArray(
@@ -1232,14 +1232,14 @@ describe("work no matter claimed, as pieces of work", () => {
     ).toBe(29);
   });
 
-  test("the day's rows claim its recorded minutes once: matched or not, brief or not", () => {
+  test("the day's rows claim its recorded minutes once: matched or not, brief or not", async () => {
     const stretch = fc.record({
       gap: fc.integer({ min: 0, max: 400 }),
       seconds: fc.integer({ min: 1, max: 900 }),
       kind: fc.constantFrom("window", "matter", "app"),
       which: fc.integer({ min: 0, max: 2 }),
     });
-    assertProperty(
+    await assertProperty(
       "the day's rows claim its recorded minutes once: matched or not, brief or not",
       fc.property(fc.array(stretch, { maxLength: 30 }), (stretches) => {
         let second = 0;
@@ -1267,14 +1267,14 @@ describe("work no matter claimed, as pieces of work", () => {
     );
   });
 
-  test("no recorded work is ever dropped: each stretch is in exactly one row", () => {
+  test("no recorded work is ever dropped: each stretch is in exactly one row", async () => {
     const stretch = fc.record({
       gap: fc.integer({ min: 0, max: 8 }),
       length: fc.integer({ min: 1, max: 25 }),
       kind: fc.constantFrom("document", "window", "call", "matter", "app"),
       which: fc.integer({ min: 0, max: 2 }),
     });
-    assertProperty(
+    await assertProperty(
       "no recorded work is ever dropped: each stretch is in exactly one row",
       fc.property(fc.array(stretch, { maxLength: 30 }), (stretches) => {
         let minute = 0;
@@ -1367,8 +1367,8 @@ describe("the day line", () => {
     expect(line.timesheet).toEqual({ type: "failed" });
   });
 
-  test("its parts never exceed what holds them", () => {
-    assertProperty(
+  test("its parts never exceed what holds them", async () => {
+    await assertProperty(
       "its parts never exceed what holds them",
       fc.property(
         fc.array(

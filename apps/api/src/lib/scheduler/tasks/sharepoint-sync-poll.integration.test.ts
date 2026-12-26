@@ -17,7 +17,7 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   SHAREPOINT_FILE_LINK_FAILURE,
@@ -1931,7 +1931,7 @@ describe("any run of SharePoint changes", () => {
     let run = 0;
     await assertProperty(
       "each check reaches the state SharePoint calls for, a replay changes nothing, and every status change is a lifecycle edge",
-      fc.asyncProperty(
+      fc.property(
         fc.array(changeArbitrary, { minLength: 1, maxLength: 4 }),
         async (changes) => {
           run += 1;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { encodeHTML } from "entities";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { containsTagLikeMarkup } from "@stll/case-law-ingestion-core/plain-text-markup";
@@ -93,12 +93,12 @@ describe("plain text preserves publisher wording without presentation syntax", (
     expect(toPlainText(raw).unwrap().toString()).toBe(expected);
   });
 
-  test("one backslashed word in court text stays; an RTF signature is rejected", () => {
+  test("one backslashed word in court text stays; an RTF signature is rejected", async () => {
     const courtText = fc
       .string({ unit: "grapheme", maxLength: 60 })
       // No backslash, brace, quote, markup or entity of its own.
       .map((text) => text.replaceAll(/[\\{<>&"'`“”‘’]/gu, ""));
-    assertProperty(
+    await assertProperty(
       "one backslashed word in court text stays; an RTF signature is rejected",
       fc.property(
         courtText,
@@ -182,8 +182,8 @@ describe("plain text preserves publisher wording without presentation syntax", (
     }
   });
 
-  test("successful output is a markup-free fixed point over arbitrary input", () => {
-    assertProperty(
+  test("successful output is a markup-free fixed point over arbitrary input", async () => {
+    await assertProperty(
       "successful output is a markup-free fixed point over arbitrary input",
       fc.property(fc.string(), (raw) => {
         const result = toPlainText(raw);
@@ -199,8 +199,8 @@ describe("plain text preserves publisher wording without presentation syntax", (
     );
   });
 
-  test("nested publisher encodings preserve wording and normalize structural whitespace", () => {
-    assertProperty(
+  test("nested publisher encodings preserve wording and normalize structural whitespace", async () => {
+    await assertProperty(
       "nested publisher encodings preserve wording and normalize structural whitespace",
       fc.property(
         fc.array(
@@ -245,13 +245,13 @@ describe("plain text preserves publisher wording without presentation syntax", (
     );
   });
 
-  test("numeric entity encodings round trip language-blind publisher text", () => {
+  test("numeric entity encodings round trip language-blind publisher text", async () => {
     const letter = fc.constantFrom(
       ..."Český Najvyšší Sąd Kúria Supreme Bundesgerichtshof 東京 المحكمة".split(
         "",
       ),
     );
-    assertProperty(
+    await assertProperty(
       "numeric entity encodings round trip language-blind publisher text",
       fc.property(
         fc.array(letter, { minLength: 1, maxLength: 80 }),
@@ -267,8 +267,8 @@ describe("plain text preserves publisher wording without presentation syntax", (
     );
   });
 
-  test("contract-recognized structures cannot survive nested encoding or removal", () => {
-    assertProperty(
+  test("contract-recognized structures cannot survive nested encoding or removal", async () => {
+    await assertProperty(
       "contract-recognized structures cannot survive nested encoding or removal",
       fc.property(
         fc.constantFrom(

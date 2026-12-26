@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import assert from "node:assert/strict";
 import PostalMime from "postal-mime";
 
@@ -66,8 +66,8 @@ const addressHeader = fc.oneof(
 );
 
 describe("single mailbox headers", () => {
-  test("inbound-mailbox.reads-back-as-itself", () => {
-    assertProperty(
+  test("inbound-mailbox.reads-back-as-itself", async () => {
+    await assertProperty(
       "inbound-mailbox.reads-back-as-itself",
       fc.property(addressHeader, (header) => {
         const mailbox = parseOneMailbox(header);

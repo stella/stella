@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { and, asc, eq, getColumns, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
@@ -815,7 +815,7 @@ describe("crawl cancellation", () => {
     async () => {
       await assertProperty(
         "cancelled decisions remain reachable on replay",
-        fc.asyncProperty(fc.integer({ min: 3, max: 10 }), async (cancelAt) => {
+        fc.property(fc.integer({ min: 3, max: 10 }), async (cancelAt) => {
           const sourceId = await crawlSource();
           const decisions = records(4);
           const transfer = landingTransfer();
@@ -1918,8 +1918,8 @@ describe("the batch bounds", () => {
     );
   });
 
-  test("a binary payload weighs its byte length, as a Buffer or a Uint8Array", () => {
-    assertProperty(
+  test("a binary payload weighs its byte length, as a Buffer or a Uint8Array", async () => {
+    await assertProperty(
       "a binary payload weighs its byte length, as a Buffer or a Uint8Array",
       fc.property(fc.uint8Array({ maxLength: 4096 }), (bytes) => {
         const asBuffer = Buffer.from(bytes);

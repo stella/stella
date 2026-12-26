@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -32,8 +32,8 @@ test("an enumeration above the publisher statement preserves both counts", () =>
   });
 });
 
-test("census-count-provenance-keeps-stated-and-enumerated-observations", () => {
-  assertProperty(
+test("census-count-provenance-keeps-stated-and-enumerated-observations", async () => {
+  await assertProperty(
     "census-count-provenance-keeps-stated-and-enumerated-observations",
     fc.property(
       fc.oneof(
@@ -106,8 +106,8 @@ test("a missing measurement or empty universe never authorizes launch", () => {
   expect(countryCensusVerdict([])).toBe("unmeasured");
 });
 
-test("census-short-or-unmeasured-never-complete", () => {
-  assertProperty(
+test("census-short-or-unmeasured-never-complete", async () => {
+  await assertProperty(
     "census-short-or-unmeasured-never-complete",
     fc.property(
       fc.integer({ min: 1, max: 1_000_000 }),
@@ -171,8 +171,8 @@ test("census-short-or-unmeasured-never-complete", () => {
   );
 });
 
-test("census-text-threshold-exact-safe-integers", () => {
-  assertProperty(
+test("census-text-threshold-exact-safe-integers", async () => {
+  await assertProperty(
     "census-text-threshold-exact-safe-integers",
     fc.property(
       fc.oneof(

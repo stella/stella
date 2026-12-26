@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -43,7 +43,7 @@ test(
   async () => {
     await assertProperty(
       "progress within every window never stalls, and a whole window without it always does",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 0, max: WINDOW_MS - 1 }), { maxLength: 30 }),
         async (gaps) => {
           const clock = createTestClock();

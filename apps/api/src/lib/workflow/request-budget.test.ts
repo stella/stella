@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { FolioAIBlock } from "@stll/folio-core/server";
@@ -94,8 +94,8 @@ const documents = fc.array(fc.array(paragraph, { maxLength: 30 }), {
 const budget = fc.integer({ min: 2000, max: 300_000 });
 
 describe("fitting documents to a request budget", () => {
-  test("output never exceeds the budget", () => {
-    assertProperty(
+  test("output never exceeds the budget", async () => {
+    await assertProperty(
       "output never exceeds the budget",
       fc.property(documents, budget, (texts, budgetBytes) => {
         const fit = fitFilesToRequestBudget({
@@ -109,8 +109,8 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
-  test("files within budget come back untouched", () => {
-    assertProperty(
+  test("files within budget come back untouched", async () => {
+    await assertProperty(
       "files within budget come back untouched",
       fc.property(documents, (texts) => {
         const files = texts.map((blocks, index) => docx(index, blocks));
@@ -125,8 +125,8 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
-  test("every block id survives", () => {
-    assertProperty(
+  test("every block id survives", async () => {
+    await assertProperty(
       "every block id survives",
       fc.property(documents, budget, (texts, budgetBytes) => {
         const files = texts.map((blocks, index) => docx(index, blocks));
@@ -140,8 +140,8 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
-  test("the same input gives the same bytes", () => {
-    assertProperty(
+  test("the same input gives the same bytes", async () => {
+    await assertProperty(
       "the same input gives the same bytes",
       fc.property(documents, budget, (texts, budgetBytes) => {
         const files = texts.map((blocks, index) => docx(index, blocks));
@@ -153,8 +153,8 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
-  test("a cut never withholds more than half of the characters", () => {
-    assertProperty(
+  test("a cut never withholds more than half of the characters", async () => {
+    await assertProperty(
       "a cut never withholds more than half of the characters",
       fc.property(documents, budget, (texts, budgetBytes) => {
         const fit = fitFilesToRequestBudget({
@@ -176,8 +176,8 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
-  test("a short block is never cut while a longer one keeps more", () => {
-    assertProperty(
+  test("a short block is never cut while a longer one keeps more", async () => {
+    await assertProperty(
       "a short block is never cut while a longer one keeps more",
       fc.property(documents, budget, (texts, budgetBytes) => {
         const files = texts.map((blocks, index) => docx(index, blocks));

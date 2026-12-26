@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { assertProperty } from "@stll/property-testing";
@@ -310,13 +310,13 @@ describe("chat message parts stored by earlier releases", () => {
     }
   });
 
-  test("a part with any subset of its later fields loads exactly as it was written", () => {
+  test("a part with any subset of its later fields loads exactly as it was written", async () => {
     const generations = fc.tuple(
       ...partsAcrossReleases.map((across) =>
         fc.subarray(laterFields(across)).map((kept) => new Set(kept)),
       ),
     );
-    assertProperty(
+    await assertProperty(
       "a part with any subset of its later fields loads exactly as it was written",
       fc.property(generations, (keptByPart) => {
         const written = partsAcrossReleases.map((across, index) =>

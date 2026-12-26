@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -75,8 +75,8 @@ const wrap = (text: string) =>
 const nav =
   '<div align="center">\n<form method="LINK" action="../../slipidx/at_2_idxtable.shtml">\n<input type="submit" value="Return to Decision List">\n</form>\n</div>';
 
-test("a wrapped opinion retains its body and printed punctuation once", () => {
-  assertProperty(
+test("a wrapped opinion retains its body and printed punctuation once", async () => {
+  await assertProperty(
     "a wrapped opinion retains its body and printed punctuation once",
     fc.property(fc.nat(), fc.boolean(), (number, page) => {
       const body = `<p>The <i>order</i> under &#167; ${number} is affirmed.</p>`;

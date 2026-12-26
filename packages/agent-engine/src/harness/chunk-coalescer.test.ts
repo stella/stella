@@ -5,7 +5,7 @@ import {
   type UIMessage,
 } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -302,7 +302,7 @@ describe("coalescing invariants", () => {
   test("whatever the timing, the coalesced stream stores the same message, keeps every other chunk in order and stays within its bound", async () => {
     await assertProperty(
       "whatever the timing, the coalesced stream stores the same message, keeps every other chunk in order and stays within its bound",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { minLength: 1, maxLength: 40 }),
         fc.array(fc.integer({ min: 0, max: 2 * CHUNK_COALESCE_WINDOW_MS }), {
           minLength: 1,

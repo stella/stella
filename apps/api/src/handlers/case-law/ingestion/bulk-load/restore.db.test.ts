@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { defaultConfig } from "@stll/db-load-gate/health";
@@ -914,7 +914,7 @@ test(
     const corpus = corpusArbitrary(SIZE);
     await assertProperty(
       "replacing any stored corpus and restoring it leaves every touched column as it was, and restoring again writes nothing",
-      fc.asyncProperty(corpus, corpus, async (before, after) => {
+      fc.property(corpus, corpus, async (before, after) => {
         await clear();
         await insertAll(before);
         const stored = await printedDecisions();

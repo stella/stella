@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as pkijs from "pkijs";
 import PostalMime from "postal-mime";
 
@@ -466,13 +466,13 @@ describe("certification data", () => {
     ).toBe(false);
   });
 
-  test("every stated field is one bounded line of text", () => {
+  test("every stated field is one bounded line of text", async () => {
     const escape = (value: string) =>
       value
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;");
-    assertProperty(
+    await assertProperty(
       "every stated field is one bounded line of text",
       fc.property(fc.string({ unit: "binary", maxLength: 9000 }), (value) => {
         const text = escape(Array.from(value).filter(isXmlCharacter).join(""));

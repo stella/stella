@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { FACET_COUNT_TYPE } from "@stll/api-contract/search";
@@ -284,7 +284,7 @@ describe("the room the early counts need in the engine queue", () => {
   test("both paths answer the same counts and completeness for the same reads", async () => {
     await assertProperty(
       "both paths answer the same counts and completeness for the same reads",
-      fc.asyncProperty(
+      fc.property(
         fc.oneof(
           fc.record({
             ok: fc.constant(true as const),

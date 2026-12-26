@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty } from "@stll/property-testing";
@@ -114,7 +114,7 @@ test("requires package magic at the start", async () => {
 test("finds sample fields throughout package parts", async () => {
   await assertProperty(
     "finds sample fields throughout package parts",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.integer({ min: 1, max: 512 }), {
         minLength: 1,
         maxLength: 5,

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { MCP_CHAT_TOOL_GRANT_POLICIES } from "@stll/api-contract";
@@ -1315,7 +1315,7 @@ describe("MCP wire schemas under an independent validator", () => {
 
   test.each(compactedContracts.map((contract) => [contract.tool, contract]))(
     "%s output schema accepts exactly what its uncompacted projection accepts",
-    (tool, { outputSchema, uncompacted }) => {
+    async (tool, { outputSchema, uncompacted }) => {
       expect(
         JSON.stringify(outputSchema).length,
         `${tool} compacted output schema`,
@@ -1325,7 +1325,7 @@ describe("MCP wire schemas under an independent validator", () => {
       const acceptsUncompacted = compileWireSchema(validator, uncompacted);
       let accepted = 0;
       let rejected = 0;
-      assertProperty(
+      await assertProperty(
         "%s output schema accepts exactly what its uncompacted projection accepts",
         fc.property(
           schemaComparisonArbitrary([uncompacted, outputSchema]),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   existsSync,
   mkdirSync,
@@ -862,7 +862,7 @@ test("only exact green PR-depth evidence reuses checks", async () => {
   } as const;
   await assertProperty(
     "only exact green PR-depth evidence reuses checks",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(["valid", valid] as const, ...Object.entries(mutations)),
       async ([variant, evidence]) => {
         const outputs = (

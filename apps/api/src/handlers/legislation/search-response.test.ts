@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -68,8 +68,8 @@ const assertBalanced = (headline: string) => {
   expect(headline.replaceAll(/<\/?mark>/gu, "")).not.toContain("<");
 };
 
-test("search projection preserves whole escaped entities at the byte boundary", () => {
-  assertProperty(
+test("search projection preserves whole escaped entities at the byte boundary", async () => {
+  await assertProperty(
     "search projection preserves whole escaped entities at the byte boundary",
     fc.property(
       fc.array(fc.constantFrom("&", "<", ">", '"', "'"), {
@@ -112,8 +112,8 @@ test("search projection preserves whole escaped entities at the byte boundary", 
   );
 });
 
-test("search projection bounds Unicode text and balances highlight markup", () => {
-  assertProperty(
+test("search projection bounds Unicode text and balances highlight markup", async () => {
+  await assertProperty(
     "search projection bounds Unicode text and balances highlight markup",
     fc.property(
       unicode,

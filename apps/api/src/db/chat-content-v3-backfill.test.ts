@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { assertProperty } from "@stll/property-testing";
@@ -445,8 +445,8 @@ test("v2 tool arguments convert only when every number survives parsing exactly"
   }
 });
 
-test("v1 canonical tool calls preserve name state and raw argument bytes across reload", () => {
-  assertProperty(
+test("v1 canonical tool calls preserve name state and raw argument bytes across reload", async () => {
+  await assertProperty(
     "v1 canonical tool calls preserve name state and raw argument bytes across reload",
     fc.property(canonicalToolPart, (part) => {
       if (!isChatPart(part)) {
@@ -646,8 +646,8 @@ test("v1 step-start markers are dropped and a marker with any other field reject
   });
 });
 
-test("every legacy input part is preserved in order or causes a typed whole-message failure", () => {
-  assertProperty(
+test("every legacy input part is preserved in order or causes a typed whole-message failure", async () => {
+  await assertProperty(
     "every legacy input part is preserved in order or causes a typed whole-message failure",
     fc.property(
       fc.constantFrom(1, 2),
@@ -682,7 +682,7 @@ test("every legacy input part is preserved in order or causes a typed whole-mess
   );
 });
 
-test("supported content and promoted metadata are accounted for or reject the whole legacy message", () => {
+test("supported content and promoted metadata are accounted for or reject the whole legacy message", async () => {
   const capturedParts: unknown[] = [];
   for (const { input } of goldenFixtures) {
     capturedParts.push(...input.data);
@@ -705,7 +705,7 @@ test("supported content and promoted metadata are accounted for or reject the wh
       workspaceId: "workspace_1",
     },
   }));
-  assertProperty(
+  await assertProperty(
     "supported content and promoted metadata are accounted for or reject the whole legacy message",
     fc.property(
       fc.array(

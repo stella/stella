@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
@@ -61,7 +61,7 @@ if (!databaseUrl || !enabled) {
           .map((characters) => characters.join(""));
       await assertProperty(
         "generated citation fields either write exactly or refuse before Postgres",
-        fc.asyncProperty(
+        fc.property(
           fc.record({
             printed: field(CITATION_STORAGE_WIDTHS.text),
             hint: field(CITATION_STORAGE_WIDTHS.courtHint),

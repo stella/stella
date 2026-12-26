@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   courtNumberPositions,
@@ -1274,8 +1274,8 @@ describe("closing-date ownership", () => {
   });
 });
 
-test("v34-dated inputs never acquire a different date from expanded closing syntax", () => {
-  assertProperty(
+test("v34-dated inputs never acquire a different date from expanded closing syntax", async () => {
+  await assertProperty(
     "v34-dated inputs never acquire a different date from expanded closing syntax",
     fc.property(
       fc.integer({ min: 2000, max: 2025 }),
@@ -1374,8 +1374,8 @@ const expectedDateOf = (parts: {
     ? `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`
     : undefined;
 
-test("Hungarian decision dates are real calendar dates stated in their source", () => {
-  assertProperty(
+test("Hungarian decision dates are real calendar dates stated in their source", async () => {
+  await assertProperty(
     "Hungarian decision dates are real calendar dates stated in their source",
     fc.property(hungarianDateParts, (parts) => {
       const numeric = `${parts.year}.${parts.month}.${parts.day}.`;
@@ -1388,8 +1388,8 @@ test("Hungarian decision dates are real calendar dates stated in their source", 
 // One test per shape: each case parses its document many times over.
 test.each(HUNGARIAN_CLOSING_SHAPES)(
   "Hungarian closing dates are real calendar dates stated in their source: $name",
-  (shape) => {
-    assertProperty(
+  async (shape) => {
+    await assertProperty(
       "Hungarian closing dates are real calendar dates stated in their source: $name",
       fc.property(hungarianDateParts, (parts) => {
         const expected = expectedDateOf(parts);
@@ -2610,7 +2610,7 @@ describe("the Latin-1 stand-ins for ő and ű", () => {
     );
   });
 
-  test("no stand-in survives, and nothing else changes", () => {
+  test("no stand-in survives, and nothing else changes", async () => {
     // Each word as the court wrote it, and as a Latin-1 tool wrote it.
     const WORDS = [
       ["illetőleg", "illetõleg"],
@@ -2625,7 +2625,7 @@ describe("the Latin-1 stand-ins for ő and ű", () => {
       ["§", "§"],
       ["(2)", "(2)"],
     ] as const;
-    assertProperty(
+    await assertProperty(
       "no stand-in survives, and nothing else changes",
       fc.property(
         fc.array(
@@ -2717,9 +2717,9 @@ test("a Hungarian note heading cannot change the following body section", () => 
   );
 });
 
-test("heading text inserted into any HU note never changes body structure or section attribution", () => {
+test("heading text inserted into any HU note never changes body structure or section attribution", async () => {
   const baseline = parseHuNoteHeading(["Neutral note"]);
-  assertProperty(
+  await assertProperty(
     "heading text inserted into any HU note never changes body structure or section attribution",
     fc.property(
       fc.array(

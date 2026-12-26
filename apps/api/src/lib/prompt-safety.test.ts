@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   UNTRUSTED_CONTENT_CLOSE,
@@ -296,8 +296,8 @@ describe("cleaning reaches everything the first time", () => {
     expect(neutralizePromptText("<<<UNTR<|x|>USTED>>>")).toBe(" ");
   });
 
-  test("prompt text cleaning is a fixed point", () => {
-    assertProperty(
+  test("prompt text cleaning is a fixed point", async () => {
+    await assertProperty(
       "prompt text cleaning is a fixed point",
       fc.property(markerSoup, (text) => {
         const cleaned = neutralizePromptText(text);
@@ -310,8 +310,8 @@ describe("cleaning reaches everything the first time", () => {
     );
   });
 
-  test("prompt line cleaning is a fixed point on one line", () => {
-    assertProperty(
+  test("prompt line cleaning is a fixed point on one line", async () => {
+    await assertProperty(
       "prompt line cleaning is a fixed point on one line",
       fc.property(markerSoup, fc.nat({ max: 200 }), (text, maxLength) => {
         const line = sanitizePromptLine({ maxLength, text });
@@ -354,8 +354,8 @@ describe("line breaks other than a newline", () => {
 });
 
 describe("a list's first items", () => {
-  test("are written as the list of only those items is", () => {
-    assertProperty(
+  test("are written as the list of only those items is", async () => {
+    await assertProperty(
       "are written as the list of only those items is",
       fc.property(
         fc.array(
@@ -389,8 +389,8 @@ describe("a quoted name", () => {
     );
   });
 
-  test("a quoted prompt name reads back as the cleaned name", () => {
-    assertProperty(
+  test("a quoted prompt name reads back as the cleaned name", async () => {
+    await assertProperty(
       "a quoted prompt name reads back as the cleaned name",
       fc.property(markerSoup, fc.nat({ max: 200 }), (text, maxLength) => {
         const quoted = quotedPromptName({ maxLength, text });
@@ -403,8 +403,8 @@ describe("a quoted name", () => {
     );
   });
 
-  test("a quoted prompt name has a known greatest length", () => {
-    assertProperty(
+  test("a quoted prompt name has a known greatest length", async () => {
+    await assertProperty(
       "a quoted prompt name has a known greatest length",
       fc.property(
         fc.array(fc.constantFrom('"', "\\", "\ud83d", "\ude00", "\u2028", "a")),

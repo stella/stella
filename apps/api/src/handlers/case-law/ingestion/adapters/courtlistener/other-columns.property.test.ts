@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/ingestion-types";
 import { COURTLISTENER_TEXT_FORMATS } from "@stll/case-law-parsers/courtlistener/select";
@@ -71,9 +71,9 @@ const columns = fc
   )
   .filter((held) => held.length > 1);
 
-test("every column a decision reports is read back whole from its stored raw", () => {
+test("every column a decision reports is read back whole from its stored raw", async () => {
   let reported = 0;
-  assertProperty(
+  await assertProperty(
     "every column a decision reports is read back whole from its stored raw",
     fc.property(columns, (held) => {
       const row = opinionRow({

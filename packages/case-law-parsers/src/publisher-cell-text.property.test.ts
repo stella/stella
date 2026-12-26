@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   droppedBreaksIn,
@@ -43,8 +43,8 @@ const wrapper = fc.constantFrom("", "span", "b", "i", "font", "a");
 const wrap = (tag: string, html: string): string =>
   tag === "" ? html : `<${tag}>${html}</${tag}>`;
 
-test("words a publisher separates with a break are never joined", () => {
-  assertProperty(
+test("words a publisher separates with a break are never joined", async () => {
+  await assertProperty(
     "words a publisher separates with a break are never joined",
     fc.property(
       // Each word after the first follows its own break.
@@ -91,7 +91,7 @@ const cellTree: fc.Arbitrary<string> = fc.letrec<{ node: string }>((tie) => ({
   ),
 })).node;
 
-test("publisher cell text reads what the clone-and-replace copies read", () => {
+test("publisher cell text reads what the clone-and-replace copies read", async () => {
   // The copies this owner replaced: clone the cell, replace every break with a
   // newline, put a newline after each line-ending block, then read the
   // visible text. The owner must agree on every tree, so moving a reader onto
@@ -107,7 +107,7 @@ test("publisher cell text reads what the clone-and-replace copies read", () => {
     }
     return visibleHtmlText(copy);
   };
-  assertProperty(
+  await assertProperty(
     "publisher cell text reads what the clone-and-replace copies read",
     fc.property(
       fc.array(cellTree, { maxLength: 5 }),
@@ -136,8 +136,8 @@ test("replaced breaks become the word boundary the caller asks for", () => {
   expect(lines("p").text()).toBe("Analytická právní věta\n\nOsoba");
 });
 
-test("a word joined across a source break is found in any script", () => {
-  assertProperty(
+test("a word joined across a source break is found in any script", async () => {
+  await assertProperty(
     "a word joined across a source break is found in any script",
     fc.property(
       word,
@@ -163,8 +163,8 @@ test("a word joined across a source break is found in any script", () => {
   );
 });
 
-test("words joined across consecutive source breaks are found as one", () => {
-  assertProperty(
+test("words joined across consecutive source breaks are found as one", async () => {
+  await assertProperty(
     "words joined across consecutive source breaks are found as one",
     fc.property(word, word, word, (first, second, third) => {
       const source = `${first}<br>${second}<br/>${third}`;

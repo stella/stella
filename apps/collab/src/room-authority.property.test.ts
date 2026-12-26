@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as Y from "yjs";
 
 import { createDocx, createEmptyDocument } from "@stll/folio-core/server";
@@ -899,7 +899,7 @@ describe("room authority lease", () => {
   test("instances sharing one Redis follow the room authority lease laws", async () => {
     await assertProperty(
       "instances sharing one Redis follow the room authority lease laws",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 2, max: 3 }),
         timingArbitrary,
         fc.array(stepArbitrary, { minLength: 1, maxLength: 60 }),
