@@ -1,0 +1,10 @@
+[sqlfluff]
+dialect = postgres
+templater = raw
+# Squawk owns migration safety.
+rules = ambiguous,aliasing,capitalisation.keywords,convention,structure,references.qualification,references.from
+large_file_skip_byte_limit = 0
+disable_noqa = True
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = upper

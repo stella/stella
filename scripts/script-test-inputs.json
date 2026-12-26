@@ -150,6 +150,7 @@
     "scripts/check-split-buttons.test.ts": ["**"],
     "scripts/check-staged-secrets.test.ts": ["**"],
     "scripts/check-staging-deploy-decision.test.ts": ["**"],
+    "scripts/check-sources.test.sh": ["scripts/ci/check-sources.sh"],
     "scripts/check-standalone-lockfiles.test.ts": ["**"],
     "scripts/check-standalone-negated-shell.test.ts": ["**"],
     "scripts/check-stll-quarantine-excludes.test.ts": ["**"],
