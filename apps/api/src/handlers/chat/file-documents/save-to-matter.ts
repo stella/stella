@@ -17,7 +17,6 @@ import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import { classifyFailure } from "@stll/errors";
-import { sha256Hex } from "@stll/sha256/bun";
 
 import { toSafeDbError } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
@@ -51,7 +50,6 @@ import {
   detectFileEncryption,
   uploadFileEncryption,
 } from "@/api/lib/files/detect-file-encryption";
-import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -59,7 +57,6 @@ import { isPgError } from "@/api/lib/pg-error";
 import { readS3BytesBounded } from "@/api/lib/s3";
 import { storageFailureReason } from "@/api/lib/s3-presign";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { findExactDuplicates } from "@/api/lib/uploads/exact-duplicates";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 const FILE_READ_TIMEOUT_MS = 30_000;
@@ -370,24 +367,6 @@ export const saveChatFileToMatter = async ({
       );
     }
 
-    // Before anything is reserved: a full matter still answers with the
-    // document it has. The creation checks again under the matter's lock, for
-    // a save of the same bytes that lands in between.
-    const stored = await storedDocumentBytes(scanned.bytes);
-    const [holder] = yield* Result.await(
-      destination.safeDb(
-        async (tx) =>
-          await findExactDuplicates({
-            tx,
-            workspaceId,
-            sha256Hexes: [sha256Hex(stored.bytes)],
-          }),
-      ),
-    );
-    if (holder !== undefined) {
-      return await saveAs(holder.entityId);
-    }
-
     const written = await Result.tryPromise({
       try: async () =>
         await createEntityFromBufferOnce({
@@ -404,6 +383,8 @@ export const saveChatFileToMatter = async ({
           parentId: destination.parentId,
           provenance: { type: "chat_file", sourceFileId: file.id },
           scanWarnings,
+          // A full matter still answers with the document it has.
+          copySearch: "before-reserving",
           afterCreate: async (tx, { entityId }) => {
             // audit: skip — the document's own creation entry, in this
             // transaction, names the chat file it came from.
@@ -431,7 +412,7 @@ export const saveChatFileToMatter = async ({
     if (!SameBytesFiledError.is(created.error)) {
       return Result.err(documentCreateHandlerError(created.error));
     }
-    // The creating transaction read this document under the caller's own row
-    // security, so it is one they can open.
+    // It was found under the caller's own row security, so it is one they can
+    // open.
     return await saveAs(created.error.entityId);
   });
