@@ -144,7 +144,9 @@ const make = async ({
       output,
       stored: await stored,
       requests: fetch.mock.calls.length,
-      notices: notice.mock.calls.map(([{ title }]) => title),
+      notices: notice.mock.calls.map(([{ title }]) =>
+        typeof title === "string" ? title : null,
+      ),
     };
   } finally {
     notice.mockRestore();

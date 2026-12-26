@@ -1934,7 +1934,10 @@ export const createChatRuntime = ({
         return;
       }
       if (name === CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT) {
-        readContext()?.onLocalRunDocumentCall?.(value);
+        // For the surface on the page now, as a queued message reads it: the
+        // one the turn started from may be gone, and the call names its own
+        // document.
+        readContext("queued").onLocalRunDocumentCall?.(value);
         return;
       }
       if (name !== CHAT_LOCAL_RUN_COMPUTER_EVENT) {
