@@ -16,7 +16,10 @@ import { apiKeysRoute } from "@/api/handlers/api-keys/routes";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { getAuth } from "@/api/lib/auth";
 import type { SafeId } from "@/api/lib/branded-types";
-import { parseMachineApiKeyPermissions } from "@/api/lib/machine-api-key-config";
+import {
+  MACHINE_API_KEY_PREFIX,
+  parseMachineApiKeyPermissions,
+} from "@/api/lib/machine-api-key-config";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import { signInHuman } from "@/api/tests/helpers/human-session";
@@ -339,6 +342,9 @@ describe.each([
       async () => await call(owner, "/rotate", { keyId: old.id }),
     );
 
+    // Every secret starts with the prefix, whichever field might carry it.
+    expect(old.key).toStartWith(MACHINE_API_KEY_PREFIX);
+    expect(await failed.clone().text()).not.toContain(MACHINE_API_KEY_PREFIX);
     expect(await refusal(failed)).toEqual({
       status: 500,
       message: "Could not manage API keys",

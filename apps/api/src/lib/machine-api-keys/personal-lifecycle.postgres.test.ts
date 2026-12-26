@@ -30,6 +30,7 @@ import {
   revokeMachineApiKey,
   rotateMachineApiKey,
 } from "@/api/lib/machine-api-keys/personal-lifecycle";
+import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
   mintAuthProviderId,
@@ -381,34 +382,56 @@ if (!databaseUrl || !runPostgres) {
           const { db: secondDb } = openClient();
           const { sql: observer } = openClient();
           const organizationId = mintAuthProviderId<"organization">();
-          const userId = mintAuthProviderId<"user">();
-          await firstDb.insert(user).values({
-            id: userId,
-            name: "Fixture member",
-            email: `${userId}@example.test`,
-            emailVerified: true,
-          });
+          // Two administrators: one account's own fence would order its changes
+          // even if nothing ordered the organization's.
+          const firstId = mintAuthProviderId<"user">();
+          const secondId = mintAuthProviderId<"user">();
+          const userIds = [firstId, secondId];
+          await firstDb.insert(user).values(
+            userIds.map((id) => ({
+              id,
+              name: "Fixture member",
+              email: `${id}@example.test`,
+              emailVerified: true,
+            })),
+          );
           await firstDb.insert(organization).values({
             id: organizationId,
             name: "Key race fixture",
             slug: organizationId,
             createdAt: sql`now()`,
           });
-          await firstDb.insert(member).values({
-            id: mintAuthProviderIdValue(),
+          await recordNewOrganizationAccessState(firstDb, {
             organizationId,
-            userId,
-            role: "admin",
-            createdAt: sql`now()`,
+            now: new Date("2026-03-02T09:00:00Z"),
           });
-          const liveSession = liveSessionRow(userId);
-          await firstDb.insert(session).values(liveSession);
-          const recordAuditEvent = racingAuditRecorder({
-            organizationId,
-            userId,
-            sessionId: liveSession.id,
-            database: firstDb,
-          });
+          await firstDb.insert(member).values(
+            userIds.map((userId) => ({
+              id: mintAuthProviderIdValue(),
+              organizationId,
+              userId,
+              role: "admin",
+              createdAt: sql`now()`,
+            })),
+          );
+          await firstDb.insert(session).values(userIds.map(liveSessionRow));
+          const administrator = (
+            userId: SafeId<"user">,
+            database: typeof firstDb,
+          ) => {
+            const principal = {
+              organizationId,
+              userId,
+              sessionId: liveSessionRow(userId).id,
+              database,
+            };
+            return {
+              ...principal,
+              recordAuditEvent: racingAuditRecorder(principal),
+            };
+          };
+          const firstAdmin = administrator(firstId, firstDb);
+          const secondAdmin = administrator(secondId, secondDb);
           const pidOf = async (database: typeof firstDb) =>
             (
               await database
@@ -417,24 +440,13 @@ if (!databaseUrl || !runPostgres) {
                 .where(eq(organization.id, organizationId))
             ).at(0)?.pid ?? panic("The fixture organization must exist");
           try {
-            const issued = await ISSUERS["machine key"]({
-              organizationId,
-              userId,
-              sessionId: liveSession.id,
-              database: firstDb,
-            });
+            const issued = await ISSUERS["machine key"](firstAdmin);
             if (issued.isErr()) {
               panic(issued.error.message);
             }
             const keyId = issued.value.id;
             const change = {
-              rotate: async (
-                options: Parameters<typeof revokeMachineApiKey>[0],
-              ) =>
-                await rotateMachineApiKey({
-                  ...options,
-                  sessionId: liveSession.id,
-                }),
+              rotate: rotateMachineApiKey,
               revoke: revokeMachineApiKey,
             };
             const pids = {
@@ -443,14 +455,13 @@ if (!databaseUrl || !runPostgres) {
             };
             const holding = Promise.withResolvers<undefined>();
             const release = Promise.withResolvers<undefined>();
-            const principal = { keyId, organizationId, userId };
             const firstChange = change[first]({
-              ...principal,
-              database: firstDb,
+              ...firstAdmin,
+              keyId,
               recordAuditEvent: async (tx, event) => {
                 holding.resolve(undefined);
                 await release.promise;
-                await recordAuditEvent(tx, event);
+                await firstAdmin.recordAuditEvent(tx, event);
               },
             });
             // A first change that ends before its audit write fails here.
@@ -460,11 +471,7 @@ if (!databaseUrl || !runPostgres) {
                 panic("The first change must reach its audit write"),
               ),
             ]);
-            const secondChange = change[second]({
-              ...principal,
-              database: secondDb,
-              recordAuditEvent,
-            });
+            const secondChange = change[second]({ ...secondAdmin, keyId });
             try {
               await waitForBlockedPid(observer, pids);
             } finally {
@@ -480,7 +487,7 @@ if (!databaseUrl || !runPostgres) {
             const keys = await firstDb
               .select({ id: apikey.id, enabled: apikey.enabled })
               .from(apikey)
-              .where(eq(apikey.referenceId, userId));
+              .where(inArray(apikey.referenceId, userIds));
             expect(keys.filter(({ enabled }) => enabled)).toHaveLength(
               enabledKeys,
             );
@@ -508,9 +515,11 @@ if (!databaseUrl || !runPostgres) {
               },
             ]);
           } finally {
-            await firstDb.delete(apikey).where(eq(apikey.referenceId, userId));
+            await firstDb
+              .delete(apikey)
+              .where(inArray(apikey.referenceId, userIds));
             await deleteOrganizationsForTest(firstDb, [organizationId]);
-            await firstDb.delete(user).where(eq(user.id, userId));
+            await firstDb.delete(user).where(inArray(user.id, userIds));
           }
         });
       },

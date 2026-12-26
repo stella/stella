@@ -29,8 +29,8 @@ const config = {
  * Rotate a machine API key: replace it with one carrying the same name, scopes,
  * and permissions, and end the original.
  *
- * The secret is returned only for a rotation that was saved; after a failure
- * the original keeps working and the request can be repeated.
+ * The secret is returned only for a rotation that was saved. When saving fails,
+ * nothing changes: the original keeps working and the request can be repeated.
  *
  * The stored permissions are re-validated against the caller's *current* role,
  * not grandfathered: a rotation performed after the caller was demoted must not
