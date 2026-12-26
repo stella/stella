@@ -349,7 +349,6 @@ export const fanOutNotifications = async (
   // nobody already filed would be left without their alert.
   for (const batch of chunkItems(rows, NOTIFICATION_INSERT_BATCH_SIZE)) {
     pingRecipients(
-      // db-await-in-loop: one bounded batch, committed and pinged before the next.
       await insertNotifications(
         batch,
         async (insert) => await database.transaction(insert),
