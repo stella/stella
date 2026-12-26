@@ -910,7 +910,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Questa fattura è stata stornata per intero; non è dovuto nulla.",
+    "credited": "Questa fattura è stata stornata per intero",
+    "creditedDescription": "Non è dovuto nulla.",
     "downloadEInvoice": {
       "isdoc": "Scarica ISDOC",
       "peppol_sk": "Scarica fattura elettronica (Peppol)",
@@ -931,8 +932,9 @@
         "title": "Questo link non è più disponibile"
       }
     },
-    "overpaid": "Hai pagato {amount} in più del dovuto; il mittente ti deve questo importo.",
-    "paid": "Questa fattura è stata pagata.",
+    "overpaid": "Hai pagato {amount} in più del dovuto",
+    "overpaidDescription": "Il mittente ti deve questo importo.",
+    "paid": "Questa fattura è stata pagata",
     "paymentQr": "Codice QR di pagamento",
     "validUntil": "Questo link è valido fino al {date}."
   }

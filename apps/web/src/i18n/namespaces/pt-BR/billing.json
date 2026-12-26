@@ -910,7 +910,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Esta fatura foi totalmente creditada; não há valor a pagar.",
+    "credited": "Esta fatura foi totalmente creditada",
+    "creditedDescription": "Não há valor a pagar.",
     "downloadEInvoice": {
       "isdoc": "Baixar ISDOC",
       "peppol_sk": "Baixar fatura eletrônica (Peppol)",
@@ -931,8 +932,9 @@
         "title": "Este link não está mais disponível"
       }
     },
-    "overpaid": "Você pagou {amount} a mais do que o devido; o remetente lhe deve esse valor.",
-    "paid": "Esta fatura está paga.",
+    "overpaid": "Você pagou {amount} a mais do que o devido",
+    "overpaidDescription": "O remetente lhe deve esse valor.",
+    "paid": "Esta fatura está paga",
     "paymentQr": "QR code de pagamento",
     "validUntil": "Este link é válido até {date}."
   }

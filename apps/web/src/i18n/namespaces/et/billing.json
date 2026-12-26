@@ -910,7 +910,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "See arve on täielikult krediteeritud; tasuda pole midagi.",
+    "credited": "See arve on täielikult krediteeritud",
+    "creditedDescription": "Tasuda pole midagi.",
     "downloadEInvoice": {
       "isdoc": "Laadi alla ISDOC",
       "peppol_sk": "Laadi alla e-arve (Peppol)",
@@ -931,8 +932,9 @@
         "title": "See link pole enam saadaval"
       }
     },
-    "overpaid": "Olete tasunud {amount} rohkem kui tasuda tuli; saatja võlgneb teile selle summa.",
-    "paid": "See arve on tasutud.",
+    "overpaid": "Olete tasunud {amount} rohkem kui tasuda tuli",
+    "overpaidDescription": "Saatja võlgneb teile selle summa.",
+    "paid": "See arve on tasutud",
     "paymentQr": "Makse QR-kood",
     "validUntil": "See link kehtib kuni {date}."
   }

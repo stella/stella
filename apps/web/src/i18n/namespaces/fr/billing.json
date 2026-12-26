@@ -910,7 +910,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Cette facture a fait l'objet d'un avoir total ; aucun montant n'est dû.",
+    "credited": "Cette facture a fait l'objet d'un avoir total",
+    "creditedDescription": "Aucun montant n'est dû.",
     "downloadEInvoice": {
       "isdoc": "Télécharger l'ISDOC",
       "peppol_sk": "Télécharger la facture électronique (Peppol)",
@@ -931,8 +932,9 @@
         "title": "Ce lien n'est plus disponible"
       }
     },
-    "overpaid": "Vous avez payé {amount} de plus que le montant dû ; l'expéditeur vous doit ce montant.",
-    "paid": "Cette facture est payée.",
+    "overpaid": "Vous avez payé {amount} de plus que le montant dû",
+    "overpaidDescription": "L'expéditeur vous doit ce montant.",
+    "paid": "Cette facture est payée",
     "paymentQr": "QR code de paiement",
     "validUntil": "Ce lien est valable jusqu'au {date}."
   }

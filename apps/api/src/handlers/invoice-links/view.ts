@@ -102,6 +102,10 @@ export const createViewInvoiceLink = ({
     },
   );
 
+/** The PDF writes the label after the amount; on the page it opens a line. */
+const sentenceStart = (label: string, language: string) =>
+  `${label.charAt(0).toLocaleUpperCase(language)}${label.slice(1)}`;
+
 type OpenInvoiceOptions = {
   context: Parameters<typeof deliverInvoiceLink>[0]["context"];
   buildEInvoice: typeof buildLinkedEInvoice;
@@ -161,8 +165,17 @@ const openLinkedInvoice = async (
       refunded: linked.refundedAmount > 0 ? money(linked.refundedAmount) : null,
       outstandingAmount: amountDueCents(linked.amountDue),
       seller: data.value.sellerName,
-      buyer: data.value.buyer.name,
-      meta: data.value.dates.map(({ label, value }) => ({ label, value })),
+      buyer:
+        data.value.buyer.name === null
+          ? null
+          : {
+              label: data.value.buyer.heading,
+              value: data.value.buyer.name,
+            },
+      // An open payment request states the due date beside its amount.
+      meta: data.value.dates
+        .filter(({ label }) => label !== payable?.dueDate?.label)
+        .map(({ label, value }) => ({ label, value })),
       // Net, VAT and the total, each with its label in the invoice language;
       // a seller outside VAT states only the total.
       totals: [
@@ -177,15 +190,18 @@ const openLinkedInvoice = async (
       payment: payable
         ? {
             label: data.value.labels.payment,
-            fields: [
-              payable.amountDue,
-              payable.dueDate,
-              // The page shows the account number on its own.
-              ...payable.details.filter(
-                (field) => field !== payable.accountNumber,
-              ),
-            ].filter((field) => field !== null),
-            accountNumber: payable.accountNumber?.value ?? null,
+            amountDue: payable.amountDue,
+            dueBy:
+              payable.dueDate === null
+                ? null
+                : {
+                    label: sentenceStart(
+                      data.value.labels.dueBy,
+                      invoice.language,
+                    ),
+                    value: payable.dueDate.value,
+                  },
+            details: payable.details,
             qrSvg: payable.qr?.svg ?? null,
           }
         : null,

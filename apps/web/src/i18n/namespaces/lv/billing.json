@@ -910,7 +910,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Šis rēķins ir pilnībā kreditēts; nekas nav jāmaksā.",
+    "credited": "Šis rēķins ir pilnībā kreditēts",
+    "creditedDescription": "Nekas nav jāmaksā.",
     "downloadEInvoice": {
       "isdoc": "Lejupielādēt ISDOC",
       "peppol_sk": "Lejupielādēt e-rēķinu (Peppol)",
@@ -931,8 +932,9 @@
         "title": "Šī saite vairs nav pieejama"
       }
     },
-    "overpaid": "Jūs samaksājāt par {amount} vairāk nekā bija jāmaksā; sūtītājs jums ir parādā šo summu.",
-    "paid": "Šis rēķins ir apmaksāts.",
+    "overpaid": "Jūs samaksājāt par {amount} vairāk nekā bija jāmaksā",
+    "overpaidDescription": "Sūtītājs jums ir parādā šo summu.",
+    "paid": "Šis rēķins ir apmaksāts",
     "paymentQr": "Maksājuma QR kods",
     "validUntil": "Šī saite ir derīga līdz {date}."
   }
