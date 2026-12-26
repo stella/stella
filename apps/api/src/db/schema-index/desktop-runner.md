@@ -130,7 +130,7 @@ Changes a run asked the page showing its open document to make, one row per call
 desktop_runner_document_calls.id                   uuid         not null                desktop-runner.ts:590
 desktop_runner_document_calls.run_id               uuid         fk,not null             desktop-runner.ts:591
 desktop_runner_document_calls.tool_name            varchar      not null                desktop-runner.ts:592
-desktop_runner_document_calls.arguments_hash       varchar      not null                desktop-runner.ts:594  SHA-256 of the call's arguments as the server received them.
+desktop_runner_document_calls.arguments_hash       varchar      not null                desktop-runner.ts:594  The organization's keyed hash of the call's exact arguments.
 desktop_runner_document_calls.arguments_encrypted  bytea        not null                desktop-runner.ts:596  The call's arguments, encrypted for the run's organization.
 desktop_runner_document_calls.arguments_iv         bytea        not null                desktop-runner.ts:598  The IV of `arguments_encrypted`.
 desktop_runner_document_calls.state                text         not null                desktop-runner.ts:599

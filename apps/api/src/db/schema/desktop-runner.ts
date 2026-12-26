@@ -590,7 +590,7 @@ export const desktopRunnerDocumentCalls = p.pgTable.withRLS(
     id: p.uuid("id").notNull(),
     runId: p.uuid("run_id").notNull(),
     toolName: p.varchar("tool_name", { length: 128 }).notNull(),
-    /** SHA-256 of the call's arguments as the server received them. */
+    /** The organization's keyed hash of the call's exact arguments. */
     argumentsHash: p.varchar("arguments_hash", { length: 64 }).notNull(),
     /** The call's arguments, encrypted for the run's organization. */
     argumentsEncrypted: bytea("arguments_encrypted").notNull(),

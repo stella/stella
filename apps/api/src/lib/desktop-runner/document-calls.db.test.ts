@@ -9,6 +9,7 @@ import {
   type ChatLocalRunDocument,
 } from "@stll/api-contract/chat-local-run-document-call";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 
 import { member } from "@/api/db/auth-schema";
@@ -19,7 +20,8 @@ import {
 } from "@/api/db/schema";
 import { deleteDesktopRunners } from "@/api/lib/account-deletion-steps";
 import { toSafeId } from "@/api/lib/branded-types";
-import { exactArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
+import { contentLookupKey } from "@/api/lib/content-encryption";
+import { exactArgumentsText } from "@/api/lib/desktop-runner/app-calls";
 import {
   answerDocumentCall,
   claimDocumentCall,
@@ -137,6 +139,31 @@ const seedCall = async () => {
     claimId: Bun.randomUUIDv7(),
   };
   return { ...run, callId, document, page };
+};
+
+/** A run of `runOwner`, on a computer of its own, that asked for `ARGS`. */
+const seedAskedRun = async (runOwner: RunOwner) => {
+  const computer = Bun.randomUUIDv7();
+  await seedComputer(testDb, { desktopId: computer, owner: runOwner });
+  const { runId } = await seedChatRun(testDb, {
+    desktopId: computer,
+    owner: runOwner,
+    tokenMatterIds: [],
+  });
+  await testDb
+    .update(desktopRunnerRuns)
+    .set({ openDocument: newDocument() })
+    .where(eq(desktopRunnerRuns.runId, runId));
+  const opened = await openDocumentCall(db, {
+    owner: runOwner,
+    runId,
+    toolName: TOOL,
+    args: ARGS,
+    decidedCallId: null,
+    now: now(),
+  });
+  expect(opened.type).toBe("opened");
+  return runId;
 };
 
 describe("a run's change to its open document", () => {
@@ -392,10 +419,38 @@ describe("a run's change to its open document", () => {
     expect(opened).toEqual(["opened", "opened"]);
   });
 
+  test("the stored hash is the organization's own, not one anybody can compute", async () => {
+    const storedHash = async (runOwner: RunOwner) => {
+      const runId = await seedAskedRun(runOwner);
+      const row = (
+        await testDb
+          .select({ hash: desktopRunnerDocumentCalls.argumentsHash })
+          .from(desktopRunnerDocumentCalls)
+          .where(eq(desktopRunnerDocumentCalls.runId, runId))
+      ).at(0);
+      return row?.hash ?? panic("The call is stored");
+    };
+    const hash = await storedHash(owner);
+    expect(await storedHash(owner)).toBe(hash);
+    const elsewhere = await storedHash(elsewhereOwner);
+    expect(elsewhere).not.toBe(hash);
+    const text = exactArgumentsText(ARGS);
+    for (const { organizationId } of [owner, elsewhereOwner]) {
+      const computable = [text, `${organizationId}\u0000${text}`].map(
+        sha256Hex,
+      );
+      expect(computable).not.toContain(hash);
+      expect(computable).not.toContain(elsewhere);
+    }
+  });
+
   test("a change that cannot be stored is reported without its text or hash", async () => {
     const { runId } = await seedRun();
     const args = { operations: [{ type: "deleteBlock", text: CLAUSE }] };
-    const hash = exactArgumentsHash(args);
+    const hash = await contentLookupKey(
+      owner.organizationId,
+      exactArgumentsText(args),
+    );
     // Longer than its column, so the insert itself is refused.
     const failure = await openDocumentCall(db, {
       owner,
@@ -517,29 +572,10 @@ describe("a departing member's runs", () => {
   const leftAfter = async (remove: (tx: Transaction) => Promise<unknown>) => {
     const owners = { colleague, elsewhere: elsewhereOwner, owner };
     const seeded = await Promise.all(
-      Object.entries(owners).map(async ([name, runOwner]) => {
-        const computer = Bun.randomUUIDv7();
-        await seedComputer(testDb, { desktopId: computer, owner: runOwner });
-        const { runId } = await seedChatRun(testDb, {
-          desktopId: computer,
-          owner: runOwner,
-          tokenMatterIds: [],
-        });
-        await testDb
-          .update(desktopRunnerRuns)
-          .set({ openDocument: newDocument() })
-          .where(eq(desktopRunnerRuns.runId, runId));
-        const opened = await openDocumentCall(db, {
-          owner: runOwner,
-          runId,
-          toolName: TOOL,
-          args: ARGS,
-          decidedCallId: null,
-          now: now(),
-        });
-        expect(opened.type).toBe("opened");
-        return { name, runId };
-      }),
+      Object.entries(owners).map(async ([name, runOwner]) => ({
+        name,
+        runId: await seedAskedRun(runOwner),
+      })),
     );
     const left: Record<string, { calls: number; runs: number }> = {};
     const rolledBack = testDb.transaction(async (tx) => {

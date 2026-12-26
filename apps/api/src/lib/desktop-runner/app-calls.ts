@@ -62,11 +62,12 @@ export const appCallArgumentsHash = (args: unknown): string =>
   sha256Hex(stableStringify(toStableInput(args, sanitizeOutputCredentials)));
 
 /**
- * The identity of a change the server itself received and carries out: two
- * that differ in any text are two changes.
+ * What identifies a change the server itself received and carries out: two
+ * that differ in any text are two changes. It holds the texts themselves, so
+ * only a keyed hash of it is stored.
  */
-export const exactArgumentsHash = (args: unknown): string =>
-  sha256Hex(stableStringify(toStableInput(args, (text) => text)));
+export const exactArgumentsText = (args: unknown): string =>
+  stableStringify(toStableInput(args, (text) => text));
 
 type RecordAppCallOptions = {
   owner: RunOwner;

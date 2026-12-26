@@ -104,7 +104,11 @@ export const createRunDocumentCalls = ({
     state: "open" | "claimed";
   };
 
-  /** The call once it left `state`, its time ran out or the request is gone. */
+  /**
+   * The call once it left `state`, its time ran out or the request is gone. A
+   * call is deleted with its run (a deleted chat, a member who left), also
+   * while it is waited on: then it is closed.
+   */
   const follow = async ({
     callId,
     listener,
@@ -119,7 +123,10 @@ export const createRunDocumentCalls = ({
       if (read.isErr()) {
         return Result.err(read.error);
       }
-      const call = read.value ?? panic("A run's own call is not stored");
+      const call: DocumentCallView = read.value ?? {
+        type: "closed",
+        declineReason: null,
+      };
       const leftMs = deadline - nowMs();
       if (call.type !== state || leftMs <= 0 || signal.aborted) {
         return Result.ok(call);
@@ -214,7 +221,14 @@ export const createRunDocumentCalls = ({
       return Result.err(read.error);
     }
     const answer = read.value;
-    if (answer?.type !== "answered") {
+    if (answer === null) {
+      // Deleted with its run since it was found.
+      return Result.ok({
+        type: "settled",
+        outcome: { type: "run_unavailable" },
+      });
+    }
+    if (answer.type !== "answered") {
       return panic("An answered call is stored without its answer");
     }
     const decided = await allDecided(answer);
