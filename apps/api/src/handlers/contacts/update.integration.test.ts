@@ -227,7 +227,7 @@ test("a save at an older version is refused and writes nothing", async () => {
         to: { notes: "First", updated_at: expect.any(String) },
       },
     ],
-    // Queued on the contact's first save, moved up again by a later one.
+    // The search repair is queued again, as a new revision.
     search_projection_repair_queue: [
       {
         type: "updated",

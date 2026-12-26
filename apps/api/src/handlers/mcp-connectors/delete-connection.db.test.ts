@@ -169,7 +169,7 @@ const disconnect = async (
 const removalOf = (connectionId: SafeId<"mcpUserConnection">) => ({
   audit_logs: [
     {
-      type: "inserted",
+      type: "inserted" as const,
       row: expect.objectContaining({
         action: "delete",
         organization_id: ids.orgA,
@@ -180,7 +180,10 @@ const removalOf = (connectionId: SafeId<"mcpUserConnection">) => ({
     },
   ],
   mcp_user_connections: [
-    { type: "deleted", row: expect.objectContaining({ id: connectionId }) },
+    {
+      type: "deleted" as const,
+      row: expect.objectContaining({ id: connectionId }),
+    },
   ],
 });
 

@@ -77,12 +77,12 @@ The helpers are in `apps/api/src/tests/helpers/`. Extend them; do not write a
 second one beside them.
 
 - **A write, and what it left alone.** `changedRows(db, { act, neighbors })`
-  runs the action and returns every row that differs afterwards, in every table. Compare
-  `changes` with one `toEqual`; for a refusal, with `{}`. Seed a neighbor
-  that a missing condition would reach (another matter, organization or
-  person) and pass its ID: an update or deletion fails without one in that table. Use it for
-  any handler that writes. `testWriteWorkflow` keeps its own `read`, which
-  must include the neighbor.
+  runs the action and returns every row that differs afterwards, in every
+  table. Compare `changes` with one `toEqual`; for a refusal, with `{}`. Seed
+  a neighbor that a missing condition would reach (another matter,
+  organization or person) and pass its ID: an update or deletion fails when no
+  neighbor has a row in that table. Use it for any handler that writes.
+  `testWriteWorkflow` keeps its own `read`, which must include the neighbor.
   [test: apps/api/src/handlers/mcp-connectors/delete-connection.db.test.ts]
 - **A failure, a write or a wait at one exact moment.**
   `actBeforeStatement(db, { matches, act })` runs `act` just before the first
