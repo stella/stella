@@ -125,10 +125,16 @@ export const readTaskCommentInboxes = async (
         eq(commentMentions.workspaceId, options.workspaceId),
       ),
     );
-  return new Set([
-    ...(audience?.userIds ?? []),
-    ...named.map((person) => brandPersistedUserId(person.userId)),
-  ]);
+  const inboxes = new Set(
+    named.map((person) => brandPersistedUserId(person.userId)),
+  );
+  // Null once the comment is gone or its author left the organization.
+  if (audience !== null) {
+    for (const userId of audience.userIds) {
+      inboxes.add(userId);
+    }
+  }
+  return inboxes;
 };
 
 /**
