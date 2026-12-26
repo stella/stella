@@ -23,7 +23,7 @@ const DETAIL_CLOSE_DELAY_MS = 120;
  * `DottedDetail`.
  */
 export const DOTTED_DETAIL_RULE_CLASS =
-  "decoration-foreground-placeholder hover:decoration-current data-popup-open:decoration-current focus-visible:ring-ring rounded-xs underline decoration-dotted underline-offset-3 transition-[color,text-decoration-color] duration-150 focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none";
+  "decoration-foreground-placeholder hover:decoration-current data-popup-open:decoration-current focus-visible:ring-ring rounded-xs underline decoration-dotted underline-offset-3 focus-visible:ring-2 focus-visible:outline-none";
 
 type DottedDetailProps = {
   /**
