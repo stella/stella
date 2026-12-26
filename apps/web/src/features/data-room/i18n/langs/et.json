@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Impordi andmeruum",
+    "description": "Vali ZIP-arhiiv või kaust. Kaustastruktuur säilib. Enne üleslaadimist saad võrrelda failiteid loendiga.",
+    "index": "Kontrolli loendit (CSV, XLSX)",
+    "matches": "Ühe kindla failiga sobivaid ridu loendis: {matched} / {total}",
+    "failed": "Valikut ei saanud lugeda. Vali teine fail või kaust."
+  }
+}

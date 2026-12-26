@@ -32,6 +32,7 @@ import { workspacesKeys } from "@/lib/workspaces/queries";
 import { useTableStore } from "@/lib/workspaces/table-store";
 
 type CreateWorkspaceVars = {
+  reference?: string;
   clientId?: string;
   memberUserIds?: string[];
   name: string;
@@ -39,7 +40,9 @@ type CreateWorkspaceVars = {
   visibility?: MatterVisibility;
 };
 
-export const useCreateWorkspace = () => {
+export const useCreateWorkspace = ({
+  refresh = "automatic",
+}: { refresh?: "automatic" | "manual" } = {}) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
@@ -66,6 +69,9 @@ export const useCreateWorkspace = () => {
               ...(vars.visibility === undefined
                 ? {}
                 : { visibility: vars.visibility }),
+              ...(vars.reference === undefined
+                ? {}
+                : { reference: vars.reference }),
               name: vars.name,
             },
             request,
@@ -76,6 +82,9 @@ export const useCreateWorkspace = () => {
       },
     }),
     onSuccess: async () => {
+      if (refresh === "manual") {
+        return;
+      }
       await queryClient.invalidateQueries({
         queryKey: workspacesKeys.all,
       });

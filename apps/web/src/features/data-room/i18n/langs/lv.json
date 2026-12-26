@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Importēt datu telpu",
+    "description": "Izvēlieties ZIP arhīvu vai mapi. Mapju struktūra tiks saglabāta. Pirms augšupielādes varat salīdzināt failu ceļus ar sarakstu.",
+    "index": "Pārbaudīt sarakstu (CSV, XLSX)",
+    "matches": "Saraksta rindas, kas atbilst tieši vienam failam: {matched} no {total}",
+    "failed": "Neizdevās nolasīt atlasīto saturu. Izvēlieties citu failu vai mapi."
+  }
+}

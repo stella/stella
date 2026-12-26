@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Importer une salle de données",
+    "description": "Choisissez une archive ZIP ou un dossier. L’arborescence sera conservée. Avant l’envoi, vous pouvez comparer les chemins des fichiers à un index.",
+    "index": "Vérifier l’index (CSV, XLSX)",
+    "matches": "Lignes de l’index correspondant à un seul fichier : {matched} sur {total}",
+    "failed": "Impossible de lire la sélection. Choisissez un autre fichier ou dossier."
+  }
+}

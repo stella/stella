@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Importovať dátovú miestnosť",
+    "description": "Vyberte archív ZIP alebo priečinok. Štruktúra priečinkov sa zachová. Pred nahraním môžete porovnať cesty k súborom so zoznamom.",
+    "index": "Skontrolovať zoznam (CSV, XLSX)",
+    "matches": "Riadky zoznamu priradené práve jednému súboru: {matched} z {total}",
+    "failed": "Výber sa nepodarilo načítať. Vyberte iný súbor alebo priečinok."
+  }
+}

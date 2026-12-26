@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Importovat dataroom",
+    "description": "Vyberte archiv ZIP nebo složku. Struktura složek se zachová. Před nahráním můžete cesty k souborům porovnat se seznamem.",
+    "index": "Porovnat se seznamem (CSV, XLSX)",
+    "matches": "Řádky seznamu přiřazené právě jednomu souboru: {matched} z {total}",
+    "failed": "Výběr se nepodařilo načíst. Vyberte jiný soubor nebo složku."
+  }
+}

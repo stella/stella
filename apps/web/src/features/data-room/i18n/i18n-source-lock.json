@@ -1,0 +1,7 @@
+{
+  "dataRoomImport.description": "Choose a ZIP archive or folder. Files keep their folder structure. An optional index checks the file paths before upload.",
+  "dataRoomImport.failed": "Couldn’t read this selection. Choose another file or folder.",
+  "dataRoomImport.index": "Check index (CSV, XLSX)",
+  "dataRoomImport.matches": "Index rows matched to a single file: {matched} / {total}",
+  "dataRoomImport.title": "Import data room"
+}

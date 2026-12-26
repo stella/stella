@@ -26,6 +26,9 @@ const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const {
+  default: { matterImport },
+} = await import("@/features/matter-import/i18n/langs/en.json");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -297,6 +300,49 @@ describe("matters page empty states", () => {
     expect(document.activeElement === searchBox(ui)).toBe(true);
     expect(emptyStateKind(ui)).toBeNull();
     expect(shows(ui, missLine("arbitration"))).toBe(false);
+    expect(unexpected).toEqual([]);
+  });
+
+  test("an import previews the mapped reference before creating a first matter", async () => {
+    serve([]);
+    const base = globalThis.fetch;
+    const writes: unknown[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        if (path.endsWith("/contacts")) {
+          return Response.json({ items: [], nextCursor: null });
+        }
+        if (path.endsWith("/workspaces") && request.method === "PUT") {
+          writes.push(await request.json());
+          return Response.json({ id: LEASE.id });
+        }
+        return await base(input, init);
+      },
+      { preconnect: base.preconnect },
+    );
+    const ui = await openMatters();
+    testing.fireEvent.click(
+      await ui.findByRole("button", { name: matterImport.trigger }),
+    );
+    testing.fireEvent.click(
+      await ui.findByRole("button", { name: matterImport.choose }),
+    );
+    const input =
+      document.querySelector('input[type="file"]') ?? panic("Expected picker");
+    testing.fireEvent.change(input, {
+      target: {
+        files: [new File(["Case name,Reference\nRenewal,0012"], "cases.csv")],
+      },
+    });
+    await ui.findByText("0012");
+    expect(writes).toEqual([]);
+    testing.fireEvent.click(
+      await ui.findByRole("button", { name: "Import 1" }),
+    );
+    await ui.findByText(matterImport.created);
+    expect(writes).toEqual([{ name: "Renewal", reference: "0012" }]);
     expect(unexpected).toEqual([]);
   });
 

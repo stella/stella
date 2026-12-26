@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Importar sala de dados",
+    "description": "Escolha um arquivo ZIP ou uma pasta. A estrutura de pastas será mantida. Antes do envio, você pode comparar os caminhos dos arquivos com um índice.",
+    "index": "Verificar índice (CSV, XLSX)",
+    "matches": "Linhas do índice que correspondem a um único arquivo: {matched} de {total}",
+    "failed": "Não foi possível ler a seleção. Escolha outro arquivo ou pasta."
+  }
+}

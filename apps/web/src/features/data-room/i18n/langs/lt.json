@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Importuoti duomenų kambarį",
+    "description": "Pasirinkite ZIP archyvą arba aplanką. Aplankų struktūra išliks. Prieš įkeldami galite palyginti failų kelius su sąrašu.",
+    "index": "Tikrinti sąrašą (CSV, XLSX)",
+    "matches": "Sąrašo eilutės, atitinkančios tik vieną failą: {matched} iš {total}",
+    "failed": "Nepavyko perskaityti pasirinktų duomenų. Pasirinkite kitą failą arba aplanką."
+  }
+}

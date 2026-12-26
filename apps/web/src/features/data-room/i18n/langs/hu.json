@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Adatszoba importálása",
+    "description": "Válasszon egy ZIP-archívumot vagy mappát. A mappaszerkezet megmarad. Feltöltés előtt összevetheti a fájlok elérési útját egy jegyzékkel.",
+    "index": "Jegyzék ellenőrzése (CSV, XLSX)",
+    "matches": "Pontosan egy fájlhoz rendelt sorok a jegyzékben: {matched} / {total}",
+    "failed": "A kijelölt tartalom nem olvasható. Válasszon másik fájlt vagy mappát."
+  }
+}

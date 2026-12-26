@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Importa data room",
+    "description": "Scegli un archivio ZIP o una cartella. La struttura delle cartelle verrà mantenuta. Prima del caricamento puoi confrontare i percorsi dei file con un indice.",
+    "index": "Verifica indice (CSV, XLSX)",
+    "matches": "Righe dell’indice che corrispondono a un solo file: {matched} su {total}",
+    "failed": "Impossibile leggere la selezione. Scegli un altro file o un’altra cartella."
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Importuj data room",
+    "description": "Wybierz archiwum ZIP lub folder. Struktura folderów zostanie zachowana. Przed przesłaniem możesz porównać ścieżki plików ze spisem.",
+    "index": "Sprawdź spis (CSV, XLSX)",
+    "matches": "Wiersze spisu pasujące do dokładnie jednego pliku: {matched} z {total}",
+    "failed": "Nie udało się odczytać wybranych danych. Wybierz inny plik lub folder."
+  }
+}

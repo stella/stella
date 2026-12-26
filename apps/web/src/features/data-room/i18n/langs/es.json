@@ -1,0 +1,9 @@
+{
+  "dataRoomImport": {
+    "title": "Importar sala de datos",
+    "description": "Elige un archivo ZIP o una carpeta. Se conservará la estructura de carpetas. Antes de subir los archivos, puedes cotejar sus rutas con un índice.",
+    "index": "Comprobar índice (CSV, XLSX)",
+    "matches": "Filas del índice que coinciden con un único archivo: {matched} de {total}",
+    "failed": "No se pudo leer la selección. Elige otro archivo o carpeta."
+  }
+}
