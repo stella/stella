@@ -72,7 +72,9 @@ beforeAll(async () => {
   sharedMatter = matter.workspaceId;
   ownersMatter = await insertMatter("Lease review", [owner.userId]);
   await insertFileColumn(sharedMatter);
-  await db.execute(sql.raw(LOG_OWED_FLOWS));
+  for (const statement of LOG_OWED_FLOWS) {
+    await db.execute(statement);
+  }
   api = serveRoutesForTest([...chatRoute, ...entitiesRoute, ...userFilesRoute]);
 });
 
@@ -90,16 +92,16 @@ afterEach(() => {
 });
 
 // Owed work is removed once it ran, which may be before a test reads it.
-const LOG_OWED_FLOWS = `
-  CREATE TABLE owed_flows_log (document uuid, file_name text);
-  CREATE FUNCTION log_owed_flows() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
-  BEGIN
-    INSERT INTO public.owed_flows_log VALUES (NEW.source_id, NEW.payload->>'fileName');
-    RETURN NEW;
-  END $$;
-  CREATE TRIGGER log_owed_flows AFTER INSERT ON owed_work
-    FOR EACH ROW WHEN (NEW.kind = 'upload_flows') EXECUTE FUNCTION log_owed_flows();
-`;
+const LOG_OWED_FLOWS = [
+  sql`CREATE TABLE owed_flows_log (document uuid, file_name text)`,
+  sql`CREATE FUNCTION log_owed_flows() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+    BEGIN
+      INSERT INTO public.owed_flows_log VALUES (NEW.source_id, NEW.payload->>'fileName');
+      RETURN NEW;
+    END $$`,
+  sql`CREATE TRIGGER log_owed_flows AFTER INSERT ON owed_work
+    FOR EACH ROW WHEN (NEW.kind = 'upload_flows') EXECUTE FUNCTION log_owed_flows()`,
+];
 
 const owedFlows = async (entityId: string) =>
   (
