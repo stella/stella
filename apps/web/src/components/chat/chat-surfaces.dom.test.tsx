@@ -655,9 +655,12 @@ test.each(COMMAND_SURFACES)(
     serve({ thread: { type: "queued" } });
     await openSurface(element);
     await testing.waitFor(() => {
-      const offered = testing.screen
-        .queryAllByRole("button", { name: messages.chat.newChat })
-        .filter((button) => !isDisabledControl(button));
+      const name = messages.chat.newChat;
+      // The chat page offers it as a link, the docked chats as a button.
+      const offered = [
+        ...testing.screen.queryAllByRole("link", { name }),
+        ...testing.screen.queryAllByRole("button", { name }),
+      ].filter((control) => !isDisabledControl(control));
       expect(offered.length).toBeGreaterThan(0);
     });
     await write("/make-skill");
