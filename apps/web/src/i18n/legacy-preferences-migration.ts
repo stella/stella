@@ -31,7 +31,6 @@ import { READER_PROVISION_MODE_STORAGE_KEY } from "@/lib/account/storage-keys";
 const LEGACY_KEYS = {
   i18n: "stella-i18n",
   theme: "stella-ui-theme",
-  palette: "stella-ui-palette",
   sidebarOpen: "sidebar_state",
   readerTextScale: "reader_text_scale",
   templateDensity: "stella.templates.density",
@@ -46,7 +45,6 @@ export const LEGACY_PRESENTATION_PREFERENCE_TABLE = {
   [LEGACY_KEYS.i18n]:
     "visitorLocale, calendar, numberingSystem, regionalFormat, weekStart",
   [LEGACY_KEYS.theme]: "theme",
-  [LEGACY_KEYS.palette]: "palette",
   [LEGACY_KEYS.sidebarOpen]: "sidebarOpen",
   [READER_PROVISION_MODE_STORAGE_KEY]: "readerProvisionMode",
   [LEGACY_KEYS.readerTextScale]: "readerTextScale",
@@ -323,9 +321,6 @@ const exactLegacyPatch = (
   if (parsed.theme !== undefined) {
     patch.theme = parsed.theme;
   }
-  if (parsed.palette !== undefined) {
-    patch.palette = parsed.palette;
-  }
   if (parsed.sidebarOpen !== undefined) {
     patch.sidebarOpen = parsed.sidebarOpen;
   }
@@ -430,11 +425,6 @@ const buildLegacyPatch = (
       prefs.theme,
       defaultPresentationPrefs.theme,
       pickStored(values, LEGACY_KEYS.theme, ["light", "dark", "system"]),
-    ),
-    palette: legacyChoice(
-      prefs.palette,
-      defaultPresentationPrefs.palette,
-      pickStored(values, LEGACY_KEYS.palette, ["nord", "neutral", "flexoki"]),
     ),
     sidebarOpen: legacyChoice(
       prefs.sidebarOpen,

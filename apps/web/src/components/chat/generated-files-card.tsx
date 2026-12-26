@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { documentFormat } from "@stll/api-contract/document-format";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { formatFileSize } from "@stll/ui/file-size";
@@ -13,11 +14,20 @@ import { Loader } from "@stll/ui/loader";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CappedItems } from "@/components/capped-items";
 import {
   DATA_URL_PREFIX,
   decodeBase64DataUrl,
 } from "@/components/chat/chat-thread-messages.logic";
 import type { ChatAttachmentPart } from "@/components/chat/chat-ui-tools-types";
+import {
+  GeneratedFileSaveControl,
+  GeneratedFileSavesScope,
+} from "@/components/chat/generated-file-save";
+import type {
+  GeneratedFileSaves,
+  GeneratedFilesChat,
+} from "@/components/chat/generated-file-save";
 import {
   chatMessageFilesZipUrl,
   fileTypeLabelKey,
@@ -56,6 +66,8 @@ type ResolvedGeneratedFile = {
   mimeType: string;
   sizeBytes: number | undefined;
   contentUrl: string | null;
+  /** The stored file, or null for one that is only in the message. */
+  fileId: string | null;
   unscannedReasons: ReturnType<typeof knownUnscannedContentReasons>;
 };
 
@@ -81,6 +93,7 @@ const resolveGeneratedFiles = (
       mimeType,
       sizeBytes: part.metadata?.sizeBytes,
       contentUrl,
+      fileId: userFileIdFromUrl(url),
       unscannedReasons: knownUnscannedContentReasons(
         part.metadata?.unscannedContent,
       ),
@@ -168,6 +181,8 @@ type SecondaryLineOptions = {
   typeLabel: string;
   sizeBytes: number | undefined;
   unavailableLabel: string;
+  /** The matter the file was saved to. */
+  matterName: string | undefined;
   format: ReturnType<typeof useFormatter>;
 };
 
@@ -176,20 +191,25 @@ const formatSecondaryLine = ({
   typeLabel,
   sizeBytes,
   unavailableLabel,
+  matterName,
   format,
 }: SecondaryLineOptions): string => {
   if (isUnavailable) {
     return unavailableLabel;
   }
-  if (sizeBytes === undefined) {
-    return typeLabel;
-  }
-  return `${typeLabel} · ${formatFileSize(sizeBytes, format)}`;
+  return [
+    typeLabel,
+    sizeBytes === undefined ? undefined : formatFileSize(sizeBytes, format),
+    matterName,
+  ]
+    .filter((detail) => detail !== undefined)
+    .join(" · ");
 };
 
 type GeneratedFilesCardProps = {
   parts: readonly ChatAttachmentPart[];
-  threadId?: string | undefined;
+  /** The stored chat the files belong to; without it nothing can be saved. */
+  chat?: GeneratedFilesChat | undefined;
   messageId?: string | undefined;
 };
 
@@ -199,18 +219,51 @@ type GeneratedFilesCardProps = {
  */
 export const GeneratedFilesCard = ({
   parts,
-  threadId,
+  chat,
   messageId,
 }: GeneratedFilesCardProps) => {
-  const t = useTranslations();
-  const format = useFormatter();
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [isDownloadingAll, setIsDownloadingAll] = useState(false);
-  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
-
   if (parts.length === 0) {
     return null;
   }
+  if (chat === undefined) {
+    return <GeneratedFiles messageId={messageId} parts={parts} saves={null} />;
+  }
+  return (
+    <GeneratedFileSavesScope
+      chat={chat}
+      hasStoredFile={parts.some(
+        ({ source }) => userFileIdFromUrl(source.value) !== null,
+      )}
+    >
+      {(saves) => (
+        <GeneratedFiles
+          messageId={messageId}
+          parts={parts}
+          saves={saves}
+          threadId={chat.threadRef.threadId}
+        />
+      )}
+    </GeneratedFileSavesScope>
+  );
+};
+
+type GeneratedFilesProps = {
+  parts: readonly ChatAttachmentPart[];
+  messageId: string | undefined;
+  saves: GeneratedFileSaves | null;
+  threadId?: string | undefined;
+};
+
+const GeneratedFiles = ({
+  parts,
+  threadId,
+  messageId,
+  saves,
+}: GeneratedFilesProps) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const [isDownloadingAll, setIsDownloadingAll] = useState(false);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
   const items = resolveGeneratedFiles(parts, t("chat.attachment"));
   const downloadableItems = items.filter((item) => item.contentUrl !== null);
@@ -219,15 +272,6 @@ export const GeneratedFilesCard = ({
     threadId !== undefined &&
     messageId !== undefined;
   const canDownloadAll = downloadableItems.length === 1 || canBulkZip;
-
-  const hiddenCount = Math.max(
-    0,
-    items.length - GENERATED_FILES_COLLAPSE_LIMIT,
-  );
-  const visibleItems =
-    isExpanded || hiddenCount === 0
-      ? items
-      : items.slice(0, GENERATED_FILES_COLLAPSE_LIMIT);
 
   const handleDownloadAll = async () => {
     if (isDownloadingAll || !canDownloadAll) {
@@ -349,120 +393,121 @@ export const GeneratedFilesCard = ({
       </div>
 
       <ul className="divide-border/50 divide-y">
-        {visibleItems.map((item) => {
-          const isUnavailable = item.contentUrl === null;
-          const isRowDownloading = downloadingKey === item.key;
-          const { stem, extension } = splitFileNameForTruncation(item.title);
-          const docFormat = documentFormat(item.mimeType, item.title);
-          const typeKey = fileTypeLabelKey(docFormat.kind);
-          const typeLabel =
-            typeKey !== null
-              ? t(typeKey)
-              : (docFormat.label ?? t("chat.generatedFiles.fileTypes.file"));
-          const secondaryText = formatSecondaryLine({
-            isUnavailable,
-            typeLabel,
-            sizeBytes: item.sizeBytes,
-            unavailableLabel: t("common.unavailable"),
-            format,
-          });
+        <CappedItems
+          className="mx-2.5 my-1.5"
+          items={items}
+          limit={GENERATED_FILES_COLLAPSE_LIMIT}
+          placement="compact"
+        >
+          {(item) => {
+            const isUnavailable = item.contentUrl === null;
+            const isRowDownloading = downloadingKey === item.key;
+            const { stem, extension } = splitFileNameForTruncation(item.title);
+            const docFormat = documentFormat(item.mimeType, item.title);
+            const typeKey = fileTypeLabelKey(docFormat.kind);
+            const typeLabel =
+              typeKey !== null
+                ? t(typeKey)
+                : (docFormat.label ?? t("chat.generatedFiles.fileTypes.file"));
+            const secondaryText = formatSecondaryLine({
+              isUnavailable,
+              typeLabel,
+              sizeBytes: item.sizeBytes,
+              unavailableLabel: t("common.unavailable"),
+              matterName:
+                item.fileId === null
+                  ? undefined
+                  : saves?.documentOf(item.fileId)?.workspaceName,
+              format,
+            });
 
-          const rowContent = (
-            <>
-              <span className="bg-background border-border/60 flex size-8 shrink-0 items-center justify-center rounded-lg border">
-                <DocumentIcon
-                  className="size-4 shrink-0"
-                  fileName={item.title}
-                  mimeType={item.mimeType}
-                />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col text-start">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <bdi className="text-foreground flex min-w-0 items-baseline text-sm font-medium">
-                    <TruncatedText hint={false}>{stem}</TruncatedText>
-                    {extension !== "" ? (
-                      <span className="shrink-0">{extension}</span>
-                    ) : null}
-                  </bdi>
-                  <UnscannedContentMark reasons={item.unscannedReasons} />
+            const rowContent = (
+              <>
+                <span className="bg-background border-border/60 flex size-8 shrink-0 items-center justify-center rounded-lg border">
+                  <DocumentIcon
+                    className="size-4 shrink-0"
+                    fileName={item.title}
+                    mimeType={item.mimeType}
+                  />
                 </span>
-                <TruncatedText
-                  className="text-muted-foreground text-xs"
-                  hint={false}
-                >
-                  {secondaryText}
-                </TruncatedText>
-              </span>
-            </>
-          );
+                <span className="flex min-w-0 flex-1 flex-col text-start">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <bdi className="text-foreground flex min-w-0 items-baseline text-sm font-medium">
+                      <TruncatedText hint={false}>{stem}</TruncatedText>
+                      {extension !== "" ? (
+                        <span className="shrink-0">{extension}</span>
+                      ) : null}
+                    </bdi>
+                    <UnscannedContentMark reasons={item.unscannedReasons} />
+                  </span>
+                  <TruncatedText
+                    className="text-muted-foreground text-xs"
+                    hint={false}
+                  >
+                    {secondaryText}
+                  </TruncatedText>
+                </span>
+              </>
+            );
 
-          return (
-            <li
-              className={cn(
-                "group/row flex items-center gap-2 px-2.5 py-2",
-                isUnavailable
-                  ? "opacity-50"
-                  : "hover:bg-muted/60 focus-within:bg-muted/60",
-              )}
-              key={item.key}
-            >
-              {renderRowLinkOrAction(item, rowContent)}
+            return (
+              <li
+                className={cn(
+                  "group/row flex items-center gap-2 px-2.5 py-2",
+                  isUnavailable
+                    ? "opacity-50"
+                    : "hover:bg-muted/60 focus-within:bg-muted/60",
+                )}
+                key={item.key}
+              >
+                {renderRowLinkOrAction(item, rowContent)}
 
-              {!isUnavailable && (
-                <Button
-                  aria-label={t("common.download")}
-                  className={cn(
-                    "shrink-0 transition-opacity",
-                    isRowDownloading
-                      ? "opacity-100"
-                      : "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
-                  )}
-                  disabled={isRowDownloading}
-                  disabledReason={t("common.downloading")}
-                  onClick={() => {
-                    detached(
-                      handleDownloadRow(item),
-                      "generated-files-card.download-row",
-                    );
-                  }}
-                  size="icon-xs"
-                  tooltip={t("common.download")}
-                  type="button"
-                  variant="ghost"
-                >
-                  {isRowDownloading ? (
-                    <Loader
-                      className="size-3.5"
-                      label={t("common.downloading")}
-                      size="sm"
-                    />
-                  ) : (
-                    <DownloadIcon className="size-3.5" />
-                  )}
-                </Button>
-              )}
-            </li>
-          );
-        })}
+                {saves !== null && item.fileId !== null && !isUnavailable && (
+                  <GeneratedFileSaveControl
+                    fileId={item.fileId}
+                    fileName={item.title}
+                    saves={saves}
+                  />
+                )}
+
+                {!isUnavailable && (
+                  <Button
+                    aria-label={t("common.download")}
+                    className={cn(
+                      "shrink-0 transition-opacity",
+                      isRowDownloading
+                        ? "opacity-100"
+                        : "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
+                    )}
+                    disabled={isRowDownloading}
+                    disabledReason={t("common.downloading")}
+                    onClick={() => {
+                      detached(
+                        handleDownloadRow(item),
+                        "generated-files-card.download-row",
+                      );
+                    }}
+                    size="icon-xs"
+                    tooltip={t("common.download")}
+                    type="button"
+                    variant="ghost"
+                  >
+                    {isRowDownloading ? (
+                      <Loader
+                        className="size-3.5"
+                        label={t("common.downloading")}
+                        size="sm"
+                      />
+                    ) : (
+                      <DownloadIcon className="size-3.5" />
+                    )}
+                  </Button>
+                )}
+              </li>
+            );
+          }}
+        </CappedItems>
       </ul>
-
-      {hiddenCount > 0 && (
-        <div className="border-border/60 border-t px-2.5 py-1.5">
-          <Button
-            aria-expanded={isExpanded}
-            onClick={() => setIsExpanded((prev) => !prev)}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            {isExpanded
-              ? t("chat.generatedFiles.showLess")
-              : t("common.showMoreCount", {
-                  count: format.number(hiddenCount),
-                })}
-          </Button>
-        </div>
-      )}
     </div>
   );
 };

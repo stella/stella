@@ -59,7 +59,7 @@ const config = {
   body: v.object({ key: v.pipe(v.string(), v.minLength(1), v.maxLength(128)) }),
 } satisfies WorkspaceHandlerConfig;
 
-export type CloneBuiltinReportTemplateDependencies = {
+type CloneBuiltinReportTemplateDependencies = {
   createStoredTemplate: typeof createStoredTemplate;
 };
 
@@ -71,7 +71,7 @@ const clonedTemplate = ({ id }: Pick<CreatedTemplate, "id">) => ({
   templateId: id,
 });
 
-export const createCloneBuiltinReportTemplate = (
+const createCloneBuiltinReportTemplate = (
   dependencies: CloneBuiltinReportTemplateDependencies = defaultCloneBuiltinReportTemplateDependencies,
 ) =>
   createSafeHandler(

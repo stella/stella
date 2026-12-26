@@ -131,6 +131,7 @@ export const AuthorNameRequiredDialog = ({
             disabledReason={
               isPending ? t("common.saving") : t("chat.enterAuthorName")
             }
+            enterSends={trimmedName.length > 0}
             loading={isPending}
             onClick={() => mutate()}
           >

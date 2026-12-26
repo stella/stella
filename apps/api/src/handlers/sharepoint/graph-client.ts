@@ -593,6 +593,7 @@ type GraphPost = {
   path: string;
   headers: Record<string, string>;
   json: unknown;
+  signal?: AbortSignal | undefined;
 };
 
 /** One delegated Graph POST with a JSON body; the caller reads the answer. */
@@ -601,6 +602,7 @@ export const sendGraphPost = async ({
   path,
   headers,
   json,
+  signal,
 }: GraphPost): Promise<Result<Response, SharepointGraphError>> =>
   await sendGraphRequest({
     graphAccess,
@@ -614,6 +616,7 @@ export const sendGraphPost = async ({
     body: JSON.stringify(json),
     redirect: "error",
     maxBytes: GRAPH_JSON_MAX_BYTES,
+    signal,
     timeout: { type: "headers", ms: GRAPH_FETCH_TIMEOUT_MS },
   });
 

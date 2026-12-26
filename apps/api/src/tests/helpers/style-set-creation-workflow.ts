@@ -1,8 +1,10 @@
+import { panic } from "better-result";
 import { spyOn } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { styleSets } from "@/api/db/schema";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
+import { toSafeId } from "@/api/lib/branded-types";
 import * as cleanup from "@/api/lib/style-set-package-cleanup-queue";
 import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -24,12 +26,13 @@ export const withStyleSetCreation = async (
         createdResponse: {
           idKey: "id";
           expected: (id: string) => unknown;
+          createdAtKey: "updatedAt";
+          readStoredTimestamps: (id: string) => Promise<{ createdAt: Date }>;
         };
         seededIds: readonly string[];
       };
     },
   ) => Promise<void>,
-  updatedAt: Date,
 ) => {
   const { testDb } = fixture;
   const actor = libraryActor(fixture);
@@ -73,7 +76,16 @@ export const withStyleSetCreation = async (
         }),
         createdResponse: {
           idKey: "id",
-          expected: (id) => ({ id, name, updatedAt }),
+          expected: (id) => ({ id, name }),
+          // The answer names a new set's time as its last change.
+          createdAtKey: "updatedAt",
+          readStoredTimestamps: async (id) => {
+            const [row] = await testDb
+              .select({ createdAt: styleSets.updatedAt })
+              .from(styleSets)
+              .where(eq(styleSets.id, toSafeId<"styleSet">(id)));
+            return row ?? panic("Missing created style set");
+          },
         },
         seededIds: [],
       }),

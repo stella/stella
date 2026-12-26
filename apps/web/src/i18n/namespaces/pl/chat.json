@@ -456,8 +456,7 @@
         "powerpoint": "Prezentacja",
         "text": "Plik tekstowy",
         "word": "Dokument Word"
-      },
-      "showLess": "Pokaż mniej"
+      }
     },
     "generatedView": "Wygenerowany widok",
     "generatedViewDrill": "Wyszukaj orzeczenia z filtrem sądu {court} i rokiem {year}.",
@@ -1100,6 +1099,7 @@
       "compare_versions": "Porównywanie wersji",
       "configure_template_fields": "Skonfiguruj pola szablonu",
       "connect_connector": "Prośba o połączenie łącznika",
+      "copy_documents_to_folder": "Kopiowanie oryginalnych plików",
       "counterparty_check": "Weryfikacja kontrahenta",
       "create-document": "Przygotowywanie dokumentu",
       "create_matter_document": "Tworzenie dokumentu",

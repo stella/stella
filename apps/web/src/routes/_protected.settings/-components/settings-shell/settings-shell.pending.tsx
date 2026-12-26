@@ -204,7 +204,7 @@ export const SETTINGS_NAV_ITEM_CLASS = cn(
 
 /** A navigation section's caption. */
 export const SETTINGS_NAV_SECTION_LABEL_CLASS =
-  "text-muted-foreground px-2 py-1 text-xs font-medium tracking-wide uppercase";
+  "text-muted-foreground px-2 py-1 text-xs font-medium";
 
 /** The navigation's sections, stacked. */
 export const SETTINGS_NAV_CLASS = "flex flex-col gap-4 p-3";

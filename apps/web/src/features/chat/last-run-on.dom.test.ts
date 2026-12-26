@@ -14,8 +14,8 @@ GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 const previousFetch = globalThis.fetch;
 
 const { waitFor } = await import("@testing-library/react");
-const { QueryClient } = await import("@tanstack/react-query");
-const { chatDraftMetaOptions, chatThreadOptions } =
+const { QueryClient, QueryObserver } = await import("@tanstack/react-query");
+const { chatDraftMetaOptions, chatThreadOptions, refreshUnshownChatStarts } =
   await import("@/features/chat/queries");
 const { browserStorage } = await import("@/lib/account/browser-storage");
 const { assignUserStorage, userStorageKey } =
@@ -25,8 +25,6 @@ const { createChatThreadId } = await import("@/lib/chat-thread-ref");
 const { APIError } = await import("@/lib/errors/api");
 
 const BROWSER_CHOICES_KEY = "stella.chat.runOnPreference";
-const ORGANIZATION = "00000000-0000-7000-8000-00000000ffff";
-const OTHER_ORGANIZATION = "00000000-0000-7000-8000-00000000eeee";
 const CLOUD = { kind: "cloud" } as const;
 const IN_CLOUD: ChatRunTarget = { kind: "cloud", approvals: "ask" };
 
@@ -112,7 +110,7 @@ const remember = (...organizations: string[]) => {
 const remembered = () =>
   browserStorage("local")?.getItem(userStorageKey(BROWSER_CHOICES_KEY)) ?? null;
 
-const openThread = async (activeOrganizationId = ORGANIZATION) =>
+const openThread = async (activeOrganizationId: string) =>
   await new QueryClient().query(
     chatThreadOptions({
       activeOrganizationId,
@@ -120,7 +118,7 @@ const openThread = async (activeOrganizationId = ORGANIZATION) =>
       key: { scope: "global", threadId: createChatThreadId() },
     }),
   );
-const openDraft = async (activeOrganizationId = ORGANIZATION) =>
+const openDraft = async (activeOrganizationId: string) =>
   await new QueryClient().query(
     chatDraftMetaOptions({
       activeOrganizationId,
@@ -129,79 +127,182 @@ const openDraft = async (activeOrganizationId = ORGANIZATION) =>
   );
 
 test("a chat with a place of its own waits for no choice", async () => {
-  remember(ORGANIZATION);
+  const organization = Bun.randomUUIDv7();
+  remember(organization);
   const asked = serve({
     runTargetSource: "chat",
     takesChoice: async () => await Promise.withResolvers<boolean>().promise,
   });
-  await openThread();
+  await openThread(organization);
   expect(asked).toEqual(["read"]);
-  expect(remembered()).toContain(ORGANIZATION);
+  expect(remembered()).toContain(organization);
+});
+
+test("a pick has every unopened new chat ask again where it starts, and no other", async () => {
+  const organization = Bun.randomUUIDv7();
+  const otherOrganization = Bun.randomUUIDv7();
+  const client = new QueryClient();
+  const open = async (activeOrganizationId: string) => {
+    const options = chatThreadOptions({
+      activeOrganizationId,
+      context: { allowMissingThread: true },
+      key: { scope: "global", threadId: createChatThreadId() },
+    });
+    await client.query(options);
+    return { options, state: () => client.getQueryState(options.queryKey) };
+  };
+  serve();
+  const [unopened, shown, elsewhere] = [
+    await open(organization),
+    await open(organization),
+    await open(otherOrganization),
+  ];
+  serve({ runTargetSource: "chat" });
+  const stored = await open(organization);
+  const hide = new QueryObserver(client, {
+    ...shown.options,
+    enabled: false,
+  }).subscribe(() => undefined);
+
+  await refreshUnshownChatStarts(client, organization);
+
+  expect(
+    [unopened, shown, elsewhere, stored].map(
+      ({ state }) => state()?.isInvalidated,
+    ),
+  ).toEqual([true, false, false, false]);
+  hide();
+});
+
+test("a draft opened again asks again where it starts", async () => {
+  const organization = Bun.randomUUIDv7();
+  const client = new QueryClient();
+  const options = chatDraftMetaOptions({
+    activeOrganizationId: organization,
+    threadRef: { scope: "global", threadId: createChatThreadId() },
+  });
+  const asked = serve();
+  for (const reads of [1, 2]) {
+    const close = new QueryObserver(client, options).subscribe(() => undefined);
+    await waitFor(() =>
+      expect(client.getQueryData(options.queryKey)).toBeDefined(),
+    );
+    expect(asked).toHaveLength(reads);
+    close();
+    await waitFor(() =>
+      expect(client.getQueryData(options.queryKey)).toBeUndefined(),
+    );
+  }
 });
 
 test("each organization's choice is handed over by its own chat", async () => {
-  remember(ORGANIZATION, OTHER_ORGANIZATION);
+  const organization = Bun.randomUUIDv7();
+  const otherOrganization = Bun.randomUUIDv7();
+  remember(organization, otherOrganization);
   const asked = serve();
-  await openDraft();
+  await openDraft(organization);
   expect(asked).toEqual([HANDED_OVER, "read"]);
-  expect(remembered()).not.toContain(ORGANIZATION);
-  expect(remembered()).toContain(OTHER_ORGANIZATION);
+  expect(remembered()).not.toContain(organization);
+  expect(remembered()).toContain(otherOrganization);
 
-  await openDraft(OTHER_ORGANIZATION);
+  await openDraft(otherOrganization);
   expect(asked).toEqual([HANDED_OVER, "read", HANDED_OVER, "read"]);
   expect(remembered()).toBeNull();
 });
 
 test("one member's choice is never handed over or dropped for another", async () => {
+  const organization = Bun.randomUUIDv7();
   assignUserStorage("member-1");
-  remember(ORGANIZATION);
+  remember(organization);
   assignUserStorage("member-2");
   const none = serve();
-  await openDraft();
+  await openDraft(organization);
   expect(none).toEqual(["read"]);
 
   // The second member signs in while the first one's choice is on its way.
   assignUserStorage("member-1");
-  remember(ORGANIZATION);
+  remember(organization);
   serve({
     takesChoice: async () => {
       assignUserStorage("member-2");
-      remember(ORGANIZATION);
+      remember(organization);
       return await Promise.resolve(true);
     },
   });
-  await openDraft();
-  expect(remembered()).toContain(ORGANIZATION);
+  await openDraft(organization);
+  expect(remembered()).toContain(organization);
 });
 
-// Last: from the first failure on, no chat of this page waits for a hand-over.
 test("a hand-over that failed is reported, and tried again beside the next chat, which does not wait for it", async () => {
+  const organization = Bun.randomUUIDv7();
   const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
     () => undefined,
   );
-  remember(ORGANIZATION);
+  remember(organization);
   const failed = serve({
     takesChoice: async () => await Promise.resolve(false),
   });
-  expect((await openThread()).runTarget).toEqual(IN_CLOUD);
+  expect((await openThread(organization)).runTarget).toEqual(IN_CLOUD);
   expect(failed).toContainEqual(HANDED_OVER);
   expect(failed.at(-1)).toBe("read");
   expect(capture).toHaveBeenCalledTimes(1);
   const [error] = capture.mock.calls.at(0) ?? [];
   expect(APIError.is(error) && error.status).toBe(503);
-  expect(remembered()).toContain(ORGANIZATION);
+  expect(remembered()).toContain(organization);
 
   for (const open of [openThread, openDraft]) {
-    remember(ORGANIZATION);
+    // Each has a hand-over of its own that failed on this page.
+    remember(organization);
+    serve({ takesChoice: async () => await Promise.resolve(false) });
+    await openDraft(organization);
     const taken = Promise.withResolvers<boolean>();
     const asked = serve({ takesChoice: async () => await taken.promise });
     // Opens while the server still holds the hand-over's answer.
-    expect((await open()).runTarget).toEqual(IN_CLOUD);
+    expect((await open(organization)).runTarget).toEqual(IN_CLOUD);
     expect(asked).toContain("read");
-    expect(remembered()).toContain(ORGANIZATION);
+    expect(remembered()).toContain(organization);
 
     taken.resolve(true);
     await waitFor(() => expect(remembered()).toBeNull());
     expect(asked).toContainEqual(HANDED_OVER);
+  }
+});
+
+test("a chat waits again for a hand-over that failed before the page was opened", async () => {
+  const organization = Bun.randomUUIDv7();
+  browserStorage("local")?.setItem(
+    userStorageKey(BROWSER_CHOICES_KEY),
+    JSON.stringify({
+      state: {
+        byOrganization: { [organization]: CLOUD },
+        handOverFailedAt: { [organization]: performance.timeOrigin - 1 },
+      },
+      version: 1,
+    }),
+  );
+  const asked = serve();
+  await openDraft(organization);
+  expect(asked).toEqual([HANDED_OVER, "read"]);
+  expect(remembered()).toBeNull();
+});
+
+test("a hand-over that failed keeps no other organization's or member's chat from waiting for its own", async () => {
+  spyOn(getAnalytics(), "captureError").mockImplementation(() => undefined);
+  const organization = Bun.randomUUIDv7();
+  const otherOrganization = Bun.randomUUIDv7();
+  assignUserStorage("member-1");
+  remember(organization);
+  serve({ takesChoice: async () => await Promise.resolve(false) });
+  await openDraft(organization);
+
+  for (const { member, chosenIn } of [
+    { member: "member-1", chosenIn: otherOrganization },
+    { member: "member-2", chosenIn: organization },
+  ]) {
+    assignUserStorage(member);
+    remember(chosenIn);
+    const asked = serve();
+    await openDraft(chosenIn);
+    expect(asked).toEqual([HANDED_OVER, "read"]);
   }
 });

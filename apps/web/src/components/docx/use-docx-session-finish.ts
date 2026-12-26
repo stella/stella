@@ -130,7 +130,7 @@ export const useDocxEditSession = ({
         }
         // The session has ended, so a refused push has no room to leave. The
         // push outlives the editor, which a save on leaving unmounts.
-        sharepoint.pushPublishedVersion(() => undefined);
+        sharepoint.pushPublishedVersion(result.versionId, () => undefined);
         onSaved?.(result.fieldId);
       }
       finalizedBufferRef.current = null;

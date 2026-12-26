@@ -1383,7 +1383,7 @@ test("a metered fork reports capacity refusal without creating a copy", async ()
         upToMessageId: messageAt(source, 1),
       }),
     );
-    expect(refused).toMatchObject({ code: 409 });
+    expect(refused).toMatchObject({ code: 413 });
     expect(await readFork(newThreadId)).toBeUndefined();
     expect(
       await testDb

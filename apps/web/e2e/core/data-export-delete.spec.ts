@@ -30,8 +30,6 @@ import { createTestWorkspace } from "../helpers/workspace";
 const SECURITY_PAGE = "/settings/account/security";
 const ORGANIZATION_PAGE = "/settings/organization/general";
 const AGREEMENT = "Sluice repair agreement.docx";
-// The address and bucket of the store that `apps/api/.env.example` names.
-const LOCAL_BUCKET = "http://localhost:9000/stella";
 const storedFile = v.object({ type: v.literal("file"), id: v.string() });
 
 /** The files of an archive, downloaded the way a person does. */
@@ -94,9 +92,7 @@ test(
     const storedFileStatus = async () =>
       await storedObjectStatus(
         request,
-        new URL(
-          `${LOCAL_BUCKET}/${organizationId}/${matter.id}/${fileId}.docx`,
-        ),
+        `${organizationId}/${matter.id}/${fileId}.docx`,
       );
     expect(await linkStatus()).toBe(200);
     expect(await storedFileStatus()).toBe(200);

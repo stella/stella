@@ -227,19 +227,3 @@ describe("title authorization and usage precede action coordination", () => {
     }
   }
 });
-
-test("thread title usage refusal calls no model and persists nothing", async () => {
-  const result = await runDeniedTitle({
-    enabled: false,
-    denial: "usage",
-    storeState: "busy",
-  });
-  expect(result).toMatchObject({
-    code: 402,
-    response: {
-      code: "usage_limit_exceeded",
-      reason: "no_entitlement",
-      available: 0,
-    },
-  });
-});

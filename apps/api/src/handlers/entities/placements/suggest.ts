@@ -31,6 +31,12 @@ import { readDocumentDescriptions } from "@/api/lib/document-understanding/read-
 import { descriptionRunsUnderWay } from "@/api/lib/document-understanding/request-description";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { requestDocumentDescriptionRunsAsOwner } from "@/api/lib/search/process-extraction";
 
@@ -120,6 +126,7 @@ export const suggestionsAIOutputSchema = v.strictObject({
 });
 
 type OrganizeSuggestionsHandlerProps = {
+  budget: RequestBudget;
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
@@ -174,6 +181,7 @@ The userInstructions field, when present, contains optional guidance from the us
 When suggestMatter is true, also return matter: a concise matter name in the user's locale (for example the parties and the subject, "Novák v. Dvořák - lease dispute"), and the client the documents are prepared for or on behalf of (the grantor of a power of attorney, the party the law firm represents), never the opposing party or the law firm itself. Set clientName to null when the client is not clear from the files. When suggestMatter is false, return matter: null.`;
 
 const organizeSuggestionsHandler = async function* ({
+  budget,
   safeDb,
   workspaceId,
   organizationId,
@@ -185,6 +193,7 @@ const organizeSuggestionsHandler = async function* ({
 }: OrganizeSuggestionsHandlerProps) {
   const action = yield* Result.await(
     openMemberAction({
+      budget,
       actionKind: "entities.suggest-placements",
       task: "short-text",
       organizationId,
@@ -196,7 +205,9 @@ const organizeSuggestionsHandler = async function* ({
   );
 
   const contexts = yield* Result.await(
-    loadSummaryContexts({ safeDb, workspaceId, body }),
+    budget.read(
+      async () => await loadSummaryContexts({ safeDb, workspaceId, body }),
+    ),
   );
 
   if (contexts.length !== body.files.length) {
@@ -209,20 +220,25 @@ const organizeSuggestionsHandler = async function* ({
   }
 
   const emptyFolders = yield* Result.await(
-    loadEmptyFolderContexts({ safeDb, workspaceId, body }),
+    budget.read(
+      async () => await loadEmptyFolderContexts({ safeDb, workspaceId, body }),
+    ),
   );
 
   // The descriptions asked for next use the same computer.
   await action.keepComputer();
   yield* Result.await(
-    describeContexts({
-      contexts,
-      organizationId,
-      safeDb,
-      signal: admission.signal,
-      userId,
-      workspaceId,
-    }),
+    budget.store(
+      async () =>
+        await describeContexts({
+          contexts,
+          organizationId,
+          safeDb,
+          signal: AbortSignal.any([admission.signal, budget.signal]),
+          userId,
+          workspaceId,
+        }),
+    ),
   );
 
   const userInstructions = body.userInstructions?.trim().slice(0, 1500) ?? "";
@@ -905,6 +921,7 @@ const config = {
     "cloud. coverage says which files were judged by name alone.",
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: {
     type: "capability",
     reason: "document_processing",
@@ -929,6 +946,7 @@ export const createSuggestPlacements = (
     config,
     async function* ({
       modelAdmission,
+      request,
       safeDb,
       workspaceId,
       session,
@@ -936,7 +954,12 @@ export const createSuggestPlacements = (
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       return yield* organizeSuggestionsHandler({
+        budget,
         admission: configuredModelAdmission({ modelAdmission }),
         safeDb,
         workspaceId,

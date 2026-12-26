@@ -9,6 +9,8 @@ import getDecisionChatThread from "@/api/handlers/chat/decision-threads/get";
 import answerDocumentCall from "@/api/handlers/chat/document-calls/answer";
 import claimDocumentCall from "@/api/handlers/chat/document-calls/claim";
 import createMessageExport from "@/api/handlers/chat/export/create";
+import saveChatFileDocument from "@/api/handlers/chat/file-documents/create";
+import listChatFileDocuments from "@/api/handlers/chat/file-documents/list";
 import forkThread from "@/api/handlers/chat/fork/create";
 import getModelOptions from "@/api/handlers/chat/get-model-options";
 import getSuggestedPrompts from "@/api/handlers/chat/get-suggested-prompts";
@@ -205,6 +207,10 @@ export const chatRoute = routes(
     },
     "/threads/:threadId/browser-downloads": {
       POST: fileChatThreadBrowserDownload,
+    },
+    "/threads/:threadId/file-documents": { GET: listChatFileDocuments },
+    "/threads/:threadId/files/:fileId/document": {
+      POST: saveChatFileDocument,
     },
     "/threads/:threadId/fork": { POST: forkThread },
     "/threads/:threadId/export": { POST: createMessageExport },

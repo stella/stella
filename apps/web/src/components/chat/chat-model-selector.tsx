@@ -83,8 +83,8 @@ type TriggerView =
  * The composer bar's two choices, from the composer's one choice owner:
  * where the chat runs (the cloud or the member's computer, with its coding
  * agent) and which model it uses there. A composer whose turns can run only
- * in the cloud, or a member who may not run turns on a computer, sees the
- * model chip alone.
+ * in the cloud says so without a choice; a member who may not run turns on a
+ * computer sees the model chip alone.
  */
 /**
  * A status-row chip keeps its width and its glyph's size in a narrow row (its

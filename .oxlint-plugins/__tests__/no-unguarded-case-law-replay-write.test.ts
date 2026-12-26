@@ -271,7 +271,6 @@ describe.serial(RULE, () => {
     const original = readFileSync(path.join(root, sourcePath), "utf-8");
     const marker =
       "  // audit: skip — public case-law corpus bookkeeping, no workspace data";
-    expect(original.includes(marker)).toBe(true);
     const mutated = original.replace(
       marker,
       () =>

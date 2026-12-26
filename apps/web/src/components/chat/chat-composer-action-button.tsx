@@ -85,6 +85,7 @@ export const ChatComposerActionButton = (
           ? t("chat.stopping")
           : (props.disabledReason ?? t("chat.sendPromptEmpty"))
       }
+      enterSends={mode === "send"}
       onClick={handleClick}
       size="icon-round"
       // Enabled, it needs no tooltip: its glyph and name say what it does,

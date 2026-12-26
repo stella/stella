@@ -364,6 +364,7 @@ describe("copy-to-workspace", () => {
       name: "Report.pdf",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersion: {
         id: toSafeId<"entityVersion">("version_1"),
         fields: [
@@ -575,6 +576,7 @@ describe("copy-to-workspace", () => {
       name: "Localized.pdf",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersion: {
         id: toSafeId<"entityVersion">("version_1"),
         fields: [
@@ -708,6 +710,7 @@ describe("copy-to-workspace", () => {
       name: "Legacy.pdf",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersion: {
         id: toSafeId<"entityVersion">("version_1"),
         fields: [
@@ -843,6 +846,7 @@ describe("copy-to-workspace", () => {
       name: "Legacy.pdf",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersion: {
         id: toSafeId<"entityVersion">("version_1"),
         fields: [
@@ -976,6 +980,7 @@ describe("copy-to-workspace", () => {
       name: "Legacy duplicate.pdf",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersion: {
         id: toSafeId<"entityVersion">("version_1"),
         fields: [
@@ -1117,6 +1122,7 @@ describe("copy-to-workspace", () => {
       name: "Classified.pdf",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersion: {
         id: toSafeId<"entityVersion">("version_1"),
         fields: [
@@ -1246,6 +1252,7 @@ describe("copy-to-workspace", () => {
       name: "Orphan-prone.pdf",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersion: {
         id: toSafeId<"entityVersion">("version_1"),
         fields: [{ propertyId: sourceFilePropertyId, content: fileContent }],
@@ -1367,6 +1374,7 @@ describe("copy-to-workspace", () => {
       name: "Move.pdf",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersionId: sourceVersionId,
       versions: [
         {
@@ -1610,6 +1618,7 @@ describe("copy-to-workspace", () => {
       name: "My Folder",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersion: { id: toSafeId<"entityVersion">("v1"), fields: [] },
     };
 
@@ -1618,6 +1627,7 @@ describe("copy-to-workspace", () => {
       kind: "document" as const,
       name: "Child.pdf",
       parentId: folderId,
+      entityFeatureGate: "open" as const,
       currentVersion: { id: toSafeId<"entityVersion">("v2"), fields: [] },
     };
 
@@ -1729,6 +1739,7 @@ describe("copy-to-workspace", () => {
       name: "Doc.pdf",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersion: {
         id: toSafeId<"entityVersion">("v1"),
         fields: [
@@ -1859,6 +1870,7 @@ describe("copy-to-workspace", () => {
       name: "Doc.pdf",
       parentId: null,
       readOnly: false,
+      entityFeatureGate: "open" as const,
       currentVersion: {
         id: toSafeId<"entityVersion">("v1"),
         fields: [{ propertyId: sourceFilePropertyId, content: fileContent }],

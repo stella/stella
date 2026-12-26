@@ -33,6 +33,7 @@ const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const { localRunnersOptions } = await import("@/features/chat/queries");
 const { queryView } = await import("@/lib/query-view.logic");
+const { holdQueryRead } = await import("@/lib/react-query");
 const { stellaToast } = await import("@stll/ui/toast");
 const { useChatComposerModels } = await import("./use-chat-composer-models");
 const desktopBridge = await import("@/lib/desktop-bridge");
@@ -180,19 +181,28 @@ const renderComposer = (
   });
   const readId = Bun.randomUUIDv7();
   storedReads.set(readId, initial);
-  const stored = queryOptions({
-    queryKey: ["composer-models-test", threadRef.threadId, readId] as const,
-    queryFn: async ({ queryKey }): Promise<StoredChoice> =>
-      await (storedReads.get(queryKey[2]) ?? Promise.resolve(AUTO_ON_STELLA)),
-  });
+  // Like a page's own read: cancelled, and dropped, once nothing observes it.
+  const storedOf = ({ threadId }: ChatThreadRef) =>
+    queryOptions({
+      queryKey: ["composer-models-test", threadId, readId] as const,
+      gcTime: 0,
+      queryFn: async ({ queryKey, signal }): Promise<StoredChoice> => {
+        const read = await (storedReads.get(queryKey[2]) ??
+          Promise.resolve(AUTO_ON_STELLA));
+        signal.throwIfAborted();
+        return read;
+      },
+    });
   const view = renderHook(
     ({ shownRef }: { shownRef: ChatThreadRef }) => {
+      const stored = storedOf(shownRef);
       const storedQuery = useQuery(stored);
       const composer = useChatComposerModels({
         activeOrganizationId: ORGANIZATION_ID,
         threadRef: shownRef,
         stored: queryView(storedQuery),
         queryKey: stored.queryKey,
+        holdRead: (client) => holdQueryRead(stored, client),
       });
       onRender?.(composer);
       return composer;
@@ -208,7 +218,10 @@ const renderComposer = (
       ),
     },
   );
-  return Object.assign(view, { queryClient, queryKey: stored.queryKey });
+  return Object.assign(view, {
+    queryClient,
+    queryKey: storedOf(threadRef).queryKey,
+  });
 };
 
 /**
@@ -451,6 +464,56 @@ test("a send before the first read waits for it, and goes where it says", async 
     unmount();
   }
 });
+
+const otherRef: ChatThreadRef = {
+  scope: "global",
+  threadId: toChatThreadId(Bun.randomUUIDv7()),
+};
+
+test.each([
+  { page: "is gone", during: "read" },
+  { page: "is gone", during: "question" },
+  { page: "shows another chat", during: "read" },
+  { page: "shows another chat", during: "question" },
+] as const)(
+  "a send waiting on a $during goes where its chat starts though its page $page",
+  async ({ page, during }) => {
+    serve({ computers: codexReady });
+    const read = Promise.withResolvers<StoredChoice>();
+    const { queryClient, queryKey, rerender, result, unmount } = renderComposer(
+      read.promise,
+    );
+    const observers = () =>
+      queryClient.getQueryCache().find({ queryKey, exact: true })?.observers
+        .length ?? 0;
+    const leave = () => {
+      if (page === "is gone") {
+        unmount();
+      } else {
+        rerender({ shownRef: otherRef });
+      }
+      // Only the waiting send observes it now.
+      expect(observers()).toBe(1);
+    };
+    const asked: ChatRunTarget[] = [];
+    const waiting = result.current.awaitRunTarget(async (target) => {
+      asked.push(target);
+      if (during === "question") {
+        leave();
+      }
+      return true;
+    });
+    if (during === "read") {
+      leave();
+    }
+    read.resolve(startsOn(CODEX));
+
+    expect(await waiting).toEqual(CODEX);
+    expect(asked).toEqual([CODEX]);
+    // Released with the send: nothing is held once it has gone.
+    expect(observers()).toBe(0);
+  },
+);
 
 test("a send whose chat's start could not be read is held until its place is shown", async () => {
   const told = spyOn(stellaToast, "add").mockReturnValue("notice");
@@ -726,6 +789,76 @@ test("a new chat keeps its start until its first send, whatever a later read wou
 
   expect(result.current.runTarget).toEqual(CODEX);
   expect(result.current.getRunTarget()).toEqual(CODEX);
+});
+
+/** Has the first read out of date before the first render that holds it. */
+const outdateFirstRead = ({
+  queryClient,
+}: Pick<ReturnType<typeof renderComposer>, "queryClient">) => {
+  const unsubscribe = queryClient.getQueryCache().subscribe(({ query }) => {
+    if (query.state.data !== undefined && !query.state.isInvalidated) {
+      unsubscribe();
+      query.invalidate();
+    }
+  });
+};
+
+test.each([
+  { name: "before it is read again", isReadAgain: false },
+  { name: "after reading it again failed", isReadAgain: true },
+])(
+  "a model picked on an anonymized new chat whose read is out of date, $name, keeps it on stella",
+  async ({ isReadAgain }) => {
+    const server = serve({ computers: codexReady });
+    setChatAnonymized(threadRef, true);
+    const { result, queryClient, queryKey } = renderNewChat(startsOn(CODEX));
+    outdateFirstRead({ queryClient });
+    await waitFor(() => expect(result.current.runTarget).toEqual(IN_CLOUD));
+    if (isReadAgain) {
+      const failed = Promise.reject(new TypeError("Failed to fetch"));
+      storedReads.set(queryKey[2], failed);
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey, exact: true });
+      });
+      expect(queryClient.getQueryState(queryKey)?.status).toBe("error");
+    }
+
+    act(() => {
+      result.current.models.selectModel({
+        model: CLOUD_MODEL,
+        reasoningEffort: null,
+      });
+    });
+    expect(result.current.runTarget).toEqual(IN_CLOUD);
+    await server.releaseNext();
+    (await result.current.awaitPendingSelection()).unwrap();
+
+    expect(server.patches).toEqual([
+      { model: CLOUD_MODEL, reasoningEffort: null, runTarget: IN_CLOUD },
+    ]);
+    expect(result.current.getRunTarget()).toEqual(IN_CLOUD);
+  },
+);
+
+test("a new chat opened on a read from before its settings changed starts where the new read says", async () => {
+  serve({ computers: codexReady });
+  const { result, queryClient, queryKey } = renderNewChat(
+    startsOn(CODEX, "available"),
+  );
+  outdateFirstRead({ queryClient });
+  await waitFor(() => expect(result.current.runTarget).toEqual(CODEX));
+
+  act(() => {
+    queryClient.setQueryData(queryKey, startsOn(IN_CLOUD, "available"));
+  });
+  await waitFor(() => expect(result.current.runTarget).toEqual(IN_CLOUD));
+  expect(result.current.getRunTarget()).toEqual(IN_CLOUD);
+
+  // Read anew, it stands as any start does.
+  act(() => {
+    queryClient.setQueryData(queryKey, startsOn(CODEX, "available"));
+  });
+  expect(result.current.runTarget).toEqual(IN_CLOUD);
 });
 
 const CODEX_HIGH: ChatLocalRunTarget = { ...CODEX, reasoningEffort: "high" };

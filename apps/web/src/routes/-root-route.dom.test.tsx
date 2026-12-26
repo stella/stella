@@ -18,8 +18,15 @@ for (const [name, value] of Object.entries(BUILD_CONSTANTS)) {
 const originalFetch = globalThis.fetch;
 const { act, cleanup, render, screen, waitFor } =
   await import("@testing-library/react");
-const { createMemoryHistory, createRoute, createRouter, RouterProvider } =
-  await import("@tanstack/react-router");
+const { defaultScheduler, notifyManager } =
+  await import("@tanstack/react-query");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} = await import("@tanstack/react-router");
 const { ApiVersionMismatchReporter } =
   await import("@/components/api-version-mismatch-refresh");
 const { selectLang, useI18nStore } = await import("@/i18n/i18n-store");
@@ -34,11 +41,15 @@ const { createRouteErrorLifecycleController } =
   await import("@/lib/analytics/route-error-lifecycle");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { Route: rootRoute } = await import("@/routes/__root");
+const { Route: protectedRoute } = await import("@/routes/_protected");
 
 initializeBrowserPresentationPrefs(
   defaultPresentationPrefs,
   createTestPresentationPrefsSync(),
 );
+
+// Reads tell their observers in the same task, so a flush sees all of it.
+notifyManager.setScheduler(queueMicrotask);
 
 const clients: ReturnType<typeof createAppQueryClient>[] = [];
 afterEach(() => {
@@ -47,9 +58,11 @@ afterEach(() => {
   for (const client of clients.splice(0)) {
     client.clear();
   }
-  globalThis.fetch = originalFetch;
 });
 afterAll(async () => {
+  // Not after each test: a closed page may still ask for its session once.
+  globalThis.fetch = originalFetch;
+  notifyManager.setScheduler(defaultScheduler);
   for (const name of Object.keys(BUILD_CONSTANTS)) {
     Reflect.deleteProperty(globalThis, name);
   }
@@ -80,6 +93,7 @@ const next = createRoute({
 /** Opens `path` in the real app root, for a visitor, against `serverVersion`. */
 const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
   let healthReads = 0;
+  const healthAnswer = Promise.withResolvers<undefined>();
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request) => {
       const { pathname } = new URL(
@@ -88,6 +102,7 @@ const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
       );
       if (pathname === "/health") {
         healthReads += 1;
+        await healthAnswer.promise;
         return Response.json({ status: "ok", version: serverVersion });
       }
       if (pathname === "/api/auth/get-session") {
@@ -117,7 +132,14 @@ const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
     render(<RouterProvider router={router} />, { container: document });
   });
   return {
-    healthReads: () => healthReads,
+    /** The server names its version, and React runs what follows from it. */
+    readServerVersion: async () => {
+      await waitFor(() => expect(healthReads).toBe(1));
+      await act(async () => {
+        healthAnswer.resolve(undefined);
+        await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      });
+    },
     openNextPage: async () => {
       await act(async () => {
         await router.navigate({ href: "/next" });
@@ -126,6 +148,38 @@ const openApp = async (path: string, serverVersion = INSTALLED_VERSION) => {
     },
   };
 };
+
+test.each([
+  { path: "/law", onServer: true },
+  { path: "/law/cases", onServer: true },
+  { path: "/law/cze/cases/court/2026-01-01/slug", onServer: true },
+  { path: "/auth", onServer: false },
+  { path: "/workspaces/workspace-id", onServer: false },
+  { path: "/", onServer: false },
+])(
+  "the content of $path is drawn on the server: $onServer",
+  async ({ path, onServer }) => {
+    const { ssr } = rootRoute.options;
+    if (typeof ssr !== "function") {
+      throw new TypeError("The root decides per address.");
+    }
+    const { latestLocation } = createRouter({
+      history: createMemoryHistory({ initialEntries: [path] }),
+      routeTree: createRootRoute(),
+    });
+    const drawn = await ssr({
+      location: latestLocation,
+      matches: [],
+      params: { status: "success", value: {} },
+      search: { status: "success", value: {} },
+    });
+    expect(drawn).toBe(onServer);
+  },
+);
+
+test("a member's pages are never drawn on the server", () => {
+  expect(protectedRoute.options.ssr).toBe(false);
+});
 
 test.each([
   { server: "a newer server", serverVersion: "1.3.0", reloads: 1 },
@@ -138,13 +192,13 @@ test.each([
     );
     const app = await openApp("/first", serverVersion);
     await screen.findByText(FIRST_PAGE);
-    await waitFor(() => expect(app.healthReads()).toBe(1));
+    await app.readServerVersion();
     expect(reload).not.toHaveBeenCalled();
 
     // The next page has no reporter of its own: the root remembers.
     await app.openNextPage();
 
-    expect(reload).toHaveBeenCalledTimes(reloads);
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(reloads));
   },
 );
 

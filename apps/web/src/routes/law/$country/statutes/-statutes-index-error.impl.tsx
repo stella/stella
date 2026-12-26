@@ -15,11 +15,9 @@ import {
   activeStatuteFilterCount,
   withStatuteFilter,
 } from "@/features/statutes/statute-filters.logic";
-import {
-  changeStatutesIndexQuery,
-  STATUTE_MAX_QUERY_LENGTH,
-} from "@/features/statutes/statute-index-search.logic";
-import type { StatutesIndexSearch } from "@/features/statutes/statute-index-search.logic";
+import { changeStatutesIndexQuery } from "@/features/statutes/statute-index-search.logic";
+import { STATUTE_MAX_QUERY_LENGTH } from "@/features/statutes/statute-index-search.schema";
+import type { StatutesIndexSearch } from "@/features/statutes/statute-index-search.schema";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -61,7 +59,7 @@ export const PublicStatutesIndexError = ({ error }: ErrorComponentProps) => {
   };
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
       <h1 className="sr-only">{t("statutes.title")}</h1>
       <QuerySuspenseBoundary
         area="statutes-index-error-search"
@@ -122,6 +120,6 @@ export const PublicStatutesIndexError = ({ error }: ErrorComponentProps) => {
           );
         }}
       />
-    </main>
+    </div>
   );
 };

@@ -55,7 +55,7 @@ type CapturedBrowserEvent = {
 };
 
 type PostHogInitOptions = {
-  __extensionClasses: Record<string, unknown>;
+  extensionClasses: Record<string, unknown>;
   advanced_disable_feature_flags: boolean;
   advanced_disable_flags: boolean;
   autocapture: boolean;
@@ -491,9 +491,9 @@ describe("PostHog browser analytics adapter", () => {
   test("loads only the exception capture and web vitals extensions", () => {
     createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" });
 
-    expect(
-      Object.keys(initOptions?.__extensionClasses ?? {}).toSorted(),
-    ).toEqual(["exceptionObserver", "exceptions", "webVitalsAutocapture"]);
+    expect(Object.keys(initOptions?.extensionClasses ?? {}).toSorted()).toEqual(
+      ["exceptionObserver", "exceptions", "webVitalsAutocapture"],
+    );
   });
 
   test("sends an uncaught error raw and unowned, as the SDK's autocapture does", () => {

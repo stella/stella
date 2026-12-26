@@ -16,13 +16,22 @@ import {
 
 let testDb: TestDatabase;
 const ids = createTestIds();
+let restore: () => Promise<void>;
 
 beforeAll(async () => {
   testDb = await getTestDb();
   await setupRlsTestData(testDb, ids);
+  await testDb.$client.exec(
+    `CREATE TABLE seeded_rows_keyless (note text);
+     INSERT INTO seeded_rows_keyless VALUES ('equal'), ('equal')`,
+  );
+  restore = await captureSeededRows(testDb);
 });
 
-afterAll(releaseTestDb);
+afterAll(async () => {
+  await testDb.$client.exec("DROP TABLE seeded_rows_keyless");
+  await releaseTestDb();
+});
 
 /** Every public table's rows as one digest per table. */
 const rowDigests = async () => {
@@ -42,9 +51,75 @@ const rowDigests = async () => {
   return digests;
 };
 
+const sequencePositions = async () => {
+  const { rows } = await testDb.$client.query<{
+    name: string;
+    position: string | null;
+  }>(
+    `SELECT sequencename AS name, last_value::text AS position FROM pg_sequences
+     WHERE schemaname = 'public' ORDER BY name`,
+  );
+  return rows;
+};
+
+test("restores equal rows of a table without a primary key", async () => {
+  const noteCount = async () => {
+    const { rows } = await testDb.$client.query<{ notes: number }>(
+      "SELECT count(*)::int AS notes FROM seeded_rows_keyless",
+    );
+    return rows;
+  };
+  await testDb.$client.exec(
+    `DELETE FROM seeded_rows_keyless
+     WHERE ctid = (SELECT min(ctid) FROM seeded_rows_keyless)`,
+  );
+  expect(await noteCount()).toEqual([{ notes: 1 }]);
+
+  await restore();
+
+  expect(await noteCount()).toEqual([{ notes: 2 }]);
+});
+
+test("leaves a row it does not have to restore in place", async () => {
+  const placeOf = async () => {
+    const { rows } = await testDb.$client.query<{ place: string }>(
+      `SELECT ctid::text || ':' || xmin::text AS place FROM workspaces WHERE id = $1`,
+      [ids.wsB1],
+    );
+    return rows;
+  };
+  const before = await placeOf();
+  expect(before).toHaveLength(1);
+  await testDb
+    .update(workspaces)
+    .set({ name: "Renamed" })
+    .where(eq(workspaces.id, ids.wsA1));
+
+  await restore();
+
+  expect(await placeOf()).toEqual(before);
+});
+
+test("restores where every sequence stood, used or not", async () => {
+  const seeded = await sequencePositions();
+  expect(seeded.length).toBeGreaterThan(0);
+
+  for (let round = 0; round < 2; round += 1) {
+    await testDb.$client.exec(
+      `SELECT setval(format('%I.%I', schemaname, sequencename)::regclass,
+         coalesce(last_value, start_value) + 20000)
+       FROM pg_sequences WHERE schemaname = 'public'`,
+    );
+    expect(await sequencePositions()).not.toEqual(seeded);
+
+    await restore();
+
+    expect(await sequencePositions()).toEqual(seeded);
+  }
+});
+
 test("restores inserted, updated, deleted and cascaded rows, every time", async () => {
   const seeded = await rowDigests();
-  const restore = await captureSeededRows(testDb);
 
   for (let round = 0; round < 2; round += 1) {
     await testDb.insert(user).values({

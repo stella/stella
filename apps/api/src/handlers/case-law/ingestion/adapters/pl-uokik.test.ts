@@ -1631,12 +1631,13 @@ describe("replaying a stored envelope", () => {
 
   test("replays the ordered decision PDFs to the ingestion fixed point without fetching", async () => {
     const entry = entryOf(await capturedEntries(), WITH_RULINGS);
-    const bytes = await pdfBytes();
-    const secondBytes = new Uint8Array(
-      await Bun.file(
-        new URL("pl-uokik-ruling-vi-aca-527-08.pdf", PARSER_FIXTURES),
-      ).arrayBuffer(),
-    );
+    // One page each: the replays below read both files many times.
+    const fileBytes = async (name: string) =>
+      new Uint8Array(
+        await Bun.file(new URL(name, PARSER_FIXTURES)).arrayBuffer(),
+      );
+    const bytes = await fileBytes("pl-uokik-ruling-iii-sk-17-09.pdf");
+    const secondBytes = await fileBytes("pl-uokik-ruling-vi-aca-527-08.pdf");
     expect(legacySha256Hex(bytes)).not.toBe(legacySha256Hex(secondBytes));
     const $ = load(await pageOf(WITH_RULINGS));
     const decisionCell = $("tr")

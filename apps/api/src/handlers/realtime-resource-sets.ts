@@ -94,6 +94,11 @@ export const templateRecipeRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.TEMPLATE_RECIPE,
 );
 
+/** A matter's messages, what was refused and the address it receives them at. */
+export const correspondenceRealtimeUpdates = workspaceResourceSetUpdates(
+  RESOURCE_TYPE.CORRESPONDENCE,
+);
+
 export const documentVersionRealtimeUpdates = workspaceResourceSetUpdates([
   RESOURCE_TYPE.ENTITY,
   RESOURCE_TYPE.ENTITY_VERSION,
