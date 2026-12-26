@@ -34,3 +34,5 @@ export const announceChatCommentsChange = ({
     }
   }, "chat-comments.announce");
 };
+
+export type AnnounceChatCommentsChange = typeof announceChatCommentsChange;

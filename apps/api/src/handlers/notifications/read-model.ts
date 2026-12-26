@@ -1,7 +1,6 @@
 import type { SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
-import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import type {
   DocumentCommentRef,
   NotificationEntityType,
@@ -59,9 +58,10 @@ type NotificationEvent = {
   /** The item's newest event. Marking it read reads the earlier ones with it. */
   id: SafeId<"notification">;
   /**
-   * What the row says happened, with `metadata`: the item's newest event, or
-   * its newest unread mention of the reader, which outranks the rest. An
-   * unavailable item has no metadata.
+   * What the row says happened, with `metadata`, and where it opens, with
+   * `commentId` and `documentComment`: always those of one event. It is the
+   * newest unread mention of the reader, else the newest unread event, else
+   * the newest event. An unavailable item says and leads to nothing.
    */
   kind: NotificationKind;
   metadata: NotificationMetadataValue;
@@ -72,10 +72,7 @@ type NotificationEvent = {
    * and for a pointer whose matter has since been deleted.
    */
   workspaceId: SafeId<"workspace"> | null;
-  /**
-   * The comment the item opens at, a task's or a chat's: the newest unread one,
-   * else the newest event's.
-   */
+  /** The comment that event is about, a task's or a chat's; null opens the item. */
   commentId: SafeId<"comment"> | null;
   /** The same for a document, whose comments are in its file. */
   documentComment: DocumentCommentRef | null;
@@ -92,14 +89,16 @@ export type NotificationListItem = NotificationEvent & {
   unreadEventCount: number;
 };
 
-/** What the unread events of an item add to its newest one. */
+/** What a row says and where it opens: one event, never parts of two. */
+type ToldNotificationEvent = Pick<
+  NotificationEvent,
+  "commentId" | "documentComment" | "kind" | "metadata"
+>;
+
+/** What is unread in an item, and the one of it the row tells of. */
 export type UnreadNotificationEvents = {
   count: number;
-  /** The newest unread comment, in whichever of the two its item has. */
-  commentId: SafeId<"comment"> | null;
-  documentComment: DocumentCommentRef | null;
-  /** The metadata of the newest unread mention, null when there is none. */
-  mentionMetadata: NotificationMetadataValue | null;
+  told: ToldNotificationEvent;
 };
 
 type NewestNotificationEvent = Omit<
@@ -131,16 +130,16 @@ export const toNotificationListItem = (
       unreadEventCount: unread === undefined ? 0 : 1,
     };
   }
-  const mention = unread?.mentionMetadata ?? null;
+  const { commentId, documentComment, kind, metadata } = unread?.told ?? newest;
   return {
     id: newest.id,
-    kind: mention === null ? newest.kind : NOTIFICATION_KIND.MENTION,
-    metadata: mention ?? newest.metadata,
+    kind,
+    metadata,
     entityType: newest.entityType,
     entityId: newest.entityId,
     workspaceId: newest.workspaceId,
-    commentId: unread?.commentId ?? newest.commentId,
-    documentComment: unread?.documentComment ?? newest.documentComment,
+    commentId,
+    documentComment,
     readAt:
       unread === undefined ? (newest.readAt?.toISOString() ?? null) : null,
     createdAt: newest.createdAt.toISOString(),

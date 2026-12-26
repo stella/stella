@@ -396,6 +396,7 @@ import {
 } from "@/api/lib/chat/active-draft-context";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { announceChatCommentsChange } from "@/api/lib/chat/comment-announcement";
+import type { AnnounceChatCommentsChange } from "@/api/lib/chat/comment-announcement";
 import { isReadyGeneratedDocumentDraft } from "@/api/lib/chat/created-draft";
 import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
 import {
@@ -1595,6 +1596,7 @@ type AcceptIncomingTurnOptions = {
   threadSettings: SendThreadSettings;
   validationThreadState: ThreadValidationState;
   workspaceId: SafeId<"workspace"> | null;
+  announceCommentsChange: AnnounceChatCommentsChange;
   flushSearchRepairs: FlushChatSearchRepairs;
   /** The member's command the request carries, its receipt already read. */
   command: ChatCommand | undefined;
@@ -1694,6 +1696,7 @@ const acceptIncomingTurn = async ({
   userId,
   validationThreadState,
   workspaceId,
+  announceCommentsChange,
   flushSearchRepairs,
   command,
 }: AcceptIncomingTurnOptions) =>
@@ -2033,7 +2036,7 @@ const acceptIncomingTurn = async ({
       ({ execution: turnExecution, superseded } = accepted.value);
       if (deleteMessageIdsBeforeLatest.length > 0) {
         // People's comments on them stay, and stand elsewhere now.
-        announceChatCommentsChange({
+        announceCommentsChange({
           organizationId,
           threadId: body.threadId,
           userId,
@@ -2632,6 +2635,7 @@ export type SendMessageDependencies = {
   startAdmission?: typeof startExecutionAdmission;
   compactMessagesForContext: typeof compactMessagesForContext;
   createRefRegistry: typeof createChatRefRegistry;
+  announceCommentsChange: AnnounceChatCommentsChange;
   flushSearchRepairs: FlushChatSearchRepairs;
   loadExternalMcpTools: typeof loadExternalMcpToolsForUser;
   loadWebSearchProviders: typeof loadWebSearchProvidersForOrg;
@@ -2664,6 +2668,7 @@ export type SendMessageDependencies = {
 export const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: announceChatCommentsChange,
   flushSearchRepairs: flushChatThreadSearchRepairs,
   loadExternalMcpTools: loadExternalMcpToolsForUser,
   loadWebSearchProviders: loadWebSearchProvidersForOrg,
@@ -3517,6 +3522,7 @@ export const createSendMessage = (
           userId: user.id,
           validationThreadState,
           workspaceId,
+          announceCommentsChange: dependencies.announceCommentsChange,
           flushSearchRepairs: dependencies.flushSearchRepairs,
           command,
           answerAgain,

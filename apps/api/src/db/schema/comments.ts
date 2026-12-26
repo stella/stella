@@ -112,6 +112,12 @@ export const comments = p.pgTable(
   ],
 );
 
+/** What the request role may change of a written comment. */
+export const COMMENT_UPDATE_COLUMNS = [
+  comments.body,
+  comments.editedAt,
+] as const;
+
 /**
  * One person named in a comment, and where: `body` from `start` to `end`
  * (UTF-16 offsets) is the written `@Name`. The row names the person by id, so

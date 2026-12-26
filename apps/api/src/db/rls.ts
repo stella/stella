@@ -758,36 +758,61 @@ const threadCommentMentionCheck = sql`(
   )
 )`;
 
-/** The rows of no matter, for whoever `check` lets read their thread. */
-const threadRowPolicies = (tableName: string, check: SQL) => [
+// Written by whoever reads the thread, whatever their role in it, and only as
+// their own: the author is named here as well as in the restrictive policies
+// below, so this clause alone never admits another's comment. Which thread,
+// message and author a written comment has never changes: the role may update
+// only its words (`COMMENT_UPDATE_COLUMNS`).
+const threadCommentWriteCheck = sql`(${commentAuthorCheck} AND ${threadCommentCheck})`;
+
+type ThreadRowPoliciesOptions = {
+  tableName: string;
+  read: SQL;
+  write: SQL;
+};
+
+/** The rows of no matter, for whoever reads their thread. */
+const threadRowPolicies = ({
+  tableName,
+  read,
+  write,
+}: ThreadRowPoliciesOptions) => [
   p.pgPolicy(`${tableName}_thread_select`, {
     for: "select",
     to: stella,
-    using: check,
+    using: read,
   }),
   p.pgPolicy(`${tableName}_thread_insert`, {
     for: "insert",
     to: stella,
-    withCheck: check,
+    withCheck: write,
   }),
   p.pgPolicy(`${tableName}_thread_update`, {
     for: "update",
     to: stella,
-    using: check,
-    withCheck: check,
+    using: write,
+    withCheck: write,
   }),
   p.pgPolicy(`${tableName}_thread_delete`, {
     for: "delete",
     to: stella,
-    using: check,
+    using: write,
   }),
 ];
 
 export const threadCommentPolicies = () =>
-  threadRowPolicies("comments", threadCommentCheck);
+  threadRowPolicies({
+    tableName: "comments",
+    read: threadCommentCheck,
+    write: threadCommentWriteCheck,
+  });
 
 export const threadCommentMentionPolicies = () =>
-  threadRowPolicies("comment_mentions", threadCommentMentionCheck);
+  threadRowPolicies({
+    tableName: "comment_mentions",
+    read: threadCommentMentionCheck,
+    write: threadCommentMentionCheck,
+  });
 
 /**
  * Beside the workspace policies, which let everyone who can open the matter

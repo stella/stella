@@ -30,7 +30,7 @@ export const commentParts = <TUserId extends string>({
 }: CommentContent<TUserId>): WrittenCommentPart<TUserId>[] => {
   const parts: WrittenCommentPart<TUserId>[] = [];
   let read = 0;
-  for (const { end, start, userId } of mentions.toSorted(
+  for (const { end, start, userId } of [...mentions].sort(
     (left, right) => left.start - right.start,
   )) {
     if (start > read) {

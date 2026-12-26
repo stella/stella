@@ -521,6 +521,8 @@ export const createApprovalHarness = ({
       await race?.();
       return await startExecutionAdmission(options);
     },
+    // Its readers are read from the shared pools, and nobody listens here.
+    announceCommentsChange: () => undefined,
     flushSearchRepairs: async () => await Promise.resolve(undefined),
     // A new thread's title is generated in the cloud, not on a computer.
     titleCompletionDeps: cloudOnlyCompletionDeps,
