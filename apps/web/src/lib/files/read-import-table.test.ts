@@ -22,7 +22,9 @@ test("preserves multiline fields, quoted separators, Unicode and leading zeroes"
     ["Å\nB", "001"],
   ]);
   expect(
-    await readImportTable(new File(["Name\tRef\nX\t0"], "export.TSV")),
+    (
+      await readImportTable(new File(["Name\tRef\nX\t0"], "export.TSV"))
+    ).unwrap(),
   ).toEqual([
     ["Name", "Ref"],
     ["X", "0"],

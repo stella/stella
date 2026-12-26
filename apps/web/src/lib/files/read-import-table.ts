@@ -286,11 +286,15 @@ export const readImportTableWithRows = async (file: File) => {
     ? Result.err(table.value)
     : Result.ok(table.value);
 };
-export const readImportTable = async (file: File) =>
-  (await readImportTableWithRows(file)).map(({ headers, rows }) => [
-    headers,
-    ...rows,
-  ]);
+export const readImportTable = async (
+  file: File,
+): Promise<Result<string[][], unknown>> => {
+  const table = await readImportTableWithRows(file);
+  if (table.isErr()) {
+    return Result.err(table.error);
+  }
+  return Result.ok([table.value.headers, ...table.value.rows]);
+};
 
 const alignCell = (values: string[], cell: XmlElement) => {
   const ref = cell.attributes?.["r"];

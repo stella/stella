@@ -213,13 +213,11 @@ test("files-bar mode shows Upload files and SharePoint import beside Add when Sh
 
 test("the data room preview shows relative paths before upload", async () => {
   await mount({ sharepoint: "absent", toolbarMode: "files-bar" });
-  fireEvent.click(
-    await screen.findByRole("button", {
-      name: roomMessages.dataRoomImport.title,
-    }),
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: roomMessages.dataRoomImport.title }),
   );
-  fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.folder }),
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: messages.common.folder }),
   );
   const picker = document.querySelector('input[type="file"]');
   if (!picker) {

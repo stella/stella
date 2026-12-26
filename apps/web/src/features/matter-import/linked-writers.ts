@@ -150,7 +150,7 @@ const createDraft = async (
         return existing.lines.length === 1 &&
           first?.description === line.description &&
           first.unitPrice === line.amountMinor &&
-          /^1(?:\.0+)?$/u.test(String(first.quantity)) &&
+          /^1(?:\.0+)?$/u.test(first.quantity) &&
           (first.exemptionReason ?? undefined) === line.exemptionReason &&
           first.vatRateBps === line.vatRateBps &&
           first.vatTreatment === line.vatTreatment
@@ -398,5 +398,8 @@ const submitRecord = async (
         return panic("Document import requires a durable upload checkpoint");
       }
       return await uploadDocument(record, request, checkpoint);
+    default:
+      record satisfies never;
+      return panic("Unknown linked record type");
   }
 };

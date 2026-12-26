@@ -357,6 +357,18 @@ test("scoped upload versions succeed with SELECT-only organization privileges", 
 });
 
 describe("numbering paths preserve issued stamps across counter state", () => {
+  // Check uniqueness across the whole scenario set, even when tests run in shuffled order.
+  afterAll(async () => {
+    const versions = await testDb
+      .select({ stamp: entityVersions.stamp })
+      .from(entityVersions)
+      .where(inArray(entityVersions.workspaceId, createdWorkspaceIds));
+    const stamps = versions.flatMap(({ stamp }) =>
+      stamp === null ? [] : [stamp],
+    );
+    expect(stamps.length).toBeGreaterThan(0);
+    expect(new Set(stamps).size).toBe(stamps.length);
+  });
   test.each(cases.map((scenario, index) => ({ scenario, index })))(
     "real numbering paths: %j",
     async ({ scenario, index }) => {
@@ -727,18 +739,6 @@ test("matter creation skips an already numbered reference candidate", async () =
       ),
     );
   expect(ledger?.lastValue).toBe(5);
-});
-
-test("every full stamp issued in the organization is unique", async () => {
-  const versions = await testDb
-    .select({ stamp: entityVersions.stamp })
-    .from(entityVersions)
-    .where(inArray(entityVersions.workspaceId, createdWorkspaceIds));
-  const stamps = versions.flatMap(({ stamp }) =>
-    stamp === null ? [] : [stamp],
-  );
-  expect(stamps.length).toBeGreaterThan(0);
-  expect(new Set(stamps).size).toBe(stamps.length);
 });
 
 test.each([

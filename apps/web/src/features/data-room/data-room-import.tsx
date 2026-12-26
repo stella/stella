@@ -89,9 +89,10 @@ const ImportDialog = ({ workspaceId, parentId, disabled }: Props) => {
             onCancel={() => setOpen(false)}
             onImport={(tree) => {
               detached(
-                once.run(async () => {
+                once.runSettled((settled) => {
                   upload({ tree, parentId });
                   setOpen(false);
+                  settled();
                 }),
                 "room.upload",
               );

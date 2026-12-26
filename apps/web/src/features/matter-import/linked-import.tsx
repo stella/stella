@@ -43,6 +43,7 @@ import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 
 import { planLinkedRecords, runLinkedRecords } from "./linked-records";
 import type { LinkedPlan } from "./linked-records";
+import { writeLinkedRecord } from "./linked-writers";
 import { matterImportCatalog } from "./matter-import-catalog";
 
 const save = (data: unknown, name: string) =>
@@ -204,7 +205,6 @@ const Sources = ({
   );
 };
 
-const loadWriters = async () => await import("./linked-writers");
 const LinkedBody = ({
   running,
   setRunning,
@@ -279,7 +279,6 @@ const LinkedBody = ({
     const completed = await runLinkedRecords(
       plan,
       async (record, key, checkpoint) => {
-        const { writeLinkedRecord } = await loadWriters();
         controller.signal.throwIfAborted();
         const submit = resourceMutation({
           mutation: "importLinkedRecord",
@@ -412,11 +411,7 @@ const Plan = ({
           <Button onClick={stop}>{common("cancel")}</Button>
         ) : (
           completed < plan.steps.length && (
-            <Button
-              onClick={() => {
-                detached(start(), "matter-import.start");
-              }}
-            >
+            <Button onClick={start}>
               {matter("matterImport.start", {
                 count: plan.steps.length - completed,
               })}
