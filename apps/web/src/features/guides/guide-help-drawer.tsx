@@ -286,7 +286,7 @@ export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
           {t("common.documentation")}
         </Button>
       </div>
-      <div className="border-border flex flex-wrap justify-center gap-2 border-t pt-2">
+      <div className="border-border flex flex-col items-center gap-2 border-t pt-2">
         <Button
           onClick={() => {
             onLeave();

@@ -7,18 +7,6 @@ GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
 // Assertions compare strings, never DOM nodes: a failing match on a node makes
 // the runner print the whole document graph.
 
-// The organization practises nowhere yet.
-const originalFetch = globalThis.fetch;
-globalThis.fetch = Object.assign(
-  async (input: string | URL | Request, init?: RequestInit) => {
-    const { pathname } = new URL(new Request(input, init).url);
-    return pathname.endsWith("/organization-settings")
-      ? Response.json({ practiceJurisdictions: [] })
-      : await originalFetch(input, init);
-  },
-  { preconnect: originalFetch.preconnect },
-);
-
 const testing = await import("@testing-library/react");
 const { useState } = await import("react");
 const { QueryClient, QueryClientProvider } =
@@ -36,7 +24,6 @@ afterEach(() => {
   testing.cleanup();
 });
 afterAll(async () => {
-  globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
 

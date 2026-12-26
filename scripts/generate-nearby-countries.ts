@@ -36,11 +36,12 @@ const OUTPUT_PATH = path.join(
 );
 
 const readPackaged = async <TSchema extends v.GenericSchema>(
-  specifier: string,
+  url: string,
   schema: TSchema,
 ) => {
-  const file = fileURLToPath(import.meta.resolve(specifier));
-  const contents: unknown = JSON.parse(await readFile(file, "utf-8"));
+  const contents: unknown = JSON.parse(
+    await readFile(fileURLToPath(url), "utf-8"),
+  );
   return v.parse(schema, contents);
 };
 
@@ -49,7 +50,7 @@ const pairSchema = v.tuple([v.number(), v.number()]);
 const namedSchema = v.object({ name: v.string() });
 
 const worldAtlas = await readPackaged(
-  "world-atlas/countries-10m.json",
+  import.meta.resolve("world-atlas/countries-10m.json"),
   v.object({
     transform: v.object({ scale: pairSchema, translate: pairSchema }),
     arcs: v.array(v.array(pairSchema)),
@@ -77,7 +78,7 @@ const worldAtlas = await readPackaged(
 );
 const { codeMappings } = (
   await readPackaged(
-    "cldr-core/supplemental/codeMappings.json",
+    import.meta.resolve("cldr-core/supplemental/codeMappings.json"),
     v.object({
       supplemental: v.object({
         codeMappings: v.record(
@@ -90,7 +91,7 @@ const { codeMappings } = (
 ).supplemental;
 const { territoryContainment } = (
   await readPackaged(
-    "cldr-core/supplemental/territoryContainment.json",
+    import.meta.resolve("cldr-core/supplemental/territoryContainment.json"),
     v.object({
       supplemental: v.object({
         territoryContainment: v.record(
@@ -103,7 +104,7 @@ const { territoryContainment } = (
 ).supplemental;
 const { territoryInfo } = (
   await readPackaged(
-    "cldr-core/supplemental/territoryInfo.json",
+    import.meta.resolve("cldr-core/supplemental/territoryInfo.json"),
     v.object({
       supplemental: v.object({
         territoryInfo: v.record(
@@ -125,7 +126,7 @@ const { territoryInfo } = (
 ).supplemental;
 const { languageMatch } = (
   await readPackaged(
-    "cldr-core/supplemental/languageMatching.json",
+    import.meta.resolve("cldr-core/supplemental/languageMatching.json"),
     v.object({
       supplemental: v.object({
         languageMatching: v.object({

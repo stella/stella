@@ -37,7 +37,7 @@ import { DatePickerPopover } from "@/components/date-picker-popover";
 import { SearchFindsRest } from "@/components/search-finds-rest";
 import { useBrowserRegion } from "@/hooks/use-browser-region";
 import { useLikelyFirst } from "@/hooks/use-likely-first";
-import { usePracticeJurisdictions } from "@/hooks/use-practice-jurisdictions";
+import { useKnownPracticeJurisdictions } from "@/hooks/use-practice-jurisdictions";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { likelyCountries } from "@/i18n/likely-countries.logic";
 import { createCountryOptions } from "@/lib/jurisdictions";
@@ -72,7 +72,7 @@ export const PersonDetailsFields = ({
       : null;
   const format = useFormatter();
   const locale = useFormattingLocale();
-  const practiceJurisdictions = usePracticeJurisdictions();
+  const practiceJurisdictions = useKnownPracticeJurisdictions();
   const browserRegion = useBrowserRegion();
   const [open, setOpen] = useState(false);
   const nationalityPicker = picker?.("nationalities") ?? {

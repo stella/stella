@@ -11,7 +11,7 @@ import {
 } from "@stll/ui/combobox";
 
 import { SearchFindsRest } from "@/components/search-finds-rest";
-import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
+import { useKnownReadingLanguages } from "@/features/case-law/reading-languages";
 import { useLikelyFirst } from "@/hooks/use-likely-first";
 import { languagePickerTag } from "@/i18n/language-picker-options.logic";
 
@@ -62,7 +62,7 @@ export const LanguageCombobox = <T extends LanguageOption>({
   value,
 }: LanguageComboboxProps<T>) => {
   const t = useTranslations();
-  const readingLanguages = useCaseLawReadingLanguages();
+  const readingLanguages = useKnownReadingLanguages();
   // One language can stand for several options: English is both the British
   // and the American one where a translation is ordered.
   const base = (code: string) => (toLanguageCode(code) ?? code).toLowerCase();

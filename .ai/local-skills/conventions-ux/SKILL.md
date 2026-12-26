@@ -195,7 +195,7 @@ first level they take in at a glance, and it is short.
   sees Slovakia, Poland, Germany and Austria, not Afghanistan and Åland
   Islands. The alphabet is right when people look up a name they know in a
   list of their own things (members, contacts). [test:
-  apps/web/src/lib/likely-first.logic.test.ts,
+  apps/web/src/i18n/likely-first.logic.test.ts,
   apps/web/src/features/organization/components/jurisdiction-picker.dom.test.tsx]
 - **The same place has one name.** The breadcrumb, the menu entry and the page
   title use the same word. [test:

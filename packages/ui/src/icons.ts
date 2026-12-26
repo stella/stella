@@ -246,7 +246,6 @@ export {
   FilterIcon,
   FilterXIcon,
   FlagIcon,
-  FlaskConicalIcon,
   FoldHorizontalIcon,
   FolderIcon,
   FolderInputIcon,

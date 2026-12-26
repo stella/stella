@@ -1,6 +1,9 @@
 import { caseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 
-import { usePracticeJurisdictions } from "@/hooks/use-practice-jurisdictions";
+import {
+  useKnownPracticeJurisdictions,
+  usePracticeJurisdictions,
+} from "@/hooks/use-practice-jurisdictions";
 import { getMessageLocale } from "@/i18n/i18n-store";
 import { useMessageLocale } from "@/i18n/message-locale";
 
@@ -27,3 +30,11 @@ export const useCaseLawReadingLanguages = (): readonly string[] => {
     practiceJurisdictions,
   });
 };
+
+/** The same languages from what the page knows already, asking the server for
+ *  nothing (`useKnownPracticeJurisdictions`). */
+export const useKnownReadingLanguages = (): readonly string[] =>
+  caseLawReadingLanguages({
+    callerLanguage: useMessageLocale(),
+    practiceJurisdictions: useKnownPracticeJurisdictions(),
+  });
