@@ -261,6 +261,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   "document-mark": noNative("file format artwork drawn as SVG"),
   "document-mark-artwork": notComponent("the file marks' drawing"),
   "document-identity-badge.logic": notComponent("badge formatting helpers"),
+  "duration-field": noNative(
+    "no native control takes a duration; the text input inside is Input's",
+  ),
   "editable-target": notComponent("tells a field a person writes in"),
   effects: notComponent("the sanctioned React effect hooks"),
   "effects-dom": notComponent("hooks that keep state observed from the DOM"),
@@ -826,6 +829,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
     "a web review badge the app does not show",
   ),
   "document-mark": renderer("DocumentMark from @stll/ui/document-mark", []),
+  "duration-field": webOnly("the app has no form that takes a duration"),
   "entity-actions": webOnly(
     "a phone opens an object's actions through the platform (expo-router Link.Menu) or a swipe row",
   ),
