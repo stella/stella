@@ -1,0 +1,23 @@
+{
+  "valid": [
+    {
+      "action": "pause",
+      "timerId": "01930d31-0b22-7000-8000-0123456789ab",
+      "target": "stella-timer:pause:01930d31-0b22-7000-8000-0123456789ab"
+    },
+    {
+      "action": "resume",
+      "timerId": "12345678-9abc-4def-8123-456789abcdef",
+      "target": "stella-timer:resume:12345678-9abc-4def-8123-456789abcdef"
+    }
+  ],
+  "invalid": [
+    "stella-timer:pause:t1",
+    "stella-timer:resume:",
+    "other:pause:01930d31-0b22-7000-8000-0123456789ab",
+    "stella-timer:stop:01930d31-0b22-7000-8000-0123456789ab",
+    "stella-timer::pause:01930d31-0b22-7000-8000-0123456789ab",
+    ":stella-timer:pause:01930d31-0b22-7000-8000-0123456789ab",
+    "stella-timer:pause:01930d31-0b22-7000-8000-0123456789ab:extra"
+  ]
+}
