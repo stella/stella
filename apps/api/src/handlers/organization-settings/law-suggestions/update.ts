@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 
 import { organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { lawSuggestionsTurnedOff } from "@/api/lib/agent-skills/law-member-computer-effects";
 import { updateLawSuggestions } from "@/api/lib/agent-skills/law-suggestions";
 import { ownAIKeyRequiredError } from "@/api/lib/ai-config-response";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -52,6 +53,9 @@ const updateLawSuggestionsRoute = createSafeRootHandler(
     );
     switch (outcome.type) {
       case "updated":
+        if (!outcome.enabled) {
+          lawSuggestionsTurnedOff(session.activeOrganizationId);
+        }
         return Result.ok({ enabled: outcome.enabled });
       case "own_key_required":
         return Result.err(ownAIKeyRequiredError());

@@ -1,5 +1,17 @@
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, lte, min, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  min,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { DAY_IN_MS } from "@stll/time";
 
@@ -45,8 +57,8 @@ export type LawMember = {
 type Reader = Pick<SchedulerDb | Transaction, "select">;
 type Writer = Pick<SchedulerDb | Transaction, "update">;
 
-/** Members with a connected computer one try reads at most. */
-const CONNECTED_MEMBERS_PER_TRY = 64;
+/** Members with a connected computer one read returns at most. */
+export const CONNECTED_MEMBERS_PER_READ = 64;
 
 const rowOf = ({ organizationId, userId }: LawMember) =>
   and(eq(members.organizationId, organizationId), eq(members.userId, userId));
@@ -315,19 +327,23 @@ export const readAgreedMembers = async (
 };
 
 /**
- * The members whose connected computer may be asked, in order: the skill's
- * author, then whoever's computer wrote one longest ago. Members who never did
- * change places from try to try, so a page never hides the same ones.
+ * The next members whose connected computer may be asked, in order: the skill's
+ * author, then whoever's computer wrote one longest ago. `asked` names those a
+ * try has looked at before, so no number of them hides the others.
  */
 export const readMembersToAsk = async (
   db: Reader,
   {
     organizationId,
     authorId,
+    asked,
+    limit,
     now,
   }: {
     organizationId: SafeId<"organization">;
     authorId: SafeId<"user">;
+    asked: readonly SafeId<"user">[];
+    limit: number;
     now: Date;
   },
 ): Promise<SafeId<"user">[]> => {
@@ -340,6 +356,7 @@ export const readMembersToAsk = async (
           eq(members.organizationId, organizationId),
           takesRuns(now),
           isFree(now),
+          notInArray(members.userId, [...asked]),
           connectedRunnerExists(db, members),
         ),
       )
@@ -348,7 +365,7 @@ export const readMembersToAsk = async (
         sql`${members.lastRunAt} ASC NULLS FIRST`,
         sql`md5(${members.userId} || ${now.toISOString()}::text)`,
       ),
-    CONNECTED_MEMBERS_PER_TRY,
+    limit,
   );
   return rows.map((row) => brandPersistedUserId(row.userId));
 };
@@ -407,9 +424,48 @@ export const endLawRun = async (
   return ended.length > 0;
 };
 
+/** The runs that write an organization's suggestions now, at most `limit`. */
+export const readRunningLawRuns = async (
+  db: Reader,
+  {
+    organizationId,
+    limit,
+    now,
+  }: { organizationId: SafeId<"organization">; limit: number; now: Date },
+): Promise<{ member: LawMember; runId: string }[]> => {
+  const rows = await readLeading(
+    db
+      .select({ userId: members.userId, runId: members.runningRunId })
+      .from(members)
+      .where(
+        and(
+          eq(members.organizationId, organizationId),
+          isNotNull(members.runningRunId),
+          gt(members.runningUntil, at(now)),
+        ),
+      )
+      .orderBy(members.userId),
+    limit,
+  );
+  return rows.flatMap((row) =>
+    row.runId === null
+      ? []
+      : [
+          {
+            member: {
+              organizationId,
+              userId: brandPersistedUserId(row.userId),
+            },
+            runId: row.runId,
+          },
+        ],
+  );
+};
+
 /**
  * This member's computer can take drafts now: the ones that wait for a
- * computer in their organization are due again. The watch rings them.
+ * computer in their organization are due again, except those a call is on for
+ * or whose failed one is waited out. The watch rings them.
  */
 export const wakeWaitingLawDrafts = async (
   db: Pick<SchedulerDb, "select" | "update">,
@@ -426,7 +482,11 @@ export const wakeWaitingLawDrafts = async (
     .where(
       inArray(
         jobs.signalId,
-        waitingLawDraftsInOrder(db, member.organizationId),
+        waitingLawDraftsInOrder(
+          db,
+          member.organizationId,
+          isNull(jobs.callStartedAt),
+        ),
       ),
     );
 };

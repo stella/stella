@@ -8093,12 +8093,14 @@ export const lockSkillProposal = async (
 
 /**
  * An organization's law suggestions that wait for a computer, for the UPDATE
- * that moves them: locked in one order, two such writers cannot block each
- * other.
+ * that moves them: locked in one order, as `lockLawDraftsInOrder` locks them,
+ * two such writers cannot block each other.
  */
 export const waitingLawDraftsInOrder = (
   tx: Pick<Transaction, "select">,
   organizationId: SafeId<"organization">,
+  /** Which of them; every one by default. */
+  only?: SQL,
 ) =>
   tx
     .select({ signalId: agentSkillLawJobs.signalId })
@@ -8107,11 +8109,26 @@ export const waitingLawDraftsInOrder = (
       and(
         eq(agentSkillLawJobs.organizationId, organizationId),
         isNotNull(agentSkillLawJobs.waitsUntil),
+        only,
       ),
     )
     // SAFETY: the rows stay inside the enclosing UPDATE, which moves all of them.
     // oxlint-disable-next-line require-query-limit/require-query-limit -- the enclosing UPDATE moves every waiting draft; see SAFETY above
     .orderBy(asc(agentSkillLawJobs.signalId))
+    .for("update");
+
+/** Locks up to `limit` law suggestions `predicate` admits, in that order. */
+export const lockLawDraftsInOrder = async (
+  tx: Transaction,
+  predicate: SQL | undefined,
+  limit: number,
+) =>
+  await tx
+    .select({ signalId: agentSkillLawJobs.signalId })
+    .from(agentSkillLawJobs)
+    .where(predicate)
+    .orderBy(asc(agentSkillLawJobs.signalId))
+    .limit(limit)
     .for("update");
 
 /** Keep the existing per-package key shared by replacement, rename and deletion. */

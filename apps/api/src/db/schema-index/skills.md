@@ -166,21 +166,22 @@ agent_skill_law_jobs.citation_id      uuid                not null          skil
 agent_skill_law_jobs.proposal_id      safeUuid            fk,null           skills.ts:652
 agent_skill_law_jobs.run_at           timestamptz         default,not null  skills.ts:656
 agent_skill_law_jobs.attempts         integer             default,not null  skills.ts:657
-agent_skill_law_jobs.waits_until      timestamptz         null              skills.ts:662  Until when a draft waits for a member's computer; null for one that waits for none.
+agent_skill_law_jobs.waits_until      timestamptz         null              skills.ts:663  Until when a draft may wait for a member's computer; null for one that needs none.
+agent_skill_law_jobs.call_started_at  timestamptz         null              skills.ts:668  When the model call of the draft's last try left; null while none did.
 ```
 
-## agent_skill_law_member_settings · `agentSkillLawMemberSettings` · skills.ts:706 · rls
+## agent_skill_law_member_settings · `agentSkillLawMemberSettings` · skills.ts:712 · rls
 
 Whether a member's computer may write an organization's law suggestions.
 
 ```text
-agent_skill_law_member_settings.organization_id  safeOrganizationId  fk,not null       skills.ts:709
-agent_skill_law_member_settings.user_id          text                fk,not null       skills.ts:712
-agent_skill_law_member_settings.answer           text                not null          skills.ts:716
-agent_skill_law_member_settings.answered_at      timestamptz         not null          skills.ts:719
-agent_skill_law_member_settings.paused_until     timestamptz         null              skills.ts:721  Their computer takes none before then; set when the member stops one.
-agent_skill_law_member_settings.last_run_at      timestamptz         null              skills.ts:723  When their computer last began one, for taking turns.
-agent_skill_law_member_settings.running_run_id   uuid                null              skills.ts:728  The run writing one now.
-agent_skill_law_member_settings.running_until    timestamptz         null              skills.ts:730  After this the run is over, whatever became of the process that ran it.
-agent_skill_law_member_settings.updated_at       timestamptz         default,not null  skills.ts:731
+agent_skill_law_member_settings.organization_id  safeOrganizationId  fk,not null       skills.ts:715
+agent_skill_law_member_settings.user_id          text                fk,not null       skills.ts:718
+agent_skill_law_member_settings.answer           text                not null          skills.ts:722
+agent_skill_law_member_settings.answered_at      timestamptz         not null          skills.ts:725
+agent_skill_law_member_settings.paused_until     timestamptz         null              skills.ts:727  Their computer takes none before then; set when the member stops one.
+agent_skill_law_member_settings.last_run_at      timestamptz         null              skills.ts:729  When their computer last began one, for taking turns.
+agent_skill_law_member_settings.running_run_id   uuid                null              skills.ts:734  The run writing one now.
+agent_skill_law_member_settings.running_until    timestamptz         null              skills.ts:736  After this the run is over, whatever became of the process that ran it.
+agent_skill_law_member_settings.updated_at       timestamptz         default,not null  skills.ts:737
 ```
