@@ -45,10 +45,6 @@ import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
-import {
-  finalizedReply,
-  noChangesReply,
-} from "@/api/lib/desktop-edit-responses";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import {
   expiredDocxDraft,
@@ -66,6 +62,10 @@ import {
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { acceptHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
+import {
+  finalizedReply,
+  noChangesReply,
+} from "@/api/lib/entities/desktop-edit-responses";
 import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,

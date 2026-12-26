@@ -20,13 +20,13 @@ import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
 import {
-  finalizedReply,
-  noChangesReply,
-} from "@/api/lib/desktop-edit-responses";
-import {
   expiredDocxDraft,
   liveDesktopEditSessionPredicates,
 } from "@/api/lib/desktop-edit-session-predicates";
+import {
+  finalizedReply,
+  noChangesReply,
+} from "@/api/lib/entities/desktop-edit-responses";
 import {
   createOpaqueToken,
   hashOpaqueToken,

@@ -7,7 +7,7 @@ import {
   checkpointReply,
   finalizedReply,
   noChangesReply,
-} from "@/api/lib/desktop-edit-responses";
+} from "@/api/lib/entities/desktop-edit-responses";
 
 const serialized = async (value: unknown): Promise<unknown> =>
   await Response.json(value).json();

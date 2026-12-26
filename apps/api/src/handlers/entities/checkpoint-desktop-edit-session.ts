@@ -27,7 +27,6 @@ import {
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
 import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
-import { checkpointReply } from "@/api/lib/desktop-edit-responses";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import {
   authorizeDesktopEditCheckpointReplay,
@@ -47,6 +46,7 @@ import {
   recordDraftSuggestions,
 } from "@/api/lib/docx/suggestion-draft";
 import type { DraftSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { checkpointReply } from "@/api/lib/entities/desktop-edit-responses";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
