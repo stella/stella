@@ -55,6 +55,7 @@ import {
   bufferObjectCleanupIntents,
   chatBrowserSiteNotes,
   chatMessages,
+  chatRunOnUserChoices,
   chatSubagentRuns,
   chatThreads,
   citationStyleUserChoices,
@@ -1831,6 +1832,7 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   legalReaderAnnotations,
   savedTimeNarratives,
   billingDraftUserSettings,
+  chatRunOnUserChoices,
   citationStyleUserChoices,
   savedSearches,
   skillBlindTests,
@@ -1877,6 +1879,10 @@ export const deletePersonalRecords = async (
   await tx
     .delete(billingDraftUserSettings)
     .where(eq(billingDraftUserSettings.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(chatRunOnUserChoices)
+    .where(eq(chatRunOnUserChoices.userId, currentUserId));
   // audit: skip - the account deletion request records this erasure
   await tx
     .delete(citationStyleUserChoices)

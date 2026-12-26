@@ -49,6 +49,7 @@ export {
   harnessEventsToChunks,
 } from "./harness/stream-chunks";
 export { listStellaTools } from "./harness/stella-tools";
+export { createDocumentCopies } from "./sidecar/document-copies";
 export { createChunkCoalescer } from "./harness/chunk-coalescer";
 export type {
   BoundHarnessTranscriptOptions,

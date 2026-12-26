@@ -434,6 +434,7 @@ const installFixtureNetwork = () => {
             olderCursor: null,
             reasoningEffort: null,
             runTarget: { kind: "cloud", approvals: "ask" },
+            runTargetSource: "available",
             threadExists: false,
             threadRevision: null,
             usedAnonymization: false,

@@ -28,6 +28,7 @@ export const dockedChatMessagePage = {
   contextMatterIds: [],
   lastActivityAt: fixtureTime,
   threadRevision: null,
+  runTargetSource: "chat" as const,
   threadExists: true,
   usedAnonymization: false,
   webSearchAvailable: false,

@@ -226,6 +226,8 @@ export type ChatSendMessageOptions = {
 export type ChatRouteHandoff = {
   /** Whether the server took the message's turn, once it answered. */
   accepted: Promise<ChatSendAcceptance>;
+  /** The matters the message was sent with, where the surface has a choice. */
+  contextMatterIds: readonly string[] | undefined;
   message: ChatRouteHandoffMessage;
 };
 
@@ -434,10 +436,10 @@ export type ChatRuntime = ChatActivitySession & {
     options?: ChatSendMessageOptions,
   ) => Promise<ChatAnswerDelivery>;
   /**
-   * Why a new answer to an answered question would be held in the place the
-   * surface shows, or null when it may go. Asked before the page rewinds.
+   * Why a new answer to an answered question would be held at `runTarget`, or
+   * null when it may go. Asked before the page rewinds.
    */
-  answerAgainHold: () => ChatRequestError | null;
+  answerAgainHold: (runTarget: ChatRunTarget) => ChatRequestError | null;
   /**
    * Answer the question a local run waits on, or, with `null`, dismiss it:
    * the server then stops the run's turn. A question is answered once.
@@ -3159,8 +3161,7 @@ export const createChatRuntime = ({
     addToolResult: async (result, options) => {
       readQueryResult(await deliverToolResult(result, options));
     },
-    answerAgainHold: () =>
-      answerAgainHoldAt(readContext("queued").getRunTarget(), isCoworked()),
+    answerAgainHold: (runTarget) => answerAgainHoldAt(runTarget, isCoworked()),
     answerAskUser: async ({ output, toolCallId }, options) => {
       const startsTurn = answersAgain(options);
       return await questionAnswers.send({
@@ -3213,6 +3214,8 @@ export const createChatRuntime = ({
       });
     },
     startRouteHandoffMessage: async (message, options) => {
+      // Only read: a start refused below leaves the running turn as it is.
+      const contextMatterIds = readContext("queued").getContextMatterIds?.();
       const { acceptance, answer } = listenForSendAcceptance();
       const started = startClientSend({ acceptance, message, options });
       if (started.status === "not_started") {
@@ -3223,7 +3226,7 @@ export const createChatRuntime = ({
         started.stream.catch(captureRuntimeError),
         "chat-queries.stream",
       );
-      routeHandoff = { accepted, message };
+      routeHandoff = { accepted, contextMatterIds, message };
       return Result.ok(started);
     },
     takeRouteHandoff: () => {

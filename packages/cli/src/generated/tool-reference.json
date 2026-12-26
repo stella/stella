@@ -744,7 +744,7 @@
   {
     "access": "read",
     "command": ["capability", "chat", "messages-list"],
-    "description": "Read the most recent page of a chat thread you own or that is shared with you, together with how you reach it (access: owner, or a share and its role), who wrote each message of a shared thread (authorship), the thread's context matters, model and reasoning-effort settings, anonymization flag, whether web search is available and enabled, and an estimate of the model context the next send would carry. Pass matterId for a matter-scoped thread and omit it for a global one; a scope that contradicts the stored thread is rejected. With allowMissingThread, a thread that does not exist yet returns an empty draft instead of a 404. Page further back with chat.older-messages.list.",
+    "description": "Read the most recent page of a chat thread you own or that is shared with you, together with how you reach it (access: owner, or a share and its role), who wrote each message of a shared thread (authorship), the thread's context matters, model and reasoning-effort settings, anonymization flag, whether web search is available and enabled, and an estimate of the model context the next send would carry. Pass matterId for a matter-scoped thread and omit it for a global one; a scope that contradicts the stored thread is rejected. With allowMissingThread, a thread that does not exist yet returns an empty draft instead of a 404. runTarget is where the next turn runs; while runTargetSource is not chat, the thread stores no place and would start there now, and lastRunOn is the member's last choice (null: never chose). placeChoice offered lets it start on a ready computer nobody chose although a cloud model can answer. Page further back with chat.older-messages.list.",
     "name": "capability:chat.messages.list",
     "title": "chat.messages.list"
   },
@@ -3553,7 +3553,7 @@
   {
     "access": "write",
     "command": ["capability", "sharepoint", "links-create"],
-    "description": "Save a document that has no SharePoint file as a new file in a SharePoint or OneDrive folder, with the caller's own Microsoft account, which must have granted file write access, and keep the document up to date with it. The file holds the document's current version. A folder that already holds the name is refused and nothing is replaced. Returns the link as sharepoint.links.get does. Refused while the matter is archived. When the organization asks members to confirm who can read files from SharePoint and anyone else can open the matter, nothing is saved and it returns sharepoint_access_warning_unconfirmed unless confirmAccessWarning is set.",
+    "description": "Start saving a document that has no SharePoint file as a new file in a SharePoint or OneDrive folder, with the caller's own Microsoft account, which must have granted file write access, and keep the document up to date with it. The file holds the version that is current at this call. A folder that already holds the name is refused and nothing is replaced. The save runs in the background: poll sharepoint.write-runs.get with the returned run id until it ends. Refused while the matter is archived. When the organization asks members to confirm who can read files from SharePoint and anyone else can open the matter, nothing is saved and it returns sharepoint_access_warning_unconfirmed unless confirmAccessWarning is set.",
     "name": "capability:sharepoint.links.create",
     "title": "sharepoint.links.create"
   },
@@ -3574,7 +3574,7 @@
   {
     "access": "write",
     "command": ["capability", "sharepoint", "links-push"],
-    "description": "Write a linked document's current version to its SharePoint or OneDrive file with the caller's own Microsoft account, which must have granted file write access. The upload opens only on the file as the document last took it: a file that changed in SharePoint before then is refused. pushed means the file now holds the version, in_sync that it already did; superseded means another write or push moved the link first, and link is null when the document was unlinked meanwhile. When the file changed in SharePoint, its content becomes the document's current version once nobody edits the document, the refused version stays in the history and a sync conflict records both for a decision, unless a member already decided that version's conflict. Only a synced link is pushed; refused while the matter is archived.",
+    "description": "Start writing the named version of a linked document to its SharePoint or OneDrive file with the caller's own Microsoft account, which must have granted file write access. Only the document's current version is written: an older one ends as superseded and the file keeps what it holds. The write runs in the background: poll sharepoint.write-runs.get with the returned run id until it ends. The upload opens only on the file as the document last took it: a file that changed in SharePoint before then is refused. The outcome pushed means the file now holds the version, in_sync that it already did; superseded means a newer version was saved before the upload, or another write or push moved the link first. When the file changed in SharePoint, its content becomes the document's current version once nobody edits the document, the refused version stays in the history and a sync conflict records both for a decision, unless a member already decided that version's conflict. Only a synced link is pushed; refused while the matter is archived.",
     "name": "capability:sharepoint.links.push",
     "title": "sharepoint.links.push"
   },
@@ -3605,6 +3605,13 @@
     "description": "List the SharePoint sites the caller follows, or find sites by name with search. Read with the caller's own connected Microsoft account, so it shows only sites they can open. Pass a site id to sharepoint.drives.list for its document libraries.",
     "name": "capability:sharepoint.sites.list",
     "title": "sharepoint.sites.list"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "sharepoint", "write-runs-get"],
+    "description": "Read one background write to SharePoint the caller started with sharepoint.links.create or sharepoint.links.push. queued and running mean it goes on: read it again. completed gives the outcome, refused the error that stopped it. unknown means it stopped without an answer: the file may or may not hold the version and nothing repeats the write, so look at the file or read the link before starting another. link is the document's SharePoint link as it stands now, null when it has none.",
+    "name": "capability:sharepoint.write-runs.get",
+    "title": "sharepoint.write-runs.get"
   },
   {
     "access": "write",

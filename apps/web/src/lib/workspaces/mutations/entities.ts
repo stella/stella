@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { NetworkMode, QueryClient } from "@tanstack/react-query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -41,10 +41,18 @@ type CreateEntitiesVars = {
   name: string;
 };
 
-export const useCreateEntities = () => {
+type UseCreateEntitiesOptions = {
+  /** `always` fails at once without a connection instead of waiting for one. */
+  networkMode?: NetworkMode;
+};
+
+export const useCreateEntities = ({
+  networkMode = "online",
+}: UseCreateEntitiesOptions = {}) => {
   const analytics = useAnalytics();
 
   return useIdempotentMutation({
+    networkMode,
     mutationFn: async (
       { workspaceId, ...body }: CreateEntitiesVars,
       request,

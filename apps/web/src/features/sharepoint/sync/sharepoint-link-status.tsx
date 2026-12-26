@@ -288,7 +288,12 @@ const SharepointLinkSection = ({
           <LinkActions
             actions={summary.actions}
             entityId={entityId}
-            onSendCurrentVersion={sending.sendCurrentVersion}
+            onSendCurrentVersion={() =>
+              sending.sendCurrentVersion(
+                currentVersionId ??
+                  panic("Only a document with a current version is sent"),
+              )
+            }
             workspaceId={workspaceId}
           />
           {/* Where a refused send asks what to keep. */}

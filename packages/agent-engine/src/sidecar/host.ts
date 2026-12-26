@@ -72,7 +72,7 @@ import type { HarnessStepOutput } from "../harness/step-output";
 import { harnessEventsToChunks } from "../harness/stream-chunks";
 import { harnessTranscriptSchema } from "../harness/transcript-handoff";
 import type { ProtocolLog } from "../protocol-log";
-import { copyAttachments } from "./attachments";
+import { copyAttachments, stagingFolderOf } from "./attachments";
 import {
   browserDownloadFiler,
   keepLocalInPlan,
@@ -93,6 +93,11 @@ import {
   DICTATION_WARM_UP_PROMPT,
   DictationCleanup,
 } from "./dictation-cleanup";
+import {
+  createDocumentCopies,
+  documentCopiesRoot,
+  withDocumentCopiesInstructions,
+} from "./document-copies";
 import { readInputFiles } from "./input-files";
 import { type McpProxy, startMcpProxy } from "./mcp-proxy";
 import {
@@ -370,7 +375,7 @@ type HeldRun = {
   heldInputs: HarnessSteerInput[];
   /** Set before the turn starts too: a turn that opens later stops at once. */
   stop: RunStop;
-  /** Ends the attachment copy that comes before the turn. */
+  /** Ends the attachment copy before the turn, and the run's document copies. */
   readonly stopCopying: AbortController;
   /**
    * Runner request id (a UUID) to the harness's own request id, for both
@@ -1609,6 +1614,7 @@ export class SidecarHost {
     this.runs.set(message.runId, run);
     this.track(
       this.execute(message, config, run).finally(() => {
+        run.stopCopying.abort();
         config.proxy.unregister(message.runId);
         this.options.browser?.unregister(message.runId);
         this.runs.delete(message.runId);
@@ -1987,6 +1993,14 @@ export class SidecarHost {
       upstreamUrl: message.mcp.url,
       token: message.mcp.token,
       expiresAt: message.mcp.expiresAt,
+      documents: createDocumentCopies({
+        apiOrigin: config.apiOrigin,
+        runId: message.runId,
+        token: () => config.proxy.tokenOf(message.runId),
+        ended: run.stopCopying.signal,
+        root: documentCopiesRoot(message),
+        workspaceDir: message.workspaceDir,
+      }),
     };
     const binding =
       run.live === null
@@ -2014,7 +2028,14 @@ export class SidecarHost {
     const copied = await copyAttachments(
       message.attachments,
       message.workspaceDir,
-      { signal: run.stopCopying.signal },
+      {
+        signal: run.stopCopying.signal,
+        stagingFolder: await stagingFolderOf({
+          // Beside the chat's own folder, also for a run in a linked one.
+          runsFolder: path.dirname(message.stepOutputDir),
+          workspaceDir: message.workspaceDir,
+        }),
+      },
     );
     if (run.stop !== RUN_STOP.none) {
       // Stopped during the copy: no harness starts for a run nobody wants now.
@@ -2109,10 +2130,13 @@ export class SidecarHost {
       toolPath: message.toolPath,
       model: message.model,
       reasoningEffort: message.reasoningEffort,
-      instructions: withLocalBrowserInstructions(message.instructions, {
-        hasBrowser: browser !== null,
-        readOnlyHost: this.options.browser?.readOnlyHost === true,
-      }),
+      instructions: withLocalBrowserInstructions(
+        withDocumentCopiesInstructions(message.instructions),
+        {
+          hasBrowser: browser !== null,
+          readOnlyHost: this.options.browser?.readOnlyHost === true,
+        },
+      ),
       policy: {
         ...runNetworkOf(message.policy),
         fs: message.policy.fs,

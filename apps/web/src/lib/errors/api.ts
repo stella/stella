@@ -582,6 +582,7 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
   [SHAREPOINT_REFUSAL_CODE.nameTaken]: "errors.apiCodes.sharepointNameTaken",
   [SHAREPOINT_REFUSAL_CODE.destinationDenied]:
     "errors.apiCodes.sharepointDestinationDenied",
+  [SHAREPOINT_REFUSAL_CODE.writeRunNotFound]: "errors.api.notFound",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
 /**

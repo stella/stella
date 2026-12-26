@@ -8,7 +8,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { CHAT_SEND_INTENT } from "@stll/api-contract/chat-send-intent";
@@ -246,10 +245,8 @@ export function ChatIndexPage() {
   );
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
-  const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
   const [contextMatterIds, setContextMatterIds] = useState<string[]>([]);
-  const getContextMatterIds = useLatestCallback(() => contextMatterIds);
-  const { draftMetaView, draftMetaQueryKey } = useChatDraftMeta({
+  const { draftMetaView, draftMetaQueryKey, holdDraftMeta } = useChatDraftMeta({
     activeOrganizationId,
     threadRef,
   });
@@ -265,18 +262,18 @@ export function ChatIndexPage() {
     threadRef,
     stored: draftMetaView,
     queryKey: draftMetaQueryKey,
-    opensNewChats: true,
+    holdRead: holdDraftMeta,
   });
-  const { getRunTarget } = composerModels;
   const sendGate = useChatSendGate(composerModels);
   // The capability set `ChatThreadPage` passes, so the runtime the first
-  // send registers is the one the thread page reattaches to.
-  const chatThreadContext = {
+  // send registers is the one the thread page reattaches to. It answers for
+  // this render's draft: a send goes on with it after a `/new` rotated the
+  // page to another.
+  const handoffContext = {
     allowMissingThread: true,
     getUserContext,
-    getContextMatterIds,
-    getSendMode,
-    getRunTarget,
+    getContextMatterIds: () => contextMatterIds,
+    getSendMode: () => getChatSendMode(threadRef),
   };
 
   // Mirror the per-thread seeding from ChatThreadPage: if the user
@@ -481,18 +478,17 @@ export function ChatIndexPage() {
       if (newThreadMessage === undefined) {
         return CHAT_SEND_SENT;
       }
-      if (!(await sendGate.ensureAvailable())) {
-        return CHAT_SEND_KEPT;
-      }
-      if (Result.isError(await composerModels.awaitPendingSelection())) {
+      const newThreadTarget = await sendGate.ensureAvailable();
+      if (newThreadTarget === null) {
         return CHAT_SEND_KEPT;
       }
       const handoff = await startNewThreadCommandHandoff({
         activeOrganizationId,
-        context: chatThreadContext,
+        context: handoffContext,
         files: draft.files,
         html: newThreadMessage,
         queryClient,
+        runTarget: newThreadTarget,
         threadRef,
       });
       if (handoff.isErr()) {
@@ -509,18 +505,14 @@ export function ChatIndexPage() {
       );
       return CHAT_SEND_SENT;
     }
-    if (!(await sendGate.ensureAvailable())) {
-      return CHAT_SEND_KEPT;
-    }
-    // A model just picked in the (+) menu may still be
-    // mid-PATCH: wait for it to settle so the route-handoff
-    // send below can never race onto the thread's previous
-    // model, which is worst here since a brand-new draft
-    // thread has no persisted model until this PATCH lands. On
-    // failure the hook has already toasted; abort instead of
-    // sending with a model that may not match what the server
-    // has persisted.
-    if (Result.isError(await composerModels.awaitPendingSelection())) {
+    // A model just picked in the (+) menu may still be mid-PATCH: the gate
+    // waits for it to settle, so the route-handoff send below can never race
+    // onto the thread's previous model, which is worst here since a brand-new
+    // draft thread has no persisted model until this PATCH lands. On failure
+    // the hook has already toasted; abort instead of sending with a model
+    // that may not match what the server has persisted.
+    const runTarget = await sendGate.ensureAvailable();
+    if (runTarget === null) {
       return CHAT_SEND_KEPT;
     }
     // Build the request payload and fetch the pure thread data
@@ -547,8 +539,9 @@ export function ChatIndexPage() {
       buildChatRequestMessage(draft),
       readHandoffThread({
         activeOrganizationId,
-        context: chatThreadContext,
+        context: handoffContext,
         queryClient,
+        runTarget,
         threadRef,
       }),
     ]);
@@ -558,7 +551,7 @@ export function ChatIndexPage() {
     }
     const chat = acquireChatRuntime({
       activeOrganizationId,
-      context: chatThreadContext,
+      context: { ...handoffContext, getRunTarget: () => runTarget },
       data: threadData,
       key: threadRef,
       queryClient,
@@ -570,6 +563,7 @@ export function ChatIndexPage() {
     // the composer restores the draft instead of
     // navigating to an empty thread.
     const started = await chat.startRouteHandoffMessage(message.value, {
+      body: { runTarget },
       timingSurface: "chat-thread",
     });
     if (started.isErr()) {

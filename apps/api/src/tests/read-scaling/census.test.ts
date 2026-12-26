@@ -128,6 +128,7 @@ import { sharepointBrowseScalingScenarios } from "./sharepoint-browse";
 import { sharepointCapabilitiesScalingScenario } from "./sharepoint-capabilities";
 import { sharepointConflictScalingScenario } from "./sharepoint-conflicts";
 import { sharepointLinkScalingScenario } from "./sharepoint-links";
+import { sharepointWriteRunScalingScenario } from "./sharepoint-write-runs";
 import { signaturePreviewScalingScenario } from "./signature-preview";
 import { signedDossierPreviewScalingScenario } from "./signed-dossier";
 import { similarDocumentsScalingScenarios } from "./similar-documents";
@@ -272,6 +273,7 @@ const measuredApiScenarios = [
   ...sharepointBrowseScalingScenarios,
   sharepointLinkScalingScenario,
   sharepointConflictScalingScenario,
+  sharepointWriteRunScalingScenario,
   sharepointMatterReadersScalingScenario,
   sharepointAccessPolicyScalingScenario,
   desktopDayEntriesScalingScenario,
