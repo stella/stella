@@ -2762,7 +2762,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Preview template conditions does not change state.",
       "openWorldHint": "Preview template conditions is confined to the private workspace or a bounded computation."
     },
-    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decidedBy\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\` or \`refusal\`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
+    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decidedBy\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\`, \`refusal\`, or \`at_generation\`: the fill decides it). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
     "annotations": {
       "title": "Preview template conditions",
       "destructiveHint": false,
@@ -9039,7 +9039,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
   "preview_case_law_results": "660a096fe08f5a36",
   "preview_cited_provision": "cba9fae3024bd46e",
-  "preview_template_conditions": "e73e244091a1f955",
+  "preview_template_conditions": "5c7c457dbeb3e295",
   "read_capability": "800f20c524469791",
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
@@ -11853,7 +11853,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Preview template conditions does not change state.",
       "openWorldHint": "Preview template conditions is confined to the private workspace or a bounded computation."
     },
-    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decidedBy\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\` or \`refusal\`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
+    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decidedBy\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\`, \`refusal\`, or \`at_generation\`: the fill decides it). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
     "annotations": {
       "title": "Preview template conditions",
       "destructiveHint": false,
@@ -17639,7 +17639,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
   "preview_case_law_results": "660a096fe08f5a36",
   "preview_cited_provision": "cba9fae3024bd46e",
-  "preview_template_conditions": "e73e244091a1f955",
+  "preview_template_conditions": "5c7c457dbeb3e295",
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
@@ -20690,7 +20690,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Preview template conditions does not change state.",
       "openWorldHint": "Preview template conditions is confined to the private workspace or a bounded computation."
     },
-    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decidedBy\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\` or \`refusal\`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
+    "description": "Ask what current values decide without filling. Returns every AI condition with \`path\`, \`label\`, and either \`state: \\"decided\\"\`, its \`value\`, \`decidedBy\` (\`user\`, \`decision_model\`, or \`generative_model\`), and \`probability\` for model answers; or \`state: \\"undecided\\"\` and \`reason\` (\`failed\`, \`refusal\`, or \`at_generation\`: the fill decides it). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in \`values\` wins. Nothing is written.",
     "annotations": {
       "title": "Preview template conditions",
       "destructiveHint": false,
@@ -21731,7 +21731,7 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "open_case_law_decision": "a5db1eb346af5a45",
   "preview_case_law_results": "660a096fe08f5a36",
   "preview_cited_provision": "cba9fae3024bd46e",
-  "preview_template_conditions": "e73e244091a1f955",
+  "preview_template_conditions": "5c7c457dbeb3e295",
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",

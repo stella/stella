@@ -352,12 +352,12 @@ describe("describeConditionChip", () => {
     expect(
       describeConditionChip({
         kind: "model",
-        decision: { state: "undecided", reason: "no-backend" },
+        decision: { state: "undecided", reason: "at-generation" },
       }),
     ).toEqual(onGenerate);
   });
 
-  test("every undecided reason reports no settled answer", () => {
+  test("every undecided reason says what is known of the answer", () => {
     const expected = {
       "below-floor": {
         reason: "below-floor",
@@ -366,6 +366,11 @@ describe("describeConditionChip", () => {
       },
       "no-backend": {
         reason: "no-backend",
+        tone: "neutral",
+        answer: { kind: "notSettled" },
+      },
+      "at-generation": {
+        reason: "at-generation",
         tone: "neutral",
         answer: { kind: "onGenerate" },
       },

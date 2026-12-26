@@ -91,6 +91,7 @@ import {
   fieldConfigurationIssuePath,
 } from "@/api/lib/templates/configure-field-input";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
+import { webFillTime } from "@/api/lib/templates/fill-request-time";
 import {
   filledDocumentAuthority,
   lostDocumentAuthority,
@@ -135,10 +136,7 @@ import {
   fillStoredTemplateWithText,
   fillStoredTemplateWithTextStrict,
 } from "@/api/lib/templates/template-fill-service";
-import {
-  buildTemplateFillAiWiring,
-  webFillSignal,
-} from "@/api/lib/templates/template-fill-usage";
+import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
 import { isRecord } from "@/api/lib/type-guards";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -168,6 +166,7 @@ import {
 } from "@/api/mcp/reformat-into-template-tool";
 import {
   TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA,
+  TEMPLATE_CONDITION_PREVIEW_OUTPUT_SCHEMA,
   TEMPLATE_UNDECIDED_CONDITION_OUTPUT_SCHEMA,
   toFillConditionDecision,
   toPreviewConditionDecision,
@@ -420,9 +419,9 @@ const PREVIEW_TEMPLATE_CONDITIONS_TOOL_DEFINITION = defineValibotMcpTool({
     'condition with `path`, `label`, and either `state: "decided"`, its ' +
     "`value`, `decidedBy` (`user`, `decision_model`, or `generative_model`), and `probability` " +
     'for model answers; or `state: "undecided"` and `reason` ' +
-    "(`failed` or `refusal`). The decision model uses the generative model " +
-    "when it cannot settle a question. Consumes AI usage. A boolean in " +
-    "`values` wins. Nothing is written.",
+    "(`failed`, `refusal`, or `at_generation`: the fill decides it). The " +
+    "decision model uses the generative model when it cannot settle a " +
+    "question. Consumes AI usage. A boolean in `values` wins. Nothing is written.",
   inputSchema: previewTemplateConditionsArgsSchema,
   annotations: {
     title: "Preview template conditions",
@@ -921,11 +920,12 @@ const FILL_TEMPLATE_OUTPUT_SCHEMA = v.union([
 ]);
 
 /** What the decision-model dry run reports: one entry per AI-decided
- *  condition, in the shape `fill_template` reports its own decisions in, plus
- *  the versioned model that answered (null when none could). */
+ *  condition, in the shape `fill_template` reports its own decisions in (or as
+ *  one only the fill decides), plus the versioned model that answered (null
+ *  when none could). */
 const PREVIEW_TEMPLATE_CONDITIONS_OUTPUT_SCHEMA = v.strictObject({
   preview: v.optional(templateConditionPreviewSchema),
-  conditions: v.array(TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA),
+  conditions: v.array(TEMPLATE_CONDITION_PREVIEW_OUTPUT_SCHEMA),
   model: v.nullable(v.string()),
 });
 
@@ -1192,7 +1192,7 @@ const handleFillTemplateTool: McpToolHandler<
     scopedDb: context.scopedDb,
     feature: "templates.fill",
     linkedSkills: "plain-text",
-    operationSignal: webFillSignal(budget),
+    ...webFillTime(budget, "docx"),
     getOrgAISettings: templateAISettings(context),
     completionDeps: context.testDependencies?.completionDeps,
   });

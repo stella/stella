@@ -1,9 +1,9 @@
 {
   "name": "preview_template_conditions",
   "nameChars": 27,
-  "descriptionChars": 448,
+  "descriptionChars": 487,
   "inputSchemaChars": 435,
-  "totalChars": 910,
-  "estimatedTokens": 340,
-  "modelVisibleTokens": 340
+  "totalChars": 949,
+  "estimatedTokens": 353,
+  "modelVisibleTokens": 353
 }

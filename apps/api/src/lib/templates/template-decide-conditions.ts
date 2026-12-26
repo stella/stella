@@ -12,7 +12,7 @@ import { panic, Result } from "better-result";
 import type { Result as ResultType } from "better-result";
 import * as v from "valibot";
 
-import type { DecisionUndecidedReason } from "@stll/api-contract/ai-decision-provider";
+import type { PreviewUndecidedReason } from "@stll/api-contract/ai-decision-provider";
 import { omitSourceBoundValues } from "@stll/docx-engine/ai-visible-values";
 import { isAiConditionField } from "@stll/docx-engine/resolve-ai-conditions";
 import type { FieldMeta, TemplateManifest } from "@stll/docx-engine/types";
@@ -82,7 +82,7 @@ type TemplateConditionDecision =
       value: boolean;
     }
   | { state: "decided"; decidedBy: "generative_model"; value: boolean }
-  | { state: "undecided"; reason: DecisionUndecidedReason };
+  | { state: "undecided"; reason: PreviewUndecidedReason };
 
 export type TemplateConditionAnswer = {
   path: string;
@@ -224,7 +224,7 @@ const leftOpen = (
     Extract<TemplateConditionPlan, { type: "model" }>,
     "conditions" | "supplied"
   >,
-  reason: DecisionUndecidedReason,
+  reason: PreviewUndecidedReason,
 ): TemplateConditionDecisions => ({
   conditions: conditions.map(({ path, label }) => {
     const value = supplied.get(path);
@@ -249,7 +249,9 @@ export const openTemplateConditions = ({
   "fields" | "values"
 >): TemplateConditionDecisions => {
   const plan = planTemplateConditions(fields, values);
-  return plan.type === "complete" ? plan.value : leftOpen(plan, "no-backend");
+  return plan.type === "complete"
+    ? plan.value
+    : leftOpen(plan, "at-generation");
 };
 
 /**
