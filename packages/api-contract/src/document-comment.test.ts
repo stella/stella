@@ -107,6 +107,10 @@ describe("where a document shows a comment", () => {
     expect(placed(asked, date)).toEqual(at(0));
   });
 
+  test("another spelling of the date wins over a comment without one", () => {
+    expect(placed(asked, undefined, "2026-12-01T09:00:07Z")).toEqual(at(1));
+  });
+
   test("a link without a date finds the comment by its id", () => {
     expect(placed("11111111", "2026-12-01T09:00:07Z")).toEqual(at(0));
   });

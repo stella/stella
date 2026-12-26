@@ -105,12 +105,12 @@ const findByKey = (
   return (
     sharing.find(({ date }) => (date ?? "") === (askedDate ?? "")) ??
     sharing.find(({ date }) => {
-      if (!date || !askedDate) {
-        return true;
-      }
-      const written = minuteAndSecond(date);
-      return written !== undefined && written === minuteAndSecond(askedDate);
-    })
+      const written = date ? minuteAndSecond(date) : undefined;
+      return (
+        written !== undefined && written === minuteAndSecond(askedDate ?? "")
+      );
+    }) ??
+    sharing.find(({ date }) => !date || !askedDate)
   );
 };
 
