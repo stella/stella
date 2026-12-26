@@ -55,6 +55,18 @@ if stub_status=1 HADOLINT_BIN="$root/hadolint" bash scripts/check-hadolint.sh; t
 fi
 
 rm "$HADOLINT_CALLS"
+# A listing that breaks off names some files; linting only those must not pass.
+cat >"$root/bin/bun" <<'STUB'
+#!/usr/bin/env bash
+printf 'Dockerfile\0'
+exit 1
+STUB
+chmod +x "$root/bin/bun"
+if PATH="$root/bin:$PATH" HADOLINT_BIN="$root/hadolint" bash scripts/check-hadolint.sh; then
+  fail 'A failed file listing must fail the check'
+fi
+[[ ! -e $HADOLINT_CALLS ]] || fail 'A partial file listing must not be linted'
+rm "$root/bin/bun"
 for unusable in "$root/missing" "$root" "$repo/Dockerfile"; do
   if HADOLINT_BIN="$unusable" bash scripts/check-hadolint.sh; then
     fail "An unusable HADOLINT_BIN must fail the check: $unusable"

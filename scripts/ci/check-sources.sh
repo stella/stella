@@ -10,10 +10,11 @@ if [[ $base == --all ]]; then
   docker=true
 else
   git diff --no-renames --name-only --diff-filter=AMT -z "$base" -- >"$paths"
-  # A Dockerfile, its lint or the pinned tool that changed or is gone checks
-  # every Dockerfile.
+  # A Dockerfile, its lint, the file listing or the pinned tool that changed or
+  # is gone checks every Dockerfile.
   git diff --no-renames --name-only "$base" -- '*Dockerfile' '*Dockerfile.*' '.hadolint.y*ml' \
-    scripts/check-hadolint.sh scripts/ci/check-sources.sh scripts/ci/source-tools.sh >"$paths.docker"
+    scripts/check-hadolint.sh scripts/ci/check-sources.sh scripts/ci/source-tools.sh \
+    scripts/git-path-list.ts packages/scripts/src/git-tracked-paths.ts >"$paths.docker"
   if [[ -s $paths.docker ]]; then docker=true; fi
 fi
 shell_files=()

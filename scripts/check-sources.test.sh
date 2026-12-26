@@ -44,9 +44,10 @@ if grep -Eq '^bun --bun squawk format .*migration.sql' calls; then exit 1; fi
 if grep -Eq 'old.sql|test.sql' calls; then
   exit 1
 fi
-mkdir -p docker/audit scripts/ci
+mkdir -p docker/audit scripts/ci packages/scripts/src
 for file in docker/audit/Dockerfile docker/sandbox.Dockerfile docker/api.Dockerfile.prod Dockerfile.dev .hadolint.yaml \
-  scripts/check-hadolint.sh scripts/ci/check-sources.sh scripts/ci/source-tools.sh; do
+  scripts/check-hadolint.sh scripts/ci/check-sources.sh scripts/ci/source-tools.sh \
+  scripts/git-path-list.ts packages/scripts/src/git-tracked-paths.ts; do
   touch "$file"
   before=$(git write-tree)
   git add "$file"
@@ -57,7 +58,7 @@ for file in docker/audit/Dockerfile docker/sandbox.Dockerfile docker/api.Dockerf
     exit 1
   }
 done
-for file in docker/audit/Dockerfile .hadolint.yaml; do
+for file in docker/audit/Dockerfile .hadolint.yaml scripts/ci/source-tools.sh; do
   before=$(git write-tree)
   git rm -q --cached "$file"
   rm "$file" calls
@@ -73,5 +74,7 @@ if bash "$runner" "$base"; then
   exit 1
 fi
 rm fail-swiftlint
+rm calls
 bash "$runner" --all
+grep -q '^hadolint$' calls
 grep -Fq './old.sql' calls
