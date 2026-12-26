@@ -22,8 +22,11 @@ Object.assign(import.meta.env, {
 
 const testing = await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
+const { QueryClient } = await import("@tanstack/react-query");
 const { createTranslator, IntlProvider } = await import("use-intl");
+const { PendingCacheScope } = await import("@/components/pending-cache");
 const { PendingTextIntlScope } = await import("@/components/pending-text");
+const { rootKeys } = await import("@/lib/account/auth-query-keys.logic");
 const { SETTINGS_MENU, settingsPlace } =
   await import("@/routes/_protected.settings/-components/settings-shell/settings-map.logic");
 const { activeSettingsEntry, settingsNavGroups } =
@@ -104,10 +107,15 @@ test.each(PAGES)(
       }),
     });
     await appRouter.load();
+    // An organization page names itself to a member who manages it.
+    const client = new QueryClient();
+    client.setQueryData(rootKeys.role, "owner");
     const view = testing.render(
       <IntlProvider locale="en" messages={messages}>
         <PendingTextIntlScope formattingLocale="en">
-          <router.RouterProvider router={appRouter} />
+          <PendingCacheScope client={client}>
+            <router.RouterProvider router={appRouter} />
+          </PendingCacheScope>
         </PendingTextIntlScope>
       </IntlProvider>,
     );
