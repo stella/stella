@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
@@ -131,17 +132,23 @@ const clearLockedRereadPriorStatesTx = async (
 type ClearRereadPriorStateParams = {
   decisionIds: readonly SafeId<"caseLawDecision">[];
   reason: Exclude<CaseLawRereadPriorClearReason, "expired">;
+  batchLimit?: number;
+  maxRounds?: number;
 };
 
 const clearOneRereadDecisionBatchTx = async (
   tx: Transaction,
-  { decisionIds, reason }: ClearRereadPriorStateParams,
-): Promise<{ lockedCount: number; clearedCount: number }> => {
-  const locked = await lockRereadItemsForClearTx(
-    tx,
+  {
     decisionIds,
-    REREAD_CLEAR_BATCH_LIMIT,
-  );
+    reason,
+    batchLimit,
+  }: {
+    decisionIds: readonly SafeId<"caseLawDecision">[];
+    reason: Exclude<CaseLawRereadPriorClearReason, "expired">;
+    batchLimit: number;
+  },
+): Promise<{ lockedCount: number; clearedCount: number }> => {
+  const locked = await lockRereadItemsForClearTx(tx, decisionIds, batchLimit);
   if (locked.length === 0) {
     return { lockedCount: 0, clearedCount: 0 };
   }
@@ -159,18 +166,47 @@ const clearOneRereadDecisionBatchTx = async (
  */
 export const clearRereadPriorStateForDecisionsTx = async (
   tx: Transaction,
-  params: ClearRereadPriorStateParams,
+  {
+    decisionIds,
+    reason,
+    batchLimit = REREAD_CLEAR_BATCH_LIMIT,
+    maxRounds = REREAD_CLEAR_MAX_ROUNDS,
+  }: ClearRereadPriorStateParams,
 ): Promise<number> => {
-  let totalCleared = 0;
-  for (let round = 0; round < REREAD_CLEAR_MAX_ROUNDS; round += 1) {
-    const { lockedCount, clearedCount } = await clearOneRereadDecisionBatchTx(
-      tx,
-      params,
+  if (!Number.isInteger(batchLimit) || batchLimit < 1) {
+    return panic(
+      `clearRereadPriorStateForDecisionsTx batchLimit (${batchLimit}) must be a positive integer`,
     );
-    totalCleared += clearedCount;
-    if (lockedCount < REREAD_CLEAR_BATCH_LIMIT) {
+  }
+  if (
+    !Number.isInteger(maxRounds) ||
+    maxRounds < 1 ||
+    maxRounds > REREAD_CLEAR_MAX_ROUNDS
+  ) {
+    return panic(
+      `clearRereadPriorStateForDecisionsTx maxRounds (${maxRounds}) must be an integer between 1 and ${REREAD_CLEAR_MAX_ROUNDS}`,
+    );
+  }
+  let totalCleared = 0;
+  let drained = false;
+  for (let round = 0; round < REREAD_CLEAR_MAX_ROUNDS; round += 1) {
+    if (round >= maxRounds) {
       break;
     }
+    const { lockedCount, clearedCount } = await clearOneRereadDecisionBatchTx(
+      tx,
+      { decisionIds, reason, batchLimit },
+    );
+    totalCleared += clearedCount;
+    if (lockedCount < batchLimit) {
+      drained = true;
+      break;
+    }
+  }
+  if (!drained) {
+    return panic(
+      `clearRereadPriorStateForDecisionsTx exceeded ${maxRounds} round(s) of ${batchLimit} rows without draining all matching prior snapshots`,
+    );
   }
   return totalCleared;
 };
@@ -247,6 +283,25 @@ export const clearExpiredRereadPriorStates = async ({
   overdueLimit = REREAD_OVERDUE_COUNT_LIMIT,
   now = () => Temporal.Now.instant().epochMilliseconds,
 }: ClearExpiredRereadPriorStatesOptions): Promise<ClearExpiredRereadPriorStatesResult> => {
+  if (!Number.isInteger(batchLimit) || batchLimit < 1) {
+    return panic(
+      `clearExpiredRereadPriorStates batchLimit (${batchLimit}) must be a positive integer`,
+    );
+  }
+  if (
+    !Number.isInteger(maxBatches) ||
+    maxBatches < 1 ||
+    maxBatches > REREAD_RETENTION_MAX_BATCHES
+  ) {
+    return panic(
+      `clearExpiredRereadPriorStates maxBatches (${maxBatches}) must be an integer between 1 and ${REREAD_RETENTION_MAX_BATCHES}`,
+    );
+  }
+  if (!Number.isInteger(overdueLimit) || overdueLimit < 1) {
+    return panic(
+      `clearExpiredRereadPriorStates overdueLimit (${overdueLimit}) must be a positive integer`,
+    );
+  }
   const startedAt = now();
   let expired = 0;
   let batches = 0;

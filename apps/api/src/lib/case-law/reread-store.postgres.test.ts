@@ -1404,5 +1404,71 @@ if (!databaseUrl || !runPostgresTests) {
       );
       expect((await readItem(runId, 7))?.priorSnapshot).not.toBeNull();
     });
+
+    test("clearRereadPriorStateForDecisionsTx panics and rolls back when the last allowed round is still full", async () => {
+      const decision = await seedDecision(
+        "Rozhodnutí pro test překročení limitu kol.",
+      );
+      const { runId: runA } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            decisionIds: [decision.id],
+          }),
+      );
+      const { runId: runB } = await scopedDb(
+        async (tx) =>
+          await createSealedRereadRunTx(tx, {
+            sourceId,
+            decisionIds: [decision.id],
+          }),
+      );
+      runIds.push(runA, runB);
+      const snap = buildPriorState(
+        decision.id,
+        decision.keys,
+        decision.sourceRawS3Key,
+        decision.contentHash,
+      );
+      await markItemDoneWithPrior(
+        runA,
+        1,
+        snap,
+        sql`now() + interval '30 days'`,
+      );
+      await markItemDoneWithPrior(
+        runB,
+        1,
+        snap,
+        sql`now() + interval '30 days'`,
+      );
+
+      const clearFailure = await rejectionOf(
+        scopedDb(
+          async (tx) =>
+            await clearRereadPriorStateForDecisionsTx(tx, {
+              decisionIds: [decision.id],
+              reason: "withdrawn",
+              batchLimit: 1,
+              maxRounds: 1,
+            }),
+        ),
+      );
+      expect(String(clearFailure)).toMatch(/exceeded/u);
+
+      // The caller's transaction rolled back, so neither snapshot was cleared.
+      expect((await readItem(runA, 1))?.priorSnapshot).not.toBeNull();
+      expect((await readItem(runB, 1))?.priorSnapshot).not.toBeNull();
+    });
+
+    test("clearExpiredRereadPriorStates refuses maxBatches above the hard pass cap", async () => {
+      const capFailure = await rejectionOf(
+        clearExpiredRereadPriorStates({
+          scopedDb,
+          maxBatches: 11,
+        }),
+      );
+      expect(String(capFailure)).toMatch(/maxBatches/u);
+    });
   });
 }
