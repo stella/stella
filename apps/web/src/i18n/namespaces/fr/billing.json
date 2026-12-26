@@ -108,6 +108,7 @@
     "durationField": {
       "hint": "Par exemple 1:30, 1,5 ou 90 min",
       "notWhole": "Cela ne donne pas un nombre entier de minutes.",
+      "pick": "Choisir les heures et les minutes",
       "tooLong": "Une saisie peut compter 24 heures au maximum.",
       "unclear": "Saisissez une durée comme 1:30, 1,5 ou 90 min."
     },

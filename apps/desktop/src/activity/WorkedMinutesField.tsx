@@ -38,6 +38,9 @@ export const WorkedMinutesField = ({
         disabled={disabled}
         labels={{
           hint: t("durationField.hint"),
+          hours: t("durationField.hours"),
+          minutes: t("durationField.minutes"),
+          pick: t("durationField.pick"),
           notWhole: t("durationField.notWhole"),
           tooLong: t("durationField.tooLong"),
           unclear: t("durationField.unclear"),

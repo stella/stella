@@ -285,6 +285,41 @@ export const readDuration = (
     : { type: "minutes", minutes };
 };
 
+/** Hours and minutes as they stand in their own two boxes. */
+export type DurationParts = { hours: string; minutes: string };
+
+const PART = /^\d{0,4}$/u;
+
+/** What both boxes come to, or null while one holds more than digits. An empty
+ *  box counts nothing, and minutes past the hour carry over. */
+export const partsMinutes = (
+  { hours, minutes }: DurationParts,
+  locale: string,
+): number | null => {
+  const { digits } = languageOf(locale);
+  const plain = (part: string) =>
+    [...part].map((character) => digits.get(character) ?? character).join("");
+  const wholeHours = plain(hours);
+  const rest = plain(minutes);
+  return PART.test(wholeHours) && PART.test(rest)
+    ? valueOf(wholeHours) * MINUTES_PER_HOUR + valueOf(rest)
+    : null;
+};
+
+/** The two boxes for a duration; empty where there is nothing to count. */
+export const durationParts = (
+  duration: number,
+  locale: string,
+): DurationParts => {
+  const { format } = new Intl.NumberFormat(locale, { useGrouping: false });
+  const hours = Math.floor(duration / MINUTES_PER_HOUR);
+  const minutes = duration % MINUTES_PER_HOUR;
+  return {
+    hours: hours === 0 ? "" : format(hours),
+    minutes: minutes === 0 ? "" : format(minutes),
+  };
+};
+
 /** What the field holds for a stored duration: `1:30`, in the locale's own
  *  numerals; nothing for none. */
 export const durationText = (minutes: number, locale: string): string => {

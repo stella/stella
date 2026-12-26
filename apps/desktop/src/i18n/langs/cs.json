@@ -192,7 +192,10 @@
       "notWhole": "Nevychází na celé minuty.",
       "tooLong": "Jeden záznam může mít nejvýše 24 hodin.",
       "unclear": "Napište délku, například 1:30, 1,5 nebo 90 min.",
-      "zero": "Zadejte délku větší než nula."
+      "zero": "Zadejte délku větší než nula.",
+      "pick": "Vybrat hodiny a minuty",
+      "hours": "Hodiny",
+      "minutes": "Minuty"
     },
     "durationHoursMinutes": "{hours} h {minutes} min",
     "durationMinutes": "{minutes} min",

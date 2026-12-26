@@ -27,6 +27,9 @@ export const DurationInput = (props: DurationInputProps) => {
       {...props}
       labels={{
         hint: t("durationField.hint"),
+        hours: t("hours"),
+        minutes: t("minutes"),
+        pick: t("durationField.pick"),
         notWhole: t("durationField.notWhole"),
         tooLong: t("durationField.tooLong"),
         unclear: t("durationField.unclear"),

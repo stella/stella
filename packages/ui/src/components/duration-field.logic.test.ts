@@ -4,10 +4,12 @@ import * as fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  durationParts,
   durationText,
   durationWords,
   MAX_BARE_HOURS,
   MAX_DAY_MINUTES,
+  partsMinutes,
   readDuration,
 } from "./duration-field.logic";
 import type { DurationProblem } from "./duration-field.logic";
@@ -170,5 +172,28 @@ describe("readDuration", () => {
         }
       }),
     );
+  });
+});
+
+describe("hours and minutes in two boxes", () => {
+  test("a duration put into the boxes comes back whole", () => {
+    assertProperty(
+      "a duration put into the boxes comes back whole",
+      fc.property(anyMinutes, anyLocale, (minutes, locale) => {
+        expect(partsMinutes(durationParts(minutes, locale), locale)).toBe(
+          minutes,
+        );
+      }),
+    );
+  });
+
+  test.each([
+    [{ hours: "", minutes: "" }, 0],
+    [{ hours: "", minutes: "90" }, 90],
+    [{ hours: "٢", minutes: "٥" }, 125],
+    [{ hours: "1,5", minutes: "" }, null],
+    [{ hours: "-1", minutes: "" }, null],
+  ])("%p comes to %p", (parts, minutes) => {
+    expect(partsMinutes(parts, "en")).toBe(minutes);
   });
 });
