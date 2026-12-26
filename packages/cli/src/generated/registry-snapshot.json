@@ -15177,17 +15177,15 @@
     "description": "Propose edits to the document body only for human review. Copy block ids and precondition.blockContentHash from the latest document snapshot. Nothing is applied until accepted.\nSupported operations: replaceInBlock (replace an exact text match inside one block (`find` -> `replace`)); insertAfterBlock (insert a new paragraph after a block (in its table cell when it sits in one), with optional direct alignment and spacing); insertBeforeBlock (insert a new paragraph before a block (in its table cell when it sits in one), with optional direct alignment and spacing); replaceBlock (replace one block's entire text); deleteBlock (delete one block); commentOnBlock (attach a comment to one block, optionally quoting text within it); insertSignatureTable (insert a side-by-side signature table: one column per party in `parties`, with a signing line per signatory); insertTableRow (insert a table row next to the row containing a cell block); deleteTableRow (delete the table row containing a cell block); insertTableColumn (insert one or `columnCount` adjacent table columns next to the column containing a cell block); deleteTableColumn (delete the table column containing a cell block); splitTableCell (split a previously merged table cell).\nStructural edits: set `pageBreakBefore: true` on an insert to start it on a new page; set `styleId` on an insert or replaceBlock to apply a paragraph style such as a clause heading. Inserts also accept direct `alignment` and `spacing`, with null restoring style inheritance. Never emit directive markers or markdown syntax as paragraph text.\nSignature blocks: use insertSignatureTable with `parties`, naming each party once and listing everyone who signs for it under its `signatories`; never draw one out of paragraphs.\nThis surface cannot change run formatting (fonts, bold/italic/underline, size, or colour); do not promise run-formatting changes.\nLimits: at most 200 operations per call (batch larger edits across calls); each text field at most 100,000 characters.\nEvery operation must set `severity` (low, medium, or high) and a short `area` label; the review queue sorts and groups by them.\nAn insert with `hardPageBreak` still needs `text`, set to \"\".",
     "inputSchema": {
       "type": "object",
+      "required": ["operations"],
+      "additionalProperties": false,
       "properties": {
         "operations": {
           "type": "array",
-          "minItems": 1,
-          "description": "The edits to propose, applied in order. At most 200 per call.",
-          "maxItems": 200,
           "items": {
             "type": "object",
             "properties": {
               "type": {
-                "type": "string",
                 "enum": [
                   "replaceInBlock",
                   "insertAfterBlock",
@@ -15202,6 +15200,7 @@
                   "deleteTableColumn",
                   "splitTableCell"
                 ],
+                "type": "string",
                 "description": "The kind of edit: replaceInBlock (replace an exact text match inside one block (`find` -> `replace`)); insertAfterBlock (insert a new paragraph after a block (in its table cell when it sits in one), with optional direct alignment and spacing); insertBeforeBlock (insert a new paragraph before a block (in its table cell when it sits in one), with optional direct alignment and spacing); replaceBlock (replace one block's entire text); deleteBlock (delete one block); commentOnBlock (attach a comment to one block, optionally quoting text within it); insertSignatureTable (insert a side-by-side signature table: one column per party in `parties`, with a signing line per signatory); insertTableRow (insert a table row next to the row containing a cell block); deleteTableRow (delete the table row containing a cell block); insertTableColumn (insert one or `columnCount` adjacent table columns next to the column containing a cell block); deleteTableColumn (delete the table column containing a cell block); splitTableCell (split a previously merged table cell)."
               },
               "id": {
@@ -15213,8 +15212,8 @@
                 "description": "The block to edit, from `read_document` or `find_text`."
               },
               "severity": {
-                "type": "string",
                 "enum": ["low", "medium", "high"],
+                "type": "string",
                 "description": "Review severity of this edit, used to sort a review queue."
               },
               "area": {
@@ -15223,7 +15222,6 @@
               },
               "precondition": {
                 "type": "object",
-                "description": "Guard against editing a block that changed since you read it: echo the `blockContentHash` returned for this block by read_document / read_section / find_text, or by an earlier suggest_changes result. Required for `replaceBlock`, `deleteBlock`, `mergeBlockWithNext`; optional elsewhere. The operation is skipped (reason `preconditionFailed`) unless the block's current content hash still matches.",
                 "properties": {
                   "blockContentHash": {
                     "type": "string",
@@ -15232,7 +15230,8 @@
                   }
                 },
                 "required": ["blockContentHash"],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "description": "Guard against editing a block that changed since you read it: echo the `blockContentHash` returned for this block by read_document / read_section / find_text, or by an earlier suggest_changes result. Required for `replaceBlock`, `deleteBlock`, `mergeBlockWithNext`; optional elsewhere. The operation is skipped (reason `preconditionFailed`) unless the block's current content hash still matches."
               },
               "columnCount": {
                 "type": "integer",
@@ -15259,24 +15258,23 @@
               "styleId": {
                 "anyOf": [
                   {
-                    "description": "Paragraph style id; it must name a paragraph style the document defines, or the operation skips with `missingStyle`. null clears the direct style.",
-                    "type": "string"
+                    "type": "string",
+                    "description": "Paragraph style id; it must name a paragraph style the document defines, or the operation skips with `missingStyle`. null clears the direct style."
                   },
                   {
-                    "description": "Paragraph style id; it must name a paragraph style the document defines, or the operation skips with `missingStyle`. null clears the direct style.",
-                    "type": "null"
+                    "type": "null",
+                    "description": "Paragraph style id; it must name a paragraph style the document defines, or the operation skips with `missingStyle`. null clears the direct style."
                   }
                 ]
               },
               "outlineLevel": {
                 "anyOf": [
                   {
-                    "description": "Direct outline level (`w:outlineLvl`): a heading level from 0 (top) to 8, or body text. null removes it and lets the paragraph style decide.",
                     "type": "object",
                     "properties": {
                       "kind": {
-                        "type": "string",
-                        "enum": ["heading"]
+                        "enum": ["heading"],
+                        "type": "string"
                       },
                       "level": {
                         "type": "integer",
@@ -15285,23 +15283,24 @@
                       }
                     },
                     "required": ["kind", "level"],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "Direct outline level (`w:outlineLvl`): a heading level from 0 (top) to 8, or body text. null removes it and lets the paragraph style decide."
                   },
                   {
-                    "description": "Direct outline level (`w:outlineLvl`): a heading level from 0 (top) to 8, or body text. null removes it and lets the paragraph style decide.",
                     "type": "object",
                     "properties": {
                       "kind": {
-                        "type": "string",
-                        "enum": ["bodyText"]
+                        "enum": ["bodyText"],
+                        "type": "string"
                       }
                     },
                     "required": ["kind"],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "Direct outline level (`w:outlineLvl`): a heading level from 0 (top) to 8, or body text. null removes it and lets the paragraph style decide."
                   },
                   {
-                    "description": "Direct outline level (`w:outlineLvl`): a heading level from 0 (top) to 8, or body text. null removes it and lets the paragraph style decide.",
-                    "type": "null"
+                    "type": "null",
+                    "description": "Direct outline level (`w:outlineLvl`): a heading level from 0 (top) to 8, or body text. null removes it and lets the paragraph style decide."
                   }
                 ]
               },
@@ -15316,8 +15315,6 @@
               "alignment": {
                 "anyOf": [
                   {
-                    "description": "For inserts: direct paragraph alignment; null restores style inheritance.",
-                    "type": "string",
                     "enum": [
                       "start",
                       "center",
@@ -15331,18 +15328,19 @@
                       "thaiDistribute",
                       "left",
                       "right"
-                    ]
+                    ],
+                    "type": "string",
+                    "description": "For inserts: direct paragraph alignment; null restores style inheritance."
                   },
                   {
-                    "description": "For inserts: direct paragraph alignment; null restores style inheritance.",
-                    "type": "null"
+                    "type": "null",
+                    "description": "For inserts: direct paragraph alignment; null restores style inheritance."
                   }
                 ]
               },
               "spacing": {
                 "anyOf": [
                   {
-                    "description": "Complete direct paragraph spacing (`w:spacing`); omitted attributes stay absent, while zero and false remain explicit. Null removes the direct spacing child and restores style inheritance.",
                     "type": "object",
                     "properties": {
                       "spaceBefore": {
@@ -15364,8 +15362,8 @@
                         "description": "Signed line spacing: 240ths of a line with the auto rule, otherwise twips."
                       },
                       "lineSpacingRule": {
-                        "type": "string",
                         "enum": ["auto", "exact", "atLeast"],
+                        "type": "string",
                         "description": "How `lineSpacing` is interpreted."
                       },
                       "beforeAutospacing": {
@@ -15377,18 +15375,19 @@
                         "description": "Whether the application determines spacing after automatically."
                       }
                     },
-                    "additionalProperties": false
+                    "required": [],
+                    "additionalProperties": false,
+                    "description": "Complete direct paragraph spacing (`w:spacing`); omitted attributes stay absent, while zero and false remain explicit. Null removes the direct spacing child and restores style inheritance."
                   },
                   {
-                    "description": "Complete direct paragraph spacing (`w:spacing`); omitted attributes stay absent, while zero and false remain explicit. Null removes the direct spacing child and restores style inheritance.",
-                    "type": "null"
+                    "type": "null",
+                    "description": "Complete direct paragraph spacing (`w:spacing`); omitted attributes stay absent, while zero and false remain explicit. Null removes the direct spacing child and restores style inheritance."
                   }
                 ]
               },
               "indentation": {
                 "anyOf": [
                   {
-                    "description": "Complete direct paragraph indentation (`w:ind`); null removes the direct child and restores style inheritance.",
                     "type": "object",
                     "properties": {
                       "indentLeft": {
@@ -15410,67 +15409,68 @@
                         "type": "boolean"
                       }
                     },
-                    "additionalProperties": false
+                    "required": [],
+                    "additionalProperties": false,
+                    "description": "Complete direct paragraph indentation (`w:ind`); null removes the direct child and restores style inheritance."
                   },
                   {
-                    "description": "Complete direct paragraph indentation (`w:ind`); null removes the direct child and restores style inheritance.",
-                    "type": "null"
+                    "type": "null",
+                    "description": "Complete direct paragraph indentation (`w:ind`); null removes the direct child and restores style inheritance."
                   }
                 ]
               },
               "textFormat": {
-                "type": "string",
                 "enum": ["markdown"],
+                "type": "string",
                 "description": "Parse text as Markdown paragraphs, headings, or a standalone flat list. For insertTable, supply one plain Markdown table without rows. Use without insertion formatting fields, moveId, or a comment."
               },
               "lineBreakMode": {
-                "type": "string",
                 "enum": ["paragraph", "inline"],
+                "type": "string",
                 "description": "For inserts: interpret line breaks as paragraph boundaries (default) or inline breaks."
               },
               "formattingScope": {
-                "type": "string",
                 "enum": ["firstParagraph", "allParagraphs"],
+                "type": "string",
                 "description": "For inserts: which paragraphs split from `text` get the operation's paragraph formatting. `firstParagraph` (default) formats only the first; `allParagraphs` formats every paragraph alike, for several list items in one operation."
               },
               "tablePlacement": {
-                "type": "string",
                 "enum": ["inCell", "besideTable"],
+                "type": "string",
                 "description": "For inserts anchored in a table cell: `inCell` (default) puts the paragraph in that cell, beside the anchor; `besideTable` puts it beside the outermost table, the way to add a paragraph before a table that starts the document."
               },
               "numbering": {
                 "anyOf": [
                   {
-                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level.",
                     "type": "object",
                     "properties": {
                       "kind": {
-                        "type": "string",
-                        "enum": ["none"]
+                        "enum": ["none"],
+                        "type": "string"
                       }
                     },
                     "required": ["kind"],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level."
                   },
                   {
-                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level.",
                     "type": "object",
                     "properties": {
                       "kind": {
-                        "type": "string",
-                        "enum": ["inherit"]
+                        "enum": ["inherit"],
+                        "type": "string"
                       }
                     },
                     "required": ["kind"],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level."
                   },
                   {
-                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level.",
                     "type": "object",
                     "properties": {
                       "kind": {
-                        "type": "string",
-                        "enum": ["levelOnly"]
+                        "enum": ["levelOnly"],
+                        "type": "string"
                       },
                       "ilvl": {
                         "type": "integer",
@@ -15479,15 +15479,15 @@
                       }
                     },
                     "required": ["kind", "ilvl"],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level."
                   },
                   {
-                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level.",
                     "type": "object",
                     "properties": {
                       "kind": {
-                        "type": "string",
-                        "enum": ["reference"]
+                        "enum": ["reference"],
+                        "type": "string"
                       },
                       "numId": {
                         "type": "integer",
@@ -15501,19 +15501,19 @@
                       }
                     },
                     "required": ["kind", "numId"],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level."
                   },
                   {
-                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level.",
                     "type": "object",
                     "properties": {
                       "kind": {
-                        "type": "string",
-                        "enum": ["newList"]
+                        "enum": ["newList"],
+                        "type": "string"
                       },
                       "format": {
-                        "type": "string",
-                        "enum": ["bullet", "numbered"]
+                        "enum": ["bullet", "numbered"],
+                        "type": "string"
                       },
                       "level": {
                         "type": "integer",
@@ -15521,7 +15521,6 @@
                         "maximum": 8
                       },
                       "numFmt": {
-                        "type": "string",
                         "enum": [
                           "decimal",
                           "upperRoman",
@@ -15585,7 +15584,8 @@
                           "thaiCounting",
                           "bahtText",
                           "dollarText"
-                        ]
+                        ],
+                        "type": "string"
                       },
                       "lvlText": {
                         "type": "string"
@@ -15597,7 +15597,8 @@
                       }
                     },
                     "required": ["kind", "format"],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level."
                   }
                 ]
               },
@@ -15605,10 +15606,11 @@
                 "type": "object",
                 "properties": {
                   "clear": {
-                    "type": "string",
-                    "enum": ["none", "left", "right", "all"]
+                    "enum": ["none", "left", "right", "all"],
+                    "type": "string"
                   }
                 },
+                "required": [],
                 "additionalProperties": false,
                 "description": "Insert an empty hard page-break run; it cannot be combined with text, pageBreakBefore, or lineBreakMode."
               },
@@ -15617,13 +15619,12 @@
                 "description": "For `replaceBlock`: keep the block's existing formatting for the replacement text."
               },
               "position": {
-                "type": "string",
                 "enum": ["after", "before"],
+                "type": "string",
                 "description": "For row, column, or signature-table insertion, place the new structure after the anchor (default) or before it."
               },
               "parties": {
                 "type": "array",
-                "description": "For `insertSignatureTable`: the signing parties, one table cell per party. Name each party once and list everyone signing for it under its `signatories`.",
                 "items": {
                   "type": "object",
                   "properties": {
@@ -15633,7 +15634,6 @@
                     },
                     "signatories": {
                       "type": "array",
-                      "description": "The people signing for this party, one signing line each, in order. Empty leaves one blank line to sign by hand.",
                       "items": {
                         "type": "object",
                         "properties": {
@@ -15646,21 +15646,24 @@
                             "description": "Their role or title (rendered in italics)."
                           }
                         },
+                        "required": [],
                         "additionalProperties": false
-                      }
+                      },
+                      "description": "The people signing for this party, one signing line each, in order. Empty leaves one blank line to sign by hand."
                     }
                   },
                   "required": ["name", "signatories"],
                   "additionalProperties": false
-                }
+                },
+                "description": "For `insertSignatureTable`: the signing parties, one table cell per party. Name each party once and list everyone signing for it under its `signatories`."
               },
               "cellTexts": {
                 "type": "array",
-                "description": "For row or column insertion, initial text for new physical cells in reading order (row by row, left to right), up to 100,000 characters per cell.",
-                "maxItems": 256,
                 "items": {
                   "type": "string"
-                }
+                },
+                "maxItems": 256,
+                "description": "For row or column insertion, initial text for new physical cells in reading order (row by row, left to right), up to 100,000 characters per cell."
               },
               "moveId": {
                 "type": "string",
@@ -15673,11 +15676,12 @@
             },
             "required": ["type", "severity", "area"],
             "additionalProperties": false
-          }
+          },
+          "minItems": 1,
+          "maxItems": 200,
+          "description": "The edits to propose, applied in order. At most 200 per call."
         }
-      },
-      "required": ["operations"],
-      "additionalProperties": false
+      }
     },
     "outputSchema": {
       "anyOf": [
