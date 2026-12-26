@@ -1,12 +1,9 @@
 import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { NumberInput } from "@stll/ui/number-input";
+import { DurationField } from "@stll/ui/duration-field";
 
 import { useMinutesLabel } from "./use-duration-label";
-
-/** The most minutes one entry can claim: a whole day. */
-const MAX_ENTRY_MINUTES = 1440;
 
 type WorkedMinutesFieldProps = {
   /** The minutes recorded for the entry. */
@@ -19,9 +16,10 @@ type WorkedMinutesFieldProps = {
 };
 
 /**
- * The minutes an entry claims, as the member says they worked: what was
- * recorded until they type another number, which they can take back. The
- * recorded time stays the evidence either way.
+ * The time an entry claims, as the member says they worked: what was recorded
+ * until they type another duration, which they can take back. The recorded
+ * time stays the evidence either way. A text that is no duration claims
+ * nothing, so the entry cannot be made from it.
  */
 export const WorkedMinutesField = ({
   recordedMinutes,
@@ -32,33 +30,22 @@ export const WorkedMinutesField = ({
   const t = useTranslations("activity");
   const locale = useLocale();
   const minutes = useMinutesLabel();
-  // The locale's own short unit ("min", "Min."), so the field needs no
-  // message of its own.
-  const unit = new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit: "minute",
-    unitDisplay: "short",
-  })
-    .formatToParts(1)
-    .find(({ type }) => type === "unit")?.value;
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-      <NumberInput
-        className="w-28"
+      <DurationField
+        aria-label={t("entryWorked")}
+        className="w-44"
         disabled={disabled}
-        inputProps={{ "aria-label": t("entryWorked") }}
-        max={MAX_ENTRY_MINUTES}
-        min={1}
-        onValueChange={(value) => {
-          // An emptied field keeps the last number until another is typed.
-          if (value !== null) {
-            const whole = Math.round(value);
-            onChange(whole === recordedMinutes ? null : whole);
-          }
+        labels={{
+          hint: t("durationField.hint"),
+          notWhole: t("durationField.notWhole"),
+          tooLong: t("durationField.tooLong"),
+          unclear: t("durationField.unclear"),
+          zero: t("durationField.zero"),
         }}
+        locale={locale}
+        onChange={(typed) => onChange(typed === recordedMinutes ? null : typed)}
         size="sm"
-        step={1}
-        suffix={unit}
         value={workedMinutes ?? recordedMinutes}
       />
       {workedMinutes === null || disabled ? null : (

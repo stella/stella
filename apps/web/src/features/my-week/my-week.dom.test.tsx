@@ -741,7 +741,7 @@ const submitCreateForm = (dialog: HTMLElement) => {
 
 const fillCreateEntry = async (dialog: HTMLElement) => {
   await act(async () => {
-    fireEvent.change(within(dialog).getByLabelText(messages.billing.minutes), {
+    fireEvent.change(within(dialog).getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
     fireEvent.change(
@@ -971,10 +971,10 @@ describe("my week", () => {
       );
     });
     expect(save().getAttribute("aria-disabled")).toBe("true");
-    for (const duration of ["0", "0.5", "0,5", "-1"]) {
+    for (const duration of ["0", "0.51", "soon", "-1"]) {
       await act(async () => {
         fireEvent.change(
-          within(dialog).getByLabelText(messages.billing.minutes),
+          within(dialog).getByLabelText(messages.billing.duration),
           {
             target: { value: duration },
           },
@@ -986,7 +986,7 @@ describe("my week", () => {
     }
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "15" },
         },
@@ -1278,7 +1278,7 @@ describe("my week", () => {
       if (saves) {
         const form = within(await screen.findByRole("dialog"));
         await act(async () => {
-          fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+          fireEvent.change(form.getByLabelText(messages.billing.duration), {
             target: { value: "45" },
           });
         });
@@ -1316,7 +1316,7 @@ describe("my week", () => {
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "45" },
         },
@@ -1356,7 +1356,7 @@ describe("my week", () => {
     });
     const minutes = () =>
       within(screen.getByRole("dialog")).getByLabelText(
-        messages.billing.minutes,
+        messages.billing.duration,
       );
     await screen.findByRole("dialog");
     await act(async () => {
@@ -1372,7 +1372,7 @@ describe("my week", () => {
     });
 
     expect(await screen.findByDisplayValue("Review lease annex")).toBeTruthy();
-    expect(minutes()).toHaveProperty("value", "45");
+    expect(minutes()).toHaveProperty("value", "0:45");
     expect(entries.at(0)?.durationMinutes).toBe(30);
 
     await act(async () => {
@@ -1415,7 +1415,7 @@ describe("my week", () => {
       const dialog = await screen.findByRole("dialog");
       await act(async () => {
         fireEvent.change(
-          within(dialog).getByLabelText(messages.billing.minutes),
+          within(dialog).getByLabelText(messages.billing.duration),
           { target: { value: "45" } },
         );
       });
@@ -1436,9 +1436,9 @@ describe("my week", () => {
       ).toBeTruthy();
       expect(
         within(screen.getByRole("dialog")).getByLabelText(
-          messages.billing.minutes,
+          messages.billing.duration,
         ),
-      ).toHaveProperty("value", "45");
+      ).toHaveProperty("value", "0:45");
       await act(async () => {
         submitCreateForm(screen.getByRole("dialog"));
       });
@@ -1464,7 +1464,7 @@ describe("my week", () => {
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         { target: { value: "45" } },
       );
     });
@@ -1497,13 +1497,15 @@ describe("my week", () => {
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         { target: { value: "45" } },
       );
     });
   };
   const typedMinutes = () =>
-    within(screen.getByRole("dialog")).getByLabelText(messages.billing.minutes);
+    within(screen.getByRole("dialog")).getByLabelText(
+      messages.billing.duration,
+    );
 
   test("a changed draft that cannot be read again is said, and never edited from what was loaded before", async () => {
     const toasts = spyOn(stellaToast, "add");
@@ -1582,7 +1584,7 @@ describe("my week", () => {
     expect(billableBox(dialog).getAttribute("aria-checked")).toBe("false");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "45" },
         },

@@ -12,8 +12,8 @@ import {
 import { FormattingProvider } from "@/i18n/formatting-context";
 import { loadLocaleMessages } from "@/i18n/i18n-store";
 
-// Two digits in each field.
-const TWO_DIGITS_EACH = 45 * 60 + 45;
+// The widest text a stored duration opens with.
+const WIDEST_MINUTES = 45 * 60 + 45;
 
 const loadBench = async () =>
   await Promise.all(
@@ -54,9 +54,8 @@ const DurationBench = ({ bench }: { bench: ReturnType<typeof loadBench> }) =>
             </Heading>
             <DurationInput
               id={`duration-input-${locale}`}
-              labelledBy={`duration-${locale}`}
               onChange={() => undefined}
-              value={TWO_DIGITS_EACH}
+              value={WIDEST_MINUTES}
             />
           </DateAndDurationRow>
         </section>

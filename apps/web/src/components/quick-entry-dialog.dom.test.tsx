@@ -75,7 +75,7 @@ test("quick entry opens and saves billable, and again for the next entry", async
   for (const saved of [1, 2]) {
     expect(billable()).toBe("true");
     await act(async () => {
-      fireEvent.change(dialog.getByLabelText(messages.billing.minutes), {
+      fireEvent.change(dialog.getByLabelText(messages.billing.duration), {
         target: { value: "45" },
       });
       fireEvent.change(dialog.getByLabelText(messages.common.description), {
@@ -130,7 +130,7 @@ test("a refused quick entry says why once and keeps the form", async () => {
   const dialog = within(await screen.findByRole("dialog"));
   await pickMatter(dialog.getByLabelText(messages.common.matter));
   await act(async () => {
-    fireEvent.change(dialog.getByLabelText(messages.billing.minutes), {
+    fireEvent.change(dialog.getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
     fireEvent.change(dialog.getByLabelText(messages.common.description), {
@@ -190,7 +190,7 @@ for (const [browser, profile] of [
       const dialog = within(await screen.findByRole("dialog"));
       await pickMatter(dialog.getByLabelText(messages.common.matter));
       await act(async () => {
-        fireEvent.change(dialog.getByLabelText(messages.billing.minutes), {
+        fireEvent.change(dialog.getByLabelText(messages.billing.duration), {
           target: { value: "45" },
         });
         fireEvent.change(dialog.getByLabelText(messages.common.description), {

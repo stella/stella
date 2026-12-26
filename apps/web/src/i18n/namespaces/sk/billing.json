@@ -105,6 +105,12 @@
     },
     "deleteSelected": "Odstrániť vybrané",
     "duration": "Trvanie",
+    "durationField": {
+      "hint": "Napríklad 1:30, 1,5 alebo 90 min",
+      "notWhole": "Nevychádza na celé minúty.",
+      "tooLong": "Jeden záznam môže mať najviac 24 hodín.",
+      "unclear": "Napíšte trvanie, napríklad 1:30, 1,5 alebo 90 min."
+    },
     "editEntry": "Upraviť záznam",
     "elapsed": "Uplynutý čas",
     "enterNarrative": "Najprv zadajte opis.",

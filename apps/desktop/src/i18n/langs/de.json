@@ -187,6 +187,13 @@
     "draftMarkerFailed": "Die Entwürfe wurden erstellt, aber dieser Computer konnte das nicht vermerken. Versuchen Sie es erneut, um den Vorgang abzuschließen; kein Entwurf wird doppelt erstellt.",
     "draftedEntry": "Entwurf erstellt",
     "draftedRange": "{range} · als Entwurf",
+    "durationField": {
+      "hint": "Zum Beispiel 1:30, 1,5 oder 90 Min.",
+      "notWhole": "Das ergibt keine ganzen Minuten.",
+      "tooLong": "Ein Eintrag kann höchstens 24 Stunden umfassen.",
+      "unclear": "Geben Sie eine Dauer wie 1:30, 1,5 oder 90 Min. ein.",
+      "zero": "Geben Sie eine Dauer größer als null ein."
+    },
     "durationHoursMinutes": "{hours} Std. {minutes} Min.",
     "durationMinutes": "{minutes} Min.",
     "durationUnderMinute": "Unter 1 Min.",
@@ -207,7 +214,7 @@
     "entryTimeRecorded": "aufgezeichnet: {worked}, abzurechnen: {billed}",
     "entryTimeSelected": "ausgewählt: {worked}, abzurechnen: {billed}",
     "entryTimeSet": "gearbeitet: {worked}, abzurechnen: {billed}",
-    "entryWorked": "Gearbeitete Minuten",
+    "entryWorked": "Gearbeitete Zeit",
     "errorCopy": "Die Zusammenfassung konnte nicht kopiert werden. Versuchen Sie es erneut.",
     "errorMatterSearch": "Akten konnten nicht geladen werden. Versuchen Sie eine andere Suche.",
     "errorRead": "Die Aktivität konnte nicht geladen werden. Schließen Sie dieses Fenster und öffnen Sie es erneut.",

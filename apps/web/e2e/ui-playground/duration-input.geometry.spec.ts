@@ -1,10 +1,9 @@
 /**
- * Two digits stay whole beside the unit word in every language.
+ * A duration and what was understood stay whole in every language.
  *
  * The bench at `/dev?visual=duration-input` puts the time entry form's
  * duration field, in each interface language, into a box as wide as the
- * form's dialog on a desktop and as the narrowest phone. The unit words differ
- * in length by half, and the word takes its room from the digits.
+ * form's dialog on a desktop and as the narrowest phone.
  */
 
 import { UI_LOCALES } from "@stll/locales";
@@ -23,7 +22,7 @@ const VIEWPORTS = [
 for (const viewport of VIEWPORTS) {
   test.describe(`${viewport.width} px wide`, () => {
     test.use({ viewport });
-    test("two digits fit the duration field in every language", async ({
+    test("the duration and its reading fit the field in every language", async ({
       page,
     }) => {
       await page.goto("/dev?visual=duration-input", {
@@ -53,8 +52,12 @@ for (const viewport of VIEWPORTS) {
           const needed = text.getBoundingClientRect().width;
           text.remove();
           return {
-            field: `${input.closest("section")?.lang ?? ""} ${input.ariaLabel ?? ""}`,
-            digits: input.value.length,
+            field: input.closest("section")?.lang ?? "",
+            text: input.value,
+            reading:
+              document.querySelector(
+                `[id="${input.getAttribute("aria-describedby")}"]`,
+              )?.textContent ?? "",
             spare:
               input.clientWidth -
               Number.parseFloat(style.paddingInlineStart) -
@@ -64,8 +67,10 @@ for (const viewport of VIEWPORTS) {
         }),
       );
 
-      expect(fields).toHaveLength(UI_LOCALES.length * 2);
-      expect(fields.filter(({ digits }) => digits !== 2)).toEqual([]);
+      expect(fields).toHaveLength(UI_LOCALES.length);
+      expect(
+        fields.filter(({ reading, text }) => text === "" || reading === ""),
+      ).toEqual([]);
       expect(fields.filter(({ spare }) => spare < 0)).toEqual([]);
     });
   });

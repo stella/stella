@@ -187,6 +187,13 @@
     "draftMarkerFailed": "Mustandid loodi, kuid see arvuti ei saanud selle kohta kirjet salvestada. Lõpetamiseks proovige uuesti; ühtegi mustandit ei looda kaks korda.",
     "draftedEntry": "Mustand loodud",
     "draftedRange": "{range} · mustandina",
+    "durationField": {
+      "hint": "Näiteks 1:30, 1,5 või 90 min",
+      "notWhole": "See ei anna täisminuteid.",
+      "tooLong": "Üks kirje võib olla kuni 24 tundi.",
+      "unclear": "Kirjutage kestus, näiteks 1:30, 1,5 või 90 min.",
+      "zero": "Sisestage nullist pikem kestus."
+    },
     "durationHoursMinutes": "{hours} h {minutes} min",
     "durationMinutes": "{minutes} min",
     "durationUnderMinute": "Alla 1 min",
@@ -207,7 +214,7 @@
     "entryTimeRecorded": "salvestatud {worked}, arveldatakse {billed}",
     "entryTimeSelected": "valitud {worked}, arveldatakse {billed}",
     "entryTimeSet": "töötatud {worked}, arveldatakse {billed}",
-    "entryWorked": "Töötatud minutid",
+    "entryWorked": "Töötatud aeg",
     "errorCopy": "Kokkuvõtet ei õnnestunud kopeerida. Proovige uuesti.",
     "errorMatterSearch": "Toimikuid ei saanud laadida. Proovige teist otsingut.",
     "errorRead": "Tegevust ei õnnestunud laadida. Sulgege see aken ja avage see uuesti.",

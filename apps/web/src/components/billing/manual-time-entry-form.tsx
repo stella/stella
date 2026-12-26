@@ -281,13 +281,12 @@ export const ManualTimeEntryForm = ({
               <StoredNow change={stored.dateWorked} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label id={`${fieldId}-duration-label`}>
+              <Label htmlFor={`${fieldId}-duration`}>
                 {tBilling("duration")}
               </Label>
               <DurationInput
                 autoFocus={autofocusDuration}
                 id={`${fieldId}-duration`}
-                labelledBy={`${fieldId}-duration-label`}
                 onChange={setDurationMinutes}
                 value={durationMinutes}
               />

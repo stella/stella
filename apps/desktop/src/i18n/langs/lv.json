@@ -187,6 +187,13 @@
     "draftMarkerFailed": "Melnraksti tika izveidoti, bet šis dators nevarēja saglabāt ierakstu par to. Mēģiniet vēlreiz, lai pabeigtu; neviens melnraksts netiks izveidots divreiz.",
     "draftedEntry": "Melnraksts izveidots",
     "draftedRange": "{range} · melnraksts",
+    "durationField": {
+      "hint": "Piemēram, 1:30, 1,5 vai 90 min",
+      "notWhole": "Tas nav vesels minūšu skaits.",
+      "tooLong": "Viens ieraksts var būt ne garāks par 24 stundām.",
+      "unclear": "Ierakstiet ilgumu, piemēram, 1:30, 1,5 vai 90 min.",
+      "zero": "Ievadiet ilgumu, kas ir lielāks par nulli."
+    },
     "durationHoursMinutes": "{hours} st. {minutes} min",
     "durationMinutes": "{minutes} min",
     "durationUnderMinute": "Mazāk par 1 min",
@@ -207,7 +214,7 @@
     "entryTimeRecorded": "ierakstīts {worked}, rēķinā {billed}",
     "entryTimeSelected": "atlasīts {worked}, rēķinā {billed}",
     "entryTimeSet": "nostrādāts {worked}, rēķinā {billed}",
-    "entryWorked": "Nostrādātās minūtes",
+    "entryWorked": "Nostrādātais laiks",
     "errorCopy": "Neizdevās nokopēt kopsavilkumu. Mēģiniet vēlreiz.",
     "errorMatterSearch": "Lietas neizdevās ielādēt. Izmēģiniet citu meklējumu.",
     "errorRead": "Neizdevās ielādēt darbību. Aizveriet šo logu un atveriet to vēlreiz.",

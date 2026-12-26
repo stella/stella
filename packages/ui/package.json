@@ -177,6 +177,7 @@
     "./notification-history": "./src/components/notification-history.ts",
     "./notification-panel": "./src/components/notification-panel.tsx",
     "./number-input": "./src/components/number-input.tsx",
+    "./duration-field": "./src/components/duration-field.tsx",
     "./option-color": "./src/lib/option-color.ts",
     "./outline-rail": "./src/components/outline-rail.tsx",
     "./overlay-layer": "./src/lib/overlay-layer.ts",
