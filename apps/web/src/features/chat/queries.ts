@@ -736,6 +736,10 @@ export type ChatThreadFetched = {
    * PATCH /chat/threads/:id/model.
    */
   runTarget?: ChatRunTarget | undefined;
+  /** Whether that is the thread's own, or where the server would start it. */
+  runTargetSource?: ThreadFetch["runTargetSource"];
+  /** The last choice that start was decided on; null: never chose. */
+  lastRunOn?: ThreadFetch["lastRunOn"];
   /**
    * Model-context estimate for the next send, driving the composer
    * meter. Null for a missing or empty thread (nothing to meter yet).

@@ -17,9 +17,10 @@ import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop
 import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 
 import type {
-  ChatDraftStoredFileAttachment,
+  ChatMessageDraftFile,
   ChatMessageDraftHandoff,
 } from "@/components/chat-editor-provider";
+import { decodeBase64DataUrl } from "@/components/chat/chat-thread-messages.logic";
 import type { ChatQueue, ChatQueueItem } from "@/features/chat/chat-queue";
 import {
   type ChatSendFailure,
@@ -76,12 +77,11 @@ export const messagePartsOf = (
     : message.content;
 
 /**
- * A file part the server stores, as the composer holds it again: by
- * reference. `null` for any other part (an inline file was never stored).
+ * A file part as the composer holds it again: one the server stores by
+ * reference, one sent inline (`buildChatRequestMessage`) as the file it was
+ * picked as. `null` for any other part.
  */
-const storedFileOfPart = (
-  part: unknown,
-): ChatDraftStoredFileAttachment | null => {
+const draftFileOfPart = (part: unknown): ChatMessageDraftFile | null => {
   if (
     typeof part !== "object" ||
     part === null ||
@@ -91,8 +91,7 @@ const storedFileOfPart = (
     typeof part.source !== "object" ||
     part.source === null ||
     !("value" in part.source) ||
-    typeof part.source.value !== "string" ||
-    userFileIdFromUrl(part.source.value) === null
+    typeof part.source.value !== "string"
   ) {
     return null;
   }
@@ -107,30 +106,44 @@ const storedFileOfPart = (
     "filename" in part.metadata &&
     typeof part.metadata.filename === "string"
       ? part.metadata.filename
-      : part.source.value;
+      : undefined;
+  const { value } = part.source;
+  if (userFileIdFromUrl(value) !== null) {
+    return {
+      type: "stored_file",
+      filename: filename ?? value,
+      id: createUuid(),
+      mimeType,
+      url: value,
+    };
+  }
+  const bytes = decodeBase64DataUrl(value);
+  if (bytes.isErr() || filename === undefined) {
+    return null;
+  }
   return {
-    type: "stored_file",
+    type: "file",
+    file: new File([bytes.value], filename, { type: mimeType }),
     filename,
     id: createUuid(),
     mimeType,
-    url: part.source.value,
   };
 };
 
 /**
  * What of a message the composer can hold again: its markup, its pasted
- * texts and its stored files (by reference).
+ * texts and its files.
  */
 export const composerDraftOfParts = (
   parts: readonly unknown[],
 ): ChatMessageDraftHandoff => {
   const html: string[] = [];
   const pastedTexts: string[] = [];
-  const storedFiles: ChatDraftStoredFileAttachment[] = [];
+  const files: ChatMessageDraftFile[] = [];
   for (const part of parts) {
-    const storedFile = storedFileOfPart(part);
-    if (storedFile !== null) {
-      storedFiles.push(storedFile);
+    const file = draftFileOfPart(part);
+    if (file !== null) {
+      files.push(file);
     } else if (isChatPastedTextPart(part)) {
       pastedTexts.push(part.content);
     } else if (
@@ -144,7 +157,7 @@ export const composerDraftOfParts = (
       html.push(part.content);
     }
   }
-  return { html: html.join(""), pastedTexts, storedFiles };
+  return { files, html: html.join(""), pastedTexts };
 };
 
 /**
@@ -158,16 +171,16 @@ const rawTextOfParts = ({
   parts: readonly unknown[];
   sendMode: ChatSendMode | undefined;
 }): string | null => {
-  if (sendMode === CHAT_SEND_MODE.anonymized || parts.length === 0) {
+  if (
+    sendMode === CHAT_SEND_MODE.anonymized ||
+    parts.length === 0 ||
+    !parts.every(isTextPart)
+  ) {
     return null;
   }
   const draft = composerDraftOfParts(parts);
   const text = draft.html.trim();
-  return draft.pastedTexts.length === 0 &&
-    parts.every(isTextPart) &&
-    text !== ""
-    ? text
-    : null;
+  return draft.pastedTexts.length === 0 && text !== "" ? text : null;
 };
 
 /**

@@ -456,8 +456,7 @@
         "powerpoint": "Prezentáció",
         "text": "Szövegfájl",
         "word": "Word-dokumentum"
-      },
-      "showLess": "Kevesebb megjelenítése"
+      }
     },
     "generatedView": "Létrehozott nézet",
     "generatedViewDrill": "Keress határozatokat a(z) {court} bíróságszűrővel és a(z) {year} évre.",
@@ -1102,6 +1101,7 @@
       "compare_versions": "Verziók összehasonlítása",
       "configure_template_fields": "Sablonmezők beállítása",
       "connect_connector": "Csatlakozó csatlakoztatásának kérése",
+      "copy_documents_to_folder": "Eredeti fájlok másolása",
       "counterparty_check": "Szerződő fél ellenőrzése",
       "create-document": "Dokumentum előkészítése",
       "create_matter_document": "Dokumentum létrehozása",

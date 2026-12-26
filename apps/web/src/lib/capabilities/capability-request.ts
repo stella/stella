@@ -68,6 +68,7 @@ export type AppOnlyWriteId =
   | "chat.queue.send-now"
   | "chat.skill-availability.read"
   | "chat.threads.browser-downloads.create"
+  | "chat.threads.files.document.create"
   | "chat.threads.limit-reminder.cancel"
   | "chat.threads.limit-reminder.set"
   | "chat.threads.model.update"

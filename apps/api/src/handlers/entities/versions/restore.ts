@@ -20,6 +20,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
@@ -37,7 +38,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   decideFolioCollabRoomsOnReplace,
   lockDocumentFolioCollabRooms,
-  moveSavedFolioCollabRoom,
+  moveSavedFolioCollabRooms,
   readSavedFolioCollabRooms,
 } from "@/api/lib/folio-collab-rooms";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -290,18 +291,6 @@ export default createSafeHandler(
           })
           .where(eq(entities.id, params.entityId));
 
-        for (const room of roomOutcome.move) {
-          // db-await-in-loop: one room per file of the document, each a guarded transition with its own audit event
-          await moveSavedFolioCollabRoom({
-            tx,
-            room,
-            versionId: nextVersionId,
-            organizationId,
-            workspaceId,
-            recordAuditEvent,
-          });
-        }
-
         await tx
           .update(workspaces)
           .set({ lastActivityAt: new Date() })
@@ -339,6 +328,21 @@ export default createSafeHandler(
             },
           },
         ]);
+
+        await keepDocumentName(tx, {
+          workspaceId,
+          entityId: params.entityId,
+          previousVersionId: previousCurrentVersionId,
+          recordAuditEvent,
+        });
+        await moveSavedFolioCollabRooms({
+          tx,
+          rooms: roomOutcome.move,
+          versionId: nextVersionId,
+          organizationId,
+          workspaceId,
+          recordAuditEvent,
+        });
 
         return {
           status: "restored" as const,

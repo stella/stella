@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
@@ -17,6 +19,7 @@ type ConsentSuccessScreenProps = {
   organizationName: string | null;
   /** The scopes just granted, as the consent screen listed them. */
   scopes: readonly string[];
+  surface?: ComponentProps<typeof OutcomeScreen>["surface"];
 };
 
 /** The connection just made: the client's mark beside stella's, and what it can reach. */
@@ -24,6 +27,7 @@ export const ConsentSuccessScreen = ({
   identity,
   organizationName,
   scopes,
+  surface = "page",
 }: ConsentSuccessScreenProps) => {
   const t = useTranslations();
   const title = t("consent.connectedTitle", { clientName: identity.name });
@@ -49,6 +53,7 @@ export const ConsentSuccessScreen = ({
       })}
       details={details}
       documentTitle={pageTitleLiteral(title)}
+      surface={surface}
       title={title}
       tone="success"
     />

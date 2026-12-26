@@ -1,11 +1,15 @@
 import type { APIRequestContext } from "@playwright/test";
-import { readFile } from "node:fs/promises";
 import * as v from "valibot";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { API_REQUEST_TIMEOUT_MS, E2E_API_ORIGIN } from "../helpers/api";
-import { codeInput, enterMailedCode, requestCode } from "../helpers/auth-pages";
-import { createAuthenticator } from "../helpers/authenticator";
+import {
+  codeInput,
+  enterMailedCode,
+  requestCode,
+  signOutOnScreen,
+} from "../helpers/auth-pages";
+import { setUpAuthenticator } from "../helpers/authenticator-setup";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test as base } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
@@ -43,7 +47,9 @@ test(
       await observeRead("GET", async () => {
         const response = await page.request.get(
           `${E2E_API_ORIGIN}/api/auth/list-sessions`,
-          { timeout: API_REQUEST_TIMEOUT_MS },
+          {
+            timeout: API_REQUEST_TIMEOUT_MS,
+          },
         );
         expect(response.ok(), await response.text()).toBe(true);
         return { response, value: v.parse(deviceList, await response.json()) };
@@ -53,44 +59,10 @@ test(
     await requestCode(page, email);
     await enterMailedCode(page, email);
     const turnOn = page.getByRole("button", { name: "Turn on", exact: true });
-    await turnOn.click(ready);
-
-    const dialog = page.getByRole("dialog", {
-      name: "Set up two-factor authentication",
-    });
-    await dialog
-      .getByRole("button", {
-        name: "Enable two-factor authentication",
-        exact: true,
-      })
-      .click(ready);
-    await expect(codeInput(page)).toBeVisible(ready);
-    await enterMailedCode(page, email);
-    await expect(dialog.getByText("Setup key", { exact: true })).toBeVisible(
-      ready,
+    const { authenticator, recoveryCode } = await setUpAuthenticator(
+      page,
+      email,
     );
-    const authenticator = createAuthenticator(
-      (await dialog.locator("code").textContent()) ?? "",
-    );
-    await dialog.getByRole("button", { name: "Next", exact: true }).click();
-    await codeInput(page).fill(authenticator.code());
-    await expect(dialog.getByText("Save your backup codes")).toBeVisible(ready);
-    const [download] = await Promise.all([
-      page.waitForEvent("download", ready),
-      dialog
-        .getByRole("button", { name: "Download as text file", exact: true })
-        .click(),
-    ]);
-    const recoveryCodes = (await readFile(await download.path(), "utf-8"))
-      .split("\n")
-      .filter((line) => line !== "");
-    const [recoveryCode = ""] = recoveryCodes;
-    expect(new Set(recoveryCodes).size).toBeGreaterThan(1);
-    await expect(dialog.getByText(recoveryCode, { exact: true })).toBeVisible();
-    await dialog
-      .getByRole("button", { name: "I have saved these codes", exact: true })
-      .click();
-    await expect(dialog).toHaveCount(0);
     await expect(
       page.getByRole("button", {
         name: "Regenerate backup codes",
@@ -99,19 +71,7 @@ test(
     ).toBeVisible(ready);
     await expect(turnOn).toHaveCount(0);
 
-    await page.goto("/workspaces", { waitUntil: "commit" });
-    await page
-      .locator('[data-slot="sidebar"]')
-      .first()
-      .getByRole("button")
-      .filter({ hasText: email })
-      .click(ready);
-    await page
-      .getByRole("menuitem", { name: "Sign out", exact: true })
-      .click(ready);
-    await expect(
-      page.getByRole("textbox", { name: "Email", exact: true }),
-    ).toBeVisible(ready);
+    await signOutOnScreen({ email, from: "/workspaces", page });
 
     // The mailed code alone opens nothing.
     await page.goto(signInPath, { waitUntil: "commit" });

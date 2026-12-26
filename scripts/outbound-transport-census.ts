@@ -955,6 +955,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:node:net"],
   },
   {
+    path: "packages/agent-engine/src/sidecar/document-copies.ts",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Fetches a matter document's file for a local run from the configured stella API origin with the run's token, without following redirects.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
     path: "packages/agent-engine/src/sidecar/holder-server.ts",
     class: "package-owned-client",
     reason:
@@ -1314,11 +1321,6 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
     reason: "Issues request authority for connector creation probes.",
   },
   {
-    path: "apps/api/src/handlers/mcp-connectors/delete-connection.ts",
-    reason:
-      "Issues request authority for token revocation after a user disconnect.",
-  },
-  {
     path: "apps/api/src/handlers/mcp-connectors/oauth-callback.ts",
     reason: "Issues request authority for the validated OAuth callback.",
   },
@@ -1381,6 +1383,11 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/templates/lookups/preview.ts",
     reason: "Direct route boundary for template lookup previews.",
+  },
+  {
+    path: "apps/api/src/lib/mcp-upstream/token-revocation-work.ts",
+    reason:
+      "Issues authority for the token revocation a user's disconnect owes.",
   },
   {
     path: "apps/api/src/lib/scheduler/tasks/reference-rates-refresh.ts",

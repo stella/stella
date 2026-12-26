@@ -1,6 +1,6 @@
 {
   "name": "@stll/ui",
-  "version": "0.133.0",
+  "version": "0.134.0",
   "description": "Stella's design system: bidi-aware React primitives built on Base UI, the dockable inspector pane, and the Tailwind v4 theme they are styled with.",
   "keywords": [
     "base-ui",
@@ -53,6 +53,7 @@
     "./view-toolbar": "./src/components/view-toolbar.tsx",
     "./view-toolbar-shell": "./src/components/view-toolbar-shell.tsx",
     "./accordion": "./src/components/accordion.tsx",
+    "./capped-items": "./src/components/capped-items.tsx",
     "./collapsible": "./src/components/collapsible.tsx",
     "./application-rail": "./src/components/application-rail.tsx",
     "./auth-sky.logic": "./src/lib/auth-sky.logic.ts",
@@ -396,16 +397,16 @@
     "unicode-segmenter": "0.17.3"
   },
   "devDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
-    "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.2",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.2",
+    "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.3",
     "@base-ui/react": "catalog:",
     "@happy-dom/global-registrator": "21.0.4",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@stll/playwright-tools": "workspace:*",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@tailwindcss/postcss": "catalog:",
-    "@tanstack/react-virtual": "^3.15.1",
+    "@tanstack/react-virtual": "^3.15.4",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/react": "catalog:react19",
@@ -419,8 +420,8 @@
     "use-intl": "catalog:"
   },
   "peerDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
-    "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.2",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.2",
+    "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.3",
     "@base-ui/react": "^1.7.0",
     "@playwright/test": "^1.64.1",
     "@tanstack/react-virtual": "^3.14.13",

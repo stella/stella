@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
 import type { MemoryListItem } from "@/routes/_protected.settings/-queries/memories";
@@ -129,7 +130,7 @@ test("editing from the actions menu saves trimmed text and locks the editor unti
   const request = await received.promise;
   expect(new URL(request.url).pathname).toBe(`/v1/memories/${memory.id}`);
   expect(await request.json()).toStrictEqual({ content });
-  await waitFor(() => expect(editor.hasAttribute("disabled")).toBe(true));
+  await waitFor(() => expect(isDisabledControl(editor)).toBe(true));
   response.resolve(Response.json({ id: memory.id }));
   await waitFor(() => expect(editor.isConnected).toBe(false));
 });

@@ -101,7 +101,7 @@ export const TemplateEditorPreview = () => (
 const Divider = ({ label }: { label: string }) => (
   <div className="flex items-center gap-2">
     <span
-      className="shrink-0 text-[0.5rem] font-medium tracking-wider uppercase"
+      className="shrink-0 text-[0.5rem] font-medium"
       style={{ color: "var(--muted-foreground)" }}
     >
       {label}

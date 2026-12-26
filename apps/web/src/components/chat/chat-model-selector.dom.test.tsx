@@ -238,7 +238,7 @@ const modelRowName = (item: HTMLElement) =>
 test("a chip that cannot be used yet stays focusable, says why and opens nothing", async () => {
   renderChips(LOCAL_TARGET, READINESS, [CLOUD_MODEL], { disabled: true });
   const chip = await screen.findByRole("button", { name: CODEX_PLACE });
-  expect(chip.hasAttribute("disabled")).toBe(false);
+  expect(chip.matches(":disabled")).toBe(false);
   expect(chip.getAttribute("aria-disabled")).toBe("true");
   chip.focus();
   expect(document.activeElement).toBe(chip);

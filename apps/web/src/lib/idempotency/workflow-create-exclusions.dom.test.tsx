@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
-import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 
@@ -326,16 +326,7 @@ test("the organizer keys its folder create for replay before it moves, renames a
       name: messages.workspaces.importOrganizer.generateAi,
     }),
   );
-  await waitFor(() =>
-    expect(
-      isDisabledControl(
-        rendered.getByRole("button", {
-          name: messages.workspaces.importOrganizer.apply,
-        }),
-      ),
-    ).toBe(false),
-  );
-  fireEvent.click(
+  await pressWhenEnabled(() =>
     rendered.getByRole("button", {
       name: messages.workspaces.importOrganizer.apply,
     }),

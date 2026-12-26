@@ -4,6 +4,7 @@ import { Result } from "better-result";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_RUN_TARGET_SOURCE,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 
@@ -19,6 +20,8 @@ import { newChatRunTarget } from "@/features/chat/new-chat-target.logic";
 import { chatThreadOptions } from "@/features/chat/queries";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
 import { getTranslator } from "@/i18n/translator";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 
 type NewThreadHandoffError =
@@ -63,7 +66,8 @@ type StartNewThreadCommandHandoffArgs = {
  * The new thread's data a hand-off starts its runtime on, carrying where the
  * first send runs. Until the server's read of the thread reflects that turn,
  * the destination page reads this entry, so it shows the target the turn
- * runs on rather than the one the read gave the draft.
+ * runs on rather than the one the read gave the draft. The place is kept with
+ * the chat's draft as well: a refused message leaves the server without it.
  */
 export const readHandoffThread = async ({
   activeOrganizationId,
@@ -90,8 +94,21 @@ export const readHandoffThread = async ({
     }) ??
     data.runTarget ??
     CHAT_CLOUD_RUN_TARGET;
-  const seeded = { ...data, runTarget };
+  const seeded = {
+    ...data,
+    runTarget,
+    // Explains a start on stella; the member's own pick needs no reason.
+    lastRunOn:
+      runTarget.kind === data.runTarget?.kind ? (data.lastRunOn ?? null) : null,
+  };
   queryClient.setQueryData(options.queryKey, seeded);
+  if (data.runTargetSource !== CHAT_RUN_TARGET_SOURCE.chat) {
+    useChatDraftStore.getState().holdDraftPlace(getChatThreadKey(threadRef), {
+      runTarget,
+      runTargetSource: data.runTargetSource ?? CHAT_RUN_TARGET_SOURCE.available,
+      lastRunOn: seeded.lastRunOn,
+    });
+  }
   return seeded;
 };
 

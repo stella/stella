@@ -13,6 +13,8 @@ import {
   invalidateChatThreadAcrossScopes,
 } from "@/features/chat/queries";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 
 type MaximizeContext = {
@@ -73,6 +75,13 @@ export const buildMaximizeTabAction = (
     if (tab.activeSkill !== undefined) {
       setThreadActiveSkill(threadRef, tab.activeSkill);
     }
+    // Kept with the chat's draft too, in place of those a refused message
+    // waits with: the page's first refetch replaces the seed below.
+    const threadKey = getChatThreadKey(threadRef);
+    const { changeDraftMatters, holdDraftMatters } =
+      useChatDraftStore.getState();
+    holdDraftMatters(threadKey, tab.contextMatterIds);
+    changeDraftMatters(threadKey, tab.contextMatterIds);
     const threadOptions = chatThreadOptions({
       activeOrganizationId,
       context: { allowMissingThread: true },

@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 
 /**
  * Minimal per-kind shape needed to install a catalogue entry. Kept
@@ -20,9 +21,12 @@ export type InstallableCatalogueEntry =
  *   - mcp         → POST /mcp/connectors
  *   - skill       → POST /catalogue/install-skill
  * Throws an `APIError` on failure so callers can toast/handle uniformly.
+ * A skill install carries the key of its submission, so a repeat after a lost
+ * answer gets that answer; the other two kinds take no key.
  */
 export const installCatalogueEntry = async (
   entry: InstallableCatalogueEntry,
+  replay: IdempotentRequest,
 ) => {
   if (entry.kind === "native-tool") {
     const response = await api.mcp["native-tools"]({
@@ -56,7 +60,13 @@ export const installCatalogueEntry = async (
   return await invokeCapability("catalogue.install", async (request) => {
     const response = await api.catalogue["install-skill"].post(
       { slug: entry.slug },
-      request,
+      {
+        ...request,
+        headers: {
+          "Idempotency-Key": replay.headers["Idempotency-Key"],
+          ...request.headers,
+        },
+      },
     );
     return unwrapApiResponse(response);
   });

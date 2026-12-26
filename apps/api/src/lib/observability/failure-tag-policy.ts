@@ -806,6 +806,10 @@ export const TAGGED_FAILURE_REASON = {
   ErasedCopyStillNamedError: "tagged_failure",
   CorpusS3WriteOverdueError: "tagged_failure",
   PriorSaveContendedError: "tagged_failure",
+  OwedWorkAbandonedError: "tagged_failure",
+  OwedWorkUnreadableError: "tagged_failure",
+  TokenRevocationError: "upstream_unavailable",
+  UploadFlowsStartError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

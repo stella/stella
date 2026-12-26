@@ -13,6 +13,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -141,7 +142,7 @@ test("no day is offered before the organization's day is known", async () => {
     preconnect: originalFetch.preconnect,
   });
   const picked = renderPicker("organization", null);
-  expect(screen.getByRole("button").hasAttribute("disabled")).toBe(true);
+  expect(isDisabledControl(screen.getByRole("button"))).toBe(true);
   expect(todayCell()).toBeNull();
 
   settings.resolve(Response.json({ timeZone: "Pacific/Kiritimati" }));

@@ -22,6 +22,7 @@ import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
 import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
+import { InPlaceOfPage, PageMain } from "@/components/page-main";
 import {
   isNetworkError,
   recoverRouteError,
@@ -120,7 +121,13 @@ const useNetworkRetry = ({
  * it lacks, or what the boot gate's classifier judges a missing built-in or
  * syntax) says how to update instead of offering a retry that cannot work.
  */
-export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => {
+export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => (
+  <InPlaceOfPage state="failed">
+    <RouteFailure {...props} />
+  </InPlaceOfPage>
+);
+
+const RouteFailure = (props: DefaultErrorComponentProps) => {
   const { error, className } = props;
   if (BrowserFeatureUnsupportedError.is(error)) {
     return (
@@ -542,8 +549,14 @@ export {
   PENDING_STATUS_PROPS,
 } from "./default-pending";
 
-/** What was asked for is missing, inside a frame that has the main landmark. */
-export const PageNotFound = () => {
+/** What was asked for is missing, inside the frame or layout around it. */
+export const PageNotFound = () => (
+  <InPlaceOfPage state="missing">
+    <NotFoundMessage />
+  </InPlaceOfPage>
+);
+
+const NotFoundMessage = () => {
   const t = useTranslations();
 
   return (
@@ -562,7 +575,7 @@ export const PageNotFound = () => {
 
 /** The same where no frame stands around it. */
 export const DefaultNotFoundComponent = () => (
-  <main className="flex min-h-0 flex-1 flex-col">
-    <PageNotFound />
-  </main>
+  <PageMain>
+    <NotFoundMessage />
+  </PageMain>
 );

@@ -456,8 +456,7 @@
         "powerpoint": "Prezentace",
         "text": "Textový soubor",
         "word": "Dokument Word"
-      },
-      "showLess": "Zobrazit méně"
+      }
     },
     "generatedView": "Vygenerovaný přehled",
     "generatedViewDrill": "Vyhledej rozhodnutí s filtrem soudu {court} a rokem {year}.",
@@ -1102,6 +1101,7 @@
       "compare_versions": "Porovnávání verzí",
       "configure_template_fields": "Nastavit pole vzoru",
       "connect_connector": "Žádost o připojení konektoru",
+      "copy_documents_to_folder": "Kopírování původních souborů",
       "counterparty_check": "Prověřování protistrany",
       "create-document": "Příprava dokumentu",
       "create_matter_document": "Vytváření dokumentu",

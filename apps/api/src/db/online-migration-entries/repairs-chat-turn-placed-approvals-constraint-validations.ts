@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "repairs-chat-turn-placed-approvals-constraint-validations",
-  introducedBy: "20261226001613_chat_turn_placed_approvals",
+  introducedBy: "20261226030500_chat_turn_placed_approvals",
   lifecycle: "pending",
   type: "repairs",
   values: [...CHAT_TURN_PLACED_APPROVALS_CONSTRAINT_VALIDATIONS],

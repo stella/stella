@@ -20,9 +20,9 @@ import { createCaseLawBrowsePath } from "@/features/case-law/browse-path";
  * view (`PublicLawHubPending`) draws the same boxes without the scrolling.
  */
 export const PublicLawHubScroll = ({ children }: PropsWithChildren) => (
-  <main className="flex min-h-0 flex-1 flex-col">
+  <div className="flex min-h-0 flex-1 flex-col">
     <ScrollArea className="min-h-0 flex-1">{children}</ScrollArea>
-  </main>
+  </div>
 );
 
 /** A hub's heading and its one sentence. */

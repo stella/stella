@@ -90,17 +90,30 @@ export type OrgAIConfig = {
 export { DECISION_MODEL_PROVIDERS } from "@stll/ai-catalog";
 export type { DecisionModelProvider };
 
+type StoredKeyIdentity = {
+  /**
+   * Names this entry of the key, so two reads can tell whether the key was
+   * entered anew between them. Read and kept, never created here; absent on a
+   * key stored without one.
+   */
+  apiKeyId?: string | undefined;
+};
+
 export type OrgDecisionModelConfig =
-  | { provider: "typesafe"; apiKey: string; modelId: string }
-  | {
+  | ({
+      provider: "typesafe";
+      apiKey: string;
+      modelId: string;
+    } & StoredKeyIdentity)
+  | ({
       provider: "openai";
       /** Absent reuses the organization's generative OpenAI key. */
       apiKey?: string | undefined;
       region: "eu" | "global";
       modelId: string;
-    };
+    } & StoredKeyIdentity);
 
-type StandardOrgAIProviderConfig = {
+type StandardOrgAIProviderConfig = StoredKeyIdentity & {
   provider: Exclude<
     AIProvider,
     "azure_foundry" | "openai_compatible" | "huggingface" | "anthropic"
@@ -111,7 +124,7 @@ type StandardOrgAIProviderConfig = {
   region?: DataRegion | undefined;
 };
 
-type AnthropicOrgAIProviderConfig = {
+type AnthropicOrgAIProviderConfig = StoredKeyIdentity & {
   provider: "anthropic";
   apiKey: string;
   /** Stored in the encrypted configuration alongside the key. */
@@ -119,7 +132,7 @@ type AnthropicOrgAIProviderConfig = {
   region?: DataRegion | undefined;
 };
 
-type AzureFoundryOrgAIProviderConfig = {
+type AzureFoundryOrgAIProviderConfig = StoredKeyIdentity & {
   provider: "azure_foundry";
   /** Decrypted API key. */
   apiKey: string;
@@ -138,7 +151,7 @@ type AzureFoundryOrgAIProviderConfig = {
   deployments?: AzureFoundryDeployment[] | undefined;
 };
 
-type OpenAICompatibleOrgAIProviderConfig = {
+type OpenAICompatibleOrgAIProviderConfig = StoredKeyIdentity & {
   provider: "openai_compatible";
   /** Decrypted API key; absent when the server takes none. */
   apiKey?: string | undefined;
@@ -152,7 +165,7 @@ type OpenAICompatibleOrgAIProviderConfig = {
   models: OpenAICompatibleModel[];
 };
 
-type HuggingFaceOrgAIProviderConfig = {
+type HuggingFaceOrgAIProviderConfig = StoredKeyIdentity & {
   provider: "huggingface";
   /** Decrypted API key (HF user token or Inference Endpoint token). */
   apiKey: string;
@@ -196,6 +209,7 @@ const normalizeOrgAIProviderConfig = (
       return {
         provider: config.provider,
         apiKey: config.apiKey,
+        ...(config.apiKeyId === undefined ? {} : { apiKeyId: config.apiKeyId }),
         baseURL: config.baseURL,
         ...(config.deployments === undefined
           ? {}

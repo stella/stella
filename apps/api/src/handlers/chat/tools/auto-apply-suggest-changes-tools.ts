@@ -413,6 +413,7 @@ const VERSION_WRITE_REFUSAL_KINDS = {
   "missing-file-field": "invalid-input",
   "source-version-not-found": "invalid-input",
   "target-file-not-found": "invalid-input",
+  "unsaved-shared-edit": "unavailable",
   "workspace-not-active": "unavailable",
 } as const satisfies Record<EntityVersionTargetErrorCode, ChatToolErrorKind>;
 

@@ -12,9 +12,9 @@ import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
+import { LIVE_REFRESH_INTERVAL_MS } from "@/lib/workspaces/live-refresh-interval";
 import {
   createRealtimeRefreshScheduler,
-  LIVE_REFRESH_INTERVAL_MS,
   SHOWN_AHEAD_LIMIT_MS,
 } from "@/lib/workspaces/realtime-refresh";
 

@@ -212,9 +212,9 @@ export const prefetchNonCriticalQuery = async <
 export const prefetchNonCriticalInfiniteQuery = async <
   TQueryFnData,
   TError = Error,
-  TData = InfiniteData<TQueryFnData>,
-  TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
+  TData = InfiniteData<TQueryFnData, TPageParam>,
+  TQueryKey extends QueryKey = QueryKey,
 >(
   queryClient: QueryClient,
   options: InfiniteQueryExecuteOptions<
@@ -329,17 +329,12 @@ export const prefetchRouteQuery = async <
   );
 };
 
-type InfiniteQueryExecutionResult<TQueryFnData, TData, TPageParam> =
-  TData[] extends InfiniteData<TQueryFnData>[]
-    ? InfiniteData<TQueryFnData, TPageParam>
-    : TData;
-
 export const ensureRouteInfiniteQueryData = async <
   TQueryFnData,
   TError = Error,
-  TData = InfiniteData<TQueryFnData>,
-  TQueryKey extends QueryKey = QueryKey,
   TPageParam = unknown,
+  TData = InfiniteData<TQueryFnData, TPageParam>,
+  TQueryKey extends QueryKey = QueryKey,
 >(
   queryClient: QueryClient,
   options: InfiniteQueryExecuteOptions<
@@ -350,7 +345,7 @@ export const ensureRouteInfiniteQueryData = async <
     TPageParam
   >,
   config: EnsureCriticalQueryDataConfig = {},
-): Promise<InfiniteQueryExecutionResult<TQueryFnData, TData, TPageParam>> =>
+) =>
   await withCriticalQueryTimeout(
     queryClient,
     options.queryKey,

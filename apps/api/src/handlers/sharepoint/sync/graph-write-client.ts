@@ -344,13 +344,21 @@ type UploadContentOptions = {
   bytes: Uint8Array;
   /** The tag the write is based on; Graph refuses it once the item moved on. */
   ifMatch: string;
+  /**
+   * Stops the write: nothing is sent once it aborts, and a commit it cut off
+   * stays unconfirmed. Null for a write that runs to its own time limit.
+   */
+  signal: AbortSignal | null;
 };
 
 /** Opens an upload session for the target's bytes. */
-const createUploadSession = async <TRefusal extends UploadRefusal>(
-  graphAccess: GraphAccess,
-  target: UploadTarget<TRefusal>,
-): Promise<Result<URL, TRefusal | SharedRefusal>> => {
+const createUploadSession = async <TRefusal extends UploadRefusal>({
+  graphAccess,
+  target,
+  signal,
+}: Omit<UploadOptions<TRefusal>, "bytes">): Promise<
+  Result<URL, TRefusal | SharedRefusal>
+> => {
   const response = await sendGraphPost({
     graphAccess,
     path: `${target.sessionPath}/createUploadSession`,
@@ -358,6 +366,7 @@ const createUploadSession = async <TRefusal extends UploadRefusal>(
     json: {
       item: { "@microsoft.graph.conflictBehavior": target.conflictBehavior },
     },
+    signal: signal ?? undefined,
   });
   if (Result.isError(response)) {
     const { error } = response;
@@ -508,6 +517,7 @@ type UploadHostRequest<TRefusal extends UploadRefusal> = {
   uploadUrl: URL;
   target: UploadTarget<TRefusal>;
   bytes: Uint8Array;
+  signal: AbortSignal | null;
   /** Absent for a status read. */
   fragment: { start: number; end: number } | null;
 };
@@ -527,6 +537,7 @@ const sendToUploadHost = async <TRefusal extends UploadRefusal>({
   uploadUrl,
   target,
   bytes,
+  signal,
   fragment,
 }: UploadHostRequest<TRefusal>): Promise<FragmentAnswer<TRefusal>> => {
   const sent = await fetchSharepointFileHost(
@@ -536,6 +547,7 @@ const sendToUploadHost = async <TRefusal extends UploadRefusal>({
           permit,
           method: "GET",
           maxBytes: UPLOAD_JSON_MAX_BYTES,
+          signal: signal ?? undefined,
           timeout: { type: "headers", ms: FRAGMENT_TIMEOUT_MS },
         }
       : {
@@ -546,6 +558,7 @@ const sendToUploadHost = async <TRefusal extends UploadRefusal>({
             "Content-Range": `bytes ${fragment.start}-${fragment.end - 1}/${bytes.byteLength}`,
           },
           body: bytes.subarray(fragment.start, fragment.end),
+          signal: signal ?? undefined,
           timeout: { type: "headers", ms: FRAGMENT_TIMEOUT_MS },
         },
   );
@@ -608,6 +621,7 @@ const sendFragments = async <TRefusal extends UploadRefusal>({
   uploadUrl,
   target,
   bytes,
+  signal,
   deadline,
   failure: before,
 }: SendFragmentsOptions<TRefusal>): Promise<SessionEnd<TRefusal>> => {
@@ -625,6 +639,9 @@ const sendFragments = async <TRefusal extends UploadRefusal>({
   let failures = 0;
   // Each pass either moves `reached` forward or spends one of the failures.
   while (failures < FRAGMENT_ATTEMPTS) {
+    if (signal?.aborted === true) {
+      return refused(upstream("The SharePoint upload was stopped"));
+    }
     if (Temporal.Now.instant().epochMilliseconds >= deadline) {
       return refused(upstream("The SharePoint upload ran out of time"));
     }
@@ -634,6 +651,7 @@ const sendFragments = async <TRefusal extends UploadRefusal>({
       uploadUrl,
       target,
       bytes,
+      signal,
       fragment: { start: offset, end },
     });
     if (end === bytes.byteLength && answer.type === FRAGMENT_ANSWER.retry) {
@@ -646,6 +664,7 @@ const sendFragments = async <TRefusal extends UploadRefusal>({
             uploadUrl,
             target,
             bytes,
+            signal,
             fragment: null,
           })
         : answer;
@@ -677,6 +696,7 @@ type UploadOptions<TRefusal extends UploadRefusal> = {
   target: UploadTarget<TRefusal>;
   /** The whole file; at least one byte. */
   bytes: Uint8Array;
+  signal: AbortSignal | null;
 };
 
 /**
@@ -694,6 +714,7 @@ const upload = async <TRefusal extends UploadRefusal>({
   graphAccess,
   target,
   bytes,
+  signal,
 }: UploadOptions<TRefusal>): Promise<
   Result<CommittedItem, UploadFailure<TRefusal | SharedRefusal>>
 > => {
@@ -703,7 +724,11 @@ const upload = async <TRefusal extends UploadRefusal>({
   const deadline = Temporal.Now.instant().epochMilliseconds + UPLOAD_BUDGET_MS;
   let failure: UploadFailure["type"] = UPLOAD_FAILURE.refused;
   for (let start = 0; start < SESSION_STARTS; start += 1) {
-    const uploadUrl = await createUploadSession(graphAccess, target);
+    const uploadUrl = await createUploadSession({
+      graphAccess,
+      target,
+      signal,
+    });
     if (Result.isError(uploadUrl)) {
       return Result.err({ type: failure, refusal: uploadUrl.error });
     }
@@ -714,6 +739,7 @@ const upload = async <TRefusal extends UploadRefusal>({
       uploadUrl: uploadUrl.value,
       target,
       bytes,
+      signal,
       deadline,
       failure,
     });
@@ -750,10 +776,12 @@ export const uploadDriveItemContent = async ({
   itemId,
   bytes,
   ifMatch,
+  signal,
 }: UploadContentOptions): Promise<Result<UploadedDriveItem, UploadFailure>> => {
   const uploaded = await upload({
     graphAccess,
     bytes,
+    signal,
     target: {
       sessionPath: driveItemPathOf({ driveId, itemId }),
       sessionHeaders: { "If-Match": ifMatch },
@@ -775,6 +803,11 @@ type CreateFileOptions = {
   fileName: string;
   /** The whole file; at least one byte. */
   bytes: Uint8Array;
+  /**
+   * Stops the write: nothing is sent once it aborts, and a commit it cut off
+   * stays unconfirmed. Null for a write that runs to its own time limit.
+   */
+  signal: AbortSignal | null;
 };
 
 /**
@@ -790,6 +823,7 @@ export const createDriveItemWithContent = async ({
   parentItemId,
   fileName,
   bytes,
+  signal,
 }: CreateFileOptions): Promise<
   Result<CreatedDriveItem, UploadFailure<SharepointCreateRefusal>>
 > =>
@@ -797,6 +831,7 @@ export const createDriveItemWithContent = async ({
     await upload({
       graphAccess,
       bytes,
+      signal,
       target: {
         sessionPath: driveChildPathOf({ driveId, parentItemId, fileName }),
         sessionHeaders: {},

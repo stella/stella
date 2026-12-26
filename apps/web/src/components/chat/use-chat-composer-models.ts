@@ -69,6 +69,12 @@ import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
+import {
+  type ChatDraftPlace,
+  readDraftPlace,
+  useChatDraftStore,
+} from "@/lib/chat-draft-store";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -228,6 +234,23 @@ const startOf = ({ start, anonymized }: StartOptions): ChatRunTarget | null => {
   }
 };
 
+const decidedStart = ({
+  lastRunOn,
+  runTarget,
+  runTargetSource,
+}: Pick<StoredChatModels, "lastRunOn"> & {
+  runTarget: ChatRunTarget;
+  runTargetSource: ChatRunTargetSource;
+}): ThreadStart => ({
+  type: "decided",
+  runTarget,
+  runTargetSource,
+  remembered:
+    lastRunOn?.kind === CHAT_RUN_TARGET_KIND.local
+      ? { ...lastRunOn, approvals: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE }
+      : null,
+});
+
 /** The start once the chat reads as `stored`; settled, it is the same again. */
 const startAfterRead = ({
   start,
@@ -248,15 +271,7 @@ const startAfterRead = ({
   if (runTarget === undefined || runTargetSource === undefined) {
     return { type: "stored" };
   }
-  return {
-    type: "decided",
-    runTarget,
-    runTargetSource,
-    remembered:
-      lastRunOn?.kind === CHAT_RUN_TARGET_KIND.local
-        ? { ...lastRunOn, approvals: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE }
-        : null,
-  };
+  return decidedStart({ lastRunOn, runTarget, runTargetSource });
 };
 
 /** The member's last choice, when the server started the chat in the cloud. */
@@ -379,13 +394,21 @@ const createThreadChoice = ({
   threadRef,
 }: CreateThreadChoiceOptions): ThreadChoice => {
   let kept: ThreadStart = { type: "undecided" };
+  const threadKey = getChatThreadKey(threadRef);
+  const { dropDraftPlace } = useChatDraftStore.getState();
   const startFor: ThreadChoice["startFor"] = (read) =>
-    startAsRead({ read, runOn, start: kept });
+    startAsRead({
+      place: readDraftPlace(threadKey),
+      read,
+      runOn,
+      start: kept,
+    });
   const created: ThreadChoice = {
     owner: createComposerChoice<ModelPersistError>({
       write: async (choice) => await writeChatThreadModel(threadRef, choice),
       stored: (choice) => {
         kept = { type: "stored" };
+        dropDraftPlace(threadKey);
         applyChatModelChange({
           ...choice,
           queryClient,
@@ -419,24 +442,38 @@ const createThreadChoice = ({
     reading: null,
     startOn: (target) => {
       kept = { type: "picked", target };
+      dropDraftPlace(threadKey);
     },
   };
   return created;
 };
 
-/** The start as the chat reads now, where it has a place to choose. */
+/**
+ * The start as the chat reads now, where it has a place to choose. Until the
+ * chat stores one, it is the `place` its first message was sent to.
+ */
 const startAsRead = ({
+  place,
   read,
   runOn,
   start,
 }: {
+  place: ChatDraftPlace | undefined;
   read: StoredChatModels | undefined;
   runOn: ComposerRunOn;
   start: ThreadStart;
-}): ThreadStart =>
-  runOn === "choice" && read !== undefined
-    ? startAfterRead({ start, stored: read })
-    : start;
+}): ThreadStart => {
+  if (runOn === "cloud_only") {
+    return start;
+  }
+  if (
+    place !== undefined &&
+    read?.runTargetSource !== CHAT_RUN_TARGET_SOURCE.chat
+  ) {
+    return decidedStart(place);
+  }
+  return read === undefined ? start : startAfterRead({ start, stored: read });
+};
 
 type ChatSendWaitOptions = {
   activeOrganizationId: string;

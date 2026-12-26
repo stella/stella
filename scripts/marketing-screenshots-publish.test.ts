@@ -21,7 +21,7 @@ import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 // changed paths through the GitHub API with the token the step passes (git
 // add, diff and ls-files, gh api and gh pr, jq); it runs no repository code.
 const REVIEWED_SIGNED_COMMIT =
-  "stella/.github/.github/actions/signed-commit@a4f213c17b1859653b66b5cecb061c02bc8ea656";
+  "stella/.github/.github/actions/signed-commit@3696140ee165bd795c038c15e48d33806a8856ac";
 
 const read = (name: string) =>
   readFileSync(

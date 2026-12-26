@@ -159,6 +159,7 @@ import { retireFolioCollabSnapshot } from "@/api/lib/files/folio-collab-snapshot
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { LIMITS } from "@/api/lib/limits";
+import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal";
 import {
   clearMemberAssignments,
   clearPersonalDesktopData,
@@ -416,9 +417,10 @@ export const deleteConnectedCredentialsAndOAuthState = async (
   tx: Transaction,
   currentUserId: string,
 ): Promise<void> => {
-  await tx
-    .delete(mcpUserConnections)
-    .where(eq(mcpUserConnections.userId, currentUserId));
+  await removeMcpConnections(tx, {
+    scope: "account",
+    userId: brandPersistedUserId(currentUserId),
+  });
   await tx.delete(mcpOAuthState).where(eq(mcpOAuthState.userId, currentUserId));
   await tx
     .delete(sharepointConnections)

@@ -456,8 +456,7 @@
         "powerpoint": "عرض تقديمي",
         "text": "ملف نصي",
         "word": "مستند Word"
-      },
-      "showLess": "عرض أقل"
+      }
     },
     "generatedView": "عرض مُنشأ",
     "generatedViewDrill": "ابحث عن القرارات باستخدام مرشح المحكمة {court} والسنة {year}.",
@@ -1102,6 +1101,7 @@
       "compare_versions": "مقارنة الإصدارات",
       "configure_template_fields": "ضبط حقول القالب",
       "connect_connector": "طلب ربط موصل",
+      "copy_documents_to_folder": "نسخ الملفات الأصلية",
       "counterparty_check": "التحقق من الطرف المقابل",
       "create-document": "جارٍ تجهيز المستند",
       "create_matter_document": "جارٍ إنشاء المستند",

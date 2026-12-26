@@ -634,6 +634,7 @@
       "CalendarHeaderCell",
       "CalendarHeaderRow"
     ],
+    "./capped-items": ["CappedItems"],
     "./checkbox": ["Checkbox"],
     "./collapsible": ["Collapsible", "CollapsiblePanel", "CollapsibleTrigger"],
     "./color-picker": [
@@ -1973,8 +1974,12 @@
     "./run-state-mark": ["RunStateMark"],
     "./scroll-area": ["ScrollArea", "ScrollAreaContent", "ScrollBar"],
     "./scroll-edge-fade": [
+      "SCROLL_BLOCK_FADE_CLASS",
       "SCROLL_EDGE_FADE_CLASS",
+      "fadeScrollBlock",
       "fadeScrollEdges",
+      "inTransition",
+      "writeScrollBlockFade",
       "writeScrollEdgeFade"
     ],
     "./scroll-to-top": ["ScrollToTop"],
@@ -2340,6 +2345,7 @@
     ],
     "ButtonTextRun.layout": ["wrap"],
     "ButtonTextRun.variant": ["link", "plain"],
+    "CappedItems.placement": ["compact", "inline", "list", "text"],
     "Checkbox.appearance": ["cell", "default"],
     "Checkbox.firstLine": ["control", "text"],
     "ColorPicker.align": ["center", "end", "start"],
@@ -2508,6 +2514,7 @@
     ],
     "LandingBoxPending.box": ["composer", "search"],
     "LandingItemText.iconTone": ["matter", "muted"],
+    "LandingLayout.scrolls": ["columns", "page"],
     "LandingRowIcon.tone": ["matter", "muted"],
     "ListGroupTitle.tone": ["default", "destructive"],
     "ListItem.layout": ["inline", "wrap"],

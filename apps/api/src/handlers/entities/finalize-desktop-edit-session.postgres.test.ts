@@ -11,7 +11,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import {
   REALTIME_EVENT_TYPE,
@@ -36,6 +36,7 @@ import {
   entities,
   entityVersions,
   fields,
+  folioCollabRooms,
   properties,
   workspaceMembers,
   workspaces,
@@ -50,6 +51,7 @@ import * as auditInsertionOwner from "@/api/lib/db/audit-recording";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import * as enqueueOwner from "@/api/lib/document-processing-enqueue";
 import { createFileKey } from "@/api/lib/files/utils";
+import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   createBullMqConnection,
@@ -429,7 +431,8 @@ const prepareDesktopClose = async (
       baseVersionId: document.entityVersionId,
       createdBy: f.userId,
       fileType: "docx",
-      fileName: "Review.docx",
+      // The name the document had when the session opened.
+      fileName: "Earlier review.docx",
       checkpointFileId,
       checkpointSha256Hex:
         kind === "no_checkpoint" ? null : sha256Hex(checkpoint),
@@ -779,6 +782,67 @@ const observeDesktopEnqueues = (fixture: DesktopCloseFixture) => {
   };
 };
 
+const SHARED_TEXT = new TextEncoder().encode("edited together");
+
+/** A shared edit nobody has been in for an hour, on the document's version. */
+const addSharedEdit = async (
+  { f, propertyId, store }: DesktopCloseFixture,
+  document: Pick<
+    DesktopCloseFixture["document"],
+    "entityId" | "entityVersionId"
+  >,
+  text: "saved" | "unsaved",
+) => {
+  const storedAt = sql`now() - interval '1 hour'`;
+  const snapshotFileId = createSafeId<"userFile">();
+  if (text === "unsaved") {
+    // The version is older than the text stored over it.
+    await rootDb
+      .update(entityVersions)
+      .set({ createdAt: sql`now() - interval '2 hours'` })
+      .where(eq(entityVersions.id, document.entityVersionId));
+    store.put(
+      envBase.S3_BUCKET,
+      createFileKey({
+        fileId: snapshotFileId,
+        mimeType: FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+      }),
+      SHARED_TEXT,
+      FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+    );
+  }
+  await rootDb.insert(folioCollabRooms).values({
+    id: createSafeId<"folioCollabRoom">(),
+    workspaceId: f.workspaceId,
+    entityId: document.entityId,
+    propertyId,
+    baseVersionId: document.entityVersionId,
+    sourceVersionId: document.entityVersionId,
+    fileName: "Review.docx",
+    docxCheckpointFileId: createSafeId<"userFile">(),
+    yjsSnapshotFileId: snapshotFileId,
+    ...(text === "unsaved" && {
+      seedClaimedAt: storedAt,
+      seedClaimedBy: f.userId,
+      // Text was stored after the room took over its version's text.
+      seededAt: sql`now() - interval '2 hours'`,
+      seedState: "seeded",
+      yjsSnapshotRevision: 1,
+      yjsSnapshotSizeBytes: SHARED_TEXT.byteLength,
+      yjsSnapshotUpdatedAt: storedAt,
+    }),
+  });
+};
+
+const readSharedEdit = async (
+  entityId: DesktopCloseFixture["document"]["entityId"],
+) =>
+  (await rootDb.query.folioCollabRooms.findFirst({
+    where: { entityId: { eq: entityId } },
+  })) ?? panic("The document has a shared edit");
+
 describe.skipIf(!enabled)("desktop close transition ownership", () => {
   beforeEach(() => setSystemTime(new Date(clock.now())));
   afterEach(() => setSystemTime());
@@ -857,6 +921,7 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
           await enqueues.assertJob(runId);
           expect(state.file?.content).toMatchObject({
             type: "file",
+            fileName: state.entity.name,
             mimeType: DOCX_MIME_TYPE,
             encrypted: false,
             pdfFileId: null,
@@ -1002,6 +1067,166 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
       );
       expect(discarded.versions).toHaveLength(initial.versions.length);
       expect(fixture.store.objects.has(key)).toBe(false);
+    } finally {
+      await fixture.dispose();
+    }
+  });
+
+  test.each(["client", "browser", "expiry"] as const)(
+    "a %s draft saved over a saved shared edit takes it along",
+    async (caller) => {
+      const fixture = await prepareDesktopClose("finalized", caller);
+      const enqueues = observeDesktopEnqueues(fixture);
+      try {
+        await addSharedEdit(fixture, fixture.document, "saved");
+        const neighbour = await fixture.f.addDocument({
+          fileName: "Neighbour.docx",
+          mimeType: DOCX_MIME_TYPE,
+        });
+        await addSharedEdit(fixture, neighbour, "saved");
+        const neighbourRoom = await readSharedEdit(neighbour.entityId);
+        await rootDb
+          .update(entities)
+          .set({ name: "Agreement 2026" })
+          .where(eq(entities.id, fixture.document.entityId));
+
+        await finalizeWithObservedTails(fixture);
+
+        const state = await fixture.read();
+        expect(state.session.status).toBe("finalized");
+        expect(state.versions).toHaveLength(2);
+        expect(await readSharedEdit(fixture.document.entityId)).toMatchObject({
+          baseVersionId: state.entity.currentVersionId,
+          fileName: "Agreement 2026.docx",
+          generation: 1,
+          seedState: "empty",
+          sourceVersionId: state.entity.currentVersionId,
+        });
+        expect(await readSharedEdit(neighbour.entityId)).toEqual(neighbourRoom);
+      } finally {
+        try {
+          await enqueues.close();
+        } finally {
+          await fixture.dispose();
+        }
+      }
+    },
+  );
+
+  test.each([
+    {
+      state: "holds unsaved text",
+      text: "unsaved",
+      lastActivityAt: sql`now() - interval '1 hour'`,
+      message: "has changes that are in no version",
+      reason: "shared_edit_unsaved",
+    },
+    {
+      state: "is saved but in use",
+      text: "saved",
+      lastActivityAt: sql`now()`,
+      message: "Someone is working in the shared edit",
+      reason: "shared_edit_open",
+    },
+  ] as const)(
+    "a Word draft saved while the shared edit $state keeps both",
+    async ({ text, lastActivityAt, message, reason }) => {
+      const fixture = await prepareDesktopClose("finalized");
+      try {
+        await addSharedEdit(fixture, fixture.document, text);
+        await rootDb
+          .update(folioCollabRooms)
+          .set({ lastActivityAt })
+          .where(eq(folioCollabRooms.entityId, fixture.document.entityId));
+        const room = await readSharedEdit(fixture.document.entityId);
+
+        const refused = await fixture.finalize();
+        expect(refused).toMatchObject({
+          code: 409,
+          response: { message: expect.stringContaining(message) },
+        });
+        expect(refused).toMatchObject({
+          response: {
+            message: expect.stringContaining("Your local copy is preserved."),
+          },
+        });
+
+        const state = await fixture.read();
+        // Closed, so the shared edit can be opened and saved.
+        expect(state.session.status).toBe("cancelled");
+        expect(state.audits.at(-1)?.metadata).toMatchObject({ reason });
+        expect(state.versions).toEqual([
+          { id: fixture.document.entityVersionId },
+        ]);
+        expect(await readSharedEdit(fixture.document.entityId)).toEqual(room);
+      } finally {
+        await fixture.dispose();
+      }
+    },
+  );
+
+  test.each(["browser", "expiry"] as const)(
+    "a %s draft is retained while the shared edit holds unsaved text",
+    async (caller) => {
+      const fixture = await prepareDesktopClose("finalized", caller);
+      const enqueues = observeDesktopEnqueues(fixture);
+      const key = `${envBase.S3_BUCKET}/${fixture.checkpointKey}`;
+      try {
+        await addSharedEdit(fixture, fixture.document, "unsaved");
+        const room = await readSharedEdit(fixture.document.entityId);
+
+        for (const attempt of [1, 2]) {
+          const refused = await fixture.finalize();
+          if (caller === "browser") {
+            expect(refused).toMatchObject({
+              code: 409,
+              response: { code: "desktop_edit_session_draft_diverged" },
+            });
+          }
+          const retained = await fixture.read();
+          expect(retained.session.status, `attempt ${attempt}`).toBe("open");
+          expect(retained.versions).toHaveLength(1);
+          expect(retained.intents).toEqual([]);
+          expect(fixture.store.objects.has(key)).toBe(true);
+          expect(await readSharedEdit(fixture.document.entityId)).toEqual(room);
+        }
+
+        // A save that found the text already in the version.
+        await rootDb
+          .update(folioCollabRooms)
+          .set({
+            savedSnapshotCut: {
+              versionId: room.baseVersionId,
+              sha256Hex: sha256Hex(SHARED_TEXT),
+            },
+          })
+          .where(eq(folioCollabRooms.id, room.id));
+        await finalizeWithObservedTails(fixture);
+        const state = await fixture.read();
+        expect(state.session.status).toBe("finalized");
+        expect((await readSharedEdit(state.entity.id)).baseVersionId).toBe(
+          state.session.finalizedVersionId ?? panic("Missing version"),
+        );
+      } finally {
+        try {
+          await enqueues.close();
+        } finally {
+          await fixture.dispose();
+        }
+      }
+    },
+  );
+
+  test("a draft that changed nothing closes beside unsaved shared text", async () => {
+    const fixture = await prepareDesktopClose("checkpoint_matches_base");
+    try {
+      await addSharedEdit(fixture, fixture.document, "unsaved");
+      const room = await readSharedEdit(fixture.document.entityId);
+
+      expect(await fixture.finalize()).toMatchObject({ outcome: "no_changes" });
+
+      expect((await fixture.read()).versions).toHaveLength(1);
+      expect(await readSharedEdit(fixture.document.entityId)).toEqual(room);
     } finally {
       await fixture.dispose();
     }
