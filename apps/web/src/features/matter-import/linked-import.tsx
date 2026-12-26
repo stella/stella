@@ -43,10 +43,16 @@ import {
 } from "@/lib/workspaces/queries";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 
-import { planLinkedRecords, runLinkedRecords } from "./linked-records";
+import {
+  hasLinkedProgress,
+  planLinkedRecords,
+  runLinkedRecords,
+} from "./linked-records";
 import type { LinkedPlan } from "./linked-records";
 import { writeLinkedRecord } from "./linked-writers";
 import { matterImportCatalog } from "./matter-import-catalog";
+import type { matterReport } from "./matter-source";
+import type { MigrationPackage } from "./migration-package";
 
 const save = (data: unknown, name: string) =>
   downloadFile(
@@ -61,38 +67,66 @@ const readJson = async (file: File): Promise<unknown> => {
   return JSON.parse(await file.text());
 };
 
-export const LinkedImport = () => {
+type LinkedImportProps = { handoff?: LinkedHandoff | undefined };
+
+export const LinkedImport = ({ handoff }: LinkedImportProps) => {
   const t = matterImportCatalog.useTranslations();
   const common = useTranslations("common");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(handoff));
+  const [current, setCurrent] = useState(handoff?.review);
   const [running, setRunning] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
+  const blocker = useUnsavedWork({
+    surface: "import-report",
+    guard: "confirm-navigation",
+    isDirty: running || unsaved,
+  });
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!running) {
-          setOpen(next);
-        }
-      }}
-    >
-      <DialogTrigger render={<Button variant="outline" />}>
-        {t("linked.title")}
-      </DialogTrigger>
-      <DialogPopup showCloseButton={!running}>
-        <DialogHeader>
-          <DialogTitle>{t("linked.title")}</DialogTitle>
-          <DialogDescription>{t("linked.instructions")}</DialogDescription>
-        </DialogHeader>
-        {open && <LinkedBody running={running} setRunning={setRunning} />}
-        {!running && (
-          <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {common("close")}
-            </DialogClose>
-          </DialogFooter>
-        )}
-      </DialogPopup>
-    </Dialog>
+    <>
+      <UnsavedWorkDialog blocker={blocker} risk="unfinished-work" />
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!running) {
+            if (!handoff && !next) {
+              setUnsaved(false);
+            }
+            setOpen(next);
+          }
+        }}
+      >
+        <DialogTrigger render={<Button variant="outline" />}>
+          {t("linked.title")}
+        </DialogTrigger>
+        <DialogPopup showCloseButton={!running}>
+          <DialogHeader>
+            <DialogTitle>{t("linked.title")}</DialogTitle>
+            <DialogDescription>
+              {handoff ? t("linked.packageReview") : t("linked.instructions")}
+            </DialogDescription>
+          </DialogHeader>
+          {open && (
+            <LinkedBody
+              running={running}
+              setRunning={setRunning}
+              initial={current}
+              sources={handoff?.sources}
+              remember={setCurrent}
+              unsaved={unsaved}
+              setUnsaved={setUnsaved}
+            />
+          )}
+          {!running && (
+            <DialogFooter>
+              <DialogClose render={<Button variant="outline" />}>
+                {common("close")}
+              </DialogClose>
+            </DialogFooter>
+          )}
+        </DialogPopup>
+      </Dialog>
+    </>
   );
 };
 
@@ -101,6 +135,65 @@ type Uploads = {
   manifest: File | null;
   receipt: File | null;
   files: File[];
+};
+
+type PackageSources = Pick<MigrationPackage, "records" | "files"> & {
+  report: ReturnType<typeof matterReport>;
+};
+type Review =
+  | { plan: LinkedPlan; problem: null }
+  | { plan: null; problem: "invalid" | "destination" | "mismatch" | "lookup" };
+export type LinkedHandoff = { sources: PackageSources; review: Review };
+
+export const useLinkedReviewer = () => {
+  const { id: userId, activeOrganizationId: organizationId } =
+    useAuthenticatedUser();
+  const client = useQueryClient();
+
+  const common = useTranslations("common");
+  return async (
+    sources: Uploads | PackageSources,
+    receipt: File | null,
+  ): Promise<Review> => {
+    const available = await Result.tryPromise(
+      async () =>
+        await client.query({
+          ...workspacesRouteOptions(organizationId),
+          staleTime: 0,
+        }),
+    );
+    if (available.isErr()) {
+      return { problem: "lookup", plan: null };
+    }
+    const checked = await Result.tryPromise(async () => {
+      let manifest: unknown;
+      let report: unknown;
+      if ("records" in sources) {
+        manifest = sources.records;
+        report = sources.report;
+      } else {
+        manifest = sources.manifest ? await readJson(sources.manifest) : null;
+        report = sources.report ? await readJson(sources.report) : null;
+      }
+      return await planLinkedRecords({
+        manifest,
+        report,
+        receipt: receipt ? await readJson(receipt) : undefined,
+        documentsLabel: common("documents"),
+        files: sources.files,
+        organizationId,
+        userId,
+        matters: available.value.workspaces,
+      });
+    });
+    if (checked.isErr()) {
+      return { problem: "invalid", plan: null };
+    }
+    if (checked.value.isErr()) {
+      return { problem: checked.value.error, plan: null };
+    }
+    return { problem: null, plan: checked.value.value };
+  };
 };
 
 const Sources = ({
@@ -207,75 +300,23 @@ const Sources = ({
   );
 };
 
-const LinkedBody = ({
-  running,
+type RunOptions = {
+  plan: LinkedPlan | null | undefined;
+  setRunning: (running: boolean) => void;
+  updateReview: (next: Review) => void;
+  setUnsaved: (unsaved: boolean) => void;
+};
+const useLinkedRun = ({
+  plan,
   setRunning,
-}: {
-  running: boolean;
-  setRunning: (next: boolean) => void;
-}) => {
-  const { id: userId, activeOrganizationId: organizationId } =
-    useAuthenticatedUser();
+  updateReview,
+  setUnsaved,
+}: RunOptions) => {
   const client = useQueryClient();
   const access = usePermissionGrant(INVOICE_PREFILL_PERMISSION);
-  const common = useTranslations("common");
-  const t = matterImportCatalog.useTranslations();
-  const [inputs, setInputs] = useState<Uploads>({
-    report: null,
-    manifest: null,
-    receipt: null,
-    files: [],
-  });
-  const [plan, setPlan] = useState<LinkedPlan | null>(null);
-  const [problem, setProblem] = useState<
-    "invalid" | "destination" | "mismatch" | null
-  >(null);
   const [failed, setFailed] = useState<number | null>(null);
-  const [reading, setReading] = useState(false);
-  const [unsaved, setUnsaved] = useState(false);
-  const blocker = useUnsavedWork({
-    surface: "import-report",
-    guard: "confirm-navigation",
-    isDirty: running || unsaved,
-  });
   const active = useRef<AbortController | null>(null);
   useMountEffect(() => () => active.current?.abort());
-
-  const preview = async () => {
-    if (!inputs.manifest || !inputs.report) {
-      return;
-    }
-    setReading(true);
-    setProblem(null);
-    const { manifest, report, receipt, files } = inputs;
-    const parsed = await Result.tryPromise(async () => {
-      const available = await client.query({
-        ...workspacesRouteOptions(organizationId),
-        staleTime: 0,
-      });
-      return await planLinkedRecords({
-        manifest: await readJson(manifest),
-        report: await readJson(report),
-        receipt: receipt ? await readJson(receipt) : undefined,
-        documentsLabel: common("documents"),
-        files,
-        organizationId,
-        userId,
-        matters: available.workspaces,
-      });
-    });
-    setReading(false);
-    if (parsed.isErr()) {
-      setProblem("invalid");
-      return;
-    }
-    if (parsed.value.isErr()) {
-      setProblem(parsed.value.error);
-      return;
-    }
-    setPlan(parsed.value.value);
-  };
-
   const start = async () => {
     if (!plan || active.current) {
       return;
@@ -303,7 +344,7 @@ const LinkedBody = ({
       },
       controller.signal,
       (entries) => {
-        setPlan({ ...plan, entries });
+        updateReview({ plan: { ...plan, entries }, problem: null });
         setUnsaved(true);
       },
     );
@@ -312,10 +353,65 @@ const LinkedBody = ({
     setRunning(false);
     await refreshLinked(client, plan);
   };
+  return { start, failed, stop: () => active.current?.abort() };
+};
+
+const LinkedBody = ({
+  running,
+  setRunning,
+  sources,
+  initial,
+  remember,
+  unsaved,
+  setUnsaved,
+}: {
+  sources: PackageSources | undefined;
+  initial: Review | undefined;
+  unsaved: boolean;
+  setUnsaved: (value: boolean) => void;
+  remember: (review: Review) => void;
+  running: boolean;
+  setRunning: (next: boolean) => void;
+}) => {
+  const prepare = useLinkedReviewer();
+  const common = useTranslations("common");
+  const t = matterImportCatalog.useTranslations();
+  const [inputs, setInputs] = useState<Uploads>({
+    report: null,
+    manifest: null,
+    receipt: null,
+    files: [],
+  });
+  const [review, setReview] = useState(initial);
+  const plan = review?.plan;
+  const problem = review?.problem;
+  const updateReview = (next: Review) => {
+    setReview(next);
+    if (sources) {
+      remember(next);
+    }
+  };
+  const [reading, setReading] = useState(false);
+  const preview = async (receipt: File | null = inputs.receipt) => {
+    setReading(true);
+    const checked = await prepare(sources ?? inputs, receipt);
+    setReading(false);
+    updateReview(checked);
+  };
+
+  const { start, failed, stop } = useLinkedRun({
+    plan,
+    setRunning,
+    updateReview,
+    setUnsaved,
+  });
   return (
     <DialogPanel className="flex flex-col gap-3">
-      <UnsavedWorkDialog blocker={blocker} risk="unfinished-work" />
-      {problem && <p role="alert">{t(`linked.${problem}`)}</p>}
+      {problem && (
+        <p role="alert">
+          {problem === "lookup" ? common("failed") : t(`linked.${problem}`)}
+        </p>
+      )}
       {reading && <p role="status">{common("loading")}</p>}
       {!reading && plan && (
         <Plan
@@ -326,10 +422,32 @@ const LinkedBody = ({
           start={() => {
             detached(start(), "linked-import.start");
           }}
-          stop={() => active.current?.abort()}
+          stop={stop}
         />
       )}
-      {!reading && !plan && (
+      {sources &&
+        !running &&
+        !reading &&
+        failed === null &&
+        !unsaved &&
+        !hasLinkedProgress(plan) && (
+          <FileInput
+            accept=".json"
+            file={inputs.receipt}
+            chooseLabel={common("chooseFile")}
+            emptyLabel={t("linked.receipt")}
+            onFileChange={(receipt) => {
+              setInputs({ ...inputs, receipt });
+              detached(preview(receipt), "linked-import.preview");
+            }}
+          />
+        )}
+      {sources && !plan && !reading && (
+        <Button onClick={() => detached(preview(), "linked-import.preview")}>
+          {common("preview")}
+        </Button>
+      )}
+      {!reading && !plan && !sources && (
         <Sources
           inputs={inputs}
           onChange={setInputs}
