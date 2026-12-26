@@ -414,7 +414,9 @@ export const runSimulator = async (
   ]);
   if (journey) {
     try {
-      const prepared = await Result.tryPromise(() => prepareIosBundle(port));
+      const prepared = await Result.tryPromise(
+        async () => await prepareIosBundle(port),
+      );
       if (!Result.isOk(prepared) || !prepared.value) {
         return fail("Metro did not serve the iOS launch bundle.");
       }
