@@ -20,7 +20,8 @@
 // as text, or the approval is taken from an existing call or goes through
 // `unsafeFixture`; a run's own local tools name their requests themselves. An
 // `approval` with a written-out id is rejected in any literal, and as the value
-// of a variable of that name.
+// of a variable of that name. An expected result, inside a matcher call such as
+// `toEqual(...)`, may write its id out.
 // Not seen: `{ ...call, id: "c2" }` and changes made after the literal.
 //
 // Modes:
@@ -243,6 +244,15 @@ const approvalVariable = ({
     : value;
 };
 
+/** Whether `call`, around `node`, is a matcher such as `toEqual(...)` given it:
+ *  an expected result, whose written-out id checks the helper independently. */
+const isGivenToMatcher = (call: Node, node: Node): boolean =>
+  call.type === "CallExpression" &&
+  call.callee.type === "MemberExpression" &&
+  call.callee.property.type === "Identifier" &&
+  /^to[A-Z]/u.test(call.callee.property.name) &&
+  node.start >= call.callee.end;
+
 const isLocalRunName = (name: Node | undefined): boolean =>
   name !== undefined &&
   ((name.type === "MemberExpression" &&
@@ -297,7 +307,10 @@ const findForeignApprovals = (
     if (
       approval === undefined ||
       isLocalRunName(writtenValue(node, "name")) ||
-      ancestors.some((ancestor) => isCallOf(ancestor, ESCAPE_CALL))
+      ancestors.some(
+        (ancestor) =>
+          isCallOf(ancestor, ESCAPE_CALL) || isGivenToMatcher(ancestor, node),
+      )
     ) {
       return;
     }
@@ -546,6 +559,18 @@ const selfTest = (): number => {
     if (found !== count) {
       failures.push(
         `an approval with ${label}: found ${String(found)}, expected ${String(count)}`,
+      );
+    }
+  }
+  const part = `{ ${CALL}, approval: { id: "approval_c1" } }`;
+  for (const [label, source, count] of [
+    ["an expected result", `expect(parts).toEqual([${part}]);`, 0],
+    ["the value a matcher reads", `expect(read(${part})).toBe(true);`, 1],
+  ] as const) {
+    const found = findForeignApprovals("fixture.test.ts", source).length;
+    if (found !== count) {
+      failures.push(
+        `an approval in ${label}: found ${String(found)}, expected ${String(count)}`,
       );
     }
   }
