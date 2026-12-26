@@ -295,6 +295,7 @@ const Screens = () => {
               name="dictation"
               options={{ ...pushedScreen, presentation: "modal" }}
             />
+            <Stack.Screen name="notifications" options={pushedScreen} />
             <Stack.Screen name="pins" options={pushedScreen} />
             <Stack.Screen name="timers/index" options={pushedScreen} />
             <Stack.Screen name="timers/new" options={sheetScreen} />

@@ -16,6 +16,7 @@ import { Text } from "@stll/ui/text";
 import { AppUpdateBanner } from "@/components/app-update-banner";
 import { screenStyles } from "@/components/empty-state-screen";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
+import { useUnreadNotifications } from "@/components/unread-notifications";
 import { useScan } from "@/components/use-scan";
 import { ChevronRightIcon, DictateIcon, KeyboardIcon } from "@/icons.gen";
 import { canScan } from "@/native/document-scanner";
@@ -41,19 +42,30 @@ type MoreRow = {
 
 /**
  * Everything beyond the three tabs, as GitHub's app lists its sections: a
- * coloured tile, the name and a chevron, in grouped cards. Case law, timers,
+ * coloured tile, the name and a chevron, in grouped cards. Notifications, case law, timers,
  * document scanning, the stella keyboard and settings open from here.
  */
 const MoreScreen = () => {
   const t = useTranslations();
   const colors = useAppColors();
   const scan = useScan();
+  const unread = useUnreadNotifications();
   const headerHeight = useHeaderHeight();
   // Inside a tab the bottom inset includes the tab bar.
   const { bottom } = useSafeAreaInsets();
 
   const groups: readonly (readonly MoreRow[])[] = [
     [
+      {
+        glyph: "bell",
+        href: "/notifications",
+        label: t("notifications.title"),
+        subtitle:
+          unread === 0
+            ? undefined
+            : t("notifications.unreadLabel", { count: unread }),
+        tile: "Purple",
+      },
       {
         glyph: "book-open",
         href: "/law",

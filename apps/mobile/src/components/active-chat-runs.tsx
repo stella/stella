@@ -158,8 +158,9 @@ const useRunsStream = (
     [USER_EVENT_READ.CHAT_THREADS]: () => {
       changed("chats");
     },
-    // The app hears of notifications through push.
-    [USER_EVENT_READ.NOTIFICATIONS]: () => undefined,
+    [USER_EVENT_READ.NOTIFICATIONS]: () => {
+      changed("notifications");
+    },
     // Read by an open chat's own background count, not by this list.
     [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => undefined,
     // An open chat reads its queue again.
@@ -178,6 +179,7 @@ const useRunsStream = (
   const onResync = useLatestCallback(reread);
   const onReopen = useLatestCallback(() => {
     changed("chats");
+    changed("notifications");
     changed("timers");
   });
   const signOut = useLatestCallback((refused: AccessTokenSource) => {

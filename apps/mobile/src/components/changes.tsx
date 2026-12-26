@@ -18,6 +18,7 @@ export type ChangeKind =
   | "chatShares"
   | "documents"
   | "matters"
+  | "notifications"
   | "tasks"
   | "timers";
 
@@ -45,6 +46,7 @@ const NONE: Readonly<Record<ChangeKind, number>> = {
   chatShares: 0,
   documents: 0,
   matters: 0,
+  notifications: 0,
   tasks: 0,
   timers: 0,
 };

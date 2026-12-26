@@ -1,4 +1,4 @@
-import { Suspense, use, useState, useTransition } from "react";
+import { Suspense, use, useRef, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
@@ -49,8 +49,19 @@ type TaskCommentsProps = {
   taskId: string;
 };
 
+type CommentLanding = {
+  /** The comment the task was opened at, which stays marked. */
+  commentId: string | undefined;
+  /** That comment is laid out. */
+  onCommentShown: (row: React.ComponentRef<typeof View>) => void;
+};
+
 /** What people say about a task, oldest first, with the box to answer in. */
-export const TaskComments = (task: TaskCommentsProps) => {
+export const TaskComments = ({
+  commentId,
+  onCommentShown,
+  ...task
+}: TaskCommentsProps & CommentLanding) => {
   const t = useTranslations("tasks");
   const canComment = useCan({ comment: ["create"] });
   const target = { ...task, fetch };
@@ -69,8 +80,10 @@ export const TaskComments = (task: TaskCommentsProps) => {
       <SectionTitle title={t("comments.title")} />
       <Suspense fallback={<Loader />}>
         <CommentList
+          commentId={commentId}
           load={comments}
           onChanged={reload}
+          onCommentShown={onCommentShown}
           people={people}
           task={task}
         />
@@ -92,11 +105,13 @@ export const TaskComments = (task: TaskCommentsProps) => {
 };
 
 const CommentList = ({
+  commentId,
   load,
   onChanged,
+  onCommentShown,
   people,
   task,
-}: {
+}: CommentLanding & {
   load: CommentsLoad;
   onChanged: () => void;
   people: PeopleLoad;
@@ -119,15 +134,47 @@ const CommentList = ({
       </View>
     );
   }
-  return loaded.value.map((comment) => (
-    <CommentRow
-      comment={comment}
-      key={comment.id}
-      onChanged={onChanged}
-      people={people}
-      task={task}
-    />
-  ));
+  return loaded.value.map((comment) => {
+    const row = (
+      <CommentRow
+        comment={comment}
+        key={comment.id}
+        onChanged={onChanged}
+        people={people}
+        task={task}
+      />
+    );
+    return comment.id === commentId ? (
+      <LandedComment key={comment.id} onShown={onCommentShown}>
+        {row}
+      </LandedComment>
+    ) : (
+      row
+    );
+  });
+};
+
+/** The comment the task was opened at, marked so it is found among the rest. */
+const LandedComment = ({
+  children,
+  onShown,
+}: React.PropsWithChildren<{
+  onShown: (row: React.ComponentRef<typeof View>) => void;
+}>) => {
+  const row = useRef<React.ComponentRef<typeof View>>(null);
+  return (
+    <View
+      className="bg-accent -mx-2 rounded-lg px-2"
+      onLayout={() => {
+        if (row.current !== null) {
+          onShown(row.current);
+        }
+      }}
+      ref={row}
+    >
+      {children}
+    </View>
+  );
 };
 
 const CommentRow = ({
