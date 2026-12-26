@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  afterRefusedStart,
   formatTimestamp,
   isFileChoice,
   isFinished,
@@ -9,19 +8,13 @@ import {
   isRecordingModel,
   isShownModel,
   isTranscribeSnapshot,
-  keptFile,
-  nextStartNotice,
   paragraphsOf,
   progressShare,
   recordingTitle,
   transcriptText,
   wholeMinutes,
 } from "../src/transcribe/transcribe-logic";
-import type {
-  PieceText,
-  StartNotice,
-  StartNoticeEvent,
-} from "../src/transcribe/transcribe-logic";
+import type { PieceText } from "../src/transcribe/transcribe-logic";
 
 const piece = (
   index: number,
@@ -162,10 +155,24 @@ describe("what native code sends", () => {
     // A start names the shown model back by its ticket.
     expect(isShownModel(shown)).toBe(false);
     expect(
-      isFileChoice({ status: "refused", name: "a.ds2", reason: "dictaphone" }),
+      isFileChoice({
+        status: "refused",
+        selection: 2,
+        name: "a.ds2",
+        reason: "dictaphone",
+      }),
     ).toBe(true);
+    // Without its number a refusal could hide a newer file.
     expect(
-      isFileChoice({ status: "refused", name: "a.ds2", reason: "other" }),
+      isFileChoice({ status: "refused", name: "a.ds2", reason: "dictaphone" }),
+    ).toBe(false);
+    expect(
+      isFileChoice({
+        status: "refused",
+        selection: 2,
+        name: "a.ds2",
+        reason: "other",
+      }),
     ).toBe(false);
     expect(
       isTranscribeSnapshot({
@@ -186,132 +193,5 @@ describe("what native code sends", () => {
     );
     expect(isFinished({ outcome: "failed", job: 1, failure: "x" })).toBe(false);
     expect(isFinished({ outcome: "stopped" })).toBe(false);
-  });
-});
-
-describe("a start native code refused", () => {
-  const file = (selection: number, name: string) =>
-    ({
-      status: "ready",
-      selection,
-      name,
-      format: "M4A",
-      durationMs: null,
-    }) as const;
-  const first = file(1, "Hearing.m4a");
-  const second = file(2, "Memo.m4a");
-
-  test("with stella AI, a file announced meanwhile is kept for the user to start", () => {
-    expect(
-      afterRefusedStart({
-        destination: "cloud",
-        refused: first,
-        waiting: second,
-      }),
-    ).toEqual({ startNow: null, keep: second });
-    expect(
-      afterRefusedStart({
-        destination: "cloud",
-        refused: first,
-        waiting: null,
-      }),
-    ).toEqual({ startNow: null, keep: first });
-  });
-
-  test("on this computer, the newest file announced starts at once", () => {
-    expect(
-      afterRefusedStart({
-        destination: "local",
-        refused: first,
-        waiting: second,
-      }),
-    ).toEqual({ startNow: second, keep: null });
-    expect(
-      afterRefusedStart({
-        destination: "local",
-        refused: first,
-        waiting: null,
-      }),
-    ).toEqual({ startNow: null, keep: null });
-  });
-});
-
-describe("the start notice", () => {
-  const file = (selection: number, name: string) =>
-    ({
-      status: "ready",
-      selection,
-      name,
-      format: "M4A",
-      durationMs: null,
-    }) as const;
-  const hearing = file(1, "Hearing.m4a");
-  const memo = file(2, "Memo.m4a");
-  const interview = {
-    status: "refused",
-    name: "Interview.ds2",
-    reason: "dictaphone",
-  } as const;
-  const none: StartNotice = { type: "none" };
-  const refused: StartNotice = { type: "refused", file: interview };
-  const notices: readonly StartNotice[] = [
-    none,
-    refused,
-    { type: "kept", file: hearing },
-    { type: "failed", kept: hearing },
-    { type: "failed", kept: null },
-  ];
-
-  test("no file is offered once native code let go of it", () => {
-    const letsGo: readonly StartNoticeEvent[] = [
-      { type: "fileRefused", file: interview },
-      { type: "liveStarted" },
-      { type: "fileCleared" },
-    ];
-    expect(notices.some((notice) => keptFile(notice) !== null)).toBe(true);
-    for (const notice of notices) {
-      for (const event of letsGo) {
-        expect(keptFile(nextStartNotice(notice, event))).toBeNull();
-      }
-    }
-  });
-
-  test("a file taken replaces whatever was said about the one before", () => {
-    for (const notice of notices) {
-      const take = (readiness: "usable" | "awaitsModel" | "unusable") =>
-        nextStartNotice(notice, { type: "fileTaken", file: memo, readiness });
-      expect(take("usable")).toEqual(none);
-      expect(take("awaitsModel")).toEqual({ type: "kept", file: memo });
-      expect(take("unusable")).toEqual({ type: "failed", kept: null });
-    }
-  });
-
-  test("a failed stella AI start says so and still offers the file", () => {
-    const failed = { type: "startFailed", refused: hearing } as const;
-    expect(
-      nextStartNotice(none, { ...failed, destination: "cloud", waiting: null }),
-    ).toEqual({ type: "failed", kept: hearing });
-    expect(
-      nextStartNotice(none, { ...failed, destination: "cloud", waiting: memo }),
-    ).toEqual({ type: "failed", kept: memo });
-    expect(
-      nextStartNotice(none, { ...failed, destination: "local", waiting: null }),
-    ).toEqual({ type: "failed", kept: null });
-  });
-
-  test("a file refused while another was starting is what the notice stays about", () => {
-    const failed = {
-      type: "startFailed",
-      destination: "cloud",
-      refused: hearing,
-    } as const;
-    expect(nextStartNotice(refused, { ...failed, waiting: null })).toEqual(
-      refused,
-    );
-    // A file announced after the refused one is the newest.
-    expect(nextStartNotice(refused, { ...failed, waiting: memo })).toEqual({
-      type: "failed",
-      kept: memo,
-    });
   });
 });

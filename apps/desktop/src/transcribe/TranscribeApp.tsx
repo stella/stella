@@ -1,7 +1,6 @@
 import {
   useCallback,
   useId,
-  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -76,6 +75,15 @@ import type {
   SavedFolder,
   SaveProgress,
 } from "./matter-folder-save";
+import { createStartDesk, keptFile } from "./start-desk";
+import type {
+  ReadyFile,
+  StartDesk,
+  StartDeskEvent,
+  StartDeskState,
+  StartNotice,
+  StartReadiness,
+} from "./start-desk";
 import {
   createHistoryWriter,
   forgetWriters,
@@ -94,15 +102,12 @@ import type {
   PutRequest,
 } from "./transcribe-history";
 import {
-  afterRefusedStart,
   formatTimestamp,
   isFileChoice,
   isFinished,
   isPieceText,
   isShownModel,
   isTranscribeSnapshot,
-  keptFile,
-  nextStartNotice,
   paragraphsOf,
   progressShare,
   recordingTitle,
@@ -118,12 +123,10 @@ import type {
   Finished,
   Paragraph,
   PieceText,
-  ReadyFile,
   RecordingModel,
   RefusedReason,
   ShownModel,
   Started,
-  StartNotice,
   TranscribeDestination,
   TranscribeFailure,
   TranscribeSnapshot,
@@ -235,8 +238,12 @@ const TranscribeApp = () => {
   const [destination, setDestination] =
     useState<TranscribeDestination>("local");
   const [matter, setMatter] = useState<DesktopMatter | null>(null);
-  const [notice, noteStart] = useReducer(nextStartNotice, { type: "none" });
-  const startFile = useRef<((file: ReadyFile) => Promise<void>) | null>(null);
+  const [desk] = useState(createStartDesk);
+  const { live: liveStart, notice } = useSyncExternalStore(
+    desk.subscribe,
+    desk.getSnapshot,
+  );
+  const startKept = useRef<(() => void) | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   // What the next chosen file starts with, read by the event handler
   // without resubscribing; written where the choices change.
@@ -279,7 +286,7 @@ const TranscribeApp = () => {
     setSession(null);
     clearProgress();
     setSessionKept(null);
-    noteStart({ type: "fileCleared" });
+    desk.send({ type: "sessionEnded" });
     void invoke("transcribe_clear_file").catch(() => undefined);
   };
   const show = (next: Selected) => {
@@ -297,30 +304,8 @@ const TranscribeApp = () => {
   const { go, ...held } = useGuardedSwitch({ writers, shown, show });
 
   useExternalSyncEffect(() => {
-    let starting = false;
-    // A file announced while another start is on its way; native code
-    // starts only the one it holds, so the newest is tried next.
-    let waiting: ReadyFile | null = null;
     const start = async (file: ReadyFile) => {
-      if (starting) {
-        waiting = file;
-        return;
-      }
       const chosen = { ...options.current };
-      if (!usableFor(chosen)) {
-        // A file for stella AI before its model is shown waits for the user.
-        const awaitsModel =
-          chosen.destination === "cloud" &&
-          chosen.snapshot?.cloudAccess === "available";
-        noteStart({
-          type: "fileTaken",
-          file,
-          readiness: awaitsModel ? "awaitsModel" : "unusable",
-        });
-        return;
-      }
-      noteStart({ type: "fileTaken", file, readiness: "usable" });
-      starting = true;
       const result = await Result.tryPromise(async () =>
         invoke<Started>("transcribe_start", {
           request: {
@@ -334,27 +319,20 @@ const TranscribeApp = () => {
           },
         }),
       );
-      starting = false;
-      const next = waiting;
-      waiting = null;
       if (Result.isError(result)) {
         // The model or its account may have changed since the window read
         // it: read it again, so its warning shows before a file is started.
         if (chosen.destination === "cloud") {
           reloadModel();
         }
-        const failed = {
+        send({
+          type: "startFailed",
           destination: chosen.destination,
-          refused: file,
-          waiting: next,
-        };
-        noteStart({ type: "startFailed", ...failed });
-        const { startNow } = afterRefusedStart(failed);
-        if (startNow !== null) {
-          void start(startNow);
-        }
+          readiness: readinessOf(options.current),
+        });
         return;
       }
+      send({ type: "startSucceeded" });
       const { job } = result.value;
       const writer = newTranscriptWriter(({ id }) => {
         setSessionKept({ job, id });
@@ -375,32 +353,38 @@ const TranscribeApp = () => {
       // changes to the transcript shown are kept or let go.
       void go({ kind: "session" });
     };
-    startFile.current = start;
+    const send = (event: StartDeskEvent) => {
+      const file = desk.send(event);
+      if (file !== null) {
+        void start(file);
+      }
+    };
+    startKept.current = () => {
+      send({ type: "keptFileAsked", readiness: readinessOf(options.current) });
+    };
     const stopFile = subscribeDesktopEvent<unknown>({
       event: TRANSCRIBE_FILE_EVENT,
       handler: ({ payload }) => {
-        if (!isFileChoice(payload)) {
-          return;
+        if (isFileChoice(payload)) {
+          send({
+            type: "fileAnnounced",
+            choice: payload,
+            readiness: readinessOf(options.current),
+          });
         }
-        if (payload.status === "refused") {
-          // It took the place of the file native code held.
-          waiting = null;
-          noteStart({ type: "fileRefused", file: payload });
-          return;
-        }
-        void start(payload);
       },
       onError: onSubscriptionError,
     });
     return () => {
-      startFile.current = null;
+      startKept.current = null;
       stopFile();
     };
-  }, [go, reloadList, reloadModel, writers]);
+  }, [desk, go, reloadList, reloadModel, writers]);
 
   const hasRunningSession =
     session !== null && !finished.some((entry) => entry.job === session.job);
-  const { startLive, liveStart } = useLiveRecordingStart({
+  const { startLive } = useLiveRecordingStart({
+    desk,
     options,
     writers,
     autoStartLive: snapshot?.autoStartLive === true,
@@ -409,7 +393,7 @@ const TranscribeApp = () => {
     reloadModel,
     reloadList,
     onStarted: (nextSession) => {
-      noteStart({ type: "liveStarted" });
+      desk.send({ type: "liveStarted" });
       setSession(nextSession);
       void go({ kind: "session" });
     },
@@ -453,8 +437,8 @@ const TranscribeApp = () => {
         loadSnapshot();
       }}
       onRetryModel={reloadModel}
-      onStartKept={(file) => {
-        void startFile.current?.(file);
+      onStartKept={() => {
+        startKept.current?.();
       }}
       onStartLive={() => {
         void startLive();
@@ -573,10 +557,8 @@ const useTranscribeSnapshot = ({
   return { snapshot, loadFailed, setLoadFailed, loadSnapshot };
 };
 
-/** A live recording on its way, or the last one that did not start. */
-type LiveStart = "idle" | "starting" | "failed";
-
 type LiveRecordingStartArgs = {
+  desk: StartDesk;
   options: { current: StartOptions };
   writers: HistoryWriters;
   autoStartLive: boolean;
@@ -588,6 +570,7 @@ type LiveRecordingStartArgs = {
 };
 
 const useLiveRecordingStart = ({
+  desk,
   options,
   writers,
   autoStartLive,
@@ -598,16 +581,15 @@ const useLiveRecordingStart = ({
   onKept,
 }: LiveRecordingStartArgs) => {
   const t = useTranslations("transcribe");
-  const [liveStart, setLiveStart] = useState<LiveStart>("idle");
   const autoStartHandled = useRef(false);
   const pendingTrayLive = useRef(false);
 
   const startLive = useLatestCallback(async () => {
     const chosen = options.current;
-    if (!usableFor(chosen) || liveStart === "starting") {
+    if (!usableFor(chosen) || desk.getSnapshot().live === "starting") {
       return;
     }
-    setLiveStart("starting");
+    desk.send({ type: "liveAsked" });
     const result = await Result.tryPromise(async () =>
       invoke<Started>("transcribe_start_live", {
         request: {
@@ -620,8 +602,8 @@ const useLiveRecordingStart = ({
         },
       }),
     );
-    setLiveStart(Result.isError(result) ? "failed" : "idle");
     if (Result.isError(result)) {
+      desk.send({ type: "liveFailed" });
       if (chosen.destination === "cloud") {
         reloadModel();
       }
@@ -694,7 +676,7 @@ const useLiveRecordingStart = ({
     };
   }, [autoStartLive, canAutoStart, startLive]);
 
-  return { startLive, liveStart };
+  return { startLive };
 };
 
 const TranscribeStartContent = ({
@@ -722,9 +704,9 @@ const TranscribeStartContent = ({
   model: ModelState;
   onRetryModel: () => void;
   notice: StartNotice;
-  onStartKept: (file: ReadyFile) => void;
+  onStartKept: () => void;
   onStartLive: () => void;
-  liveStart: LiveStart;
+  liveStart: StartDeskState["live"];
 }) => {
   if (snapshot === null) {
     return loadFailed ? <LoadFailed onRetry={onRetryLoad} /> : null;
@@ -773,6 +755,17 @@ const usableFor = ({
   (destination === "local"
     ? snapshot.localReady
     : snapshot.cloudAccess === "available" && model.status === "ready");
+
+/** A file for stella AI before its model is shown waits for the user. */
+const readinessOf = (options: StartOptions): StartReadiness => {
+  if (usableFor(options)) {
+    return "usable";
+  }
+  return options.destination === "cloud" &&
+    options.snapshot?.cloudAccess === "available"
+    ? "awaitsModel"
+    : "unusable";
+};
 
 const report = (
   code:
@@ -977,9 +970,9 @@ const ChooseScreen = ({
   model: ModelState;
   onRetryModel: () => void;
   notice: StartNotice;
-  onStartKept: (file: ReadyFile) => void;
+  onStartKept: () => void;
   onStartLive: () => void;
-  liveStart: LiveStart;
+  liveStart: StartDeskState["live"];
 }) => {
   const t = useTranslations("transcribe");
   const [dragging, setDragging] = useState(false);
@@ -1147,9 +1140,7 @@ const ChooseScreen = ({
               className="relative z-10"
               disabled={!usable}
               disabledReason={destinationDisabledReason}
-              onClick={() => {
-                onStartKept(kept);
-              }}
+              onClick={onStartKept}
               size="sm"
               variant="outline"
             >
