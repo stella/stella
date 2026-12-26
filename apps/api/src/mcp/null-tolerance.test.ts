@@ -455,7 +455,10 @@ describe("capability executors accept explicit null on nullable fields", () => {
         params: {
           contactId: "00000000-0000-0000-0000-000000000000",
         },
-        body: { firstName: null },
+        body: {
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          firstName: null,
+        },
       },
     },
   ];

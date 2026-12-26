@@ -14,4 +14,5 @@ export const READ_CONTACT_COLUMNS = {
   externalSource: true,
   externalId: true,
   externalChangeKey: true,
+  updatedAt: true,
 } as const;

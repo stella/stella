@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Seleccione una moneda para establecer la tarifa por hora.",
       "title": "Datos de facturación"
     },
+    "changedMeanwhile": "Este dato cambió mientras lo editabas, por lo que tu versión no se guardó. Comprueba lo que muestra ahora la página e inténtalo de nuevo.",
     "columns": {
       "phone": "Teléfono"
     },

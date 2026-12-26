@@ -20,7 +20,10 @@ const NO = "no";
 
 export const VatPayerSelect = ({ contact }: { contact: ContactData }) => {
   const t = useTranslations();
-  const updateContact = useUpdateContact();
+  const updateContact = useUpdateContact({
+    contactId: contact.id,
+    changeShows: "as-notice",
+  });
   const canEdit = useCanEditContact();
   let value: typeof UNKNOWN | typeof YES | typeof NO = UNKNOWN;
   if (contact.vatPayer === true) {
@@ -56,6 +59,7 @@ export const VatPayerSelect = ({ contact }: { contact: ContactData }) => {
           updateContact.mutate({
             organizationId: contact.organizationId,
             contactId: contact.id,
+            read: contact,
             vatPayer: next === UNKNOWN ? null : next === YES,
           });
         }}

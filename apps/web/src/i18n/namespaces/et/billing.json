@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Tunnihinna määramiseks valige valuuta.",
       "title": "Arveldusandmed"
     },
+    "changedMeanwhile": "Seda muudeti teie muutmise ajal, seega teie versiooni ei salvestatud. Vaadake, mida leht nüüd näitab, ja proovige uuesti.",
     "columns": {
       "phone": "Telefon"
     },
