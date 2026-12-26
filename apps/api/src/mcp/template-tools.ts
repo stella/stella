@@ -1505,6 +1505,17 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   if (workspaceId === null) {
     return notFoundResult("Matter not found or not accessible");
   }
+  const { request } = context;
+  const modelTime =
+    request === undefined
+      ? undefined
+      : webFillTime(
+          createRequestBudget({
+            workMs: REQUEST_WORK_LIMIT_MS,
+            signal: request.signal,
+          }),
+          "docx",
+        );
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
   const templateId = brandPersistedTemplateId(input.template_id);
 
@@ -1633,9 +1644,9 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     SAVE_FILLED_TEMPLATE_RENDER_TIMEOUT_MS,
   );
   const operationSignal =
-    context.request === undefined
+    request === undefined
       ? renderDeadline
-      : AbortSignal.any([context.request.signal, renderDeadline]);
+      : AbortSignal.any([request.signal, renderDeadline]);
   const { aiFill } = buildTemplateFillAiWiring({
     organizationId: context.organizationId,
     userId: context.userId,
@@ -1644,6 +1655,9 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     workspaceId,
     feature: "templates.fill",
     operationSignal,
+    // As in fill_template: the texts end while the caller still waits, so the
+    // document can be stored with those written.
+    modelTime,
     getOrgAISettings: templateAISettings(context),
     completionDeps: context.testDependencies?.completionDeps,
   });

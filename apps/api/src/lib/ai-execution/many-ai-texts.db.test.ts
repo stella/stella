@@ -1382,6 +1382,58 @@ describe("work of many AI texts on the member's computer", () => {
     }
   });
 
+  test("an agent's save over HTTP ends within its request: it stores the texts written, or refuses an incomplete document", async () => {
+    withCloudModel();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "document", fieldMarkers(6));
+    const save = async (mode: "allow_partial" | "require_complete") => {
+      const before = await documents();
+      await using slow = await endingAfterTwoTexts();
+      const limits = spyOn(AbortSignal, "timeout").mockImplementation(
+        slow.timeout,
+      );
+      try {
+        const result = await handleMcpToolCall({
+          args: {
+            action: "create_document",
+            template_id: templateId,
+            matter_id: ids.wsA1,
+            values: {},
+            idempotency_key: Bun.randomUUIDv7(),
+            completion_mode: mode,
+          },
+          context: mcpContext(
+            slow.deps,
+            new Request("http://localhost/mcp", { method: "POST" }),
+          ),
+          toolName: "save_filled_template",
+        });
+        expect(slow.cloud.dispatches).toBe(2);
+        expect(slow.limitsSet()).toBe(1);
+        return { result, stored: (await documents()) - before };
+      } finally {
+        limits.mockRestore();
+      }
+    };
+
+    const partial = await save("allow_partial");
+    expect(partial.result.isError).not.toBe(true);
+    expect(partial.result.structuredContent).toMatchObject({
+      completionStatus: "partial",
+      aiFieldErrors: Array.from({ length: 4 }, () => ({
+        reason: expect.any(String),
+      })),
+    });
+    expect(partial.stored).toBe(1);
+
+    const refused = await save("require_complete");
+    expect(refused.result.isError).toBe(true);
+    expect(JSON.stringify(refused.result.content)).toContain(
+      "the time for AI texts ran out",
+    );
+    expect(refused.stored).toBe(0);
+  });
+
   /** The cloud writes at once, but each text takes 30 s of the clock. */
   const writingSlowly = async () => {
     const time = createTestClock();
