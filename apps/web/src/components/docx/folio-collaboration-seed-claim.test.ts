@@ -33,7 +33,7 @@ test("a claim is held well inside the server's window, counted from the request"
   expect(claim.held()).toBeNull();
   const answeredAfterMs = 5000;
   await join(wanted, answeredAfterMs);
-  clock.now += SEED_CLAIM_REUSE_MS - answeredAfterMs - 1;
+  clock.now += SEED_CLAIM_REUSE_MS - answeredAfterMs;
   expect(claim.held()).toEqual(wanted);
   clock.now += 1;
   expect(claim.held()).toBeNull();
@@ -69,7 +69,7 @@ test("the latest answer decides, and a join without one changes nothing", async 
 
 const AGE_STEP_MS = 500;
 
-test.each([0, 1000, 5000])(
+test.each([0, 1000, 5000, 10_000])(
   "at every age a claim is reused, or the wait outlasts the server's hold: request latency %d ms",
   async (latencyMs) => {
     const ages = Array.from(

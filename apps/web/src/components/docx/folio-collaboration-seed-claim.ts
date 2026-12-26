@@ -42,7 +42,7 @@ export const createSeedClaim = <Join extends { shouldSeed: boolean }>({
       }
       const elapsedMs = now() - claim.askedAt;
       // A clock set back says nothing about how old the claim is.
-      if (elapsedMs < 0 || elapsedMs >= SEED_CLAIM_REUSE_MS) {
+      if (elapsedMs < 0 || elapsedMs > SEED_CLAIM_REUSE_MS) {
         claim = null;
         return null;
       }
