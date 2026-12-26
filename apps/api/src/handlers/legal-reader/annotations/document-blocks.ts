@@ -103,7 +103,6 @@ const resolveDecision = async (
       const [decisionRow] = await tx
         .select({
           astS3Key: publishedCaseLawDecisions.astS3Key,
-          caseNumberType: publishedCaseLawDecisions.caseNumberType,
           contentHash: publishedCaseLawDecisions.contentHash,
           textS3Key: publishedCaseLawDecisions.textS3Key,
           documentAst: publishedCaseLawDecisions.documentAst,
@@ -178,7 +177,7 @@ const resolveDecision = async (
       // No usable AST is a decision the reader shows as flat text: no blocks.
       // A mark lands only on text the reader shows, never on a hidden block.
       const ast = await readAst();
-      const blocks = visibleDecisionBlocks(ast, row.caseNumberType);
+      const blocks = visibleDecisionBlocks(ast);
       return blocks.length === 0
         ? { type: "no-blocks" }
         : { type: "blocks", blocks };
@@ -193,7 +192,6 @@ const resolveDecision = async (
         type: "pieces",
         pieces: decisionAnnotationTextPieces({
           ast,
-          caseNumberType: row.caseNumberType,
           fulltext,
           metadata: row.metadata,
         }),

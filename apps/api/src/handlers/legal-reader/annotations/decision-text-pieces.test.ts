@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import {
   createReaderTextQuoteLocator,
@@ -68,7 +67,6 @@ describe("decisionAnnotationTextPieces", () => {
   // stored against that supplement's anchor.
   const pieces = decisionAnnotationTextPieces({
     ast: astOf([paragraph("p-1", BODY)]),
-    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     fulltext: null,
     metadata: { summary: SUMMARY },
   });
@@ -108,7 +106,6 @@ describe("decisionAnnotationTextPieces", () => {
   test("places a mark on the plain text of a decision without an AST", () => {
     const plain = decisionAnnotationTextPieces({
       ast: null,
-      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       fulltext: BODY,
       metadata: {},
     });

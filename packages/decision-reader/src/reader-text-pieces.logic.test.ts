@@ -6,7 +6,6 @@ import {
 } from "@stll/api-contract/case-law-text-field";
 import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
 import { readerSelectionMatches } from "@stll/legal-ast/case-law-reader";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { PUBLISHER_SUMMARY_ROLES } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
@@ -54,8 +53,6 @@ const summaryAst = (
   })),
 });
 
-const caseNumberType = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
-
 test("publisher summaries remain top matter without claiming a judgment body", () => {
   for (const roles of [
     ...PUBLISHER_SUMMARY_ROLES.map((role) => [role]),
@@ -64,7 +61,6 @@ test("publisher summaries remain top matter without claiming a judgment body", (
     const ast = summaryAst(roles);
     const projection = decisionBodyContent({
       ast,
-      caseNumberType,
       fulltext: null,
       textFields,
     });
@@ -77,7 +73,6 @@ test("publisher summaries remain top matter without claiming a judgment body", (
 
     const fallback = decisionBodyContent({
       ast,
-      caseNumberType,
       fulltext: "Judgment body.",
       textFields,
     });
@@ -94,7 +89,6 @@ test("publisher summaries remain top matter without claiming a judgment body", (
     ).toEqual([...roles].toSorted());
     const pieces = decisionReaderTextPieces({
       documentAst: ast,
-      caseNumberType,
       fulltext: "Judgment body.",
       textFields,
     });
@@ -120,7 +114,6 @@ test("publisher summaries remain top matter without claiming a judgment body", (
           },
         ],
       },
-      caseNumberType,
       fulltext: null,
       textFields,
     });
@@ -132,7 +125,6 @@ test("publisher summaries remain top matter without claiming a judgment body", (
 test("a field legal sentence survives without becoming the judgment body", () => {
   const projection = decisionBodyContent({
     ast: null,
-    caseNumberType,
     fulltext: "",
     textFields: {
       ...textFields,
@@ -159,7 +151,6 @@ test("reserved host identities withhold plaintext without changing any publisher
     );
     const body = decisionBodyContent({
       ast,
-      caseNumberType,
       textFields,
       fulltext: "Judgment.",
     });
@@ -175,7 +166,6 @@ test("reserved host identities withhold plaintext without changing any publisher
     expect(
       decisionReaderTextPieces({
         documentAst: ast,
-        caseNumberType,
         textFields,
         fulltext: "Judgment.",
       }),
@@ -199,7 +189,7 @@ test("preexisting field ambiguity remains exactly the same when a new body is wi
     ...textFields,
     abstract: { type: TEXT_FIELD_TYPE.PRESENT, text: "Abstract." },
   } as const;
-  const input = { documentAst: ast, caseNumberType, textFields: fields };
+  const input = { documentAst: ast, textFields: fields };
   expect(decisionReaderTextPieces({ ...input, fulltext: "Judgment." })).toEqual(
     decisionReaderTextPieces({ ...input, fulltext: null }),
   );
@@ -252,7 +242,6 @@ test("noncolliding additions keep canonical identities without persisted markers
   const ast = summaryAst(["headnotes"]);
   const body = decisionBodyContent({
     ast,
-    caseNumberType,
     textFields,
     fulltext: "Judgment.",
   });
@@ -267,7 +256,6 @@ test("noncolliding additions keep canonical identities without persisted markers
     readerSelectionMatches(
       decisionReaderTextPieces({
         documentAst: ast,
-        caseNumberType,
         textFields,
         fulltext: "Judgment.",
       }),
@@ -286,7 +274,6 @@ test("noncolliding additions keep canonical identities without persisted markers
 test("plaintext that only repeats the top matter never becomes the judgment body", () => {
   const projection = decisionBodyContent({
     ast: summaryAst(["headnotes"]),
-    caseNumberType,
     textFields,
     fulltext: null,
   });
@@ -303,4 +290,35 @@ test("plaintext that only repeats the top matter never becomes the judgment body
     true,
   );
   expect(distinct.content.type).toBe("fulltext");
+});
+
+test("a printed case number is shown, and never stands for the judgment", () => {
+  const printed = "č. j. 10 As 124/2025 – 45";
+  const ast: DocumentAst = {
+    ...summaryAst([]),
+    blocks: [
+      {
+        type: "paragraph",
+        id: "docket",
+        anchorId: "docket",
+        role: "case-number",
+        plainText: printed,
+        inlines: [{ type: "text", text: printed }],
+      },
+    ],
+  };
+  expect(
+    decisionBodyContent({ ast, fulltext: null, textFields }),
+  ).toMatchObject({ content: { type: "absent" } });
+  const fulltext = "Judgment body.";
+  const withText = decisionBodyContent({ ast, fulltext, textFields });
+  expect(withText.content).toEqual({ type: "fulltext", text: fulltext });
+  const drawn = decisionDrawnBlocks(withText).map(({ anchorId }) => anchorId);
+  expect(drawn).toEqual(["docket", "fulltext:0"]);
+  // A mark lands on every piece the page draws, in the same order.
+  expect(
+    decisionReaderTextPieces({ documentAst: ast, fulltext, textFields }).map(
+      ({ anchorId }) => anchorId,
+    ),
+  ).toEqual(drawn);
 });

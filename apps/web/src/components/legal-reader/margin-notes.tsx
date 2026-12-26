@@ -6,13 +6,14 @@
  * reader's own words on a passage, signed with their avatar.
  */
 
-import { useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useId, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader-annotations";
+import { ReaderAiLabel } from "@stll/decision-reader/reader-ai-label";
 import {
   flashReaderBlock,
   scrollReaderToBlock,
@@ -71,7 +72,12 @@ type AnalysisMarginItemBase = {
 
 export type AnalysisMarginItem = AnalysisMarginItemBase &
   (
-    | { kind: "card" | "annotation"; text: string }
+    | {
+        kind: "card" | "annotation";
+        text: string;
+        /** Set when a model wrote the heading: the mark's translated words. */
+        ai?: { label: string } | undefined;
+      }
     | {
         /**
          * The shape a note takes, shown before any analysis exists: the
@@ -637,12 +643,10 @@ const analysisNoteStyle = ({
   };
 };
 
-const NoteHeading = ({ heading }: { heading: string | undefined }) =>
-  heading ? (
-    <span className="text-foreground-strong-muted mb-0.5 block text-[calc(0.8rem*var(--reader-text-scale))] leading-tight font-semibold">
-      {capitalize(heading)}
-    </span>
-  ) : null;
+const NOTE_HEADING_CLASS_NAME =
+  "text-foreground-strong-muted block text-[calc(0.8rem*var(--reader-text-scale))] leading-tight font-semibold";
+const NOTE_TEXT_CLASS_NAME =
+  "text-foreground-placeholder block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug";
 
 /**
  * The shape a note would take, before there is an analysis. Decorative: its
@@ -666,7 +670,11 @@ const ExampleNote = ({
     )}
     style={analysisNoteStyle({ item, placement, presence })}
   >
-    <NoteHeading heading={item.heading} />
+    {item.heading && (
+      <span className={cn("mb-0.5", NOTE_HEADING_CLASS_NAME)}>
+        {capitalize(item.heading)}
+      </span>
+    )}
     <span className="mt-1 flex flex-col gap-1.5">
       {item.lines.map((width) => (
         <span
@@ -686,56 +694,65 @@ const AnalysisNote = ({
   placement,
   presence,
 }: NoteProps<Extract<AnalysisMarginItem, { kind: "card" | "annotation" }>>) => {
+  const textId = useId();
   const position = notePlacementPresentation(placement);
-  const style = analysisNoteStyle({ item, placement, presence });
-  const body = (
-    <>
-      <NoteHeading heading={item.heading} />
-      {item.text && (
-        <span className="text-foreground-placeholder block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
-          {item.text}
-        </span>
-      )}
-    </>
-  );
-
+  const { ai, heading, text } = item;
   // An inline note already sits at its anchor, so there is nowhere to jump:
   // it is read, not operated. A button here would take a tab stop and
   // announce an action that does nothing.
-  if (onJump === undefined) {
-    return (
-      <div
-        className={cn(
-          "text-foreground-muted border-s-[3px] py-1 ps-2.5 text-start",
-          position.className,
-        )}
-        style={style}
+  //
+  // In the gutter the button's own words are the note's first line, and its
+  // hit area covers the whole note. The mark beside a heading is a control
+  // of its own, so it stands next to the button, above that area.
+  const operable = (words: string, describedBy?: string): ReactNode =>
+    onJump === undefined ? (
+      words
+    ) : (
+      <Button
+        aria-describedby={describedBy}
+        className="static block min-w-0 after:absolute after:inset-0"
+        onBlur={() => onHover?.(false)}
+        onClick={onJump}
+        onFocus={containedHandler(null, () => onHover?.(true))}
+        variant="plain"
       >
-        {body}
-      </div>
+        {words}
+      </Button>
     );
-  }
 
-  // The button is placed where the note goes; the note inside draws the
-  // stripe and the type, as the read-only note above does.
   return (
-    <Button
-      className={cn("block", position.className)}
-      onBlur={() => onHover?.(false)}
-      onClick={onJump}
-      onFocus={containedHandler(null, () => onHover?.(true))}
+    <div
+      className={cn(
+        "text-foreground-muted border-s-[3px] py-1 ps-2.5 text-start",
+        onJump !== undefined && "hover:text-foreground-strong-muted",
+        position.className,
+      )}
       onMouseEnter={() => onHover?.(true)}
       onMouseLeave={() => onHover?.(false)}
-      style={position.style}
-      variant="plain"
+      style={analysisNoteStyle({ item, placement, presence })}
     >
-      <span
-        className="text-foreground-muted hover:text-foreground-strong-muted block border-s-[3px] py-1 ps-2.5"
-        style={{ ...style, top: undefined }}
-      >
-        {body}
-      </span>
-    </Button>
+      {heading && (
+        <span className="mb-0.5 flex items-baseline gap-1.5">
+          {/* `NOTE_HEADING_ATTRIBUTE`, which the section above the notes reads. */}
+          <span
+            className={cn("min-w-0", NOTE_HEADING_CLASS_NAME)}
+            data-note-heading={heading}
+          >
+            {operable(capitalize(heading), text ? textId : undefined)}
+          </span>
+          {ai !== undefined && (
+            <span className="text-2xs relative z-1 shrink-0">
+              <ReaderAiLabel context="caseLaw" label={ai.label} />
+            </span>
+          )}
+        </span>
+      )}
+      {text && (
+        <span className={NOTE_TEXT_CLASS_NAME} id={textId}>
+          {heading ? text : operable(text)}
+        </span>
+      )}
+    </div>
   );
 };
 

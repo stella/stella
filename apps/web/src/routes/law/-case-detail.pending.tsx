@@ -1,12 +1,22 @@
 import type { ReactNode, Ref } from "react";
 
+import { ButtonFace } from "@stll/ui/control-face";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { MoveToSideIcon } from "@stll/ui/icons";
+
 import { DecisionWorkspacePending } from "@/features/case-law/components/case-viewer/decision-workspace.pending";
+import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { framePendingView } from "@/routes/-pending-view.logic";
+import { OpenOriginalButtonPending } from "@/routes/law/-components/open-original-button.pending";
+import { ReaderTextMenuPending } from "@/routes/law/-components/reader-text-menu.pending";
 
 // The decision page's frame, drawn by both phases: the page and the row the
 // reader fills. The page fills it with the decision the route read; the pending phase with the reader's
 // layout and the text still to come, so the decision lands where its
 // placeholders stood.
+
+/** The header actions a phone leaves out. */
+export const WIDE_HEADER_ACTION_CLASS = "hidden md:inline-flex";
 
 /** The decision's page; find attaches its highlights to it. */
 export const DecisionReaderFrame = ({
@@ -46,6 +56,17 @@ export const DecisionReaderColumn = ({ children }: { children: ReactNode }) => (
  */
 const DecisionReaderPendingView = () => (
   <DecisionReaderFrame>
+    <ChromeHeaderActions>
+      <ReaderTextMenuPending />
+      <OpenOriginalButtonPending className={WIDE_HEADER_ACTION_CLASS} />
+      <ButtonFace
+        className={WIDE_HEADER_ACTION_CLASS}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <DirectionalIcon className="size-4" icon={MoveToSideIcon} />
+      </ButtonFace>
+    </ChromeHeaderActions>
     <DecisionReaderContent>
       <DecisionReaderColumn>
         <DecisionWorkspacePending />

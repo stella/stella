@@ -6,19 +6,17 @@ import {
   decisionSupplementDiagnostic,
   topMatterBlocks,
 } from "@stll/decision-reader/reader-text-pieces.logic";
-import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
+import { isCaseNumberLine } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 /** Stored, fetched and development payloads use the same rendered-body test. */
 export const resolveDecisionBodyPayload = async ({
   ast,
-  caseNumberType,
   textFields,
   readFulltext,
   unavailable = false,
 }: {
   ast: DocumentAst | null;
-  caseNumberType: DecisionPrimaryReferenceType;
   textFields: ReadDecisionTextFields;
   readFulltext: () =>
     | { payload: string | null; unavailable: boolean }
@@ -27,7 +25,6 @@ export const resolveDecisionBodyPayload = async ({
 }) => {
   const projection = decisionBodyContent({
     ast,
-    caseNumberType,
     textFields,
     fulltext: null,
   });
@@ -101,13 +98,11 @@ export const selectedDecisionBodyPayload = async ({
   selected,
   cleared,
   unavailable,
-  caseNumberType,
   textFields,
 }: {
   selected: ResolvedBody;
   cleared: boolean;
   unavailable: boolean;
-  caseNumberType: DecisionPrimaryReferenceType;
   textFields: ReadDecisionTextFields;
 }): Promise<ResolvedBody> => {
   if (!cleared) {
@@ -118,7 +113,6 @@ export const selectedDecisionBodyPayload = async ({
   }
   return await resolveDecisionBodyPayload({
     ast: null,
-    caseNumberType,
     textFields,
     readFulltext: () => ({ payload: null, unavailable }),
   });
@@ -145,11 +139,12 @@ export const preserveHostTopMatter = (
   topMatter.liftedBlockIds = new Set(
     topMatterBlocks(topMatter).map(({ id }) => id),
   );
-  const blocks = [
-    ...extraTopMatter,
-    ...hostBlocks,
-    ...fallback.projection.bodyBlocks,
-  ];
+  // The decision's own case number line stands once: a copy of it in the
+  // collection repeats its words, and often its anchor.
+  const bodyBlocks = hostBlocks.some(isCaseNumberLine)
+    ? fallback.projection.bodyBlocks.filter((block) => !isCaseNumberLine(block))
+    : fallback.projection.bodyBlocks;
+  const blocks = [...extraTopMatter, ...hostBlocks, ...bodyBlocks];
   const template = fallback.ast ?? host.ast;
   const ast = template === null ? null : { ...template, blocks };
   const projection = decisionBodyWithFulltext(
@@ -159,9 +154,9 @@ export const preserveHostTopMatter = (
       visibleBlocks: [
         ...extraTopMatter,
         ...host.projection.visibleBlocks,
-        ...fallback.projection.bodyBlocks,
+        ...bodyBlocks,
       ],
-      bodyBlocks: fallback.projection.bodyBlocks,
+      bodyBlocks,
       reservedBlocks: blocks,
     },
     fallback.fulltext,

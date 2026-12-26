@@ -2,8 +2,13 @@ import { Fragment } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { HeadnoteBlock } from "@stll/decision-reader/headnote-block";
+import type { AiHeadnotePlacement } from "@stll/decision-reader/decision-text";
+import {
+  HeadnoteBlock,
+  HeadnoteLead,
+} from "@stll/decision-reader/headnote-block";
 import type { HeadnoteOrigin } from "@stll/decision-reader/headnote-origin.logic";
+import { LeadText } from "@stll/decision-reader/lead-text";
 import type {
   AnalysisCitedSpan,
   DecisionAnalysis,
@@ -18,7 +23,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useUnresolvedCitationTelemetry } from "../paragraph-citation-telemetry";
 import { resolveParagraphReference } from "../paragraph-reference.logic";
 
-/** Every block here was written by a model, and says so on each block. */
+/** Everything here was written by a model, and each part says so. */
 const AI_ORIGIN = { type: "ai" } as const satisfies HeadnoteOrigin;
 
 type AiHeadnotesProps = {
@@ -28,32 +33,35 @@ type AiHeadnotesProps = {
   language: string;
   /** Scrolls the text to a paragraph a claim rests on. */
   onAnchorClick: (startAnchorId: string, endAnchorId: string) => void;
+  /** Whether the model's sentence opens the decision or the court's does. */
+  placement: AiHeadnotePlacement;
 };
 
 /**
- * Whether an analysis carries either block. A stored analysis from before
- * these layers existed carries neither, and then the reader is given nothing
- * to draw: an absent layer is absent, never an empty box above the text.
+ * Whether an analysis carries any of these layers. A stored analysis from
+ * before they existed carries none, and then the reader is given nothing to
+ * draw: an absent layer is absent, never an empty row above the text.
  */
 export const hasAiHeadnotes = (analysis: DecisionAnalysis): boolean => {
-  const { abstract, holding } = analysisLayersOf(analysis);
-  return holding !== null || abstract !== null;
+  const { abstract, holding, topics } = analysisLayersOf(analysis);
+  return holding !== null || abstract !== null || topics.length > 0;
 };
 
 /**
- * The model's headnote and abstract, drawn in the decision's top matter under
- * the court's own: the same block, the same labels, the same folds. A reader
- * tells the two apart by the mark, which is the point — not by a shape that
- * would also rank one above the other.
+ * What a model wrote about the decision as a whole. Its sentence opens the
+ * decision where the court published none; the abstract and the topics fold
+ * into one row beneath, and the sentence joins them where the court's own
+ * leads.
  */
 export const AiHeadnotes = ({
   analysis,
   blocks,
   language,
   onAnchorClick,
+  placement,
 }: AiHeadnotesProps) => {
   const t = useTranslations();
-  const { abstract, holding } = analysisLayersOf(analysis);
+  const { abstract, holding, topics } = analysisLayersOf(analysis);
   useUnresolvedCitationTelemetry({
     blocksForAnchor: () => blocks,
     ranges: [holding, abstract]
@@ -62,49 +70,68 @@ export const AiHeadnotes = ({
     source: analysis.inputFingerprint,
   });
 
+  const passageOf = (layer: NonNullable<typeof holding>) => (
+    <BidiText as="span" lang={layer.language}>
+      <CitedSpans
+        blocks={blocks}
+        language={language}
+        onAnchorClick={onAnchorClick}
+        spans={layer.spans}
+      />
+    </BidiText>
+  );
+  const foldedSentence = placement === "folded" ? holding : null;
+
   return (
     <>
-      {holding !== null && (
-        <HeadnoteBlock
+      {placement === "lead" && holding !== null && (
+        <HeadnoteLead
+          characters={characterCount(holding.spans)}
           content="beside-decision"
-          defaultOpen
           label={t("caseLaw.viewer.legalSentence")}
           origin={AI_ORIGIN}
         >
-          <p className="reader-prose">
-            <BidiText as="span" lang={holding.language}>
-              <CitedSpans
-                blocks={blocks}
-                language={language}
-                onAnchorClick={onAnchorClick}
-                spans={holding.spans}
-              />
-            </BidiText>
-          </p>
-        </HeadnoteBlock>
+          <p className="reader-prose">{passageOf(holding)}</p>
+        </HeadnoteLead>
       )}
 
-      {/* Open, unlike the court's abstract: the model's summary is the
-          reader's way into a decision the court did not abstract. */}
-      {abstract !== null && (
+      {(foldedSentence !== null || abstract !== null || topics.length > 0) && (
         <HeadnoteBlock
           content="beside-decision"
-          defaultOpen
-          label={t("caseLaw.viewer.abstract")}
+          defaultOpen={false}
+          label={
+            foldedSentence === null
+              ? t(
+                  topics.length === 0
+                    ? "caseLaw.viewer.abstract"
+                    : "caseLaw.viewer.abstractAndTopics",
+                )
+              : t(
+                  topics.length === 0
+                    ? "caseLaw.viewer.legalSentenceAndAbstract"
+                    : "caseLaw.viewer.legalSentenceAbstractAndTopics",
+                )
+          }
           origin={AI_ORIGIN}
         >
-          <BidiText
-            as="p"
-            className="reader-prose text-foreground-strong-muted"
-            lang={abstract.language}
-          >
-            <CitedSpans
-              blocks={blocks}
-              language={language}
-              onAnchorClick={onAnchorClick}
-              spans={abstract.spans}
-            />
-          </BidiText>
+          <div className="space-y-3">
+            {foldedSentence !== null && (
+              <p className="reader-prose">{passageOf(foldedSentence)}</p>
+            )}
+            {abstract !== null && (
+              <p className="reader-prose text-foreground-strong-muted">
+                {passageOf(abstract)}
+              </p>
+            )}
+            {topics.length > 0 && (
+              <p
+                className="reader-chrome text-muted-foreground text-xs"
+                data-slot="ai-topics"
+              >
+                <BidiText>{topics.join(" · ")}</BidiText>
+              </p>
+            )}
+          </div>
         </HeadnoteBlock>
       )}
     </>
@@ -134,7 +161,7 @@ function CitedSpans({
     const claim = span.text.trimEnd();
     return (
       <Fragment key={start}>
-        {claim}
+        <LeadText text={claim} />
         {span.anchors
           .map((range) =>
             resolveParagraphReference({
@@ -173,6 +200,10 @@ function CitedSpans({
     );
   });
 }
+
+/** The passage's length, without the citations drawn into it. */
+const characterCount = (spans: readonly AnalysisCitedSpan[]): number =>
+  spans.reduce((total, { text }) => total + text.length, 0);
 
 /** Each span with its offset in the passage: a stable key for a fixed text. */
 function spanOffsets(

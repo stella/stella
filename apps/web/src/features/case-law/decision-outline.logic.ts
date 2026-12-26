@@ -1,3 +1,6 @@
+import { panic } from "better-result";
+
+import { decisionOutlineFromBlocks } from "@stll/decision-reader/reader-outline";
 import type { AnalysisHeading } from "@stll/legal-ast/analysis";
 import { separateOpinionStartAnchorId } from "@stll/legal-ast/case-law-reader";
 import {
@@ -5,9 +8,20 @@ import {
   type DocumentAst,
   documentParts,
 } from "@stll/legal-ast/document-ast";
+import { outlineEntryText } from "@stll/ui/outline-rail";
 import type { OutlineItem } from "@stll/ui/outline-rail";
 
-import { getHeadingDisplayAnchorId } from "@/features/case-law/components/case-viewer/analysis/types";
+import type { ReaderBreadcrumbModel } from "@/components/legal-reader/reader-breadcrumb-paths";
+import type { ReaderBreadcrumbSegment } from "@/components/legal-reader/reader-breadcrumb.logic";
+import { readerContents } from "@/components/legal-reader/reader-contents.logic";
+import { selfAnchoredOutline } from "@/components/legal-reader/reader-outline.logic";
+import type { ReaderOutline } from "@/components/legal-reader/reader-outline.logic";
+import { analysisReaderOutline } from "@/features/case-law/components/case-viewer/analysis/reader-breadcrumb";
+import {
+  flattenAnalysisHeadings,
+  getCategoryVar,
+  getHeadingDisplayAnchorId,
+} from "@/features/case-law/components/case-viewer/analysis/types";
 import {
   decisionBenchSeats,
   dissentingJudges,
@@ -15,10 +29,94 @@ import {
 } from "@/features/case-law/decision-judges";
 import type { DecisionJudge } from "@/features/case-law/decision-judges";
 
-/** The reader's rail: its entries and the block each one points at. */
-export type DecisionOutline = {
-  anchorById: ReadonlyMap<string, string>;
-  items: readonly OutlineItem[];
+/** Headings as the contents rule reads them, each with the ones around it. */
+const headingModel = (items: readonly OutlineItem[]): ReaderBreadcrumbModel => {
+  const paths = new Map<string, readonly ReaderBreadcrumbSegment[]>();
+  const headings: ReaderBreadcrumbSegment[] = [];
+  let path: { level: number; segment: ReaderBreadcrumbSegment }[] = [];
+  for (const item of items) {
+    const segment = { anchorId: item.id, title: outlineEntryText(item) };
+    path = [
+      ...path.filter(({ level }) => level < item.level),
+      { level: item.level, segment },
+    ];
+    headings.push(segment);
+    paths.set(
+      item.id,
+      path.map((entry) => entry.segment),
+    );
+  }
+  return { headings, paths };
+};
+
+type DecisionOutlineOptions = {
+  /** The mark on a heading a model wrote. */
+  ai: NonNullable<OutlineItem["ai"]>;
+  /** The decision's primary text, as the reader shows it. */
+  blocks: readonly Block[];
+  /** The AI notes' headings while the notes are shown, else none. */
+  tree: readonly AnalysisHeading[];
+};
+
+/**
+ * The decision's contents: every heading the court printed, in its own words
+ * and unmarked, and between them the AI notes' headings for the parts the
+ * court gave none. An entry is named by the block it points at.
+ */
+export const decisionOutline = ({
+  ai,
+  blocks,
+  tree,
+}: DecisionOutlineOptions): ReaderOutline => {
+  const printed = decisionOutlineFromBlocks(blocks);
+  const { depths, rows, trails } = readerContents({
+    analysis: analysisReaderOutline(tree),
+    anchorOrder: blocks.map(({ anchorId }) => anchorId),
+    headings: headingModel(printed),
+  });
+  const printedById = new Map(printed.map((item) => [item.id, item]));
+  const writtenByAnchor = new Map<string, AnalysisHeading>();
+  for (const heading of flattenAnalysisHeadings(tree)) {
+    const anchorId = getHeadingDisplayAnchorId(heading);
+    if (!writtenByAnchor.has(anchorId)) {
+      writtenByAnchor.set(anchorId, heading);
+    }
+  }
+  const levelOf = (anchorId: string): number => {
+    const trail = trails.get(anchorId);
+    return trail?.type === "analysis"
+      ? trail.segments.length - 1
+      : (depths.get(anchorId) ?? panic("Contents row has no depth"));
+  };
+  return selfAnchoredOutline(
+    rows.map((row): OutlineItem => {
+      const level = levelOf(row.anchorId);
+      switch (row.type) {
+        case "heading":
+        case "headingWithAnalysis": {
+          const item =
+            printedById.get(row.anchorId) ??
+            panic("Contents name a heading the decision lacks");
+          return { ...item, level };
+        }
+        case "analysis": {
+          const heading =
+            writtenByAnchor.get(row.anchorId) ??
+            panic("Contents name a section the analysis lacks");
+          return {
+            ai,
+            color: getCategoryVar(heading.category),
+            id: row.anchorId,
+            label: row.title,
+            level,
+          };
+        }
+        default:
+          row satisfies never;
+          return panic("Unhandled contents row");
+      }
+    }),
+  );
 };
 
 const SEPARATE_OPINION_ITEM_ID = "separate-opinion";
@@ -50,7 +148,7 @@ type WithSeparateOpinionOptions = {
   judges: readonly DecisionJudge[];
   /** Names the entry's kind after the judges it names. */
   opinionLabel: string;
-  outline: DecisionOutline;
+  outline: ReaderOutline;
   /** Where the browser fetches a portrait the read gave a path for. */
   portraitSrc: (path: string) => string;
 };
@@ -71,7 +169,7 @@ export const withSeparateOpinion = ({
   opinionLabel,
   outline,
   portraitSrc,
-}: WithSeparateOpinionOptions): DecisionOutline => {
+}: WithSeparateOpinionOptions): ReaderOutline => {
   const startAnchorId = separateOpinionStartAnchorId(blocks);
   const dissenters = dissentingJudges(judges);
   const writers = decisionBenchSeats(dissenters);

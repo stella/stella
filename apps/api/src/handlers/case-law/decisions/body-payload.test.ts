@@ -5,7 +5,6 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
 import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
@@ -15,7 +14,6 @@ import {
 } from "./body-payload";
 
 const fields = absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED);
-const caseNumberType = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
 const astOf = (
   identities: readonly string[],
   headnote: boolean,
@@ -48,7 +46,6 @@ const astOf = (
 const read = async (ast: DocumentAst) =>
   await resolveDecisionBodyPayload({
     ast,
-    caseNumberType,
     textFields: fields,
     readFulltext: () => ({ payload: null, unavailable: false }),
   });
@@ -58,7 +55,6 @@ test("a reserved host identity withholds only the supplemental body", async () =
   const baseline = await read(ast);
   const body = await resolveDecisionBodyPayload({
     ast,
-    caseNumberType,
     textFields: fields,
     readFulltext: () => ({ payload: "Judgment.", unavailable: false }),
   });
@@ -105,7 +101,6 @@ test("disjoint collection identities survive the serialized boundary unchanged",
   ]);
   const second = decisionBodyContent({
     ast: parseDocumentAst(JSON.stringify(merged.ast)),
-    caseNumberType,
     textFields: fields,
     fulltext: null,
   });

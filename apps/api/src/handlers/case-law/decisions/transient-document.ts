@@ -19,7 +19,6 @@ export const withTransientDocument = async (
   // The document is already chosen, so its paragraphs and anchors stay as they
   // are through body resolution.
   const selected = await resolveDecisionBodyPayload({
-    caseNumberType: decision.caseNumberType,
     textFields: decision.textFields,
     ast: isDocumentAst(document.documentAst) ? document.documentAst : null,
     readFulltext: () => ({

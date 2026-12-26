@@ -63,11 +63,7 @@ export const useCitationPassage = ({
   const ast = parseDocumentAst(decision.documentAst);
   const passage = findCitationPassage({
     document: new CitationDocument({
-      blocks: visibleDecisionBlocks(
-        ast,
-        decision.caseNumberType,
-        decision.fulltext,
-      ),
+      blocks: visibleDecisionBlocks(ast, decision.fulltext),
     }),
     citationText: citation.citationText,
     classifiedBlockIds: classifiedCitationBlockIds(

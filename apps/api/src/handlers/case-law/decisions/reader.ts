@@ -219,7 +219,6 @@ export const readDecisionReaderSource = defineWindowedRead(
           resolved?.projection ??
           decisionBodyContent({
             ast,
-            caseNumberType: decision.caseNumberType,
             textFields: decision.textFields,
             fulltext: decision.fulltext,
           });

@@ -9,8 +9,12 @@ import { formatDecisionParagraphRange } from "@stll/api-contract/decision-paragr
 import type { ReaderAnswerSpans } from "@stll/api-contract/reader-answers";
 import type { DecisionDocumentState } from "@stll/decision-reader/decision-body-state.logic";
 import { prepareDecisionProvisionCards } from "@stll/decision-reader/decision-text";
-import type { DecisionProvisionCard } from "@stll/decision-reader/decision-text";
+import type {
+  AiHeadnotePlacement,
+  DecisionProvisionCard,
+} from "@stll/decision-reader/decision-text";
 import { decisionCaseName } from "@stll/decision-reader/decision-text.logic";
+import { DECISION_TITLE_SEPARATOR } from "@stll/decision-reader/decision-title";
 import {
   READER_BREADCRUMB_CLEARANCE,
   scrollReaderToBlock,
@@ -35,8 +39,6 @@ import { ScrollTextIcon, SparklesIcon, UserRoundIcon } from "@stll/ui/icons";
 import { InspectorRailIconButton } from "@stll/ui/inspector";
 import { Loader } from "@stll/ui/loader";
 import { MatterIcon } from "@stll/ui/matter-icon";
-import { OutlineRail } from "@stll/ui/outline-rail";
-import type { OutlineItem } from "@stll/ui/outline-rail";
 import { Separator } from "@stll/ui/separator";
 import { Skeleton } from "@stll/ui/skeleton";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
@@ -56,8 +58,8 @@ import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotatio
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { DocumentRestStatus } from "@/components/legal-reader/document-rest-status";
 import type { DocumentRest } from "@/components/legal-reader/document-rest-status";
+import { HeaderCurrentSection } from "@/components/legal-reader/header-current-section";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
-import { LegalReaderControls } from "@/components/legal-reader/legal-reader-controls";
 import { ReaderScrollViewport } from "@/components/legal-reader/legal-reader-controls.pending";
 import { MarginNotes } from "@/components/legal-reader/margin-notes";
 import type {
@@ -66,6 +68,10 @@ import type {
   ProvisionMarginItem,
 } from "@/components/legal-reader/margin-notes";
 import { ReadingPositionHold } from "@/components/legal-reader/reader-position";
+import {
+  ReaderSectionProvider,
+  ReaderSectionRail,
+} from "@/components/legal-reader/reader-section-provider";
 import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { WebDecisionReader as DecisionText } from "@/components/legal-reader/web-decision-reader";
@@ -83,12 +89,10 @@ import {
   EXAMPLE_NOTES,
   exampleNoteAnchors,
 } from "@/features/case-law/components/case-viewer/analysis/example-notes.logic";
-import { analysisReaderOutline } from "@/features/case-law/components/case-viewer/analysis/reader-breadcrumb";
 import {
   buildSectionMap,
   flattenAnalysisHeadings,
   getCategoryVar,
-  getHeadingDisplayAnchorId,
 } from "@/features/case-law/components/case-viewer/analysis/types";
 import { useLazyDecisionAnalysis } from "@/features/case-law/components/case-viewer/analysis/use-lazy-decision-analysis";
 import { DECISION_AI_MODE } from "@/features/case-law/components/case-viewer/decision-ai-mode";
@@ -124,8 +128,10 @@ import { useDecisionCitationAnchors } from "@/features/case-law/components/case-
 import { useDecisionProvisionAnchors } from "@/features/case-law/components/case-viewer/use-decision-provision-anchors";
 import { useDecisionStatuteCitationAnchors } from "@/features/case-law/components/case-viewer/use-decision-statute-citation-anchors";
 import { ReaderProvisionModeToggle } from "@/features/case-law/components/reader-provision-mode-toggle";
+import { textNamesCourt } from "@/features/case-law/court-line.logic";
 import { heldAnchorTarget } from "@/features/case-law/decision-anchor-resolution.logic";
 import {
+  decisionOutline,
   primaryDecisionOutline,
   withSeparateOpinion,
 } from "@/features/case-law/decision-outline.logic";
@@ -644,7 +650,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   const format = useFormatter();
   const outlineLabels = useOutlineRailLabels();
   const ast = parseDocumentAst(decision.documentAst);
-  const visible = visibleDecisionParts(ast, decision.caseNumberType);
+  const visible = visibleDecisionParts(ast);
   const { primary, visibleBlocks: marginBlocks } = visible;
   const citationView = readerCitationView(visible);
   // The case's citable name, for the legal copy modes.
@@ -898,7 +904,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     }));
     return first !== undefined &&
       readerSelectionMatches(
-        visibleReaderAnchorPiecesOf(ast, decision.caseNumberType),
+        visibleReaderAnchorPiecesOf(ast),
         spans.map((span) => ({ ...span, anchorId: span.blockAnchorId })),
       )
       ? [first, ...rest]
@@ -942,17 +948,13 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     court: decision.court,
     caseNumber: decision.caseNumber,
     surface: "full-reader",
-    blocks: visibleDecisionBlocks(
-      ast,
-      decision.caseNumberType,
-      decision.fulltext,
-    ),
+    blocks: visibleDecisionBlocks(ast, decision.fulltext),
     country: decision.country,
     decisionId,
     decisionDate: decision.decisionDate,
   });
   const statuteCitationAnchors = useDecisionStatuteCitationAnchors(
-    visibleDecisionBlocks(ast, decision.caseNumberType, decision.fulltext),
+    visibleDecisionBlocks(ast, decision.fulltext),
     decision.decisionDate,
   );
 
@@ -986,12 +988,6 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   const { primary: outlineBlocks, tree: analysisTree } = primaryDecisionOutline(
     ast,
     tree,
-  );
-
-  // Contents places the sections as they stream in, beside the document's
-  // own headings; with AI notes filtered out it is the headings alone.
-  const analysisContents = analysisReaderOutline(
-    showAiNotes && hasAnalysis ? analysisTree : null,
   );
 
   // The passage the reader was sent to, marked for as long as they are on it.
@@ -1053,21 +1049,20 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     });
   };
 
-  // The model's headnote and abstract open the decision, under the court's
-  // own and drawn the same way: they are what a reader wants before the text,
-  // and the margin column that used to hold them is not there below the lg
-  // width.
-  const aiHeadnotes =
-    completeAnalysis !== null &&
-    showAiNotes &&
-    hasAiHeadnotes(completeAnalysis) ? (
-      <AiHeadnotes
-        analysis={completeAnalysis}
-        blocks={outlineBlocks}
-        language={decision.language}
-        onAnchorClick={jumpToAnchor}
-      />
-    ) : null;
+  // The decision's text decides whether the model's sentence leads or folds
+  // under the court's own; the workspace only says what the model wrote.
+  const renderAiHeadnotes =
+    completeAnalysis !== null && showAiNotes && hasAiHeadnotes(completeAnalysis)
+      ? (placement: AiHeadnotePlacement) => (
+          <AiHeadnotes
+            analysis={completeAnalysis}
+            blocks={outlineBlocks}
+            language={decision.language}
+            onAnchorClick={jumpToAnchor}
+            placement={placement}
+          />
+        )
+      : undefined;
 
   const sectionMap = (() => {
     if (analysisTree.length === 0 || !ast) {
@@ -1079,34 +1074,19 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
 
   const flatAnalysisHeadings = flattenAnalysisHeadings(analysisTree);
 
-  // Analysis outline for the shared rail: category colours + display anchors.
-  const analysisOutline = (() => {
-    const items: OutlineItem[] = [];
-    const anchorById = new Map<string, string>();
-    for (const heading of flatAnalysisHeadings) {
-      items.push({
-        id: heading.id,
-        label: heading.label,
-        level: heading.depth,
-        color: getCategoryVar(heading.category),
-      });
-      anchorById.set(heading.id, getHeadingDisplayAnchorId(heading));
-    }
-    return { items, anchorById };
-  })();
-
-  // The analysis follows the notes filter; who wrote separately is the
-  // court's, not a note, so their entry stays whatever the filter shows.
+  // Who wrote separately is the court's, not a note, so their entry stays
+  // whatever the notes filter shows.
   const railOutline = withSeparateOpinion({
     blocks: primary,
     formatPortraitCredit: (source) =>
       t("caseLaw.viewer.portraitCredit", { source }),
     judges: decision.judges,
     opinionLabel: t("caseLaw.viewer.judgeRole.dissenting"),
-    outline:
-      showAiNotes && hasAnalysis
-        ? analysisOutline
-        : { anchorById: new Map(), items: [] },
+    outline: decisionOutline({
+      ai: { label: t("caseLaw.notesFilter.ai") },
+      blocks: primary,
+      tree: showAiNotes && hasAnalysis ? analysisTree : [],
+    }),
     portraitSrc: judgePortraitSrc,
   });
 
@@ -1118,6 +1098,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       kind: "card",
       id: heading.id,
       heading: heading.label,
+      ai: { label: t("caseLaw.notesFilter.ai") },
       text: first?.summary ?? "",
       accentVar: getCategoryVar(heading.category),
       depth: heading.depth,
@@ -1149,9 +1130,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   const exampleMarginItems: AnalysisMarginItem[] =
     visitorOffer !== undefined
       ? exampleNoteAnchors({
-          anchorIds: visibleDecisionBlocks(ast, decision.caseNumberType).map(
-            (block) => block.anchorId,
-          ),
+          anchorIds: visibleDecisionBlocks(ast).map((block) => block.anchorId),
           seed: decisionId,
         }).flatMap((startAnchorId, index) => {
           const note = EXAMPLE_NOTES.at(index);
@@ -1197,374 +1176,387 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   }[];
 
   return (
-    // A member's reader is gated until its AI gate arrives, then enabled on
-    // the same mounted reader; the mode names which one it is now.
-    <div
-      className="flex h-full flex-col overflow-hidden"
-      data-ai-mode={props.aiMode}
+    <ReaderSectionProvider
+      content={contentElement}
+      outline={railOutline}
+      viewport={viewportElement}
     >
-      {/* The margin's panel holds the toggle. Below `lg` neither is drawn
+      {/* A member's reader is gated until its AI gate arrives, then enabled
+        on the same mounted reader; the mode names which one it is now. */}
+      <div
+        className="flex h-full flex-col overflow-hidden"
+        data-ai-mode={props.aiMode}
+      >
+        {/* The margin's panel holds the toggle. Below `lg` neither is drawn
           and the provisions open under their paragraphs, so the header holds
           it, as the inspector's pane does. */}
-      {answerPlacement === "inline" && (
-        <ChromeHeaderActions>
-          <ReaderProvisionModeToggle mode={provisions} size="page" />
-        </ChromeHeaderActions>
-      )}
-      <GuestAnnotationPrompt count={annotations.guestCount} />
-      <OrphanedAnnotationsNotice
-        removal={{ type: "undoable", run: annotations.removeOrphaned }}
-        orphaned={shownOrphans(annotations.orphaned, wholeShown)}
-      />
-      <h1 className="sr-only" data-slot="decision-title">
-        <BidiText as="span">{decision.caseNumber}</BidiText>
-      </h1>
-      {/* At `lg` the notes column stands at the text's inline start, so the
-          layout's margin is that column's width and the controls bar and the
-          docked composer start past it; below `lg` the grid is one column
-          and the margin is zero. */}
-      <div
-        className={DECISION_READER_LAYOUT_CLASS_NAME}
-        style={{ "--reader-aside-width": `${panelWidth}px` }}
-      >
-        <LegalReaderControls
-          textScale={textScale}
-          blocks={outlineBlocks}
-          content={contentElement}
-          analysis={analysisContents}
-          viewport={viewportElement}
-          key={decisionId}
+        {answerPlacement === "inline" && (
+          <>
+            <ChromeHeaderActions>
+              <ReaderProvisionModeToggle mode={provisions} size="page" />
+            </ChromeHeaderActions>
+            <HeaderCurrentSection />
+          </>
+        )}
+        <GuestAnnotationPrompt count={annotations.guestCount} />
+        <OrphanedAnnotationsNotice
+          removal={{ type: "undoable", run: annotations.removeOrphaned }}
+          orphaned={shownOrphans(annotations.orphaned, wholeShown)}
         />
-        <div className={READER_NOTES_TOOLBAR_CLASS}>
-          {notesFilterOptions.map((option) => (
+        <h1 className="sr-only" data-slot="decision-title">
+          {/* The top row drops the court when it is narrow; the title never. */}
+          <BidiText as="span">{decision.caseNumber}</BidiText>{" "}
+          {DECISION_TITLE_SEPARATOR}{" "}
+          <BidiText as="span">{decision.court}</BidiText>
+        </h1>
+        {/* At `lg` the notes column stands at the text's inline start, so the
+          layout's margin is that column's width and the docked composer
+          starts past it; below `lg` the grid is one column
+          and the margin is zero. */}
+        <div
+          className={DECISION_READER_LAYOUT_CLASS_NAME}
+          style={{ "--reader-aside-width": `${panelWidth}px` }}
+        >
+          <div className={READER_NOTES_TOOLBAR_CLASS}>
+            {notesFilterOptions.map((option) => (
+              <ReaderPanelToggle
+                icon={option.icon}
+                key={option.value}
+                label={option.label}
+                onPress={() => {
+                  annotations.clearActive();
+                  setNotesFilter(option.value);
+                }}
+                pressed={notesFilter === option.value}
+              />
+            ))}
+            {/* The filter picks one source; the provisions show beside any. */}
+            <Separator orientation="vertical" />
             <ReaderPanelToggle
-              icon={option.icon}
-              key={option.value}
-              label={option.label}
-              onPress={() => {
-                annotations.clearActive();
-                setNotesFilter(option.value);
-              }}
-              pressed={notesFilter === option.value}
+              icon={ScrollTextIcon}
+              label={t("caseLaw.viewer.provisionsCited")}
+              onPress={provisions.toggle}
+              pressed={provisions.expandProvisions}
             />
-          ))}
-          {/* The filter picks one source; the provisions show beside any. */}
-          <Separator orientation="vertical" />
-          <ReaderPanelToggle
-            icon={ScrollTextIcon}
-            label={t("caseLaw.viewer.provisionsCited")}
-            onPress={provisions.toggle}
-            pressed={provisions.expandProvisions}
-          />
-        </div>
-        {/* The composer floats over the text here as it does in the inspector's
+          </div>
+          {/* The composer floats over the text here as it does in the inspector's
             reader, bound to the same decision and so to the same conversation.
             The annotation toolbar stays outside it: it belongs to the marks on
             the text, not to the chat. */}
-        {/* The composer centres on the text column, not on the pane. */}
-        <div className="h-full [--docked-composer-inset-start:var(--reader-margin-width)]">
-          <LegalReaderAIChat
-            activeLegal={activeLegalFromReaderTarget(annotationTarget)}
-            aiMode={props.aiMode}
-            className="h-full"
-          >
-            {/* The outline shares the composer's positioned host so it inherits
+          {/* The composer centres on the text column, not on the pane. */}
+          <div className="h-full [--docked-composer-inset-start:var(--reader-margin-width)]">
+            <LegalReaderAIChat
+              activeLegal={activeLegalFromReaderTarget(annotationTarget)}
+              aiMode={props.aiMode}
+              className="h-full"
+            >
+              {/* The outline shares the composer's positioned host so it inherits
                 the published block-end inset as the composer grows. */}
-            {railOutline.items.length > 0 && (
-              <OutlineRail
-                ariaLabel={t("statutes.outline")}
-                items={[...railOutline.items]}
-                labels={outlineLabels}
-                // The shared breadcrumb and zoom row owns the top band.
-                topOffset={READER_BREADCRUMB_CLEARANCE}
-                onJump={(id, container) => {
-                  const anchorId = railOutline.anchorById.get(id);
-                  if (anchorId === undefined) {
-                    return;
-                  }
-                  setLandingAnchorId(undefined);
-                  const el = container.querySelector<HTMLElement>(
-                    `#${CSS.escape(anchorId)}`,
-                  );
-                  if (!el) {
-                    return;
-                  }
-                  scrollReaderToBlock(el, container);
-                  delete el.dataset["highlight"];
-                  forceReflow(el);
-                  el.dataset["highlight"] = "";
-                }}
-                resolvePct={(id, container) => {
-                  const anchorId = railOutline.anchorById.get(id);
-                  if (anchorId === undefined || container.scrollHeight <= 0) {
-                    return null;
-                  }
-                  const el = container.querySelector<HTMLElement>(
-                    `#${CSS.escape(anchorId)}`,
-                  );
-                  if (!el) {
-                    return null;
-                  }
-                  const top =
-                    el.getBoundingClientRect().top -
-                    container.getBoundingClientRect().top +
-                    container.scrollTop;
-                  return Math.min(
-                    99,
-                    Math.max(1, (top / container.scrollHeight) * 100),
-                  );
-                }}
-                scrollContainerRef={mainRef}
-              />
-            )}
-            {/* Before the text, so the place is measured and corrected in the
+              {railOutline.items.length > 0 && (
+                <ReaderSectionRail
+                  ariaLabel={t("statutes.outline")}
+                  items={[...railOutline.items]}
+                  labels={outlineLabels}
+                  // The first tick keeps to the line a jump lands on.
+                  topOffset={READER_BREADCRUMB_CLEARANCE}
+                  onJump={(id, container) => {
+                    const anchorId = railOutline.anchorById.get(id);
+                    if (anchorId === undefined) {
+                      return;
+                    }
+                    setLandingAnchorId(undefined);
+                    const el = container.querySelector<HTMLElement>(
+                      `#${CSS.escape(anchorId)}`,
+                    );
+                    if (!el) {
+                      return;
+                    }
+                    scrollReaderToBlock(el, container);
+                    delete el.dataset["highlight"];
+                    forceReflow(el);
+                    el.dataset["highlight"] = "";
+                  }}
+                  resolvePct={(id, container) => {
+                    const anchorId = railOutline.anchorById.get(id);
+                    if (anchorId === undefined || container.scrollHeight <= 0) {
+                      return null;
+                    }
+                    const el = container.querySelector<HTMLElement>(
+                      `#${CSS.escape(anchorId)}`,
+                    );
+                    if (!el) {
+                      return null;
+                    }
+                    const top =
+                      el.getBoundingClientRect().top -
+                      container.getBoundingClientRect().top +
+                      container.scrollTop;
+                    return Math.min(
+                      99,
+                      Math.max(1, (top / container.scrollHeight) * 100),
+                    );
+                  }}
+                  scrollContainerRef={mainRef}
+                />
+              )}
+              {/* Before the text, so the place is measured and corrected in the
                 commit that draws the model's headnotes above it. */}
-            <ReadingPositionHold
-              key={`reading-position:${decisionId}`}
-              scrollerRef={mainRef}
-              shown={aiHeadnotes !== null}
-            />
-            <ReaderScrollViewport ref={attachViewport}>
-              <ReaderStatusNotices
-                answerFailures={answers.failureNotices}
-                foreignDecisionError={foreignDecisionError}
-                isCreatingAnswer={answers.isCreating}
-                paragraphLanding={paragraphLanding}
+              <ReadingPositionHold
+                key={`reading-position:${decisionId}`}
+                scrollerRef={mainRef}
+                shown={renderAiHeadnotes !== undefined}
               />
-              <div
-                className={DECISION_READER_GRID_CLASS_NAME}
-                {...textScale.rootProps}
-                style={{
-                  ...textScale.rootProps.style,
-                  gridTemplateColumns: DECISION_READER_GRID_TEMPLATE,
-                }}
-              >
-                {/* Before a visitor has an account, the notes column is the
+              <ReaderScrollViewport ref={attachViewport}>
+                <ReaderStatusNotices
+                  answerFailures={answers.failureNotices}
+                  foreignDecisionError={foreignDecisionError}
+                  isCreatingAnswer={answers.isCreating}
+                  paragraphLanding={paragraphLanding}
+                />
+                <div
+                  className={DECISION_READER_GRID_CLASS_NAME}
+                  {...textScale.rootProps}
+                  style={{
+                    ...textScale.rootProps.style,
+                    gridTemplateColumns: DECISION_READER_GRID_TEMPLATE,
+                  }}
+                >
+                  {/* Before a visitor has an account, the notes column is the
                     offer: a click on its surface or an example note asks for
                     the account. The reader's own comments stay usable. The
                     prompt's own button is the keyboard path to the same gate. */}
-                {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- pointer shortcut only; the sticky prompt's button is the keyboard path */}
-                <aside
-                  data-reader-notes-column=""
-                  className={cn(
-                    DECISION_NOTES_COLUMN_CLASS_NAME,
-                    // Notes arrive and move after the text is on screen. A
-                    // browser that anchored the scroll position to one of
-                    // them would scroll the text along with it.
-                    "[overflow-anchor:none]",
-                    visitorOffer !== undefined && "cursor-pointer",
-                  )}
-                  onClick={
-                    visitorOffer === undefined
-                      ? undefined
-                      : (event) => {
-                          if (clickOpensVisitorOffer(event.target)) {
-                            visitorOffer();
+                  {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- pointer shortcut only; the sticky prompt's button is the keyboard path */}
+                  <aside
+                    data-reader-notes-column=""
+                    className={cn(
+                      DECISION_NOTES_COLUMN_CLASS_NAME,
+                      // Notes arrive and move after the text is on screen. A
+                      // browser that anchored the scroll position to one of
+                      // them would scroll the text along with it.
+                      "[overflow-anchor:none]",
+                      visitorOffer !== undefined && "cursor-pointer",
+                    )}
+                    onClick={
+                      visitorOffer === undefined
+                        ? undefined
+                        : (event) => {
+                            if (clickOpensVisitorOffer(event.target)) {
+                              visitorOffer();
+                            }
                           }
-                        }
-                  }
-                >
-                  {completeAnalysis !== null && showAiNotes && (
-                    <AnalysisLayers
-                      analysis={completeAnalysis}
-                      citedLater={citedLater}
-                    />
-                  )}
-                  {hasAnalysis &&
-                    showAiNotes &&
-                    flatAnalysisHeadings.length > 0 && (
-                      <CurrentSection
-                        anchorById={analysisOutline.anchorById}
-                        headings={flatAnalysisHeadings}
-                        scrollContainer={viewportElement}
+                    }
+                  >
+                    {completeAnalysis !== null && showAiNotes && (
+                      <AnalysisLayers
+                        analysis={completeAnalysis}
+                        citedLater={citedLater}
                       />
                     )}
-                  {showAiNotes && isAnalyzing && (
-                    <div className="px-2 pt-8">
-                      <AnalysisLoader />
-                    </div>
-                  )}
-                  {showAiNotes &&
-                    props.aiMode === "gated" &&
-                    analysisState.status === "idle" && (
-                      <GatedAnalysisInvitation
-                        onRequest={props.onRequestAnalysis}
+                    {/* Named in the top row where this column has no room. */}
+                    {answerPlacement === "gutter" &&
+                      railOutline.items.length > 0 && <CurrentSection />}
+                    {showAiNotes && isAnalyzing && (
+                      <div className="px-2 pt-8">
+                        <AnalysisLoader />
+                      </div>
+                    )}
+                    {showAiNotes &&
+                      props.aiMode === "gated" &&
+                      analysisState.status === "idle" && (
+                        <GatedAnalysisInvitation
+                          onRequest={props.onRequestAnalysis}
+                        />
+                      )}
+                    {showAiNotes && analysisState.status === "error" && (
+                      <AnalysisErrorNotice
+                        error={analysisState.error}
+                        languageVersions={decision.languageAlternates}
+                        sourceUrl={decision.sourceAttributionUrl}
+                        onRetry={() => {
+                          detached(generate(), "decision-workspace.generate");
+                        }}
                       />
                     )}
-                  {showAiNotes && analysisState.status === "error" && (
-                    <AnalysisErrorNotice
-                      error={analysisState.error}
-                      languageVersions={decision.languageAlternates}
-                      sourceUrl={decision.sourceAttributionUrl}
-                      onRetry={() => {
-                        detached(generate(), "decision-workspace.generate");
-                      }}
-                    />
-                  )}
 
-                  {/* The notes are painted absolutely inside this region, so they
+                    {/* The notes are painted absolutely inside this region, so they
                     are measured against the space the layers above them leave
                     free instead of against the whole column. */}
-                  <div className="relative flex-1">
-                    {showsMarginProvisions && (
-                      <MarginCitationFilterBar
-                        count={marginCitations.visibleCards.length}
-                        filter={marginCitations.filter}
-                        onShowAll={marginCitations.showAll}
-                        paragraphNumber={marginCitations.paragraphNumber}
-                      />
-                    )}
-                    {visibleMarginItems.length > 0 && (
-                      <MarginNotes
-                        items={visibleMarginItems}
-                        placement="gutter"
-                        scrollContainerRef={mainRef}
-                      />
-                    )}
-                  </div>
-
-                  <div
-                    className="group hover:bg-border/50 active:bg-border absolute inset-y-0 -end-px z-10 flex w-2 cursor-col-resize items-center justify-center"
-                    data-slot={READER_ASIDE_RESIZE_SLOT}
-                    onPointerDown={(event) => {
-                      event.preventDefault();
-                      isDragging.current = true;
-                      event.currentTarget.setPointerCapture(event.pointerId);
-                    }}
-                    onPointerMove={(event) => {
-                      if (!isDragging.current) {
-                        return;
-                      }
-
-                      const aside = event.currentTarget.parentElement;
-                      if (!aside) {
-                        return;
-                      }
-
-                      // The handle is on the column's inline end, which is
-                      // its left edge in a right-to-left layout.
-                      const bounds = aside.getBoundingClientRect();
-                      const newWidth =
-                        getComputedStyle(aside).direction === "rtl"
-                          ? bounds.right - event.clientX
-                          : event.clientX - bounds.left;
-                      setPanelWidth(Math.min(400, Math.max(120, newWidth)));
-                    }}
-                    onPointerUp={() => {
-                      isDragging.current = false;
-                    }}
-                  >
-                    <div className="flex flex-col gap-[3px] opacity-0 transition-opacity group-hover:opacity-40">
-                      <div className="bg-foreground h-[3px] w-[3px] rounded-full" />
-                      <div className="bg-foreground h-[3px] w-[3px] rounded-full" />
-                      <div className="bg-foreground h-[3px] w-[3px] rounded-full" />
+                    <div className="relative flex-1">
+                      {showsMarginProvisions && (
+                        <MarginCitationFilterBar
+                          count={marginCitations.visibleCards.length}
+                          filter={marginCitations.filter}
+                          onShowAll={marginCitations.showAll}
+                          paragraphNumber={marginCitations.paragraphNumber}
+                        />
+                      )}
+                      {visibleMarginItems.length > 0 && (
+                        <MarginNotes
+                          items={visibleMarginItems}
+                          placement="gutter"
+                          scrollContainerRef={mainRef}
+                        />
+                      )}
                     </div>
-                  </div>
-                </aside>
 
-                {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a click in a paragraph focuses it for the margin; the keyboard path is the paragraph's permalink, whose Enter click bubbles here */}
-                <div
-                  className={DECISION_PAPER_CLASS_NAME}
-                  onClick={containedEventHandler((event) =>
-                    marginCitations.focusParagraphAt(event.target),
-                  )}
-                  ref={attachContent}
-                  data-slot="reader-document-column"
-                >
-                  {/* Below lg the analysis column, and the offer in it, is
+                    <div
+                      className="group hover:bg-border/50 active:bg-border absolute inset-y-0 -end-px z-10 flex w-2 cursor-col-resize items-center justify-center"
+                      data-slot={READER_ASIDE_RESIZE_SLOT}
+                      onPointerDown={(event) => {
+                        event.preventDefault();
+                        isDragging.current = true;
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                      }}
+                      onPointerMove={(event) => {
+                        if (!isDragging.current) {
+                          return;
+                        }
+
+                        const aside = event.currentTarget.parentElement;
+                        if (!aside) {
+                          return;
+                        }
+
+                        // The handle is on the column's inline end, which is
+                        // its left edge in a right-to-left layout.
+                        const bounds = aside.getBoundingClientRect();
+                        const newWidth =
+                          getComputedStyle(aside).direction === "rtl"
+                            ? bounds.right - event.clientX
+                            : event.clientX - bounds.left;
+                        setPanelWidth(Math.min(400, Math.max(120, newWidth)));
+                      }}
+                      onPointerUp={() => {
+                        isDragging.current = false;
+                      }}
+                    >
+                      <div className="flex flex-col gap-[3px] opacity-0 transition-opacity group-hover:opacity-40">
+                        <div className="bg-foreground h-[3px] w-[3px] rounded-full" />
+                        <div className="bg-foreground h-[3px] w-[3px] rounded-full" />
+                        <div className="bg-foreground h-[3px] w-[3px] rounded-full" />
+                      </div>
+                    </div>
+                  </aside>
+
+                  {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a click in a paragraph focuses it for the margin; the keyboard path is the paragraph's permalink, whose Enter click bubbles here */}
+                  <div
+                    className={DECISION_PAPER_CLASS_NAME}
+                    onClick={containedEventHandler((event) =>
+                      marginCitations.focusParagraphAt(event.target),
+                    )}
+                    ref={attachContent}
+                    data-slot="reader-document-column"
+                  >
+                    {/* Below lg the analysis column, and the offer in it, is
                       not drawn; a visitor still has to learn the layer
                       exists and that signing in opens it. */}
-                  {showAiNotes &&
-                    props.aiMode === "gated" &&
-                    analysisState.status === "idle" && (
-                      <NarrowGatedAnalysisInvitation
-                        onRequest={props.onRequestAnalysis}
-                      />
+                    {showAiNotes &&
+                      props.aiMode === "gated" &&
+                      analysisState.status === "idle" && (
+                        <NarrowGatedAnalysisInvitation
+                          onRequest={props.onRequestAnalysis}
+                        />
+                      )}
+                    {!textNamesCourt({
+                      blocks: primary,
+                      court: decision.court,
+                      fulltext: decision.fulltext,
+                    }) && (
+                      // A narrow top row has no room for the court, and this
+                      // text would never say whose decision it is.
+                      <p
+                        className="reader-chrome text-muted-foreground mb-3 ps-3.5 text-xs lg:hidden"
+                        data-reader-chrome=""
+                        data-slot="decision-court-line"
+                      >
+                        <BidiText>{decision.court}</BidiText>
+                      </p>
                     )}
-                  <DecisionText
-                    surface="full-reader"
-                    aiHeadnotes={aiHeadnotes}
-                    annotationAnchors={[
-                      ...annotations.anchors,
-                      ...readerAnswerAnchors(
-                        visibleAnswers,
-                        t("readerAnswers.expand"),
-                      ),
-                    ]}
-                    citationAnchors={citationAnchors}
-                    unresolvedCitationAnchors={unresolvedCitationAnchors}
-                    decision={decision}
-                    decisionId={decisionId}
-                    expandProvisions={
-                      provisions.expandProvisions &&
-                      answerPlacement === "inline"
-                    }
-                    // The server never sees the fragment that names it.
-                    landingAnchorId={hydrated ? landingAnchorId : undefined}
-                    onAnnotationActivate={activateMark}
-                    notesByAnchorId={
-                      answerPlacement === "inline"
-                        ? new Map(
-                            answerNotes.map((note) => [
-                              note.startAnchorId,
-                              <MarginNotes
-                                key={note.startAnchorId}
-                                items={answerNotes.filter(
-                                  (item) =>
-                                    item.startAnchorId === note.startAnchorId,
-                                )}
-                                placement="inline"
-                              />,
-                            ]),
-                          )
-                        : undefined
-                    }
-                    landingSessionId={landingSessionId}
-                    provisionAnchors={provisionAnchors}
-                    externalProvisionAnchors={externalProvisionAnchors}
-                    sectionMap={showAiNotes ? sectionMap : undefined}
-                    statuteCitationAnchors={statuteCitationAnchors}
-                  />
-                  <DocumentRestStatus
-                    failedMessage={t("caseLaw.restFailed")}
-                    loadingMessage={t("caseLaw.restLoading")}
-                    rest={props.rest}
-                  />
+                    <DecisionText
+                      surface="full-reader"
+                      renderAiHeadnotes={renderAiHeadnotes}
+                      annotationAnchors={[
+                        ...annotations.anchors,
+                        ...readerAnswerAnchors(
+                          visibleAnswers,
+                          t("readerAnswers.expand"),
+                        ),
+                      ]}
+                      citationAnchors={citationAnchors}
+                      unresolvedCitationAnchors={unresolvedCitationAnchors}
+                      decision={decision}
+                      decisionId={decisionId}
+                      expandProvisions={
+                        provisions.expandProvisions &&
+                        answerPlacement === "inline"
+                      }
+                      // The server never sees the fragment that names it.
+                      landingAnchorId={hydrated ? landingAnchorId : undefined}
+                      onAnnotationActivate={activateMark}
+                      notesByAnchorId={
+                        answerPlacement === "inline"
+                          ? new Map(
+                              answerNotes.map((note) => [
+                                note.startAnchorId,
+                                <MarginNotes
+                                  key={note.startAnchorId}
+                                  items={answerNotes.filter(
+                                    (item) =>
+                                      item.startAnchorId === note.startAnchorId,
+                                  )}
+                                  placement="inline"
+                                />,
+                              ]),
+                            )
+                          : undefined
+                      }
+                      landingSessionId={landingSessionId}
+                      provisionAnchors={provisionAnchors}
+                      externalProvisionAnchors={externalProvisionAnchors}
+                      sectionMap={showAiNotes ? sectionMap : undefined}
+                      statuteCitationAnchors={statuteCitationAnchors}
+                    />
+                    <DocumentRestStatus
+                      failedMessage={t("caseLaw.restFailed")}
+                      loadingMessage={t("caseLaw.restLoading")}
+                      rest={props.rest}
+                    />
+                  </div>
                 </div>
-              </div>
-            </ReaderScrollViewport>
-          </LegalReaderAIChat>
+              </ReaderScrollViewport>
+            </LegalReaderAIChat>
+          </div>
+          <AnnotationToolbar
+            activeAnnotation={annotations.activeAnnotation}
+            activeSpans={annotations.activeSpans}
+            controller={annotations.controller}
+            mode={annotations.mode}
+            onActivateAnnotation={activateMark}
+            onClearActive={annotations.clearActive}
+            onCompose={annotations.startComposing}
+            onExplain={(spans) =>
+              detached(explain(spans), "reader-answer.explain")
+            }
+            explainOptions={explainLanguageOptions}
+            explainRefusal={(spans) => {
+              if (props.aiMode !== DECISION_AI_MODE.enabled) {
+                return t("common.loading");
+              }
+              if (answers.isSavingLanguage) {
+                return t("common.saving");
+              }
+              if (explainableSpans(spans) === undefined) {
+                return t("readerAnswers.selectionError");
+              }
+              return undefined;
+            }}
+            onSelectedSpansChange={marginCitations.selectSpans}
+            scrollContainerRef={mainRef}
+            target={annotationTarget}
+          />
         </div>
-        <AnnotationToolbar
-          activeAnnotation={annotations.activeAnnotation}
-          activeSpans={annotations.activeSpans}
-          controller={annotations.controller}
-          mode={annotations.mode}
-          onActivateAnnotation={activateMark}
-          onClearActive={annotations.clearActive}
-          onCompose={annotations.startComposing}
-          onExplain={(spans) =>
-            detached(explain(spans), "reader-answer.explain")
-          }
-          explainOptions={explainLanguageOptions}
-          explainRefusal={(spans) => {
-            if (props.aiMode !== DECISION_AI_MODE.enabled) {
-              return t("common.loading");
-            }
-            if (answers.isSavingLanguage) {
-              return t("common.saving");
-            }
-            if (explainableSpans(spans) === undefined) {
-              return t("readerAnswers.selectionError");
-            }
-            return undefined;
-          }}
-          onSelectedSpansChange={marginCitations.selectSpans}
-          scrollContainerRef={mainRef}
-          target={annotationTarget}
-        />
       </div>
-    </div>
+    </ReaderSectionProvider>
   );
 };
 
@@ -1647,7 +1639,7 @@ const GatedAnalysisInvitation = ({ onRequest }: { onRequest: () => void }) => {
     <div
       aria-label={t("caseLaw.notesFilter.ai")}
       // Pinned while the example notes scroll past beneath it.
-      className="bg-background sticky top-4 z-20 mx-2 mt-8 flex flex-col items-center gap-2 rounded-lg border px-3 py-4 text-center shadow-sm"
+      className="bg-background sticky top-14 z-20 mx-2 mt-8 flex flex-col items-center gap-2 rounded-lg border px-3 py-4 text-center shadow-sm"
       data-slot="gated-analysis-invitation"
       role="region"
     >

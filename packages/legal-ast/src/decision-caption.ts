@@ -21,7 +21,7 @@
 import { escapeRegExp } from "@stll/text-normalize";
 
 import type { Block, HeadingBlock, ParagraphBlock } from "./document-ast.js";
-import { plainTextOf } from "./document-ast.js";
+import { isCaseNumberLine, plainTextOf } from "./document-ast.js";
 
 export const CAPTION_LINE_KIND = {
   /** The court's name, or the second line it continues on. */
@@ -252,6 +252,15 @@ const captionLines = (
   return first === undefined ? null : [first, ...rest];
 };
 
+/** The case number of a block the court gave to it alone, however spelled. */
+const caseNumberLine = (text: string): CaptionBlock["lines"] | null => {
+  const start = text.length - text.trimStart().length;
+  const end = text.trimEnd().length;
+  return end <= start
+    ? null
+    : [{ kind: CAPTION_LINE_KIND.CASE_NUMBER, start, end }];
+};
+
 /**
  * Plain text only: a caption line is drawn from its range, so a block whose
  * inlines carry links, formatting or an anonymized span keeps the renderer
@@ -286,10 +295,18 @@ export const detectDecisionCaption = (
 ): DecisionCaption | null => {
   const captionBlocks: CaptionBlock[] = [];
   for (const block of blocks.slice(0, MAX_CAPTION_BLOCKS)) {
+    const holdsCaseNumber = isCaseNumberLine(block);
     if (!isPlainBlock(block)) {
+      // A case number above the caption is drawn where it stands.
+      if (holdsCaseNumber && captionBlocks.length === 0) {
+        continue;
+      }
       break;
     }
-    const lines = captionLines(plainTextOf(block.inlines), forms);
+    const text = plainTextOf(block.inlines);
+    const lines =
+      captionLines(text, forms) ??
+      (holdsCaseNumber ? caseNumberLine(text) : null);
     if (lines === null) {
       break;
     }
@@ -299,7 +316,9 @@ export const detectDecisionCaption = (
     captionBlocks.flatMap(({ lines }) => lines.map(({ kind }) => kind)),
   );
   const drawnWrongly = captionBlocks.some(
-    ({ block, lines }) => lines.length > 1 || block.type === "paragraph",
+    ({ block, lines }) =>
+      lines.length > 1 ||
+      (block.type === "paragraph" && !isCaseNumberLine(block)),
   );
   const [first, ...rest] = captionBlocks;
   if (

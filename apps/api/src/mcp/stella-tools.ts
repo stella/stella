@@ -2618,7 +2618,6 @@ const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
     resolved?.projection ??
     decisionBodyContent({
       ast,
-      caseNumberType: read.caseNumberType,
       fulltext: read.fulltext,
       textFields: read.textFields,
     });

@@ -616,7 +616,6 @@ const readHostDecisionBody = async ({
   let corpusPayloadUnavailable = astRead.unavailable || textRead.unavailable;
   const body = await resolveDecisionBodyPayload({
     ast: readerAst,
-    caseNumberType: decision.caseNumberType,
     textFields,
     unavailable: corpusPayloadUnavailable,
     readFulltext: () => textRead,
@@ -739,7 +738,6 @@ const resolveDecisionBodyBaseline = async ({
           : null;
         const collectionBody = await resolveDecisionBodyPayload({
           ast: usableAst,
-          caseNumberType: decision.caseNumberType,
           textFields,
           readFulltext: () => ({
             payload: collection.fulltext,
@@ -780,7 +778,6 @@ const resolveDecisionBodyBaseline = async ({
     selected: selectedBody,
     cleared: readerAst === null && documentAst === null && fulltext === null,
     unavailable: corpusPayloadUnavailable,
-    caseNumberType: decision.caseNumberType,
     textFields,
   });
   return {
@@ -840,7 +837,6 @@ const supplementCollectionBody = async (
   }
   const fallback = await resolveDecisionBodyPayload({
     ast: hasUsableAst(collection.documentAst) ? collection.documentAst : null,
-    caseNumberType: decision.caseNumberType,
     textFields,
     readFulltext: () => ({ payload: collection.fulltext, unavailable: false }),
   });
