@@ -198,6 +198,49 @@ describe("the prompt prefix of a thread's model calls", () => {
     ]);
   });
 
+  test("starts over at a call already made and holds the calls after it", () => {
+    const ledger = createPromptPrefixLedger();
+    const record = (messages: ModelMessage[]) => {
+      ledger.record(
+        promptBlocksOf({ messages, systemPrompts: [SYSTEM], tools: TOOLS }),
+      );
+    };
+    record([user("Draft an NDA")]);
+    record([user("Draft a lease")]);
+    const mark = ledger.mark();
+    record([user("Shorter")]);
+    record([user("Longer")]);
+    ledger.restarts(mark);
+    // Only the first call since the mark may extend nothing.
+    expect(ledger.takeBreaks()).toMatchObject([
+      { call: 1, extends: 0 },
+      { call: 3, extends: 2 },
+    ]);
+  });
+
+  test("moves the prefix of a call already made, and of no later one", () => {
+    const thread = [user("Draft an NDA"), answer("Here"), user("Shorter")];
+    const edited = [user("Draft an NDA"), answer("Here"), user("Longer")];
+    for (const move of ["replacesTail", "replacesFrom"] as const) {
+      const ledger = createPromptPrefixLedger();
+      const record = (messages: ModelMessage[]) => {
+        ledger.record(
+          promptBlocksOf({ messages, systemPrompts: [SYSTEM], tools: TOOLS }),
+        );
+      };
+      record([...thread, answer("Short")]);
+      const mark = ledger.mark();
+      record(move === "replacesTail" ? thread : edited);
+      record([user("Rewritten")]);
+      if (move === "replacesTail") {
+        ledger.replacesTail(mark);
+      } else {
+        ledger.replacesFrom(1, mark);
+      }
+      expect(ledger.takeBreaks()).toMatchObject([{ call: 2, extends: 1 }]);
+    }
+  });
+
   test("starts over after a compaction and holds the calls after it", () => {
     const ledger = createPromptPrefixLedger();
     const record = (messages: ModelMessage[]) => {

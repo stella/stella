@@ -3156,9 +3156,11 @@ const LOCAL_RUN_BACKLOG_REL =
 const CLOUD_ONLY_MARKER = "CLOUD_ONLY_CHAT_TOOL";
 const CLOUD_ONLY_CHAT_TOOL = "cloud_only";
 
-const withoutTypeAssertion = (node: Node | null | undefined) =>
+const withoutTypeAssertion = (
+  node: Node | null | undefined,
+): Node | null | undefined =>
   node?.type === "TSAsExpression" || node?.type === "TSSatisfiesExpression"
-    ? node.expression
+    ? withoutTypeAssertion(node.expression)
     : node;
 
 // The backlog names a source text declares. Anything but literal entries
@@ -8154,7 +8156,7 @@ const runSelfTest = (): number => {
     writeFixture(
       root,
       CHAT_PAGE_ACTION_GAPS_REL,
-      "export const CHAT_PAGE_ACTION_GAPS = [] as const;",
+      'export const CHAT_PAGE_ACTION_GAPS = ["copy"] as const satisfies readonly ChatUserAction[];',
     );
     writeFixture(
       root,

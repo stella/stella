@@ -456,8 +456,6 @@ export const createApprovalHarness = ({
     notify: () => void;
   }>();
   const turnSettlementFailures = new Map<string, unknown>();
-  /** Per thread: the matters its last request named. */
-  const namedMatters = new Map<string, string>();
   /** Per thread: the narrower budget its turns run under. */
   const turnBudgets = new Map<string, ChatTurnBudget>();
   /** Threads whose next stream refuses to open (`refuseNextStream`). */
@@ -1179,7 +1177,13 @@ export const createApprovalHarness = ({
    */
   const sendAndCheck = async (
     ctx: SendMessageCtx,
-    { readAfterSettling = false }: { readAfterSettling?: boolean } = {},
+    {
+      onAccepted,
+      readAfterSettling = false,
+    }: {
+      onAccepted?: () => Promise<void>;
+      readAfterSettling?: boolean;
+    } = {},
   ) =>
     await measure("action", async () => {
       const body =
@@ -1191,6 +1195,7 @@ export const createApprovalHarness = ({
       if (!(result instanceof Response && result.ok)) {
         return { rejection: result, status: "rejected" } as const;
       }
+      await onAccepted?.();
       // Unread, the run still ends on its own: nothing it does waits on the page.
       const settledUnread = readAfterSettling
         ? await awaitSettledTurns(threadId)
@@ -1341,6 +1346,7 @@ export const createApprovalHarness = ({
   const crashDuring = async (
     body: SendBody,
     headers: RequestInit["headers"],
+    onAccepted: () => Promise<void>,
   ): Promise<Response> => {
     const threadId = body.threadId;
     const stalled = provider.stalled(threadId);
@@ -1354,6 +1360,7 @@ export const createApprovalHarness = ({
     if (!(result instanceof Response && result.ok)) {
       return toResponse(result, ctx.set);
     }
+    await onAccepted();
     // Reading the stream is what runs the turn; it stops at the stall. In
     // this process the run lives on, stalled, until `close` ends it.
     abandonedReads.add(drainResponse(result));
@@ -1569,6 +1576,37 @@ export const createApprovalHarness = ({
     return response;
   };
 
+  /** The stored settings a thread's prompt follows. */
+  const promptSettingsOf = async (threadId: string): Promise<string> =>
+    JSON.stringify(
+      (await testDb.query.chatThreads.findFirst({
+        columns: {
+          chatModel: true,
+          contextMatterIds: true,
+          webSearchEnabled: true,
+        },
+        where: { id: { eq: toSafeId<"chatThread">(threadId) } },
+      })) ?? null,
+    );
+
+  /**
+   * Taken before a page's request: what to do once the server accepted it. A
+   * change of the thread's settings then starts its prompt over from the
+   * request's own model calls; a refused request moves nothing.
+   */
+  const watchPromptSettings = async (threadId: string) => {
+    const since = provider.promptLedgerOf(threadId).mark();
+    const before = await promptSettingsOf(threadId);
+    return {
+      onAccepted: async () => {
+        if ((await promptSettingsOf(threadId)) !== before) {
+          provider.promptLedgerOf(threadId).restarts(since);
+        }
+      },
+      since,
+    };
+  };
+
   /**
    * The route for the web client: the posted JSON is validated against the
    * route's body schema, sent to the real handler, checked, and its SSE body
@@ -1602,35 +1640,33 @@ export const createApprovalHarness = ({
     bufferedViews.delete(raw.threadId);
     const endRecord = beginRecord(raw);
     const { turnIntent } = raw.forwardedProps;
-    if (
-      turnIntent === CHAT_TURN_INTENT.regenerate ||
-      turnIntent === CHAT_TURN_INTENT.answerAgain
-    ) {
-      provider.promptLedgerOf(raw.threadId).replacesTail();
-    }
+    const settings = await watchPromptSettings(raw.threadId);
+    let editedIndex = -1;
     if (turnIntent === CHAT_TURN_INTENT.edit) {
       const { truncateAfterMessageId } = raw.forwardedProps;
       const userMessages = (await readThreadMessages(raw.threadId)).filter(
         ({ role }) => role === "user",
       );
-      const index = userMessages.findIndex(
+      editedIndex = userMessages.findIndex(
         ({ id }) => id === truncateAfterMessageId,
       );
-      // An edit of a message the thread no longer holds is refused.
-      if (index !== -1) {
-        provider.promptLedgerOf(raw.threadId).replacesFrom(index);
+    }
+    const onAccepted = async () => {
+      const prompts = provider.promptLedgerOf(raw.threadId);
+      if (
+        turnIntent === CHAT_TURN_INTENT.regenerate ||
+        turnIntent === CHAT_TURN_INTENT.answerAgain
+      ) {
+        prompts.replacesTail(settings.since);
       }
-    }
-    const matters = JSON.stringify(
-      (raw.forwardedProps.contextMatterIds ?? []).toSorted(),
-    );
-    if ((namedMatters.get(raw.threadId) ?? matters) !== matters) {
-      provider.promptLedgerOf(raw.threadId).restarts();
-    }
-    namedMatters.set(raw.threadId, matters);
+      if (editedIndex !== -1) {
+        prompts.replacesFrom(editedIndex, settings.since);
+      }
+      await settings.onAccepted();
+    };
     if (crashingThreads.delete(raw.threadId)) {
       try {
-        const refused = await crashDuring(raw, headers);
+        const refused = await crashDuring(raw, headers, onAccepted);
         await endRecord({
           ended: "complete",
           response: {
@@ -1654,6 +1690,7 @@ export const createApprovalHarness = ({
       const before = await readThreadMessages(raw.threadId);
       const result = await handle(ctx);
       if (result instanceof Response && result.ok) {
+        await onAccepted();
         return streamLive({
           before,
           ctx,
@@ -1669,7 +1706,7 @@ export const createApprovalHarness = ({
       };
     }
     const ctx = contextFromBody(raw, signal, headers);
-    const outcome = await sendAndCheck(ctx);
+    const outcome = await sendAndCheck(ctx, { onAccepted });
     if (outcome.status === "rejected") {
       return {
         done: Promise.resolve(),
@@ -1735,6 +1772,7 @@ export const createApprovalHarness = ({
     inFlight += 1;
     notifyInFlight();
     try {
+      const settings = await watchPromptSettings(threadId);
       const answer: unknown =
         setting === undefined
           ? await updateThreadModel.handler(
@@ -1752,8 +1790,11 @@ export const createApprovalHarness = ({
                 route: "/v1/chat/threads/:threadId" satisfies ApiRoutePath,
               }),
             );
-      provider.promptLedgerOf(threadId).restarts();
-      return toResponse(answer, set);
+      const response = toResponse(answer, set);
+      if (response.ok) {
+        await settings.onAccepted();
+      }
+      return response;
     } finally {
       inFlight -= 1;
       notifyInFlight();
@@ -2269,7 +2310,8 @@ export const createApprovalHarness = ({
     compacted: (threadId: SafeId<"chatThread">) => {
       provider.promptLedgerOf(threadId).restarts();
     },
-    /** The model each of `threadId`'s calls asked since the last call. */
+    /** The model each of `threadId`'s scripted calls asked since the last
+     *  call; none on a replayed provider, which keeps no record of it. */
     takeModels: (threadId: SafeId<"chatThread">) =>
       provider.takeModels(threadId),
     /** The write requests the pages sent since the last call. */

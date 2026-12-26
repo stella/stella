@@ -75,8 +75,9 @@ export const CHAT_ORACLE = {
    *  one before it: its tools, system prompt and messages, in cache order
    *  (`chat-prompt-prefix.ts`), so the provider's prompt cache holds. */
   providerPrefixStable: "chat.provider.prefix-stable",
-  /** Every call of a turn asks the model the thread had chosen when the turn
-   *  started, or the organization's default. */
+  /** Every scripted call of a turn asks the model the thread had chosen when
+   *  the turn started, or the organization's default. A replayed provider
+   *  records no models, so nothing is checked there. */
   providerModelChosen: "chat.provider.model-chosen",
   /** Once a turn is over, every later model call of the thread is handed
    *  each of its tool results in the same text: a request

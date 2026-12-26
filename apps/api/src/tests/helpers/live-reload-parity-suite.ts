@@ -1420,6 +1420,18 @@ class EditMessage implements fc.AsyncCommand<Model, Real> {
 
 // --- Every action the page offers ------------------------------------------
 
+type CommandCoverage = {
+  allows: (model: Readonly<Model>) => boolean;
+  commands: string;
+  type: "commands";
+};
+type ReadingCoverage = { act: (real: Real) => Promise<void>; type: "reading" };
+type TestCoverage = {
+  action: keyof WebChatClient;
+  file: string;
+  type: "test";
+};
+
 /**
  * Where each action the chat thread page offers (`CHAT_USER_ACTIONS` in
  * `apps/web/src/components/chat/chat-user-actions.ts`) runs through the web
@@ -1430,25 +1442,18 @@ class EditMessage implements fc.AsyncCommand<Model, Real> {
  * An action that runs nowhere yet is in `CHAT_PAGE_ACTION_GAPS`; one in
  * neither place, or in both, does not compile.
  */
-type ActionCoverage =
-  | {
-      allows: (model: Readonly<Model>) => boolean;
-      commands: string;
-      type: "commands";
-    }
-  | { act: (real: Real) => Promise<void>; type: "reading" }
-  | { action: keyof WebChatClient; file: string; type: "test" };
+type ActionCoverage = CommandCoverage | ReadingCoverage | TestCoverage;
 
 const byCommands = (
   commands: string,
   allows: (model: Readonly<Model>) => boolean,
-): ActionCoverage => ({ allows, commands, type: "commands" });
-const byReading = (act: (real: Real) => Promise<void>): ActionCoverage => ({
+): CommandCoverage => ({ allows, commands, type: "commands" });
+const byReading = (act: (real: Real) => Promise<void>): ReadingCoverage => ({
   act,
   type: "reading",
 });
 /** `file` is relative to `apps/api`. */
-const byTest = (file: string, action: keyof WebChatClient): ActionCoverage => ({
+const byTest = (file: string, action: keyof WebChatClient): TestCoverage => ({
   action,
   file,
   type: "test",
@@ -1481,6 +1486,8 @@ const ACTION_COVERAGE = {
   "select-model": byCommands("SelectModel", SelectModel.allows),
   stop: byCommands("StopRunningCall, StopMidStream", StopRunningCall.allows),
   "toggle-web-search": byCommands("SetWebSearch", SetWebSearch.allows),
+  // Sends a message with a file part ready made: the picker and the upload
+  // before it do not run.
   "attach-files": byTest(
     "src/handlers/chat/stored-parts-send-mode.integration.test.ts",
     "sendUserContent",
@@ -1505,6 +1512,16 @@ const ACTION_COVERAGE = {
   }),
 } satisfies Record<Exclude<ChatUserAction, ChatPageActionGap>, ActionCoverage>;
 type DrivenAction = keyof typeof ACTION_COVERAGE;
+/** The actions commands drive: each states when the page offers it. */
+type CommandAction = {
+  [A in DrivenAction]: (typeof ACTION_COVERAGE)[A] extends CommandCoverage
+    ? A
+    : never;
+}[DrivenAction];
+
+/** The keys of a total record, as the union they are. */
+const kindsOf = <K extends string>(record: Record<K, unknown>): K[] =>
+  Object.keys(record).filter((key): key is K => Object.hasOwn(record, key));
 
 /**
  * The actions the page offers on the live view that the model's commands do
@@ -1534,25 +1551,32 @@ const findUncoveredActions = async (
     );
   const cards = real.client.cards();
   const hasApproval = cards.some(({ kind }) => kind === "approval");
-  const offered: readonly (readonly [DrivenAction, boolean])[] = [
-    ["allow-in-conversation", hasApproval],
-    ["allow-once", hasApproval],
-    ["always-allow", hasApproval],
-    ["answer-question", cards.some(({ kind }) => kind === "answer")],
-    ["deny", hasApproval],
-    ["fork", offeredOnAnswer(web.canForkAssistantMessage)],
-    ["retry", offeredOnAnswer(web.canRetryAssistantMessage)],
-    ["send", true],
-    ["stop", isGenerating],
-  ];
+  const offered: Record<CommandAction, boolean> = {
+    "allow-in-conversation": hasApproval,
+    "allow-once": hasApproval,
+    "always-allow": hasApproval,
+    "answer-question": cards.some(({ kind }) => kind === "answer"),
+    deny: hasApproval,
+    // The Send of a sent message's open editor.
+    "edit-message":
+      !isGenerating && messages.some(({ role }) => role === "user"),
+    fork: offeredOnAnswer(web.canForkAssistantMessage),
+    "new-chat": true,
+    retry: offeredOnAnswer(web.canRetryAssistantMessage),
+    // Between commands only a client call the page still runs keeps it busy.
+    "run-client-tool": isGenerating,
+    "select-matters": true,
+    "select-model": true,
+    send: true,
+    stop: isGenerating,
+    "toggle-web-search": true,
+  };
   return violationsOf(
     CHAT_ORACLE.modelCoversPageActions,
-    offered.flatMap(([action, isOffered]) => {
-      const coverage = ACTION_COVERAGE[action];
-      return isOffered &&
-        coverage.type === "commands" &&
-        !coverage.allows(model)
-        ? [{ action, commands: coverage.commands, model }]
+    kindsOf(offered).flatMap((action) => {
+      const { allows, commands } = ACTION_COVERAGE[action];
+      return offered[action] && !allows(model)
+        ? [{ action, commands, model }]
         : [];
     }),
   );

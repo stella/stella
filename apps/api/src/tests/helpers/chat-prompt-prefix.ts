@@ -261,6 +261,7 @@ const upToLastUserMessage = (blocks: PromptBlocks): PromptBlocks =>
 /** What a call must repeat of the call before it. */
 type KeptPrefix =
   | { type: "everything" }
+  | { type: "nothing" }
   | { type: "through-last-user-message" }
   /** Everything before the user message at `index`. */
   | { type: "before-user-message"; index: number };
@@ -269,6 +270,8 @@ const keptBlocksOf = (blocks: PromptBlocks, kept: KeptPrefix): PromptBlocks => {
   switch (kept.type) {
     case "everything":
       return blocks;
+    case "nothing":
+      return [];
     case "through-last-user-message":
       return upToLastUserMessage(blocks);
     case "before-user-message": {
@@ -315,6 +318,23 @@ export const createPromptPrefixLedger = () => {
     compared = kept.length;
   };
 
+  /** Where the first kept call since `mark` sits, or the next one will. */
+  const firstSince = (mark: number): number => {
+    const at = kept.findIndex(({ call }) => call >= mark);
+    return at === -1 ? kept.length : at;
+  };
+  const repeatSince = (mark: number, repeats: KeptPrefix): void => {
+    const first = kept[firstSince(mark)];
+    if (first === undefined) {
+      nextRepeats = repeats;
+    } else {
+      first.repeats = repeats;
+    }
+  };
+
+  // A request moves the prefix only once the server accepted it, and by then
+  // its run may have called the model: each move names the first call it is
+  // for by the `mark` taken before the request, the next one by default.
   return {
     /** How many calls have been recorded, lost ones included. */
     calls: (): number => calls,
@@ -324,24 +344,29 @@ export const createPromptPrefixLedger = () => {
       calls += 1;
       nextRepeats = { type: "everything" };
     },
-    /** The next call regenerates an answer: it extends the call before it
-     *  only up to that call's last user message. */
-    replacesTail: (): void => {
-      nextRepeats = { type: "through-last-user-message" };
+    /** The call regenerates an answer: it extends the call before it only up
+     *  to that call's last user message. */
+    replacesTail: (since: number = calls): void => {
+      repeatSince(since, { type: "through-last-user-message" });
     },
-    /** The next call replaces the user message at `index` and all after it. */
-    replacesFrom: (index: number): void => {
-      nextRepeats = { type: "before-user-message", index };
+    /** The call replaces the user message at `index` and all after it. */
+    replacesFrom: (index: number, since: number = calls): void => {
+      repeatSince(since, { index, type: "before-user-message" });
     },
     /** The thread's history was compacted, or its settings changed, before
-     *  the next call, which extends none of the earlier ones. */
-    restarts: (): void => {
+     *  the call, which extends none of the earlier ones. */
+    restarts: (since: number = calls): void => {
+      const at = firstSince(since);
+      const first = kept[at];
+      if (first !== undefined) {
+        first.repeats = { type: "nothing" };
+      }
       compare();
-      kept.splice(0);
-      compared = 0;
+      kept.splice(0, at);
+      compared = kept.length;
     },
-    /** Where the next recorded call will sit, for `loseSince`. */
-    mark: (): number => kept.length,
+    /** The number of the next recorded call. */
+    mark: (): number => calls,
     /**
      * The calls recorded since `mark` came from a process that died before
      * storing what they were sent, so no later call can extend them: later
@@ -350,7 +375,7 @@ export const createPromptPrefixLedger = () => {
      */
     loseSince: (mark: number): void => {
       compare();
-      kept.splice(mark);
+      kept.splice(firstSince(mark));
       compared = kept.length;
     },
     /** Every break found since the last call, cleared on read. */
