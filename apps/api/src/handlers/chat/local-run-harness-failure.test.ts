@@ -22,6 +22,10 @@ const FAILURES = {
     type: "model_at_capacity",
     message: "Selected model is at capacity.",
   },
+  model_unavailable: {
+    type: "model_unavailable",
+    message: "The plan does not include this model.",
+  },
   provider_error: {
     type: "provider_error",
     message: "Model unavailable.",
@@ -73,6 +77,7 @@ const EXPECTED = {
   auth_required: "local_runner_needs_login",
   usage_limit: "local_runner_limit_reached",
   model_at_capacity: "provider_unavailable",
+  model_unavailable: "local_runner_model_unavailable",
   provider_error: "local_runner_failed",
   harness_exited: "local_runner_failed",
   protocol_violation: "local_runner_failed",

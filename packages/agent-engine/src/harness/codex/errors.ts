@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { maxOf } from "@stll/collections";
 import type { Temporal } from "@stll/time";
 
-import type { HarnessFailure } from "../events";
+import type { HarnessFailure, HarnessSessionLoss } from "../events";
 import type { CodexRateLimits, CodexTurnError } from "./protocol";
 
 /**
@@ -135,9 +135,52 @@ type ClassifyTurnFailureOptions = {
 const SHARING_LIMIT_TEXT = "has reached their Subscription Sharing usage limit";
 /** Codex rejects a thread whose encrypted history cannot be verified (t3code, MIT, pingdotgg/t3code#36643). */
 const INVALID_ENCRYPTED_CONTENT = "invalid_encrypted_content";
-const isEncryptedHistoryRejection = (error: CodexTurnError | null): boolean =>
-  errorCode(error?.codexErrorInfo ?? null) === INVALID_ENCRYPTED_CONTENT ||
-  (error?.message.includes(INVALID_ENCRYPTED_CONTENT) ?? false);
+/** The code of a provider's JSON error, whatever else the JSON holds. */
+const ProviderErrorCodeSchema = v.object({
+  error: v.object({ code: v.string() }),
+});
+
+const parsedJson = (text: string): unknown => {
+  const parsed = Result.try((): unknown => JSON.parse(text));
+  return Result.isOk(parsed) ? parsed.value : undefined;
+};
+
+/** The first word of `text`, where Codex puts a code it passes on as text. */
+const LEADING_CODE = /^\w+/u;
+
+/**
+ * Read only where the provider names its own code: an error that quotes this
+ * one, as a tool's or a page's text may, says nothing about the thread.
+ */
+const isEncryptedHistoryRejection = (error: CodexTurnError | null): boolean => {
+  if (error === null) {
+    return false;
+  }
+  const message = error.message.trim();
+  const provider = v.safeParse(ProviderErrorCodeSchema, parsedJson(message));
+  return [
+    errorCode(error.codexErrorInfo),
+    LEADING_CODE.exec(message)?.at(0),
+    provider.success ? provider.output.error.code : undefined,
+  ].includes(INVALID_ENCRYPTED_CONTENT);
+};
+
+/**
+ * The failures that leave a thread no later turn can continue: its next
+ * resume would be refused the same way. Closed on purpose: any other failure,
+ * known or not, keeps the thread.
+ */
+const SPOILED_THREAD_CODES: ReadonlySet<string> = new Set([
+  INVALID_ENCRYPTED_CONTENT,
+]);
+
+/** Why the thread cannot be resumed after `failure`; `null` when it can. */
+export const sessionLossOf = (
+  failure: HarnessFailure,
+): HarnessSessionLoss | null =>
+  failure.type === "provider_error" && SPOILED_THREAD_CODES.has(failure.code)
+    ? "session_not_saved"
+    : null;
 
 /**
  * Codex's wording of a credential the service refused: expired, revoked or
@@ -210,11 +253,6 @@ const ServiceErrorEnvelopeSchema = v.strictObject({
     param: v.optional(v.nullable(v.string())),
   }),
 });
-
-const parsedJson = (text: string): unknown => {
-  const parsed = Result.try((): unknown => JSON.parse(text));
-  return Result.isOk(parsed) ? parsed.value : undefined;
-};
 
 /**
  * Codex's error text in words a member can act on: a deleted run folder, an
