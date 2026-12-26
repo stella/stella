@@ -2933,6 +2933,24 @@ test("every bounded-install implementation and fixture selects Windows", () => {
   }
 });
 
+test("every tracked PowerShell script selects the Windows smoke job", () => {
+  const files = [
+    "apps/landing/public/install.ps1",
+    "setup.ps1",
+    "scripts/ci/check-windows-delay-load.ps1",
+    "scripts/ci/install-signing-test-certs.ps1",
+    "scripts/ci/remove-signing-test-certs.ps1",
+    "scripts/ci/resolve-windows-toolchain.ps1",
+    "scripts/ci/test-windows-scripts.ps1",
+    "future/component/setup.ps1",
+  ];
+  for (const file of files) {
+    expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
+      "true",
+    ]);
+  }
+});
+
 test("a fast-depth run requires every selected fast-required job to run", () => {
   expect(fastRequired.length).toBeGreaterThan(0);
   const gates: ExpectedResultGate[] = [];

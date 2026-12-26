@@ -27,16 +27,27 @@ function Save-ReleaseAsset([string]$Url, [string]$Destination) {
 }
 
 function Set-StellaUserPath {
+    [CmdletBinding(SupportsShouldProcess)]
     param([string]$Directory)
-    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
     try {
         # Preserve references such as %USERPROFILE% instead of expanding them into the stored value.
-        $userPath = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $userPath = if ($key) { [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } else { '' }
         $entries = @($userPath -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\', '/') })
         if ($entries -notcontains $Directory.TrimEnd('\', '/')) {
-            $key.SetValue('Path', "$Directory;$userPath", [Microsoft.Win32.RegistryValueKind]::ExpandString)
+            if ($PSCmdlet.ShouldProcess('HKCU\Environment\Path', "Add $Directory")) {
+                $writeKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+                try {
+                    # Confirmation can wait while another process edits PATH. Merge against its latest value.
+                    $latestUserPath = [string]$writeKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                    $latestEntries = @($latestUserPath -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\', '/') })
+                    if ($latestEntries -notcontains $Directory.TrimEnd('\', '/')) {
+                        $writeKey.SetValue('Path', "$Directory;$latestUserPath", [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                    }
+                } finally { $writeKey.Dispose() }
+            }
         }
-    } finally { $key.Dispose() }
+    } finally { if ($key) { $key.Dispose() } }
 }
 
 $platform = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
