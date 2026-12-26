@@ -91,6 +91,8 @@ export const startSimulatorServer = (port: number) => {
             }),
           });
         }
+        default:
+          break;
       }
       if (
         request.method !== "GET" ||
