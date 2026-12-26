@@ -1046,6 +1046,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-suspended-shared-write.fixture.ts", [
     "no-suspended-shared-write/no-suspended-shared-write",
   ]),
+  fixtureRuleOverride("require-finally-flag-reset.fixture.ts", [
+    "require-finally-flag-reset/require-finally-flag-reset",
+  ]),
   fixtureRuleOverride("no-identity-wrapper.fixture.ts", [
     "no-identity-wrapper/no-identity-wrapper",
   ]),
@@ -2616,6 +2619,7 @@ const config = {
     "./.oxlint-plugins/no-computed-key-record-assignment.ts",
     "./.oxlint-plugins/exhaustive-union-map.ts",
     "./.oxlint-plugins/no-suspended-shared-write.ts",
+    "./.oxlint-plugins/require-finally-flag-reset.ts",
     "./.oxlint-plugins/no-identity-wrapper.ts",
     "./.oxlint-plugins/require-readonly-exported-collection.ts",
     "./.oxlint-plugins/no-dynamic-key-in-operator.ts",
@@ -8339,6 +8343,23 @@ const config = {
         "scripts/**/*.{ts,tsx,js,jsx}",
       ],
       rules: { "no-suspended-shared-write/no-suspended-shared-write": "error" },
+    },
+    {
+      // A flag raised around work that throws stays raised. Tests switch their
+      // fakes on and off with the same shape, so they are out of scope.
+      files: [
+        "apps/**/*.{ts,tsx}",
+        "packages/**/*.{ts,tsx}",
+        "scripts/**/*.ts",
+      ],
+      excludeFiles: [
+        "**/*.{test,spec,tear}.{ts,tsx}",
+        "**/tests/**",
+        "**/__tests__/**",
+      ],
+      rules: {
+        "require-finally-flag-reset/require-finally-flag-reset": "error",
+      },
     },
     {
       // Pass-through identity wrappers and exported mutable Map/Set singletons

@@ -361,6 +361,32 @@ test("a failed write keeps its change until it is written again", async () => {
   );
 });
 
+test("a listener that throws as a write starts fails that write and keeps its change", async () => {
+  const sent: PutRequest[] = [];
+  const writer = createHistoryWriter({
+    kept: null,
+    written: null,
+    put: async (request) => {
+      sent.push(request);
+      return await Promise.resolve({ status: "gone" });
+    },
+  });
+  let throwing = true;
+  writer.subscribe(() => {
+    if (throwing) {
+      throwing = false;
+      panic("The window failed to render");
+    }
+  });
+  writer.write(transcript("A"));
+  await nextMacrotask();
+  expect(sent).toEqual([]);
+  expect(writer.getSnapshot().status).toBe("failed");
+  writer.retry();
+  await nextMacrotask();
+  expect(sent.map(transcriptOfRequest)).toEqual([transcript("A")]);
+});
+
 test("a change after a failed write tries again with the newest change", async () => {
   const history = store();
   const writer = createHistoryWriter({
