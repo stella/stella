@@ -129,7 +129,7 @@ export const commentMentions = p.pgTable(
  * One person named in a comment of a document, written once a stored version
  * holds that comment. The comment itself lives in the DOCX only, where the
  * name reads as plain `@Name`; a name that arrives inside a file has no row.
- * Only the server's own work writes here; requests read.
+ * Only the server's own work writes and reads it; requests have no access.
  */
 export const documentCommentMentions = p.pgTable(
   "document_comment_mentions",

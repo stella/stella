@@ -26,7 +26,7 @@ CREATE INDEX "document_comment_mentions_property_idx" ON "document_comment_menti
 CREATE INDEX "document_comment_mentions_user_idx" ON "document_comment_mentions" ("user_id");--> statement-breakpoint
 CREATE INDEX "document_comment_mentions_author_idx" ON "document_comment_mentions" ("author_id");--> statement-breakpoint
 ALTER TABLE "document_comment_mentions" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
-GRANT SELECT ON TABLE "document_comment_mentions" TO stella;--> statement-breakpoint
+REVOKE ALL PRIVILEGES ON TABLE "document_comment_mentions" FROM stella;--> statement-breakpoint
 CREATE POLICY "entity_feature_gate_maintenance" ON "public"."document_comment_mentions" AS PERMISSIVE FOR ALL TO "stella_entity_gate" USING (true) WITH CHECK (true);--> statement-breakpoint
 CREATE POLICY "workspace_entity_feature" ON "public"."document_comment_mentions" AS RESTRICTIVE FOR ALL TO "stella" USING (("document_comment_mentions"."entity_feature_gate" = 'open' OR ("document_comment_mentions"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists')))) WITH CHECK (("document_comment_mentions"."entity_feature_gate" = 'open' OR ("document_comment_mentions"."entity_feature_gate" = 'legal-lists' AND (SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? 'legal-lists'))));--> statement-breakpoint
 CREATE POLICY "workspace_select" ON "document_comment_mentions" AS PERMISSIVE FOR SELECT TO "stella" USING (CASE
