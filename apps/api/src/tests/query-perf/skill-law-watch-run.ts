@@ -124,7 +124,7 @@ export const measureSkillLawWatchHistory = async (
           if (result.acknowledged !== WORK_PAGE || result.inserted !== 0) {
             panic("Expected one full page of uncited work changes", result);
           }
-          const rung = await ringDueLawSuggestions({
+          const { rung } = await ringDueLawSuggestions({
             db: measured,
             now: dueAt.claimedAtDate(),
             ring: async () => await Promise.resolve(),

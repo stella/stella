@@ -31,7 +31,6 @@ import {
 } from "@/api/lib/agent-skills/law-change-key";
 import { readSkillLawChanges } from "@/api/lib/agent-skills/law-history";
 import { runDueSkillLawPublication } from "@/api/lib/agent-skills/law-proposals";
-import { ringDueLawSuggestions } from "@/api/lib/agent-skills/law-suggestion-queue";
 import { lawSuggestionsRun } from "@/api/lib/agent-skills/law-suggestions";
 import {
   lockSkillCitation,
@@ -47,6 +46,7 @@ import {
   type LegislationReadDb,
 } from "@/api/lib/legislation-public-read-db";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
+import { ringWaitingLawDrafts } from "@/api/lib/scheduler/tasks/skill-law-draft-rings";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 import { emitSignals, type NewSignal } from "@/api/lib/signals/emit";
 
@@ -353,7 +353,9 @@ export const processSkillLawChange = async (
 export const runSkillLawWatch: SchedulerTask = async ({
   dueAt,
   db,
+  job,
   logger,
+  runId,
   signal,
 }) => {
   const config = schedulerBackfillConfig();
@@ -378,6 +380,5 @@ export const runSkillLawWatch: SchedulerTask = async ({
   const outcome = await runDueSkillLawPublication({ db, now });
   logger.info("scheduler.skill_law_publication", { outcome });
   signal.throwIfAborted();
-  const rung = await ringDueLawSuggestions({ db, now });
-  logger.info("scheduler.skill_law_drafts_rung", { rung });
+  await ringWaitingLawDrafts({ db, job, logger, now, runId });
 };

@@ -4,6 +4,7 @@
  * message only names a signal, so a lost or doubled one changes nothing. The
  * watch rings the due rows again every minute.
  */
+import { Result } from "better-result";
 import { asc, min, sql } from "drizzle-orm";
 
 import { agentSkillLawJobs as jobs } from "@/api/db/schema";
@@ -22,6 +23,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createBullMqConnection } from "@/api/lib/redis-client";
+import { isRedisAccessDeniedError } from "@/api/lib/redis-error-classification";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 
 const LAW_SUGGESTION_QUEUE_NAME = "skill-law-suggestions";
@@ -67,16 +69,23 @@ type RingDueLawSuggestionsOptions = {
   ring?: typeof ringLawSuggestion;
 };
 
+/** What one watch's rings came to, and how many reached the queue. */
+type RingDueLawSuggestionsResult =
+  | { outcome: "rung"; rung: number }
+  | { outcome: "waiting_for_queue_access"; rung: number; error: unknown };
+
 /**
  * Rings the oldest due draft of each organization that may start one, and
  * says how many. An organization's next draft is rung only once a worker took
  * this one, so however many it has, one of them waits in the queue at a time.
+ * A queue the store's access list refuses is refused for every draft, so the
+ * first refusal ends the rings; the drafts stay due for the next watch.
  */
 export const ringDueLawSuggestions = async ({
   db,
   now,
   ring = ringLawSuggestion,
-}: RingDueLawSuggestionsOptions): Promise<number> => {
+}: RingDueLawSuggestionsOptions): Promise<RingDueLawSuggestionsResult> => {
   const due = await withAggregateTransaction(db, async (tx) => {
     await dropUnwantedDrafts(tx, "all");
     return await tx
@@ -92,10 +101,20 @@ export const ringDueLawSuggestions = async ({
       .orderBy(asc(min(jobs.runAt)), asc(jobs.organizationId))
       .limit(RING_PAGE);
   });
-  for (const { signalId } of due) {
-    await ring(signalId);
+  for (const [rung, { signalId }] of due.entries()) {
+    const sent = await Result.tryPromise({
+      try: async () => await ring(signalId),
+      catch: (error) => error,
+    });
+    if (sent.isOk()) {
+      continue;
+    }
+    if (!isRedisAccessDeniedError(sent.error)) {
+      throw sent.error;
+    }
+    return { outcome: "waiting_for_queue_access", rung, error: sent.error };
   }
-  return due.length;
+  return { outcome: "rung", rung: due.length };
 };
 
 export const initLawSuggestionWorker = ({ db }: BullMqWorkerContext) => {
