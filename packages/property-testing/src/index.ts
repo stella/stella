@@ -8,6 +8,7 @@ import {
   NUM_RUNS_FACTOR_ENV,
   PROPERTY_TEST_SEED_ENV,
   readNumRunsFactor,
+  readReplayPath,
   replayForSeed,
   seedForRun,
 } from "@stll/test-policy";
@@ -355,8 +356,8 @@ const failedInputOf = <Ts>({
   if (counterexamplePath === null || counterexamplePath === "") {
     return { type: "drawn", path: "" };
   }
-  const [first, ...shrinks] = counterexamplePath.split(":");
-  const index = Number(first);
+  const [index = panic("A replay path is never empty"), ...shrinks] =
+    readReplayPath(counterexamplePath);
   return index < examples.length
     ? { type: "example", position: index + 1 }
     : { type: "drawn", path: [index - examples.length, ...shrinks].join(":") };
