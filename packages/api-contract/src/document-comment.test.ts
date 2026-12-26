@@ -67,22 +67,52 @@ describe("where a document shows a comment", () => {
     expect(placeOfComment(document, "22222222")).toEqual(text);
   });
 
-  test("a comment that took the id of a deleted one is not the one asked for", () => {
-    const written = {
-      anchors: document.anchors,
-      comments: [
-        {
-          id: 1,
-          date: "2026-12-02T09:00:00Z",
+  const asked = documentCommentKey({
+    date: "2026-12-01T09:00:07.123Z",
+    paraId: "11111111",
+  });
+  const placed = (key: string, ...dates: (string | undefined)[]) =>
+    placeOfComment(
+      {
+        anchors: dates.map((_, id) => ({
+          commentId: id,
+          blockId: `block-${id}`,
+          quote: "",
+        })),
+        comments: dates.map((date, id) => ({
+          id,
+          date,
           content: [{ paraId: "11111111" }],
-        },
-      ],
-    };
-    const at = (date: string | null) =>
-      placeOfComment(written, documentCommentKey({ date, paraId: "11111111" }));
-    expect(at("2026-12-02T09:00:00Z").type).toBe("text");
-    expect(at("2026-12-01T09:00:00Z")).toEqual({ type: "gone" });
-    expect(at(null)).toEqual({ type: "gone" });
+        })),
+      },
+      key,
+    );
+  const at = (id: number) => ({
+    type: "text" as const,
+    blockId: `block-${id}`,
+    quote: "",
+  });
+
+  test("the date that matches exactly wins over another spelling of it", () => {
+    expect(
+      placed(asked, "2026-12-01T09:00:07Z", "2026-12-01T09:00:07.123Z"),
+    ).toEqual(at(1));
+  });
+
+  test.each([
+    ["without its milliseconds", "2026-12-01T09:00:07Z"],
+    ["as local time without a zone", "2026-12-01T10:00:07"],
+    ["not at all", undefined],
+  ])("a comment another program dated %s is still found", (_, date) => {
+    expect(placed(asked, date)).toEqual(at(0));
+  });
+
+  test("a link without a date finds the comment by its id", () => {
+    expect(placed("11111111", "2026-12-01T09:00:07Z")).toEqual(at(0));
+  });
+
+  test("a comment that took the id of a deleted one is not the one asked for", () => {
+    expect(placed(asked, "2026-12-01T09:01:07.123Z")).toEqual({ type: "gone" });
   });
 
   test("a comment without its text and one no longer there are told apart", () => {

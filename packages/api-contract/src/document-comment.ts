@@ -83,6 +83,37 @@ export const documentCommentKey = ({
   paraId: string;
 }): string => (date ? `${paraId}@${date}` : paraId);
 
+/** The minutes and seconds of a `w:date`. */
+const minuteAndSecond = (date: string) =>
+  /T\d{2}:(\d{2}:\d{2})/u.exec(date)?.[1];
+
+/**
+ * The comment a key names. Other programs respell a date when they save: they
+ * drop its milliseconds and may write local time without a zone, which moves
+ * the hour. With no exact match, the same minute and second under the same
+ * `w14:paraId` is therefore the same comment, and a missing date rules nothing
+ * out.
+ */
+const findByKey = (
+  comments: readonly WrittenComment[],
+  commentKey: string,
+): WrittenComment | undefined => {
+  const [askedId, askedDate] = commentKey.split("@");
+  const sharing = comments.filter(({ content }) =>
+    content.some(({ paraId }) => paraId === askedId),
+  );
+  return (
+    sharing.find(({ date }) => (date ?? "") === (askedDate ?? "")) ??
+    sharing.find(({ date }) => {
+      if (!date || !askedDate) {
+        return true;
+      }
+      const written = minuteAndSecond(date);
+      return written !== undefined && written === minuteAndSecond(askedDate);
+    })
+  );
+};
+
 /**
  * Where an open document shows the comment a notification points at. A reply
  * stands where its thread does.
@@ -91,13 +122,7 @@ export const placeOfComment = (
   { anchors, comments }: OpenDocumentComments,
   commentKey: string,
 ): CommentPlace => {
-  const comment = comments?.find(({ content, date }) =>
-    content.some(
-      ({ paraId }) =>
-        paraId !== undefined &&
-        documentCommentKey({ date, paraId }) === commentKey,
-    ),
-  );
+  const comment = findByKey(comments ?? [], commentKey);
   if (comment === undefined) {
     return { type: "gone" };
   }

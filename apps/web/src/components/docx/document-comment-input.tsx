@@ -84,7 +84,9 @@ export const DocumentCommentInput = ({
     active: state.active,
     asked,
     draft,
-    flush: flushSync,
+    flush: (update) => {
+      flushSync(update);
+    },
     onWrite: keep,
     pending: view.type === "pending",
     readField,

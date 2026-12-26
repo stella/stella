@@ -113,7 +113,9 @@ export const CommentInput = ({
     active: state.active,
     asked,
     draft,
-    flush: flushSync,
+    flush: (update) => {
+      flushSync(update);
+    },
     onWrite: keep,
     pending: load.type === "loading",
     readField,
