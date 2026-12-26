@@ -103,22 +103,23 @@ export const useDocxBrowserCollaboration = ({
   const currentUser = useMaybeAuthenticatedUser();
   const collaborationEnabled =
     env.VITE_FEATURE_FOLIO_COLLAB && env.VITE_COLLAB_URL !== undefined;
-  const collaborationState = useFolioCollaborationRoom({
-    enabled: collaborationEnabled && requested && canUnlock,
-    hasSessionChangesRef,
-    entityId,
-    propertyId,
-    user: currentUser
-      ? {
-          id: currentUser.id,
-          image: currentUser.image ?? null,
-          name:
-            getDisplayName(currentUser.name, currentUser.email) ??
-            currentUser.email,
-        }
-      : null,
-    workspaceId,
-  });
+  const { hasUnsentText, state: collaborationState } =
+    useFolioCollaborationRoom({
+      enabled: collaborationEnabled && requested && canUnlock,
+      hasSessionChangesRef,
+      entityId,
+      propertyId,
+      user: currentUser
+        ? {
+            id: currentUser.id,
+            image: currentUser.image ?? null,
+            name:
+              getDisplayName(currentUser.name, currentUser.email) ??
+              currentUser.email,
+          }
+        : null,
+      workspaceId,
+    });
   const collaborationSession = collaborationState.room;
   const cancelCollaboration = () => {
     setRequestState((previous) =>
@@ -152,6 +153,7 @@ export const useDocxBrowserCollaboration = ({
     collaborationEnabled,
     collaborationSession,
     collaborationState,
+    hasUnsentText,
     canEditCollaboratively: takesRoomEdits(collaborationState),
     isCollaborativeEditing: collaborationSession !== null,
     // The published version shows before its push starts.

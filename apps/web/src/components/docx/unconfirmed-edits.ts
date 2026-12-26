@@ -7,13 +7,24 @@ class EditConfirmationError extends TaggedError("EditConfirmationError")<{
 /** How long the room may take to confirm this editor's edits. */
 const EDIT_CONFIRMATION_TIMEOUT_MS = 10_000;
 
+type Timer = ReturnType<typeof setTimeout>;
+
+const neverConfirmed = () =>
+  new EditConfirmationError({
+    message: "The room ended before it confirmed this editor's edits.",
+  });
+
 /**
  * The edits of this editor the room has not confirmed yet. The room stores an
  * edit before it confirms it.
  */
 export const createUnconfirmedEdits = () => {
   let batches = 0;
-  const waiting = new Map<() => void, ReturnType<typeof setTimeout>>();
+  let isAbandoned = false;
+  const waiting = new Map<
+    () => void,
+    { reject: (error: EditConfirmationError) => void; timer: Timer }
+  >();
 
   return {
     /** The room tells after every edit and answer how many are left. */
@@ -22,17 +33,29 @@ export const createUnconfirmedEdits = () => {
       if (left > 0) {
         return;
       }
-      for (const [resolve, timer] of waiting) {
+      for (const [resolve, { timer }] of waiting) {
         clearTimeout(timer);
         resolve();
       }
       waiting.clear();
     },
     isAny: (): boolean => batches > 0,
+    /** The room is gone: what it has not confirmed by now it never will. */
+    abandon: (): void => {
+      isAbandoned = true;
+      for (const { reject, timer } of waiting.values()) {
+        clearTimeout(timer);
+        reject(neverConfirmed());
+      }
+      waiting.clear();
+    },
     /** Resolves once the room holds every edit made so far. */
     confirmed: async (): Promise<void> => {
       if (batches === 0) {
         return;
+      }
+      if (isAbandoned) {
+        throw neverConfirmed();
       }
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
@@ -44,7 +67,7 @@ export const createUnconfirmedEdits = () => {
             }),
           );
         }, EDIT_CONFIRMATION_TIMEOUT_MS);
-        waiting.set(resolve, timer);
+        waiting.set(resolve, { reject, timer });
       });
     },
   };

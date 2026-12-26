@@ -1,15 +1,21 @@
+import { useRef } from "react";
+
+import { useRouter } from "@tanstack/react-router";
 import { Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { leavePhase } from "@/hooks/open-work";
+import type { LeaveAnswer } from "@/hooks/open-work";
 import { useSingleFlight } from "@/hooks/use-single-flight";
-import { useLeaveQuestion } from "@/hooks/use-unsaved-work";
+import { useLeaveQuestion, useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { downloadFile } from "@/lib/utils";
+import { leavesAppFrame } from "@/routes/-route-pending-view";
 
 import { writeDocumentCopy } from "./editor-snapshot";
+import type { FolioCollaborationRoom } from "./folio-collaboration-lifecycle";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useDocxSessionFinish } from "./use-docx-session-finish";
 import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
@@ -21,7 +27,10 @@ class DocumentCopyUnavailableError extends TaggedError(
 }> {}
 
 type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
-  collaboration: Pick<DocxBrowserCollaboration, "collaborationState">;
+  collaboration: Pick<
+    DocxBrowserCollaboration,
+    "collaborationState" | "hasUnsentText" | "requestCollaboration"
+  >;
 };
 
 /**
@@ -31,7 +40,12 @@ type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
  */
 export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
   const {
-    collaboration: { cancelCollaboration, collaborationState },
+    collaboration: {
+      cancelCollaboration,
+      collaborationState,
+      hasUnsentText,
+      requestCollaboration,
+    },
     editorRef,
     onClose,
     previewFile,
@@ -42,6 +56,63 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
   const opening = useSingleFlight();
   const { ask, blocker } = useLeaveQuestion();
   const kept = collaborationState.status === "kept" ? collaborationState : null;
+
+  const questionRef = useRef<Promise<LeaveAnswer> | null>(null);
+  /** Whoever asks while the question is open waits for the same answer. */
+  const askOnce = async () => {
+    questionRef.current ??= ask().finally(() => {
+      questionRef.current = null;
+    });
+    return await questionRef.current;
+  };
+  const leavingRef = useRef<{
+    room: FolioCollaborationRoom;
+    answer: Promise<boolean>;
+  } | null>(null);
+
+  const askToLeaveKept = async (room: FolioCollaborationRoom) => {
+    if ((await askOnce()) === "stay") {
+      leavingRef.current = null;
+      return false;
+    }
+    room.releaseKept();
+    cancelCollaboration();
+    onClose();
+    return true;
+  };
+
+  const handleFinalize = async (): Promise<boolean> => {
+    if (kept === null) {
+      return await finish();
+    }
+    // A change of the session has one question for all of the open work.
+    if (leavePhase() !== "idle") {
+      return false;
+    }
+    const { room } = kept;
+    // Closing sets off a navigation that asks again before this has rendered:
+    // a document has one question at a time, and none once it is given up.
+    if (leavingRef.current?.room === room) {
+      return await leavingRef.current.answer;
+    }
+    const answer = askToLeaveKept(room);
+    leavingRef.current = { room, answer };
+    return await answer;
+  };
+
+  // The panes hand the editor around within the app's frame. A page with a
+  // frame of its own takes the editor down, and unsent text with it.
+  const router = useRouter();
+  useUnsavedWork({
+    surface: "docx-edit-session",
+    guard: "decide-navigation",
+    // An edit on its way over an open connection arrives without the editor.
+    isDirty: hasUnsentText && collaborationState.status !== "synced",
+    leavesWork: (move) => leavesAppFrame(router.routesById, move),
+    onSessionChange: { type: "covered" },
+    shouldBlockNavigation: async () =>
+      kept === null ? (await askOnce()) === "stay" : !(await handleFinalize()),
+  });
 
   const saveCopy = async () => {
     const copy = await Result.tryPromise({
@@ -68,18 +139,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
 
   return {
     /** Resolves true once the person may go. */
-    handleFinalize: async (): Promise<boolean> => {
-      if (kept === null) {
-        return await finish();
-      }
-      // A change of the session has one question for all of the open work.
-      if (leavePhase() !== "idle" || (await ask()) === "stay") {
-        return false;
-      }
-      cancelCollaboration();
-      onClose();
-      return true;
-    },
+    handleFinalize,
     leaveQuestion: blocker,
     keptDocument:
       kept === null
@@ -89,8 +149,11 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
             isDownloading: download.pending,
             isOpening: opening.pending,
             onDownload: async () => await download.run(saveCopy),
-            onOpenCurrentVersion: async () =>
-              await opening.run(kept.room.openCurrentVersion),
+            onOpenCurrentVersion: async () => {
+              // Whatever asked for the edit first may have stopped asking.
+              requestCollaboration();
+              await opening.run(kept.room.openCurrentVersion);
+            },
           },
   };
 };

@@ -16,6 +16,11 @@ export type FolioCollaborationRoom = {
    * the version cannot be joined, and the person is told.
    */
   openCurrentVersion: () => Promise<void>;
+  /**
+   * The person gives a kept document up: from here it goes as soon as nothing
+   * asks for its room.
+   */
+  releaseKept: () => void;
   roomId: string;
   seedDocumentBuffer: ArrayBuffer;
 };
@@ -601,6 +606,34 @@ export const isRoomOver = (state: RoomLifecycle): state is OverPhase => {
     case "synced":
     case "reconnecting":
     case "rejoining":
+      return false;
+    default:
+      state satisfies never;
+      return panic("Unhandled collaboration room phase");
+  }
+};
+
+/**
+ * Whether the document may hold text only this editor has. Such a room is
+ * left by the person, never because whatever asked for it stopped asking.
+ */
+export const holdsUnsentText = (state: RoomLifecycle): boolean => {
+  switch (state.phase) {
+    case "connecting":
+    case "refused":
+    case "authenticated":
+    case "synced":
+    case "reconnecting":
+      return holdsUnconfirmedEdits(state);
+    case "rejoining":
+      return holdsUnconfirmedEdits(state.offline);
+    case "kept":
+      return true;
+    case "preparing":
+    case "replaced":
+    case "viewOnly":
+    case "ended":
+    case "disposed":
       return false;
     default:
       state satisfies never;

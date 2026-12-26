@@ -7,6 +7,7 @@ import { Doc } from "yjs";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  holdsUnsentText,
   isRoomOver,
   publicRoomState,
   ROOM_PREPARING,
@@ -30,6 +31,7 @@ const room: FolioCollaborationRoom = {
   getDocumentMutationRevision: () => 0,
   getLocalMutationRevision: () => 0,
   openCurrentVersion: () => panic("The lifecycle never opens a version"),
+  releaseKept: () => panic("The lifecycle never releases a document"),
   roomId: "room-1",
   seedDocumentBuffer: new ArrayBuffer(0),
 };
@@ -370,6 +372,12 @@ test("unconfirmed text is never replaced without the click", () => {
           (from.phase === "kept" && event.type === "currentVersionOpened");
         if (isUnconfirmed && !isAskedFor) {
           expect(publicRoomState(to)?.room).toBe(shown);
+        }
+        // Refused access leaves the document readable, and lets it be closed.
+        if (!isAskedFor && to.phase !== "viewOnly") {
+          expect(holdsUnsentText(to)).toBe(
+            isUnconfirmed || to.phase === "kept",
+          );
         }
       }
     }),

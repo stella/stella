@@ -47,6 +47,7 @@ import { createUuid } from "@/lib/uuid";
 
 import {
   awaitsSeedReceipt,
+  holdsUnsentText,
   isRoomOver,
   publicRoomState,
   ROOM_CONNECTING,
@@ -319,14 +320,30 @@ const createRoomConnection = (): {
   };
 };
 
+/** The document a connection is for, and who opens it. */
+type RoomTarget = {
+  entityId: string;
+  propertyId: string;
+  userId: string | null;
+  workspaceId: string;
+};
+
+type UseFolioCollaborationRoomResult = {
+  /** Whether the document may hold text only this editor has. */
+  hasUnsentText: boolean;
+  state: FolioCollaborationRoomState;
+};
+
+/**
+ * The room the options ask for. While its document may hold unsent text the
+ * room stays, whatever the options say by then: only the person leaves it.
+ */
 export const useFolioCollaborationRoom = ({
   hasSessionChangesRef,
   enabled,
-  entityId,
-  propertyId,
   user,
-  workspaceId,
-}: UseFolioCollaborationRoomOptions): FolioCollaborationRoomState => {
+  ...asked
+}: UseFolioCollaborationRoomOptions): UseFolioCollaborationRoomResult => {
   const t = useTranslations();
   const getActionFailedMessage = useLatestCallback(() =>
     t("errors.actionFailed"),
@@ -350,14 +367,13 @@ export const useFolioCollaborationRoom = ({
     targetKey: string;
     response: JoinedFolioCollaborationRoom;
   } | null>(null);
-  const targetKey = JSON.stringify([
-    workspaceId,
-    entityId,
-    propertyId,
-    user?.id,
-  ]);
+  const [held, setHeld] = useState<RoomTarget | null>(null);
+  const { entityId, propertyId, userId, workspaceId } = held ?? {
+    ...asked,
+    userId: user?.id ?? null,
+  };
+  const targetKey = JSON.stringify([workspaceId, entityId, propertyId, userId]);
   const collabUrl = env.VITE_COLLAB_URL;
-  const userId = user?.id ?? null;
   const userImage = user?.image ?? null;
   const userName = user?.name ?? null;
   const getAwarenessUser = useLatestCallback(() => {
@@ -372,7 +388,8 @@ export const useFolioCollaborationRoom = ({
     };
   });
   const canConnect =
-    enabled && collabUrl !== undefined && userId !== null && userName !== null;
+    collabUrl !== undefined &&
+    (held !== null || (enabled && userId !== null && userName !== null));
   // One connection per target, URL and attempt: its state starts over as
   // connecting whenever the effect below opens a new one, and a room that
   // cannot connect is unavailable without holding any state.
@@ -390,11 +407,14 @@ export const useFolioCollaborationRoom = ({
   useUnsavedWork({
     surface: "docx-edit-session",
     guard: "unload",
-    isDirty: unsequenced,
+    isDirty: unsequenced || held !== null,
     isDirtyNow: () => unconfirmedEditsRef.current?.isAny() === true,
     onSessionChange: {
       type: "save",
       save: async () => {
+        if (state.status === "kept") {
+          return false;
+        }
         await unconfirmedEditsRef.current?.confirmed();
         return true;
       },
@@ -450,6 +470,14 @@ export const useFolioCollaborationRoom = ({
       const shown = publicRoomState(next);
       if (shown !== null) {
         setState(shown);
+      }
+      setHeld((current) =>
+        holdsUnsentText(next)
+          ? (current ?? { entityId, propertyId, userId, workspaceId })
+          : null,
+      );
+      if (next.phase === "kept") {
+        unconfirmedEditsRef.current?.abandon();
       }
       // A finished rejoin is the one way to leave that phase alive.
       if (
@@ -530,6 +558,11 @@ export const useFolioCollaborationRoom = ({
       }
       send({ type: "currentVersionOpened" });
       startOver(joined.value);
+    };
+    const releaseKept = () => {
+      if (isKept()) {
+        setHeld(null);
+      }
     };
 
     detached(
@@ -1055,6 +1088,7 @@ export const useFolioCollaborationRoom = ({
             getDocumentMutationRevision: () => mutationRevision.document,
             getLocalMutationRevision: () => mutationRevision.local,
             openCurrentVersion,
+            releaseKept,
             roomId,
             seedDocumentBuffer,
           },
@@ -1070,7 +1104,8 @@ export const useFolioCollaborationRoom = ({
     );
 
     return () => {
-      send({ type: "disposed" });
+      // Nothing shows a room that was left, so no state is told.
+      lifecycle = transitionRoomLifecycle(lifecycle, { type: "disposed" });
       unconfirmedEditsRef.current = null;
       generationRejoinAbortController.abort();
       currentVersionAbortController.abort();
@@ -1103,8 +1138,9 @@ export const useFolioCollaborationRoom = ({
     propertyId,
     setState,
     setUnsequenced,
+    userId,
     workspaceId,
   ]);
 
-  return state;
+  return { hasUnsentText: held !== null, state };
 };

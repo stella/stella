@@ -207,6 +207,39 @@ export const leafRedirectFrameScope = (
   return undefined;
 };
 
+// Knowledge is drawn in the member's frame for whoever has one; every other
+// page with a frame belongs to the layout that names it.
+const frameOwnerOf = (
+  routesById: object,
+  routeId: string,
+): string | undefined => {
+  for (
+    let route = routeById(routesById, routeId);
+    route !== undefined;
+    route = parentOf(route)
+  ) {
+    const scope = frameScopeOf(route);
+    if (scope !== undefined) {
+      return scope === APP_FRAME_SCOPE.member ||
+        scope === APP_FRAME_SCOPE.knowledge
+        ? APP_FRAME_SCOPE.member
+        : route.id;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Whether a navigation takes down the frame around the page, and with it what
+ * the frame keeps across pages.
+ */
+export const leavesAppFrame = (
+  routesById: object,
+  move: { current: { routeId: string }; next: { routeId: string } },
+): boolean =>
+  frameOwnerOf(routesById, move.current.routeId) !==
+  frameOwnerOf(routesById, move.next.routeId);
+
 /** `leafRedirectFrameScope` for the matched routes. */
 export const useLeafRedirectFrameScope = (): AppFrameScope | undefined => {
   const router = useRouter();

@@ -39,8 +39,16 @@ const { createEmptyDocument } = await import("@stll/folio-react");
 const { ToastProvider } = await import("@stll/ui/toast");
 const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { createBrowserHistory, createRootRoute, createRouter, RouterProvider } =
-  await import("@tanstack/react-router");
+const {
+  createBrowserHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} = await import("@tanstack/react-router");
+const { useState } = await import("react");
+const { create } = await import("zustand");
 const { aiAvailableResponse } = await import("@/__fixtures__/ai-availability");
 const { activeDocxKey, useActiveDocxStore } =
   await import("@/components/ai-suggestions/active-docx-store");
@@ -49,12 +57,20 @@ const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { fileChatThreadOptions } = await import("@/features/chat/queries");
 const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
+const { useUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { useDocxEditorBindings } =
+  await import("@/components/inspector/use-docx-editor-bindings");
+const { APP_FRAME_SCOPE } = await import("@/routes/-app-frame-scope");
+const { detached } = await import("@/lib/detached");
 const { APIError } = await import("@/lib/errors/api");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { DocxBrowserEditor } = await import("./docx-browser-editor");
+const { DocxEditorHost, DocxEditorSlot } = await import("./docx-editor-host");
+const { finishReleasedDocxEditors, useDocxEditorHostStore } =
+  await import("./docx-editor-host-store");
 await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
 const messages = await loadLocaleMessages("en");
 
@@ -65,6 +81,11 @@ afterEach(async () => {
   mock.restore();
   await act(async () => cleanup());
   __resetChatRequestStateForTests();
+  useDocxEditorHostStore.setState({
+    attachedSlots: {},
+    registry: {},
+    slotElements: {},
+  });
   globalThis.fetch = originalFetch;
   closeHistory();
   server.reset();
@@ -106,8 +127,85 @@ const textOf = async (docx: Blob) => {
   return JSON.stringify(reviewer.getContent());
 };
 
+const DOCUMENT = {
+  entityId: ENTITY_ID,
+  fileFieldId: FIELD_ID,
+  propertyId: PROPERTY_ID,
+  workspaceId: WORKSPACE_ID,
+};
+const noAction = () => undefined;
+const HAND_OVER = "Hand over";
+const PUBLIC_PAGE = "Published law";
+
+/** Where the app shows the document: the panes hand one editor around. */
+type Place = "editor" | "page" | "fullView" | "panel" | "nowhere";
+
+type Screen = {
+  canUnlock: boolean;
+  isEditing: boolean;
+  place: Place;
+};
+const useScreen = create<Screen>()(() => ({
+  canUnlock: true,
+  isEditing: true,
+  place: "editor",
+}));
+
+/** The side panel's own record of which document is being edited. */
+const PanelDocument = () => {
+  const [editingTabId, setEditingDocxTabId] = useState<string | null>(null);
+  const [docxActionsRef] = useState(() => ({
+    current: new Map<string, DocxBrowserEditorActions>(),
+  }));
+  const { bindings } = useDocxEditorBindings({
+    docxActionsRef,
+    onError: noAction,
+    setDocxCompatibilityByTab: noAction,
+    setDocxScrollTopByTab: noAction,
+    setEditingDocxTabId,
+    setScaleOffsets: noAction,
+    tabId: FIELD_ID,
+  });
+  return (
+    <>
+      <p>{editingTabId === null ? "Panel reads" : "Panel edits"}</p>
+      <button onClick={() => setEditingDocxTabId(null)} type="button">
+        {HAND_OVER}
+      </button>
+      <DocxEditorSlot
+        bindings={bindings}
+        canUnlock
+        document={DOCUMENT}
+        fallback={null}
+        initialScrollTop={undefined}
+        isEditing={editingTabId === FIELD_ID}
+        slot="inspector"
+      />
+    </>
+  );
+};
+
+/** The document page opened for editing. */
+const FullViewDocument = () => {
+  const [bindings] = useState(() => ({
+    actionsRef: { current: null },
+    onClose: noAction,
+  }));
+  return (
+    <DocxEditorSlot
+      bindings={bindings}
+      canUnlock
+      document={DOCUMENT}
+      fallback={null}
+      isEditing
+      slot="main"
+    />
+  );
+};
+
 /** The document as a matter shows it, shared and in sync. */
-const openSharedDocument = async () => {
+const openSharedDocument = async (place: Place = "editor") => {
+  useScreen.setState({ canUnlock: true, isEditing: true, place });
   const stored = await docxOf(SHARED_TEXT);
   const storedFile = { reads: 0, status: 200 };
   await server.open(stored);
@@ -171,42 +269,88 @@ const openSharedDocument = async () => {
   };
   const heldOpen: boolean[] = [];
   let closed = 0;
+  let onClosed = noAction;
   window.history.replaceState(null, "", "/");
   // The browser asks before the tab closes only over its own history.
   const history = createBrowserHistory();
   closeHistory = () => history.destroy();
+  const EditorAlone = () => {
+    const [isHeldOpen, setIsHeldOpen] = useState(false);
+    const canUnlock = useScreen((state) => state.canUnlock);
+    const isEditing = useScreen((state) => state.isEditing);
+    // The document page settles its editor before a navigation.
+    const isPage = useScreen((state) => state.place === "page");
+    useUnsavedWork({
+      surface: "document-docx-editor",
+      guard: "decide-navigation",
+      isDirty: isPage && isHeldOpen,
+      onSessionChange: { type: "covered" },
+      shouldBlockNavigation: async () =>
+        !(await hostActionsRef.current?.leave()),
+    });
+    return (
+      <DocxBrowserEditor
+        canUnlock={canUnlock}
+        entityId={ENTITY_ID}
+        fieldId={FIELD_ID}
+        hostActionsRef={hostActionsRef}
+        isEditing={isEditing}
+        onClose={() => {
+          closed += 1;
+          setIsHeldOpen(false);
+          onClosed();
+        }}
+        onUnlockedChange={(isHeld) => {
+          heldOpen.push(isHeld);
+          setIsHeldOpen(isHeld);
+        }}
+        propertyId={PROPERTY_ID}
+        surface="inspector"
+        workspaceId={WORKSPACE_ID}
+      />
+    );
+  };
+  const Matter = () => {
+    const shownIn = useScreen((state) => state.place);
+    return (
+      <>
+        {(shownIn === "editor" || shownIn === "page") && <EditorAlone />}
+        {shownIn === "fullView" && <FullViewDocument />}
+        {shownIn === "panel" && <PanelDocument />}
+        <DocxEditorHost />
+      </>
+    );
+  };
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <AuthenticatedUserProvider user={USER}>
+          <IntlProvider locale="en" messages={messages} timeZone="UTC">
+            <FormattingProvider locale="en" timeZone="UTC">
+              <AIAvailabilityProvider>
+                <Outlet />
+              </AIAvailabilityProvider>
+              <ToastProvider closeLabel={messages.common.close} />
+            </FormattingProvider>
+          </IntlProvider>
+        </AuthenticatedUserProvider>
+      </QueryClientProvider>
+    ),
+  });
+  const matterRoute = createRoute({
+    component: Matter,
+    getParentRoute: () => rootRoute,
+    path: "/",
+    staticData: { appFrame: APP_FRAME_SCOPE.member },
+  });
+  const publicRoute = createRoute({
+    component: () => <p>{PUBLIC_PAGE}</p>,
+    getParentRoute: () => rootRoute,
+    path: "/law",
+    staticData: { appFrame: APP_FRAME_SCOPE.shell },
+  });
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: () => (
-        <QueryClientProvider client={queryClient}>
-          <AuthenticatedUserProvider user={USER}>
-            <IntlProvider locale="en" messages={messages} timeZone="UTC">
-              <FormattingProvider locale="en" timeZone="UTC">
-                <AIAvailabilityProvider>
-                  <DocxBrowserEditor
-                    canUnlock
-                    entityId={ENTITY_ID}
-                    fieldId={FIELD_ID}
-                    hostActionsRef={hostActionsRef}
-                    isEditing
-                    onClose={() => {
-                      closed += 1;
-                    }}
-                    onUnlockedChange={(isHeld) => {
-                      heldOpen.push(isHeld);
-                    }}
-                    propertyId={PROPERTY_ID}
-                    surface="inspector"
-                    workspaceId={WORKSPACE_ID}
-                  />
-                </AIAvailabilityProvider>
-                <ToastProvider closeLabel={messages.common.close} />
-              </FormattingProvider>
-            </IntlProvider>
-          </AuthenticatedUserProvider>
-        </QueryClientProvider>
-      ),
-    }),
+    routeTree: rootRoute.addChildren([matterRoute, publicRoute]),
     history,
   });
   render(<RouterProvider router={router} />);
@@ -256,6 +400,13 @@ const openSharedDocument = async () => {
     text,
     heldOpen,
     timesClosed: () => closed,
+    router,
+    /** What the page does once the editor says it is closed. */
+    whenClosed: (run: () => void) => {
+      onClosed = () => {
+        run();
+      };
+    },
     leave: async () =>
       (await hostActionsRef.current?.leave()) ??
       panic("The document has no way out"),
@@ -364,6 +515,7 @@ test(
       );
       return "blob:copy";
     });
+    spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(noAction);
 
     downloadCopy();
     await waitFor(() => expect(copies).toHaveLength(1));
@@ -460,6 +612,11 @@ test(
     expect(shared.text()).toBe(SHARED_TEXT);
     expect(shared.registration().editable).toBe(false);
     screen.getByRole("button", { name: messages.common.downloadCopy });
+    // Which edits the journal holds is unknown, so whoever goes is asked.
+    expect(hasUnsavedWork()).toBe(true);
+    const warned = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(warned);
+    expect(warned.defaultPrevented).toBe(true);
   },
   TEST_TIMEOUT_MS,
 );
@@ -525,6 +682,181 @@ test(
     expect(shared.text()).toBe(UNSENT_TEXT);
     expect(shared.registration().editable).toBe(true);
     expect(hasUnsavedWork()).toBe(true);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+const show = async (next: Partial<Screen>) =>
+  await act(async () => useScreen.setState(next));
+
+/** The grace the panes have to hand the editor over is up. */
+const outlastHandOver = () =>
+  finishReleasedDocxEditors(Number.MAX_SAFE_INTEGER);
+
+const goBackToEditing = async () => {
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages.common.goBackToEditing,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog") === null).toBe(true),
+  );
+};
+const confirmLeaving = async () =>
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.confirm }),
+  );
+
+const keepUnsentText = async (place: Place) => {
+  const shared = await openSharedDocument(place);
+  await editOffline(shared);
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
+  expectKept(shared);
+  return shared;
+};
+
+// timeout: the provider waits a second or more before it connects again.
+test.each([
+  { name: "the pane stops asking for the edit", asked: { isEditing: false } },
+  { name: "the edit permission goes", asked: { canUnlock: false } },
+])(
+  "unsent text stays on screen when $name",
+  async ({ asked }) => {
+    const shared = await keepUnsentText("editor");
+    await show(asked);
+    expectKept(shared);
+    screen.getByText(messages.folio.unsentNewerVersion);
+
+    const left = shared.leave();
+    await confirmLeaving();
+    expect(await left).toBe(true);
+    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "an edit made offline outlasts the pane that asked for it",
+  async () => {
+    const shared = await openSharedDocument();
+    await editOffline(shared);
+    await show({ isEditing: false });
+    expect(shared.text()).toBe(UNSENT_TEXT);
+    expect(hasUnsavedWork()).toBe(true);
+
+    await returnToAnotherVersion();
+    await keptNotice(messages.folio.unsentNewerVersion);
+    expectKept(shared);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "the current version opens in a pane that no longer asks for the edit",
+  async () => {
+    const shared = await keepUnsentText("editor");
+    await show({ isEditing: false });
+    openCurrentVersion();
+    await expectCurrentVersion(shared);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "unsent text goes along from the full view to the side panel and back",
+  async () => {
+    const shared = await keepUnsentText("fullView");
+    await show({ place: "panel" });
+    await screen.findByText("Panel edits");
+    expectKept(shared);
+
+    // The panel gives the edit up before the full view has taken it over.
+    fireEvent.click(screen.getByRole("button", { name: HAND_OVER }));
+    await screen.findByText("Panel reads");
+    expectKept(shared);
+    await show({ place: "fullView" });
+    await outlastHandOver();
+    expectKept(shared);
+    expect(screen.queryByRole("alertdialog") === null).toBe(true);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "a document no pane shows any more asks before its unsent text goes",
+  async () => {
+    const shared = await keepUnsentText("fullView");
+    await show({ place: "panel" });
+    await show({ place: "nowhere" });
+    const stayed = outlastHandOver();
+    await goBackToEditing();
+    await stayed;
+    expectKept(shared);
+
+    await show({ place: "panel" });
+    expectKept(shared);
+    await show({ place: "nowhere" });
+    const left = outlastHandOver();
+    await confirmLeaving();
+    await left;
+    expect(useDocxEditorHostStore.getState().registry).toEqual({});
+    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test.each([
+  {
+    name: "kept",
+    open: async () => await keepUnsentText("fullView"),
+  },
+  {
+    name: "typed offline",
+    open: async () => {
+      const shared = await openSharedDocument("fullView");
+      await editOffline(shared);
+      return shared;
+    },
+  },
+])(
+  "text $name is asked about before the page takes its editor down",
+  async ({ open }) => {
+    const shared = await open();
+    detached(shared.router.navigate({ to: "/law" }), "test.refused-navigation");
+    await goBackToEditing();
+    expect(shared.router.state.location.pathname).toBe("/");
+    expect(shared.text()).toBe(UNSENT_TEXT);
+    expect(hasUnsavedWork()).toBe(true);
+
+    detached(shared.router.navigate({ to: "/law" }), "test.navigation");
+    await confirmLeaving();
+    await screen.findByText(PUBLIC_PAGE);
+    expect(hasUnsavedWork()).toBe(false);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "closing unsent text and going on from there is one question",
+  async () => {
+    const shared = await keepUnsentText("page");
+    // The page goes on before it has rendered that the document is closed.
+    shared.whenClosed(() => {
+      detached(shared.router.navigate({ to: "/law" }), "test.navigation");
+    });
+    const left = shared.leave();
+    await confirmLeaving();
+    expect(await left).toBe(true);
+    await screen.findByText(PUBLIC_PAGE);
+    expect(shared.timesClosed()).toBe(1);
   },
   TEST_TIMEOUT_MS,
 );
