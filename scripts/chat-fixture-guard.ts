@@ -244,14 +244,30 @@ const approvalVariable = ({
     : value;
 };
 
-/** Whether `call`, around `node`, is a matcher such as `toEqual(...)` given it:
- *  an expected result, whose written-out id checks the helper independently. */
-const isGivenToMatcher = (call: Node, node: Node): boolean =>
-  call.type === "CallExpression" &&
-  call.callee.type === "MemberExpression" &&
-  call.callee.property.type === "Identifier" &&
-  /^to[A-Z]/u.test(call.callee.property.name) &&
-  node.start >= call.callee.end;
+/** Whether `node` starts at `expect`: `expect(...).not`, `expect.any`. */
+const startsAtExpect = (node: Node): boolean => {
+  if (node.type === "MemberExpression") {
+    return startsAtExpect(node.object);
+  }
+  return node.type === "Identifier"
+    ? node.name === "expect"
+    : isCallOf(node, "expect");
+};
+
+/** Whether `node` is written straight into an expected result, such as the
+ *  argument of `expect(...).toEqual(...)` or of an `expect.objectContaining`
+ *  in it: its written-out id checks the helper independently. */
+const isExpectedResult = (node: Node, ancestors: readonly Node[]): boolean => {
+  const call = ancestors.findLast(
+    (ancestor) => ancestor.type === "CallExpression",
+  );
+  return (
+    call?.type === "CallExpression" &&
+    call.callee.type === "MemberExpression" &&
+    startsAtExpect(call.callee) &&
+    node.start >= call.callee.end
+  );
+};
 
 const isLocalRunName = (name: Node | undefined): boolean =>
   name !== undefined &&
@@ -307,10 +323,8 @@ const findForeignApprovals = (
     if (
       approval === undefined ||
       isLocalRunName(writtenValue(node, "name")) ||
-      ancestors.some(
-        (ancestor) =>
-          isCallOf(ancestor, ESCAPE_CALL) || isGivenToMatcher(ancestor, node),
-      )
+      isExpectedResult(node, ancestors) ||
+      ancestors.some((ancestor) => isCallOf(ancestor, ESCAPE_CALL))
     ) {
       return;
     }
@@ -565,7 +579,14 @@ const selfTest = (): number => {
   const part = `{ ${CALL}, approval: { id: "approval_c1" } }`;
   for (const [label, source, count] of [
     ["an expected result", `expect(parts).toEqual([${part}]);`, 0],
+    [
+      "an expected subset",
+      `expect(parts).not.toEqual([expect.objectContaining(${part})]);`,
+      0,
+    ],
     ["the value a matcher reads", `expect(read(${part})).toBe(true);`, 1],
+    ["a call an expected result makes", `expect(a).toEqual(run(${part}));`, 1],
+    ["a method named like a matcher", `parts.toSpliced(0, 0, ${part});`, 1],
   ] as const) {
     const found = findForeignApprovals("fixture.test.ts", source).length;
     if (found !== count) {
