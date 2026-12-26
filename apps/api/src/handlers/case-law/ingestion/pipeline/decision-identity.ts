@@ -1230,7 +1230,6 @@ export const DECISION_IDENTITY_OUTCOME = {
 export type StoredInputFence = {
   decisionId: SafeId<"caseLawDecision">;
   sourceRawS3Key: string;
-  adoptedSourceDocumentIdSpellings?: readonly string[] | undefined;
 };
 
 /**
@@ -1248,7 +1247,7 @@ export const storedInputMatchesRow = (
   row.id === fence.decisionId &&
   row.sourceRawS3Key === fence.sourceRawS3Key;
 
-export type StoredAdoptionConflict =
+export type StoredIdentityConflict =
   | { type: "retired"; decisionId: SafeId<"caseLawDecision"> }
   | { type: "held"; ownerDecisionId: SafeId<"caseLawDecision"> };
 
@@ -1260,46 +1259,46 @@ const sortedUniqueStrings = (values: readonly string[]): string[] =>
     return left > right ? 1 : 0;
   });
 
+type ConflictingOwnerQueryParams = {
+  sourceId: SafeId<"caseLawSource">;
+  candidates: readonly string[];
+  decisionId: SafeId<"caseLawDecision">;
+};
+
 /**
- * Whether another decision of `sourceId` already holds or claims any of
- * `sourceDocumentIds`, either on `case_law_decisions` or via a
- * `case_law_decision_source_identities` reservation (resolved through
- * aliases to its canonical owner). Uses `IN (...)` so the unique and primary
- * key indexes are used.
+ * Query builder for another active decision of `sourceId` holding any of
+ * `candidates` on `case_law_decisions` (resolving retired twins through
+ * aliases so a twin retired into `decisionId` is recognized as itself).
+ * Exported so index-plan tests explain the exact production query.
  */
-export const findConflictingSourceDocumentOwnerTx = async (
+export const conflictingDecisionRowOwnerQuery = (
   tx: Transaction,
-  {
-    sourceId,
-    sourceDocumentIds,
-    decisionId,
-  }: {
-    sourceId: SafeId<"caseLawSource">;
-    sourceDocumentIds: readonly string[];
-    decisionId: SafeId<"caseLawDecision">;
-  },
-): Promise<SafeId<"caseLawDecision"> | null> => {
-  const candidates = sortedUniqueStrings(sourceDocumentIds);
-  if (candidates.length === 0) {
-    return null;
-  }
-  const heldByRow = await tx
-    .select({ id: caseLawDecisions.id })
+  { sourceId, candidates, decisionId }: ConflictingOwnerQueryParams,
+) =>
+  tx
+    .select({ id: canonicalDecisionIdSql(caseLawDecisions.id) })
     .from(caseLawDecisions)
     .where(
       and(
         eq(caseLawDecisions.sourceId, sourceId),
         isNotNull(caseLawDecisions.sourceDocumentId),
         inArray(caseLawDecisions.sourceDocumentId, candidates),
-        ne(caseLawDecisions.id, decisionId),
+        ne(canonicalDecisionIdSql(caseLawDecisions.id), decisionId),
       ),
     )
     .limit(1);
-  const rowOwner = heldByRow.at(0)?.id;
-  if (rowOwner !== undefined) {
-    return rowOwner;
-  }
-  const heldByClaim = await tx
+
+/**
+ * Query builder for another active decision of `sourceId` claiming any of
+ * `candidates` in `case_law_decision_source_identities` (resolved through
+ * aliases to its canonical owner). Exported so index-plan tests explain the
+ * exact production query.
+ */
+export const conflictingSourceIdentityClaimOwnerQuery = (
+  tx: Transaction,
+  { sourceId, candidates, decisionId }: ConflictingOwnerQueryParams,
+) =>
+  tx
     .select({
       decisionId: canonicalDecisionIdSql(
         caseLawDecisionSourceIdentities.decisionId,
@@ -1317,29 +1316,65 @@ export const findConflictingSourceDocumentOwnerTx = async (
       ),
     )
     .limit(1);
+
+/**
+ * Whether another decision of `sourceId` already holds or claims any of
+ * `sourceDocumentIds`, either on `case_law_decisions` or via a
+ * `case_law_decision_source_identities` reservation (both resolved through
+ * aliases to their canonical owner). Uses `IN (...)` so the unique and primary
+ * key indexes are used.
+ */
+const findConflictingSourceDocumentOwnerTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    sourceDocumentIds,
+    decisionId,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    sourceDocumentIds: readonly string[];
+    decisionId: SafeId<"caseLawDecision">;
+  },
+): Promise<SafeId<"caseLawDecision"> | null> => {
+  const candidates = sortedUniqueStrings(sourceDocumentIds);
+  if (candidates.length === 0) {
+    return null;
+  }
+  const heldByRow = await conflictingDecisionRowOwnerQuery(tx, {
+    sourceId,
+    candidates,
+    decisionId,
+  });
+  const rowOwner = heldByRow.at(0)?.id;
+  if (rowOwner !== undefined) {
+    return rowOwner;
+  }
+  const heldByClaim = await conflictingSourceIdentityClaimOwnerQuery(tx, {
+    sourceId,
+    candidates,
+    decisionId,
+  });
   return heldByClaim.at(0)?.decisionId ?? null;
 };
 
 /**
- * Read-only check shared by identity resolution (under the row lock) and
- * dry-run preview: verifies the stored row is not retired into an alias and,
- * when adopting a publisher id onto a null-id row, that no other decision
- * holds or claims any of `sourceDocumentIds`.
+ * Read-only check shared by stored identity resolution (under the row lock)
+ * and dry-run preview: verifies the stored row is not retired into an alias
+ * and that no other active decision holds or claims any of its exact
+ * `sourceDocumentIds` (for both null-id adoption and populated rows).
  */
-export const checkStoredAdoptionConflictTx = async (
+export const checkStoredIdentityConflictTx = async (
   tx: Transaction,
   {
     sourceId,
     decisionId,
     sourceDocumentIds,
-    adoptsId,
   }: {
     sourceId: SafeId<"caseLawSource">;
     decisionId: SafeId<"caseLawDecision">;
     sourceDocumentIds: readonly string[];
-    adoptsId: boolean;
   },
-): Promise<StoredAdoptionConflict | null> => {
+): Promise<StoredIdentityConflict | null> => {
   const retired = await tx
     .select({ id: caseLawDecisionAliases.retiredDecisionId })
     .from(caseLawDecisionAliases)
@@ -1348,7 +1383,7 @@ export const checkStoredAdoptionConflictTx = async (
   if (retired.length > 0) {
     return { type: "retired", decisionId };
   }
-  if (!adoptsId || sourceDocumentIds.length === 0) {
+  if (sourceDocumentIds.length === 0) {
     return null;
   }
   const ownerDecisionId = await findConflictingSourceDocumentOwnerTx(tx, {
@@ -1522,18 +1557,10 @@ const verifyLockedStoredRowTx = async (
   ) {
     return { type: "fence-refused" } as const;
   }
-  const adoptsId =
-    existing.sourceDocumentId === null &&
-    observed.sourceDocumentId !== undefined;
-  const candidateIds = sortedUniqueStrings([
-    ...exactSourceIdentityCandidates,
-    ...(storedFence.adoptedSourceDocumentIdSpellings ?? []),
-  ]);
-  const conflict = await checkStoredAdoptionConflictTx(tx, {
+  const conflict = await checkStoredIdentityConflictTx(tx, {
     sourceId,
     decisionId: existing.id,
-    sourceDocumentIds: candidateIds,
-    adoptsId,
+    sourceDocumentIds: exactSourceIdentityCandidates,
   });
   return conflict === null
     ? ({ type: "ok" } as const)
@@ -1752,14 +1779,7 @@ const resolveDecisionIdentityOnceTx = async (
     storedDecisionId,
     storedFence,
   } = options;
-  const lockKeys =
-    storedFence === undefined
-      ? sourceIdentityCandidates
-      : sortedUniqueStrings([
-          ...sourceIdentityCandidates,
-          ...(storedFence.adoptedSourceDocumentIdSpellings ?? []),
-        ]);
-  await lockSourceIdentitiesTx(tx, sourceId, lockKeys);
+  await lockSourceIdentitiesTx(tx, sourceId, sourceIdentityCandidates);
 
   const found = await findRowForIdentityPassTx(tx, options);
   if (found.type === EXISTING_ROW_CHANGED) {

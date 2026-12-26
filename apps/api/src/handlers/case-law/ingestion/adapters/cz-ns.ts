@@ -169,8 +169,6 @@ const CZ_NS_RAW_PART = {
 
 type CzNsRawPart = (typeof CZ_NS_RAW_PART)[keyof typeof CZ_NS_RAW_PART];
 
-/** The Domino universal id as every NS listing and detail URL states it. */
-const CZ_NS_DOCUMENT_ID_PATTERN = /^[0-9a-f]{32}$/iu;
 /** The marker the court appends to a docket's later documents: "- II.". */
 const CZ_NS_SIBLING_DOCKET_SUFFIX = /-\s*[IVXLC]+\.?$/u;
 
@@ -624,14 +622,42 @@ const statedDetailDocket = (html: string): string | undefined => {
   return undefined;
 };
 
+declare const czNsUnidBrand: unique symbol;
+
+/**
+ * A CZ-NS Domino universal id in its canonical uppercase 32-hex form.
+ * Only `parseCzNsUnid` produces one, so a raw string does not compile as an id.
+ */
+type CzNsUnid = string & { readonly [czNsUnidBrand]: true };
+
+const CZ_NS_CANONICAL_UNID_PATTERN = /^[0-9A-F]{32}$/u;
+
+const isCanonicalCzNsUnid = (value: string): value is CzNsUnid =>
+  CZ_NS_CANONICAL_UNID_PATTERN.test(value);
+
+/** Canonicalize a 32-hex CZ-NS universal id to uppercase, or null if invalid. */
+const parseCzNsUnid = (raw: string): CzNsUnid | null => {
+  const upper = raw.toUpperCase();
+  return isCanonicalCzNsUnid(upper) ? upper : null;
+};
+
 /** One decision as the publisher lists it, whichever listing named it. */
 export type CzNsListingRow = {
   /** Domino universal id: the last path segment of the document's own URL. */
   unid: string;
+  /** Publisher's own spelling of `unid` when it differs from canonical uppercase; kept for outbound fetches. */
+  publisherUnid?: string | undefined;
   /** `znacka`, the docket exactly as the publisher writes it. */
   caseNumber: string;
   /** Other dockets settled by this same publisher document. */
   additionalCaseNumbers?: readonly string[] | undefined;
+};
+
+type CzNsIdentityFields = {
+  caseNumber: string;
+  unid: CzNsUnid;
+  /** Publisher's own spelling of the universal id, kept for outbound fetches. */
+  fetchUnid: string;
 };
 
 /**
@@ -648,10 +674,18 @@ export type CzNsListingRow = {
 const czNsIdentityFields = ({
   caseNumber,
   unid,
-}: CzNsListingRow): CzNsListingRow | null =>
-  caseNumber.length === 0 || !CZ_NS_DOCUMENT_ID_PATTERN.test(unid)
-    ? null
-    : { caseNumber, unid };
+  publisherUnid,
+}: CzNsListingRow): CzNsIdentityFields | null => {
+  const canonical = parseCzNsUnid(unid);
+  if (caseNumber.length === 0 || canonical === null) {
+    return null;
+  }
+  const fetchUnid =
+    publisherUnid !== undefined && parseCzNsUnid(publisherUnid) === canonical
+      ? publisherUnid
+      : unid;
+  return { caseNumber, unid: canonical, fetchUnid };
+};
 
 /**
  * The Domino view and older parked rows can carry a joined docket label;
@@ -710,16 +744,22 @@ const checkedDocumentError = (
     ? read.cause.error
     : undefined;
 
+type StoredCzNsListingRow = {
+  unid: CzNsUnid;
+  caseNumber: string;
+  additionalCaseNumbers?: readonly string[] | undefined;
+};
+
 const storedListingRow = ({
   unid,
   caseNumber,
   additionalCaseNumbers,
-}: CzNsListingRow): string =>
+}: StoredCzNsListingRow): string =>
   JSON.stringify({
     unid,
     caseNumber,
     additionalCaseNumbers,
-  } satisfies Record<keyof CzNsListingRow, unknown>);
+  } satisfies Record<keyof StoredCzNsListingRow, unknown>);
 
 type BuildCzNsDecisionFromPagesOptions = {
   row: CzNsListingRow;
@@ -760,7 +800,11 @@ const buildCzNsDecisionFromPages = ({
   const sourceRaw = encodeSourceRawEnvelope({
     [CZ_NS_RAW_PART.DETAIL]: webHtml,
     [CZ_NS_RAW_PART.PRINT]: printHtml,
-    [CZ_NS_RAW_PART.LISTING]: storedListingRow(row),
+    [CZ_NS_RAW_PART.LISTING]: storedListingRow({
+      unid,
+      caseNumber: row.caseNumber,
+      additionalCaseNumbers: row.additionalCaseNumbers,
+    }),
   });
 
   let documentAst: DocumentAst | EmptyAst = EMPTY_AST;
@@ -880,10 +924,10 @@ export const buildCzNsDecision = async (
   if (fields === null) {
     return { type: "unkeyable" };
   }
-  const { unid } = fields;
+  const { fetchUnid } = fields;
 
-  const webUrl = `${BASE_URL}/WebSearch/${unid}?openDocument`;
-  const printUrl = `${BASE_URL}/WebPrint/${unid}?openDocument`;
+  const webUrl = `${BASE_URL}/WebSearch/${fetchUnid}?openDocument`;
+  const printUrl = `${BASE_URL}/WebPrint/${fetchUnid}?openDocument`;
 
   const context = { adapterKey: ADAPTER_KEYS.CZ_NS, cursor: null };
   const readDocument = async (
@@ -1034,6 +1078,8 @@ const storedAdditionalCaseNumbers = (
 const isCzNsListingRow = (value: unknown): value is CzNsListingRow =>
   isRecord(value) &&
   typeof value["unid"] === "string" &&
+  (value["publisherUnid"] === undefined ||
+    typeof value["publisherUnid"] === "string") &&
   typeof value["caseNumber"] === "string" &&
   (value["additionalCaseNumbers"] === undefined ||
     (Array.isArray(value["additionalCaseNumbers"]) &&
@@ -1050,20 +1096,6 @@ const listedRowOfStoredRaw = (raw: string): CzNsListingRow | null => {
   const parsed = Result.try((): unknown => JSON.parse(part)).unwrapOr(null);
   return isCzNsListingRow(parsed) ? parsed : null;
 };
-
-/**
- * Domino's crawl writes 32-hex universal ids in uppercase; adopt into the same
- * canonical spelling so lock keys, owner lookups, and the unique index match.
- */
-const canonicalCzNsUnid = (unid: string): string => unid.toUpperCase();
-
-const czNsUnidSpellings = (unid: string): readonly string[] => [
-  ...new Set([unid.toUpperCase(), unid.toLowerCase()]),
-];
-
-/** Domino prints a universal id in either case; it names the same document. */
-const sameUnid = (left: string, right: string): boolean =>
-  canonicalCzNsUnid(left) === canonicalCzNsUnid(right);
 
 /** The docket a row is stored under: the first of a legacy joined label. */
 const storedPrimaryDocket = (stored: StoredRawReparseInput): string =>
@@ -1088,7 +1120,7 @@ type ReparseFromListedRowOptions = {
   stored: StoredRawReparseInput;
   raw: string;
   listed: CzNsListingRow;
-  heldUnid: string;
+  heldUnid: CzNsUnid;
 };
 
 /**
@@ -1118,12 +1150,8 @@ const reparseFromListedRow = ({
       detail: `no decision pages in the stored payload for ${stored.caseNumber}`,
     };
   }
-  // Keep the row's stored spelling when populated so a second replay of a
-  // lowercase listing envelope stays at a fixed point; adopt in canonical
-  // uppercase when the column is empty.
-  const effectiveUnid = stored.sourceDocumentId ?? canonicalCzNsUnid(heldUnid);
   const result = buildCzNsDecisionFromPages({
-    row: { ...listed, unid: effectiveUnid },
+    row: { ...listed, unid: heldUnid },
     webHtml: parts.webHtml,
     printHtml: parts.printHtml,
   });
@@ -1143,10 +1171,7 @@ const reparseFromListedRow = ({
       sourceRawContentType: stored.contentType ?? undefined,
     },
     ...(stored.sourceDocumentId === null
-      ? {
-          adoptedSourceDocumentId: result.sourceDocumentId,
-          adoptedSourceDocumentIdSpellings: czNsUnidSpellings(effectiveUnid),
-        }
+      ? { adoptedSourceDocumentId: result.sourceDocumentId }
       : {}),
     // A legacy joined label ("1 Cdo 1/2026, 1 Cdo 2/2026") or the docket
     // before a sibling suffix is an older spelling of the listed docket.
@@ -1193,13 +1218,6 @@ const reparseStoredRaw = (
       detail: held.detail,
     };
   }
-  if (!CZ_NS_DOCUMENT_ID_PATTERN.test(held.unid)) {
-    return {
-      type: "rejected",
-      rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
-      detail: "stored source document id is not a CZ-NS Domino universal id",
-    };
-  }
   if (listed !== null) {
     return reparseFromListedRow({ stored, raw, listed, heldUnid: held.unid });
   }
@@ -1220,11 +1238,9 @@ const reparseStoredRaw = (
       detail: `no decision pages in the stored payload for ${stored.caseNumber}`,
     };
   }
-  const effectiveUnid =
-    stored.sourceDocumentId === null ? canonicalCzNsUnid(held.unid) : held.unid;
   const result = buildCzNsDecisionFromPages({
     row: {
-      unid: effectiveUnid,
+      unid: held.unid,
       caseNumber: stored.caseNumber,
       additionalCaseNumbers:
         additionalCaseNumbers.type === "valid"
@@ -1252,10 +1268,7 @@ const reparseStoredRaw = (
       sourceRawContentType: stored.contentType ?? undefined,
     },
     ...(stored.sourceDocumentId === null
-      ? {
-          adoptedSourceDocumentId: result.sourceDocumentId,
-          adoptedSourceDocumentIdSpellings: czNsUnidSpellings(effectiveUnid),
-        }
+      ? { adoptedSourceDocumentId: result.sourceDocumentId }
       : {}),
   };
 };
@@ -1406,8 +1419,13 @@ const parseListingRows = (html: string): CzNsListingRow[] =>
     );
     const caseNumber = caseNumbers.at(0) ?? "";
     const additionalCaseNumbers = caseNumbers.slice(1);
+    const rawUnid = match.groups?.["unid"] ?? "";
+    const canonical = parseCzNsUnid(rawUnid);
     return {
-      unid: match.groups?.["unid"] ?? "",
+      unid: canonical ?? "",
+      ...(canonical !== null && rawUnid !== canonical
+        ? { publisherUnid: rawUnid }
+        : {}),
       caseNumber,
       additionalCaseNumbers:
         additionalCaseNumbers.length > 0 ? additionalCaseNumbers : undefined,
@@ -1801,7 +1819,7 @@ const URL_UNID =
  * Ids that disagree name no single decision.
  */
 type CzNsHeldUnid =
-  | { type: "named"; unid: string }
+  | { type: "named"; unid: CzNsUnid }
   | { type: "unnamed" }
   | { type: "contradictory"; detail: string };
 
@@ -1809,17 +1827,47 @@ const czNsHeldUnid = (
   stored: StoredRawReparseInput,
   listedUnid?: string,
 ): CzNsHeldUnid => {
-  const named = [
-    stored.sourceDocumentId,
-    URL_UNID.exec(stored.sourceUrl ?? "")?.groups?.["unid"] ?? null,
-    URL_UNID.exec(stored.documentUrl ?? "")?.groups?.["unid"] ?? null,
-    listedUnid ?? null,
-  ].filter((unid): unid is string => unid !== null);
+  const named: CzNsUnid[] = [];
+  if (stored.sourceDocumentId !== null) {
+    const columnUnid = parseCzNsUnid(stored.sourceDocumentId);
+    if (columnUnid === null) {
+      return {
+        type: "contradictory",
+        detail: "stored source document id is not a CZ-NS Domino universal id",
+      };
+    }
+    if (columnUnid !== stored.sourceDocumentId) {
+      return {
+        type: "contradictory",
+        detail: `stored source document id ${stored.sourceDocumentId} is not in canonical uppercase spelling`,
+      };
+    }
+    named.push(columnUnid);
+  }
+  for (const url of [stored.sourceUrl, stored.documentUrl]) {
+    const raw = URL_UNID.exec(url ?? "")?.groups?.["unid"];
+    if (raw !== undefined) {
+      const parsed = parseCzNsUnid(raw);
+      if (parsed !== null) {
+        named.push(parsed);
+      }
+    }
+  }
+  if (listedUnid !== undefined) {
+    const parsedListed = parseCzNsUnid(listedUnid);
+    if (parsedListed === null) {
+      return {
+        type: "contradictory",
+        detail: "the envelope's listing row states an invalid universal id",
+      };
+    }
+    named.push(parsedListed);
+  }
   const [first] = named;
   if (first === undefined) {
     return { type: "unnamed" };
   }
-  const other = named.find((unid) => !sameUnid(unid, first));
+  const other = named.find((unid) => unid !== first);
   return other === undefined
     ? { type: "named", unid: first }
     : {
@@ -1843,7 +1891,7 @@ const czNsMatchesStored = (
   }
   const held = czNsHeldUnid(stored);
   if (held.type === "named") {
-    return sameUnid(payload.unid, held.unid);
+    return parseCzNsUnid(payload.unid) === held.unid;
   }
   // A row whose ids disagree matches nothing; one naming none, its docket.
   return held.type === "unnamed" && listsStoredDocket(payload, stored);
@@ -1874,14 +1922,11 @@ const recaptureCzNsStoredRaw = ({
   if (held.type === "contradictory") {
     return { type: "identity-mismatch", detail: held.detail };
   }
-  // Exact, as replay and the stored identity compare it: a row spelling its
-  // id in another case would rebuild to an identity replay then refuses.
-  if (held.type === "named" && listingPayload.unid !== held.unid) {
+  const listingUnid = parseCzNsUnid(listingPayload.unid);
+  if (held.type === "named" && listingUnid !== held.unid) {
     return {
       type: "identity-mismatch",
-      detail: sameUnid(listingPayload.unid, held.unid)
-        ? `the listing spells ${listingPayload.unid}, the row ${held.unid}: the same id in another case`
-        : `the listing names ${listingPayload.unid}, the row ${held.unid}`,
+      detail: `the listing names ${listingPayload.unid}, the row ${held.unid}`,
     };
   }
   if (!listsStoredDocket(listingPayload, stored)) {
@@ -2069,11 +2114,19 @@ const collectCzNsPage = async ({
       );
       continue;
     }
-    const unid = entry["@unid"] ?? "";
+    const rawUnid = entry["@unid"] ?? "";
+    const canonicalUnid = parseCzNsUnid(rawUnid);
+    const unid = canonicalUnid ?? "";
     const caseNumber = entryField(entry, "znacka") ?? "";
-    const reference = unid === "" ? null : unid;
+    const reference = canonicalUnid;
 
-    const row = { caseNumber, unid };
+    const row: CzNsListingRow = {
+      caseNumber,
+      unid,
+      ...(canonicalUnid !== null && rawUnid !== canonicalUnid
+        ? { publisherUnid: rawUnid }
+        : {}),
+    };
     const listing = () => {
       const listed = buildCzNsDecisionFromPages({
         row,

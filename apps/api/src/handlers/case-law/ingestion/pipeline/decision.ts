@@ -637,8 +637,11 @@ type AttemptIdentityResolver<
   options: ResolveAttemptIdentityOptions,
   observation: ObservedDecision,
 ) => Promise<
-  | DecisionIdentity
-  | { type: typeof SETTLED_BEFORE_WRITE; step: AttemptStep | TConflict }
+  Result<
+    | DecisionIdentity
+    | { type: typeof SETTLED_BEFORE_WRITE; step: AttemptStep | TConflict },
+    unknown
+  >
 >;
 
 const settleResolvedIdentity = (
@@ -694,7 +697,7 @@ const resolveAttemptIdentity: AttemptIdentityResolver = async (
         storedDecisionId: provenanceDecisionId(inputProvenance),
       }),
   );
-  return settleResolvedIdentity(identity, inputProvenance);
+  return Result.ok(settleResolvedIdentity(identity, inputProvenance));
 };
 
 const resolveStoredAttemptIdentity: AttemptIdentityResolver<
@@ -719,8 +722,6 @@ const resolveStoredAttemptIdentity: AttemptIdentityResolver<
             storedFence: {
               decisionId: inputProvenance.decisionId,
               sourceRawS3Key: inputProvenance.sourceRawS3Key,
-              adoptedSourceDocumentIdSpellings:
-                inputProvenance.adoptedSourceDocumentIdSpellings,
             },
           }),
       ),
@@ -735,20 +736,20 @@ const resolveStoredAttemptIdentity: AttemptIdentityResolver<
         CASE_LAW_DECISIONS_SOURCE_DOCUMENT_IDX,
       )
     ) {
-      return {
+      return Result.ok({
         type: SETTLED_BEFORE_WRITE,
         step: {
           status: PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
           inserted: false,
           sourceDocumentId: observation.observed.sourceDocumentId,
         },
-      };
+      });
     }
-    throw resolved.error;
+    return resolved;
   }
   const identity = resolved.value;
   if (identity.type === DECISION_IDENTITY_OUTCOME.IDENTITY_CONFLICT) {
-    return {
+    return Result.ok({
       type: SETTLED_BEFORE_WRITE,
       step: {
         status: PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
@@ -758,9 +759,9 @@ const resolveStoredAttemptIdentity: AttemptIdentityResolver<
           ? { retired: true }
           : { ownerDecisionId: identity.conflict.ownerDecisionId }),
       },
-    };
+    });
   }
-  return settleResolvedIdentity(identity, inputProvenance);
+  return Result.ok(settleResolvedIdentity(identity, inputProvenance));
 };
 
 /** Prepare the source's date projection before any payload or metadata plan. */
@@ -880,6 +881,61 @@ const abandonsStagedRaw = (status: DecisionRowWriteStatus): boolean =>
   status === DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED ||
   status === DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF;
 
+const admitAttemptIdentity = async <
+  TConflict extends StoredIdentityConflictResult,
+>(
+  options: ProcessDecisionAttemptOptions,
+  incomingObservation: ObservedDecision,
+  resolveIdentity: AttemptIdentityResolver<TConflict>,
+  rawWrites: RawWriteState,
+): Promise<
+  Result<
+    | { type: "settled"; step: AttemptStep | TConflict }
+    | {
+        type: "admitted";
+        identity: DecisionIdentity;
+        prepared: ReturnType<typeof prepareAttemptObservation>;
+        rawOptions: ReturnType<typeof prepareAttemptRawOptions>;
+      },
+    unknown
+  >
+> => {
+  const identityResult = await resolveIdentity(options, incomingObservation);
+  if (identityResult.isErr()) {
+    return identityResult;
+  }
+  if (identityResult.value.type === SETTLED_BEFORE_WRITE) {
+    return Result.ok({ type: "settled", step: identityResult.value.step });
+  }
+  const identity = identityResult.value;
+  const refused = rowRefusesInput(
+    identity.existing,
+    options.inputProvenance,
+    options.endsWithdrawal,
+  );
+  if (refused !== null) {
+    return Result.ok({ type: "settled", step: refused });
+  }
+  const prepared = prepareAttemptObservation(
+    options,
+    identity,
+    incomingObservation,
+  );
+  const rawOptions = prepareAttemptRawOptions(
+    {
+      signal: options.signal,
+      s3Policy: options.s3Policy,
+      sourceId: options.sourceId,
+      inputProvenance: options.inputProvenance,
+      scopedDb: options.scopedDb,
+    },
+    prepared,
+    identity,
+    rawWrites,
+  );
+  return Result.ok({ type: "admitted", identity, prepared, rawOptions });
+};
+
 /**
  * One pass over a decision: resolve its identity, settle what an existing
  * row makes of it, store its raw payload, plan and write its row, then queue
@@ -890,23 +946,24 @@ const abandonsStagedRaw = (status: DecisionRowWriteStatus): boolean =>
 const runDecisionAttempt = async <
   TConflict extends StoredIdentityConflictResult = never,
 >(
-  {
+  options: ProcessDecisionAttemptOptions,
+  incomingObservation: ObservedDecision,
+  resolveIdentity: AttemptIdentityResolver<TConflict>,
+): Promise<Result<AttemptStep | TConflict, unknown>> => {
+  const {
     adapterKey,
     metadataUrlSchema,
     heldDecisionAttachment,
     heldDecisionPayloadWriter,
     retention,
-    statedEcliIdentity,
     languageIdentity,
     inputProvenance,
     endsWithdrawal,
-    datePolicy,
     judges,
     sourceId,
     scopedDb,
     observedAt,
     observationOrder,
-    refresh,
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw,
     corpus,
@@ -919,10 +976,7 @@ const runDecisionAttempt = async <
     rawUploadAdmission,
     retainedEvidenceClaim,
     storedRederivation,
-  }: ProcessDecisionAttemptOptions,
-  incomingObservation: ObservedDecision,
-  resolveIdentity: AttemptIdentityResolver<TConflict>,
-): Promise<Result<AttemptStep | TConflict, unknown>> => {
+  } = options;
   // Opened before the read below that proves the decision is not erased, so
   // every raw write this attempt makes starts within the window of that
   // read, and an erasure's settled sweep comes after all of them.
@@ -931,32 +985,20 @@ const runDecisionAttempt = async <
     attempted: false,
   };
 
-  const identity = await resolveIdentity(
-    { scopedDb, sourceId, statedEcliIdentity, inputProvenance },
+  const admitted = await admitAttemptIdentity(
+    options,
     incomingObservation,
-  );
-  if (identity.type === SETTLED_BEFORE_WRITE) {
-    return Result.ok(identity.step);
-  }
-  const { existing, decisionId, composition } = identity;
-
-  const refused = rowRefusesInput(existing, inputProvenance, endsWithdrawal);
-  if (refused !== null) {
-    return Result.ok(refused);
-  }
-
-  const prepared = prepareAttemptObservation(
-    { datePolicy, metadataUrlSchema, refresh, inputProvenance },
-    identity,
-    incomingObservation,
-  );
-
-  const rawOptions = prepareAttemptRawOptions(
-    { signal, s3Policy, sourceId, inputProvenance, scopedDb },
-    prepared,
-    identity,
+    resolveIdentity,
     rawWrites,
   );
+  if (admitted.isErr()) {
+    return admitted;
+  }
+  if (admitted.value.type === "settled") {
+    return Result.ok(admitted.value.step);
+  }
+  const { identity, prepared, rawOptions } = admitted.value;
+  const { existing, decisionId, composition } = identity;
   const abandonRawWrite = async () => await recordAbandonedRawWrite(rawOptions);
   const settled = await settleOnExistingDecision(rawOptions, prepared, {
     observedAt,
@@ -1387,17 +1429,10 @@ type ProcessStoredDecisionOptions = Omit<ProcessDecisionOptions, "refresh"> & {
   /** The immutable raw object actually read, not a later decision pointer. */
   sourceRawS3Key: string;
   decisionId: SafeId<"caseLawDecision">;
-  /** Equivalent spellings of an adopted publisher id (adapter-declared). */
-  adoptedSourceDocumentIdSpellings?: readonly string[] | undefined;
 };
 
 export const processStoredDecision = async (
-  {
-    sourceRawS3Key,
-    decisionId,
-    adoptedSourceDocumentIdSpellings,
-    ...options
-  }: ProcessStoredDecisionOptions,
+  { sourceRawS3Key, decisionId, ...options }: ProcessStoredDecisionOptions,
   resolveSourceContract?: SourceContractResolver,
 ): Promise<Result<StoredProcessResult, unknown>> =>
   await processDecisionFromInput(
@@ -1408,9 +1443,6 @@ export const processStoredDecision = async (
         type: "stored",
         sourceRawS3Key,
         decisionId,
-        ...(adoptedSourceDocumentIdSpellings === undefined
-          ? {}
-          : { adoptedSourceDocumentIdSpellings }),
       },
     },
     resolveStoredAttemptIdentity,

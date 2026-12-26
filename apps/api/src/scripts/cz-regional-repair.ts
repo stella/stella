@@ -404,11 +404,18 @@ const ingestItem = async (
       return INGEST_OUTCOMES.FAILED;
     }
     const processed = written.value;
-    if (processed.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-      console.error(`${decision.caseNumber}: retryable — ${processed.reason}`);
-      return INGEST_OUTCOMES.RETRYABLE;
+    switch (processed.status) {
+      case PROCESS_DECISION_STATUS.COMPLETE:
+        return INGEST_OUTCOMES.WRITTEN;
+      case PROCESS_DECISION_STATUS.RETRYABLE:
+        console.error(
+          `${decision.caseNumber}: retryable — ${processed.reason}`,
+        );
+        return INGEST_OUTCOMES.RETRYABLE;
+      default:
+        processed satisfies never;
+        return panic("Unhandled decision write status");
     }
-    return INGEST_OUTCOMES.WRITTEN;
   } catch (error) {
     printError(`${docket}: failed`, error);
     return INGEST_OUTCOMES.FAILED;

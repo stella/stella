@@ -441,20 +441,23 @@ const recomposeHolder = async ({
                       : "the rebuild failed",
                 };
               }
-              if (written.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-                return {
-                  type: "withheld",
-                  reason: `retryable: ${written.value.reason}`,
-                };
-              }
-              if (
-                written.value.status ===
-                PROCESS_DECISION_STATUS.IDENTITY_CONFLICT
-              ) {
-                return {
-                  type: "withheld",
-                  reason: `identity-conflict: ${written.value.sourceDocumentId}`,
-                };
+              const writtenOutcome = written.value;
+              switch (writtenOutcome.status) {
+                case PROCESS_DECISION_STATUS.COMPLETE:
+                  break;
+                case PROCESS_DECISION_STATUS.RETRYABLE:
+                  return {
+                    type: "withheld",
+                    reason: `retryable: ${writtenOutcome.reason}`,
+                  };
+                case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+                  return {
+                    type: "withheld",
+                    reason: `identity-conflict: ${writtenOutcome.sourceDocumentId}`,
+                  };
+                default:
+                  writtenOutcome satisfies never;
+                  return panic("Unhandled stored decision status");
               }
               // A write can complete without landing (a newer observation owns
               // the row); only a document that no longer composes the erased

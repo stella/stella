@@ -1308,13 +1308,6 @@ export type StoredRawReparseOutcome =
        * stored row exactly.
        */
       adoptedSourceDocumentId?: string | undefined;
-      /**
-       * Equivalent spellings of `adoptedSourceDocumentId` that another stored
-       * row or claim might already hold (for example uppercase and lowercase
-       * hex). When absent, only `adoptedSourceDocumentId` and its declared
-       * aliases are checked.
-       */
-      adoptedSourceDocumentIdSpellings?: readonly string[] | undefined;
     }
   /**
    * The payload is a supplement to another decision. A replay does not write

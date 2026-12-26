@@ -13,6 +13,7 @@ import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerpr
 import {
   buildCzNsDecision,
   czNsAdapter,
+  czNsListingIdentity,
   type CzNsListingRow,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
 import { recaptureDecisionFromListing } from "@/api/handlers/case-law/ingestion/recapture";
@@ -93,7 +94,7 @@ describe("Domino listings distinguish publisher refusal from an empty view", () 
       ]);
       expect(page.decisions).toHaveLength(1);
       expect(page.decisions.at(0)?.sourceDocumentId).toBe(
-        "0123456789abcdef0123456789abcdef",
+        "0123456789ABCDEF0123456789ABCDEF",
       );
     });
   }
@@ -320,7 +321,7 @@ describe("decision pages the publisher did not serve", () => {
     expect(page.itemBuildFailures).toEqual([]);
     expect(page.unreadItems).toHaveLength(1);
     expect(page.unreadItems?.at(0)).toMatchObject({
-      listing: { sourceDocumentId: UNID, isListingOnly: true },
+      listing: { sourceDocumentId: UNID.toUpperCase(), isListingOnly: true },
       outcome: { type: "unavailable" },
     });
   });
@@ -368,7 +369,7 @@ describe("decision pages the publisher did not serve", () => {
       expect(page.nextCursor).toBe("2");
       expect(page.itemBuildFailures).toEqual([]);
       expect(page.unreadItems?.at(0)).toMatchObject({
-        listing: { sourceDocumentId: UNID, isListingOnly: true },
+        listing: { sourceDocumentId: UNID.toUpperCase(), isListingOnly: true },
         outcome: { type: "refused", status, scope: "document" },
       });
     });
@@ -721,7 +722,7 @@ describe("a row the court lists without its stored identity is recaptured by doc
       }),
     ).toMatchObject({
       type: "identity-mismatch",
-      detail: expect.stringContaining("the same id in another case"),
+      detail: expect.stringContaining("canonical uppercase spelling"),
     });
   });
 
@@ -777,10 +778,89 @@ describe("a row the court lists without its stored identity is recaptured by doc
       type: "parsed",
       result: decision,
       adoptedSourceDocumentId: expectedId,
-      adoptedSourceDocumentIdSpellings: [
-        expectedId.toUpperCase(),
-        expectedId.toLowerCase(),
-      ],
+    });
+  });
+
+  test("random mixed-case 32-hex ids canonicalize to uppercase across crawl, listing identity, and replay while fetches keep publisher spelling", async () => {
+    const served = await servePublisher();
+    const decision = await crawled();
+    const baseHex = LISTED_ROW.unid.toLowerCase();
+    // Deterministic PRNG over 12 mixed-case spellings of all 32 characters.
+    let state = 1_592_594_996;
+    const nextBit = (): boolean => {
+      state = (state * 1_664_525 + 1_013_904_223) % 4_294_967_296;
+      return state % 2 === 1;
+    };
+    const canonical = LISTED_ROW.unid.toUpperCase();
+
+    for (let trial = 0; trial < 12; trial += 1) {
+      const mixed = baseHex
+        .split("")
+        .map((ch) => (nextBit() ? ch.toUpperCase() : ch))
+        .join("");
+      const fetchedUrls: string[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = input instanceof Request ? input.url : input.toString();
+          fetchedUrls.push(url);
+          return await Promise.resolve(
+            new Response(
+              url.includes("/WebPrint/") ? served.print : served.web,
+            ),
+          );
+        }),
+      );
+      expect(
+        czNsListingIdentity({ unid: mixed, caseNumber: LISTED_ROW.caseNumber }),
+      ).toEqual({ type: "document", sourceDocumentId: canonical });
+
+      const built = await buildCzNsDecision({
+        unid: mixed,
+        caseNumber: LISTED_ROW.caseNumber,
+      });
+      expect(built.type).toBe("built");
+      if (built.type !== "built") {
+        throw new TypeError("Expected built decision");
+      }
+      expect(built.decision.sourceDocumentId).toBe(canonical);
+      expect(
+        fetchedUrls.some((url) => url.includes(`/WebSearch/${mixed}?`)),
+      ).toBe(true);
+      expect(
+        fetchedUrls.some((url) => url.includes(`/WebPrint/${mixed}?`)),
+      ).toBe(true);
+
+      const mixedUrl = (url: string | undefined) =>
+        (url ?? "").replace(LISTED_ROW.unid, () => mixed);
+      const replayed = await czNsAdapter.reparseStoredRaw?.(
+        legacyRow(decision, served, {
+          sourceDocumentId: null,
+          sourceUrl: mixedUrl(decision.sourceUrl),
+          documentUrl: mixedUrl(decision.documentUrl),
+        }),
+      );
+      expect(replayed).toMatchObject({
+        type: "parsed",
+        adoptedSourceDocumentId: canonical,
+        result: { sourceDocumentId: canonical },
+      });
+    }
+  });
+
+  test("a stored id column in non-canonical spelling is refused as identity-mismatch", async () => {
+    const served = await servePublisher();
+    const decision = await crawled();
+    const nonCanonical = LISTED_ROW.unid.toLowerCase();
+
+    const replayed = await czNsAdapter.reparseStoredRaw?.(
+      legacyRow(decision, served, {
+        sourceDocumentId: nonCanonical,
+      }),
+    );
+
+    expect(replayed).toMatchObject({
+      type: "rejected",
+      rejection: "identity-mismatch",
     });
   });
 
@@ -822,10 +902,6 @@ describe("a row the court lists without its stored identity is recaptured by doc
     expect(fromUrl).toEqual({
       ...fromColumn,
       adoptedSourceDocumentId: LISTED_ROW.unid,
-      adoptedSourceDocumentIdSpellings: [
-        LISTED_ROW.unid.toUpperCase(),
-        LISTED_ROW.unid.toLowerCase(),
-      ],
     });
   });
 

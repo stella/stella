@@ -1,6 +1,8 @@
+import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
+import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   EMPTY_AST,
@@ -16,17 +18,27 @@ import {
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
+  caseLawDecisionSupplements,
   caseLawSources,
 } from "@/api/db/schema";
-import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
 import {
+  buildCzNsDecision,
+  czNsAdapter,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
+import {
+  processDecision,
   processRecoveredDecision,
   processStoredDecision,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
+  conflictingDecisionRowOwnerQuery,
+  conflictingSourceIdentityClaimOwnerQuery,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
 import {
   CASE_LAW_REPLAY_SCOPE,
   REPLAY_ROW_OUTCOME,
@@ -41,23 +53,29 @@ import {
 } from "@/api/tests/gated-test-database";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 const DETAIL_HTML = `<!doctype html><html><body>
+  <font face="Times New Roman">
   <table>
     <tr><td>Spisová značka</td><td>21 Cdo 100/2024</td></tr>
     <tr><td>Datum rozhodnutí</td><td>15.03.2024</td></tr>
     <tr><td>Typ rozhodnutí</td><td>Rozsudek</td></tr>
     <tr><td>ECLI</td><td>ECLI:CZ:NS:2024:21.CDO.100.2024.1</td></tr>
   </table>
+  </font>
 </body></html>`;
 
 const PRINT_HTML = `<!doctype html><html><body>
   <div id="text">
+    <font face="Times New Roman">
     <p>Nejvyšší soud rozhodl v právní věci žalobce o zaplacení částky.</p>
     <p>Dovolání není přípustné podle § 237 o. s. ř.</p>
+    </font>
   </div>
 </body></html>`;
 
@@ -88,6 +106,7 @@ if (!databaseUrl || !enabled) {
 } else {
   describe("replay adopted source document id", () => {
     const { db, cleanUp } = openGatedTestDatabase(databaseUrl);
+    const testFetchState = createTestFetch();
     const scopedDb: ScopedDb = async (callback) =>
       await db.transaction(callback);
     const createdSourceIds: SafeId<"caseLawSource">[] = [];
@@ -98,6 +117,7 @@ if (!databaseUrl || !enabled) {
     });
 
     afterEach(async () => {
+      testFetchState.restore();
       fake.stop();
       await deleteCreatedSources();
     });
@@ -593,9 +613,9 @@ if (!databaseUrl || !enabled) {
       });
     });
 
-    test("lowercase holder is found as conflict when adopting uppercase id (and query uses index)", async () => {
+    test("non-canonical lowercase stored id column is refused, and production owner queries use their exact indexes", async () => {
       const sourceId = await createSource();
-      const holderId = await seedRow({
+      const lowercaseRowId = await seedRow({
         sourceId,
         caseNumber: "21 Cdo 100/2024",
         sourceDocumentId: UNID_A.toLowerCase(),
@@ -607,50 +627,169 @@ if (!databaseUrl || !enabled) {
         sourceDocumentId: null,
         unidInUrl: UNID_A,
       });
-      const holderBefore = await readRowSnapshot(holderId);
-      const nullBefore = await readRowSnapshot(nullRowId);
+      const lowercaseBefore = await readRowSnapshot(lowercaseRowId);
 
+      // A stored id column in another spelling is refused as identity-mismatch, never silently a second row.
       for (const write of [false, true]) {
         const report = await runReplay({
           sourceId,
           adapter: czNsAdapter,
           write,
-          onlyIds: [nullRowId],
+          onlyIds: [lowercaseRowId],
         });
         expect(report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
         expect(
           report.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
         ).toBe(1);
       }
-      expect(await readRowSnapshot(holderId)).toBe(holderBefore);
-      expect(await readRowSnapshot(nullRowId)).toBe(nullBefore);
+      expect(await readRowSnapshot(lowercaseRowId)).toBe(lowercaseBefore);
 
-      // Verify the IN-list owner queries use the (source_id, source_document_id) indexes.
+      // Seed enough rows and ANALYZE so planner statistics reflect realistic
+      // per-source cardinality regardless of test order (--seed=1..5).
+      const extraRows = Array.from({ length: 25 }, (_, index) => {
+        const id = createSafeId<"caseLawDecision">();
+        const hex = `${String(index).padStart(4, "0")}0000000000000000000000000000`;
+        const url = urlFor(hex);
+        return {
+          id,
+          sourceId,
+          caseNumber: `21 Cdo ${1000 + index}/2024`,
+          court: "Nejvyšší soud",
+          country: "CZE",
+          language: "cs",
+          sourceDocumentId: hex,
+          sourceUrl: url,
+          documentUrl: url,
+          sourceRawS3Key: `case-law/raw/${sourceId}/legacy/${id}`,
+          sourceRawContentType: "text/html",
+          fulltext: "Placeholder decision text.",
+          documentAst: EMPTY_AST,
+          sourceHash: `hash-${id}`,
+          parserVersion: 0,
+        };
+      });
+      await db.insert(caseLawDecisions).values(extraRows);
+      await db.execute(sql`ANALYZE case_law_decisions`);
+      await db.execute(sql`ANALYZE case_law_decision_source_identities`);
+
+      // Explain the exact SQL emitted by the production query builders (not a handwritten copy).
+      const explainQuery = async (
+        tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+        query: { sql: string; params: unknown[] },
+      ): Promise<string> => {
+        const parts = query.sql.split(/\$(\d+)/gu);
+        const chunks = [sql.raw("EXPLAIN (FORMAT TEXT) ")];
+        for (let index = 0; index < parts.length; index += 2) {
+          const literal = parts.at(index);
+          if (literal !== undefined && literal.length > 0) {
+            chunks.push(sql.raw(literal));
+          }
+          const paramToken = parts.at(index + 1);
+          if (paramToken !== undefined) {
+            chunks.push(sql`${query.params.at(Number(paramToken) - 1)}`);
+          }
+        }
+        const plan = await tx.execute(sql.join(chunks));
+        return JSON.stringify(plan);
+      };
       const { decisionsPlan, claimsPlan } = await db.transaction(async (tx) => {
         await tx.execute(sql`SET LOCAL enable_seqscan = off`);
-        const decisions = await tx.execute(sql`
-          EXPLAIN (FORMAT TEXT)
-          SELECT id FROM case_law_decisions
-          WHERE source_id = ${sourceId}
-            AND source_document_id IS NOT NULL
-            AND source_document_id IN (${UNID_A}, ${UNID_A.toLowerCase()})
-            AND id <> ${nullRowId}
-          LIMIT 1
-        `);
-        const claims = await tx.execute(sql`
-          EXPLAIN (FORMAT TEXT)
-          SELECT decision_id FROM case_law_decision_source_identities
-          WHERE source_id = ${sourceId}
-            AND source_document_id IN (${UNID_A}, ${UNID_A.toLowerCase()})
-          LIMIT 1
-        `);
+        const rowQuery = conflictingDecisionRowOwnerQuery(tx, {
+          sourceId,
+          candidates: [UNID_A, UNID_B],
+          decisionId: nullRowId,
+        }).toSQL();
+        const claimQuery = conflictingSourceIdentityClaimOwnerQuery(tx, {
+          sourceId,
+          candidates: [UNID_A, UNID_B],
+          decisionId: nullRowId,
+        }).toSQL();
         return {
-          decisionsPlan: JSON.stringify(decisions),
-          claimsPlan: JSON.stringify(claims),
+          decisionsPlan: await explainQuery(tx, rowQuery),
+          claimsPlan: await explainQuery(tx, claimQuery),
         };
       });
       expect(decisionsPlan).toContain("case_law_decisions_source_document_idx");
-      expect(claimsPlan).toContain("Index");
+      expect(claimsPlan).toContain("case_law_decision_source_identities_pk");
+    });
+
+    test("concurrent mixed-case crawl beside a null-id replay produces one canonical row and one claim", async () => {
+      const sourceId = await createSource();
+      const mixedUnid = "AbCdEf0123456789aBcDeF0123456789";
+      const canonical = mixedUnid.toUpperCase();
+      const nullRowId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: null,
+        unidInUrl: mixedUnid,
+      });
+
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = input instanceof Request ? input.url : input.toString();
+          return await Promise.resolve(
+            new Response(
+              url.includes("/WebSearch/") ? DETAIL_HTML : PRINT_HTML,
+              { status: 200 },
+            ),
+          );
+        }),
+      );
+      const built = await buildCzNsDecision({
+        unid: mixedUnid,
+        caseNumber: "21 Cdo 100/2024",
+      });
+      testFetchState.restore();
+      if (built.type !== "built") {
+        throw new TypeError("Expected cz-ns crawl build to succeed");
+      }
+      expect(built.decision.sourceDocumentId).toBe(canonical);
+
+      const crawlPromise = processDecision({
+        sourceId,
+        scopedDb,
+        input: built.decision,
+        observedAt: new Date("2026-12-26T10:00:00Z"),
+        observationOrder: 10n,
+      });
+      const replayPromise = runReplay({
+        sourceId,
+        adapter: czNsAdapter,
+        write: true,
+        onlyIds: [nullRowId],
+      });
+      await Promise.all([crawlPromise, replayPromise]);
+
+      const rows = await db
+        .select({
+          id: caseLawDecisions.id,
+          sourceDocumentId: caseLawDecisions.sourceDocumentId,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId));
+      const rowsHoldingCanonical = rows.filter(
+        (row) => row.sourceDocumentId === canonical,
+      );
+      expect(rowsHoldingCanonical).toHaveLength(1);
+
+      const canonicalOwnerId = rowsHoldingCanonical.at(0)?.id;
+      if (canonicalOwnerId === undefined) {
+        throw new TypeError("Expected one canonical decision owner");
+      }
+
+      const claims = await db
+        .select({
+          sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
+          decisionId: caseLawDecisionSourceIdentities.decisionId,
+        })
+        .from(caseLawDecisionSourceIdentities)
+        .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
+      expect(claims).toEqual([
+        {
+          sourceDocumentId: canonical,
+          decisionId: canonicalOwnerId,
+        },
+      ]);
     });
 
     test("claim held by a decision with null or other id, and claim through an alias, both refuse preview and write", async () => {
@@ -821,8 +960,6 @@ if (!databaseUrl || !enabled) {
         scopedDb,
         decisionId: rowId,
         sourceRawS3Key: originalRawKey,
-        adoptedSourceDocumentIdSpellings:
-          reparsed.adoptedSourceDocumentIdSpellings,
         input: reparsed.result,
         observedAt: new Date("2026-12-26T10:00:00Z"),
         observationOrder: 10n,
@@ -939,5 +1076,285 @@ if (!databaseUrl || !enabled) {
         applied.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
       ).toBe(1);
     });
+
+    test("populated row A whose reparse names alias Y claimed by B is refused on preview and write; twin retired into A is not a conflict", async () => {
+      const sourceId = await createSource();
+      const rowA = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_A,
+        unidInUrl: UNID_A,
+      });
+      const rowB = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_C,
+        unidInUrl: UNID_C,
+      });
+      await db.insert(caseLawDecisionSourceIdentities).values({
+        sourceId,
+        sourceDocumentId: UNID_B,
+        decisionId: rowB,
+      });
+      const aBefore = await readRowSnapshot(rowA);
+      const bBefore = await readRowSnapshot(rowB);
+
+      const aliasAdapter = stubCzNsAdapter(async (stored) => {
+        const parsed = await czNsAdapter.reparseStoredRaw?.(stored);
+        if (parsed?.type !== "parsed") {
+          throw new TypeError("Expected cz-ns reparseStoredRaw to parse");
+        }
+        return {
+          ...parsed,
+          result: {
+            ...parsed.result,
+            sourceDocumentIdAliases: [UNID_B],
+          },
+        };
+      });
+
+      for (const write of [false, true]) {
+        const report = await runReplay({
+          sourceId,
+          adapter: aliasAdapter,
+          write,
+          onlyIds: [rowA],
+        });
+        expect(report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+        expect(
+          report.rejections[STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH],
+        ).toBe(1);
+      }
+      expect(await readRowSnapshot(rowA)).toBe(aBefore);
+      expect(await readRowSnapshot(rowB)).toBe(bBefore);
+
+      // Now retire rowB into rowA: canonical owner through an alias is A itself, so A's replay succeeds.
+      await db.insert(caseLawDecisionAliases).values({
+        retiredDecisionId: rowB,
+        canonicalDecisionId: rowA,
+        pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+      });
+      const previewSelf = await runReplay({
+        sourceId,
+        adapter: aliasAdapter,
+        write: false,
+        onlyIds: [rowA],
+      });
+      expect(previewSelf.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY]).toBe(1);
+      const writeSelf = await runReplay({
+        sourceId,
+        adapter: aliasAdapter,
+        write: true,
+        onlyIds: [rowA],
+      });
+      expect(writeSelf.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(1);
+    });
+
+    test("supplement leaving a retired former holder returns IDENTITY_CONFLICT and detaches nothing", async () => {
+      const sourceId = await createSource();
+      const canonicalId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_B,
+        unidInUrl: UNID_B,
+      });
+      const formerId = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_A,
+        unidInUrl: UNID_A,
+      });
+      await db.insert(caseLawDecisionAliases).values({
+        retiredDecisionId: formerId,
+        canonicalDecisionId: canonicalId,
+        pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+      });
+
+      const supplementDocId = "SUPP-CONFLICT-1";
+      await db.insert(caseLawDecisionSupplements).values({
+        sourceId,
+        sourceDocumentId: supplementDocId,
+        kind: DECISION_SUPPLEMENT_KIND.REASONS,
+        caseNumber: "21 Cdo 100/2024",
+        court: "Nejvyšší soud",
+        language: "cs",
+        judgmentDecisionTypes: ["rozsudek"],
+        decisionId: formerId,
+        sourceHash: "supp-hash-1",
+        mergedSourceHash: "supp-hash-1",
+        fulltext: "Odůvodnění rozhodnutí.",
+        documentAst: EMPTY_AST,
+        metadata: {},
+        observedAt: new Date("2026-12-26T10:00:00Z"),
+      });
+
+      const movedRaw = new TextEncoder().encode(
+        JSON.stringify({
+          webHtml: DETAIL_HTML.replace("21 Cdo 100/2024", "21 Cdo 999/2024"),
+          printHtml: PRINT_HTML,
+        }),
+      );
+      const parsedMoved = await czNsAdapter.reparseStoredRaw?.({
+        raw: movedRaw,
+        contentType: "text/html",
+        caseNumber: "21 Cdo 999/2024",
+        sourceDocumentId: UNID_C,
+        language: "cs",
+        court: "Nejvyšší soud",
+        ecli: null,
+        decisionDate: "2024-03-15",
+        decisionType: "rozsudek",
+        sourceUrl: urlFor(UNID_C),
+        documentUrl: urlFor(UNID_C),
+        metadata: {},
+      });
+      if (parsedMoved?.type !== "parsed") {
+        throw new TypeError("Expected parsed moved supplement document");
+      }
+
+      let order = 50n;
+      const result = await processSupplement({
+        supplement: {
+          kind: DECISION_SUPPLEMENT_KIND.REASONS,
+          target: {
+            decisionTypes: ["rozsudek"],
+          },
+          document: {
+            ...parsedMoved.result,
+            sourceDocumentId: supplementDocId,
+            sourceRaw: undefined,
+            sourceRawContentType: undefined,
+          },
+        },
+        sourceId,
+        scopedDb,
+        observedAt: new Date("2026-12-26T10:00:00Z"),
+        nextObservationOrder: async () => {
+          order += 1n;
+          return order;
+        },
+        reparseStoredRaw: async (stored) => {
+          const parsed = await czNsAdapter.reparseStoredRaw?.(stored);
+          if (parsed === undefined) {
+            throw new TypeError("Expected cz-ns reparseStoredRaw");
+          }
+          return parsed;
+        },
+        readStoredRaw: async () => await Promise.resolve(Result.ok(LEGACY_RAW)),
+      });
+
+      expect(result.isOk()).toBe(true);
+      expect(result.unwrap()).toMatchObject({
+        status: PROCESS_DECISION_STATUS.IDENTITY_CONFLICT,
+        retired: true,
+      });
+
+      // Supplement stays attached to formerId; nothing was detached.
+      const [afterSupp] = await db
+        .select({ decisionId: caseLawDecisionSupplements.decisionId })
+        .from(caseLawDecisionSupplements)
+        .where(
+          eq(caseLawDecisionSupplements.sourceDocumentId, supplementDocId),
+        );
+      expect(afterSupp?.decisionId).toBe(formerId);
+    });
+
+    const matrixStates = [
+      { hasId: false, retired: false, conflict: "none" },
+      { hasId: false, retired: false, conflict: "row" },
+      { hasId: false, retired: false, conflict: "claim" },
+      { hasId: false, retired: true, conflict: "none" },
+      { hasId: true, retired: false, conflict: "none" },
+      { hasId: true, retired: false, conflict: "row" },
+      { hasId: true, retired: false, conflict: "claim" },
+      { hasId: true, retired: true, conflict: "none" },
+    ] as const;
+
+    for (const state of matrixStates) {
+      test(`preview equals write: hasId=${String(state.hasId)} retired=${String(state.retired)} conflict=${state.conflict}`, async () => {
+        const sourceId = await createSource();
+        const targetId = await seedRow({
+          sourceId,
+          caseNumber: "21 Cdo 100/2024",
+          sourceDocumentId: state.hasId ? UNID_A : null,
+          unidInUrl: UNID_A,
+        });
+
+        if (state.retired) {
+          const canonicalId = await seedRow({
+            sourceId,
+            caseNumber: "21 Cdo 100/2024",
+            sourceDocumentId: UNID_C,
+            unidInUrl: UNID_C,
+          });
+          await db.insert(caseLawDecisionAliases).values({
+            retiredDecisionId: targetId,
+            canonicalDecisionId: canonicalId,
+            pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+          });
+        }
+
+        const conflictId = state.hasId ? UNID_B : UNID_A;
+        if (state.conflict === "row") {
+          await seedRow({
+            sourceId,
+            caseNumber: "21 Cdo 100/2024",
+            sourceDocumentId: conflictId,
+            unidInUrl: conflictId,
+          });
+        } else if (state.conflict === "claim") {
+          const otherId = await seedRow({
+            sourceId,
+            caseNumber: "21 Cdo 100/2024",
+            sourceDocumentId: null,
+            unidInUrl: UNID_C,
+          });
+          await db.insert(caseLawDecisionSourceIdentities).values({
+            sourceId,
+            sourceDocumentId: conflictId,
+            decisionId: otherId,
+          });
+        }
+
+        const adapter =
+          state.hasId && state.conflict !== "none"
+            ? stubCzNsAdapter(async (stored) => {
+                const parsed = await czNsAdapter.reparseStoredRaw?.(stored);
+                if (parsed?.type !== "parsed") {
+                  throw new TypeError("Expected cz-ns reparseStoredRaw");
+                }
+                return {
+                  ...parsed,
+                  result: {
+                    ...parsed.result,
+                    sourceDocumentIdAliases: [UNID_B],
+                  },
+                };
+              })
+            : czNsAdapter;
+
+        const preview = await runReplay({
+          sourceId,
+          adapter,
+          write: false,
+          onlyIds: [targetId],
+        });
+        const applied = await runReplay({
+          sourceId,
+          adapter,
+          write: true,
+          onlyIds: [targetId],
+        });
+
+        const expectRejected = state.retired || state.conflict !== "none";
+        if (expectRejected) {
+          expect(preview.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+          expect(applied.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+        } else {
+          expect(preview.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY]).toBe(1);
+          expect(applied.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(1);
+        }
+      });
+    }
   });
 }

@@ -87,7 +87,7 @@ import type { RefreshComparedColumn } from "@/api/handlers/case-law/ingestion/pi
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { partialObservationMetadata } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
-  checkStoredAdoptionConflictTx,
+  checkStoredIdentityConflictTx,
   findIdentityRowTx,
   type IdentityRow,
   persistedSourceDocumentIdOf,
@@ -3529,10 +3529,6 @@ const verifyReplayRowIdentity = async ({
     reparsed.adoptedSourceDocumentId === reparsed.result.sourceDocumentId
       ? reparsed.adoptedSourceDocumentId
       : null;
-  const adoptedSourceDocumentIdSpellings =
-    adoptedSourceDocumentId === null
-      ? undefined
-      : reparsed.adoptedSourceDocumentIdSpellings;
   const { heldDecisionAttachment, languageIdentity } =
     await resolveSourceContract(sourceId);
   const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
@@ -3561,39 +3557,39 @@ const verifyReplayRowIdentity = async ({
     heldDecisionAttachment,
     languageIdentity,
     adoptedSourceDocumentId,
-    adoptedSourceDocumentIdSpellings,
   };
 };
 
-type CheckPreviewAdoptionOptions = {
+type CheckPreviewIdentityOptions = {
   base: Omit<ReplayRowReport, "outcome">;
   row: ReplayDecisionRow;
   result: IngestionResult;
   sourceId: SafeId<"caseLawSource">;
   scopedDb: ScopedDb;
   adoptedSourceDocumentId: string | null;
-  adoptedSourceDocumentIdSpellings: readonly string[] | undefined;
   previewAdoptedIds: Map<string, SafeId<"caseLawDecision">> | undefined;
 };
 
-const checkPreviewAdoptionConflict = async ({
+const checkPreviewIdentityConflict = async ({
   base,
   row,
   result,
   sourceId,
   scopedDb,
   adoptedSourceDocumentId,
-  adoptedSourceDocumentIdSpellings,
   previewAdoptedIds,
-}: CheckPreviewAdoptionOptions): Promise<ReplayRowReport | null> => {
-  const candidateIds = [
-    ...new Set([
-      ...(adoptedSourceDocumentId === null ? [] : [adoptedSourceDocumentId]),
-      ...(result.sourceDocumentIdAliases ?? []),
-      ...(adoptedSourceDocumentIdSpellings ?? []),
-    ]),
-  ];
-  if (adoptedSourceDocumentId !== null && previewAdoptedIds !== undefined) {
+}: CheckPreviewIdentityOptions): Promise<ReplayRowReport | null> => {
+  const candidateSet = new Set<string>();
+  if (result.sourceDocumentId !== undefined) {
+    candidateSet.add(result.sourceDocumentId);
+  }
+  if (result.sourceDocumentIdAliases !== undefined) {
+    for (const alias of result.sourceDocumentIdAliases) {
+      candidateSet.add(alias);
+    }
+  }
+  const candidateIds = [...candidateSet];
+  if (previewAdoptedIds !== undefined && candidateIds.length > 0) {
     const batchOwner = candidateIds
       .map((id) => previewAdoptedIds.get(id))
       .find((owner): owner is SafeId<"caseLawDecision"> => owner !== undefined);
@@ -3602,17 +3598,16 @@ const checkPreviewAdoptionConflict = async ({
         ...base,
         outcome: REPLAY_ROW_OUTCOME.REJECTED,
         rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
-        detail: `source document id ${adoptedSourceDocumentId} is already adopted in this batch by ${batchOwner}`,
+        detail: `source document id ${adoptedSourceDocumentId ?? result.sourceDocumentId ?? ""} is already adopted in this batch by ${batchOwner}`,
       };
     }
   }
   const conflict = await scopedDb(
     async (tx) =>
-      await checkStoredAdoptionConflictTx(tx, {
+      await checkStoredIdentityConflictTx(tx, {
         sourceId,
         decisionId: row.id,
         sourceDocumentIds: candidateIds,
-        adoptsId: adoptedSourceDocumentId !== null,
       }),
   );
   if (conflict !== null) {
@@ -3626,7 +3621,7 @@ const checkPreviewAdoptionConflict = async ({
           : `source document id ${adoptedSourceDocumentId ?? result.sourceDocumentId ?? ""} is already held by ${conflict.ownerDecisionId}`,
     };
   }
-  if (adoptedSourceDocumentId !== null && previewAdoptedIds !== undefined) {
+  if (previewAdoptedIds !== undefined) {
     for (const id of candidateIds) {
       previewAdoptedIds.set(id, row.id);
     }
@@ -3641,7 +3636,6 @@ const previewReplayWouldApply = async ({
   sourceId,
   scopedDb,
   adoptedSourceDocumentId,
-  adoptedSourceDocumentIdSpellings,
   previewAdoptedIds,
   citationLossPolicy,
   citations,
@@ -3649,7 +3643,7 @@ const previewReplayWouldApply = async ({
   reading,
   previews,
   readOptions,
-}: CheckPreviewAdoptionOptions & {
+}: CheckPreviewIdentityOptions & {
   citationLossPolicy: ReplayCitationLossPolicy;
   citations: ReplayRowReading["citations"];
   corpus: CaseLawCorpusDependencies;
@@ -3657,7 +3651,16 @@ const previewReplayWouldApply = async ({
   previews: boolean;
   readOptions: Pick<ReplayRowOptions, "signal" | "s3Policy">;
 }): Promise<ReplayRowReport> => {
-  if (adoptedSourceDocumentId !== null) {
+  const conflictReport = await checkPreviewIdentityConflict({
+    base,
+    row,
+    result,
+    sourceId,
+    scopedDb,
+    adoptedSourceDocumentId,
+    previewAdoptedIds,
+  });
+  if (conflictReport !== null) {
     const citationVerdict = await readCitationVerdict({
       citationLossPolicy,
       planned: citations,
@@ -3667,19 +3670,7 @@ const previewReplayWouldApply = async ({
     if (citationVerdict.type === "held") {
       return { ...base, ...citationVerdict.report };
     }
-    const conflictReport = await checkPreviewAdoptionConflict({
-      base,
-      row,
-      result,
-      sourceId,
-      scopedDb,
-      adoptedSourceDocumentId,
-      adoptedSourceDocumentIdSpellings,
-      previewAdoptedIds,
-    });
-    if (conflictReport !== null) {
-      return conflictReport;
-    }
+    return conflictReport;
   }
   return {
     ...base,
@@ -3861,12 +3852,6 @@ const replayRow = async ({
     sourceRawContentType: row.sourceRawContentType,
     sourceRawS3Key: row.sourceRawS3Key,
     decisionId: row.id,
-    ...(identityCheck.adoptedSourceDocumentIdSpellings === undefined
-      ? {}
-      : {
-          adoptedSourceDocumentIdSpellings:
-            identityCheck.adoptedSourceDocumentIdSpellings,
-        }),
   } as const satisfies ReplayWriteCandidate;
   if (sourceLease === null) {
     return Result.ok(
@@ -4309,7 +4294,6 @@ type ReplayWriteCandidate = {
   sourceRawContentType: string | null;
   sourceRawS3Key: string;
   decisionId: SafeId<"caseLawDecision">;
-  adoptedSourceDocumentIdSpellings?: readonly string[] | undefined;
 };
 
 type WriteReplayCandidateOptions = {
@@ -4361,12 +4345,6 @@ const writeReplayCandidate = async ({
       // the key the row already holds and skips the re-upload.
       sourceRawS3Key: candidate.sourceRawS3Key,
       decisionId: candidate.decisionId,
-      ...(candidate.adoptedSourceDocumentIdSpellings === undefined
-        ? {}
-        : {
-            adoptedSourceDocumentIdSpellings:
-              candidate.adoptedSourceDocumentIdSpellings,
-          }),
       input: {
         ...candidate.result,
         sourceRawBytes: candidate.raw,
