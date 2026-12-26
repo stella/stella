@@ -172,9 +172,10 @@ test("a comment the document no longer has is said to be gone", () => {
         .requestDocxComment({ tabId: "doc", paraId: "00000001" });
     });
     expect(h.calls).toEqual([]);
-    expect(toasts.mock.calls.map(([toast]) => toast.title)).toEqual([
+    expect(toasts).toHaveBeenCalledTimes(1);
+    expect(toasts.mock.calls.at(0)?.[0].title).toBe(
       messages.folio.comments.gone,
-    ]);
+    );
     expect(useInspectorCommandStore.getState().pendingDocxComment).toBeNull();
   } finally {
     toasts.mockRestore();

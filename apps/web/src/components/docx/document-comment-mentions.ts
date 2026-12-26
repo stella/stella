@@ -10,6 +10,7 @@ import type { NamedPerson } from "@stll/api-contract/document-comment";
 import { useLatestCallback } from "@stll/ui/effects";
 
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -82,17 +83,20 @@ export const useDocumentCommentMentions = ({
     const document = api.entities({
       workspaceId: toSafeId<"workspace">(workspaceId),
     });
-    const sent = await Result.tryPromise(async () =>
-      unwrapApiResponse(
-        await document["comment-mentions"].post({
-          commentId: names.commentId,
-          holder: wireHolder(names.holder),
-          mentions: names.mentions.map(({ label, userId }) => ({
-            label,
-            userId: toSafeId<"user">(userId),
-          })),
-        }),
-      ),
+    const sent = await Result.tryPromise(
+      async () =>
+        await invokeAppOnlyWrite("entities.comment-mentions.create", async () =>
+          unwrapApiResponse(
+            await document["comment-mentions"].post({
+              commentId: names.commentId,
+              holder: wireHolder(names.holder),
+              mentions: names.mentions.map(({ label, userId }) => ({
+                label,
+                userId: toSafeId<"user">(userId),
+              })),
+            }),
+          ),
+        ),
     );
     if (Result.isError(sent)) {
       notifyUserError(sent.error, t("folio.comments.mentionsNotSent"), {

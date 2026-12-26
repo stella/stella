@@ -27,7 +27,7 @@ const send = async (respond: () => Response) => {
     calls.push({
       url: input,
       method: init?.method,
-      body: JSON.parse(String(init?.body)),
+      body: await new Response(init?.body).json(),
     });
     return respond();
   };

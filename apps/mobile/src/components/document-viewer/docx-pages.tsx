@@ -134,9 +134,10 @@ const useShownComment = ({
   const commentPlaced = useRef(false);
   const showComment = useLatestCallback(() => {
     const current = editor.current;
+    const shown = comments?.shown ?? null;
     if (
       comments === null ||
-      comments.shown === null ||
+      shown === null ||
       commentPlaced.current ||
       !loaded ||
       current === null
@@ -153,7 +154,7 @@ const useShownComment = ({
         anchors: current.getCommentAnchors(),
         comments: current.getDocument()?.package.document.comments,
       },
-      comments.shown,
+      shown,
     );
     comments.onPlaced(place.type !== "gone");
     if (place.type === "gone") {

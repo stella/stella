@@ -59,7 +59,7 @@ export const placeOfComment = (
   }
   const threadId = comment.parentId ?? comment.id;
   const anchor = anchors.find(({ commentId }) => commentId === threadId);
-  return anchor === undefined || anchor.blockId === null
-    ? { type: "unanchored" }
-    : { type: "text", blockId: anchor.blockId, quote: anchor.quote };
+  return anchor?.blockId
+    ? { type: "text", blockId: anchor.blockId, quote: anchor.quote }
+    : { type: "unanchored" };
 };

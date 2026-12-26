@@ -9,6 +9,7 @@ import {
   recordDocumentCommentMentions,
 } from "@/api/lib/entities/comments/document-mentions";
 import { startOwedWork } from "@/api/lib/idempotency/owed-work";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 /**
  * Whom a comment written in an open document names. They are told once a
@@ -22,6 +23,9 @@ const createDocumentCommentMentions = createSafeHandler(
     permissions: { entity: ["update"], comment: ["create"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "session_token_exchange" },
+    realtime: noResourceSetUpdates(
+      "Whom a comment names is kept with an unsaved draft nobody else reads; the saved version refreshes the document.",
+    ),
   } satisfies WorkspaceHandlerConfig,
   async function* ({ body, safeDb, session, user, workspaceId }) {
     const { owedSourceId } = yield* Result.await(
