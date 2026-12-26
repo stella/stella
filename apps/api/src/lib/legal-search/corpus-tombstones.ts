@@ -440,6 +440,9 @@ type CaseLawTombstoneWriterOptions = {
   reason: CorpusTombstoneReason;
 };
 
+// Four bound parameters per row stay well below Postgres's 65,535-parameter limit.
+const TOMBSTONE_WRITE_CHUNK_SIZE = 1000;
+
 /**
  * Tombstone the members and drop the pack references they were reachable
  * through, in one transaction: a location nothing may serve is no longer a
@@ -456,38 +459,58 @@ const writeCorpusTombstonesTx = async (
   if (entries.length === 0) {
     return;
   }
-  const locations = entries.map(({ location }) =>
-    formatCorpusLocation(location),
-  );
-  const packKeys = [
-    ...new Set(entries.map(({ location }) => location.packKey)),
-  ];
-  // audit: skip — erasure bookkeeping; the erasure itself is audited in
-  // case_law_index_jobs by its caller
-  await tx
-    .insert(caseLawCorpusTombstones)
-    .values(
-      entries.map(({ location, decisionId }) => ({
-        location: formatCorpusLocation(location),
-        packKey: location.packKey,
-        decisionId,
-        reason,
-      })),
-    )
-    .onConflictDoNothing();
-  const removed = await tx
-    .delete(caseLawCorpusPackRefs)
-    .where(
-      and(
-        // The pack index bounds the scan while the exact address limits the deletion.
-        inArray(caseLawCorpusPackRefs.packKey, packKeys),
-        inArray(caseLawCorpusPackRefs.location, locations),
-      ),
-    )
-    .returning({
-      decisionId: caseLawCorpusPackRefs.decisionId,
-      location: caseLawCorpusPackRefs.location,
-    });
+  const removed: { decisionId: SafeId<"caseLawDecision">; location: string }[] =
+    [];
+  const runChunked = async (
+    phase: "insert" | "delete",
+    start: number,
+  ): Promise<void> => {
+    if (start >= entries.length) {
+      return;
+    }
+    const chunk = entries.slice(start, start + TOMBSTONE_WRITE_CHUNK_SIZE);
+    if (phase === "insert") {
+      // audit: skip — erasure bookkeeping; the erasure itself is audited in
+      // case_law_index_jobs by its caller
+      await tx
+        .insert(caseLawCorpusTombstones)
+        .values(
+          chunk.map(({ location, decisionId }) => ({
+            location: formatCorpusLocation(location),
+            packKey: location.packKey,
+            decisionId,
+            reason,
+          })),
+        )
+        .onConflictDoNothing();
+    } else {
+      const locations = chunk.map(({ location }) =>
+        formatCorpusLocation(location),
+      );
+      const packKeys = [
+        ...new Set(chunk.map(({ location }) => location.packKey)),
+      ];
+      const chunkRemoved = await tx
+        .delete(caseLawCorpusPackRefs)
+        .where(
+          and(
+            // The pack index bounds the scan while the exact address limits the deletion.
+            inArray(caseLawCorpusPackRefs.packKey, packKeys),
+            inArray(caseLawCorpusPackRefs.location, locations),
+          ),
+        )
+        .returning({
+          decisionId: caseLawCorpusPackRefs.decisionId,
+          location: caseLawCorpusPackRefs.location,
+        });
+      for (const row of chunkRemoved) {
+        removed.push(row);
+      }
+    }
+    await runChunked(phase, start + TOMBSTONE_WRITE_CHUNK_SIZE);
+  };
+  await runChunked("insert", 0);
+  await runChunked("delete", 0);
   // An original can be named by several decisions, and a denial holds for all.
   const owners = new Map(
     entries.map(({ location, decisionId }) => [
