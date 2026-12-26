@@ -246,6 +246,10 @@ export const DIFF_SCOPED_STEPS = {
   ),
   "ci.yml:pr-heavy-gate#parser-version-guard: Check parser version guard":
     expands(PARSER_VERSIONS),
+  "ci.yml:pr-heavy-gate#Check changed shell, Swift and SQL sources":
+    diffComplete(
+      "The checks inspect each added or edited source in full, including renamed files.",
+    ),
   "ci.yml:pr-heavy-gate#dated-waiver-expiry: List files the change touches":
     operational("Lists the changed files for the waiver check."),
   "ci.yml:pr-heavy-gate#dated-waiver-expiry: Check dated waiver expiry on the current tree":
@@ -417,6 +421,10 @@ export const DIFF_SCOPED_STEPS = {
   ),
   "ci.yml:ci-quick-checks#parser-version-guard: Check parser version guard":
     expands(PARSER_VERSIONS),
+  "ci.yml:ci-quick-checks#Check changed shell, Swift and SQL sources":
+    diffComplete(
+      "The checks inspect each added or edited source in full, including renamed files.",
+    ),
   "ci.yml:ci-quick-checks#dated-waiver-expiry: List files the change touches":
     operational("Lists the changed files for the waiver check."),
   "ci.yml:ci-quick-checks#dated-waiver-expiry: Check dated waiver expiry on the current tree":
