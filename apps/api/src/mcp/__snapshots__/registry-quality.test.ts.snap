@@ -4915,6 +4915,10 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "format": "uuid",
           "description": "Update ID; omit to create"
         },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from read_contact or save_contact"
+        },
         "type": {
           "enum": [
             "person",
@@ -9044,7 +9048,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
-  "read_contact": "4ef06989f3ad72ad",
+  "read_contact": "16d55c04cfdb56f8",
   "read_content_across_matters": "48abc135201469e1",
   "read_document": "ccda871104330dfa",
   "read_document_review": "4ee39608990ff837",
@@ -9064,7 +9068,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "run_document_review": "c898ef02481a481d",
   "run_playbook": "2b88b16eb8d63576",
   "save_clause": "636b5bfc7ea2c39a",
-  "save_contact": "de7bdb96b3cac476",
+  "save_contact": "18fa83b830677745",
   "save_document": "88d484032e0d99be",
   "save_filled_template": "55757a58cc037713",
   "save_matter": "13b301051c1cb151",
@@ -14006,6 +14010,10 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "format": "uuid",
           "description": "Update ID; omit to create"
         },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from read_contact or save_contact"
+        },
         "type": {
           "enum": [
             "person",
@@ -17643,7 +17651,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
-  "read_contact": "4ef06989f3ad72ad",
+  "read_contact": "16d55c04cfdb56f8",
   "read_content_across_matters": "48abc135201469e1",
   "read_document": "ccda871104330dfa",
   "read_file_delivery_text": "ce7b471be8e91a2d",
@@ -17660,7 +17668,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "resolve_rate": "abbcf8f41f0fcd97",
   "run_playbook": "2b88b16eb8d63576",
   "save_clause": "636b5bfc7ea2c39a",
-  "save_contact": "de7bdb96b3cac476",
+  "save_contact": "18fa83b830677745",
   "save_document": "88d484032e0d99be",
   "save_filled_template": "55757a58cc037713",
   "save_matter": "13b301051c1cb151",
@@ -21735,7 +21743,7 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
-  "read_contact": "4ef06989f3ad72ad",
+  "read_contact": "16d55c04cfdb56f8",
   "read_content_across_matters": "48abc135201469e1",
   "read_document": "ccda871104330dfa",
   "read_guidance": "39b525e32b00af26",
