@@ -1,22 +1,19 @@
 import { useRef, useState } from "react";
-import type {
-  ComponentProps,
-  KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+import type { ComponentProps } from "react";
 import { flushSync } from "react-dom";
 
 import { useQuery } from "@tanstack/react-query";
 
 import {
-  personQuery,
-  takePersonListKey,
+  commentFieldActions,
+  EMPTY_COMMENT_FIELD,
+  readCommentField,
   withBody,
-  withPerson,
 } from "@stll/api-contract/comment-draft";
 import type { CommentContent } from "@stll/api-contract/comments";
 import { peopleMatching } from "@stll/api-contract/list-search";
 import type { FolioUIComponents } from "@stll/folio-react";
-import { useMountEffect } from "@stll/ui/effects";
+import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -24,7 +21,6 @@ import { Textarea } from "@stll/ui/textarea";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
 import { PeopleList } from "@/components/comments/people-list";
-import type { CommentPerson } from "@/components/comments/people-list";
 import { useDocumentComment } from "@/components/docx/document-comment-mentions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
@@ -55,11 +51,7 @@ export const DocumentCommentInput = ({
   const boxRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const field = useComposedRefs<HTMLTextAreaElement>(fieldRef, inputRef);
-  const [held, setHeld] = useState<CommentContent>({ body: "", mentions: [] });
-  const [caret, setCaret] = useState(0);
-  const [active, setActive] = useState(0);
-  /** The `@` whose list was put away with Escape. */
-  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const [state, setState] = useState(EMPTY_COMMENT_FIELD);
 
   // A comment put away takes along whom it named.
   useMountEffect(() => {
@@ -69,10 +61,7 @@ export const DocumentCommentInput = ({
     };
   });
 
-  // The editor owns the text; a change it made itself moves the names along.
-  const draft = held.body === value ? held : withBody(held, value, undefined);
-  const typed = personQuery(draft, caret);
-  const asked = typed?.start === dismissedAt ? null : typed;
+  const { asked, draft } = readCommentField(state, value);
 
   const view = queryView(
     useQuery(
@@ -86,47 +75,27 @@ export const DocumentCommentInput = ({
   const people = view.type === "items" ? view.items.people : [];
   const shown = asked === null ? [] : peopleMatching(people, asked.query);
 
-  const write = (next: CommentContent, nextCaret: number) => {
+  const keep = useLatestCallback((next: CommentContent) => {
     draftsRef.current.set(kind, next);
-    setHeld(next);
-    setCaret(nextCaret);
-    setActive(0);
-    setDismissedAt(null);
     onChange(next.body);
-  };
-
-  const choose = (person: CommentPerson) => {
-    if (asked === null) {
-      return;
-    }
-    const chosen = withPerson(draft, asked, person);
-    // The caret can only follow the name once the field holds it.
-    flushSync(() => write(chosen.draft, chosen.caret));
-    fieldRef.current?.focus({ preventScroll: true });
-    fieldRef.current?.setSelectionRange(chosen.caret, chosen.caret);
-  };
-
-  /** Whether the open list took the key. */
-  const pickerKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>) =>
-    asked !== null &&
-    !event.nativeEvent.isComposing &&
-    takePersonListKey({
-      active,
-      key: event.key,
-      onChoose: choose,
-      onClose: () => {
-        setDismissedAt(asked.start);
-      },
-      onMark: setActive,
-      pending: view.type === "pending",
-      shiftKey: event.shiftKey,
-      shown,
-    });
+  });
+  const readField = useLatestCallback(() => fieldRef.current);
+  const { choose, takeKey, write } = commentFieldActions({
+    active: state.active,
+    asked,
+    draft,
+    flush: flushSync,
+    onWrite: keep,
+    pending: view.type === "pending",
+    readField,
+    setState,
+    shown,
+  });
 
   const peopleList =
     asked === null ? null : (
       <PeopleList
-        activeId={shown.at(active)?.userId}
+        activeId={shown.at(state.active)?.userId}
         onChoose={choose}
         people={people}
         shown={shown}
@@ -146,14 +115,14 @@ export const DocumentCommentInput = ({
           )
         }
         onKeyDown={(event) => {
-          if (pickerKey(event)) {
-            event.preventDefault();
-            event.stopPropagation();
-            return;
+          if (!takeKey(event)) {
+            onKeyDown(event);
           }
-          onKeyDown(event);
         }}
-        onSelect={({ currentTarget }) => setCaret(currentTarget.selectionEnd)}
+        onSelect={({ currentTarget }) => {
+          const caret = currentTarget.selectionEnd;
+          setState((current) => ({ ...current, caret }));
+        }}
         placeholder={placeholder}
         ref={field}
         rows={kind === "comment" ? 3 : 1}
@@ -170,7 +139,10 @@ export const DocumentCommentInput = ({
         <Popover
           onOpenChange={(open) => {
             if (!open) {
-              setDismissedAt(asked.start);
+              setState((current) => ({
+                ...current,
+                dismissedAt: asked.start,
+              }));
             }
           }}
           open

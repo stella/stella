@@ -1,19 +1,14 @@
 import { createContext, use, useRef, useState } from "react";
-import type {
-  ComponentProps,
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  RefObject,
-} from "react";
+import type { ComponentProps, CSSProperties, RefObject } from "react";
 import { flushSync } from "react-dom";
 
 import { panic } from "better-result";
 
 import {
-  personQuery,
-  takePersonListKey,
+  commentFieldActions,
+  EMPTY_COMMENT_FIELD,
+  readCommentField,
   withBody,
-  withPerson,
 } from "@stll/api-contract/comment-draft";
 import type { CommentContent } from "@stll/api-contract/comments";
 import { peopleMatching } from "@stll/api-contract/list-search";
@@ -93,15 +88,8 @@ export const CommentInput = ({
     fieldRef.current = node;
     inputRef(node);
   });
-  const [held, setHeld] = useState<CommentContent>({ body: "", mentions: [] });
-  const [caret, setCaret] = useState(0);
-  const [active, setActive] = useState(0);
-  /** The `@` whose list was put away with Escape. */
-  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
-  // The editor owns the text; a change it made itself moves the names along.
-  const draft = held.body === value ? held : withBody(held, value, undefined);
-  const typed = personQuery(draft, caret);
-  const asked = typed?.start === dismissedAt ? null : typed;
+  const [state, setState] = useState(EMPTY_COMMENT_FIELD);
+  const { asked, draft } = readCommentField(state, value);
   const { load, retry } = usePeople(asked !== null);
   const shown =
     asked === null || load.type !== "people"
@@ -116,44 +104,22 @@ export const CommentInput = ({
     };
   });
 
-  const write = (next: CommentContent, nextCaret: number) => {
+  const keep = useLatestCallback((next: CommentContent) => {
     draftsRef.current.set(kind, next);
-    setHeld(next);
-    setCaret(nextCaret);
-    setActive(0);
-    setDismissedAt(null);
     onChange(next.body);
-  };
-
-  const choose = (person: CommentPerson) => {
-    if (asked === null) {
-      return;
-    }
-    const chosen = withPerson(draft, asked, person);
-    // The caret can only follow the name once the field holds it.
-    flushSync(() => {
-      write(chosen.draft, chosen.caret);
-    });
-    fieldRef.current?.focus({ preventScroll: true });
-    fieldRef.current?.setSelectionRange(chosen.caret, chosen.caret);
-  };
-
-  /** Whether the open list took the key of an attached keyboard. */
-  const pickerKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>) =>
-    asked !== null &&
-    !event.nativeEvent.isComposing &&
-    takePersonListKey({
-      active,
-      key: event.key,
-      onChoose: choose,
-      onClose: () => {
-        setDismissedAt(asked.start);
-      },
-      onMark: setActive,
-      pending: load.type === "loading",
-      shiftKey: event.shiftKey,
-      shown,
-    });
+  });
+  const readField = useLatestCallback(() => fieldRef.current);
+  const { choose, takeKey, write } = commentFieldActions({
+    active: state.active,
+    asked,
+    draft,
+    flush: flushSync,
+    onWrite: keep,
+    pending: load.type === "loading",
+    readField,
+    setState,
+    shown,
+  });
 
   return (
     <div>
@@ -167,15 +133,13 @@ export const CommentInput = ({
           );
         }}
         onKeyDown={(event) => {
-          if (pickerKey(event)) {
-            event.preventDefault();
-            event.stopPropagation();
-            return;
+          if (!takeKey(event)) {
+            onKeyDown(event);
           }
-          onKeyDown(event);
         }}
         onSelect={({ currentTarget }) => {
-          setCaret(currentTarget.selectionEnd);
+          const caret = currentTarget.selectionEnd;
+          setState((current) => ({ ...current, caret }));
         }}
         placeholder={placeholder}
         ref={attach}
@@ -185,7 +149,7 @@ export const CommentInput = ({
       />
       {asked === null ? null : (
         <PeopleRows
-          activeId={shown.at(active)?.userId}
+          activeId={shown.at(state.active)?.userId}
           load={load}
           onChoose={choose}
           onRetry={retry}
