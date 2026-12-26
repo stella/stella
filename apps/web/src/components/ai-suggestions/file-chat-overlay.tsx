@@ -980,8 +980,6 @@ const FileChatOverlayInner = ({
             ? docxEditRepresentationForSelection(selection)
             : undefined;
         };
-  // Filled once the chat, and with it the editor bridge, is set up below.
-  const runDocumentCallRef = useRef<((value: unknown) => void) | null>(null);
   const chatThreadContext = {
     allowMissingThread: true,
     getContextMatterIds,
@@ -1002,9 +1000,6 @@ const FileChatOverlayInner = ({
           getDocxSuggestionSurface: () => DOCX_SUGGESTION_SURFACE.fileOverlay,
         }
       : {}),
-    onLocalRunDocumentCall: (value: unknown) => {
-      runDocumentCallRef.current?.(value);
-    },
     ...(getEditApplyMode === undefined
       ? {}
       : { getEditApplyMode, getDocxEditRepresentation }),
@@ -1316,7 +1311,11 @@ const FileChatOverlayInner = ({
   });
 
   const runSuggestChanges = useLatestCallback(
-    (input: SuggestChangesInput, caller: SuggestChangesCaller) =>
+    (
+      input: SuggestChangesInput,
+      caller: SuggestChangesCaller,
+      threadId: ChatThreadId,
+    ) =>
       makeSuggestChanges({
         barEntityId,
         caller,
@@ -1334,24 +1333,21 @@ const FileChatOverlayInner = ({
                 queryClient,
                 workspaceId,
                 entityId: activeFile.entityId,
-                chatThreadId,
+                chatThreadId: threadId,
               },
       }),
   );
-  const onRunDocumentCall = useRunDocumentCalls({
+  useRunDocumentCalls({
     activeFile: savedFile,
     chatThreadId: threadRef.threadId,
     editState:
       docxEditSafety === "checking" ? "checking" : activeDocxEditModeState.type,
     editorReady,
     hasEditor: () => Boolean(docxEditorRef?.current),
-    runSuggestChanges: (input) =>
-      runSuggestChanges(input, SUGGEST_CHANGES_CALLER.run),
+    runSuggestChanges: (input, threadId) =>
+      runSuggestChanges(input, SUGGEST_CHANGES_CALLER.run, threadId),
     workspaceId,
   });
-  useLayoutSyncEffect(() => {
-    runDocumentCallRef.current = onRunDocumentCall;
-  }, [onRunDocumentCall]);
 
   // Latest approval-requested/responded tool-call part matching the given
   // approval id and tool name (newest message first). Used to recover the
@@ -1584,6 +1580,7 @@ const FileChatOverlayInner = ({
             ({ output } = runSuggestChanges(
               part.input,
               SUGGEST_CHANGES_CALLER.cloud,
+              chatThreadId,
             ));
             outputCache?.set(part.id, output);
           }

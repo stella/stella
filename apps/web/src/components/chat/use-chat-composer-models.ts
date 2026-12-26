@@ -85,9 +85,9 @@ import { toSafeId } from "@/lib/safe-id";
 type StoredChatModels = {
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
-  runTarget?: ChatRunTarget | undefined;
+  runTarget: ChatRunTarget;
   /** Whether that is the chat's own, or where the server starts it. */
-  runTargetSource?: ChatRunTargetSource | undefined;
+  runTargetSource: ChatRunTargetSource;
   /** The member's last choice, which that start was decided on. */
   lastRunOn?: ChatLastRunOn | null | undefined;
 };
@@ -267,9 +267,6 @@ const startAfterRead = ({
   }
   if (start.type === "decided") {
     return start;
-  }
-  if (runTarget === undefined || runTargetSource === undefined) {
-    return { type: "stored" };
   }
   return decidedStart({ lastRunOn, runTarget, runTargetSource });
 };

@@ -5,10 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
 import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-request";
-import {
-  CHAT_CLOUD_RUN_TARGET,
-  CHAT_LOCAL_RUN_REFUSAL,
-} from "@stll/api-contract/chat-run-target";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { isOwnKey } from "@stll/api-contract/own-key";
 import { maxOf } from "@stll/collections";
 
@@ -1170,7 +1167,7 @@ export const acquireChatRuntime = ({
     // The cached read holds it: a pick writes it there once it is stored
     // (`applyChatModelChange`), without a read that would rebuild the runtime.
     threadRunTarget: {
-      read: () => latestRead().runTarget ?? CHAT_CLOUD_RUN_TARGET,
+      read: () => latestRead().runTarget,
       keep: (runTarget) => {
         queryClient.setQueryData(
           threadQueryKey,

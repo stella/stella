@@ -5,6 +5,12 @@ import { eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
+  CHAT_CLOUD_RUN_TARGET,
+  chatCloudRunTarget,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
+
+import {
   chatMessages,
   chatThreads,
   fileChatThreads,
@@ -14,8 +20,15 @@ import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  NO_STORED_CHAT_RUN_TARGET,
+  storedChatRunTarget,
+} from "@/api/lib/chat/run-target";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+} from "@/api/tests/helpers/handler-context";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -32,6 +45,7 @@ import {
   createFileChatThread,
   loadResolvedThreadMessagePage,
 } from "./file-thread-shared";
+import readFileThread from "./read-file-thread";
 import resolveFileThread from "./resolve-file-thread";
 
 let testDb: TestDatabase;
@@ -236,17 +250,20 @@ test("a file thread's page reports an anonymized turn stored after the thread wa
     const page = await scopedDb(async (tx) =>
       loadResolvedThreadMessagePage({
         tx: testTransaction(tx),
-        threadId,
         userId: ids.userA1,
         organizationId: ids.orgA,
         orgAIConfig: null,
         webSearchAvailable: false,
-        chatModel: null,
-        chatReasoningEffort: null,
-        contextMatterIds: [],
-        // As the thread was read, before the turn was stored.
-        usedAnonymization: false,
-        webSearchEnabled: false,
+        thread: {
+          id: threadId,
+          chatModel: null,
+          chatReasoningEffort: null,
+          ...NO_STORED_CHAT_RUN_TARGET,
+          contextMatterIds: [],
+          // As the thread was read, before the turn was stored.
+          usedAnonymization: false,
+          webSearchEnabled: false,
+        },
       }),
     );
 
@@ -256,6 +273,114 @@ test("a file thread's page reports an anonymized turn stored after the thread wa
     await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
   }
 });
+
+const ON_COMPUTER: ChatRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+};
+
+test.each([
+  {
+    name: "the computer its member chose",
+    stored: ON_COMPUTER,
+    messages: 0,
+    page: { runTarget: ON_COMPUTER, runTargetSource: "chat" },
+  },
+  {
+    name: "the computer its answers ran on",
+    stored: ON_COMPUTER,
+    messages: 1,
+    page: {
+      runTarget: ON_COMPUTER,
+      runTargetSource: "chat",
+      context: { source: "harness", reported: null },
+    },
+  },
+  {
+    name: "the cloud its member chose",
+    stored: chatCloudRunTarget("ask"),
+    messages: 0,
+    page: { runTarget: CHAT_CLOUD_RUN_TARGET, runTargetSource: "chat" },
+  },
+  {
+    name: "the cloud, as a start, while nobody chose",
+    stored: null,
+    messages: 0,
+    page: { runTarget: CHAT_CLOUD_RUN_TARGET, runTargetSource: "available" },
+  },
+  {
+    name: "the cloud its messages ran in",
+    stored: null,
+    messages: 1,
+    page: { runTarget: CHAT_CLOUD_RUN_TARGET, runTargetSource: "chat" },
+  },
+])(
+  "both reads of a file's chat name $name",
+  async ({ messages, page, stored }) => {
+    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      title: "agreement-a.docx",
+      workspaceId: ids.wsA1,
+      dataWorkspaceIds: [ids.wsA1],
+      ...(stored === null
+        ? NO_STORED_CHAT_RUN_TARGET
+        : storedChatRunTarget(stored)),
+    });
+    await testDb.insert(fileChatThreads).values({
+      id: toSafeId<"fileChatThread">(Bun.randomUUIDv7()),
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+      entityId: ids.entityA1,
+      fieldId: ids.fileFieldA1,
+      chatThreadId: threadId,
+    });
+    const file = { entityId: ids.entityA1, fieldId: ids.fileFieldA1 };
+    const context = {
+      safeDb: createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+      scopedDb: createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      workspaceId: ids.wsA1,
+    };
+    try {
+      if (messages > 0) {
+        await testDb.insert(chatMessages).values({
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          threadId,
+          userId: ids.userA1,
+          workspaceId: ids.wsA1,
+          role: "assistant",
+          content: toPersistedChatMessageContentV3({
+            data: [{ type: "text" as const, content: "It binds the lessee." }],
+          }),
+        });
+      }
+      const read = await readFileThread.handler(
+        createTestHandlerContext<Parameters<typeof readFileThread.handler>[0]>({
+          ...context,
+          audit: NO_AUDIT,
+          query: file,
+        }),
+      );
+      const resolved = await resolveFileThread.handler(
+        createTestHandlerContext<
+          Parameters<typeof resolveFileThread.handler>[0]
+        >({ ...context, audit: async () => undefined, body: file }),
+      );
+      expect(read).toMatchObject({ threadId, ...page });
+      expect(resolved).toMatchObject({ threadId, ...page });
+    } finally {
+      await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+    }
+  },
+);
 
 describe("file-thread materialization with an occupied draft id", () => {
   test("adopts a same-owner placeholder and maps it", async () => {

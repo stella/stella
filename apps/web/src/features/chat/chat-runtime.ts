@@ -201,6 +201,7 @@ import {
   findChatRequestError,
   normalizeChatStreamError,
 } from "./chat-request-error";
+import { announceRunDocumentCall } from "./local-run-document-calls";
 
 type ChatToolScope = typeof SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE;
 
@@ -1942,10 +1943,7 @@ export const createChatRuntime = ({
         return;
       }
       if (name === CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT) {
-        // For the surface on the page now, as a queued message reads it: the
-        // one the turn started from may be gone, and the call names its own
-        // document.
-        readContext("queued").onLocalRunDocumentCall?.(value);
+        announceRunDocumentCall(key.threadId, value);
         return;
       }
       if (name !== CHAT_LOCAL_RUN_COMPUTER_EVENT) {

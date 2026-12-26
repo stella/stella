@@ -6,8 +6,8 @@ import {
 } from "@stll/api-contract/chat-run-target";
 
 type NewChatRunTargetOptions = {
-  runTarget?: ChatRunTarget | undefined;
-  runTargetSource?: ChatRunTargetSource | undefined;
+  runTarget: ChatRunTarget;
+  runTargetSource: ChatRunTargetSource;
   anonymized: boolean;
 };
 
@@ -21,11 +21,7 @@ export const newChatRunTarget = ({
   runTargetSource,
   anonymized,
 }: NewChatRunTargetOptions): ChatRunTarget | null => {
-  if (
-    runTarget === undefined ||
-    runTargetSource === undefined ||
-    runTargetSource === CHAT_RUN_TARGET_SOURCE.chat
-  ) {
+  if (runTargetSource === CHAT_RUN_TARGET_SOURCE.chat) {
     return null;
   }
   return newChatStartTarget({ anonymized, start: runTarget });

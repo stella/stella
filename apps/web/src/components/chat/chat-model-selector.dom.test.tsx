@@ -149,8 +149,9 @@ const renderChips = (
   }: {
     /** The chat is not ready for a pick yet. */
     disabled?: boolean;
-    /** Whether the member may run turns on a computer. */
-    localAgents?: "enabled" | "hidden";
+    /** Whether the member may run turns on a computer; `unread`: the
+     *  settings that say so cannot be read. */
+    localAgents?: "enabled" | "hidden" | "unread";
     /** `cloud_only`: a chat about a file only stella's models can work on. */
     offers?: "choice" | "cloud_only";
     state?: StoredChoiceState;
@@ -159,13 +160,15 @@ const renderChips = (
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  queryClient.setQueryData(
-    organizationSettingsOptions({
-      organizationId: ORGANIZATION_ID,
-      userId: MEMBER.id,
-    }).queryKey,
-    localAgentsSettings(localAgents),
-  );
+  if (localAgents !== "unread") {
+    queryClient.setQueryData(
+      organizationSettingsOptions({
+        organizationId: ORGANIZATION_ID,
+        userId: MEMBER.id,
+      }).queryKey,
+      localAgentsSettings(localAgents),
+    );
+  }
   if (readiness !== "unreadable") {
     queryClient.setQueryData(
       localRunnersOptions(ORGANIZATION_ID).queryKey,
@@ -303,13 +306,19 @@ test.each([
   },
 );
 
-/** Counts the reads of the member's computers; each answers `READINESS`. */
+/**
+ * Counts the reads of the member's computers; each answers `READINESS`. The
+ * organization's settings cannot be read.
+ */
 const countRunnerReads = () => {
   const served = globalThis.fetch;
   const reads: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       const { pathname } = new URL(new Request(input, init).url);
+      if (pathname.endsWith("/organization-settings")) {
+        return Response.json({ message: "unavailable" }, { status: 503 });
+      }
       if (!pathname.endsWith("/chat/local-runners")) {
         return await served(input, init);
       }
@@ -331,8 +340,10 @@ test.each([
   ["cloud_only", "hidden", 0],
   ["choice", "enabled", 1],
   ["choice", "hidden", 0],
+  ["cloud_only", "unread", 1],
+  ["choice", "unread", 1],
 ] as const)(
-  "a chat in the cloud (%s) reads the member's computers only for one who may use them: %s",
+  "a chat in the cloud (%s) reads the member's computers unless the member is known not to use them: %s",
   async (offers, localAgents, expected) => {
     const { reads, restore } = countRunnerReads();
     try {

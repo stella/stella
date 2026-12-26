@@ -12,6 +12,8 @@ import {
   chatLocalRunDocumentCallEventSchema,
 } from "@stll/api-contract/chat-local-run-document-call";
 
+import type { ChatThreadId } from "@/lib/chat-thread-ref";
+
 /** What the page shows when a run asks for a change to its document. */
 export type ShownRunDocument =
   | { type: "editable" }
@@ -30,26 +32,38 @@ export type SuggestChangesRun = {
   stored: Promise<readonly string[]>;
 };
 
+/** A call, and the thread whose run made it: the page may show another later. */
+export type RunDocumentCallRef = { callId: string; threadId: ChatThreadId };
+
 type HeardCall = {
+  threadId: ChatThreadId;
   document: ChatLocalRunDocument;
   /** When its event last came. */
   heardAtMs: number;
 };
 
 type RunDocumentCallsOptions = {
-  shown: (document: ChatLocalRunDocument) => ShownRunDocument;
+  /** What the page shows of the document, beside that thread. */
+  shown: (
+    document: ChatLocalRunDocument,
+    threadId: ChatThreadId,
+  ) => ShownRunDocument;
   /** Null when the server could not be asked, so that asking again may help. */
   claim: (
-    callId: string,
+    call: RunDocumentCallRef,
     request: ChatLocalRunDocumentCallClaimRequest,
   ) => Promise<ChatLocalRunDocumentCallClaimOutcome | null>;
   /** Whether the server is done with the call; false when it was not reached. */
   answer: (
-    callId: string,
+    call: RunDocumentCallRef,
     request: ChatLocalRunDocumentCallAnswerRequest,
   ) => Promise<boolean>;
   /** Makes one call in the live editor, as a cloud chat's call is made. */
-  run: (toolName: string, input: Record<string, unknown>) => SuggestChangesRun;
+  run: (
+    toolName: string,
+    input: Record<string, unknown>,
+    threadId: ChatThreadId,
+  ) => SuggestChangesRun;
   createId: () => string;
   nowMs: () => number;
   wait: (ms: number) => Promise<void>;
@@ -101,12 +115,12 @@ export const createRunDocumentCalls = ({
 
   /** Null when the server was out of reach for as long as a claim may take. */
   const claimCall = async (
-    callId: string,
+    call: RunDocumentCallRef,
     request: ChatLocalRunDocumentCallClaimRequest,
     deadlineMs: number,
   ) => {
     for (let failures = 1; ; failures += 1) {
-      const outcome = await claim(callId, request);
+      const outcome = await claim(call, request);
       const delay = retryDelayMs(failures);
       if (outcome !== null || nowMs() + delay >= deadlineMs) {
         return outcome;
@@ -116,14 +130,15 @@ export const createRunDocumentCalls = ({
   };
 
   const make = async (callId: string, heard: HeardCall) => {
-    const { document } = heard;
+    const { document, threadId } = heard;
+    const call = { callId, threadId };
     // Fixed before the first try, so it ends before the server gives the call
     // up as left behind, whichever try the server took.
     const deadlineMs = nowMs() + CHAT_LOCAL_RUN_DOCUMENT_CALL_PLACE_MS;
     // The claim id makes a repeat of a claim whose answer was lost the same.
     const claimId = createId();
     const outcome = await claimCall(
-      callId,
+      call,
       { type: "claim", claimId, document },
       deadlineMs,
     );
@@ -139,8 +154,8 @@ export const createRunDocumentCalls = ({
       if (nowMs() >= deadlineMs) {
         return notMade(TOO_LATE);
       }
-      return shown(document).type === "editable"
-        ? run(outcome.toolName, outcome.input)
+      return shown(document, threadId).type === "editable"
+        ? run(outcome.toolName, outcome.input, threadId)
         : notMade(DOCUMENT_LEFT);
     };
     const { output, stored } = place();
@@ -149,7 +164,7 @@ export const createRunDocumentCalls = ({
       result: output,
       suggestionIds: [...(await stored)],
     };
-    for (let failures = 1; !(await answer(callId, request)); failures += 1) {
+    for (let failures = 1; !(await answer(call, request)); failures += 1) {
       if (failures >= ANSWER_TRIES) {
         return;
       }
@@ -161,7 +176,7 @@ export const createRunDocumentCalls = ({
     if (settled.has(callId)) {
       return;
     }
-    const state = shown(heard.document);
+    const state = shown(heard.document, heard.threadId);
     switch (state.type) {
       case "none":
       case "opening":
@@ -169,7 +184,10 @@ export const createRunDocumentCalls = ({
         return;
       case "refused":
         waiting.set(callId, heard);
-        await claim(callId, { type: "decline", reason: state.reason });
+        await claim(
+          { callId, threadId: heard.threadId },
+          { type: "decline", reason: state.reason },
+        );
         return;
       case "editable":
         waiting.delete(callId);
@@ -183,11 +201,12 @@ export const createRunDocumentCalls = ({
   };
 
   return {
-    /** For the value of a `CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT`. */
-    onEvent: async (value: unknown): Promise<void> => {
+    /** For the value of a `CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT` of a thread. */
+    onEvent: async (threadId: ChatThreadId, value: unknown): Promise<void> => {
       const event = v.safeParse(chatLocalRunDocumentCallEventSchema, value);
       if (event.success) {
         await take(event.output.callId, {
+          threadId,
           document: event.output.document,
           heardAtMs: nowMs(),
         });

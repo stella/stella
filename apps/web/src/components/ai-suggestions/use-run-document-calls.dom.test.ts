@@ -5,7 +5,8 @@ import {
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
 
-import { toChatThreadId } from "@/lib/chat-thread-ref";
+import { announceRunDocumentCall } from "@/features/chat/local-run-document-calls";
+import { type ChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
 
 registerDomEnvironment({ url: "http://localhost:3000/document" });
 
@@ -23,31 +24,42 @@ const DOCUMENT = {
   entityId: "018f0000-0000-7000-8000-000000000002",
   fileFieldId: "018f0000-0000-7000-8000-000000000003",
 };
+const THREAD = toChatThreadId("018f0000-0000-7000-8000-0000000000c1");
+const NEW_THREAD = toChatThreadId("018f0000-0000-7000-8000-0000000000c2");
 const CALL = {
   callId: "018f0000-0000-7000-8000-0000000000a1",
   document: DOCUMENT,
 };
 type EditState = Parameters<typeof useRunDocumentCalls>[0]["editState"];
+type PageProps = { editState: EditState; threadId?: ChatThreadId };
 
 /** The page beside the chat, and every request it makes about the call. */
 const openPage = (
   initial: EditState,
   claimStatusOf: (callId: string) => number = () => 200,
+  /** Holds each claim's answer until it settles. */
+  claimHeld: Promise<void> = Promise.resolve(),
 ) => {
-  const requests: { callId: string; path: string; body: unknown }[] = [];
+  const requests: {
+    callId: string;
+    path: string;
+    threadId: string | undefined;
+    body: unknown;
+  }[] = [];
   let edits = 0;
   const fetch = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (...[input, init]: Parameters<typeof globalThis.fetch>) => {
         const request = new Request(input, init);
-        const [callId = "", path = ""] = new URL(request.url).pathname
-          .split("/")
-          .slice(-2);
+        const segments = new URL(request.url).pathname.split("/");
+        const [callId = "", path = ""] = segments.slice(-2);
+        const threadId = segments.at(-4);
         const body: unknown = await request.json();
-        requests.push({ callId, path, body });
+        requests.push({ callId, path, threadId, body });
         if (path !== "claim") {
           return Response.json({});
         }
+        await claimHeld;
         const claimStatus = claimStatusOf(callId);
         return claimStatus === 200
           ? Response.json({
@@ -62,11 +74,12 @@ const openPage = (
       { preconnect: () => undefined },
     ),
   );
+  const initialProps: PageProps = { editState: initial };
   const hook = renderHook(
-    ({ editState }: { editState: EditState }) =>
+    ({ editState, threadId = THREAD }: PageProps) =>
       useRunDocumentCalls({
         activeFile: DOCUMENT,
-        chatThreadId: toChatThreadId("018f0000-0000-7000-8000-0000000000c1"),
+        chatThreadId: threadId,
         editState,
         editorReady: true,
         hasEditor: () => true,
@@ -79,7 +92,7 @@ const openPage = (
         },
         workspaceId: DOCUMENT.workspaceId,
       }),
-    { initialProps: { editState: initial } },
+    { initialProps },
   );
   return {
     editCount: () => edits,
@@ -96,7 +109,7 @@ test("a page still checking whether the document can be edited says nothing, and
   const { editCount, hook, paths, requests, restore } = openPage("checking");
   try {
     await act(async () => {
-      hook.result.current(CALL);
+      announceRunDocumentCall(THREAD, CALL);
       await Promise.resolve();
     });
     expect(requests).toEqual([]);
@@ -112,7 +125,7 @@ test("a page where the document can only be read declines, and makes the change 
   const { editCount, hook, paths, requests, restore } = openPage("unavailable");
   try {
     await act(async () => {
-      hook.result.current(CALL);
+      announceRunDocumentCall(THREAD, CALL);
       await Promise.resolve();
     });
     await waitFor(() => expect(requests).toHaveLength(1));
@@ -132,20 +145,59 @@ test("a page where the document can only be read declines, and makes the change 
 test("a call the server no longer has is asked for once, and one it could not answer for again", async () => {
   const GONE = CALL.callId;
   const UNANSWERED = "018f0000-0000-7000-8000-0000000000a2";
-  const { hook, requests, restore } = openPage("selectable", (callId) =>
+  const { requests, restore } = openPage("selectable", (callId) =>
     callId === GONE ? 404 : 503,
   );
   const asked = (callId: string) =>
     requests.filter((request) => request.callId === callId).length;
   try {
     await act(async () => {
-      hook.result.current(CALL);
-      hook.result.current({ ...CALL, callId: UNANSWERED });
+      announceRunDocumentCall(THREAD, CALL);
+      announceRunDocumentCall(THREAD, { ...CALL, callId: UNANSWERED });
       await Promise.resolve();
     });
     // Both would pause for the same time, the gone one first.
     await waitFor(() => expect(asked(UNANSWERED)).toBe(2));
     expect(asked(GONE)).toBe(1);
+  } finally {
+    restore();
+  }
+});
+
+test("a call answers the thread that made it, and changes nothing once the page shows a new one", async () => {
+  const held = Promise.withResolvers<undefined>();
+  const { editCount, hook, paths, requests, restore } = openPage(
+    "selectable",
+    () => 200,
+    held.promise,
+  );
+  try {
+    await act(async () => {
+      announceRunDocumentCall(THREAD, CALL);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(paths()).toEqual(["claim"]));
+    hook.rerender({ editState: "selectable", threadId: NEW_THREAD });
+    held.resolve(undefined);
+    await waitFor(() => expect(paths()).toEqual(["claim", "answer"]));
+    expect(editCount()).toBe(0);
+    expect(requests.map(({ threadId }) => threadId)).toEqual([THREAD, THREAD]);
+    expect(requests.at(-1)?.body).toMatchObject({
+      result: { ok: false },
+      suggestionIds: [],
+    });
+  } finally {
+    restore();
+  }
+});
+
+test("a page that closed hears no further call", async () => {
+  const { hook, requests, restore } = openPage("selectable");
+  try {
+    hook.unmount();
+    announceRunDocumentCall(THREAD, CALL);
+    await Promise.resolve();
+    expect(requests).toEqual([]);
   } finally {
     restore();
   }

@@ -2,7 +2,13 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
-import type { ChatContextEstimate } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  CHAT_RUN_TARGET_SOURCE,
+  type ChatContextUsage,
+  type ChatRunTarget,
+  type ChatRunTargetSource,
+} from "@stll/api-contract/chat-run-target";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -47,6 +53,11 @@ import {
   resolveEffectiveChatModelId,
 } from "@/api/lib/chat-model-selection";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
+import {
+  chatRunTargetOf,
+  hasStoredRunTarget,
+  localRunContextUsage,
+} from "@/api/lib/chat/run-target";
 import { headOf } from "@/api/lib/chat/text-head";
 import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
 import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
@@ -75,20 +86,6 @@ const unwrapTxRead = <T>(result: Result<T, SafeDbError>): T =>
     : result.value;
 
 /**
- * Thread columns needed to load its initial message page. Fetched inline
- * alongside the thread-identity lookups (a join / widened select, not a
- * separate query) so resolving a message page never costs more than the
- * lookup that would have run anyway.
- */
-type ThreadMetadata = {
-  chatModel: string | null;
-  chatReasoningEffort: ReasoningEffort | null;
-  contextMatterIds: SafeId<"workspace">[];
-  usedAnonymization: boolean;
-  webSearchEnabled: boolean;
-};
-
-/**
  * Same shape `GET /chat/threads/:id/messages` returns for its initial page
  * (see `messages/list.ts`), including `webSearchAvailable`: resolved once per
  * transaction by `loadWebSearchAvailable` below (mirroring
@@ -109,8 +106,20 @@ export type FileThreadMessagePage = {
   webSearchEnabled: boolean;
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
-  context: ChatContextEstimate | null;
+  /** Where the next turn runs, and whether that is the chat's own. */
+  runTarget: ChatRunTarget;
+  runTargetSource: ChatRunTargetSource;
+  context: ChatContextUsage | null;
 };
+
+/** Where a file's chat starts while nobody chose a place for it. */
+const FILE_CHAT_START = {
+  runTarget: CHAT_CLOUD_RUN_TARGET,
+  runTargetSource: CHAT_RUN_TARGET_SOURCE.available,
+} as const satisfies Pick<
+  FileThreadMessagePage,
+  "runTarget" | "runTargetSource"
+>;
 
 /** The message page for a thread that does not exist yet (or was created in
  *  this same tx and so cannot have messages). */
@@ -128,6 +137,7 @@ export const emptyMessagePage = (
   webSearchEnabled: false,
   model: null,
   reasoningEffort: null,
+  ...FILE_CHAT_START,
   context: null,
 });
 
@@ -172,9 +182,10 @@ export const loadWebSearchAvailable = async (
   });
 };
 
-type LoadResolvedThreadMessagePageArgs = ThreadMetadata & {
+type LoadResolvedThreadMessagePageArgs = {
   tx: Transaction;
-  threadId: SafeId<"chatThread">;
+  /** The thread as the lookup read it, so the page costs no second read. */
+  thread: FileThreadMetadata;
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
@@ -192,17 +203,20 @@ type LoadResolvedThreadMessagePageArgs = ThreadMetadata & {
  */
 export const loadResolvedThreadMessagePage = async ({
   tx,
-  threadId,
+  thread,
   userId,
   organizationId,
   orgAIConfig,
-  contextMatterIds,
-  chatModel,
-  chatReasoningEffort,
-  usedAnonymization,
   webSearchAvailable,
-  webSearchEnabled,
 }: LoadResolvedThreadMessagePageArgs): Promise<FileThreadMessagePage> => {
+  const {
+    chatModel,
+    chatReasoningEffort,
+    contextMatterIds,
+    id: threadId,
+    usedAnonymization,
+    webSearchEnabled,
+  } = thread;
   const page = unwrapTxRead(
     await loadChatMessagePage({ tx, threadId, userId }),
   );
@@ -259,7 +273,8 @@ export const loadResolvedThreadMessagePage = async ({
     organizationId,
     modelTier: await readManagedModelTierOnTx(tx, organizationId),
   });
-  const context: ChatContextEstimate | null = hasContext
+  const runTarget = chatRunTargetOf(thread);
+  const estimate = hasContext
     ? computeThreadContextUsage({
         messages: windowedMessages.map((message) => ({
           id: message.id,
@@ -279,6 +294,13 @@ export const loadResolvedThreadMessagePage = async ({
           : null,
       })
     : null;
+  const context: ChatContextUsage | null =
+    localRunContextUsage({
+      target: runTarget,
+      messages: windowedMessages.map((message) =>
+        chatMessageFromPersisted(message),
+      ),
+    }) ?? estimate;
 
   return {
     activeTurnId: page.activeTurnId,
@@ -297,6 +319,9 @@ export const loadResolvedThreadMessagePage = async ({
     webSearchAvailable,
     webSearchEnabled,
     ...currentThreadModelSelection({ chatModel, chatReasoningEffort }),
+    ...(page.messages.length === 0 && !hasStoredRunTarget(thread)
+      ? FILE_CHAT_START
+      : { runTarget, runTargetSource: CHAT_RUN_TARGET_SOURCE.chat }),
     context,
   };
 };
@@ -429,16 +454,11 @@ export const createFileChatThread = async ({
     // than assuming empty, same as the `existing` branch in the caller.
     const messagePage = await loadResolvedThreadMessagePage({
       tx,
-      threadId: fieldKeyedThread.id,
+      thread: fieldKeyedThread,
       userId,
       organizationId,
       orgAIConfig,
       webSearchAvailable,
-      chatModel: fieldKeyedThread.chatModel,
-      chatReasoningEffort: fieldKeyedThread.chatReasoningEffort,
-      contextMatterIds: fieldKeyedThread.contextMatterIds,
-      usedAnonymization: fieldKeyedThread.usedAnonymization,
-      webSearchEnabled: fieldKeyedThread.webSearchEnabled,
     });
 
     return {
@@ -465,6 +485,8 @@ export const createFileChatThread = async ({
         workspaceId: true,
         chatModel: true,
         chatReasoningEffort: true,
+        chatLocalRunTarget: true,
+        chatCloudApprovals: true,
         contextMatterIds: true,
         usedAnonymization: true,
         webSearchEnabled: true,
@@ -499,16 +521,11 @@ export const createFileChatThread = async ({
       // the same way the resolve handler's `existing` branch does.
       const messagePage = await loadResolvedThreadMessagePage({
         tx,
-        threadId: occupant.id,
+        thread: occupant,
         userId,
         organizationId,
         orgAIConfig,
         webSearchAvailable,
-        chatModel: occupant.chatModel,
-        chatReasoningEffort: occupant.chatReasoningEffort,
-        contextMatterIds: occupant.contextMatterIds,
-        usedAnonymization: occupant.usedAnonymization,
-        webSearchEnabled: occupant.webSearchEnabled,
       });
       return {
         ok: true,
@@ -569,6 +586,8 @@ export const findFieldKeyedChatThread = async (
         id: chatThreads.id,
         chatModel: chatThreads.chatModel,
         chatReasoningEffort: chatThreads.chatReasoningEffort,
+        chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+        chatCloudApprovals: chatThreads.chatCloudApprovals,
         contextMatterIds: chatThreads.contextMatterIds,
         usedAnonymization: chatThreads.usedAnonymization,
         webSearchEnabled: chatThreads.webSearchEnabled,

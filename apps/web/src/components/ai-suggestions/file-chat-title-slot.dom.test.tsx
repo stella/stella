@@ -54,6 +54,8 @@ const threadRead = (threadExists: boolean): ChatThreadFetched => ({
   context: null,
   model: null,
   reasoningEffort: null,
+  runTarget: { kind: "cloud", approvals: "ask" },
+  runTargetSource: "chat",
 });
 
 afterEach(() => {

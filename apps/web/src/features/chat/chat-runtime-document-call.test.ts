@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test } from "bun:test";
 
 import { CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT } from "@stll/api-contract/chat-local-run-document-call";
@@ -5,7 +6,14 @@ import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 
 import { createRunDocumentCalls } from "@/components/ai-suggestions/run-document-calls";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
+import {
+  __resetChatRequestStateForTests,
+  acquireChatRuntime,
+} from "@/features/chat/chat-runtime-registry";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
+import { listenToRunDocumentCalls } from "@/features/chat/local-run-document-calls";
+import { buildThreadData } from "@/features/chat/member-wait-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -28,6 +36,7 @@ afterEach(() => {
 
 const RUN_ID = "run-local";
 const THREAD_ID = "thread-local";
+const THREAD = toChatThreadId(THREAD_ID);
 const CALL = {
   callId: "018f0000-0000-7000-8000-0000000000a1",
   document: {
@@ -52,7 +61,8 @@ const hideTab = () => {
   });
 };
 
-test("a tab in the background claims and makes a run's change with no timer or frame", async () => {
+/** The server: a turn still running, whose stream the page joins. */
+const serveRunningTurn = () => {
   const encoder = new TextEncoder();
   const joined =
     Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
@@ -77,6 +87,31 @@ test("a tab in the background claims and makes a run's change with no timer or f
     },
     { preconnect: () => undefined },
   );
+  return {
+    /** Sends the run's call down the joined stream, then ends it. */
+    sendCall: (controller: ReadableStreamDefaultController<Uint8Array>) => {
+      const events = [
+        { type: "RUN_STARTED", runId: RUN_ID, threadId: THREAD_ID },
+        {
+          type: "CUSTOM",
+          name: CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT,
+          value: CALL,
+        },
+      ];
+      for (const [id, event] of events.entries()) {
+        controller.enqueue(
+          encoder.encode(
+            `id: ${String(id)}\ndata: ${JSON.stringify(event)}\n\n`,
+          ),
+        );
+      }
+    },
+    joined: joined.promise,
+  };
+};
+
+test("a tab in the background claims and makes a run's change with no timer or frame", async () => {
+  const { joined, sendCall } = serveRunningTurn();
   const answered = Promise.withResolvers<readonly string[]>();
   const calls = createRunDocumentCalls({
     createId: () => "claim-1",
@@ -99,34 +134,66 @@ test("a tab in the background claims and makes a run's change with no timer or f
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">("018f0000-0000-7000-8000-00000000000b"),
-    context: {
-      getRunTarget: () => CHAT_CLOUD_RUN_TARGET,
-      onLocalRunDocumentCall: (value) => {
-        calls.onEvent(value).catch(answered.reject);
-      },
-    },
+    context: { getRunTarget: () => CHAT_CLOUD_RUN_TARGET },
     initialMessages: [QUESTION],
-    key: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
+    key: { scope: "global", threadId: THREAD },
     onError: () => undefined,
     onFinish: () => undefined,
     reloadThread: () => undefined,
   });
+  const close = listenToRunDocumentCalls(THREAD, (value) => {
+    calls.onEvent(THREAD, value).catch(answered.reject);
+  });
   const unsubscribe = runtime.subscribe(() => undefined);
   try {
-    const controller = await joined.promise;
+    const controller = await joined;
     hideTab();
-    const events = [
-      { type: "RUN_STARTED", runId: RUN_ID, threadId: THREAD_ID },
-      { type: "CUSTOM", name: CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT, value: CALL },
-    ];
-    for (const [id, event] of events.entries()) {
-      controller.enqueue(
-        encoder.encode(`id: ${String(id)}\ndata: ${JSON.stringify(event)}\n\n`),
-      );
-    }
+    sendCall(controller);
     expect(await answered.promise).toEqual(["stored"]);
     controller.close();
   } finally {
     unsubscribe();
+    close();
+  }
+});
+
+test("the page beside the document hears the call when another surface showed the chat last", async () => {
+  const { joined, sendCall } = serveRunningTurn();
+  const queryClient = new QueryClient();
+  const key = { scope: "global", threadId: THREAD } as const;
+  const getRunTarget = () => CHAT_CLOUD_RUN_TARGET;
+  const show = (context: ChatSurfaceContext) =>
+    acquireChatRuntime({
+      activeOrganizationId: "org-document-call",
+      context,
+      data: buildThreadData({
+        activeTurnId: toSafeId<"chatTurn">(
+          "018f0000-0000-7000-8000-00000000000b",
+        ),
+        messages: [QUESTION],
+      }),
+      key,
+      queryClient,
+    });
+  const heard = Promise.withResolvers<unknown>();
+  const beside = show({
+    allowMissingThread: true,
+    getActiveFile: () => undefined,
+    getRunTarget,
+  });
+  const close = listenToRunDocumentCalls(THREAD, heard.resolve);
+  const unsubscribe = beside.subscribe(() => undefined);
+  try {
+    const controller = await joined;
+    // The same chat in a side tab, which shows no document.
+    expect(show({ getRunTarget })).toBe(beside);
+    hideTab();
+    sendCall(controller);
+    expect(await heard.promise).toEqual(CALL);
+    controller.close();
+  } finally {
+    unsubscribe();
+    close();
+    __resetChatRequestStateForTests();
   }
 });

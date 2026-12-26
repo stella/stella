@@ -46,6 +46,7 @@ import {
   localRunModelLabel,
 } from "@/components/chat/chat-run-target-menu.logic";
 import { LocalFolderApproval } from "@/components/chat/local-folder-approval";
+import { useRunOnRunners } from "@/components/chat/use-run-on-runners";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useChatConsult } from "@/features/chat/chat-consult-store";
 import {
@@ -56,8 +57,6 @@ import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useChatAnonymized } from "@/lib/chat-anonymized-store";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
-import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
-import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 
 type ChatModelSelectorProps = {
@@ -161,24 +160,6 @@ const ComposerRunOnChip = ({
       }
     />
   );
-
-/**
- * The member's computers, for what the row says about where a chat runs. They
- * are read only for a member who may use them, or while the chat runs on one;
- * for anyone else the read stays pending and the row says nothing.
- */
-const useRunOnRunners = (
-  activeOrganizationId: string,
-  selected: ChatRunTarget | null = null,
-) => {
-  const mayRunOnComputer = useCallerFeatureEnabled(CALLER_FEATURE.localAgents);
-  return queryView(
-    useQuery({
-      ...localRunnersOptions(activeOrganizationId),
-      enabled: mayRunOnComputer || selected?.kind === "local",
-    }),
-  );
-};
 
 /**
  * Where a chat that offers no choice runs, for a member who can choose in

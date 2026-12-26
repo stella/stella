@@ -15,15 +15,18 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import {
   createRunDocumentCalls,
+  type RunDocumentCallRef,
   type ShownRunDocument,
   type SuggestChangesInput,
   type SuggestChangesRun,
 } from "@/components/ai-suggestions/run-document-calls";
 import { SUGGEST_CHANGES_TOOL_NAME } from "@/components/chat/chat-ui-tools";
+import { listenToRunDocumentCalls } from "@/features/chat/local-run-document-calls";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import type { ActiveDocxEditModeState } from "@/lib/chat-edit-mode";
+import type { ChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { type APIError, toAPIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -33,12 +36,15 @@ type UseRunDocumentCallsOptions = {
   /** The saved file open beside the chat, if any. */
   activeFile:
     { entityId: string; fileFieldId?: string | undefined } | undefined;
-  chatThreadId: string;
+  chatThreadId: ChatThreadId;
   /** `checking`: whether the document can be edited safely is not known yet. */
   editState: ActiveDocxEditModeState["type"] | "checking";
   editorReady: boolean;
   hasEditor: () => boolean;
-  runSuggestChanges: (input: SuggestChangesInput) => SuggestChangesRun;
+  runSuggestChanges: (
+    input: SuggestChangesInput,
+    threadId: ChatThreadId,
+  ) => SuggestChangesRun;
   workspaceId: string | undefined;
 };
 
@@ -58,6 +64,13 @@ const captureCallError = (error: unknown) => {
   });
 };
 
+const callPath = ({ callId, threadId }: RunDocumentCallRef) => {
+  const thread = api.chat.threads({
+    threadId: toSafeId<"chatThread">(threadId),
+  });
+  return thread["document-calls"]({ callId });
+};
+
 /** The server understood and said no: asking again changes nothing. */
 const isFinalRefusal = ({ status }: APIError): boolean =>
   status >= 400 && status < 500 && status !== 408 && status !== 429;
@@ -73,8 +86,11 @@ export const useRunDocumentCalls = ({
   workspaceId,
 }: UseRunDocumentCallsOptions) => {
   const shown = useLatestCallback(
-    (document: ChatLocalRunDocument): ShownRunDocument => {
-      if (activeFile === undefined) {
+    (
+      document: ChatLocalRunDocument,
+      threadId: ChatThreadId,
+    ): ShownRunDocument => {
+      if (activeFile === undefined || threadId !== chatThreadId) {
         return { type: "none" };
       }
       if (
@@ -94,22 +110,16 @@ export const useRunDocumentCalls = ({
         : { type: "editable" };
     },
   );
-  const callPath = useLatestCallback((callId: string) => {
-    const thread = api.chat.threads({
-      threadId: toSafeId<"chatThread">(chatThreadId),
-    });
-    return thread["document-calls"]({ callId });
-  });
   const claim = useLatestCallback(
     async (
-      callId: string,
+      call: RunDocumentCallRef,
       request: ChatLocalRunDocumentCallClaimRequest,
     ): Promise<ChatLocalRunDocumentCallClaimOutcome | null> => {
       const sent = await Result.tryPromise(
         async () =>
           await invokeAppOnlyWrite(
             "chat.document-calls.claim",
-            async () => await callPath(callId).claim.post(request),
+            async () => await callPath(call).claim.post(request),
           ),
       );
       if (Result.isError(sent)) {
@@ -125,12 +135,15 @@ export const useRunDocumentCalls = ({
     },
   );
   const answer = useLatestCallback(
-    async (callId: string, request: ChatLocalRunDocumentCallAnswerRequest) => {
+    async (
+      call: RunDocumentCallRef,
+      request: ChatLocalRunDocumentCallAnswerRequest,
+    ) => {
       const sent = await Result.tryPromise(
         async () =>
           await invokeAppOnlyWrite(
             "chat.document-calls.answer",
-            async () => await callPath(callId).answer.post(request),
+            async () => await callPath(call).answer.post(request),
           ),
       );
       if (Result.isError(sent)) {
@@ -146,10 +159,14 @@ export const useRunDocumentCalls = ({
     },
   );
   const run = useLatestCallback(
-    (toolName: string, input: Record<string, unknown>): SuggestChangesRun => {
+    (
+      toolName: string,
+      input: Record<string, unknown>,
+      threadId: ChatThreadId,
+    ): SuggestChangesRun => {
       const change = v.safeParse(suggestChangesInputSchema, input);
       return toolName === SUGGEST_CHANGES_TOOL_NAME && change.success
-        ? runSuggestChanges(change.output)
+        ? runSuggestChanges(change.output, threadId)
         : {
             output: { ok: false, error: UNKNOWN_CHANGE },
             stored: Promise.resolve([]),
@@ -172,9 +189,15 @@ export const useRunDocumentCalls = ({
   const fileFieldId = activeFile?.fileFieldId;
   useExternalSyncEffect(() => {
     detached(calls.onShownChange(), "run-document-calls.shown-change");
-  }, [calls, editorReady, editState, entityId, fileFieldId]);
-
-  return useLatestCallback((value: unknown) => {
-    detached(calls.onEvent(value), "run-document-calls.event");
-  });
+  }, [calls, chatThreadId, editorReady, editState, entityId, fileFieldId]);
+  useExternalSyncEffect(
+    () =>
+      listenToRunDocumentCalls(chatThreadId, (value) => {
+        detached(
+          calls.onEvent(chatThreadId, value),
+          "run-document-calls.event",
+        );
+      }),
+    [calls, chatThreadId],
+  );
 };

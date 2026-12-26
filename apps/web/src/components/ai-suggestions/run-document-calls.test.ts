@@ -11,6 +11,8 @@ import {
 } from "@stll/api-contract/chat-local-run-document-call";
 import { assertProperty } from "@stll/property-testing";
 
+import { toChatThreadId } from "@/lib/chat-thread-ref";
+
 import {
   createRunDocumentCalls,
   type ShownRunDocument,
@@ -26,6 +28,7 @@ const CALLS = [
   "018f0000-0000-7000-8000-0000000000a2",
   "018f0000-0000-7000-8000-0000000000a3",
 ];
+const THREAD = toChatThreadId("018f0000-0000-7000-8000-0000000000c1");
 const eventOf = (callId: string) => ({ callId, document: DOCUMENT });
 const EDITABLE: ShownRunDocument = { type: "editable" };
 const INPUT = { operations: [{ type: "deleteBlock" }] };
@@ -64,7 +67,7 @@ const createServer = ({ lostReplies = 0 } = {}) => {
         time += ms;
         await Promise.resolve();
       },
-      claim: async (callId, request) => {
+      claim: async ({ callId }, request) => {
         await Promise.resolve();
         claims.push(request);
         if (request.type === "decline") {
@@ -80,7 +83,7 @@ const createServer = ({ lostReplies = 0 } = {}) => {
           ? { type: "claimed", toolName: "suggest_changes", input: INPUT }
           : { type: "not_claimed" };
       },
-      answer: async (callId, request) => {
+      answer: async ({ callId }, request) => {
         await Promise.resolve();
         answers.set(callId, request);
         return !loses();
@@ -107,9 +110,9 @@ describe("a change a run asks this page for", () => {
   test("is made and answered with the suggestions the server stored", async () => {
     const server = createServer();
     const page = server.openPage();
-    await page.onEvent(eventOf(CALLS[0] ?? ""));
+    await page.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
     // The event comes again when the page rejoins the turn: not asked twice.
-    await page.onEvent(eventOf(CALLS[0] ?? ""));
+    await page.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
     expect(server.claims).toHaveLength(1);
     expect(server.edits).toHaveLength(1);
     expect(server.answers.get(CALLS[0] ?? "")).toMatchObject({
@@ -140,7 +143,7 @@ describe("a change a run asks this page for", () => {
           await Promise.all(
             events.map(
               async ({ call, page }) =>
-                await pages.at(page)?.onEvent(eventOf(call)),
+                await pages.at(page)?.onEvent(THREAD, eventOf(call)),
             ),
           );
           const asked = new Set(events.map(({ call }) => call));
@@ -154,7 +157,7 @@ describe("a change a run asks this page for", () => {
   test("waits for the editor to open, then is made", async () => {
     const server = createServer();
     const page = server.openPage({ type: "opening" });
-    await page.onEvent(eventOf(CALLS[0] ?? ""));
+    await page.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
     expect(server.claims).toEqual([]);
     page.show({ type: "editable" });
     await page.onShownChange();
@@ -166,7 +169,7 @@ describe("a change a run asks this page for", () => {
     async (reason) => {
       const server = createServer();
       const page = server.openPage({ type: "refused", reason });
-      await page.onEvent(eventOf(CALLS[0] ?? ""));
+      await page.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
       expect(server.claims).toEqual([{ type: "decline", reason }]);
       expect(server.edits).toEqual([]);
     },
@@ -175,10 +178,10 @@ describe("a change a run asks this page for", () => {
   test("is made after all once a page that had to decline can make it", async () => {
     const server = createServer();
     const page = server.openPage({ type: "refused", reason: "view_only" });
-    await page.onEvent(eventOf(CALLS[0] ?? ""));
+    await page.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
     page.show(EDITABLE);
     await page.onShownChange();
-    await page.onEvent(eventOf(CALLS[0] ?? ""));
+    await page.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
     expect(server.edits).toHaveLength(1);
   });
 
@@ -187,7 +190,7 @@ describe("a change a run asks this page for", () => {
     const page = server.openPage(EDITABLE, ({ show }) => {
       show({ type: "none" });
     });
-    await page.onEvent(eventOf(CALLS[0] ?? ""));
+    await page.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
     expect(server.edits).toEqual([]);
     expect(server.answers.get(CALLS[0] ?? "")).toMatchObject({
       result: { ok: false },
@@ -200,7 +203,7 @@ describe("a change a run asks this page for", () => {
     const page = server.openPage(EDITABLE, () => {
       server.hold(CHAT_LOCAL_RUN_DOCUMENT_CALL_PLACE_MS);
     });
-    await page.onEvent(eventOf(CALLS[0] ?? ""));
+    await page.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
     expect(server.edits).toEqual([]);
     expect(server.answers.get(CALLS[0] ?? "")).toMatchObject({
       result: { ok: false },
@@ -233,12 +236,12 @@ describe("a change a run asks this page for", () => {
         return { output: { ok: true }, stored: Promise.resolve([]) };
       },
     });
-    await page.onEvent(eventOf(CALLS[0] ?? ""));
+    await page.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
     expect(claims.slice(0, 4)).toEqual([0, 250, 750, 1750]);
     expect(claims.at(-1)).toBeLessThan(CHAT_LOCAL_RUN_DOCUMENT_CALL_PLACE_MS);
     expect(edits).toBe(0);
     isReachable = true;
-    await page.onEvent(eventOf(CALLS[0] ?? ""));
+    await page.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
     expect(edits).toBe(1);
   });
 
@@ -246,17 +249,19 @@ describe("a change a run asks this page for", () => {
     const server = createServer();
     const first = server.openPage();
     const second = server.openPage();
-    await first.onEvent(eventOf(CALLS[0] ?? ""));
-    await second.onEvent(eventOf(CALLS[0] ?? ""));
-    await second.onEvent(eventOf(CALLS[0] ?? ""));
+    await first.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
+    await second.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
+    await second.onEvent(THREAD, eventOf(CALLS[0] ?? ""));
     expect(server.claims).toHaveLength(2);
     expect(server.edits).toHaveLength(1);
   });
 
   test("is left to another page when this one shows no document", async () => {
     const server = createServer();
-    await server.openPage({ type: "none" }).onEvent(eventOf(CALLS[0] ?? ""));
-    await server.openPage().onEvent({ callId: "not a call" });
+    await server
+      .openPage({ type: "none" })
+      .onEvent(THREAD, eventOf(CALLS[0] ?? ""));
+    await server.openPage().onEvent(THREAD, { callId: "not a call" });
     expect(server.claims).toEqual([]);
   });
 });

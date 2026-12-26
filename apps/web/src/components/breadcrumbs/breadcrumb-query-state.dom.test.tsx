@@ -98,6 +98,8 @@ const persistedThread = {
   context: null,
   model: null,
   reasoningEffort: null,
+  runTarget: { kind: "cloud", approvals: "ask" },
+  runTargetSource: "chat",
 } satisfies ChatThreadFetched;
 const seedGroupedMiss = (client: InstanceType<typeof QueryClient>) => {
   client.setQueryData(groupedKey, {

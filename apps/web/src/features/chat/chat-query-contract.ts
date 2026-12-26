@@ -158,9 +158,6 @@ export type ChatThreadOptionsContext = {
    * thread cache as "active-docx-edit"; see `getChatRuntimeContextKind`.
    */
   getDocxSuggestionSurface?: (() => DocxSuggestionSurface) | undefined;
-  /** A run on the member's computer asked for a change to the open document
-   *  (the value of a `CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT`). */
-  onLocalRunDocumentCall?: ((value: unknown) => void) | undefined;
 };
 
 /**
