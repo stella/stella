@@ -978,6 +978,7 @@ describe("MCP anonymization canary corpus", () => {
           findFirst: async () => ({
             id: "00000000-0000-4000-8000-0000000c0001",
             type: "person",
+            updatedAt: new Date("2026-01-01T00:00:00.000Z"),
             displayName: displayNameSeed,
             dateOfBirthYear: 1984,
             dateOfBirthMonth: 3,

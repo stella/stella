@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import { personContact } from "@/__fixtures__/person-contact";
 import messages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { toSafeId } from "@/lib/safe-id";
@@ -436,11 +437,19 @@ test("creating a client from a personal matter sends a replay key and no contact
 const PARTY_CONTACT_ID = toSafeId<"contact">(
   "00000000-0000-4000-a000-000000000002",
 );
+const PARTY_CONTACT = personContact({
+  id: PARTY_CONTACT_ID,
+  organizationId: ORGANIZATION_ID,
+  displayName: "Marta Holm",
+});
 const RENAME_CONTACT = "rename-contact";
 
 /** The contact page's own save, as the matter's sheet stays cached. */
 const RenameContact = () => {
-  const updateContact = useUpdateContact();
+  const updateContact = useUpdateContact({
+    contactId: PARTY_CONTACT_ID,
+    changeShows: "as-notice",
+  });
   return (
     <button
       data-testid={RENAME_CONTACT}
@@ -448,6 +457,7 @@ const RenameContact = () => {
         updateContact.mutate({
           contactId: PARTY_CONTACT_ID,
           organizationId: ORGANIZATION_ID,
+          read: PARTY_CONTACT,
           displayName: "Marta Lindqvist",
         })
       }

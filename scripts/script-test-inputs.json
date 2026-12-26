@@ -668,6 +668,7 @@
     "scripts/verify-workflow.test.ts": ["**"],
     "scripts/verify.test.ts": ["**"],
     "scripts/visual-preview-scope.test.ts": ["**"],
+    "scripts/waits-inside-act.test.ts": ["**"],
     "scripts/wasm-container-toolchain.test.ts": ["**"],
     "scripts/web-browser-api-check.test.ts": [
       "apps/web/src/i18n/namespaces/**",
