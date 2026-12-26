@@ -10,6 +10,7 @@ import { readFullOutputReference } from "@/api/tests/helpers/body-resolution-ful
 import {
   bodyResolutionIdentityIssues,
   compareBodyResolutionOracleRow,
+  printedCaseNumberIssues,
   type RecordedBodyOracle,
 } from "@/api/tests/helpers/body-resolution-oracle-compare";
 import {
@@ -22,12 +23,18 @@ import {
   normalizedOracleIdentity,
 } from "@/api/tests/helpers/body-resolution-oracle-snapshot";
 import type { BodyResolutionOracleRow } from "@/api/tests/helpers/body-resolution-oracle-worker";
-import { BODY_RESOLUTION_REVIEW_CASES } from "@/api/tests/helpers/body-resolution-review-cases";
+import {
+  BODY_RESOLUTION_REVIEW_CASES,
+  PRINTED_CASE_NUMBER,
+} from "@/api/tests/helpers/body-resolution-review-cases";
 import {
   compareBodyResolutionReviewRow,
   readBodyResolutionReviewReference,
 } from "@/api/tests/helpers/body-resolution-review-reference";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+/** After the recorded coordinates and the review cases. */
+const PRINTED_NUMBER_CELL = 303 + BODY_RESOLUTION_REVIEW_CASES.length;
 
 const compareCell = (
   recorded: RecordedBodyOracle,
@@ -116,9 +123,7 @@ export const registerBodyOracleShard = (shard: number) => {
       );
       expect(recorded.states).toHaveLength(184);
       const current = await runBodyOracleWorker(shard);
-      expect(current.coordinates).toHaveLength(
-        303 + BODY_RESOLUTION_REVIEW_CASES.length,
-      );
+      expect(current.coordinates).toHaveLength(PRINTED_NUMBER_CELL + 1);
       const coordinateCells = current.coordinates.map(({ cell }) => cell);
       expect(sha256Hex(`${canonicalOracleJson(recorded)}\n`)).toBe(
         "40b137734a5b023c44112efa4a18a8af27702f3de2e929b5260c4c0733a200fb",
@@ -174,6 +179,9 @@ export const registerBodyOracleShard = (shard: number) => {
             : bodyResolutionIdentityIssues(row)),
           ...compareFullOutputRow(fullReference, row, index),
           ...compareBodyResolutionReviewRow(review, row, index),
+          ...(index === PRINTED_NUMBER_CELL
+            ? printedCaseNumberIssues(row, PRINTED_CASE_NUMBER)
+            : []),
         ];
         return issues.length === 0
           ? []

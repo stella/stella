@@ -259,7 +259,9 @@ const decision = {
   caseNumber: "1 As 1/2026",
   caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   country: "CZE",
-  court: "Test court",
+  // A source that says who wrote its headnotes, so the author opens a card.
+  source: { adapterKey: "cz-ns" },
+  court: "Nejvyšší soud",
   courtAbbreviation: null,
   courtTier: "other",
   documentAst: ast,

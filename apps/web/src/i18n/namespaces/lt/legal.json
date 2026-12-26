@@ -27,7 +27,6 @@
       "generate": "Parengti DI santraukas",
       "invitation": "Su nemokama paskyra DI parengia darbines pastabas apie šį sprendimą.",
       "noCurrentSection": "Šiuo metu nėra skyriaus, į kurį būtų galima pereiti.",
-      "topics": "Temos",
       "treatment": "Vėlesnis vertinimas"
     },
     "analyzing": "Analizuojama…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Santrauka",
+      "abstractAndTopics": "Santrauka ir temos",
+      "aiWordsDetail": "Tai nėra teismo žodžiai, ir teismas jų nepatvirtino. Lemia sprendimo tekstas.",
+      "aiWordsTitle": "Parašė DI pagal šį sprendimą",
       "appealReviews": {
         "conflict": "Duomenys apie peržiūrą yra neišsamūs arba prieštaringi. Peržiūros rezultatą reikia patikrinti.",
         "overturned": "Panaikinta arba pakeista",
@@ -418,6 +420,8 @@
       "judges": "Teisėjai",
       "legalArea": "Teisės sritis",
       "legalSentence": "Teisinė tezė",
+      "legalSentenceAbstractAndTopics": "Teisinė tezė, santrauka ir temos",
+      "legalSentenceAndAbstract": "Teisinė tezė ir santrauka",
       "metadataOmitted": "Praleistų arba sutrumpintų įrašų skaičius: {count, number}",
       "paragraphReference": "{number} pastraipa",
       "popularName": "Populiarus pavadinimas",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Nuoroda su citata",
       "quoteWithCitation": "Citata su nuoroda",
       "textOnly": "Tik tekstas"
-    }
+    },
+    "textSize": "Teksto dydis"
   },
   "publicTools": {
     "addSkill": "Pridėkite įgūdį",

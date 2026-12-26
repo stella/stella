@@ -27,7 +27,6 @@
       "generate": "Sagatavot AI kopsavilkumus",
       "invitation": "Ar bezmaksas kontu AI sagatavo darba piezīmes par šo nolēmumu.",
       "noCurrentSection": "Pašlaik nav sadaļas, uz kuru pāriet.",
-      "topics": "Tēmas",
       "treatment": "Vēlākā judikatūra"
     },
     "analyzing": "Analizē…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Kopsavilkums",
+      "abstractAndTopics": "Kopsavilkums un tēmas",
+      "aiWordsDetail": "Tie nav tiesas vārdi, un tiesa tos nav apstiprinājusi. Noteicošais ir nolēmuma teksts.",
+      "aiWordsTitle": "AI rakstīts, izmantojot šo nolēmumu",
       "appealReviews": {
         "conflict": "Dati par pārskatīšanu ir nepilnīgi vai pretrunīgi. Pārskatīšanas rezultāts ir jāpārbauda.",
         "overturned": "Atcelts vai grozīts",
@@ -418,6 +420,8 @@
       "judges": "Tiesneši",
       "legalArea": "Tiesību joma",
       "legalSentence": "Tiesību tēze",
+      "legalSentenceAbstractAndTopics": "Tiesību tēze, kopsavilkums un tēmas",
+      "legalSentenceAndAbstract": "Tiesību tēze un kopsavilkums",
       "metadataOmitted": "Izlaisto vai saīsināto ierakstu skaits: {count, number}",
       "paragraphReference": "{number}. rindkopa",
       "popularName": "Populārais nosaukums",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Atsauce ar citātu",
       "quoteWithCitation": "Citāts ar atsauci",
       "textOnly": "Tikai teksts"
-    }
+    },
+    "textSize": "Teksta lielums"
   },
   "publicTools": {
     "addSkill": "Pievienot prasmi",

@@ -1,10 +1,7 @@
 import { panic } from "better-result";
 
 import { normalizeCaseLawDecisionAst } from "./case-law-normalize.js";
-import {
-  type DecisionPrimaryReferenceType,
-  isPrintedPrimaryReference,
-} from "./decision-identifier.js";
+import { isCaseNumberLine } from "./case-number-line.js";
 import {
   type Block,
   type DocumentAst,
@@ -71,33 +68,54 @@ export const buildFulltextParagraphBlocks = (text: string): ParagraphBlock[] =>
     inlines: [{ text: paragraph, type: "text" }],
   }));
 
+/** The words a printed case number line carries, or null for any other block. */
+export const printedCaseNumber = (block: Block): string | null =>
+  block.type === "paragraph" && isCaseNumberLine(block)
+    ? plainTextOf(block.inlines).replace(/\s+/gu, " ").trim()
+    : null;
+
+/**
+ * The plaintext drawn below the blocks already shown. Paragraphs at its start
+ * that only repeat a printed case number are left out; every other paragraph
+ * keeps the identity it has in the whole text.
+ */
+export const fulltextBlocksBelow = (
+  shown: readonly Block[],
+  fulltext: string,
+): ParagraphBlock[] => {
+  const numbers = new Set(shown.map(printedCaseNumber));
+  const paragraphs = buildFulltextParagraphBlocks(fulltext);
+  let start = 0;
+  for (const [index, { plainText }] of paragraphs.entries()) {
+    const text = plainText.replace(/\s+/gu, " ").trim();
+    if (numbers.has(text)) {
+      start = index + 1;
+    } else if (text !== "") {
+      break;
+    }
+  }
+  return paragraphs.slice(start);
+};
+
 /**
  * Remove structural metadata that the reader renders elsewhere. Content is
  * never hidden by matching its words: a court's title and constitutional
- * formula are part of the decision and remain visible as AST headings. The
- * case-number header is the reference line only for a primary the decision
- * prints there (a docket, an authority's reference number); under any other
- * primary it is the docket, which nothing else shows, so it stays.
+ * formula are part of the decision and remain visible as AST headings, and so
+ * is the case number it prints, in its own spelling: the page around the text
+ * names the decision by the number we store, which can differ.
  * A publisher's leading table of contents is navigation the reader draws from
  * the headings itself, so its lines are left out of the view, and a heading
  * stored at its parent's level is nested where its designator (`(a)`, `1.`,
  * a leading dash) places it in the outline; storage keeps both as the source
  * gave them.
  */
-export const visibleDecisionParts = (
-  ast: DocumentAst | null,
-  caseNumberType: DecisionPrimaryReferenceType,
-) => {
+export const visibleDecisionParts = (ast: DocumentAst | null) => {
   const { primary, editions } = documentParts(ast ?? { blocks: [] });
-  const docketIsReferenceLine = isPrintedPrimaryReference(caseNumberType);
   const sourceContents = leadingSourceContentsBlockIds(primary);
   const visible: Block[] = [];
   for (const block of primary) {
     if (
       sourceContents.has(block.id) ||
-      (docketIsReferenceLine &&
-        block.type === "paragraph" &&
-        block.role === "case-number") ||
       (block.type === "table" && block.role === "related-proceedings")
     ) {
       continue;
@@ -118,12 +136,11 @@ export const visibleDecisionParts = (
 
 export const visibleDecisionBlocks = (
   ast: DocumentAst | null,
-  caseNumberType: DecisionPrimaryReferenceType,
   fulltext?: string | null,
 ): Block[] => {
-  const { visibleBlocks } = visibleDecisionParts(ast, caseNumberType);
-  return visibleBlocks.length === 0 && fulltext
-    ? buildFulltextParagraphBlocks(fulltext)
+  const { visibleBlocks } = visibleDecisionParts(ast);
+  return visibleBlocks.every(isCaseNumberLine) && fulltext
+    ? visibleBlocks.concat(fulltextBlocksBelow(visibleBlocks, fulltext))
     : visibleBlocks;
 };
 
@@ -163,9 +180,8 @@ export const separateOpinionStartAnchorId = (
  */
 export const visibleReaderAnchorPiecesOf = (
   ast: DocumentAst | null,
-  caseNumberType: DecisionPrimaryReferenceType,
 ): ReaderAnchorPiece[] =>
-  visibleDecisionBlocks(ast, caseNumberType).flatMap(readerAnchorPiecesOf);
+  visibleDecisionBlocks(ast).flatMap(readerAnchorPiecesOf);
 
 /** One span of a selection, stored as offsets into one anchored piece. */
 type ReaderSelectionSpan = {

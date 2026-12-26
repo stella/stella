@@ -1,33 +1,47 @@
 import { readDecisionTextMetadata } from "@stll/case-law-ingestion-core/decision-text";
-import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
-import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
+import { decisionBodyTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
+import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
+import { resolveDecisionBodyPayload } from "@/api/lib/case-law/decision-body-payload";
 import { readerTextFields } from "@/api/lib/case-law/reader-text-fields";
 
+type DecisionAnnotationTextPieces =
+  | { type: "pieces"; pieces: readonly ReaderTextPiece[] }
+  | { type: "unreadable" };
+
 /**
- * The runs of text the decision reader draws marks in, built from the same
- * inputs the read route hands that reader: the publisher text fields as it
- * projects them, the document's AST, and the plain text where the AST has
- * nothing to show. The reader's own projection builds the runs, so a mark
- * the reader draws is one an agent's listing places, and a mark the reader
- * cannot draw is one the listing reports as orphaned.
+ * The runs of text the decision reader draws marks in, selected by the read
+ * route's own function. "Unreadable" wherever this read does not hold the text
+ * the reader shows: a judgment taken from a collection, or one that neither
+ * the document nor its plain text gives. A mark there is unknown, never
+ * orphaned, and never matched against the lines that are left.
  */
-export const decisionAnnotationTextPieces = ({
+export const decisionAnnotationTextPieces = async ({
   ast,
-  caseNumberType,
-  fulltext,
+  bodyOwner,
   metadata,
+  readFulltext,
 }: {
   ast: DocumentAst | null;
-  caseNumberType: DecisionPrimaryReferenceType;
-  fulltext: string | null;
+  /** Whose document the read route shows the judgment from. */
+  bodyOwner: "collection" | "host";
   metadata: Record<string, unknown> | null;
-}): ReaderTextPiece[] =>
-  decisionReaderTextPieces({
-    caseNumberType,
-    documentAst: ast,
-    fulltext,
+  readFulltext: () => Promise<string | null>;
+}): Promise<DecisionAnnotationTextPieces> => {
+  if (bodyOwner === "collection") {
+    return { type: "unreadable" };
+  }
+  const { projection } = await resolveDecisionBodyPayload({
+    ast: hasUsableAst(ast) ? ast : null,
+    readFulltext: async () => ({
+      payload: await readFulltext(),
+      unavailable: false,
+    }),
     textFields: readerTextFields(readDecisionTextMetadata(metadata).textFields),
   });
+  return projection.content.type === "absent"
+    ? { type: "unreadable" }
+    : { type: "pieces", pieces: decisionBodyTextPieces(projection) };
+};

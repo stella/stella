@@ -27,7 +27,6 @@
       "generate": "Generate AI headnotes",
       "invitation": "With a free account, AI drafts working notes on this decision.",
       "noCurrentSection": "There is no current section to jump to.",
-      "topics": "Topics",
       "treatment": "Later treatment"
     },
     "analyzing": "Analyzing…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Abstract",
+      "abstractAndTopics": "Abstract and topics",
+      "aiWordsDetail": "These are not the court’s words, and the court has not approved them. The text of the decision is what counts.",
+      "aiWordsTitle": "Written by AI from this decision",
       "appealReviews": {
         "conflict": "The review evidence is incomplete or conflicting. The review outcome requires verification.",
         "overturned": "Overturned",
@@ -418,6 +420,8 @@
       "judges": "Judges",
       "legalArea": "Legal area",
       "legalSentence": "Legal sentence",
+      "legalSentenceAbstractAndTopics": "Legal sentence, abstract and topics",
+      "legalSentenceAndAbstract": "Legal sentence and abstract",
       "metadataOmitted": "Items omitted or shortened: {count, number}",
       "paragraphReference": "Paragraph {number}",
       "popularName": "Popular name",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Citation with quote",
       "quoteWithCitation": "Quote with citation",
       "textOnly": "Text only"
-    }
+    },
+    "textSize": "Text size"
   },
   "publicTools": {
     "addSkill": "Add a skill",

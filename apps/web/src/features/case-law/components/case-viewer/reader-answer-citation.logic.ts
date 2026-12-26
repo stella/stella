@@ -59,10 +59,7 @@ export const citedDecisionRead = (
         type: "loaded",
         decision: decisionCitationMetadata(view.items),
         view: readerCitationView(
-          visibleDecisionParts(
-            parseDocumentAst(view.items.documentAst),
-            view.items.caseNumberType,
-          ),
+          visibleDecisionParts(parseDocumentAst(view.items.documentAst)),
         ),
       };
     default:
