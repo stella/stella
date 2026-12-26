@@ -1552,6 +1552,7 @@ fn capture_live_mic(
     }
   }
 
+  let device = recorder.device.clone();
   let (tail_raw, lost) = recorder.finish_capture();
   if abort.load(Ordering::SeqCst) || sender.is_closed() {
     if let Some(writer) = wav_writer {
@@ -1559,7 +1560,8 @@ fn capture_live_mic(
     }
     return;
   }
-  if lost {
+  let ending = LiveEnding::of(lost, total_frames > 0 || !tail_raw.is_empty());
+  if ending == LiveEnding::Unreadable {
     if let Some(writer) = wav_writer {
       writer.discard();
     }
@@ -1609,6 +1611,32 @@ fn capture_live_mic(
     .map(|path| TempLiveAudio(Some(path)));
   *saved_audio.lock().unwrap_or_else(PoisonError::into_inner) = finalized;
   drop(sender.blocking_send(Decoded::End { duration_ms }));
+  if ending == LiveEnding::CutShort {
+    crate::dictation_notice::on_failure(app, dictation::Failure::Microphone, device);
+  }
+}
+
+/// How a live recording ended.
+#[cfg(dictation)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LiveEnding {
+  /// The user stopped it, or it reached its length limit.
+  Complete,
+  /// The microphone went away midway: what it recorded is transcribed and
+  /// kept, and the user is told.
+  CutShort,
+  /// The microphone went away before it recorded anything.
+  Unreadable,
+}
+
+#[cfg(dictation)]
+impl LiveEnding {
+  const fn of(lost: bool, recorded: bool) -> Self {
+    match (lost, recorded) {
+      (false, _) => Self::Complete,
+      (true, _) => Self::Unreadable,
+    }
+  }
 }
 
 async fn transcribe_stream(
@@ -2231,6 +2259,15 @@ pub fn transcribe_open(
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[cfg(dictation)]
+  #[test]
+  fn a_live_recording_keeps_what_its_microphone_recorded_before_it_went_away() {
+    assert_eq!(LiveEnding::of(true, true), LiveEnding::CutShort);
+    assert_eq!(LiveEnding::of(true, false), LiveEnding::Unreadable);
+    assert_eq!(LiveEnding::of(false, true), LiveEnding::Complete);
+    assert_eq!(LiveEnding::of(false, false), LiveEnding::Complete);
+  }
 
   #[test]
   fn suggested_file_names_never_name_another_folder() {

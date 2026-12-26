@@ -9,6 +9,7 @@
 //! one and stayed quiet, as if the key were pressed again.
 
 use std::{
+  cell::Cell,
   io,
   path::{Path, PathBuf},
   process::{Command as Process, Stdio},
@@ -18,7 +19,7 @@ use std::{
     mpsc::{self, Receiver, RecvTimeoutError, Sender},
   },
   thread::{self, JoinHandle},
-  time::{Duration, Instant},
+  time::{Duration, Instant, SystemTime},
 };
 
 use cpal::{
@@ -52,8 +53,9 @@ use crate::{
   dictation_retype::LastDictation,
   dictation_sounds::{self, Cue},
   dictation_spelling,
+  dictation_stall::{FIRST_BUFFER_WITHIN, Flow, Moment, StallWatch},
   dictation_stream_format::{
-    self, Candidates, Format, Heard, Platform, Sample, SilenceProbe,
+    self, Candidate, Candidates, Format, Heard, Platform, Sample, SilenceProbe,
   },
   dictation_trace::{self, Cleanup, Line, Outcome, Trace},
   dictation_voice_commands::{self, Instructed},
@@ -90,10 +92,16 @@ const STOP_PAUSE: Duration = Duration::from_millis(800);
 const PROBE_WAIT: Duration = Duration::from_millis(1_500);
 /// How often a fresh stream's audio is looked at while it is listened to.
 const PROBE_POLL: Duration = Duration::from_millis(10);
+/// A reopened stream with nothing but zeros for this long is silent in its
+/// format, and the device's next format is tried.
+const REOPENED_SILENCE: Duration = Duration::from_secs(1);
 /// How often the capture thread forwards the latest loudness reading to the
 /// dictation preview visualizer (~30 Hz), only while the preview is visible
 /// and listening.
 const METER_INTERVAL: Duration = Duration::from_millis(33);
+/// How often the capture thread looks whether its stream still delivers when
+/// no preview needs a reading.
+const WATCH_INTERVAL: Duration = Duration::from_millis(250);
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The speaker waits on every request, so a busy machine must not starve it.
@@ -504,6 +512,9 @@ fn tick(
 ) -> Option<Active> {
   active.open(app, OpeningEvent::Listened);
   active.capture.listen();
+  if let Some(Fallback { missing, using }) = active.capture.recorder.take_fallback() {
+    dictation::report_missing_microphone(app, &missing, using);
+  }
   if active
     .warmed
     .is_some_and(|warmed| warmed.elapsed() >= dictation_local_cleanup::REFRESH)
@@ -1531,6 +1542,18 @@ struct Tape {
   /// The device went away or the stream stopped for good: nothing more
   /// arrives, though what arrived before still counts.
   lost: bool,
+  /// Buffers the streams delivered, whatever was in them and whether or not
+  /// the tape still had room.
+  buffers: u64,
+  /// The system default took over from a chosen microphone midway, and the
+  /// speaker was not told yet.
+  fallback: Option<Fallback>,
+}
+
+/// A chosen microphone that stopped delivering, and the one recorded since.
+struct Fallback {
+  missing: String,
+  using: Option<String>,
 }
 
 impl Tape {
@@ -1591,6 +1614,68 @@ enum CaptureSignal {
     generation: u64,
     kind: cpal::ErrorKind,
   },
+}
+
+/// The capture thread's signals. Once recording stopped it stays stopped,
+/// whichever wait heard it.
+struct Signals {
+  sender: Sender<CaptureSignal>,
+  receiver: Receiver<CaptureSignal>,
+  stopped: Cell<bool>,
+}
+
+impl Signals {
+  const fn new(
+    sender: Sender<CaptureSignal>,
+    receiver: Receiver<CaptureSignal>,
+  ) -> Self {
+    Self {
+      sender,
+      receiver,
+      stopped: Cell::new(false),
+    }
+  }
+
+  /// The next signal, waiting up to `wait` for it.
+  fn next(&self, wait: Duration) -> Option<CaptureSignal> {
+    if self.stopped.get() {
+      return Some(CaptureSignal::Stop);
+    }
+    match self.receiver.recv_timeout(wait) {
+      Ok(CaptureSignal::Stop) | Err(RecvTimeoutError::Disconnected) => {
+        Some(CaptureSignal::Stop)
+      }
+      Ok(error @ CaptureSignal::StreamError { .. }) => Some(error),
+      Err(RecvTimeoutError::Timeout) => None,
+    }
+  }
+
+  /// Whether recording stops within `wait`, ignoring stream errors queued
+  /// while a stream is replaced.
+  fn stopped_within(&self, wait: Duration) -> bool {
+    let deadline = Instant::now() + wait;
+    loop {
+      match self.next(deadline.saturating_duration_since(Instant::now())) {
+        Some(CaptureSignal::Stop) => return true,
+        Some(CaptureSignal::StreamError { .. }) => {}
+        None => return false,
+      }
+    }
+  }
+
+  /// Whether `done` comes true before `deadline`, the stream fails or
+  /// recording stops.
+  fn wait_until(&self, deadline: Instant, mut done: impl FnMut() -> bool) -> bool {
+    loop {
+      if done() {
+        return true;
+      }
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      if remaining.is_zero() || self.next(PROBE_POLL.min(remaining)).is_some() {
+        return false;
+      }
+    }
+  }
 }
 
 /// Sends [`CaptureSignal::Stop`] when dropped so the capture thread always
@@ -1662,8 +1747,7 @@ impl Recorder {
           choice.as_ref(),
           meter.as_ref(),
           &ready,
-          capture_signals,
-          &signals_rx,
+          &Signals::new(capture_signals, signals_rx),
         )
       })
       .ok()?;
@@ -1692,6 +1776,11 @@ impl Recorder {
   fn delivered(&self) -> bool {
     let tape = lock(&self.tape);
     tape.taken + tape.samples.len() > 0
+  }
+
+  /// The switch to the system default the speaker was not told yet.
+  fn take_fallback(&self) -> Option<Fallback> {
+    lock(&self.tape).fallback.take()
   }
 
   /// Why recording cannot go on, once it cannot.
@@ -1781,10 +1870,61 @@ struct Opened {
 const STREAM_REOPEN_BUDGET: Duration = Duration::from_millis(500);
 /// Pause between reopen attempts while bridging a transient stream error.
 const STREAM_REOPEN_POLL: Duration = Duration::from_millis(50);
-/// Maximum transient stream reopens bridged within one recording.
+/// Maximum streams reopened within one recording, after errors and stalls
+/// together.
 const MAX_STREAM_REOPENS: usize = 3;
+/// How long a stalled microphone may take to deliver again on a new stream:
+/// as long as a fresh one may take to start.
+const STALL_REOPEN_BUDGET: Duration = FIRST_BUFFER_WITHIN;
+/// Pause between attempts to reopen a stalled microphone, each of which looks
+/// its device up anew.
+const STALL_REOPEN_POLL: Duration = Duration::from_millis(250);
 
-/// Outcome of attempting to bridge a stream error within [`STREAM_REOPEN_BUDGET`].
+/// Why a stream has to be replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trouble {
+  /// It reported this error.
+  Failed(cpal::ErrorKind),
+  /// It stopped delivering and reported nothing.
+  Stalled,
+}
+
+impl Trouble {
+  const fn may_recover(self) -> bool {
+    match self {
+      Self::Failed(kind) => may_recover(kind),
+      Self::Stalled => true,
+    }
+  }
+
+  const fn reopen_budget(self) -> Duration {
+    match self {
+      Self::Failed(_) => STREAM_REOPEN_BUDGET,
+      Self::Stalled => STALL_REOPEN_BUDGET,
+    }
+  }
+
+  const fn reopen_poll(self) -> Duration {
+    match self {
+      Self::Failed(_) => STREAM_REOPEN_POLL,
+      Self::Stalled => STALL_REOPEN_POLL,
+    }
+  }
+}
+
+/// One attempt to replace a stream.
+#[derive(Debug, Clone, Copy)]
+struct Attempt {
+  trouble: Trouble,
+  /// The generation of the stream it opens.
+  generation: u64,
+  /// How many attempts at this trouble came before.
+  number: usize,
+  /// The time left for this and every later attempt at it.
+  remaining: Duration,
+}
+
+/// Outcome of attempting to replace a stream within [`Trouble::reopen_budget`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BridgeOutcome<S> {
   /// A new stream opened within the budget and writes into the same tape.
@@ -1795,11 +1935,11 @@ enum BridgeOutcome<S> {
   Lost,
 }
 
-/// Pure bounded-reopen state machine: attempts to reopen a stream after a
-/// recoverable error until `elapsed() >= budget`, counting probe and reopen
+/// Pure bounded-reopen state machine: attempts to reopen a stream after
+/// recoverable trouble until `elapsed() >= budget`, counting probe and reopen
 /// work against the budget and waking early if recording stops.
 fn bridge_stream<S>(
-  kind: cpal::ErrorKind,
+  trouble: Trouble,
   reopens_so_far: usize,
   budget: Duration,
   poll: Duration,
@@ -1807,7 +1947,7 @@ fn bridge_stream<S>(
   mut try_open: impl FnMut(Duration) -> Option<S>,
   mut wait_for_stop: impl FnMut(Duration) -> bool,
 ) -> BridgeOutcome<S> {
-  if !may_recover(kind) || reopens_so_far >= MAX_STREAM_REOPENS {
+  if !trouble.may_recover() || reopens_so_far >= MAX_STREAM_REOPENS {
     return BridgeOutcome::Lost;
   }
   loop {
@@ -1832,47 +1972,14 @@ fn bridge_stream<S>(
   }
 }
 
-/// Waits up to `wait` for a stop signal (or polls without blocking when
-/// `wait` is zero), ignoring stale stream-error signals queued while reopening.
-fn wait_for_stop(signals: &Receiver<CaptureSignal>, wait: Duration) -> bool {
-  if wait.is_zero() {
-    loop {
-      match signals.try_recv() {
-        Ok(CaptureSignal::Stop) | Err(mpsc::TryRecvError::Disconnected) => {
-          return true;
-        }
-        Ok(CaptureSignal::StreamError { .. }) => {}
-        Err(mpsc::TryRecvError::Empty) => return false,
-      }
-    }
-  }
-  let deadline = Instant::now() + wait;
-  loop {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-      return false;
-    }
-    match signals.recv_timeout(remaining) {
-      Ok(CaptureSignal::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-        return true;
-      }
-      Ok(CaptureSignal::StreamError { .. }) => {}
-      Err(mpsc::RecvTimeoutError::Timeout) => return false,
-    }
-  }
-}
-
 fn capture(
   choice: Option<&Choice>,
   meter: Option<&AppHandle>,
   ready: &Sender<Option<Opened>>,
-  signals_tx: Sender<CaptureSignal>,
-  signals_rx: &Receiver<CaptureSignal>,
+  signals: &Signals,
 ) {
   let metered = meter.is_some();
-  let mut generation = 0_u64;
-  let mut reopens = 0_usize;
-  let opened = open_stream(choice, metered, &signals_tx, generation);
+  let opened = open_stream(choice, metered, &signals.sender, 0);
   let handed = opened.as_ref().map(|(_, opened)| Opened {
     tape: Arc::clone(&opened.tape),
     channels: opened.channels,
@@ -1888,85 +1995,138 @@ fn capture(
   let Some((stream, opened)) = opened else {
     return;
   };
+  let started = Instant::now();
+  keep_capturing(
+    stream,
+    &opened.tape,
+    signals,
+    if metered {
+      METER_INTERVAL
+    } else {
+      WATCH_INTERVAL
+    },
+    || Moment {
+      monotonic: started.elapsed(),
+      wall: SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default(),
+    },
+    || {
+      let Some(app) = meter else {
+        return;
+      };
+      // Always drain the peak so hidden intervals do not leave stale
+      // readings, and drop the audio lock before emitting over IPC.
+      let dbfs = lock(&opened.tape).take_level();
+      if dictation_preview::accepts_level(app)
+        && let Some(dbfs) = dbfs
+      {
+        dictation_preview::level(app, dbfs);
+      }
+    },
+    |attempt| match attempt.trouble {
+      Trouble::Failed(_) => reopen_stream_into_tape(
+        opened.device_id.as_deref(),
+        &opened.tape,
+        opened.channels,
+        opened.rate,
+        opened.limit,
+        metered,
+        signals,
+        attempt.generation,
+        Instant::now() + attempt.remaining,
+      ),
+      Trouble::Stalled => reopen_after_stall(
+        StallTarget::of(choice, attempt.number),
+        &opened,
+        metered,
+        signals,
+        attempt.generation,
+        attempt.remaining,
+      ),
+    },
+  );
+}
+
+/// Holds `stream` until recording stops, looking at it every `look_every`:
+/// one that fails or stops delivering is replaced by what `reopen` opens onto
+/// the same `tape`, a bounded number of times. A microphone that does not
+/// come back leaves the tape lost, with everything it recorded before.
+fn keep_capturing<S>(
+  stream: S,
+  tape: &Shared,
+  signals: &Signals,
+  look_every: Duration,
+  now: impl Fn() -> Moment,
+  mut on_look: impl FnMut(),
+  mut reopen: impl FnMut(Attempt) -> Option<S>,
+) {
   let mut active_stream = Some(stream);
+  let mut generation = 0_u64;
+  let mut reopens = 0_usize;
+  let mut watch = StallWatch::new(now(), 0);
   loop {
-    let next = match meter {
-      Some(app) => match signals_rx.recv_timeout(METER_INTERVAL) {
-        Ok(signal) => Some(signal),
-        Err(RecvTimeoutError::Timeout) => {
-          // Always drain the peak so hidden intervals do not leave stale
-          // readings, and drop the audio lock before emitting over IPC.
-          let dbfs = lock(&opened.tape).take_level();
-          if dictation_preview::accepts_level(app)
-            && let Some(dbfs) = dbfs
-          {
-            dictation_preview::level(app, dbfs);
-          }
-          continue;
-        }
-        Err(RecvTimeoutError::Disconnected) => None,
-      },
-      None => signals_rx.recv().ok(),
-    };
-    let Some(signal) = next else {
-      break;
-    };
-    match signal {
-      CaptureSignal::Stop => break,
-      CaptureSignal::StreamError {
-        generation: errored_gen,
+    let trouble = match signals.next(look_every) {
+      Some(CaptureSignal::Stop) => break,
+      Some(CaptureSignal::StreamError {
+        generation: errored,
         kind,
-      } => {
-        if errored_gen != generation {
+      }) => {
+        if errored != generation {
           continue;
         }
-        // Drop the invalidated stream before trying to reopen the device.
-        active_stream = None;
-        let next_generation = generation + 1;
-        let bridge_started = Instant::now();
-        let outcome = bridge_stream(
-          kind,
-          reopens,
-          STREAM_REOPEN_BUDGET,
-          STREAM_REOPEN_POLL,
-          || bridge_started.elapsed(),
-          |remaining| {
-            reopen_stream_into_tape(
-              opened.device_id.as_deref(),
-              &opened.tape,
-              opened.channels,
-              opened.rate,
-              opened.limit,
-              metered,
-              &signals_tx,
-              signals_rx,
-              next_generation,
-              Instant::now() + remaining,
-            )
-          },
-          |wait| wait_for_stop(signals_rx, wait),
-        );
-        match outcome {
-          BridgeOutcome::Reopened(reopened) => {
-            generation = next_generation;
-            reopens += 1;
-            tracing::info!(
-              reopens,
-              ?kind,
-              "dictation microphone stream recovered after transient error"
-            );
-            active_stream = Some(reopened);
-          }
-          BridgeOutcome::Stopped => break,
-          BridgeOutcome::Lost => {
-            tracing::warn!(
-              ?kind,
-              "dictation microphone stream did not recover within 500 ms"
-            );
-            lock(&opened.tape).lost = true;
-            break;
-          }
+        Trouble::Failed(kind)
+      }
+      None => {
+        on_look();
+        let buffers = lock(tape).buffers;
+        match watch.look(now(), buffers) {
+          Flow::Alive => continue,
+          Flow::Stalled => Trouble::Stalled,
         }
+      }
+    };
+    // Drop the dead stream before trying to reopen the device.
+    active_stream = None;
+    let buffers = lock(tape).buffers;
+    let next_generation = generation + 1;
+    let mut number = 0_usize;
+    let bridge_started = now().monotonic;
+    let outcome = bridge_stream(
+      trouble,
+      reopens,
+      trouble.reopen_budget(),
+      trouble.reopen_poll(),
+      || now().monotonic.saturating_sub(bridge_started),
+      |remaining| {
+        let attempt = Attempt {
+          trouble,
+          generation: next_generation,
+          number,
+          remaining,
+        };
+        number += 1;
+        reopen(attempt)
+      },
+      |wait| signals.stopped_within(wait),
+    );
+    match outcome {
+      BridgeOutcome::Reopened(reopened) => {
+        generation = next_generation;
+        reopens += 1;
+        tracing::info!(reopens, ?trouble, "dictation microphone stream recovered");
+        active_stream = Some(reopened);
+        watch = StallWatch::new(now(), buffers);
+      }
+      BridgeOutcome::Stopped => break,
+      BridgeOutcome::Lost => {
+        tracing::warn!(
+          reopens,
+          ?trouble,
+          "dictation microphone stream did not recover"
+        );
+        lock(tape).lost = true;
+        break;
       }
     }
   }
@@ -2148,16 +2308,7 @@ fn open_stream(
       tracing::warn!(%error, "dictation microphone names no format; trying the ones it lists");
     })
     .ok();
-  let candidates =
-    Candidates::new(Platform::CURRENT, remembered, system.as_ref(), || {
-      device
-        .supported_input_configs()
-        .map(Iterator::collect)
-        .unwrap_or_else(|error| {
-          tracing::warn!(%error, "dictation microphone lists no formats");
-          Vec::new()
-        })
-    });
+  let candidates = formats(&device, remembered, system.as_ref());
   let probe = remembered.is_none()
     && crate::permissions::microphone_status() == PermissionStatus::Granted;
   let name = listed(&device).map(|device| device.name);
@@ -2188,6 +2339,23 @@ fn open_stream(
     dictation_stream_format::remember(key, settled.format);
   }
   Some(settled.stream)
+}
+
+/// The formats to try on `device`, in order.
+fn formats(
+  device: &cpal::Device,
+  remembered: Option<Format>,
+  system: Option<&cpal::SupportedStreamConfig>,
+) -> impl Iterator<Item = Candidate> {
+  Candidates::new(Platform::CURRENT, remembered, system, || {
+    device
+      .supported_input_configs()
+      .map(Iterator::collect)
+      .unwrap_or_else(|error| {
+        tracing::warn!(%error, "dictation microphone lists no formats");
+        Vec::new()
+      })
+  })
 }
 
 /// Looks up the exact microphone `device_id` that started recording so a
@@ -2223,7 +2391,7 @@ fn select_reopened_candidate<S>(
 /// (or recording stops).
 fn wait_for_reopened_sound(
   heard_sound: &std::sync::atomic::AtomicBool,
-  signals_rx: &Receiver<CaptureSignal>,
+  signals: &Signals,
   deadline: Instant,
 ) -> bool {
   loop {
@@ -2234,7 +2402,7 @@ fn wait_for_reopened_sound(
     if remaining.is_zero() {
       return false;
     }
-    if wait_for_stop(signals_rx, PROBE_POLL.min(remaining)) {
+    if signals.stopped_within(PROBE_POLL.min(remaining)) {
       return false;
     }
   }
@@ -2253,8 +2421,7 @@ fn reopen_stream_into_tape(
   target_rate: u32,
   limit: usize,
   metered: bool,
-  signals: &Sender<CaptureSignal>,
-  signals_rx: &Receiver<CaptureSignal>,
+  signals: &Signals,
   generation: u64,
   deadline: Instant,
 ) -> Option<cpal::Stream> {
@@ -2262,13 +2429,7 @@ fn reopen_stream_into_tape(
   let key = device_id.map(str::to_string);
   let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
   let system = device.default_input_config().ok();
-  let candidates =
-    Candidates::new(Platform::CURRENT, remembered, system.as_ref(), || {
-      device
-        .supported_input_configs()
-        .map(Iterator::collect)
-        .unwrap_or_default()
-    });
+  let candidates = formats(&device, remembered, system.as_ref());
   let (stream, format, learned) = select_reopened_candidate(
     candidates,
     |format| {
@@ -2280,16 +2441,143 @@ fn reopen_stream_into_tape(
         target_rate,
         limit,
         metered,
-        signals,
+        &signals.sender,
         generation,
       )
     },
-    |heard_sound| wait_for_reopened_sound(heard_sound, signals_rx, deadline),
+    |heard_sound| wait_for_reopened_sound(heard_sound, signals, deadline),
   )?;
   if learned && let Some(key) = key {
     dictation_stream_format::remember(key, format);
   }
   Some(stream)
+}
+
+/// The microphone a stalled recording goes on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StallTarget<'a> {
+  /// The chosen microphone, or the system default without a choice or while
+  /// the choice is not connected.
+  Picked(Option<&'a Choice>),
+  /// The system default in place of a choice that opens but delivers nothing.
+  Default(&'a Choice),
+}
+
+impl<'a> StallTarget<'a> {
+  /// Attempts take turns, so a dead choice does not use up the time the
+  /// system default could record in.
+  const fn of(choice: Option<&'a Choice>, attempt: usize) -> Self {
+    match choice {
+      Some(choice) if attempt % 2 == 1 => Self::Default(choice),
+      Some(_) | None => Self::Picked(choice),
+    }
+  }
+
+  const fn choice(self) -> Option<&'a Choice> {
+    match self {
+      Self::Picked(choice) => choice,
+      Self::Default(choice) => Some(choice),
+    }
+  }
+
+  /// How long one attempt waits, of the `remaining` time for all.
+  fn wait(self, remaining: Duration) -> Duration {
+    match self {
+      Self::Picked(Some(_)) => remaining.min(STALL_REOPEN_BUDGET / 2),
+      Self::Picked(None) | Self::Default(_) => remaining,
+    }
+  }
+}
+
+/// Opens `target` onto the tape of a stalled recording. Only a stream that
+/// delivers counts: a stalled device often opens and starts all the same.
+/// Silence is no failure, as a muted microphone delivers it too.
+fn reopen_after_stall(
+  target: StallTarget<'_>,
+  opened: &Opened,
+  metered: bool,
+  signals: &Signals,
+  generation: u64,
+  remaining: Duration,
+) -> Option<cpal::Stream> {
+  let deadline = Instant::now() + target.wait(remaining);
+  let device = match target {
+    StallTarget::Picked(choice) => pick_device(choice)?.0,
+    StallTarget::Default(_) => default_device(&cpal::default_host())?,
+  };
+  let key = device.id().ok().map(|id| id.to_string());
+  let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
+  let system = device.default_input_config().ok();
+  let probe = remembered.is_none()
+    && crate::permissions::microphone_status() == PermissionStatus::Granted;
+  let before = lock(&opened.tape).buffers;
+  let delivers = || lock(&opened.tape).buffers > before;
+  let mut interrupted = false;
+  let settled = dictation_stream_format::settle(
+    formats(&device, remembered, system.as_ref()),
+    probe,
+    |format| {
+      open_into_tape(
+        &device,
+        format,
+        &opened.tape,
+        opened.channels,
+        opened.rate,
+        opened.limit,
+        metered,
+        &signals.sender,
+        generation,
+      )
+    },
+    |(_, heard_sound)| {
+      let heard = listen_reopened(heard_sound, delivers, signals, deadline);
+      interrupted = heard == Heard::Undecided;
+      heard
+    },
+  )?;
+  if !delivers() && (interrupted || !signals.wait_until(deadline, delivers)) {
+    return None;
+  }
+  if settled.learned
+    && let Some(key) = &key
+  {
+    dictation_stream_format::remember(key.clone(), settled.format);
+  }
+  // Told once: a recording that began on the system default said so then.
+  if opened.missing.is_none()
+    && let Some(choice) = target.choice()
+    && key.as_deref() != Some(choice.id.as_str())
+  {
+    let using = listed(&device).map(|device| device.name);
+    lock(&opened.tape).fallback = Some(Fallback {
+      missing: choice.name.clone(),
+      using,
+    });
+  }
+  Some(settled.stream.0)
+}
+
+/// What a stream reopened onto a tape in use delivers: sound, a second of
+/// zeros, or neither before `deadline`, a failure or the end of recording.
+fn listen_reopened(
+  heard_sound: &AtomicBool,
+  delivers: impl Fn() -> bool,
+  signals: &Signals,
+  deadline: Instant,
+) -> Heard {
+  let mut first_buffer = None;
+  let told = signals.wait_until(deadline, || {
+    heard_sound.load(Ordering::Relaxed)
+      || (delivers()
+        && first_buffer.get_or_insert_with(Instant::now).elapsed() >= REOPENED_SILENCE)
+  });
+  if heard_sound.load(Ordering::Relaxed) {
+    Heard::Sound
+  } else if told {
+    Heard::Silence
+  } else {
+    Heard::Undecided
+  }
 }
 
 /// A playing stream on `device` in `format`, recording onto a tape of its
@@ -2487,6 +2775,9 @@ where
           heard_sound.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         let mut tape = lock(&sink);
+        if !data.is_empty() {
+          tape.buffers += 1;
+        }
         // The limit counts everything recorded, taken or not.
         let room = limit.saturating_sub(tape.taken + tape.samples.len());
         if room == 0 {
@@ -2902,7 +3193,7 @@ mod tests {
       let mut attempts = 0usize;
       let mut waited = Duration::ZERO;
       let outcome = bridge_stream(
-        kind,
+        Trouble::Failed(kind),
         0,
         STREAM_REOPEN_BUDGET,
         STREAM_REOPEN_POLL,
@@ -2929,7 +3220,7 @@ mod tests {
     let clock = std::cell::Cell::new(Duration::ZERO);
     let mut attempts = 0usize;
     let outcome: BridgeOutcome<()> = bridge_stream(
-      cpal::ErrorKind::StreamInvalidated,
+      Trouble::Failed(cpal::ErrorKind::StreamInvalidated),
       0,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
@@ -2957,7 +3248,7 @@ mod tests {
     let clock = std::cell::Cell::new(Duration::ZERO);
     let mut waited = Duration::ZERO;
     let outcome: BridgeOutcome<()> = bridge_stream(
-      cpal::ErrorKind::StreamInvalidated,
+      Trouble::Failed(cpal::ErrorKind::StreamInvalidated),
       0,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
@@ -2975,7 +3266,7 @@ mod tests {
     // Non-recoverable errors fail immediately without waiting.
     let mut attempts = 0usize;
     let outcome: BridgeOutcome<()> = bridge_stream(
-      cpal::ErrorKind::HostUnavailable,
+      Trouble::Failed(cpal::ErrorKind::HostUnavailable),
       0,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
@@ -2991,7 +3282,7 @@ mod tests {
 
     // Reopen cap stops flapping devices from looping forever.
     let outcome: BridgeOutcome<()> = bridge_stream(
-      cpal::ErrorKind::DeviceNotAvailable,
+      Trouble::Failed(cpal::ErrorKind::DeviceNotAvailable),
       MAX_STREAM_REOPENS,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
@@ -3007,7 +3298,7 @@ mod tests {
     let clock = std::cell::Cell::new(Duration::ZERO);
     let mut polls = 0usize;
     let outcome: BridgeOutcome<()> = bridge_stream(
-      cpal::ErrorKind::DeviceNotAvailable,
+      Trouble::Failed(cpal::ErrorKind::DeviceNotAvailable),
       0,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
@@ -3026,10 +3317,236 @@ mod tests {
     assert_eq!(polls, 2);
   }
 
+  const TEST_TICK: Duration = Duration::from_millis(1);
+
+  /// A microphone on a clock of its own: every look at it takes 100 ms, and
+  /// every attempt to reopen it half the time there is for all.
+  struct FakeMicrophone {
+    tape: Shared,
+    clock: Cell<Duration>,
+    sender: Sender<CaptureSignal>,
+    signals: Signals,
+    looks: Cell<usize>,
+  }
+
+  /// What a recording on a [`FakeMicrophone`] came to.
+  struct Recorded {
+    samples: Vec<f32>,
+    lost: bool,
+    /// Each attempt's trouble and its number.
+    reopened: Vec<(Trouble, usize)>,
+  }
+
+  impl FakeMicrophone {
+    fn new() -> Self {
+      let (sender, receiver) = mpsc::channel();
+      Self {
+        tape: Shared::default(),
+        clock: Cell::new(Duration::ZERO),
+        signals: Signals::new(sender.clone(), receiver),
+        sender,
+        looks: Cell::new(0),
+      }
+    }
+
+    fn deliver(&self, sample: f32) {
+      let mut tape = lock(&self.tape);
+      tape.samples.push(sample);
+      tape.buffers += 1;
+    }
+
+    fn stop(&self) {
+      self.sender.send(CaptureSignal::Stop).unwrap();
+    }
+
+    /// Records for at most a minute. `look` runs at every look with its
+    /// number, `reopen` at every attempt to reopen the stream.
+    fn record(
+      &self,
+      look: impl Fn(&Self, usize),
+      reopen: impl Fn(&Self) -> Option<()>,
+    ) -> Recorded {
+      let reopened = std::cell::RefCell::new(Vec::new());
+      keep_capturing(
+        (),
+        &self.tape,
+        &self.signals,
+        TEST_TICK,
+        || {
+          self
+            .clock
+            .set(self.clock.get() + Duration::from_millis(100));
+          Moment {
+            monotonic: self.clock.get(),
+            wall: self.clock.get(),
+          }
+        },
+        || {
+          self.looks.set(self.looks.get() + 1);
+          if self.looks.get() == 600 {
+            self.stop();
+          }
+          look(self, self.looks.get());
+        },
+        |attempt| {
+          reopened
+            .borrow_mut()
+            .push((attempt.trouble, attempt.number));
+          self.clock.set(self.clock.get() + STALL_REOPEN_BUDGET / 2);
+          reopen(self)
+        },
+      );
+      let Tape { samples, lost, .. } = std::mem::take(&mut *lock(&self.tape));
+      Recorded {
+        samples,
+        lost,
+        reopened: reopened.into_inner(),
+      }
+    }
+  }
+
+  #[test]
+  fn a_dictation_goes_on_after_its_microphone_stopped_delivering() {
+    let recorded = FakeMicrophone::new().record(
+      |microphone, look| {
+        if look <= 10 {
+          microphone.deliver(0.25);
+        } else if !lock(&microphone.tape).samples.ends_with(&[0.25]) {
+          // Only the reopened stream delivers from here on.
+          microphone.deliver(0.5);
+        }
+      },
+      |microphone| {
+        microphone.deliver(0.5);
+        Some(())
+      },
+    );
+    assert_eq!(recorded.reopened, [(Trouble::Stalled, 0)]);
+    assert!(!recorded.lost);
+    assert_eq!(
+      recorded.samples[..11],
+      [[0.25; 10].as_slice(), &[0.5]].concat()
+    );
+    assert!(
+      recorded.samples.len() > 500,
+      "the new stream kept recording"
+    );
+  }
+
+  #[test]
+  fn a_microphone_that_does_not_come_back_leaves_what_it_recorded() {
+    let recorded = FakeMicrophone::new().record(
+      |microphone, look| {
+        if look <= 10 {
+          microphone.deliver(0.25);
+        }
+      },
+      |_microphone| None,
+    );
+    assert!(recorded.lost);
+    assert_eq!(recorded.samples, [0.25; 10]);
+    assert_eq!(
+      recorded.reopened,
+      [(Trouble::Stalled, 0), (Trouble::Stalled, 1)]
+    );
+  }
+
+  #[test]
+  fn a_microphone_that_keeps_stalling_is_given_up() {
+    let recorded = FakeMicrophone::new().record(
+      |microphone, look| {
+        if look == 1 {
+          microphone.deliver(0.25);
+        }
+      },
+      |microphone| {
+        microphone.deliver(0.5);
+        Some(())
+      },
+    );
+    assert!(recorded.lost);
+    assert_eq!(
+      recorded.reopened,
+      [(Trouble::Stalled, 0); MAX_STREAM_REOPENS]
+    );
+    assert_eq!(recorded.samples.len(), 1 + MAX_STREAM_REOPENS);
+  }
+
+  #[test]
+  fn a_silent_microphone_is_never_reopened() {
+    let recorded = FakeMicrophone::new().record(
+      |microphone, _look| microphone.deliver(0.0),
+      |_microphone| panic!("a microphone that delivers silence is not reopened"),
+    );
+    assert!(!recorded.lost);
+    assert_eq!(recorded.samples.len(), 600);
+  }
+
+  #[test]
+  fn a_recording_stopped_while_its_stream_is_replaced_opens_nothing_more() {
+    // Stopped during an attempt, whether or not that attempt succeeds, and
+    // even when a wait inside it already heard the stop.
+    for (opens, heard) in [(false, false), (false, true), (true, false), (true, true)] {
+      let recorded = FakeMicrophone::new().record(
+        |microphone, look| {
+          if look == 1 {
+            microphone.deliver(0.25);
+          }
+        },
+        |microphone| {
+          microphone.stop();
+          if heard {
+            assert!(!wait_for_reopened_sound(
+              &AtomicBool::new(false),
+              &microphone.signals,
+              Instant::now() + Duration::from_secs(60),
+            ));
+          }
+          opens.then_some(())
+        },
+      );
+      assert_eq!(
+        recorded.reopened,
+        [(Trouble::Stalled, 0)],
+        "{opens} {heard}"
+      );
+      assert!(!recorded.lost, "{opens} {heard}");
+      assert_eq!(recorded.samples, [0.25]);
+    }
+  }
+
+  #[test]
+  fn a_stop_heard_by_one_wait_is_heard_by_every_later_one() {
+    let (sender, receiver) = mpsc::channel();
+    sender.send(CaptureSignal::Stop).unwrap();
+    let signals = Signals::new(sender, receiver);
+    for _ in 0..3 {
+      assert!(signals.stopped_within(Duration::ZERO));
+    }
+  }
+
+  #[test]
+  fn a_dead_choice_and_the_system_default_take_turns() {
+    let choice = Choice {
+      id: "chosen".to_string(),
+      name: "Chosen".to_string(),
+    };
+    let chosen = StallTarget::of(Some(&choice), 0);
+    let default = StallTarget::of(Some(&choice), 1);
+    assert_eq!(chosen, StallTarget::Picked(Some(&choice)));
+    assert_eq!(default, StallTarget::Default(&choice));
+    // The choice leaves the default time of its own.
+    assert_eq!(chosen.wait(STALL_REOPEN_BUDGET), STALL_REOPEN_BUDGET / 2);
+    assert_eq!(default.wait(Duration::from_secs(2)), Duration::from_secs(2));
+    for attempt in 0..4 {
+      let target = StallTarget::of(None, attempt);
+      assert_eq!(target, StallTarget::Picked(None));
+      assert_eq!(target.wait(STALL_REOPEN_BUDGET), STALL_REOPEN_BUDGET);
+    }
+  }
+
   #[test]
   fn reopened_unproven_zero_only_format_is_rejected_for_working_alternative() {
-    use dictation_stream_format::Candidate;
-
     let zero_only = Format {
       channels: 1,
       rate: 16_000,

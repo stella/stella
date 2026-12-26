@@ -102,6 +102,8 @@ mod dictation_retype;
 mod dictation_sounds;
 mod dictation_spelling;
 #[cfg(dictation)]
+mod dictation_stall;
+#[cfg(dictation)]
 mod dictation_stream_format;
 mod dictation_trace;
 mod dictation_voice_commands;
