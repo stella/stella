@@ -143,6 +143,7 @@
       "durationSummary": "Ledolgozva {elapsed} · {billedMinutes} perc számlázva",
       "matterInaccessible": "Válasszon egy ügyet, amelyhez van hozzáférése.",
       "narrativeRequired": "Az idő megerősítése előtt adjon meg egy leírást.",
+      "originalEntryChanged": "Az időmérőhöz kapcsolt időbejegyzés megváltozott. Ellenőrizze a bejegyzést, majd vesse el az időmérőt.",
       "pause": "Szüneteltetés",
       "periodLocked": "Ez a hónap zárolva van. Kérje meg a rendszergazdát a feloldására.",
       "resume": "Folytatás",

@@ -143,6 +143,7 @@
       "durationSummary": "Nostrādāts {elapsed} · rēķinam {billedMinutes} min",
       "matterInaccessible": "Izvēlieties lietu, kurai jums ir piekļuve.",
       "narrativeRequired": "Pirms laika apstiprināšanas pievienojiet aprakstu.",
+      "originalEntryChanged": "Ar šo taimeri saistītais laika ieraksts ir mainījies. Pārskatiet šo ierakstu un pēc tam atmetiet taimeri.",
       "pause": "Pauzēt",
       "periodLocked": "Šis mēnesis ir bloķēts. Lūdziet administratoram to atbloķēt.",
       "resume": "Turpināt",
