@@ -9,9 +9,10 @@
 pub const MODEL_SAMPLE_RATE: u32 = 16_000;
 /// Shorter holds are accidental presses.
 const MIN_SPEECH_SAMPLES: usize = MODEL_SAMPLE_RATE as usize * 3 / 10;
-/// A window at least this loud is speech on any microphone. Quieter audio is
-/// silence, on which speech models invent closing phrases, unless it stands
-/// clearly above the noise of a quiet microphone.
+/// A window at least this loud is speech on any microphone, unless all of the
+/// audio is steady noise. Quieter audio is silence, on which speech models
+/// invent closing phrases, unless it stands clearly above the noise of a quiet
+/// microphone.
 const SPEECH_DBFS: f32 = -54.0;
 /// On a quiet microphone, windows this far above its noise floor are speech.
 const ABOVE_FLOOR_DB: f32 = 12.0;
@@ -30,6 +31,23 @@ const WINDOW_MILLIS: usize = 30;
 const FLOOR_QUANTILE: f64 = 0.2;
 /// The noise floor needs at least this many windows to be measured.
 const FLOOR_WINDOWS: usize = 5;
+/// Audio shorter than this is never taken for steady noise: a held vowel can
+/// be as steady, but not for this long without a syllable.
+const STEADY_MILLIS: usize = 2_000;
+/// Windows averaged into one level when steadiness is judged: shorter ones
+/// make low noise swing as far as quiet speech does.
+const STEADY_WINDOWS: usize = 2;
+/// The bands noise is compared with its own floor in, across the range of
+/// speech. Speech as loud as the noise around it still stands out in the
+/// bands where the noise is weaker.
+const NOISE_BANDS: [NoiseBand; 6] = [
+  NoiseBand::new(200.0, 4.5),
+  NoiseBand::new(400.0, 4.0),
+  NoiseBand::new(800.0, 3.5),
+  NoiseBand::new(1_600.0, 3.0),
+  NoiseBand::new(3_200.0, 3.0),
+  NoiseBand::new(5_600.0, 3.0),
+];
 /// Exact digital silence reads as this level.
 pub const SILENT_DBFS: f32 = -120.0;
 /// Loudness is judged over frames this long while recording.
@@ -301,6 +319,83 @@ fn heard(samples: &[f32]) -> bool {
       .is_some_and(|floor| lasts(threshold(Some(floor)), SUSTAINED_MILLIS))
 }
 
+/// One band of 16 kHz audio, about as wide as its center.
+#[derive(Debug, Clone, Copy)]
+struct NoiseBand {
+  center_hz: f64,
+  /// How far in dB steady noise rises above its floor in this band by
+  /// chance. The narrower the band, the further.
+  steady_db: f32,
+}
+
+impl NoiseBand {
+  const fn new(center_hz: f64, steady_db: f32) -> Self {
+    Self {
+      center_hz,
+      steady_db,
+    }
+  }
+
+  /// How far in dB the loudest moment of `samples` stands above the noise
+  /// floor in this band.
+  fn rise(self, samples: &[f32]) -> f32 {
+    let window = samples_in(WINDOW_MILLIS, MODEL_SAMPLE_RATE);
+    // Without the steady offset, which would ring in the filter.
+    let offset =
+      samples.iter().map(|s| f64::from(*s)).sum::<f64>() / samples.len().max(1) as f64;
+    // A second-order band-pass.
+    let turn = std::f64::consts::TAU * self.center_hz / f64::from(MODEL_SAMPLE_RATE);
+    let width = turn.sin() / 2.0;
+    let gain = width / (1.0 + width);
+    let back = [
+      -2.0 * turn.cos() / (1.0 + width),
+      (1.0 - width) / (1.0 + width),
+    ];
+    let mut heard = [0.0; 2];
+    let mut passed = [0.0; 2];
+    let powers = samples
+      .chunks_exact(window)
+      .map(|frame| {
+        let energy = frame
+          .iter()
+          .map(|sample| {
+            let sample = f64::from(*sample) - offset;
+            let next =
+              gain * (sample - heard[1]) - back[0] * passed[0] - back[1] * passed[1];
+            heard = [sample, heard[0]];
+            passed = [next, passed[0]];
+            next * next
+          })
+          .sum::<f64>();
+        energy / window as f64
+      })
+      .collect::<Vec<_>>();
+    let mut levels = powers
+      .windows(STEADY_WINDOWS)
+      .map(|run| {
+        let power = run.iter().sum::<f64>() / STEADY_WINDOWS as f64;
+        ((10.0 * power.log10()) as f32).max(SILENT_DBFS)
+      })
+      .collect::<Vec<_>>();
+    levels.sort_by(f32::total_cmp);
+    let floor = ((levels.len().saturating_sub(1)) as f64 * FLOOR_QUANTILE).round();
+    match (levels.last(), levels.get(floor as usize)) {
+      (Some(loudest), Some(floor)) => loudest - floor,
+      _ => 0.0,
+    }
+  }
+}
+
+/// Whether 16 kHz audio is nothing but steady noise, however loud: long
+/// enough to tell, and no moment of it stands out from its own noise floor
+/// in any band. A doubt is speech.
+fn steady_noise(samples: &[f32]) -> bool {
+  samples.len() >= samples_in(STEADY_MILLIS, MODEL_SAMPLE_RATE)
+    && NOISE_BANDS
+      .iter()
+      .all(|band| band.rise(samples) < band.steady_db)
+}
+
 /// What decides whether a piece of audio holds speech.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Speech {
@@ -315,13 +410,15 @@ pub enum Speech {
 }
 
 /// Whether 16 kHz audio is long enough to be worth transcribing and holds
-/// speech by `speech`.
+/// speech by `speech`. Steady noise never does: both verdicts take loud sound
+/// for speech.
 pub fn holds_speech(samples: &[f32], speech: Speech) -> bool {
   samples.len() >= MIN_SPEECH_SAMPLES
     && match speech {
       Speech::Sustained => heard(samples),
       Speech::Gated => true,
     }
+    && !steady_noise(samples)
 }
 
 /// A tone at `dbfs` lasting `millis` at `rate`, for tests across the

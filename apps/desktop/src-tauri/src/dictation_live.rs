@@ -1886,7 +1886,7 @@ mod tests {
     };
 
     // Longer than one chunk, so the recording is cut while it goes on.
-    let whole = length(40.0);
+    let whole = length(80.0);
     let transcribed = |audio: &[f32], destination: Destination| {
       let transcription = Transcription::new(Fake::default(), destination, true);
       let mut live =
@@ -1898,6 +1898,7 @@ mod tests {
         }
       }
       live.send_rest(segmenter.finish());
+      assert_eq!(live.sent(), 2, "cut once");
       let (_, fake) = live.finish().unwrap();
       fake.local_calls.len() + fake.cloud_calls.len()
     };
