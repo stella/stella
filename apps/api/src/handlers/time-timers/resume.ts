@@ -10,7 +10,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Resume your paused timer and automatically pause your other running timer. Resuming an already running timer leaves its elapsed time unchanged. A timer that runs on an existing time entry cannot resume once that entry is submitted or approved (timer_original_entry_changed); confirm or discard it instead.",
+    "Resume your paused timer and automatically pause your other running timer. Resuming an already running timer leaves its elapsed time unchanged. A timer that runs on an existing time entry cannot resume once that entry is submitted or approved (timer_original_entry_changed); review that entry and discard the timer instead.",
   permissions: { timeEntry: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },

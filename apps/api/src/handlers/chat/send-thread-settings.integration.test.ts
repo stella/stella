@@ -20,6 +20,7 @@ import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -104,7 +105,7 @@ const send = async ({
         parts: [{ content: "Jak dlouho běží lhůta?", type: "text" }],
         role: "user",
       },
-      runId: `run-${Bun.randomUUIDv7()}`,
+      runId: webChatRunId(),
       threadId,
     });
     Object.assign(context, { recordAuditEvent });

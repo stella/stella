@@ -16,7 +16,11 @@ import {
   matrixScenariosToCheck,
   verifyMatrixScenarios,
 } from "@stll/scripts/src/chat-matrix-scenarios";
-import { apiBatchFinish } from "@stll/scripts/src/test-batch-output-markers";
+import {
+  apiBatchFinish,
+  apiBatchPeakLine,
+  OVER_MEMORY_EXIT_CODE,
+} from "@stll/scripts/src/test-batch-output-markers";
 
 import { API_TEST_TIMEOUT_MS } from "../src/tests/test-timeouts";
 import { buildApiTestCommand } from "./api-test-command";
@@ -478,6 +482,29 @@ const measurePreloadBaseline = async () => {
 const baselineMb =
   rssMode.mode === "measure-rss" ? await measurePreloadBaseline() : 0;
 
+type MemoryExitCodeOptions = {
+  verdict: ReturnType<typeof batchMemoryVerdict>;
+  log: BatchLog;
+};
+
+/** Reports the memory of a batch that passed everything else. */
+const memoryExitCode = ({ verdict, log }: MemoryExitCodeOptions): number => {
+  switch (verdict.type) {
+    case BATCH_MEMORY.within:
+      return 0;
+    case BATCH_MEMORY.planDrift:
+    case BATCH_MEMORY.nearCap:
+      log.out(verdict.annotation);
+      return 0;
+    case BATCH_MEMORY.over:
+      log.err(verdict.message);
+      return OVER_MEMORY_EXIT_CODE;
+    default:
+      verdict satisfies never;
+      return panic("Unhandled batch memory verdict");
+  }
+};
+
 type RunTestsOptions = {
   batch: PlannedTestBatch;
   log: BatchLog;
@@ -541,31 +568,13 @@ const runTests = async ({
       measurements.push({ file, peakMb, exitCode });
     }
     log.out(
-      `${executionMode} batch (${testFiles.length} files) peak RSS: ` +
-        `${peakMb} MB (budget ${maxPeakRssMb} MB)`,
-    );
-    if (exitCode === 0) {
-      const verdict = batchMemoryVerdict({
-        label,
+      apiBatchPeakLine({
+        executionMode,
+        fileCount: testFiles.length,
         peakMb,
         budgetMb: maxPeakRssMb,
-        testFiles,
-      });
-      switch (verdict.type) {
-        case BATCH_MEMORY.within:
-          break;
-        case BATCH_MEMORY.planDrift:
-        case BATCH_MEMORY.nearCap:
-          log.out(verdict.annotation);
-          break;
-        case BATCH_MEMORY.over:
-          log.err(verdict.message);
-          return 1;
-        default:
-          verdict satisfies never;
-          panic("Unhandled batch memory verdict");
-      }
-    }
+      }),
+    );
   }
 
   if (rssMode.mode === "measure-rss" && !usage) {
@@ -593,7 +602,21 @@ const runTests = async ({
       return 1;
     }
   }
-  return exitCode;
+  if (exitCode !== 0) {
+    // Only the verdict below may say that nothing but memory failed.
+    return exitCode === OVER_MEMORY_EXIT_CODE ? 1 : exitCode;
+  }
+  return usage === undefined
+    ? 0
+    : memoryExitCode({
+        verdict: batchMemoryVerdict({
+          label,
+          peakMb: maxRssBytesToMb(usage.maxRSS),
+          budgetMb: maxPeakRssMb,
+          testFiles,
+        }),
+        log,
+      });
 };
 
 /**

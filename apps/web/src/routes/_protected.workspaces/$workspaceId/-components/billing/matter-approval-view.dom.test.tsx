@@ -1416,8 +1416,8 @@ describe("the tabs of a matter's time", () => {
 
 describe("invoice composer with nothing approved", () => {
   for (const [pending, label] of [
-    [1, "1 item is awaiting approval. Review approvals."],
-    [3, "3 items are awaiting approval. Review approvals."],
+    [1, "Review 1 waiting item"],
+    [3, "Review 3 waiting items"],
   ] as const) {
     test(`links to the approval queue with ${pending} pending`, async () => {
       resetServer([]);

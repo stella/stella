@@ -117,6 +117,10 @@ const MCP_NOT_DISPLAY_NAMES = [
   "check_counterparty input.subject.first_name",
   "check_counterparty input.subject.last_name",
   "check_counterparty input.subject.name",
+  // The wording of a signature block in the member's document, not a stored
+  // name: the editor gets exactly the text the member was shown.
+  "suggest_changes input.operations[].parties[].name",
+  "suggest_changes input.operations[].parties[].signatories[].name",
 ];
 
 const NOT_DISPLAY_NAMES = new Set([

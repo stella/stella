@@ -12,6 +12,7 @@ import {
   DocumentsPreview,
   ExpensesPreview,
   InvoicesPreview,
+  MailPreview,
   MattersPreview,
   TemplatesPreview,
   TimePreview,
@@ -39,6 +40,11 @@ const SCREENS = [
     description: "billing.invoices.emptyDescription",
     label: "billing.invoices.createInvoice",
     scene: <InvoicesPreview />,
+  },
+  {
+    description: "correspondence.emptyDescription",
+    label: "correspondence.createAddress",
+    scene: <MailPreview />,
   },
   {
     description: "flows.emptyDescription",

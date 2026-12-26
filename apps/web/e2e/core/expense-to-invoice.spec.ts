@@ -183,7 +183,10 @@ test(
         .getByRole("button", { name: "Continue to issue", exact: true })
         .click(ready);
       await expect(
-        page.getByText("Excl. VAT €132.00 · VAT €27.72 · Total €159.72"),
+        page.getByRole("heading", { name: "€159.72", exact: true }),
+      ).toBeVisible(ready);
+      await expect(
+        page.getByText("Excl. VAT €132.00 · VAT €27.72"),
       ).toBeVisible(ready);
       await page
         .getByRole("button", { name: "Save as draft", exact: true })

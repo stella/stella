@@ -31,6 +31,10 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import {
+  InvoiceActionButton,
+  InvoiceBlockNotice,
+} from "@/features/billing/invoice-transition";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -354,6 +358,7 @@ const CreditNoteForm = ({
           })}
         </ul>
       </BlockingFields>
+      <InvoiceBlockNotice />
       <DialogFooter>
         <Button
           disabled={submission.pending}
@@ -364,7 +369,7 @@ const CreditNoteForm = ({
         >
           {t("common.cancel")}
         </Button>
-        <Button
+        <InvoiceActionButton
           disabled={result.type !== "ok" || submission.pending}
           disabledReason={
             submission.pending
@@ -376,7 +381,7 @@ const CreditNoteForm = ({
           size="sm"
         >
           {t("billing.invoices.credit.create")}
-        </Button>
+        </InvoiceActionButton>
       </DialogFooter>
     </>
   );

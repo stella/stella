@@ -22,6 +22,10 @@ import {
   brandPersistedFieldId,
 } from "@/api/lib/safe-id-boundaries";
 import { TASK_LINK_AUDIT_CHANGE } from "@/api/lib/tasks/entity-link-audit";
+import {
+  TASK_ASSIGNEE_AUDIT_CHANGE,
+  TASK_COMMENT_AUDIT_CHANGE,
+} from "@/api/lib/tasks/task-change-audit";
 import { isRecord } from "@/api/lib/type-guards";
 
 export type FieldAuditResource =
@@ -415,7 +419,14 @@ export type ActivityDetail =
       /** Null once the linked item is gone or the row never recorded it. */
       linkedName: string | null;
       type: "taskLink";
-    };
+    }
+  | {
+      change: "added" | "removed";
+      /** Null when the row never recorded the person or they are unknown. */
+      personName: string | null;
+      type: "assignee";
+    }
+  | { change: "added" | "deleted" | "edited"; type: "comment" };
 
 const auditedVersionNumber = (
   snapshot: unknown,
@@ -428,15 +439,17 @@ const auditedVersionNumber = (
 
 type ResolveActivityDetailOptions = {
   changes: Record<string, unknown> | null;
-  linkChange: string | null;
+  metadataChange: string | null;
   linkedName: string | null;
+  personName: string | null;
   resourceType: string;
 };
 
 export const resolveActivityDetail = ({
   changes,
-  linkChange,
+  metadataChange,
   linkedName,
+  personName,
   resourceType,
 }: ResolveActivityDetailOptions): ActivityDetail => {
   if (resourceType === AUDIT_RESOURCE_TYPE.ENTITY_VERSION) {
@@ -449,16 +462,47 @@ export const resolveActivityDetail = ({
       ? { type: "none" }
       : { change: "deleted", type: "version", versionNumber: deleted };
   }
-  if (resourceType !== AUDIT_RESOURCE_TYPE.ENTITY) {
+  if (resourceType !== AUDIT_RESOURCE_TYPE.ENTITY || metadataChange === null) {
     return { type: "none" };
   }
-  if (linkChange === TASK_LINK_AUDIT_CHANGE.ADDED) {
-    return { change: "added", linkedName, type: "taskLink" };
+  switch (metadataChange) {
+    case TASK_LINK_AUDIT_CHANGE.ADDED:
+      return { change: "added", linkedName, type: "taskLink" };
+    case TASK_LINK_AUDIT_CHANGE.REMOVED:
+      return { change: "removed", linkedName, type: "taskLink" };
+    case TASK_ASSIGNEE_AUDIT_CHANGE.ADDED:
+      return { change: "added", personName, type: "assignee" };
+    case TASK_ASSIGNEE_AUDIT_CHANGE.REMOVED:
+      return { change: "removed", personName, type: "assignee" };
+    case TASK_COMMENT_AUDIT_CHANGE.ADDED:
+      return { change: "added", type: "comment" };
+    case TASK_COMMENT_AUDIT_CHANGE.EDITED:
+      return { change: "edited", type: "comment" };
+    case TASK_COMMENT_AUDIT_CHANGE.DELETED:
+      return { change: "deleted", type: "comment" };
+    default:
+      // Any other change is told by the fields it touched.
+      return { type: "none" };
   }
-  if (linkChange === TASK_LINK_AUDIT_CHANGE.REMOVED) {
-    return { change: "removed", linkedName, type: "taskLink" };
+};
+
+/**
+ * Whom an assignee row is about. An assignment ended with a membership names
+ * the person only among its changes.
+ */
+export const activityAssigneeUserId = ({
+  assigneeUserId,
+  changes,
+}: {
+  assigneeUserId: string | null;
+  changes: Record<string, unknown> | null;
+}): string | null => {
+  if (assigneeUserId !== null) {
+    return assigneeUserId;
   }
-  return { type: "none" };
+  const diff = changes?.["assigneeUserId"];
+  const previous = isRecord(diff) ? diff["old"] : null;
+  return typeof previous === "string" ? previous : null;
 };
 
 /** The item on the far end of a task link row; the row's own target is the task. */
@@ -489,6 +533,15 @@ export const activityDetailText = (detail: ActivityDetail): string => {
       ]
         .filter((part) => part !== null)
         .join(" ");
+    case "assignee":
+      return [
+        detail.change === "added" ? "assigned" : "unassigned",
+        detail.personName,
+      ]
+        .filter((part) => part !== null)
+        .join(" ");
+    case "comment":
+      return `${detail.change} comment`;
     default: {
       detail satisfies never;
       return panic("Unhandled activity detail");

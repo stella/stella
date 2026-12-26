@@ -62,13 +62,18 @@ const deleteLegislationMatterLink = createSafeHandler(
               eq(legislationMatterLinks.workspaceId, workspaceId),
             ),
           )
-          .returning({ id: legislationMatterLinks.id });
-        if (rows.length > 0) {
+          .returning({
+            id: legislationMatterLinks.id,
+            documentId: legislationMatterLinks.documentId,
+          });
+        const removed = rows.at(0);
+        if (removed !== undefined) {
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.DELETE,
             resourceType: AUDIT_RESOURCE_TYPE.LEGISLATION_MATTER_LINK,
             resourceId: linkId,
             workspaceId,
+            metadata: { documentId: removed.documentId },
           });
         }
         return rows;

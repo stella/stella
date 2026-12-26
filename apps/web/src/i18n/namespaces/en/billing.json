@@ -101,7 +101,6 @@
       "teamCodes": "Team billing codes",
       "teamCodesDescription": "Offered in every matter beside the matter's own codes."
     },
-    "decimalHours": "({hours}h)",
     "deleteSelected": "Delete selected",
     "duration": "Duration",
     "editEntry": "Edit entry",
@@ -142,6 +141,7 @@
       "durationSummary": "Worked {elapsed} · {billedMinutes} min billed",
       "matterInaccessible": "Choose a matter you can access.",
       "narrativeRequired": "Add a description before confirming time.",
+      "originalEntryChanged": "The time entry linked to this timer has changed. Review that entry, then discard the timer.",
       "pause": "Pause",
       "periodLocked": "This month is locked. Ask an administrator to unlock it.",
       "resume": "Resume",
@@ -171,11 +171,9 @@
       "issuedTitle": "Invoice {number} issued",
       "issuedWithoutNumberTitle": "Invoice issued",
       "lines": "Invoice lines",
-      "loggedHours": "{hours} h logged",
+      "loggedHours": "{hours} logged",
       "noCharge": "No charge",
       "noClient": "This matter has no client, so the invoice has no buyer yet.",
-      "noExpenses": "No approved, unbilled expenses on this matter.",
-      "noTime": "No approved, unbilled time on this matter.",
       "noVat": "No VAT",
       "notReadyDescription": "You can save a draft now and issue it once this is set up.",
       "notReadyTitle": "Not ready to issue",
@@ -183,7 +181,7 @@
       "openInvoice": "Open invoice",
       "otherCurrency": "{count, plural, one {# item is} other {# items are}} recorded in another currency than {currency} and stay unbilled for a separate invoice.",
       "outsideScope": "Outside the scope of VAT, 0 %",
-      "pendingApprovals": "{count, plural, one {# item is awaiting approval} other {# items are awaiting approval}}. Review approvals.",
+      "pendingApprovals": "Review {count, plural, one {# waiting item} other {# waiting items}}",
       "rate": "Rate",
       "readyDescription": "Issuing assigns the next number from your number series and locks the invoice. A draft can still be edited.",
       "readyTitle": "Ready to issue",
@@ -204,9 +202,8 @@
       "tax": "Tax and currency",
       "taxableSupplyDate": "Taxable supply date",
       "timeEntries": "Time entries",
-      "timeSummary": "{count, plural, one {# entry} other {# entries}} · {hours} h",
+      "timeSummary": "{count, plural, one {# entry} other {# entries}} · {hours}",
       "title": "New invoice",
-      "totalsSummary": "Excl. VAT {net} · VAT {vat} · Total {total}",
       "vat": "VAT treatment",
       "vatRate": "{rate} % VAT",
       "vatReasons": {
@@ -218,7 +215,8 @@
         "outsideScope": "The client's VAT ID is registered outside the EU, so the place of supply is abroad",
         "reverseCharge": "The client's VAT ID is registered in another country",
         "sellerNotVatPayer": "The seller is not a VAT payer"
-      }
+      },
+      "vatSummary": "Excl. VAT {net} · VAT {vat}"
     },
     "invoiceNarrative": "Invoice narrative",
     "invoiceNarrativePlaceholder": "Client-facing description (optional)",
@@ -230,6 +228,7 @@
         "fillIn": "Enter a description and an amount"
       },
       "allDocuments": "All document types",
+      "amountInclVat": "Amount incl. VAT",
       "confirmDelete": "This will permanently delete this draft invoice and unlink all entries. This action cannot be undone.",
       "confirmVoid": "Voiding this invoice will unlink all time entries and expenses, reverting them to their previous status.",
       "createInvoice": "Create invoice",
@@ -280,8 +279,8 @@
         "xlsxLines": "Invoice lines (XLSX)"
       },
       "finalize": "Finalize",
+      "finalizedHere": "Invoice {number} is finalized. If you revert it to draft, it keeps this number.",
       "invoiceDate": "Invoice date",
-      "invoiceDetail": "Invoice detail",
       "invoiceNumber": "Invoice number",
       "issueCreditNote": "Issue credit note",
       "lineOverrides": {
@@ -292,6 +291,8 @@
       "linkedExpenses": "Linked expenses",
       "linkedTimeEntries": "Linked time entries",
       "markSent": "Mark as sent",
+      "markSentConsequence": "stella does not send anything. After this, the invoice can no longer go back to draft.",
+      "markSentTitle": "Mark this invoice as sent?",
       "newAdvance": "New advance invoice",
       "noEntries": "No entries linked to this invoice",
       "noNumberYet": "No number yet",
@@ -303,7 +304,6 @@
         "amountTooHigh": "The amount is more than the outstanding {amount}.",
         "confirmVoid": "The payment stays on record as voided and no longer counts towards this invoice.",
         "credited": "Credited",
-        "empty": "No payments recorded yet",
         "method": "Payment method",
         "methods": {
           "bank_transfer": "Bank transfer",
@@ -312,12 +312,13 @@
           "other": "Other method"
         },
         "outstandingAmount": "Outstanding {amount}",
+        "outstandingOf": "Outstanding {amount} of {total}",
+        "paidAmount": "Paid {amount}",
         "paidOn": "Payment date",
         "partiallyPaid": "Partially paid",
         "record": "Record payment",
         "refundAmount": "Refund due {amount}",
         "refundDue": "Refund due",
-        "summary": "Paid {paid}, outstanding {outstanding}",
         "title": "Payments",
         "unconfirmed": "This payment may already be recorded. Check the payments on this invoice before trying again.",
         "void": "Void payment",
@@ -353,7 +354,6 @@
       "sendByEmail": "Send by email",
       "sending": {
         "failed": "The invoice could not be sent",
-        "historyEmpty": "This invoice has not been sent by email yet.",
         "historyTitle": "Sent by email",
         "linkInfo": "The recipients get a secure link to view and download the invoice. Nothing is attached to the email.",
         "linkStatus": {
@@ -533,7 +533,6 @@
     "refunds": {
       "confirmVoid": "The amount will be due again.",
       "date": "Refund date",
-      "empty": "No refunds recorded",
       "record": "Record refund",
       "summary": "Refunded {amount}",
       "title": "Refunds",
@@ -936,7 +935,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "This invoice has been credited in full; nothing is due.",
+    "credited": "This invoice has been credited in full",
+    "creditedDescription": "Nothing is due.",
     "downloadEInvoice": {
       "isdoc": "Download ISDOC",
       "peppol_sk": "Download e-invoice (Peppol)",
@@ -957,8 +957,9 @@
         "title": "This link is no longer available"
       }
     },
-    "overpaid": "You have paid {amount} more than is due; the sender owes you that amount.",
-    "paid": "This invoice has been paid.",
+    "overpaid": "You have paid {amount} more than is due",
+    "overpaidDescription": "The sender owes you that amount.",
+    "paid": "This invoice has been paid",
     "paymentQr": "Payment QR code",
     "validUntil": "This link is valid until {date}."
   }

@@ -13,6 +13,7 @@ const document = (texts: readonly string[]): PreparedDocxFile => ({
   fileFieldId: toSafeId<"field">("field-fixture"),
   fileId: "file-fixture",
   simplifiedName: "F0",
+  paragraphHashes: new Map(),
   blocks: texts.map((text, index) => ({
     id: `p-${String(index)}`,
     kind: "paragraph",

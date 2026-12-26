@@ -101,7 +101,6 @@
       "teamCodes": "Códigos de faturamento da equipe",
       "teamCodesDescription": "Oferecidos em todos os casos junto aos códigos próprios de cada caso."
     },
-    "decimalHours": "({hours} h)",
     "deleteSelected": "Excluir selecionado",
     "duration": "Duração",
     "editEntry": "Editar entrada",
@@ -142,6 +141,7 @@
       "durationSummary": "Trabalhado {elapsed} · {billedMinutes} min faturados",
       "matterInaccessible": "Escolha um caso ao qual você tenha acesso.",
       "narrativeRequired": "Adicione uma descrição antes de confirmar o tempo.",
+      "originalEntryChanged": "O lançamento de tempo vinculado a este cronômetro foi alterado. Revise esse lançamento e depois descarte o cronômetro.",
       "pause": "Pausar",
       "periodLocked": "Este mês está bloqueado. Peça a um administrador para desbloqueá-lo.",
       "resume": "Retomar",
@@ -171,11 +171,9 @@
       "issuedTitle": "Fatura {number} emitida",
       "issuedWithoutNumberTitle": "Fatura emitida",
       "lines": "Linhas da fatura",
-      "loggedHours": "{hours} h lançadas",
+      "loggedHours": "{hours} lançadas",
       "noCharge": "Sem cobrança",
       "noClient": "Este caso não tem cliente, então a fatura ainda não tem comprador.",
-      "noExpenses": "Não há despesas aprovadas e não faturadas neste caso.",
-      "noTime": "Não há tempo aprovado e não faturado neste caso.",
       "noVat": "Sem IVA",
       "notReadyDescription": "Você pode salvar um rascunho agora e emiti-lo quando isso estiver configurado.",
       "notReadyTitle": "Ainda não está pronta para emitir",
@@ -183,7 +181,7 @@
       "openInvoice": "Abrir fatura",
       "otherCurrency": "{count, plural, one {# item está registrado} other {# itens estão registrados} many {# itens estão registrados}} em outra moeda que não {currency} e ficam para uma fatura separada.",
       "outsideScope": "Fora do âmbito do IVA, 0 %",
-      "pendingApprovals": "{count, plural, one {# item aguarda} other {# itens aguardam} many {# itens aguardam}} aprovação. Revisar aprovações.",
+      "pendingApprovals": "Revisar {count, plural, one {# item pendente} other {# itens pendentes} many {# itens pendentes}}",
       "rate": "Valor/hora",
       "readyDescription": "Ao emitir, a fatura recebe o próximo número da sua série e fica bloqueada. Um rascunho ainda pode ser editado.",
       "readyTitle": "Pronta para emitir",
@@ -204,9 +202,8 @@
       "tax": "Impostos e moeda",
       "taxableSupplyDate": "Data do fato gerador",
       "timeEntries": "Lançamentos de tempo",
-      "timeSummary": "{count, plural, one {# lançamento} other {# lançamentos} many {# lançamentos}} · {hours} h",
+      "timeSummary": "{count, plural, one {# lançamento} other {# lançamentos} many {# lançamentos}} · {hours}",
       "title": "Nova fatura",
-      "totalsSummary": "Sem IVA {net} · IVA {vat} · Total {total}",
       "vat": "Tratamento do IVA",
       "vatRate": "IVA de {rate} %",
       "vatReasons": {
@@ -218,7 +215,8 @@
         "outsideScope": "O número de IVA do cliente está registrado fora da UE, por isso o local da prestação é no exterior",
         "reverseCharge": "O número de IVA do cliente está registrado em outro país",
         "sellerNotVatPayer": "O vendedor não é contribuinte de IVA"
-      }
+      },
+      "vatSummary": "Sem IVA {net} · IVA {vat}"
     },
     "invoiceNarrative": "Narrativa da fatura",
     "invoiceNarrativePlaceholder": "Descrição voltada para o cliente (opcional)",
@@ -230,6 +228,7 @@
         "fillIn": "Informe uma descrição e um valor"
       },
       "allDocuments": "Todos os tipos de documento",
+      "amountInclVat": "Valor com IVA",
       "confirmDelete": "Esta ação excluirá permanentemente este rascunho de fatura e desvinculará todas as entradas. Esta ação não pode ser desfeita.",
       "confirmVoid": "A anulação desta fatura desvinculará todos os lançamentos de tempo e despesas, revertendo-os ao status anterior.",
       "createInvoice": "Criar fatura",
@@ -280,8 +279,8 @@
         "xlsxLines": "Itens de fatura (XLSX)"
       },
       "finalize": "Finalizar",
+      "finalizedHere": "A fatura {number} está finalizada. Se você a reverter para rascunho, ela mantém este número.",
       "invoiceDate": "Data da fatura",
-      "invoiceDetail": "Detalhe da fatura",
       "invoiceNumber": "Número da fatura",
       "issueCreditNote": "Emitir nota de crédito",
       "lineOverrides": {
@@ -292,6 +291,8 @@
       "linkedExpenses": "Despesas vinculadas",
       "linkedTimeEntries": "Entradas de tempo vinculadas",
       "markSent": "Marcar como enviada",
+      "markSentConsequence": "O stella não envia nada. Depois disso, a fatura não poderá mais voltar para rascunho.",
+      "markSentTitle": "Marcar esta fatura como enviada?",
       "newAdvance": "Nova fatura de adiantamento",
       "noEntries": "Nenhuma entrada vinculada a esta fatura",
       "noNumberYet": "Ainda sem número",
@@ -303,7 +304,6 @@
         "amountTooHigh": "O valor é maior que o saldo em aberto de {amount}.",
         "confirmVoid": "O pagamento continua registrado como cancelado e deixa de ser abatido desta fatura.",
         "credited": "Creditada",
-        "empty": "Nenhum pagamento registrado ainda",
         "method": "Forma de pagamento",
         "methods": {
           "bank_transfer": "Transferência bancária",
@@ -312,12 +312,13 @@
           "other": "Outra forma"
         },
         "outstandingAmount": "Em aberto {amount}",
+        "outstandingOf": "Em aberto {amount} de {total}",
+        "paidAmount": "Pago {amount}",
         "paidOn": "Data do pagamento",
         "partiallyPaid": "Paga parcialmente",
         "record": "Registrar pagamento",
         "refundAmount": "Reembolso devido {amount}",
         "refundDue": "Reembolso devido",
-        "summary": "Pago {paid}, em aberto {outstanding}",
         "title": "Pagamentos",
         "unconfirmed": "Este pagamento pode já ter sido registrado. Confira os pagamentos desta fatura antes de tentar novamente.",
         "void": "Cancelar pagamento",
@@ -353,7 +354,6 @@
       "sendByEmail": "Enviar por e-mail",
       "sending": {
         "failed": "Não foi possível enviar a fatura",
-        "historyEmpty": "Esta fatura ainda não foi enviada por e-mail.",
         "historyTitle": "Enviada por e-mail",
         "linkInfo": "Os destinatários recebem um link seguro para ver e baixar a fatura. Nada é anexado ao e-mail.",
         "linkStatus": {
@@ -533,7 +533,6 @@
     "refunds": {
       "confirmVoid": "O valor voltará a ser devido.",
       "date": "Data do reembolso",
-      "empty": "Nenhum reembolso registrado",
       "record": "Registrar reembolso",
       "summary": "Reembolsado {amount}",
       "title": "Reembolsos",
@@ -936,7 +935,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Esta fatura foi totalmente creditada; não há valor a pagar.",
+    "credited": "Esta fatura foi totalmente creditada",
+    "creditedDescription": "Não há valor a pagar.",
     "downloadEInvoice": {
       "isdoc": "Baixar ISDOC",
       "peppol_sk": "Baixar fatura eletrônica (Peppol)",
@@ -957,8 +957,9 @@
         "title": "Este link não está mais disponível"
       }
     },
-    "overpaid": "Você pagou {amount} a mais do que o devido; o remetente lhe deve esse valor.",
-    "paid": "Esta fatura está paga.",
+    "overpaid": "Você pagou {amount} a mais do que o devido",
+    "overpaidDescription": "O remetente lhe deve esse valor.",
+    "paid": "Esta fatura está paga",
     "paymentQr": "QR code de pagamento",
     "validUntil": "Este link é válido até {date}."
   }

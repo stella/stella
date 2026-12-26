@@ -180,6 +180,7 @@
     "done": "Gatavs",
     "doubleClickToRename": "Veiciet dubultklikšķi, lai pārdēvētu",
     "download": "Lejupielādēt",
+    "downloadCopy": "Lejupielādēt kopiju",
     "downloadOriginal": "Lejupielādēt oriģinālu",
     "downloading": "Notiek lejupielāde…",
     "dragAndDrop": {
@@ -242,6 +243,15 @@
           "draft": "Apelācijas sagatavošana",
           "number": "Rēķins {number}",
           "review": "Līguma pārbaude"
+        },
+        "mail": {
+          "client": {
+            "text": "Nosūtu parakstīto līgumu."
+          },
+          "court": {
+            "name": "Apgabaltiesa",
+            "text": "Tiesas sēde pārcelta uz 14. martu plkst. 9.00."
+          }
         },
         "matters": {
           "deadline": "Iesniegt apelācijas sūdzību",

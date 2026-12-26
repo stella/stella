@@ -1425,6 +1425,7 @@
     "doneBodyWindows": "stella desktop asub teavitusalal. Kui ikoon on peidus ^ all, lohistage see tegumiribale.",
     "doneTitle": "Kõik on valmis",
     "enablingDictation": "Dikteerimise sisselülitamine…",
+    "errorClose": "Seda akent ei saanud sulgeda. Proovige uuesti või taaskäivitage stella desktop.",
     "errorLoad": "stella desktop ei saanud seadistust laadida.",
     "fixBody": "stella desktop vajab seda millegi jaoks, mille seadistasite. Lülitage see uuesti sisse või valige Mitte praegu, et enam ei küsitaks.",
     "fixTitle": "Üks õigus lülitati välja",

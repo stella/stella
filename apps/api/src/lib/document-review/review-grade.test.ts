@@ -154,6 +154,7 @@ const extraction = (): AskOutcome => ({
       fileFieldId: FILE_FIELD_ID,
       blockId: "paragraph-1",
       text: "Ten days' written notice.",
+      blockContentHash: "a".repeat(32),
       statement: "Ten days' written notice.",
     },
   ],
@@ -175,6 +176,7 @@ const target: PreparedDocxFile = {
       text: "Ten days' written notice.",
     },
   ],
+  paragraphHashes: new Map([["paragraph-1", "a".repeat(32)]]),
   simplifiedName: "F0",
 };
 
@@ -428,6 +430,7 @@ describe("document review grading", () => {
         kind: "replaceBlock",
         blockId: "paragraph-1",
         text: "Thirty days' written notice.",
+        blockContentHash: "a".repeat(32),
       },
     });
     expect(findings.at(-1)).toMatchObject({

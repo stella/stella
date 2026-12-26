@@ -19,64 +19,72 @@ private const val BLUR_ENABLED_KEY = "blurEnabled"
  * privacy shield for Android.
  */
 class DevicePrivacyModule : Module() {
-  override fun definition() = ModuleDefinition {
-    Name("DevicePrivacy")
+  override fun definition() =
+    ModuleDefinition {
+      Name("DevicePrivacy")
 
-    OnActivityEntersForeground {
-      applySecureFlag(isBlurEnabled())
-    }
-
-    Function("canAuthenticate") {
-      canAuthenticateDevice()
-    }
-
-    AsyncFunction("authenticate") { reason: String, promise: Promise ->
-      val activity = appContext.currentActivity
-      if (activity == null || !canAuthenticateDevice()) {
-        promise.resolve(false)
-        return@AsyncFunction
+      OnActivityEntersForeground {
+        applySecureFlag(isBlurEnabled())
       }
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-        promise.resolve(false)
-        return@AsyncFunction
-      }
-      activity.runOnUiThread {
-        val authenticators =
-          BiometricManager.Authenticators.BIOMETRIC_WEAK or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        val prompt = BiometricPrompt.Builder(activity)
-          .setTitle(reason)
-          .setAllowedAuthenticators(authenticators)
-          .build()
-        prompt.authenticate(
-          CancellationSignal(),
-          activity.mainExecutor,
-          object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-              promise.resolve(true)
-            }
 
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-              promise.resolve(false)
-            }
-          },
-        )
+      Function("canAuthenticate") {
+        canAuthenticateDevice()
+      }
+
+      AsyncFunction("authenticate") { reason: String, promise: Promise ->
+        val activity = appContext.currentActivity
+        if (activity == null || !canAuthenticateDevice()) {
+          promise.resolve(false)
+          return@AsyncFunction
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+          promise.resolve(false)
+          return@AsyncFunction
+        }
+        activity.runOnUiThread {
+          val authenticators =
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+              BiometricManager.Authenticators.DEVICE_CREDENTIAL
+          val prompt =
+            BiometricPrompt
+              .Builder(activity)
+              .setTitle(reason)
+              .setAllowedAuthenticators(authenticators)
+              .build()
+          prompt.authenticate(
+            CancellationSignal(),
+            activity.mainExecutor,
+            object : BiometricPrompt.AuthenticationCallback() {
+              override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                promise.resolve(true)
+              }
+
+              override fun onAuthenticationError(
+                errorCode: Int,
+                errString: CharSequence,
+              ) {
+                promise.resolve(false)
+              }
+            },
+          )
+        }
+      }
+
+      Function("setPrivacyBlurEnabled") { enabled: Boolean ->
+        val context = appContext.reactContext
+        context
+          ?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          ?.edit()
+          ?.putBoolean(BLUR_ENABLED_KEY, enabled)
+          ?.apply()
+        applySecureFlag(enabled)
       }
     }
-
-    Function("setPrivacyBlurEnabled") { enabled: Boolean ->
-      val context = appContext.reactContext
-      context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        ?.edit()
-        ?.putBoolean(BLUR_ENABLED_KEY, enabled)
-        ?.apply()
-      applySecureFlag(enabled)
-    }
-  }
 
   private fun isBlurEnabled(): Boolean {
     val context = appContext.reactContext ?: return false
-    return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return context
+      .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       .getBoolean(BLUR_ENABLED_KEY, false)
   }
 
@@ -91,6 +99,8 @@ class DevicePrivacyModule : Module() {
     }
   }
 
+  // Each early return is a device service that is missing.
+  @Suppress("ReturnCount")
   private fun canAuthenticateDevice(): Boolean {
     val context = appContext.reactContext ?: return false
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

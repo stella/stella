@@ -3127,6 +3127,18 @@
       }
     },
     {
+      "id": "POST /v1/chat/threads/:threadId/document-calls/:callId/answer",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/chat/threads/:threadId/document-calls/:callId/claim",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer",
       "reason": {
         "type": "awaits-write-harness"

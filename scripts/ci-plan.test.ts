@@ -7317,7 +7317,11 @@ test("the exact docs-only README change plans only Markdown checks in PRs and me
         .steps.filter(({ name }) => name.startsWith(prefix))
         .map((step) =>
           evaluate(step.if ?? "true", {
-            values: { ...values, "steps.install.outcome": "success" },
+            values: {
+              ...values,
+              "steps.checkout.outcome": "success",
+              "steps.install.outcome": "success",
+            },
             status: {
               failure: false,
               cancelled: false,
@@ -7327,6 +7331,11 @@ test("the exact docs-only README change plans only Markdown checks in PRs and me
           }),
         );
     expect(partSelected("ci-checks-docs: ")).toEqual([true]);
+    expect(
+      partSelected(
+        "Check changed shell, Swift, SQL, Docker and Kotlin sources",
+      ),
+    ).toEqual([true]);
     expect(partSelected("parser-version-guard: ")).toEqual([false]);
     expect(partSelected("dated-waiver-expiry: ")).toEqual([true, true, true]);
     expect(

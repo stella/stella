@@ -101,7 +101,6 @@
       "teamCodes": "Codes de facturation de l’équipe",
       "teamCodesDescription": "Proposés dans chaque dossier à côté de ses propres codes."
     },
-    "decimalHours": "({hours} h)",
     "deleteSelected": "Supprimer la sélection",
     "duration": "Durée",
     "editEntry": "Modifier l'entrée",
@@ -142,6 +141,7 @@
       "durationSummary": "Travaillé {elapsed} · {billedMinutes} min facturées",
       "matterInaccessible": "Choisissez un dossier auquel vous avez accès.",
       "narrativeRequired": "Ajoutez une description avant de confirmer le temps.",
+      "originalEntryChanged": "La saisie de temps liée à ce chronomètre a changé. Vérifiez cette saisie, puis abandonnez le chronomètre.",
       "pause": "Mettre en pause",
       "periodLocked": "Ce mois est verrouillé. Demandez à un administrateur de le déverrouiller.",
       "resume": "Reprendre",
@@ -171,11 +171,9 @@
       "issuedTitle": "Facture {number} émise",
       "issuedWithoutNumberTitle": "Facture émise",
       "lines": "Lignes de facture",
-      "loggedHours": "{hours} h saisies",
+      "loggedHours": "{hours} saisies",
       "noCharge": "Non facturé",
       "noClient": "Ce dossier n’a pas de client, la facture n’a donc pas encore d’acheteur.",
-      "noExpenses": "Aucun débours approuvé et non facturé dans ce dossier.",
-      "noTime": "Aucun temps approuvé et non facturé dans ce dossier.",
       "noVat": "Sans TVA",
       "notReadyDescription": "Vous pouvez enregistrer un brouillon maintenant et l’émettre une fois ce réglage effectué.",
       "notReadyTitle": "Pas encore prête à émettre",
@@ -183,7 +181,7 @@
       "openInvoice": "Ouvrir la facture",
       "otherCurrency": "{count, plural, one {# élément est saisi} other {# éléments sont saisis} many {# éléments sont saisis}} dans une autre devise que {currency} et restent à facturer séparément.",
       "outsideScope": "Hors du champ d'application de la TVA, 0 %",
-      "pendingApprovals": "{count, plural, one {# élément attend} other {# éléments attendent} many {# éléments attendent}} une approbation. Vérifier les approbations.",
+      "pendingApprovals": "Vérifier {count, plural, one {# élément en attente} other {# éléments en attente} many {# éléments en attente}}",
       "rate": "Taux",
       "readyDescription": "L’émission attribue le numéro suivant de votre série et verrouille la facture. Un brouillon reste modifiable.",
       "readyTitle": "Prête à émettre",
@@ -204,9 +202,8 @@
       "tax": "Taxe et devise",
       "taxableSupplyDate": "Date de la prestation",
       "timeEntries": "Saisies de temps",
-      "timeSummary": "{count, plural, one {# saisie} other {# saisies} many {# saisies}} · {hours} h",
+      "timeSummary": "{count, plural, one {# saisie} other {# saisies} many {# saisies}} · {hours}",
       "title": "Nouvelle facture",
-      "totalsSummary": "HT {net} · TVA {vat} · Total {total}",
       "vat": "Régime de TVA",
       "vatRate": "TVA {rate} %",
       "vatReasons": {
@@ -218,7 +215,8 @@
         "outsideScope": "Le numéro de TVA du client est enregistré hors de l'UE, le lieu de prestation est donc à l'étranger",
         "reverseCharge": "Le numéro de TVA du client est enregistré dans un autre pays",
         "sellerNotVatPayer": "Le vendeur n’est pas assujetti à la TVA"
-      }
+      },
+      "vatSummary": "HT {net} · TVA {vat}"
     },
     "invoiceNarrative": "Description de la facture",
     "invoiceNarrativePlaceholder": "Description destinée au client (facultatif)",
@@ -230,6 +228,7 @@
         "fillIn": "Saisissez une description et un montant"
       },
       "allDocuments": "Tous les types de document",
+      "amountInclVat": "Montant TTC",
       "confirmDelete": "Cette action supprimera définitivement ce brouillon de facture et dissociera toutes les entrées. Elle est irréversible.",
       "confirmVoid": "L'annulation de cette facture dissociera toutes les entrées de temps et dépenses, qui retrouveront leur statut antérieur.",
       "createInvoice": "Créer une facture",
@@ -280,8 +279,8 @@
         "xlsxLines": "Lignes de facture (XLSX)"
       },
       "finalize": "Finaliser",
+      "finalizedHere": "La facture {number} est finalisée. Si vous la repassez en brouillon, elle garde ce numéro.",
       "invoiceDate": "Date de la facture",
-      "invoiceDetail": "Détail de la facture",
       "invoiceNumber": "Numéro de facture",
       "issueCreditNote": "Émettre un avoir",
       "lineOverrides": {
@@ -292,6 +291,8 @@
       "linkedExpenses": "Dépenses liées",
       "linkedTimeEntries": "Entrées de temps liées",
       "markSent": "Marquer comme envoyée",
+      "markSentConsequence": "stella n’envoie rien. Ensuite, la facture ne pourra plus repasser en brouillon.",
+      "markSentTitle": "Marquer cette facture comme envoyée ?",
       "newAdvance": "Nouvelle facture d'acompte",
       "noEntries": "Aucune entrée liée à cette facture",
       "noNumberYet": "Pas encore de numéro",
@@ -303,7 +304,6 @@
         "amountTooHigh": "Le montant dépasse le reste dû de {amount}.",
         "confirmVoid": "Le paiement reste enregistré comme annulé et n'est plus imputé sur cette facture.",
         "credited": "Avoir émis",
-        "empty": "Aucun paiement enregistré pour l'instant",
         "method": "Mode de paiement",
         "methods": {
           "bank_transfer": "Virement bancaire",
@@ -312,12 +312,13 @@
           "other": "Autre mode"
         },
         "outstandingAmount": "Reste dû {amount}",
+        "outstandingOf": "Reste dû {amount} sur {total}",
+        "paidAmount": "Payé {amount}",
         "paidOn": "Date du paiement",
         "partiallyPaid": "Payée partiellement",
         "record": "Enregistrer un paiement",
         "refundAmount": "Remboursement dû {amount}",
         "refundDue": "Remboursement dû",
-        "summary": "Payé {paid}, reste dû {outstanding}",
         "title": "Paiements",
         "unconfirmed": "Ce paiement a peut-être déjà été enregistré. Vérifiez les paiements de cette facture avant de réessayer.",
         "void": "Annuler le paiement",
@@ -353,7 +354,6 @@
       "sendByEmail": "Envoyer par e-mail",
       "sending": {
         "failed": "La facture n'a pas pu être envoyée",
-        "historyEmpty": "Cette facture n'a pas encore été envoyée par e-mail.",
         "historyTitle": "Envoyée par e-mail",
         "linkInfo": "Les destinataires reçoivent un lien sécurisé pour consulter et télécharger la facture. Rien n'est joint à l'e-mail.",
         "linkStatus": {
@@ -533,7 +533,6 @@
     "refunds": {
       "confirmVoid": "Le montant sera de nouveau dû.",
       "date": "Date du remboursement",
-      "empty": "Aucun remboursement enregistré",
       "record": "Enregistrer un remboursement",
       "summary": "Montant remboursé : {amount}",
       "title": "Remboursements",
@@ -936,7 +935,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Cette facture a fait l'objet d'un avoir total ; aucun montant n'est dû.",
+    "credited": "Cette facture a fait l'objet d'un avoir total",
+    "creditedDescription": "Aucun montant n'est dû.",
     "downloadEInvoice": {
       "isdoc": "Télécharger l'ISDOC",
       "peppol_sk": "Télécharger la facture électronique (Peppol)",
@@ -957,8 +957,9 @@
         "title": "Ce lien n'est plus disponible"
       }
     },
-    "overpaid": "Vous avez payé {amount} de plus que le montant dû ; l'expéditeur vous doit ce montant.",
-    "paid": "Cette facture est payée.",
+    "overpaid": "Vous avez payé {amount} de plus que le montant dû",
+    "overpaidDescription": "L'expéditeur vous doit ce montant.",
+    "paid": "Cette facture est payée",
     "paymentQr": "QR code de paiement",
     "validUntil": "Ce lien est valable jusqu'au {date}."
   }

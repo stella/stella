@@ -17,7 +17,7 @@ type InvoiceBalance = {
 };
 
 /** Whether the client still owes on the invoice. */
-const isOwed = ({
+export const isOwed = ({
   documentType,
   outstandingAmount,
   status,

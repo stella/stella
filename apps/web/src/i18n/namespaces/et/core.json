@@ -180,6 +180,7 @@
     "done": "Valmis",
     "doubleClickToRename": "Topeltklõpsa ümbernimetamiseks",
     "download": "Laadi alla",
+    "downloadCopy": "Laadi koopia alla",
     "downloadOriginal": "Laadi originaal alla",
     "downloading": "Allalaadimine…",
     "dragAndDrop": {
@@ -242,6 +243,15 @@
           "draft": "Apellatsiooni koostamine",
           "number": "Arve {number}",
           "review": "Lepingu ülevaatus"
+        },
+        "mail": {
+          "client": {
+            "text": "Siin on allkirjastatud leping."
+          },
+          "court": {
+            "name": "Ringkonnakohus",
+            "text": "Istung viiakse üle 14. märtsile kell 9.00."
+          }
         },
         "matters": {
           "deadline": "Apellatsiooni esitamine",
