@@ -247,8 +247,9 @@ if (!redisUrl || !runValkeyTests) {
         "~bull:requeue-other:*",
       ]);
       const client = new RedisClient(url.href);
+      const connection = createBunRedisClient(client, { lazyConnect: true });
       const queue = new Queue<ProbeData>(name, {
-        connection: createBunRedisClient(client, { lazyConnect: true }),
+        connection,
         defaultJobOptions: KEEP_TERMINAL,
       });
       queue.on("error", () => {});
@@ -265,7 +266,11 @@ if (!redisUrl || !runValkeyTests) {
         expect(await queue.getJobState(JOB_ID)).toBe("waiting");
         await queue.obliterate({ force: true });
       } finally {
+        // The queue leaves a connection it was given open, and removing the
+        // user would drop it: from here on its errors have no other listener.
+        connection.on("error", () => {});
         await queue.close();
+        connection.disconnect();
         await admin.send("ACL", ["DELUSER", user]);
         admin.close();
       }

@@ -2,7 +2,8 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { Temporal } from "@stll/time";
+import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { schedulerJobs } from "@/api/db/schema";
 import { ringDueLawSuggestions } from "@/api/lib/agent-skills/law-suggestion-queue";
@@ -19,11 +20,8 @@ import { recordSystemAudit } from "@/api/lib/system-audit/record";
 /** The job payload field that holds when a lasting refusal was last reported. */
 const REFUSAL_KEY = "draftQueueRefusal";
 const refusalSchema = v.object({
-  reportedAt: v.pipe(v.string(), v.isoTimestamp()),
+  reportedAt: apiDateTimeSchema,
 });
-
-/** A refusal that lasts is reported again after this long. */
-const REFUSAL_REPORT_INTERVAL_MS = 24 * 60 * 60_000;
 
 const QUEUE_REFUSED_SINK = failureSink({
   event: "scheduler.skill_law_draft_queue_refused",
@@ -97,10 +95,7 @@ export const ringWaitingLawDrafts = async (
     beyondPage: result.beyondPage,
   });
   if (result.outcome === "waiting_for_queue_access") {
-    if (
-      reportedAt === null ||
-      now.getTime() - reportedAt >= REFUSAL_REPORT_INTERVAL_MS
-    ) {
+    if (reportedAt === null || now.getTime() - reportedAt >= DAY_IN_MS) {
       await storeRefusal(context, { reportedAt: now.toISOString() });
       observeFailure(result.error, { sink: QUEUE_REFUSED_SINK });
     }
