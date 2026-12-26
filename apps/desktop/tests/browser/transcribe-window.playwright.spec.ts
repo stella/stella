@@ -33,6 +33,10 @@ type Variant = {
   /** Native code refuses the first start: the model the window showed is
    *  out of date. */
   firstStartRefused?: boolean;
+  /** Native code refuses the first start once the spec releases it. */
+  firstStartHeld?: boolean;
+  /** The microphone does not open the first time. */
+  firstLiveFails?: boolean;
   /** Cleanup answers only once the spec releases it. */
   cleanupHeld?: boolean;
   /** The first cleanup request gets no answer. */
@@ -115,6 +119,8 @@ const open = async (
           snapshotFails,
           modelFails,
           firstStartRefused,
+          firstStartHeld,
+          firstLiveFails,
           cleanupHeld,
           firstCleanupFails,
           saveHeld,
@@ -166,6 +172,7 @@ const open = async (
       const DAY_MS = 24 * 60 * 60 * 1000;
       let modelReads = 0;
       let starts = 0;
+      let liveStarts = 0;
       let cleanups = 0;
       const held: (() => void)[] = [];
       // Releasing also lets every later request answer at once: a test may
@@ -374,8 +381,14 @@ const open = async (
           });
           return null;
         },
-        transcribe_start: ({ request }) => {
+        transcribe_start: async ({ request }) => {
           starts += 1;
+          if (firstStartHeld === true && starts === 1) {
+            await new Promise<void>((resolve) => {
+              held.push(resolve);
+            });
+            throw new Error("choose a recording first");
+          }
           if (firstStartRefused === true && starts === 1) {
             throw new Error("the stella AI model shown is out of date");
           }
@@ -398,16 +411,22 @@ const open = async (
             autoCleanup: true,
           };
         },
-        transcribe_start_live: () => ({
-          job: 1,
-          model: {
-            id: "elevenlabs-direct/scribe-v3",
-            displayName: "Scribe v3",
-            provider: "ElevenLabs",
-            retainsData: false,
-          },
-          autoCleanup: true,
-        }),
+        transcribe_start_live: () => {
+          liveStarts += 1;
+          if (firstLiveFails === true && liveStarts === 1) {
+            throw new Error("the microphone could not be opened");
+          }
+          return {
+            job: 1,
+            model: {
+              id: "elevenlabs-direct/scribe-v3",
+              displayName: "Scribe v3",
+              provider: "ElevenLabs",
+              retainsData: false,
+            },
+            autoCleanup: true,
+          };
+        },
         account_get_display_identity: () => ({
           status: "connected",
           name: "Eva Novak",
@@ -571,6 +590,7 @@ test("a dropped DS2 file is refused with the export note", async ({ page }) => {
   await expect(page.getByText(en.transcribe.note)).toHaveCount(0);
   await emitTauriEvent(page, "transcribe-file", {
     status: "refused",
+    selection: 2,
     name: "Interview.ds2",
     reason: "dictaphone",
   });
@@ -629,6 +649,149 @@ test("a stella AI file a start refused waits until the model is shown again", as
     page.getByRole("button", { name: t.result.saveAs }).first(),
   ).toBeVisible();
   expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+/** Opens the window with a file waiting for the user to start it. */
+const openWithWaitingFile = async (page: Page) => {
+  await open(page, "light", { firstStartRefused: true });
+  await page.getByRole("button", { name: en.transcribe.drop.choose }).click();
+  await expect(
+    page.getByRole("button", { name: en.transcribe.kept.start }),
+  ).toBeEnabled();
+};
+
+test("a live recording lets go of the file that waited to start", async ({
+  page,
+}) => {
+  await openWithWaitingFile(page);
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "stopped",
+    job: 1,
+  });
+  await newTranscription(page).click();
+  await expect(page.getByText(en.transcribe.drop.title)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: en.transcribe.kept.start }),
+  ).toHaveCount(0);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("a refused file takes the place of the one that waited to start", async ({
+  page,
+}) => {
+  await openWithWaitingFile(page);
+  await emitTauriEvent(page, "transcribe-file", {
+    status: "refused",
+    selection: 2,
+    name: "Interview.ds2",
+    reason: "dictaphone",
+  });
+  await expect(page.getByRole("alert")).toHaveText(en.transcribe.note);
+  await expect(
+    page.getByRole("button", { name: en.transcribe.kept.start }),
+  ).toHaveCount(0);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+/** Lets the requests the page holds, and every later one, answer. */
+const releaseHeld = async (page: Page) => {
+  await page.evaluate((name) => {
+    const release: unknown = Reflect.get(window, name);
+    if (typeof release === "function") {
+      Reflect.apply(release, window, []);
+    }
+  }, RELEASE_CLEANUP);
+};
+
+/** Records live, stops and asks for a new transcription. */
+const recordAndLeave = async (page: Page) => {
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "stopped",
+    job: 1,
+  });
+  await newTranscription(page).click();
+  await expect(page.getByText(en.transcribe.drop.title)).toBeVisible();
+};
+
+const callCount = async (page: Page, command: string) =>
+  (await tauriInvocations(page)).filter((call) => call.command === command)
+    .length;
+
+for (const queued of [false, true]) {
+  test(`a start answered after a live recording ended offers no file (${queued ? "another waited" : "none waited"})`, async ({
+    page,
+  }) => {
+    await open(page, "light", { firstStartHeld: true });
+    await page.getByRole("button", { name: en.transcribe.drop.choose }).click();
+    await expect.poll(async () => callCount(page, "transcribe_start")).toBe(1);
+    if (queued) {
+      await emitTauriEvent(page, "transcribe-file", {
+        status: "ready",
+        selection: 2,
+        name: "Hearing 2026-11-15.m4a",
+        format: "M4A",
+        durationMs: 60_000,
+      });
+    }
+    await recordAndLeave(page);
+    const reads = await callCount(page, "transcribe_get_model");
+    await releaseHeld(page);
+    // The model is read again once the answer has arrived.
+    await expect
+      .poll(async () => callCount(page, "transcribe_get_model"))
+      .toBeGreaterThan(reads);
+    await expect(
+      page.getByRole("button", { name: en.transcribe.drop.choose }),
+    ).toBeEnabled();
+    await expect(
+      page.getByRole("button", { name: en.transcribe.kept.start }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(await callCount(page, "transcribe_start")).toBe(1);
+    expect(await unexpectedTauriCalls(page)).toEqual([]);
+  });
+}
+
+test("a refusal announced late leaves the newer file on offer", async ({
+  page,
+}) => {
+  await openWithWaitingFile(page);
+  await emitTauriEvent(page, "transcribe-file", {
+    status: "refused",
+    selection: 0,
+    name: "Interview.ds2",
+    reason: "dictaphone",
+  });
+  await expect(page.getByText(en.transcribe.failure.start)).toBeVisible();
+  await expect(page.getByText(en.transcribe.note)).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: en.transcribe.kept.start }),
+  ).toBeVisible();
+});
+
+test("a failed microphone is not mentioned after a later transcription", async ({
+  page,
+}) => {
+  await open(page, "light", { firstLiveFails: true });
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("alert")).toHaveText(en.transcribe.live.failed);
+  await page.getByRole("button", { name: en.transcribe.drop.choose }).click();
+  await expect.poll(async () => callCount(page, "transcribe_start")).toBe(1);
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "stopped",
+    job: 1,
+  });
+  await newTranscription(page).click();
+  await expect(page.getByText(en.transcribe.drop.title)).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 /** Chooses the recording, transcribes every piece and finishes. */
@@ -812,12 +975,7 @@ test("the cleaned-up text stays read-only while a part is being cleaned up", asy
   );
   await expect(status).toHaveText(t.cleaned.running);
   await expect(cleanedEditor(page)).toHaveCount(0);
-  await page.evaluate((global) => {
-    const release: unknown = Reflect.get(window, global);
-    if (typeof release === "function") {
-      Reflect.apply(release, window, []);
-    }
-  }, RELEASE_CLEANUP);
+  await releaseHeld(page);
   await expect(cleanedEditor(page)).toBeVisible();
   await expect(status).toHaveText("");
   expect(await desktopCspViolations(page)).toEqual([]);
@@ -950,12 +1108,7 @@ test("Save to matter files the transcript and the edited text as one folder, sho
     instructions: ["File it in the matter."],
   });
 
-  await page.evaluate((global) => {
-    const release: unknown = Reflect.get(window, global);
-    if (typeof release === "function") {
-      Reflect.apply(release, window, []);
-    }
-  }, RELEASE_CLEANUP);
+  await releaseHeld(page);
   await expect(statusRow(page)).toHaveText(
     t.matterFolder.saved
       .replace("{matter}", () => MATTER.name)
@@ -1126,12 +1279,7 @@ test("a transcription shows in the list while it runs, is kept as it ends and ag
   expect(put["outcome"]).toBe("done");
   expect(put["cleaned"]).toBeNull();
 
-  await page.evaluate((global) => {
-    const release: unknown = Reflect.get(window, global);
-    if (typeof release === "function") {
-      Reflect.apply(release, window, []);
-    }
-  }, RELEASE_CLEANUP);
+  await releaseHeld(page);
   await expect(cleanedEditor(page)).toBeVisible();
   await expect(newTranscription(page)).toBeEnabled();
   // A new transcription shows once every change is kept; the cleaned-up
@@ -1300,12 +1448,7 @@ test("an edit made just before the window closes is written first, and is there 
   // The window is closed while the edit is still on its way.
   await emitTauriEvent(page, "transcribe-close-requested");
   await expect.poll(async () => closeAnswers(page)).toEqual(["writing"]);
-  await page.evaluate((global) => {
-    const release: unknown = Reflect.get(window, global);
-    if (typeof release === "function") {
-      Reflect.apply(release, window, []);
-    }
-  }, RELEASE_CLEANUP);
+  await releaseHeld(page);
   // It closes once the edit is written.
   await expect
     .poll(async () => closeAnswers(page))
@@ -1431,6 +1574,49 @@ test("a transcript is deleted from the list once the delete is confirmed", async
   await page.reload();
   await expect(historyRow(page, "Jednání o smíru")).toBeVisible();
   await expect(settlement).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("deleting a past transcript goes back to the open session", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light", { history: KEPT });
+  const t = en.transcribe;
+  await transcribeAll(page);
+  const session = historyRow(page, "Memo to file");
+  await expect(session).toHaveAttribute("aria-current", "page");
+
+  const settlement = historyRow(page, "Porada s klientem");
+  await settlement.click();
+  await expect(settlement).toHaveAttribute("aria-current", "page");
+  await sidebar(page)
+    .getByRole("listitem")
+    .filter({ hasText: "Porada s klientem" })
+    .getByRole("button", { name: t.history.actions })
+    .click();
+  await page.getByRole("menuitem", { name: t.history.delete }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: t.history.delete })
+    .click();
+  await expect(settlement).toHaveCount(0);
+
+  await expect(session).toHaveAttribute("aria-current", "page");
+  await expect(
+    page.getByRole("heading", { name: "Memo to file" }),
+  ).toBeVisible();
+  await expect(page.getByText(t.drop.title)).toHaveCount(0);
+  // The user ends the session, not the delete.
+  const clears = await callCount(page, "transcribe_clear_file");
+  await newTranscription(page).click();
+  await expect(page.getByText(t.drop.title)).toBeVisible();
+  await expect
+    .poll(async () => callCount(page, "transcribe_clear_file"))
+    .toBe(clears + 1);
+  // The start view takes a file again.
+  await page.getByRole("button", { name: t.drop.choose }).click();
+  await expect.poll(async () => callCount(page, "transcribe_start")).toBe(2);
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });

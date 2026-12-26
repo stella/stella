@@ -50,18 +50,117 @@ pub const GATED_SPEECH_MILLIS: usize = 5 * FRAME_MILLIS;
 const _: () = assert!(
   PAUSE_MILLIS.is_multiple_of(FRAME_MILLIS) && MIN_STRETCH_MILLIS > PAUSE_MILLIS
 );
+/// How long an input channel's power takes to follow its sound: long against
+/// a voice's own waves, and short against its words, so a loud sound on one
+/// input does not hold back a quieter voice on another.
+const CHANNEL_POWER_MILLIS: usize = 30;
+/// How long an input channel's steady offset takes to follow its signal.
+const CHANNEL_OFFSET_MILLIS: usize = 300;
+/// Added to the power of every input channel (-90 dBFS), so channels without
+/// sound weigh the same.
+const CHANNEL_POWER_FLOOR: f32 = 1e-9;
 /// Filter half-width in input samples at the lowered cutoff.
 const SINC_ZERO_CROSSINGS: f64 = 16.0;
 
-/// Averages interleaved frames into one channel.
-pub fn to_mono(interleaved: &[f32], channels: usize) -> Vec<f32> {
-  if channels <= 1 {
-    return interleaved.to_vec();
+/// The recent sound on one input channel.
+#[derive(Debug, Clone, Copy, Default)]
+struct ChannelLevel {
+  /// The steady offset, which some microphones deliver and is not sound;
+  /// known from the first sample on.
+  offset: Option<f32>,
+  power: f32,
+}
+
+impl ChannelLevel {
+  fn follow(&mut self, sample: f32, steps: LevelSteps) {
+    // A broken sample would stay in the level for good.
+    if !sample.is_finite() {
+      return;
+    }
+    // An input that delivers nothing is forgotten, its offset included: against
+    // an old offset its silence would count as sound.
+    if sample == 0.0 {
+      if let Some(offset) = &mut self.offset {
+        *offset -= steps.power * *offset;
+      }
+      self.power -= steps.power * self.power;
+      return;
+    }
+    let sample = sample.clamp(-1.0, 1.0);
+    let offset = self.offset.get_or_insert(sample);
+    *offset += steps.offset * (sample - *offset);
+    self.power += steps.power * ((sample - *offset).powi(2) - self.power);
   }
-  interleaved
-    .chunks_exact(channels)
-    .map(|frame| frame.iter().sum::<f32>() / channels as f32)
-    .collect()
+}
+
+/// How far one frame moves a channel's level towards its sound.
+#[derive(Debug, Clone, Copy)]
+struct LevelSteps {
+  offset: f32,
+  power: f32,
+}
+
+/// Mixes one stream's interleaved audio into one channel, each input channel
+/// weighted by its share of the recent power: an interface delivers every
+/// input it has, and a plain average would divide the one microphone in use
+/// by all of them. The weights add up to one, so nothing gets louder than its
+/// input, and channels of equal power are averaged.
+///
+/// Lives as long as its stream, and moves frame by frame, so the mix never
+/// depends on how the audio was cut into blocks.
+#[derive(Debug)]
+pub struct ChannelMixer {
+  levels: Vec<ChannelLevel>,
+  steps: LevelSteps,
+}
+
+impl ChannelMixer {
+  pub fn new(channels: usize, rate: u32) -> Self {
+    let step = |millis| 1.0 / samples_in(millis, rate).max(1) as f32;
+    Self {
+      levels: vec![ChannelLevel::default(); channels.max(1)],
+      steps: LevelSteps {
+        offset: step(CHANNEL_OFFSET_MILLIS),
+        power: step(CHANNEL_POWER_MILLIS),
+      },
+    }
+  }
+
+  /// `interleaved` as one channel; a torn last frame is dropped.
+  pub fn mix(&mut self, interleaved: &[f32]) -> Vec<f32> {
+    let channels = self.levels.len();
+    if channels == 1 {
+      return interleaved.to_vec();
+    }
+    interleaved
+      .chunks_exact(channels)
+      .map(|frame| self.mix_frame(frame))
+      .collect()
+  }
+
+  fn mix_frame(&mut self, frame: &[f32]) -> f32 {
+    // The same sound on every channel is already mixed, and tells nothing
+    // about which input is in use. In silence what was heard before fades.
+    if let [first, rest @ ..] = frame
+      && rest.iter().all(|sample| sample == first)
+    {
+      if *first == 0.0 {
+        for level in &mut self.levels {
+          level.follow(0.0, self.steps);
+        }
+      }
+      return *first;
+    }
+    let mut mixed = 0.0;
+    let mut total = 0.0;
+    for (level, sample) in self.levels.iter_mut().zip(frame) {
+      level.follow(*sample, self.steps);
+      let power = level.power + CHANNEL_POWER_FLOOR;
+      mixed += sample * power;
+      total += power;
+    }
+    mixed / total
+  }
 }
 
 /// Windowed-sinc resampling. Lowering the rate lowers the cutoff with it, so
@@ -269,19 +368,188 @@ mod tests {
     (energy / middle.len() as f64).sqrt()
   }
 
-  #[test]
-  fn mono_averages_each_frame() {
-    assert_eq!(to_mono(&[1.0, 0.0, 0.5, 0.5], 2), vec![0.5, 0.5]);
+  const MIXER_RATE: u32 = 48_000;
+
+  /// A voice on channel `live` of `channels`, every other one at `idle`.
+  fn one_live_input(
+    channels: usize,
+    live: usize,
+    voice: &[f32],
+    idle: f32,
+  ) -> Vec<f32> {
+    voice
+      .iter()
+      .flat_map(|sample| {
+        (0..channels).map(move |channel| if channel == live { *sample } else { idle })
+      })
+      .collect()
   }
 
   #[test]
-  fn mono_passes_one_channel_through() {
-    assert_eq!(to_mono(&[0.25, 0.75], 1), vec![0.25, 0.75]);
+  fn one_microphone_keeps_its_level_on_any_input_of_any_interface() {
+    // Quiet speech, which an average over the inputs takes for silence.
+    let voice = tone_at_dbfs(-50.0, 1_000, MIXER_RATE);
+    for channels in 1..=8 {
+      for live in 0..channels {
+        // An unused input may deliver a steady offset louder than the voice.
+        for idle in [0.0, 0.01] {
+          let mono = ChannelMixer::new(channels, MIXER_RATE)
+            .mix(&one_live_input(channels, live, &voice, idle));
+          assert_eq!(mono.len(), voice.len());
+          let lost = level_dbfs(&voice) - level_dbfs(&mono);
+          assert!(
+            lost.abs() < 0.5,
+            "{live} of {channels} at {idle}: {lost} dB"
+          );
+        }
+      }
+    }
   }
 
   #[test]
-  fn mono_ignores_a_torn_trailing_frame() {
-    assert_eq!(to_mono(&[1.0, 1.0, 1.0], 2), vec![1.0]);
+  fn the_mix_does_not_depend_on_how_the_audio_was_cut() {
+    let quiet = tone_at_dbfs(-70.0, 300, MIXER_RATE);
+    let voice = tone_at_dbfs(-30.0, 300, MIXER_RATE);
+    let audio = [
+      one_live_input(6, 2, &voice, 0.0),
+      one_live_input(6, 2, &quiet, 0.0),
+      one_live_input(6, 4, &voice, 0.0),
+    ]
+    .concat();
+    let whole = ChannelMixer::new(6, MIXER_RATE).mix(&audio);
+    for frames in [1, 7, 512, 9_600] {
+      let mut mixer = ChannelMixer::new(6, MIXER_RATE);
+      let cut = audio
+        .chunks(6 * frames)
+        .flat_map(|block| mixer.mix(block))
+        .collect::<Vec<_>>();
+      assert_eq!(cut, whole, "{frames} frames a block");
+    }
+  }
+
+  #[test]
+  fn a_microphone_taking_over_fades_in_without_a_step() {
+    let voice = tone_at_dbfs(-20.0, 1_000, MIXER_RATE);
+    let mut mixer = ChannelMixer::new(2, MIXER_RATE);
+    let before = mixer.mix(&one_live_input(2, 0, &voice, 0.0));
+    let after = mixer.mix(&one_live_input(2, 1, &voice, 0.0));
+    let steepest = |samples: &[f32]| {
+      samples
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0.0_f32, f32::max)
+    };
+    // From half a second before the handover: the first samples of a stream
+    // are where its levels are learned.
+    let joined = [&before[24_000..], &after[..]].concat();
+    assert!(steepest(&joined) <= steepest(&voice) * 1.05);
+    let settled = level_dbfs(&voice) - level_dbfs(&after[after.len() - 4_800..]);
+    assert!(settled < 1.0, "{settled} dB lost once settled");
+  }
+
+  #[test]
+  fn a_quiet_microphone_is_heard_soon_after_a_loud_one() {
+    let loud = tone_at_dbfs(-20.0, 1_000, MIXER_RATE);
+    let quiet = tone_at_dbfs(-50.0, 1_000, MIXER_RATE);
+    // At once, and after a second in which every input is silent.
+    for (silent_frames, heard_after) in [(0, 14_400), (48_000, 0)] {
+      let mut mixer = ChannelMixer::new(2, MIXER_RATE);
+      mixer.mix(&one_live_input(2, 0, &loud, 0.0));
+      mixer.mix(&vec![0.0; 2 * silent_frames]);
+      let mono = mixer.mix(&one_live_input(2, 1, &quiet, 0.0));
+      let lost = level_dbfs(&quiet[heard_after..heard_after + 2_400])
+        - level_dbfs(&mono[heard_after..heard_after + 2_400]);
+      assert!(
+        lost < 3.0,
+        "{lost} dB lost after {silent_frames} silent frames"
+      );
+    }
+  }
+
+  #[test]
+  fn an_input_that_goes_silent_leaves_no_offset_behind() {
+    // From its peak on, so the first sample is far from the steady offset.
+    let quarter_wave = MIXER_RATE as usize / 220 / 4;
+    let loud = tone_at_dbfs(-6.0, 1_100, MIXER_RATE)[quarter_wave..].to_vec();
+    let quiet = tone_at_dbfs(-46.0, 1_000, MIXER_RATE);
+    for silent_frames in [0, 14_400, 48_000] {
+      let mut mixer = ChannelMixer::new(2, MIXER_RATE);
+      mixer.mix(&one_live_input(2, 0, &loud, 0.0));
+      mixer.mix(&vec![0.0; 2 * silent_frames]);
+      let mono = mixer.mix(&one_live_input(2, 1, &quiet, 0.0));
+      let heard = 14_400..16_800;
+      let lost = level_dbfs(&quiet[heard.clone()]) - level_dbfs(&mono[heard]);
+      assert!(
+        lost < 3.0,
+        "{lost} dB lost after {silent_frames} silent frames"
+      );
+    }
+  }
+
+  #[test]
+  fn channels_of_equal_power_are_averaged_exactly() {
+    let voice = tone_at_dbfs(-30.0, 500, MIXER_RATE);
+    let identical = voice.iter().flat_map(|s| [*s, *s]).collect::<Vec<_>>();
+    assert_eq!(ChannelMixer::new(2, MIXER_RATE).mix(&identical), voice);
+    // Equal power, different signals: the second side is flipped now and then.
+    let flipped = voice
+      .iter()
+      .enumerate()
+      .flat_map(|(index, s)| [*s, if index / 100 % 3 == 0 { -*s } else { *s }])
+      .collect::<Vec<_>>();
+    let halves = flipped.chunks(2).map(|f| (f[0] + f[1]) / 2.0);
+    let mono = ChannelMixer::new(2, MIXER_RATE).mix(&flipped);
+    for (mixed, average) in mono.iter().zip(halves) {
+      assert!((mixed - average).abs() < 1e-3, "{mixed} is not {average}");
+    }
+  }
+
+  #[test]
+  fn a_mix_is_finite_and_never_louder_than_its_loudest_input() {
+    let voice = tone_at_dbfs(-6.0, 200, MIXER_RATE);
+    let hiss = tone_at_dbfs(-90.0, 200, MIXER_RATE);
+    let audio = [
+      vec![0.0; 6 * 4_800],
+      one_live_input(6, 1, &hiss, 0.0),
+      one_live_input(6, 1, &voice, -0.0001),
+      vec![0.0; 6 * 4_800],
+      one_live_input(6, 5, &hiss, 0.0),
+    ]
+    .concat();
+    let mono = ChannelMixer::new(6, MIXER_RATE).mix(&audio);
+    for (frame, mixed) in audio.chunks(6).zip(&mono) {
+      let peak = frame.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
+      assert!(mixed.abs() <= peak * 1.000_01, "{mixed} from {frame:?}");
+    }
+    assert!(mono[..4_800].iter().all(|sample| *sample == 0.0));
+  }
+
+  #[test]
+  fn a_sample_that_is_no_number_does_not_outlast_its_frame() {
+    let voice = tone_at_dbfs(-30.0, 200, MIXER_RATE);
+    let mut audio = one_live_input(3, 1, &voice, 0.0);
+    audio[31] = f32::NAN;
+    audio[61] = f32::INFINITY;
+    audio[91] = f32::MAX;
+    let mono = ChannelMixer::new(3, MIXER_RATE).mix(&audio);
+    assert!(mono[31..].iter().all(|sample| sample.is_finite()));
+    assert!((level_dbfs(&mono[4_800..]) - level_dbfs(&voice[4_800..])).abs() < 0.5);
+  }
+
+  #[test]
+  fn a_single_channel_passes_through_the_mixer() {
+    assert_eq!(
+      ChannelMixer::new(1, MIXER_RATE).mix(&[0.25, 0.75]),
+      vec![0.25, 0.75]
+    );
+  }
+
+  #[test]
+  fn a_torn_last_frame_is_dropped() {
+    assert_eq!(
+      ChannelMixer::new(2, MIXER_RATE).mix(&[1.0, 1.0, 1.0]),
+      vec![1.0]
+    );
   }
 
   #[test]

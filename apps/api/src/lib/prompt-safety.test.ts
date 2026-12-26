@@ -11,6 +11,7 @@ import {
   containsModelRoleControlTokens,
   neutralizePromptText,
   promptJson,
+  promptJsonLists,
   quotedPromptName,
   sanitizeForPrompt,
   sanitizePromptJsonText,
@@ -350,6 +351,32 @@ describe("line breaks other than a newline", () => {
       expect(JSON.parse(json)).toEqual([{ text }]);
     },
   );
+});
+
+describe("a list's first items", () => {
+  test("are written as the list of only those items is", () => {
+    assertProperty(
+      "are written as the list of only those items is",
+      fc.property(
+        fc.array(
+          fc.record({
+            blockId: fc.string(),
+            text: fc.oneof(
+              fc.string({ unit: "binary" }),
+              fc.constantFrom("\u0085", "\u2028", "\u2029", "\ud800", '"\\'),
+            ),
+          }),
+          { maxLength: 6 },
+        ),
+        (items) => {
+          const listOf = promptJsonLists(items);
+          for (let shown = 0; shown <= items.length; shown += 1) {
+            expect(listOf(shown)).toBe(promptJson(items.slice(0, shown)));
+          }
+        },
+      ),
+    );
+  });
 });
 
 describe("a quoted name", () => {

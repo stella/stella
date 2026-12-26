@@ -47,24 +47,25 @@ export const isReplayCrawlerKey = (key: ReplaySourceKey): key is AdapterKey =>
   Object.values(ADAPTER_KEYS).some((candidate) => candidate === key);
 
 // Enrolment is a reviewed code change, never an environment override.
+// Writing mode requires its own reviewed change to this type.
 export const REPLAY_ENROLMENT = {
   [IMPORT_SOURCE_KEYS.COURTLISTENER]: { mode: "off" },
   [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: { mode: "off" },
   [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: { mode: "off" },
   [ADAPTER_KEYS.COE_ECHR]: { mode: "off" },
-  [ADAPTER_KEYS.CZ_REGIONAL]: { mode: "dry-run", dailyBudget: 50_000 },
-  [ADAPTER_KEYS.CZ_NS]: { mode: "dry-run", dailyBudget: 30_000 },
+  [ADAPTER_KEYS.CZ_REGIONAL]: { mode: "off" },
+  [ADAPTER_KEYS.CZ_NS]: { mode: "off" },
   [ADAPTER_KEYS.CZ_NSS]: { mode: "dry-run", dailyBudget: 30_000 },
   [ADAPTER_KEYS.CZ_US]: { mode: "dry-run", dailyBudget: 30_000 },
-  [ADAPTER_KEYS.SK_COURTS]: { mode: "dry-run", dailyBudget: 10_000 },
-  [ADAPTER_KEYS.SK_US]: { mode: "dry-run", dailyBudget: 10_000 },
+  [ADAPTER_KEYS.SK_COURTS]: { mode: "off" },
+  [ADAPTER_KEYS.SK_US]: { mode: "off" },
   [ADAPTER_KEYS.PL_COURTS]: { mode: "off" },
   [ADAPTER_KEYS.PL_SN]: { mode: "off" },
   [ADAPTER_KEYS.PL_KIO]: { mode: "off" },
   [ADAPTER_KEYS.ES_TC_BOE]: { mode: "off" },
   [ADAPTER_KEYS.PL_TK]: { mode: "off" },
   [ADAPTER_KEYS.PL_NSA]: { mode: "off" },
-  [ADAPTER_KEYS.PL_NCOURT]: { mode: "dry-run", dailyBudget: 10_000 },
+  [ADAPTER_KEYS.PL_NCOURT]: { mode: "off" },
   [ADAPTER_KEYS.AT_COURTS]: { mode: "off" },
   [ADAPTER_KEYS.IT_CONSTITUTIONAL]: { mode: "dry-run", dailyBudget: 10_000 },
   [ADAPTER_KEYS.AT_VFGH]: { mode: "off" },
@@ -89,7 +90,10 @@ export const REPLAY_ENROLMENT = {
   [ADAPTER_KEYS.CZ_ISIR]: { mode: "off" },
   [ADAPTER_KEYS.CZ_UOHS]: { mode: "dry-run", dailyBudget: 10_000 },
   [ADAPTER_KEYS.BR_TST]: { mode: "off" },
-} as const satisfies Record<ReplaySourceKey, ReplayEnrolment>;
+} as const satisfies Record<
+  ReplaySourceKey,
+  Exclude<ReplayEnrolment, { mode: "enrolled" }>
+>;
 
 export const BACKGROUND_REPLAY_LIMITS = {
   // A tick still stops at maxDurationMs and on a load hold; the row cap only
