@@ -7,7 +7,7 @@ import { useLocale } from "use-intl";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
-import { useChanged } from "@/components/changes";
+import { useSettleNotificationRead } from "@/components/settle-notification-read";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { PUSH_NOTIFICATIONS } from "@/env";
@@ -26,15 +26,16 @@ export const PushRegistration = () => {
   const { state } = useSession();
   const locale = useLocale();
   const router = useRouter();
-  const changed = useChanged();
+  const settle = useSettleNotificationRead();
   const source = state.status === "signed-in" ? state.source : null;
   const response = Notifications.useLastNotificationResponse();
   const opened = useRef<string | null>(null);
-  // A read that did not arrive leaves the item unread, as the list then shows.
   const markRead = useLatestCallback(
     async (reader: AccessTokenSource, notificationId: string) => {
-      await markNotificationRead({ fetch, notificationId, source: reader });
-      changed("notifications");
+      await settle(
+        reader,
+        markNotificationRead({ fetch, notificationId, source: reader }),
+      );
     },
   );
 
