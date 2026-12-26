@@ -119,6 +119,7 @@ export const NO_NOTE_CALLS: NoteCallCounts = {
 };
 
 export type ParsedOpinionText = {
+  readonly chrome?: ReadonlyMap<number, number>;
   readonly units: readonly TextUnit[];
   readonly counts: TextCounts;
   /**
@@ -143,6 +144,7 @@ export type FormatParse =
  * try, and blocks of the candidates already accepted.
  */
 export type TextBudget = {
+  recordChrome?: true;
   domNodes: number;
   blocks: number;
   /**

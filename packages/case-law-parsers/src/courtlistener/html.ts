@@ -733,6 +733,30 @@ const loadDocument = (budget: TextBudget, html: string) => {
     : (spendDomNodes(budget, rootOf(tree.$)) ?? tree);
 };
 
+const chromeRecord = (
+  budget: TextBudget,
+  excluded: readonly Element[],
+  wrapped: string | null,
+  unchanged: boolean,
+) => {
+  if (
+    !budget.recordChrome ||
+    excluded.length === 0 ||
+    wrapped !== null ||
+    !unchanged
+  ) {
+    return {};
+  }
+  const chrome = new Map<number, number>();
+  for (const element of excluded) {
+    const location = element.sourceCodeLocation;
+    if (location?.endTag) {
+      chrome.set(location.startOffset, location.endOffset);
+    }
+  }
+  return { chrome };
+};
+
 const parseHtml =
   (
     format: CourtListenerHtmlFormat,
@@ -890,6 +914,7 @@ const parseHtml =
     return {
       status: "parsed",
       text: {
+        ...chromeRecord(budget, excludedElements, wrapped, published === text),
         units,
         counts: {
           pageAnchors,

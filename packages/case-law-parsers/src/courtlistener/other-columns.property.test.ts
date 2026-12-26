@@ -112,6 +112,58 @@ const letterCount = (text: string): number =>
 
 /** The shapes in which the columns of one opinion differ, on invented text. */
 describe("columns of one opinion", () => {
+  test("recording is separate and partitions each selected field in bytes", () => {
+    for (const columns of [
+      { html: html("§ 2 &amp; 3", FACTS, ORDER) },
+      { xml_harvard: xml("§ 2 &amp; 3", FACTS, ORDER) },
+      { plain_text: ["§ 2 & 3", FACTS, ORDER].join("\n\n") },
+    ]) {
+      const row = opinionRow(columns);
+      const opinions = [{ row, type: "020lead" }] as const;
+      const expected = composeCourtListenerText(opinions);
+      expect(expected.status).toBe("parsed");
+      let recorded = false;
+      const actual = composeCourtListenerText(opinions, {}, (fields) => {
+        recorded = true;
+        expect(fields).toHaveLength(1);
+        for (const field of fields) {
+          expect(field.row).toBe(row.id);
+          let cursor = 0;
+          for (const entry of field.entries) {
+            expect(entry.start).toBe(cursor);
+            expect(entry.end).toBeGreaterThan(cursor);
+            cursor = entry.end;
+          }
+          expect(cursor).toBe(
+            Buffer.byteLength(Object.values(columns)[0] ?? ""),
+          );
+          if (expected.status === "parsed") {
+            expect(
+              field.destinations.map((destination) => destination.block),
+            ).toEqual(expected.blocks.map((block) => block.id));
+          }
+        }
+      });
+      expect(recorded).toBe(true);
+      expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
+    }
+  });
+
+  test("unrecorded removals refuse before publishing any record", () => {
+    const row = opinionRow({
+      html: html(FACTS, "<script>hidden()</script>", ORDER),
+    });
+    const opinions = [{ row, type: "020lead" }] as const;
+    expect(composeCourtListenerText(opinions).status).toBe("parsed");
+    let published = false;
+    expect(() =>
+      composeCourtListenerText(opinions, {}, () => {
+        published = true;
+      }),
+    ).toThrow("Unrecorded");
+    expect(published).toBe(false);
+  });
+
   for (const field of [
     ...Object.keys(COURTLISTENER_HTML_PARSERS),
     "xml_harvard",

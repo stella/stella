@@ -62,6 +62,7 @@ import {
   type TextCounts,
   type TextUnit,
 } from "./outcome";
+import { readingRecord } from "./reading-record";
 import { chooseRenderings, type Rendering } from "./rendering-sets";
 import {
   type CourtListenerTextOpinion,
@@ -419,11 +420,15 @@ const choicesFor = (selected: readonly SelectedOpinion<ParsedSelection>[]) =>
 export const composeCourtListenerText = (
   opinions: readonly CourtListenerTextOpinion[],
   frontMatter: CourtListenerFrontMatter = {},
+  onRecord?: (record: ReturnType<typeof readingRecord>) => void,
 ): CourtListenerTextOutcome => {
   const chosen = opinions
     .toSorted(compareOpinionOrder)
     .map((opinion): SelectedOpinion => {
       const spent = createTextBudget();
+      if (onRecord) {
+        spent.recordChrome = true;
+      }
       return {
         opinion,
         spent,
@@ -468,6 +473,7 @@ export const composeCourtListenerText = (
   if (front.status === "held") {
     return hold(front.reason);
   }
+  const originalHeader = onRecord ? [...front.blocks] : undefined;
   // Only headmatter equality removes a paragraph; repeated body language is
   // never deduplicated. Scope construction follows removal, so no stale IDs remain.
   const { captions: captionText, transfer } = captionPlan(
@@ -561,6 +567,9 @@ export const composeCourtListenerText = (
     };
   }
 
+  if (onRecord && originalHeader) {
+    onRecord(readingRecord(frontMatter, originalHeader, composed));
+  }
   const bodyBlocks = principal
     .flatMap((unit) => unit.blocks)
     .filter(isPrincipalBody);
