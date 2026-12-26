@@ -127,6 +127,7 @@ export const TAGGED_FAILURE_REASON = {
   CitationStorageFieldError: "tagged_failure",
   CitationTextGateError: "tagged_failure",
   ClaudeCliRequestError: "tagged_failure",
+  ClaudeTaskKindNotKept: "tagged_failure",
   ClaudeTextRestated: "tagged_failure",
   ClientDocumentUnsupportedError: "tagged_failure",
   CodexTerminalListError: "tagged_failure",
