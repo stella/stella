@@ -185,11 +185,11 @@ const TimeApprovals = ({
   approvedEntries: readonly TimeEntryItem[];
 }) => {
   const t = useTranslations();
-  const review = useTimeReview();
   const submitted = submittedEntries.map(reviewRowOf(workspaceId));
+  const review = useTimeReview().of(workspaceId, submitted);
   const approved = approvedEntries.map(reviewRowOf(workspaceId));
   // A checked entry that another approver handled meanwhile is no longer here.
-  const selected = review.selectedOf(submitted);
+  const selected = submitted.filter(review.isChecked);
   const show = { timekeeper: true, matter: false, date: true };
 
   return (

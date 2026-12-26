@@ -419,6 +419,9 @@ export const updateTimeEntryHandler = async function* ({
       if (versionError) {
         return versionError;
       }
+      if (Object.keys(updates).length === 0) {
+        return true;
+      }
       const rows = await tx
         .update(timeEntries)
         .set(updates)

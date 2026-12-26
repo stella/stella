@@ -9,7 +9,11 @@ import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  isRecordChanged,
+  isVersionConflict,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
@@ -134,7 +138,7 @@ export const useUpdateExpense = () => {
       return unwrapApiResponse(response);
     },
     onError: async (error, { workspaceId }) => {
-      if (isVersionConflict(error)) {
+      if (isRecordChanged(error)) {
         await refreshChanged(workspaceId);
         return;
       }

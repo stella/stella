@@ -11,7 +11,11 @@ import { quickEntryRefusalKey } from "@/components/quick-entry.logic";
 import { getCoreTranslator } from "@/i18n/translator";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { isUnconfirmedWriteError, isVersionConflict } from "@/lib/errors/api";
+import {
+  isRecordChanged,
+  isUnconfirmedWriteError,
+  isVersionConflict,
+} from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
@@ -172,7 +176,10 @@ const refreshTimeEntryLists = async (
  * adds no notice of its own. Only a missing rate is left to the caller, whose
  * form or row says what this person can do about it.
  */
-const useTimeWriteFailure = (fingerprintKey: ExceptionFingerprintKey) => {
+const useTimeWriteFailure = (
+  fingerprintKey: ExceptionFingerprintKey,
+  isChanged = isVersionConflict,
+) => {
   const t = useTranslations();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
@@ -180,7 +187,7 @@ const useTimeWriteFailure = (fingerprintKey: ExceptionFingerprintKey) => {
     error: unknown,
     { workspaceId }: { workspaceId: string },
   ): Promise<void> => {
-    if (isVersionConflict(error)) {
+    if (isChanged(error)) {
       notifyUserProblem("expected", t("billing.quickEntry.changed"));
       // The caller stays pending until the entry is read again.
       await refreshTimeEntryLists(queryClient, workspaceId);
@@ -259,7 +266,10 @@ type UpdateTimeEntryVars = {
  * null while no entry is open, when nothing can be saved.
  */
 export const useUpdateTimeEntry = (editedId: string | null) => {
-  const reportFailure = useTimeWriteFailure("useUpdateTimeEntry:failure");
+  const reportFailure = useTimeWriteFailure(
+    "useUpdateTimeEntry:failure",
+    isRecordChanged,
+  );
 
   return useResourceMutation({
     resource: { mutation: "updateTimeEntry" },

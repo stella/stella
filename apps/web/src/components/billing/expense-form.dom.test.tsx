@@ -358,3 +358,49 @@ test.each([
     client.clear();
   },
 );
+
+test("a work item this person cannot open is said before their own choice replaces it", async () => {
+  const submitted: unknown[] = [];
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(entitySummariesOptions(WORKSPACE_ID).queryKey, [
+    { id: "matter-1", name: "Matter one" },
+  ]);
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <ExpenseForm
+            contextState="unavailable"
+            defaultValues={{
+              matterId: "",
+              money: { amount: 1000, currency: "EUR" },
+            }}
+            editedValues={{ matterId: "matter-1" }}
+            onSubmit={async (values) => {
+              submitted.push(values);
+            }}
+            storedValues={{ matterId: "" }}
+            submitLabel={SUBMIT_LABEL}
+            timezoneId="UTC"
+            workspaceId={WORKSPACE_ID}
+          />
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  const useStored = await screen.findByRole("button", {
+    name: messages.billing.quickEntry.useStored,
+    description: "Changed meanwhile to: an item you cannot open",
+  });
+  expect(screen.getByDisplayValue("Matter one")).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(useStored);
+  });
+  await submit();
+  await waitFor(() => expect(submitted).toHaveLength(1));
+  // Empty is what the form opened with, so an edit does not send it.
+  expect(submitted.at(0)).toMatchObject({ matterId: "" });
+  client.clear();
+});

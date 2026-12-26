@@ -418,6 +418,49 @@ describe("approving time by person", () => {
     );
   });
 
+  test("when the only checked entry leaves the list, nothing is approved until the person chooses again", async () => {
+    serveQueue([submitted("adam-1"), submitted("adam-2")]);
+    const client = mount();
+    const [first] = within(await personSection("Adam Novak")).getAllByRole(
+      "checkbox",
+      { name: messages.billing.approval.selectEntry },
+    );
+    await act(async () => {
+      fireEvent.click(first ?? panic("expected a selection checkbox"));
+    });
+
+    const calls = serveQueue([submitted("adam-2")]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+
+    const adam = within(await personSection("Adam Novak"));
+    await waitFor(() =>
+      expect(adam.getAllByRole("listitem").length === 1).toBe(true),
+    );
+    await act(async () => {
+      fireEvent.click(adam.getByRole("button", { name: /^Approve /u }));
+    });
+    expect(calls.filter(({ method }) => method === "POST")).toEqual([]);
+    expect((await adam.findByRole("status")).textContent).toBe(
+      "The entries you selected are no longer in this list.",
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        adam.getByRole("button", { name: messages.common.clearSelection }),
+      );
+    });
+    await act(async () => {
+      fireEvent.click(adam.getByRole("button", { name: "Approve 1 entry" }));
+    });
+    await waitFor(() =>
+      expect(
+        calls.find(({ path }) => path === "/time-entries/approve")?.body,
+      ).toMatchObject({ ids: ["adam-2"] }),
+    );
+  });
+
   test("a person filter reads that person's entries even when others fill the first page", async () => {
     const calls = serveQueue(
       [

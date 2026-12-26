@@ -1,6 +1,13 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { panic } from "better-result";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import * as v from "valibot";
 
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
@@ -15,6 +22,7 @@ const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const { stellaToast } = await import("@stll/ui/toast");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
@@ -35,6 +43,7 @@ const CHANGED_AT = "2026-10-08T10:05:00.000Z";
 const originalFetch = globalThis.fetch;
 
 afterEach(async () => {
+  mock.restore();
   await act(async () => {
     cleanup();
   });
@@ -66,6 +75,10 @@ const WRITE = v.record(v.string(), v.unknown());
 const serve = (initial: Partial<StoredExpense>) => {
   const server = {
     expense: { ...draft, ...initial },
+    /** Whether the list can be read. */
+    readable: true,
+    /** Whether the expense is still there at all. */
+    exists: true,
     writes: [] as { method: string; body: v.InferOutput<typeof WRITE> }[],
   };
   globalThis.fetch = Object.assign(
@@ -76,9 +89,13 @@ const serve = (initial: Partial<StoredExpense>) => {
         return Response.json(null);
       }
       if (request.method === "GET") {
+        if (!server.readable) {
+          return new Response("unavailable", { status: 503 });
+        }
         const query = url.searchParams;
         const { dateIncurred, status } = server.expense;
         const shown =
+          server.exists &&
           dateIncurred >= (query.get("dateFrom") ?? "") &&
           dateIncurred <= (query.get("dateTo") ?? "9999-12-31") &&
           status === (query.get("status") ?? status);
@@ -90,6 +107,9 @@ const serve = (initial: Partial<StoredExpense>) => {
       }
       const body = v.parse(WRITE, await request.json());
       server.writes.push({ method: request.method, body });
+      if (!server.exists) {
+        return Response.json({ code: "not_found" }, { status: 404 });
+      }
       if (body["expectedUpdatedAt"] !== server.expense.updatedAt) {
         return Response.json(
           { code: "version_conflict", message: "Changed" },
@@ -151,7 +171,7 @@ const mount = async (initial: Partial<StoredExpense> = {}) => {
   return { client, server };
 };
 
-const press = async (within_: ReturnType<typeof within>, name: string) =>
+const press = async (within_: Pick<typeof screen, "getByRole">, name: string) =>
   await act(async () => {
     fireEvent.click(within_.getByRole("button", { name }));
   });
@@ -176,7 +196,7 @@ const { currency: currencyLabel, description } = messages.common;
 
 const TAKE_STORED = {
   name: messages.billing.quickEntry.useStored,
-  description: "Changed meanwhile to €9.90",
+  description: "Changed meanwhile to: €9.90",
 };
 
 describe("editing an expense", () => {
@@ -304,6 +324,47 @@ describe("editing an expense", () => {
   });
 });
 
+test("a changed expense that cannot be read again is said, and never edited from what was loaded before", async () => {
+  const toasts = spyOn(stellaToast, "add");
+  const { server } = await mount();
+  await openEditor();
+  await type(amountLabel, "20");
+  server.expense = {
+    ...draft,
+    amount: 990,
+    currency: "EUR",
+    updatedAt: CHANGED_AT,
+  };
+  server.readable = false;
+  await save();
+  await waitFor(() =>
+    expect(JSON.stringify(toasts.mock.calls)).toContain(
+      "The changed entry could not be read.",
+    ),
+  );
+  expect(
+    within(screen.getByRole("dialog")).getByLabelText(amountLabel),
+  ).toHaveProperty("value", "20");
+
+  server.readable = true;
+  await save();
+  expect(await screen.findByRole("button", TAKE_STORED)).toBeTruthy();
+});
+
+test("an expense deleted under the form keeps what was typed, to copy", async () => {
+  const { server } = await mount();
+  await openEditor();
+  await type(description, "Filing fee");
+  server.exists = false;
+  await save();
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    messages.billing.quickEntry.noLongerDraft,
+  );
+  expect(
+    within(screen.getByRole("dialog")).getByLabelText(description),
+  ).toHaveProperty("value", "Filing fee");
+});
+
 test("the question about deleting an expense stays about the one it named", async () => {
   const { client, server } = await mount();
   await press(screen, messages.billing.expenses.deleteExpense);
@@ -321,7 +382,7 @@ test("the question about deleting an expense stays about the one it named", asyn
   await waitFor(() =>
     expect(document.body.textContent).toContain("Expert opinion"),
   );
-  expect(question.textContent).toBe(asked ?? panic("The question has no text"));
+  expect(question.textContent).toBe(asked);
   await press(within(question), messages.billing.expenses.deleteExpense);
   await waitFor(() => expect(server.writes).toHaveLength(1));
   expect(server.writes.at(0)).toMatchObject({

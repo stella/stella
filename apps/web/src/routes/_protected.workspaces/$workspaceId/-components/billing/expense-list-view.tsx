@@ -13,10 +13,15 @@ import { PlusIcon } from "@stll/ui/icons";
 import { ExpenseForm } from "@/components/billing/expense-form";
 import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  ENDED_EDIT_KEYS,
+  type EndedEdit,
+  useReadAgain,
+} from "@/components/billing/use-read-again";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { useSharedFlight } from "@/hooks/use-single-flight";
-import { isVersionConflict } from "@/lib/errors/api";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { isRecordChanged } from "@/lib/errors/api";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { isNonEmptyPatch } from "@/lib/mutation-command";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
@@ -52,8 +57,8 @@ type EditedExpense = {
   kept?: Partial<ExpenseFormValues>;
   /** What someone else has changed since the form first opened. */
   stored?: Partial<ExpenseFormValues>;
-  /** Approved or deleted meanwhile: only what was typed is left. */
-  closed?: boolean;
+  /** Approved or gone meanwhile: only what was typed is left. */
+  ended?: EndedEdit;
 };
 
 const formValuesOf = (expense: Expense): ExpenseFormValues => ({
@@ -98,6 +103,7 @@ export const ExpenseListView = ({
     JSON.stringify([workspaceId, formOpen, editingId]),
   );
   const save = useSharedFlight(saveKey(editingId ?? "new"));
+  const readAgain = useReadAgain();
   const updateExpense = useUpdateExpense();
   const deleteExpense = useDeleteExpense();
 
@@ -139,14 +145,10 @@ export const ExpenseListView = ({
     });
   };
 
-  /** The draft as stored now, wherever it went; undefined once it is none. */
+  /** The draft as stored now, on whatever day or work item. */
   const readDraft = async (id: string) =>
-    queryClient
-      .getQueryData(listOptions.queryKey)
-      ?.find((expense) => expense.id === id) ??
-    // Outside the shown days, or on another work item.
     (
-      await queryClient.fetchQuery({
+      await queryClient.query({
         ...expensesOptions(grant, {
           workspaceId,
           filters: { status: BILLING_STATUS.DRAFT },
@@ -160,22 +162,20 @@ export const ExpenseListView = ({
     edited: EditedExpense,
     values: ExpenseFormValues,
   ) => {
-    const read = await Result.tryPromise({
-      try: async () => await readDraft(edited.opened.id),
-      catch: (error: unknown): unknown => error,
+    const again = await readAgain({
+      refused: edited.opened.updatedAt,
+      read: async () => await readDraft(edited.opened.id),
+      // Only drafts were asked for.
+      missing: "not-draft",
     });
-    if (!owner.isCurrent()) {
+    if (!owner.isCurrent() || again.type === "unread") {
       return;
     }
-    if (Result.isError(read)) {
-      notifyUserError(read.error, t("billing.failedToSave"));
+    if (again.type === "ended") {
+      setEditing({ ...edited, ended: again.reason });
       return;
     }
-    const current = read.value;
-    if (current?.status !== BILLING_STATUS.DRAFT) {
-      setEditing({ ...edited, closed: true });
-      return;
-    }
+    const current = again.stored;
     const before = formValuesOf(edited.opened);
     const now = formValuesOf(current);
     setEditing({
@@ -207,8 +207,7 @@ export const ExpenseListView = ({
           }),
         catch: (error: unknown): unknown => error,
       });
-      const conflict =
-        Result.isError(result) && isVersionConflict(result.error);
+      const conflict = Result.isError(result) && isRecordChanged(result.error);
       if (conflict) {
         notifyUserProblem("expected", t("billing.quickEntry.changed"));
       }
@@ -310,11 +309,7 @@ export const ExpenseListView = ({
                 defaultValues={formValuesOf(editing.opened)}
                 editedValues={editing.kept}
                 storedValues={editing.stored}
-                refusal={
-                  editing.closed === true
-                    ? t("billing.quickEntry.noLongerDraft")
-                    : undefined
-                }
+                refusal={editing.ended && t(ENDED_EDIT_KEYS[editing.ended])}
                 key={editing.opened.updatedAt}
                 busy={save.pending}
                 onCancel={() => setEditing(null)}

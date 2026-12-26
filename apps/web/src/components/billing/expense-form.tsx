@@ -338,7 +338,7 @@ export const ExpenseForm = ({
           {(field) => (
             <Field name={field.name}>
               <FieldLabel>{t("common.matter")}</FieldLabel>
-              {contextState === "unavailable" ? (
+              {contextState === "unavailable" && field.state.value === "" ? (
                 <span>{t("common.unavailable")}</span>
               ) : (
                 <MatterCombobox

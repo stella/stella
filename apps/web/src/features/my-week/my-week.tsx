@@ -26,6 +26,11 @@ import {
   changedTimeEntryValues,
   emptyTimeEntryValues,
 } from "@/components/billing/manual-time-entry.logic";
+import {
+  ENDED_EDIT_KEYS,
+  type EndedEdit,
+  useReadAgain,
+} from "@/components/billing/use-read-again";
 import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import { weekOf } from "@/components/billing/work-week.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -60,7 +65,7 @@ import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
-import { isVersionConflict } from "@/lib/errors/api";
+import { isRecordChanged } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
@@ -91,8 +96,8 @@ type WeekDialog =
       stored?: Partial<ManualTimeEntryValues>;
       /** Where someone else moved the entry while it was moved here. */
       movedTo?: MatterOption | undefined;
-      /** Handed in or deleted meanwhile: only what was typed is left. */
-      closed?: boolean;
+      /** Handed in or gone meanwhile: only what was typed is left. */
+      ended?: EndedEdit;
       /** Where a draft goes on save; null when the entry cannot move. */
       matter: MatterOption | null;
     }
@@ -270,15 +275,19 @@ const useWeekData = ({
         : pendingCountByDay(suggestionRange.days),
     /** The entry as stored now, for a write refused because it changed. */
     readEntry: async (seen: MyTimeEntry) => {
-      const listed = queryClient
-        .getQueryData(entriesOptions.queryKey)
-        ?.pages.flatMap(({ items }) => items)
+      // The person's own week follows an entry into another matter.
+      const { pages: read } = await queryClient.infiniteQuery({
+        ...entriesOptions,
+        staleTime: 0,
+      });
+      const listed = read
+        .flatMap(({ items }) => items)
         .find((entry) => entry.id === seen.id);
       if (listed !== undefined || seen.workspaceId === null) {
         return listed;
       }
       // It left the week shown here; its matter still knows it.
-      const entry = await queryClient.fetchQuery({
+      const entry = await queryClient.query({
         ...timeEntryOptions(seen.workspaceId, seen.id),
         staleTime: 0,
       });
@@ -444,6 +453,7 @@ export const MyWeek = ({
     recordedDay: null,
   }).refusalOf(date);
   const submitGuard = useSingleFlight();
+  const readAgain = useReadAgain();
   const [dialog, setDialog] = useState<WeekDialog>({ type: "closed" });
   // Counts the entries read again under an open form, which starts afresh.
   const [revision, setRevision] = useState(0);
@@ -471,21 +481,25 @@ export const MyWeek = ({
     edit: EditDialog,
     values: ManualTimeEntryValues,
   ) => {
-    const read = await Result.tryPromise({
-      try: async () => await readEntry(edit.entry),
-      catch: (error: unknown): unknown => error,
+    const again = await readAgain({
+      refused: edit.entry.updatedAt,
+      read: async () => await readEntry(edit.entry),
+      missing: "gone",
     });
-    if (Result.isError(read)) {
-      notifyUserError(read.error, t("billing.failedToSave"));
-      return;
+    switch (again.type) {
+      case "unread":
+        return;
+      case "ended":
+        setDialog({ ...edit, ended: again.reason });
+        return;
+      case "draft":
+        setDialog(reopenedEdit(edit, again.stored, values));
+        setRevision((count) => count + 1);
+        return;
+      default:
+        again satisfies never;
+        panic("Unhandled answer for a changed entry");
     }
-    const current = read.value;
-    if (current?.status !== "draft") {
-      setDialog({ ...edit, closed: true });
-      return;
-    }
-    setDialog(reopenedEdit(edit, current, values));
-    setRevision((count) => count + 1);
   };
 
   const submitDialog = async (values: ManualTimeEntryValues) =>
@@ -522,7 +536,7 @@ export const MyWeek = ({
         if (isPanic(saved.error)) {
           return panic("The week dialog could not submit", saved.error);
         }
-        if (dialog.type === "edit" && isVersionConflict(saved.error)) {
+        if (dialog.type === "edit" && isRecordChanged(saved.error)) {
           await reopenEdit(dialog, values);
         }
         // Every time write reports its own failure.
@@ -684,8 +698,8 @@ export const MyWeek = ({
                 dateLocked={dialog.type === "accept"}
                 defaultValues={dialogDefaults(dialog)}
                 refusal={
-                  dialog.type === "edit" && dialog.closed === true
-                    ? t("billing.quickEntry.noLongerDraft")
+                  dialog.type === "edit" && dialog.ended
+                    ? t(ENDED_EDIT_KEYS[dialog.ended])
                     : undefined
                 }
                 key={revision}

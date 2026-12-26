@@ -54,7 +54,7 @@ export const MoveEntryField = ({
           stored: movedTo,
           edited: value,
           current: value,
-          text: ({ name }) => name ?? t("common.unavailable"),
+          text: ({ name }) => name,
           take: onChange,
           same: (a, b) => a.id === b.id,
         })}

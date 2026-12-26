@@ -42,10 +42,15 @@ export const MatterCombobox = ({
     entitySummariesOptions(workspaceId),
   );
 
+  const nameOf = (id: string) =>
+    workItems.find((workItem) => workItem.id === id)?.name ??
+    t("billing.quickEntry.unopenedItem");
+
   return (
     <>
       <Combobox
         {...popup}
+        itemToStringLabel={nameOf}
         onValueChange={(val) => {
           if (val) {
             onChange(val);
@@ -73,9 +78,7 @@ export const MatterCombobox = ({
         change={
           stored && {
             ...stored,
-            text:
-              workItems.find(({ id }) => id === stored.text)?.name ??
-              t("common.unavailable"),
+            text: nameOf(stored.text),
           }
         }
       />

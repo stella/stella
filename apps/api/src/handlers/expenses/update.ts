@@ -278,6 +278,9 @@ const updateExpense = createSafeHandler(
           ...(restatedAmount === null ? {} : { amount: restatedAmount }),
           ...(body.amount !== undefined ? { amount: cents(body.amount) } : {}),
         };
+        if (Object.keys(updates).length === 0) {
+          return Result.ok({ id: body.id });
+        }
 
         const [updated] = await tx
           .update(expenses)

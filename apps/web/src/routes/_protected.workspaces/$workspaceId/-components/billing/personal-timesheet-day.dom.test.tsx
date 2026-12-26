@@ -128,7 +128,7 @@ describe("the billable flag on the matter's day", () => {
   });
 });
 
-test("saving an entry that is gone says so once and keeps the form", async () => {
+test("saving an entry deleted or moved to another matter says so once and keeps what was typed", async () => {
   const entries = [draftTimeEntry({ dateWorked: localISODate() })];
   const writes = mountDay(entries);
   const form = await openDialog(
@@ -144,16 +144,14 @@ test("saving an entry that is gone says so once and keeps the form", async () =>
   try {
     await save(form);
     await waitFor(() => expect(writes).toHaveLength(1));
-    await waitFor(() => expect(toasts).toHaveBeenCalled());
-    await waitFor(() =>
-      expect(
-        form
-          .getByRole("button", { name: messages.common.save })
-          .getAttribute("aria-disabled"),
-      ).toBeNull(),
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This entry was deleted or moved elsewhere. What you typed is still here to copy.",
     );
     expect(toasts).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(form.getByLabelText(messages.billing.minutes)).toHaveProperty(
+      "value",
+      "45",
+    );
   } finally {
     toasts.mockRestore();
   }
@@ -317,7 +315,7 @@ const minutesTyped = () =>
 
 const TAKE_TWO_HOURS = {
   name: messages.billing.quickEntry.useStored,
-  description: "Changed meanwhile to 2 hr",
+  description: "Changed meanwhile to: 2 hr",
 };
 
 test("the value someone else stored can be taken over, and is said no more", async () => {

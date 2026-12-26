@@ -8,7 +8,6 @@ import {
 import { isPanic, panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { BILLING_STATUS } from "@stll/api-contract";
 import type {
   TimeEntry,
   TimeEntrySuggestion,
@@ -41,14 +40,19 @@ import {
   timeEntryActionLabel,
   timeEntryNarrativeExcerpt,
 } from "@/components/billing/time-entry-copy.logic";
+import {
+  ENDED_EDIT_KEYS,
+  type EndedEdit,
+  useReadAgain,
+} from "@/components/billing/use-read-again";
 import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
 import { useMissingRateMessage } from "@/components/billing/use-time-entry-rate";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { isVersionConflict } from "@/lib/errors/api";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { isRecordChanged, isVersionConflict } from "@/lib/errors/api";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
 import {
   useCreateTimeEntry,
@@ -91,8 +95,8 @@ type DayDialog =
       kept?: Partial<ManualTimeEntryValues>;
       /** What someone else has changed since the form first opened. */
       stored?: Partial<ManualTimeEntryValues>;
-      /** Handed in or deleted meanwhile: only what was typed is left. */
-      closed?: boolean;
+      /** Handed in or gone meanwhile: only what was typed is left. */
+      ended?: EndedEdit;
       recorded: RecordedDay;
     }
   | { type: "accept"; suggestion: TimeEntrySuggestion; narrative: string };
@@ -132,6 +136,7 @@ export const PersonalTimesheetDay = ({
   date,
   logTimeRefusal,
 }: PersonalTimesheetDayProps) => {
+  const t = useTranslations();
   const tBilling = useTranslations("billing");
   const tCommon = useTranslations("common");
   const timezoneId = Temporal.Now.timeZoneId();
@@ -173,6 +178,7 @@ export const PersonalTimesheetDay = ({
 
   const createEntry = useCreateTimeEntry();
   const submitGuard = useSingleFlight();
+  const readAgain = useReadAgain();
   const updateEntry = useUpdateTimeEntry(
     dialog.type === "edit" ? dialog.seen.id : null,
   );
@@ -253,24 +259,23 @@ export const PersonalTimesheetDay = ({
     values: ManualTimeEntryValues,
   ) => {
     // By id: the entry may have left the day shown here.
-    const read = await Result.tryPromise({
-      try: async () =>
-        await queryClient.fetchQuery({
+    const again = await readAgain({
+      refused: edit.seen.updatedAt,
+      read: async () =>
+        (await queryClient.query({
           ...timeEntryOptions(workspaceId, edit.seen.id),
           staleTime: 0,
-        }),
-      catch: (error: unknown): unknown => error,
+        })) ?? undefined,
+      missing: "gone",
     });
-    if (Result.isError(read)) {
-      notifyUserError(read.error, tBilling("failedToSave"));
+    if (again.type === "unread") {
       return;
     }
-    const current = read.value;
-    if (current?.status !== BILLING_STATUS.DRAFT) {
-      setDialog({ ...edit, closed: true });
+    if (again.type === "ended") {
+      setDialog({ ...edit, ended: again.reason });
       return;
     }
-    const reopened = editDialogOf(current);
+    const reopened = editDialogOf(again.stored);
     setDialog({
       ...reopened,
       kept: changedTimeEntryValues(edit.opened, values),
@@ -308,7 +313,7 @@ export const PersonalTimesheetDay = ({
       if (isTimeEntryRateRequired(error)) {
         return Result.err(error);
       }
-      if (dialog.type === "edit" && isVersionConflict(error)) {
+      if (dialog.type === "edit" && isRecordChanged(error)) {
         await reopenEdit(dialog, values);
         return undefined;
       }
@@ -534,8 +539,8 @@ export const PersonalTimesheetDay = ({
               editedValues={dialog.type === "edit" ? dialog.kept : undefined}
               storedValues={dialog.type === "edit" ? dialog.stored : undefined}
               refusal={
-                dialog.type === "edit" && dialog.closed === true
-                  ? tBilling("quickEntry.noLongerDraft")
+                dialog.type === "edit" && dialog.ended
+                  ? t(ENDED_EDIT_KEYS[dialog.ended])
                   : undefined
               }
               key={revision}

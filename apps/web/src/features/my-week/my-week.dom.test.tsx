@@ -414,8 +414,12 @@ const serveWeek = ({
     return json({ results });
   };
 
-  const update = (body: Record<string, unknown>) => {
-    const index = entries.findIndex((entry) => entry.id === body["id"]);
+  const update = (path: string, body: Record<string, unknown>) => {
+    // Like the API, an entry is found only in the matter it is in.
+    const index = entries.findIndex(
+      (entry) =>
+        entry.id === body["id"] && path.split("/").at(2) === entry.workspaceId,
+    );
     const current = entries[index];
     if (!current) {
       return new Response(JSON.stringify({ code: "not_found" }), {
@@ -581,7 +585,7 @@ const serveWeek = ({
         /^\/time-entries\/[^/]+\/?$/u.test(path) &&
         isRecord(body)
       ) {
-        return update(body);
+        return update(path, body);
       }
       if (
         request.method === "POST" &&
@@ -1426,7 +1430,7 @@ describe("my week", () => {
       expect(
         await screen.findByRole("button", {
           name: messages.billing.quickEntry.useStored,
-          description: "Changed meanwhile to 2 hr",
+          description: "Changed meanwhile to: 2 hr",
         }),
       ).toBeTruthy();
       expect(
@@ -1480,6 +1484,87 @@ describe("my week", () => {
     expect(
       calls.findLast(({ method }) => method === "PATCH")?.body,
     ).not.toHaveProperty("moveToWorkspaceId");
+  });
+
+  const editMinutes = async () => {
+    const edit = await screen.findByRole("button", {
+      name: `${messages.common.edit}: Review lease schedule`,
+    });
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.change(
+        within(dialog).getByLabelText(messages.billing.minutes),
+        { target: { value: "45" } },
+      );
+    });
+  };
+  const typedMinutes = () =>
+    within(screen.getByRole("dialog")).getByLabelText(messages.billing.minutes);
+
+  test("a changed draft that cannot be read again is said, and never edited from what was loaded before", async () => {
+    const toasts = spyOn(stellaToast, "add");
+    try {
+      const entries = [draftEntry()];
+      const calls = serveWeek({ entries, suggestions: [] });
+      mount();
+      await editMinutes();
+      entries[0] = draftEntry({
+        durationMinutes: 120,
+        updatedAt: "2026-10-20T10:00:00.000Z",
+      });
+      const served = globalThis.fetch;
+      globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          return request.method === "GET"
+            ? new Response("unavailable", { status: 503 })
+            : await served(request);
+        },
+        { preconnect: () => undefined },
+      );
+      await act(async () => {
+        submitCreateForm(screen.getByRole("dialog"));
+      });
+      await waitFor(() =>
+        expect(JSON.stringify(toasts.mock.calls)).toContain(
+          "The changed entry could not be read.",
+        ),
+      );
+      expect(typedMinutes()).toHaveProperty("value", "45");
+
+      globalThis.fetch = served;
+      await act(async () => {
+        submitCreateForm(screen.getByRole("dialog"));
+      });
+      expect(
+        await screen.findByRole("button", {
+          name: messages.billing.quickEntry.useStored,
+          description: "Changed meanwhile to: 2 hr",
+        }),
+      ).toBeTruthy();
+      expect(entries.at(0)?.durationMinutes).toBe(120);
+      expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(2);
+    } finally {
+      toasts.mockRestore();
+    }
+  });
+
+  test("a draft deleted under the dialog keeps what was typed, to copy", async () => {
+    const entries = [draftEntry()];
+    serveWeek({ entries, suggestions: [] });
+    mount();
+    await editMinutes();
+    entries.length = 0;
+    await act(async () => {
+      submitCreateForm(screen.getByRole("dialog"));
+    });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This entry was deleted or moved elsewhere. What you typed is still here to copy.",
+    );
+    expect(typedMinutes()).toHaveProperty("value", "45");
   });
 
   test("editing a non-billable entry keeps it non-billable", async () => {
