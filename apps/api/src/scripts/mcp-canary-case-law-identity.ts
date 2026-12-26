@@ -76,7 +76,9 @@ const resolvePayloadSchema = v.variant("status", [
   }),
   v.object({
     status: v.literal("ambiguous"),
-    candidates: v.array(v.object({ decisionId: v.string() })),
+    candidates: v.array(
+      v.object({ decisionId: v.string(), identifier: v.nullish(v.string()) }),
+    ),
   }),
   v.object({
     status: v.picklist([
@@ -94,7 +96,8 @@ type IdentityExpectation = {
   identifier: string;
   /**
    * A docket names a case file, which can hold several decisions: a list of
-   * candidates that includes the decision answers it. An ECLI names one.
+   * candidates that includes the decision answers it. An ECLI names one,
+   * unless its publisher printed it on several decisions.
    */
   candidatesAnswer: boolean;
 };
@@ -126,6 +129,21 @@ const expectationsOf = (
       ]),
 ];
 
+/**
+ * Whether every candidate bears the ECLI asked for: a publisher can print one
+ * ECLI on several decisions of a case file, which then only a docket's sheet
+ * tells apart.
+ */
+const isSharedEcli = (
+  identifier: string,
+  candidates: readonly { identifier?: string | null | undefined }[],
+): boolean =>
+  candidates.length > 1 &&
+  candidates.every(
+    (candidate) =>
+      candidate.identifier?.toUpperCase() === identifier.toUpperCase(),
+  );
+
 /** Null when the identifier resolves to the decision, else why not. */
 const resolutionFailure = async (
   callTool: CallCaseLawTool,
@@ -151,7 +169,8 @@ const resolutionFailure = async (
         ? null
         : `${label} -> resolved another decision`;
     case "ambiguous":
-      return candidatesAnswer &&
+      return (candidatesAnswer ||
+        isSharedEcli(identifier, resolution.candidates)) &&
         resolution.candidates.some(
           ({ decisionId }) => decisionId === hit.decisionId,
         )
