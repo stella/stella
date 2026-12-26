@@ -136,8 +136,8 @@ const UnreadNotices = () => {
         message: "An answer names local run notices the page cannot read",
       }),
       {
-        fingerprintKey: "LocalRunNotices.unread",
-        scope: { type: "handler", handlerId: "LocalRunNotices.unread" },
+        fingerprintKey: "LocalRunNotices:unread",
+        scope: { type: "handler", handlerId: "LocalRunNotices:unread" },
         context: { type: "detached", operation: "chat.local-run-notices.read" },
       },
     );

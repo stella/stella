@@ -1181,14 +1181,13 @@ describe("what the run says about itself", () => {
       silence("silent"),
       { type: "turn.interrupted" },
     ]);
-    expect(
-      chunks.flatMap((chunk) =>
-        chunk.type === EventType.CUSTOM &&
-        chunk.name === DESKTOP_RUNNER_NOTICE_EVENT
-          ? [chunk.value]
-          : [],
-      ),
-    ).toEqual([
+    const notices = chunks.flatMap((chunk): unknown[] =>
+      chunk.type === EventType.CUSTOM &&
+      chunk.name === DESKTOP_RUNNER_NOTICE_EVENT
+        ? [chunk.value]
+        : [],
+    );
+    expect(notices).toEqual([
       { kind: "retrying", status: "retrying", attempt: 1, maxAttempts: 5 },
       { kind: "silent", status: "silent" },
       { kind: "silent", status: "over" },
