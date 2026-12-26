@@ -3,8 +3,8 @@ name: Send once from an empty composer
 ---
 - tapOn:
     id: "chat-draft-input"
-- inputText: "${QUESTION}"
+- inputText: "${MAESTRO_DRAFT_QUESTION}"
 - assertVisible:
     id: "chat-draft-input"
-    text: "${QUESTION}"
+    text: "${MAESTRO_DRAFT_QUESTION}"
 - tapOn: "Send"

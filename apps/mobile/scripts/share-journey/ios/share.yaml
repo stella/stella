@@ -17,4 +17,4 @@ name: Send the Safari fixture through the iOS share extension
 - tapOn: "Start"
 - assertVisible:
     id: "chat-draft-input"
-    text: "${SHARE}"
+    text: "${MAESTRO_DRAFT_SHARE}"

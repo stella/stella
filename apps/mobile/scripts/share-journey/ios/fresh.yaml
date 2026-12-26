@@ -2,10 +2,10 @@ appId: app.stll.mobile.dev
 name: Cold launch the signed-in client and open a new global conversation
 ---
 - stopApp
-- openLink: "${CLIENT}"
+- openLink: "${MAESTRO_DRAFT_CLIENT}"
 - extendedWaitUntil:
     visible: "Chat"
     timeout: 60000
-- openLink: "app.stll.dev:///thread/${THREAD}?fresh=1"
+- openLink: "app.stll.dev:///thread/${MAESTRO_DRAFT_THREAD}?fresh=1"
 - assertVisible:
     id: "chat-draft-input"
