@@ -102,7 +102,11 @@ export const createRoomServer = () => {
       this.listeners.get(name)?.delete(listener);
     }
     emit(name: string, event: unknown) {
-      for (const listener of [...(this.listeners.get(name) ?? [])]) {
+      const listening = this.listeners.get(name);
+      if (listening === undefined) {
+        return;
+      }
+      for (const listener of [...listening]) {
         listener(event);
       }
     }
@@ -128,9 +132,7 @@ export const createRoomServer = () => {
       const [type, detail] = body;
       if (type === MESSAGE.auth) {
         // A token of an earlier generation is refused, as the API refuses it.
-        this.accepted = new TextDecoder()
-          .decode(body)
-          .includes(tokenOf(state.generation));
+        this.accepted = Buffer.from(body).includes(tokenOf(state.generation));
         this.reply([
           MESSAGE.auth,
           ...(this.accepted

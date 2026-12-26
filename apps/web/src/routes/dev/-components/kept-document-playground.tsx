@@ -4,6 +4,8 @@ import { DocxEditor } from "@/components/docx/app-docx-editor";
 import type { KeptDocumentReason } from "@/components/docx/folio-collaboration-lifecycle";
 import { KeptDocumentNotice } from "@/components/docx/kept-document-notice";
 
+const answerAtOnce = async () => await Promise.resolve();
+
 const LEASE = createEmptyDocument({
   initialText:
     "The Tenant shall pay the rent of EUR 1,850 within 60 days of receiving the invoice.",
@@ -14,8 +16,8 @@ const KeptDocument = ({ reason }: { reason: KeptDocumentReason }) => (
     <KeptDocumentNotice
       isDownloading={false}
       isOpening={false}
-      onDownload={async () => await Promise.resolve()}
-      onOpenCurrentVersion={async () => await Promise.resolve()}
+      onDownload={answerAtOnce}
+      onOpenCurrentVersion={answerAtOnce}
       reason={reason}
     />
     <div className="min-h-0 flex-1 overflow-hidden">

@@ -115,23 +115,28 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
   });
 
   const saveCopy = async () => {
-    const copy = await Result.tryPromise({
-      try: async () => {
-        const buffer = await writeDocumentCopy(editorRef.current);
-        if (buffer === null || previewFile === null) {
-          throw new DocumentCopyUnavailableError({
-            message: "The editor did not write a copy of the document.",
-          });
-        }
-        downloadFile(
-          new Blob([buffer], { type: DOCX_MIME_TYPE }),
-          previewFile.fileName,
-        );
-      },
+    const written = await Result.tryPromise({
+      try: async () => await writeDocumentCopy(editorRef.current),
       catch: (error) => error,
     });
-    if (Result.isError(copy)) {
-      notifyUserError(copy.error, t("folio.downloadCopyFailedTitle"), {
+    const saved = written.andThen((buffer) =>
+      buffer === null || previewFile === null
+        ? Result.err(
+            new DocumentCopyUnavailableError({
+              message: "The editor did not write a copy of the document.",
+            }),
+          )
+        : Result.try({
+            try: () =>
+              downloadFile(
+                new Blob([buffer], { type: DOCX_MIME_TYPE }),
+                previewFile.fileName,
+              ),
+            catch: (error) => error,
+          }),
+    );
+    if (Result.isError(saved)) {
+      notifyUserError(saved.error, t("folio.downloadCopyFailedTitle"), {
         description: t("folio.downloadCopyFailedDescription"),
       });
     }

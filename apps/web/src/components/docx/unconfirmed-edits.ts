@@ -54,10 +54,11 @@ export const createUnconfirmedEdits = () => {
       if (batches === 0) {
         return;
       }
-      if (isAbandoned) {
-        throw neverConfirmed();
-      }
       await new Promise<void>((resolve, reject) => {
+        if (isAbandoned) {
+          reject(neverConfirmed());
+          return;
+        }
         const timer = setTimeout(() => {
           waiting.delete(resolve);
           reject(
