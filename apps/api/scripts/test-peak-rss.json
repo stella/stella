@@ -23061,14 +23061,6 @@
         "job": "measure-1"
       }
     },
-    "src/lib/entities/resource-access.test.ts": {
-      "peakMb": 451,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
     "src/lib/entities/sibling-name.test.ts": {
       "peakMb": 204,
       "baselineMb": 204,
