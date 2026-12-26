@@ -5151,7 +5151,6 @@ export const buildActiveFileSection = ({
         fileName: activeFile.fileName,
         maxChars,
         openFile: promptTarget.openFile ?? null,
-        stellaWrites: promptTarget.stellaWrites,
         tools: promptTarget.stellaTools,
         workspaceId,
       });

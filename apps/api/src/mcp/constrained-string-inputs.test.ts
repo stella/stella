@@ -118,6 +118,12 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
     "GET /v1/legislation/search.query.matterCode",
     "a BOE code is the publisher's integer; no other spelling names it",
   ],
+  // A hash the document text carries beside each paragraph, copied back: no
+  // other spelling names the same text.
+  [
+    "suggest_changes.operations[].precondition.blockContentHash",
+    "content hash issued with the document text and echoed verbatim",
+  ],
   // Clients send the reading order the shared owner builds, already
   // normalised to primary subtags; the pattern bounds its size.
   [

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, TransactionRollbackError } from "drizzle-orm";
 import fc from "fast-check";
 
 import {
@@ -11,11 +11,13 @@ import {
 import { assertProperty } from "@stll/property-testing";
 import { createTestClock } from "@stll/test-kit";
 
+import { member } from "@/api/db/auth-schema";
 import {
   desktopRunnerCommands,
   desktopRunnerDocumentCalls,
   desktopRunnerRuns,
 } from "@/api/db/schema";
+import { deleteDesktopRunners } from "@/api/lib/account-deletion-steps";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   answerDocumentCall,
@@ -29,11 +31,13 @@ import {
   readPlacedSuggestions,
 } from "@/api/lib/desktop-runner/document-calls";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
+import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import {
   seedChatRun,
   seedComputer,
 } from "@/api/tests/helpers/chat-run-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -440,5 +444,98 @@ describe("a run's change to its open document", () => {
       ),
       { numRuns: 40 },
     );
+  });
+});
+
+describe("a departing member's runs", () => {
+  type Transaction = ReturnType<typeof testTransaction>;
+
+  /** Whose runs, and the changes they asked for, are left after `remove`. */
+  const leftAfter = async (remove: (tx: Transaction) => Promise<unknown>) => {
+    const owners = { colleague, elsewhere: elsewhereOwner, owner };
+    const seeded = await Promise.all(
+      Object.entries(owners).map(async ([name, runOwner]) => {
+        const computer = Bun.randomUUIDv7();
+        await seedComputer(testDb, { desktopId: computer, owner: runOwner });
+        const { runId } = await seedChatRun(testDb, {
+          desktopId: computer,
+          owner: runOwner,
+          tokenMatterIds: [],
+        });
+        await testDb
+          .update(desktopRunnerRuns)
+          .set({ openDocument: newDocument() })
+          .where(eq(desktopRunnerRuns.runId, runId));
+        const opened = await openDocumentCall(db, {
+          owner: runOwner,
+          runId,
+          toolName: TOOL,
+          args: ARGS,
+          decidedCallId: null,
+          now: now(),
+        });
+        expect(opened.type).toBe("opened");
+        return { name, runId };
+      }),
+    );
+    const left: Record<string, { calls: number; runs: number }> = {};
+    const rolledBack = testDb.transaction(async (tx) => {
+      await remove(testTransaction(tx));
+      const runIds = seeded.map(({ runId }) => runId);
+      const runs = await tx
+        .select({ runId: desktopRunnerRuns.runId })
+        .from(desktopRunnerRuns)
+        .where(inArray(desktopRunnerRuns.runId, runIds));
+      const calls = await tx
+        .select({ runId: desktopRunnerDocumentCalls.runId })
+        .from(desktopRunnerDocumentCalls)
+        .where(inArray(desktopRunnerDocumentCalls.runId, runIds));
+      for (const { name, runId } of seeded) {
+        left[name] = {
+          calls: calls.filter((call) => call.runId === runId).length,
+          runs: runs.filter((run) => run.runId === runId).length,
+        };
+      }
+      tx.rollback();
+    });
+    expect(await rolledBack.catch((error: unknown) => error)).toBeInstanceOf(
+      TransactionRollbackError,
+    );
+    return left;
+  };
+
+  const KEPT = { calls: 1, runs: 1 };
+  const GONE = { calls: 0, runs: 0 };
+
+  test("leaving an organization deletes them there, open document and changes included", async () => {
+    const memberId =
+      (
+        await testDb
+          .select({ id: member.id })
+          .from(member)
+          .where(
+            and(
+              eq(member.organizationId, owner.organizationId),
+              eq(member.userId, owner.userId),
+            ),
+          )
+      ).at(0)?.id ?? panic("The owner is a member");
+    const left = await leftAfter(
+      async (tx) =>
+        await removeOrganizationMemberInTransaction(tx, {
+          organizationId: owner.organizationId,
+          memberId,
+          userId: owner.userId,
+          actor: { type: "user", userId: colleague.userId },
+        }),
+    );
+    expect(left).toEqual({ colleague: KEPT, elsewhere: KEPT, owner: GONE });
+  });
+
+  test("deleting the account deletes them in every organization", async () => {
+    const left = await leftAfter(
+      async (tx) => await deleteDesktopRunners(tx, owner.userId),
+    );
+    expect(left).toEqual({ colleague: KEPT, elsewhere: GONE, owner: GONE });
   });
 });

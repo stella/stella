@@ -5,10 +5,6 @@ import {
   CHAT_ENTITY_HREF_TEMPLATE,
   CHAT_WORKSPACE_HREF_TEMPLATE,
 } from "@stll/api-contract";
-import {
-  CHAT_LOCAL_RUN_STELLA_WRITES,
-  type ChatLocalRunStellaWrites,
-} from "@stll/api-contract/chat-run-target";
 import { desktopRunnerAttachmentPath } from "@stll/api-contract/desktop-runner";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 
@@ -235,21 +231,9 @@ const NO_EDITING_TOOL =
   "You have no tool here that changes it, puts suggestions or tracked changes into the editor, or adds comments. Never say or imply that you did.";
 const WORDING_IN_ANSWER =
   "When the user asks for a change, give the exact wording in your answer: for each place, quote the current text and write the text to replace it with, dependent places included (totals, defined names, dates, cross-references), so that the user can make the change in the editor.";
-const COPY_BESIDE_SUGGESTIONS =
-  "Only when the user asks for a separate file, make it in the outputs/ folder and say that it is a copy.";
-
 /** How a run that is served `suggest_changes` changes the open document. */
-const suggestChangesSection = (
-  suggestChanges: string,
-  stellaWrites: ChatLocalRunStellaWrites,
-) => `Call ${suggestChanges} when the user asks for a change to it (edit, rewrite, correct, redline, proofread, comment on a passage) or confirms one you proposed. A question, or a request for findings or an opinion, gets an answer in text and no call.
-Aim each operation at a \`blockId\` from OPEN DOCUMENT TEXT below and pass its \`blockContentHash\` as \`precondition.blockContentHash\`, both verbatim. You cannot change a paragraph that is not listed. Of one whose listed text is cut, change only words you can see, never the whole paragraph. Put all changes of one request in one call, dependent places included (totals, defined names, dates, cross-references).
-${
-  stellaWrites === CHAT_LOCAL_RUN_STELLA_WRITES.asks
-    ? "The user is asked to allow the call. stella then puts"
-    : "The call runs without asking the user first. stella puts"
-} the changes into the review list beside the document, where the user accepts or rejects each: accepted ones become tracked changes and comments. So say that suggestions wait for review, never that the document was changed, and only when the call returned \`waiting_for_review\` (or, for a part, \`partly_waiting_for_review\`); name the operations the editor skipped. When the call is refused, tell the user why and do what its hint says.
-You have no tool here that reads the document's existing tracked changes or comments, answers comments, or accepts changes: say so when asked. Editing the file in your folder does not change the open document.`;
+const suggestChangesSection = (suggestChanges: string) =>
+  `Call ${suggestChanges} when the user asks for a change to it or confirms one you proposed; a question or a request for findings is answered in text. Copy ids and hashes from OPEN DOCUMENT TEXT below; in a paragraph cut there, change only words you see. Put all changes of one request in one call, dependent places included. The user accepts each beside the document: never say that it was changed. No tool here reads its tracked changes or comments, answers comments, or accepts changes: say so. Editing the file in your folder does not change it; make a copy in outputs/ only when asked for one.`;
 const COPY_IN_OUTPUTS =
   "When the user wants a changed file, make it as a separate file in the outputs/ folder and say that it is a copy: the open document stays as it is.";
 
@@ -444,7 +428,6 @@ type LocalRunActiveFileOptions = {
   maxChars: number;
   /** Null when the run gets no version of it (`openFileForLocalRun`). */
   openFile: LocalRunOpenFile | null;
-  stellaWrites: ChatLocalRunStellaWrites;
   tools: LocalRunStellaTools;
   workspaceId: SafeId<"workspace">;
 };
@@ -456,7 +439,6 @@ export const buildLocalRunActiveFilePrompt = ({
   fileName,
   maxChars,
   openFile,
-  stellaWrites,
   tools,
   workspaceId,
 }: LocalRunActiveFileOptions): string => {
@@ -477,7 +459,7 @@ export const buildLocalRunActiveFilePrompt = ({
       `CHANGING THE OPEN DOCUMENT: ${
         suggestChanges === null || editor.type !== "listed"
           ? `${NO_EDITING_TOOL} ${WORDING_IN_ANSWER} ${COPY_IN_OUTPUTS}`
-          : `${suggestChangesSection(suggestChanges, stellaWrites)} ${COPY_BESIDE_SUGGESTIONS}`
+          : suggestChangesSection(suggestChanges)
       }`,
       listDocuments === null || readContent === null
         ? ""
