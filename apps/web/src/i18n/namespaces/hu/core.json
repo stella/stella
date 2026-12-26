@@ -116,8 +116,6 @@
     "connect": "Csatlakozás",
     "connected": "Csatlakoztatva",
     "connecting": "Csatlakozás folyamatban…",
-    "connectionLost": "Kapcsolat megszakadt",
-    "connectionLostDescription": "Megszakadt a kapcsolat a szerverrel. Automatikus újrapróbálkozás.",
     "contactUs": "Lépjen kapcsolatba velünk",
     "convertTo": "Konvertálás",
     "copied": "Másolva",
@@ -407,6 +405,7 @@
     "nextMatch": "Következő találat",
     "noAuthor": "Nincs szerző",
     "noChangesToSave": "Nincs menthető módosítás.",
+    "noConnection": "Nincs kapcsolat a stella alkalmazással",
     "noDateToClear": "Nincs törölhető dátum.",
     "noFileChosen": "Nincs kiválasztott fájl",
     "noFiltersToClear": "Nincs törölhető szűrő.",
@@ -456,6 +455,7 @@
     "reason": "Ok",
     "recommended": "Ajánlott",
     "reconnect": "Újracsatlakozás",
+    "reconnectFailed": "Többszöri újracsatlakozási kísérlet sem sikerült.",
     "reconnecting": "Újracsatlakozás…",
     "reference": "Hivatkozás",
     "refresh": "Frissítés",
@@ -509,6 +509,7 @@
     "selectTimeEntry": "Válasszon egy időbejegyzést.",
     "selected": "Kijelölve",
     "selectedCount": "{count, plural, one {# kijelölve} other {# kijelölve}}",
+    "sendAgain": "Újraküldés",
     "sending": "Küldés folyamatban…",
     "settings": "Beállítások",
     "showAll": "Az összes megjelenítése",
@@ -909,10 +910,12 @@
   "routeError": {
     "backToMatters": "Vissza az ügyekhez",
     "copyReference": "Hibahivatkozás másolása",
-    "descriptionAdministrator": "Próbálja újra. Ha a probléma továbbra is fennáll, térjen vissza az ügyeihez, vagy forduljon rendszergazdájához az alábbi hivatkozással.",
-    "descriptionNone": "Próbálja újra. Ha a probléma továbbra is fennáll, térjen vissza az ügyeihez.",
-    "descriptionReport": "Próbálja újra. Ha a probléma továbbra is fennáll, térjen vissza az ügyeihez, vagy jelentse a problémát az alábbi hivatkozással.",
+    "descriptionAdministrator": "Próbálja újra kis idő múlva. Ha ismét előfordul, küldje el rendszergazdájának a Részletek alatti hivatkozást.",
+    "descriptionNone": "Próbálja újra kis idő múlva.",
+    "descriptionReport": "Próbálja újra kis idő múlva. Ha ismét előfordul, jelentse a Részletek alatt.",
     "errorReferencePending": "Várja meg, amíg megjelenik a hiba hivatkozási száma.",
+    "notAvailable": "Ez az oldal nem érhető el",
+    "notAvailableDescription": "Áthelyezték vagy törölték, vagy nem osztották meg Önnel.",
     "reference": "Hibahivatkozás",
     "reportProblem": "Probléma jelentése",
     "title": "Ezt az oldalt nem sikerült megnyitni"
@@ -1038,6 +1041,8 @@
     }
   },
   "session": {
+    "ended": "A munkamenete véget ért",
+    "endedDescription": "Bejelentkezés után visszatér erre az oldalra.",
     "expired": "A munkamenete lejárt",
     "expiredDescription": "Jelentkezzen be egy új lapon. A beírt tartalom ezen az oldalon marad.",
     "noOrganization": {

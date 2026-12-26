@@ -164,6 +164,20 @@ const visualLoaders = {
       return { default: ButtonLabelPlayground };
     },
   },
+  "duration-input": {
+    load: async () => {
+      const { DurationInputPlayground } =
+        await import("./-components/duration-input-playground");
+      return { default: DurationInputPlayground };
+    },
+  },
+  "decision-button": {
+    load: async () => {
+      const { DecisionButtonPlayground } =
+        await import("./-components/decision-button-playground");
+      return { default: DecisionButtonPlayground };
+    },
+  },
   "sortable-head": {
     load: async () => {
       const { SortableHeadPlayground } =

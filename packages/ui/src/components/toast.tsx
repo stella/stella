@@ -6,6 +6,7 @@ import { Toast } from "@base-ui/react/toast";
 import type { ToastManagerAddOptions, ToastObject } from "@base-ui/react/toast";
 
 import { useLayoutSyncEffect } from "../effects/effects";
+import { useScreenHeight } from "../hooks/use-screen-height";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -19,11 +20,8 @@ import {
   noticeRoom,
   noticeStackRef,
   readDialogOpen,
-  readScreenHeight,
   readServerDialogOpen,
-  readServerScreenHeight,
   subscribeDialogOpen,
-  subscribeScreenHeight,
 } from "../lib/notice-room";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { TOAST_MOTION } from "../lib/overlay-motion-toast";
@@ -308,11 +306,7 @@ const Toasts = ({
   const position = besideDialog
     ? TOP_POSITION[restingPosition]
     : restingPosition;
-  const screen = React.useSyncExternalStore(
-    subscribeScreenHeight,
-    readScreenHeight,
-    readServerScreenHeight,
-  );
+  const screen = useScreenHeight();
   const shown = shownToasts(toasts);
   const room =
     besideDialog && shown.length > 0

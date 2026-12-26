@@ -116,8 +116,6 @@
     "connect": "Connetti",
     "connected": "Connesso",
     "connecting": "Connessione in corso…",
-    "connectionLost": "Connessione persa",
-    "connectionLostDescription": "Abbiamo perso la connessione al server. Nuovo tentativo automatico in corso.",
     "contactUs": "Contattaci",
     "convertTo": "Converti in",
     "copied": "Copiato negli appunti",
@@ -407,6 +405,7 @@
     "nextMatch": "Risultato successivo",
     "noAuthor": "Nessun autore",
     "noChangesToSave": "Non ci sono modifiche da salvare.",
+    "noConnection": "Nessuna connessione a stella",
     "noDateToClear": "Non c’è nessuna data da cancellare.",
     "noFileChosen": "Nessun file selezionato",
     "noFiltersToClear": "Non ci sono filtri da cancellare.",
@@ -456,6 +455,7 @@
     "reason": "Motivo",
     "recommended": "Consigliato",
     "reconnect": "Riconnetti",
+    "reconnectFailed": "Diversi tentativi di riconnessione non sono riusciti.",
     "reconnecting": "Riconnessione…",
     "reference": "Riferimento",
     "refresh": "Aggiorna",
@@ -509,6 +509,7 @@
     "selectTimeEntry": "Seleziona una registrazione del tempo.",
     "selected": "Selezionato",
     "selectedCount": "{count, plural, one {# selezionata} many {# selezionate} other {# selezionate}}",
+    "sendAgain": "Invia di nuovo",
     "sending": "Invio in corso…",
     "settings": "Impostazioni",
     "showAll": "Mostra tutto",
@@ -909,10 +910,12 @@
   "routeError": {
     "backToMatters": "Torna alle pratiche",
     "copyReference": "Copia il riferimento dell’errore",
-    "descriptionAdministrator": "Riprova. Se il problema persiste, torna alle tue pratiche o contatta l’amministratore indicando il riferimento qui sotto.",
-    "descriptionNone": "Riprova. Se il problema persiste, torna alle tue pratiche.",
-    "descriptionReport": "Riprova. Se il problema persiste, torna alle tue pratiche o segnalalo indicando il riferimento qui sotto.",
+    "descriptionAdministrator": "Riprova tra un momento. Se succede ancora, invia all’amministratore il riferimento indicato in Dettagli.",
+    "descriptionNone": "Riprova tra un momento.",
+    "descriptionReport": "Riprova tra un momento. Se succede ancora, segnalalo in Dettagli.",
     "errorReferencePending": "Attendi che compaia il riferimento dell’errore.",
+    "notAvailable": "Questa pagina non è disponibile",
+    "notAvailableDescription": "È stata spostata o eliminata, oppure non è stata condivisa con te.",
     "reference": "Riferimento errore",
     "reportProblem": "Segnala il problema",
     "title": "Non è stato possibile aprire questa pagina"
@@ -1038,6 +1041,8 @@
     }
   },
   "session": {
+    "ended": "La sessione è terminata",
+    "endedDescription": "Dopo l’accesso tornerai a questa pagina.",
     "expired": "Sessione scaduta",
     "expiredDescription": "Accedi da una nuova scheda. Ciò che hai digitato resta in questa pagina.",
     "noOrganization": {

@@ -116,8 +116,6 @@
     "connect": "Prijungti",
     "connected": "Prijungta",
     "connecting": "Jungiamasi…",
-    "connectionLost": "Ryšys nutrūko",
-    "connectionLostDescription": "Praradome ryšį su serveriu. Bandoma automatiškai iš naujo.",
     "contactUs": "Susisiekite su mumis",
     "convertTo": "Konvertuoti į",
     "copied": "Nukopijuota",
@@ -407,6 +405,7 @@
     "nextMatch": "Kitas atitikmuo",
     "noAuthor": "Be autoriaus",
     "noChangesToSave": "Nėra pakeitimų, kuriuos būtų galima įrašyti.",
+    "noConnection": "Nėra ryšio su stella",
     "noDateToClear": "Nėra datos, kurią būtų galima išvalyti.",
     "noFileChosen": "Failas nepasirinktas",
     "noFiltersToClear": "Nėra filtrų, kuriuos būtų galima išvalyti.",
@@ -456,6 +455,7 @@
     "reason": "Priežastis",
     "recommended": "Rekomenduojami",
     "reconnect": "Prisijungti iš naujo",
+    "reconnectFailed": "Keli bandymai prisijungti iš naujo nepavyko.",
     "reconnecting": "Jungiamasi iš naujo…",
     "reference": "Nuoroda",
     "refresh": "Atnaujinti",
@@ -509,6 +509,7 @@
     "selectTimeEntry": "Pasirinkite laiko apskaitos įrašą.",
     "selected": "Pasirinkta",
     "selectedCount": "{count, plural, one {# pasirinktas} few {# pasirinkti} many {# pasirinkto} other {# pasirinktų}}",
+    "sendAgain": "Siųsti dar kartą",
     "sending": "Siunčiama…",
     "settings": "Nustatymai",
     "showAll": "Rodyti viską",
@@ -909,10 +910,12 @@
   "routeError": {
     "backToMatters": "Grįžti į bylas",
     "copyReference": "Kopijuoti klaidos nuorodą",
-    "descriptionAdministrator": "Bandykite dar kartą. Jei problema išlieka, grįžkite į savo bylas arba susisiekite su administratoriumi naudodami toliau pateiktą nuorodą.",
-    "descriptionNone": "Bandykite dar kartą. Jei problema išlieka, grįžkite į savo bylas.",
-    "descriptionReport": "Bandykite dar kartą. Jei problema išlieka, grįžkite į savo bylas arba praneškite apie ją naudodami toliau pateiktą nuorodą.",
+    "descriptionAdministrator": "Po akimirkos bandykite dar kartą. Jei tai kartojasi, nusiųskite administratoriui nuorodą iš skilties „Detalės“.",
+    "descriptionNone": "Po akimirkos bandykite dar kartą.",
+    "descriptionReport": "Po akimirkos bandykite dar kartą. Jei tai kartojasi, praneškite skiltyje „Detalės“.",
     "errorReferencePending": "Palaukite, kol bus parodytas klaidos identifikatorius.",
+    "notAvailable": "Šis puslapis nepasiekiamas",
+    "notAvailableDescription": "Jis perkeltas arba ištrintas, arba su jumis nebendrinamas.",
     "reference": "Klaidos nuoroda",
     "reportProblem": "Pranešti apie problemą",
     "title": "Nepavyko atidaryti šio puslapio"
@@ -1038,6 +1041,8 @@
     }
   },
   "session": {
+    "ended": "Jūsų sesija pasibaigė",
+    "endedDescription": "Prisijungę grįšite į šį puslapį.",
     "expired": "Jūsų sesija baigėsi",
     "expiredDescription": "Prisijunkite naujame skirtuke. Tai, ką įvedėte, liks šiame puslapyje.",
     "noOrganization": {

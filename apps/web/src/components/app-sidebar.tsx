@@ -1169,6 +1169,12 @@ export const MatterItem = ({
   runs,
   userId,
 }: MatterItemProps) => {
+  // The matter's expenses are a tab of its timesheets, at their own address.
+  const showsExpenses = useMatch({
+    from: "/_protected/workspaces/$workspaceId/expenses",
+    select: ({ params }) => params.workspaceId === ws.id,
+    shouldThrow: false,
+  });
   // Read pin state directly from the store so the menu label
   // updates immediately after toggling (the prop may be stale
   // while the popover is open).
@@ -1645,12 +1651,13 @@ export const MatterItem = ({
                           <MatterActivityRow>
                             <Link
                               activeProps={{ "data-active": true }}
+                              data-active={showsExpenses || undefined}
                               params={{ workspaceId: ws.id }}
                               to="/workspaces/$workspaceId/timesheets"
                             >
                               <Clock3Icon className="text-muted-foreground size-3.5 shrink-0" />
                               <TruncatedText>
-                                {t("billing.timesheets")}
+                                {t("billing.timeAndExpenses")}
                               </TruncatedText>
                             </Link>
                           </MatterActivityRow>

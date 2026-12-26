@@ -1,40 +1,36 @@
-import { useState } from "react";
-
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@stll/api-contract";
-import type { CentsAmount } from "@stll/money";
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { Input } from "@stll/ui/input";
+import { UndoIcon } from "@stll/ui/icons";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { EntryRow } from "@/components/billing/entry-row";
+import type { EntryRowFrame } from "@/components/billing/entry-row.pending";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
+  MEDIUM_DATE,
   plainDateEpoch,
-  SHORT_DATE,
 } from "@/components/billing/format-plain-date";
-import { reviewAmount } from "@/features/time-review/time-approvals.logic";
-import { TimeReviewRowLayout } from "@/features/time-review/time-review-row.pending";
+import { timeEntryActionLabel } from "@/components/billing/time-entry-copy.logic";
+import { useListDate } from "@/components/billing/use-list-date";
+import { DecisionButton } from "@/features/time-review/decision-button";
+import { ReturnForm } from "@/features/time-review/return-form";
+import {
+  loggedTimeReason,
+  reviewAmount,
+  type TimeReviewRowData,
+} from "@/features/time-review/time-approvals.logic";
 import type { TimeReview } from "@/features/time-review/use-time-review";
 import { useFormatter } from "@/i18n/formatting-context";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { queryView } from "@/lib/query-view.logic";
+import { useQueryViewError } from "@/lib/use-query-view";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
-import type { TimeEntryReviewTarget } from "@/lib/workspaces/mutations/time-entries";
-
-/** What a reviewer sees of one entry, whichever list it came from. */
-export type TimeReviewRowData = TimeEntryReviewTarget & {
-  timekeeperName: string | null;
-  matterName: string | null;
-  dateWorked: string;
-  durationMinutes: number;
-  billedMinutes: number;
-  rateAtEntry: CentsAmount | null;
-  currency: string;
-  billable: boolean;
-  noCharge: boolean;
-  narrative: string;
-  returnComment: string | null;
-};
+import { organizationSettingsOptions } from "@/queries/organization-settings";
+import type { OrganizationSettings } from "@/queries/organization-settings";
 
 type TimeReviewRowProps = {
   row: TimeReviewRowData;
@@ -43,32 +39,43 @@ type TimeReviewRowProps = {
   stage: "submitted" | "approved";
   /** Which context columns the surrounding grouping does not already show. */
   show: { timekeeper: boolean; matter: boolean; date: boolean };
+  frame: EntryRowFrame;
 };
 
-const Pricing = ({ row }: { row: TimeReviewRowData }) => {
-  const t = useTranslations();
-  if (row.rateAtEntry === null) {
+const billingUnitOf = ({ timeMinimumUnitMinutes }: OrganizationSettings) =>
+  timeMinimumUnitMinutes;
+
+/** The logged time, and why it bills as another; null while they agree. */
+const useLoggedTime = (row: TimeReviewRowData): string | null => {
+  const t = useTranslations("billing.approval");
+  const { activeOrganizationId, id } = useAuthenticatedUser();
+  const unit = queryView(
+    useQuery({
+      ...organizationSettingsOptions({
+        organizationId: activeOrganizationId,
+        userId: id,
+      }),
+      select: billingUnitOf,
+    }),
+  );
+  useQueryViewError(unit, "TimeReviewRow:billing-unit");
+  const reason = loggedTimeReason(
+    row,
+    // A row whose unit could not be read still says what was logged.
+    unit.type === "items" ? unit.items : null,
+  );
+  if (reason === null) {
     return null;
   }
-  if (row.currency === UNPRICED_TIME_ENTRY_CURRENCY) {
-    return <span>{t("billing.rates.noRateFound")}</span>;
-  }
-  const amount = reviewAmount(row);
-  return (
-    <>
-      <span>{formatCurrencyAmount(row.rateAtEntry, row.currency)}</span>
-      <span>
-        {amount === null
-          ? t("billing.nonBillable")
-          : formatCurrencyAmount(amount, row.currency)}
-      </span>
-    </>
-  );
+  const duration = formatMinutes(row.durationMinutes);
+  return reason === "rounded_up"
+    ? t("roundedUpFrom", { duration })
+    : t("loggedDuration", { duration });
 };
 
 /**
- * One entry under review: who, when, which matter, billed time, rate and
- * amount, the narrative, and the reviewer's actions. Returning needs a
+ * One entry under review: what was done, who did it and when, its billed time
+ * and what that comes to, and the reviewer's decision. Returning asks for a
  * comment, which the timekeeper then sees beside the entry.
  */
 export const TimeReviewRow = ({
@@ -76,85 +83,105 @@ export const TimeReviewRow = ({
   review,
   stage,
   show,
+  frame,
 }: TimeReviewRowProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const [comment, setComment] = useState("");
+  const listDate = useListDate();
+  const returning = review.returns.of(row.id);
   const busy = review.isPending(row.id);
   const note = review.noteOf(row);
+  const amount = reviewAmount(row);
+  const rate =
+    row.rateAtEntry === null || row.currency === UNPRICED_TIME_ENTRY_CURRENCY
+      ? null
+      : row.rateAtEntry;
+  const loggedTime = useLoggedTime(row);
+  const details = [
+    show.timekeeper ? row.timekeeperName : null,
+    show.date ? listDate(row.dateWorked) : null,
+    show.matter ? row.matterName : null,
+    rate === null || !row.billable
+      ? null
+      : `${formatCurrencyAmount(rate, row.currency)}${t("billing.rates.perHour")}`,
+    row.billable ? null : t("billing.nonBillable"),
+    loggedTime,
+  ].filter((detail) => detail !== null);
+  const pricing = (() => {
+    if (amount !== null) {
+      return formatCurrencyAmount(amount, row.currency);
+    }
+    // A viewer who may not see rates gets none to miss.
+    return row.billable && row.rateAtEntry !== null
+      ? t("billing.rates.noRateFound")
+      : undefined;
+  })();
 
   return (
-    <TimeReviewRowLayout
-      actions={
-        <>
-          <Input
-            aria-label={t("billing.approval.returnComment")}
-            className="max-w-72"
-            onChange={(event) => setComment(event.target.value)}
-            placeholder={t("billing.approval.returnComment")}
-            value={comment}
-          />
-          <Button
-            disabled={comment.trim() === ""}
-            disabledReason={t("billing.approval.returnCommentRequired")}
+    <EntryRow
+      actions={[
+        {
+          label: t("billing.revertToDraft"),
+          icon: <UndoIcon />,
+          onClick: () => review.returns.begin(row),
+        },
+      ]}
+      busyReason={busy ? t("common.saving") : undefined}
+      decision={
+        stage === "submitted" ? (
+          <DecisionButton
             loading={busy}
-            onClick={() => review.returnToDraft([row], comment)}
-            size="sm"
+            onDecide={() => review.approve([row])}
             variant="outline"
           >
-            {t("billing.revertToDraft")}
-          </Button>
-        </>
-      }
-      approval={
-        stage === "submitted" && (
-          <Button
-            loading={busy}
-            onClick={() => review.approve([row])}
-            size="sm"
-          >
             {t("billing.approve")}
-          </Button>
-        )
+          </DecisionButton>
+        ) : undefined
       }
-      checkbox={
+      details={details}
+      figure={formatMinutes(row.billedMinutes)}
+      figureDetail={pricing}
+      frame={frame}
+      leading={
         stage === "submitted" && (
           <Checkbox
-            aria-label={t("billing.approval.selectEntry")}
+            aria-label={timeEntryActionLabel(
+              t("billing.approval.selectEntry"),
+              [
+                row.timekeeperName,
+                format.dateTime(plainDateEpoch(row.dateWorked), MEDIUM_DATE),
+                row.narrative,
+              ]
+                .filter((part) => part !== null)
+                .join(", "),
+            )}
             checked={review.isChecked(row)}
             onCheckedChange={(value) => review.setChecked(row, value)}
           />
         )
       }
-      details={
+      name={row.narrative}
+      note={
         <>
-          <div className="flex flex-wrap gap-x-4 text-sm tabular-nums">
-            {show.timekeeper && <strong>{row.timekeeperName}</strong>}
-            {show.date && (
-              <span>
-                {format.dateTime(plainDateEpoch(row.dateWorked), SHORT_DATE)}
-              </span>
-            )}
-            {show.matter && row.matterName !== null && (
-              <BidiText as="span">{row.matterName}</BidiText>
-            )}
-            <span>{formatMinutes(row.billedMinutes)}</span>
-            <Pricing row={row} />
-          </div>
-          <BidiText as="p" className="text-muted-foreground mt-1 text-sm">
-            {row.narrative}
-          </BidiText>
           {row.returnComment !== null && (
-            <BidiText as="p" className="mt-1 text-sm">
+            <BidiText as="p" className="text-sm">
               {t("timesheets.week.returned", { comment: row.returnComment })}
             </BidiText>
           )}
+          {returning !== undefined && (
+            <ReturnForm draft={returning} review={review} row={row} />
+          )}
           {note !== undefined && (
-            <p className="text-destructive mt-1 text-sm" role="alert">
+            <p className="text-destructive text-sm" role="alert">
               {note}
             </p>
           )}
         </>
+      }
+      title={
+        <TruncatedText lines={3} render={<BidiText as="p" />}>
+          {row.narrative}
+        </TruncatedText>
       }
     />
   );

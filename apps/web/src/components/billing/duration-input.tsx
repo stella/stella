@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { MINUTES_PER_HOUR } from "@stll/api-contract/billing";
@@ -25,6 +27,17 @@ type DurationInputProps = {
   autoFocus?: boolean;
   disabled?: boolean;
 };
+
+/**
+ * A form's date beside its duration. Two digits and the longest unit word of
+ * every language fit each half of the duration (`duration-input` geometry
+ * spec).
+ */
+export const DateAndDurationRow = ({ children }: { children: ReactNode }) => (
+  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_3fr]">
+    {children}
+  </div>
+);
 
 export const DurationInput = ({
   id,
@@ -59,8 +72,9 @@ export const DurationInput = ({
     <div
       aria-labelledby={labelledBy}
       className={cn(
-        // The browser's own stepper would cover the second digit.
-        "grid grid-cols-2 gap-2 [&_input]:[appearance:textfield] [&_input::-webkit-inner-spin-button]:appearance-none",
+        // The browser's own stepper would cover the second digit. On a phone
+        // too narrow for both halves, the minutes go under the hours.
+        "grid grid-cols-2 gap-2 max-sm:grid-cols-[repeat(auto-fit,minmax(min(100%,8.75rem),1fr))] [&_input]:[appearance:textfield] [&_input::-webkit-inner-spin-button]:appearance-none",
         className,
       )}
       role="group"
