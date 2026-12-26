@@ -17,7 +17,7 @@ const COMPUTER_WIDTHS = [1920, 1440, 1024] as const;
 const READABLE_NAME_PX = 48;
 
 /** Boxes in the trail, and how much of each the trail's edge cuts away. */
-const measureRow = (page: Page) =>
+const measureRow = async (page: Page) =>
   page.getByRole("navigation", { name: "Breadcrumb" }).evaluate((trail) => {
     const edge = trail.getBoundingClientRect();
     const crumb = [

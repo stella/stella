@@ -371,7 +371,7 @@ for (const { where, routeMatterId, shown } of matterNameFixtures) {
       entry: `/workspaces/${routeMatterId}`,
       panelMatterId: workspaceId,
       seed: (client) => {
-        client.setQueryData<unknown>(workspaceOptions(workspaceId).queryKey, {
+        client.setQueryData([...workspaceOptions(workspaceId).queryKey], {
           id: workspaceId,
           name: matterName,
           color: null,
