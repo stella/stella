@@ -549,6 +549,7 @@ export const TAGGED_FAILURE_REASON = {
   ReconciliationPayloadSerializationError: "tagged_failure",
   // Always unwrapped by the transaction that threw it; one seen is a defect.
   RefusalBox: "tagged_failure",
+  RefusedReviewFixError: "tagged_failure",
   ReconciliationRepeatedInternalFailure: "tagged_failure",
   RecordingReaderWorkerError: "tagged_failure",
   RecordingRefusedError: "request_invalid",
