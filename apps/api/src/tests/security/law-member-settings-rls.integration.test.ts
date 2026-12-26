@@ -1,15 +1,22 @@
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import {
+  API_VERSION_CONFLICT_ERROR_CODE,
+  RESOURCE_TYPE,
+} from "@stll/api-contract";
 
-import { agentSkillLawMemberSettings } from "@/api/db/schema";
+import {
+  agentSkillLawMemberSettings,
+  organizationSettings,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import updateLawSuggestions from "@/api/handlers/organization-settings/law-suggestions/update";
 import getMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/get";
 import stopMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/stop/create";
 import updateMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/update";
 import { readLawComputer } from "@/api/lib/agent-skills/law-member-computers";
-import type { SafeId } from "@/api/lib/branded-types";
+import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -84,6 +91,7 @@ const CONFLICT = {
 
 test("nobody is agreed until they say so, and a member reads their own answer alone", async () => {
   expect(await read(ids.userA1)).toEqual({
+    organization: "off",
     answer: "never_asked",
     pausedUntil: null,
     running: "idle",
@@ -104,6 +112,45 @@ test("nobody is agreed until they say so, and a member reads their own answer al
         ),
     ),
   ).toMatchObject({ answer: "never_asked" });
+});
+
+test("every member reads the organization's switch, before and after their own answer", async () => {
+  const turn = async (lawSuggestionsEnabledAt: Date | null) => {
+    await testDb
+      .insert(organizationSettings)
+      .values({
+        id: toSafeId<"organizationSettings">(Bun.randomUUIDv7()),
+        organizationId: ids.orgA,
+        lawSuggestionsEnabledAt,
+      })
+      .onConflictDoUpdate({
+        target: organizationSettings.organizationId,
+        set: { lawSuggestionsEnabledAt },
+      });
+  };
+  try {
+    await turn(new Date("2026-01-01T00:00:00Z"));
+    expect(await read(ids.userA1)).toMatchObject({
+      answer: "never_asked",
+      organization: "on",
+    });
+    expect(
+      await answer(ids.userA1, { answer: "agreed", revision: null }),
+    ).toMatchObject({ answer: "agreed", organization: "on" });
+    expect(await read(ids.userA2)).toMatchObject({ organization: "on" });
+    await turn(null);
+    expect(await read(ids.userA1)).toMatchObject({
+      answer: "agreed",
+      organization: "off",
+    });
+    expect(await stop(ids.userA1)).toMatchObject({ organization: "off" });
+    expect(updateLawSuggestions.config.realtime).toEqual({
+      scope: "organization",
+      resourceTypes: RESOURCE_TYPE.ORGANIZATION,
+    });
+  } finally {
+    await turn(null);
+  }
 });
 
 test("a screen that did not see the member decline cannot agree again for them", async () => {

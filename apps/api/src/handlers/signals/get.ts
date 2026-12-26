@@ -41,7 +41,7 @@ const getSignal = createSafeRootHandler(
         ? yield* Result.await(
             readLawDraftWait({
               organizationId: session.activeOrganizationId,
-              signalId: row.id,
+              of: { signalId: row.id },
             }),
           )
         : null;

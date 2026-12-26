@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, min } from "drizzle-orm";
 
 import type { AIRanOn } from "@stll/api-contract/ai-execution";
 
@@ -31,32 +31,36 @@ export const readWriterWithoutKey = async (
     catch: toSafeDbError,
   });
 
+type LawDraftWaitOptions = {
+  organizationId: SafeId<"organization">;
+  of: { signalId: SafeId<"signal"> } | { skillId: SafeId<"agentSkill"> };
+};
+
 /**
- * Until when the draft of a law change waits for a member's computer; null
- * when it does not. The caller has shown that the reader may see the signal:
- * requests have no access to the drafts' own table.
+ * Until when the draft of a law change, or the first of a skill's, waits for a
+ * member's computer; null when none does. The caller has shown that the reader
+ * may see the signal, or edit the skill: requests have no access to the
+ * drafts' own table.
  */
 export const readLawDraftWait = async ({
   organizationId,
-  signalId,
-}: {
-  organizationId: SafeId<"organization">;
-  signalId: SafeId<"signal">;
-}) =>
+  of,
+}: LawDraftWaitOptions) =>
   await Result.tryPromise({
     try: async () => {
       const [waiting] = await rootDb
-        .select({ until: agentSkillLawJobs.waitsUntil })
+        .select({ until: min(agentSkillLawJobs.waitsUntil) })
         .from(agentSkillLawJobs)
         .where(
           and(
-            eq(agentSkillLawJobs.signalId, signalId),
+            "skillId" in of
+              ? eq(agentSkillLawJobs.skillId, of.skillId)
+              : eq(agentSkillLawJobs.signalId, of.signalId),
             eq(agentSkillLawJobs.organizationId, organizationId),
             isNull(agentSkillLawJobs.proposalId),
             isNotNull(agentSkillLawJobs.waitsUntil),
           ),
-        )
-        .limit(1);
+        );
       return waiting?.until ?? null;
     },
     catch: toSafeDbError,
