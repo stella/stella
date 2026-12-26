@@ -643,6 +643,7 @@ describe("review fixes staged as folio suggestions", () => {
       type: "completed",
       committed: 1,
       staged: 0,
+      refused: [{ _tag: "RefusedReviewFixError" }],
     });
     expect(await suggestionsFor(findingId)).toHaveLength(0);
   });
@@ -679,6 +680,11 @@ describe("review fixes staged as folio suggestions", () => {
       decision: "open",
     });
     expect(await suggestionsFor(stagedFindingId)).toHaveLength(1);
+    expect(await finalize(runId, target, 2)).toMatchObject({
+      type: "completed",
+      staged: 0,
+      refused: [],
+    });
     const [run] = await testDb
       .select({
         status: documentReviewRuns.status,

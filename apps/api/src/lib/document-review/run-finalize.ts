@@ -87,7 +87,7 @@ export type FinalizeReviewRunResult =
       skippedForPendingLimit: number;
       /** Fixes left unstaged because the requester cannot open a source matter. */
       skippedForUnreadableReference: number;
-      /** Fixes left unstaged because folio refused them. */
+      /** Fixes left unstaged because folio refuses them; empty on a replay. */
       refused: RefusedReviewFixError[];
     }
   | { type: "incomplete"; committed: number };
@@ -258,7 +258,8 @@ export const finalizeReviewRun = async (
     staged: staging.staged,
     skippedForPendingLimit: staging.skippedForPendingLimit,
     skippedForUnreadableReference,
-    refused: staging.refused,
+    // A replay stages again but completes nothing, so it has nothing to report.
+    refused: flipped ? staging.refused : [],
   };
 };
 

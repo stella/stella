@@ -105,21 +105,13 @@ export class RefusedReviewFixError extends TaggedError(
 }> {}
 
 const refusedFix = (fix: StoredReviewFix) =>
-  Result.err(
-    new RefusedReviewFixError({
-      message: `A derived ${fix.kind} fix is not a valid folio operation`,
-    }),
-  );
+  new RefusedReviewFixError({
+    message: `A derived ${fix.kind} fix is not a valid folio operation`,
+  });
 
 // The unique finding link and pending capacity both count decisions. Keep
 // every change for one finding in one row, even across a capacity boundary.
-const reviewPayload = (fix: StoredReviewFix, id: string) => {
-  // Recorded without the content it replaces, which nothing here can recover:
-  // hashing the paragraph as it is now would vouch for a text the review never
-  // read.
-  if (fix.kind === "replaceBlock" && fix.blockContentHash === undefined) {
-    return refusedFix(fix);
-  }
+const reviewPayload = (fix: GroundedReviewFix, id: string) => {
   if (fix.kind === "replaceParagraphs") {
     const operations = validateDocxSuggestionOperations(
       fix.replacements.map(({ blockId, find, replace }, index) => ({
@@ -133,13 +125,15 @@ const reviewPayload = (fix: StoredReviewFix, id: string) => {
     const batch = { type: REVIEW_REPLACEMENTS, operations };
     const validated = readReviewReplacements(batch);
     return validated === null
-      ? refusedFix(fix)
+      ? Result.err(refusedFix(fix))
       : Result.ok({ type: REVIEW_REPLACEMENTS, operations: validated });
   }
   const operation = validateDocxSuggestionOperations([
     suggestionOperation(fix, id),
   ])?.at(0);
-  return operation === undefined ? refusedFix(fix) : Result.ok(operation);
+  return operation === undefined
+    ? Result.err(refusedFix(fix))
+    : Result.ok(operation);
 };
 
 export const REVIEW_FIX_STAGING = {
@@ -222,19 +216,24 @@ export const stageReviewFixSuggestions = async ({
     findingId: SafeId<"documentReviewFinding">;
     severity: PositionSeverity;
     issue: string;
-    fix: StoredReviewFix;
+    fix: GroundedReviewFix;
   }[] = [];
+  const refused: RefusedReviewFixError[] = [];
 
   for (const row of findings) {
     const { fix, issue, severity, citations } = row.payload.finding;
     if (fix === null) {
       continue;
     }
-    // Older runs could store a whole clause against just the first citation.
+    // Older runs could store a whole clause against just the first citation, or
+    // without the content it replaces, which nothing here can recover: hashing
+    // the paragraph as it is now would vouch for a text the review never read.
     if (
       fix.kind === "replaceBlock" &&
-      citations.some(({ blockId }) => blockId !== fix.blockId)
+      (fix.blockContentHash === undefined ||
+        citations.some(({ blockId }) => blockId !== fix.blockId))
     ) {
+      refused.push(refusedFix(fix));
       continue;
     }
     // The op id is the finding id: a replayed staging derives the same op for
@@ -246,7 +245,7 @@ export const stageReviewFixSuggestions = async ({
       staged: 0,
       skippedForPendingLimit: 0,
       skippedForUnreadableReference: 0,
-      refused: [],
+      refused,
     };
   }
 
@@ -256,7 +255,7 @@ export const stageReviewFixSuggestions = async ({
         staged: 0,
         skippedForPendingLimit: 0,
         skippedForUnreadableReference: staged.length,
-        refused: [],
+        refused,
       };
     case REVIEW_FIX_STAGING.stage:
       break;
@@ -266,7 +265,6 @@ export const stageReviewFixSuggestions = async ({
   }
   const { sourceDataWorkspaceIds } = fixStaging;
 
-  const refused: RefusedReviewFixError[] = [];
   const proposals = staged.flatMap((item) => {
     const payload = reviewPayload(item.fix, item.findingId);
     if (Result.isError(payload)) {
