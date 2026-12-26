@@ -366,12 +366,13 @@ const renderedTree = async (source: string, options: RenderOptions = {}) => {
 };
 
 /**
- * The lines a rendered code block shows, one element each. An empty line holds
- * a line feed, which gives it its height.
+ * The lines a rendered code block shows, one element each, without their line
+ * endings: an empty line holds a line feed, which gives it its height, and a
+ * settled CRLF answer keeps its carriage returns.
  */
 const codeLines = (root: Element): string[] =>
   [...(root.querySelector("pre code")?.children ?? [])].map((line) =>
-    line.textContent === "\n" ? "" : line.textContent,
+    line.textContent.replace(/[\r\n]+$/u, ""),
   );
 
 const SAFE_HREF = /^(?:https?:|mailto:|tel:|#|\/(?![\\/]))/iu;
@@ -659,6 +660,37 @@ describe("streamed chat answers", () => {
       ),
       { numRuns: 30 },
     );
+  });
+
+  test("a code block keeps an empty first line in every form it is written in", async () => {
+    const cases = [
+      {
+        name: "CRLF",
+        source: "```\r\n\r\nalpha\r\n```",
+        lines: ["", "alpha"],
+      },
+      {
+        name: "block quote",
+        source: "> ```\n>\n> alpha\n> ```",
+        lines: ["", "alpha"],
+      },
+      {
+        // Empty lines at the end of a block are trimmed, down to one line.
+        name: "only empty lines",
+        source: "```\n\n\n\n```",
+        lines: [""],
+      },
+    ] as const;
+    for (const { name, source, lines } of cases) {
+      for (const options of [{ isAnimating: true }, { sourceOffsets: true }]) {
+        const tree = await renderedTree(source, options);
+        expect({ name, options, code: codeLines(tree) }).toEqual({
+          name,
+          options,
+          code: [...lines],
+        });
+      }
+    }
   });
 
   test("a pre element written as HTML keeps its HTML line feeds", async () => {

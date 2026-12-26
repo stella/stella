@@ -4,9 +4,10 @@ const LINE_FEED = "\n";
 
 /**
  * An HTML parser takes the line feed that follows `<pre>` for formatting and
- * drops it, so a Markdown code block that opens with an empty line would lose
- * that line when the raw HTML step parses the tree. This gives the parser a
- * line feed of its own to drop.
+ * drops it. hast-util-raw 9.2.2, the raw HTML step, does so for the code blocks
+ * Markdown made too, so one that opens with an empty line would lose that line.
+ * This gives the parser a line feed of its own to drop; remove once it no
+ * longer drops the line feed.
  *
  * Run before the raw HTML step: until then the only `pre` elements are the code
  * blocks Markdown made, and a `<pre>` written as HTML is still raw text, so it
