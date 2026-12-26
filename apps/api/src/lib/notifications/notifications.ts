@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/notification-preferences";
 import type { NotificationChannel } from "@stll/api-contract/notification-preferences";
 import type {
+  DocumentCommentRef,
   NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_KIND,
   NotificationEntityType,
@@ -63,13 +64,19 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
   // A comment on a list item points at the item, one on a document at the
   // document, one on a task at the task; each opens on its own surface.
   [NOTIFICATION_KIND.MENTION]: {
-    entityType:
-      | typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT
-      | typeof NOTIFICATION_ENTITY_TYPE.ENTITY
-      | typeof NOTIFICATION_ENTITY_TYPE.TASK;
     entityId: SafeId<"entity">;
     workspaceId: SafeId<"workspace">;
-  };
+  } & (
+    | {
+        entityType: typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT;
+        documentComment: DocumentCommentRef;
+      }
+    | {
+        entityType:
+          | typeof NOTIFICATION_ENTITY_TYPE.ENTITY
+          | typeof NOTIFICATION_ENTITY_TYPE.TASK;
+      }
+  );
   [NOTIFICATION_KIND.TASK_ASSIGNED]: {
     entityType: "task";
     entityId: SafeId<"entity">;
@@ -245,6 +252,8 @@ const insertNotifications = async (
             metadata: row.metadata,
             entityType: row.entityType,
             entityId: row.entityId,
+            documentComment:
+              "documentComment" in row ? row.documentComment : null,
             workspaceId: row.workspaceId,
             idempotencyKey: row.idempotencyKey,
             inInbox: channels.includes(NOTIFICATION_CHANNEL.IN_APP),

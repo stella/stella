@@ -7,6 +7,7 @@ import createBlankDocument from "@/api/handlers/entities/blank-document/create";
 import checkpointFolioCollabRoom from "@/api/handlers/entities/checkpoint-folio-collab-room";
 import listEntityCitations from "@/api/handlers/entities/citations/list";
 import clipEndpoint from "@/api/handlers/entities/clip";
+import createDocumentCommentMentions from "@/api/handlers/entities/comment-mentions/create";
 import copyToWorkspace from "@/api/handlers/entities/copy";
 import createEntities from "@/api/handlers/entities/create";
 import createDocumentFromStyleSet from "@/api/handlers/entities/create-document-from-style-set";
@@ -102,6 +103,7 @@ const entities = routes({
   "/folio-collab-rooms/join": { POST: joinFolioCollabRoom },
   "/folio-collab-rooms/checkpoint": { POST: checkpointFolioCollabRoom },
   "/folio-collab-rooms/publish-version": { POST: publishFolioCollabVersion },
+  "/comment-mentions": { POST: createDocumentCommentMentions },
   "/clip": { POST: clipEndpoint },
   "/create-from-legal-source": { POST: createFromLegalSource },
   "/query": { POST: readEntities },

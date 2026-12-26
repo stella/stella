@@ -386,6 +386,7 @@ export type StructuralApiRefusalCode =
   | "client_not_found"
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
+  | "comment_mention_document_closed"
   | "comment_mention_invalid"
   | "comment_mention_no_access"
   | "comment_not_found"

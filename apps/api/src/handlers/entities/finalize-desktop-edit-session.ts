@@ -62,6 +62,8 @@ import {
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { acceptHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
+import { oweDocumentCommentMentions } from "@/api/lib/entities/comments/document-mentions";
 import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,
@@ -319,7 +321,9 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     return observedStatus(
       { sink: FINALIZE_FAILED, cause: savedRooms.error },
       503,
-      { message: "The document's shared edits could not be read. Try again." },
+      {
+        message: "The document's shared edits could not be read. Try again.",
+      },
     );
   }
   const sourceFileId = allocateFileObject();
@@ -978,6 +982,16 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
               userId: brandPersistedUserId(authorizedSession.value.userId),
             },
           });
+          await oweDocumentCommentMentions(auditTx, {
+            entityId: editSession.entityId,
+            propertyId: editSession.propertyId,
+            versionId: nextVersionId,
+            workspaceId: authorizedSession.value.workspaceId,
+            organizationId: authorizedSession.value.organizationId,
+            roomId: null,
+            intents: editSession.commentMentionIntents,
+            sourceId: nextVersionId,
+          });
         }
 
         await recordAuditEvent(auditTx, [
@@ -1055,7 +1069,11 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         options: {
           from: ["open"],
           to: "finalized",
-          set: { closedAt: new Date(), finalizedVersionId: nextVersionId },
+          set: {
+            closedAt: new Date(),
+            finalizedVersionId: nextVersionId,
+            commentMentionIntents: null,
+          },
         },
         recordTransitionAuditEvent: async (auditTx) => {
           finalizedFieldId = await completeFinalization(auditTx);
@@ -1158,6 +1176,9 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
       if (result.fileType === "docx") {
         startOwedWork(versionDiffWork, { sourceId: result.versionId });
+        startOwedWork(documentCommentMentionWork, {
+          sourceId: result.versionId,
+        });
       }
     }
 

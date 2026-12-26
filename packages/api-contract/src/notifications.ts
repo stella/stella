@@ -53,6 +53,12 @@ const NOTIFICATION_KIND_RANK = {
   [NOTIFICATION_KIND.ANNOUNCEMENT]: 9,
 } as const satisfies Record<NotificationKind, number>;
 
+/**
+ * A comment in a document's file, as a notification points at it. `paraId` is
+ * the `w14:paraId` the file names the comment by; it stays across versions.
+ */
+export type DocumentCommentRef = { paraId: string; propertyId: string };
+
 /** The key each kind's title and description sit under in every client's
  *  messages (`notifications.preferences.kinds.<key>`), so the web and the
  *  phone name a kind with the same words. */

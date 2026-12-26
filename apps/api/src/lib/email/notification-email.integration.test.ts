@@ -297,7 +297,16 @@ const newDocument = async () => {
       content: fileContent("share-purchase-agreement.docx"),
     },
   ]);
-  return { currentVersionId, entityId, primaryFieldId };
+  return {
+    attachment: {
+      fieldId: attachmentFieldId,
+      propertyId: attachmentPropertyId,
+    },
+    currentVersionId,
+    entityId,
+    filePropertyId,
+    primaryFieldId,
+  };
 };
 
 const deleteDocument = async (entityId: SafeId<"entity">) => {
@@ -308,8 +317,22 @@ const deleteDocument = async (entityId: SafeId<"entity">) => {
   await testDb.delete(entities).where(eq(entities.id, entityId));
 };
 
-/** userA1 mentions userA2 on a document; the notifications owed an email. */
-const mentionOnDocument = async (entityId: SafeId<"entity">) => {
+const COMMENT_PARA_ID = "5A3B1C2D";
+
+type MentionedDocument = {
+  entityId: SafeId<"entity">;
+  /** The file the comment is in. */
+  filePropertyId: SafeId<"property">;
+};
+
+/**
+ * userA1 mentions userA2 in a comment on a document; the notifications owed
+ * an email.
+ */
+const mentionOnDocument = async ({
+  entityId,
+  filePropertyId,
+}: MentionedDocument) => {
   const pings = await testDb.transaction(
     async (raw) =>
       await createNotificationsInTransaction(
@@ -319,9 +342,13 @@ const mentionOnDocument = async (entityId: SafeId<"entity">) => {
             metadata: { actorName: "Radek Hovorka" },
             userId: ids.userA2,
             organizationId: ids.orgA,
-            idempotencyKey: `document-mention:${entityId}`,
+            idempotencyKey: `document-mention:${entityId}:${filePropertyId}`,
             entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
             entityId,
+            documentComment: {
+              paraId: COMMENT_PARA_ID,
+              propertyId: filePropertyId,
+            },
             workspaceId: ids.wsA2,
           },
         ],
@@ -457,7 +484,10 @@ const tokenFromNewEmail = async () => {
 const postUnsubscribe = async (token: string, init: RequestInit) =>
   await server.fetch(
     `http://localhost/public/email-unsubscribe/${encodeURIComponent(token)}`,
-    { method: "POST", ...init },
+    {
+      method: "POST",
+      ...init,
+    },
   );
 
 const tokenOf = (email: NotificationEmail) =>
@@ -585,25 +615,37 @@ describe("notification channels", () => {
     });
   });
 
-  test("a document mention opens the current version's primary file", async () => {
+  test("a document mention opens the commented file of the current version at the comment", async () => {
     await resetPreferences();
     sent.length = 0;
-    const { entityId, primaryFieldId } = await newDocument();
-    const results = await deliver(await mentionOnDocument(entityId));
-    expect(results.map(({ status }) => status)).toEqual(["sent"]);
-    expect(sent.map(({ appUrl }) => appUrl)).toEqual([
-      `${FRONTEND}/workspaces/${ids.wsA2}/all/document?entity=${entityId}&field=${primaryFieldId}`,
-    ]);
+    const document = await newDocument();
+    const { attachment, entityId, primaryFieldId } = document;
+    const results = [
+      ...(await deliver(await mentionOnDocument(document))),
+      ...(await deliver(
+        await mentionOnDocument({
+          entityId,
+          filePropertyId: attachment.propertyId,
+        }),
+      )),
+    ];
+    expect(results.map(({ status }) => status)).toEqual(["sent", "sent"]);
+    expect(sent.map(({ appUrl }) => appUrl)).toEqual(
+      [primaryFieldId, attachment.fieldId].map(
+        (fieldId) =>
+          `${FRONTEND}/workspaces/${ids.wsA2}/all/document?entity=${entityId}&field=${fieldId}&comment=${COMMENT_PARA_ID}`,
+      ),
+    );
   });
 
   test("a mention on a document deleted or left without a file sends nothing", async () => {
     await resetPreferences();
     sent.length = 0;
     const deleted = await newDocument();
-    const deletedEmail = await mentionOnDocument(deleted.entityId);
+    const deletedEmail = await mentionOnDocument(deleted);
     await deleteDocument(deleted.entityId);
     const emptied = await newDocument();
-    const emptiedEmail = await mentionOnDocument(emptied.entityId);
+    const emptiedEmail = await mentionOnDocument(emptied);
     await testDb
       .delete(fields)
       .where(eq(fields.entityVersionId, emptied.currentVersionId));
@@ -618,8 +660,7 @@ describe("notification channels", () => {
   test("a mention on a document its recipient can no longer reach sends nothing", async () => {
     await resetPreferences();
     sent.length = 0;
-    const { entityId } = await newDocument();
-    const email = await mentionOnDocument(entityId);
+    const email = await mentionOnDocument(await newDocument());
     await testDb
       .delete(workspaceMembers)
       .where(eq(workspaceMembers.id, ids.memberA2wsA2));

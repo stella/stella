@@ -567,6 +567,16 @@ const DESKTOP_EDIT_FILE_TYPE_SQL_VALUES = sql.raw(
   DESKTOP_EDIT_FILE_TYPES.map((fileType) => `'${fileType}'`).join(", "),
 );
 
+/** A person a comment names, before any stored version holds the comment. */
+export type CommentMentionIntent = {
+  authorId: SafeId<"user">;
+  /** The comment's `w:id` in the document being edited. */
+  commentId: number;
+  /** The mention as the comment writes it: `@Name`. */
+  label: string;
+  userId: SafeId<"user">;
+};
+
 export type FolioCollabTokenPermissions = {
   canEdit: boolean;
 };
@@ -605,6 +615,10 @@ export const desktopEditSessions = p.pgTable(
       string[] | null
     >(),
     checkpointUpdatedAt: timestamptz("checkpoint_updated_at"),
+    /** People named in comments of this draft, told once a version holds them. */
+    commentMentionIntents: jsonb("comment_mention_intents").$type<
+      CommentMentionIntent[]
+    >(),
     sessionTokenHash: p.varchar("session_token_hash", { length: 64 }).notNull(),
     tokenExpiresAt: timestamptz("token_expires_at").notNull(),
     takeoverRequestedBy: p
@@ -839,6 +853,10 @@ export const folioCollabRooms = p.pgTable(
       string[] | null
     >(),
     docxCheckpointUpdatedAt: timestamptz("docx_checkpoint_updated_at"),
+    /** People named in comments of this room, told once a version holds them. */
+    commentMentionIntents: jsonb("comment_mention_intents").$type<
+      CommentMentionIntent[]
+    >(),
     seedState: p
       .text("seed_state", { enum: FOLIO_COLLAB_ROOM_SEED_STATES })
       .notNull()

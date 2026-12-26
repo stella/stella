@@ -36,6 +36,7 @@ const notification: PushNotificationPointer = {
   workspaceId: "ws-1",
   entityType: "flow_run",
   entityId: "run-1",
+  documentComment: null,
   details: null,
 };
 
@@ -139,6 +140,7 @@ describe("push delivery", () => {
       workspaceId: "ws-1",
       entityType: "flow_run",
       entityId: "run-1",
+      documentCommentId: null,
     });
   });
 
@@ -266,7 +268,10 @@ describe("push delivery", () => {
           { notificationId: NOTIFICATION_ID },
           deps,
         ),
-      ).toEqual({ status: "skipped", reason });
+      ).toEqual({
+        status: "skipped",
+        reason,
+      });
       expect(sent).toEqual([]);
     }
   });

@@ -19,6 +19,7 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
+import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
 import {
   loadPublicationPreliminary,
   matchesFolioCollabCheckpointCut,
@@ -243,7 +244,10 @@ const cleanupPublicationSource = async ({
           deleted.error,
           handlerErrorContext(
             "entities.cleanupPublicationSource.cleanup_error",
-            { roomId, storageKey: source.key },
+            {
+              roomId,
+              storageKey: source.key,
+            },
           ),
         );
       }
@@ -258,7 +262,10 @@ const cleanupPublicationSource = async ({
       cleanup.error,
       handlerErrorContext(
         "entities.cleanupPublicationSource.settlement_error",
-        { roomId, storageKey: source.key },
+        {
+          roomId,
+          storageKey: source.key,
+        },
       ),
     );
   }
@@ -388,6 +395,9 @@ const startPublicationFollowUps = async ({
     }),
   });
   startOwedWork(versionDiffWork, { sourceId: publication.versionId });
+  startOwedWork(documentCommentMentionWork, {
+    sourceId: publication.versionId,
+  });
 };
 
 const publicationRejection = (

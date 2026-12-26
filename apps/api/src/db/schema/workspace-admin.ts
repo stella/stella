@@ -246,6 +246,7 @@ export const OWED_WORK_KINDS = [
   "mcp_token_revocation",
   "task_assigned",
   "task_comment_mention",
+  "document_comment_mention",
 ] as const;
 export type OwedWorkKind = (typeof OWED_WORK_KINDS)[number];
 
@@ -725,7 +726,9 @@ export const anonymizationAllowlistEntries = p.pgTable(
     organizationId: safeOrganizationId("organization_id").notNull(),
     workspaceId: safeWorkspaceId("workspace_id").references(
       () => workspaces.id,
-      { onDelete: "cascade" },
+      {
+        onDelete: "cascade",
+      },
     ),
     entityId: safeUuid<"entity">("entity_id").references(() => entities.id, {
       onDelete: "cascade",
@@ -804,7 +807,9 @@ export const anonymizationBlacklistEntries = p.pgTable(
      */
     workspaceId: safeWorkspaceId("workspace_id").references(
       () => workspaces.id,
-      { onDelete: "cascade" },
+      {
+        onDelete: "cascade",
+      },
     ),
     label: p.varchar({ length: 64 }).notNull(),
     canonical: p.varchar({ length: 512 }).notNull(),

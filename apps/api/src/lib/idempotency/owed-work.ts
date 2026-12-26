@@ -91,6 +91,22 @@ const OWED_WORK_PAYLOADS = {
     workspaceId: resourceIdSchema("workspace"),
     userIds: v.array(resourceIdSchema("user")),
   }),
+  document_comment_mention: v.strictObject({
+    entityId: resourceIdSchema("entity"),
+    propertyId: resourceIdSchema("property"),
+    versionId: resourceIdSchema("entityVersion"),
+    workspaceId: resourceIdSchema("workspace"),
+    roomId: v.nullable(resourceIdSchema("folioCollabRoom")),
+    mentions: v.array(
+      v.strictObject({
+        authorId: resourceIdSchema("user"),
+        commentId: v.number(),
+        /** The written `@Name`, to find in the stored comment. */
+        label: v.string(),
+        userId: resourceIdSchema("user"),
+      }),
+    ),
+  }),
 } satisfies Record<OwedWorkKind, v.GenericSchema>;
 
 type Payloads = typeof OWED_WORK_PAYLOADS;
@@ -294,7 +310,10 @@ const run = async (
     // The process ended in each claim before this one.
     observeFailure(
       new OwedWorkAbandonedError({ message: "Every attempt ended unfinished" }),
-      { sink: DROPPED, ctx },
+      {
+        sink: DROPPED,
+        ctx,
+      },
     );
     return "dropped";
   }
@@ -452,7 +471,10 @@ const removeExpired = async (
   for (const { kind } of expired) {
     observeFailure(
       new OwedWorkAbandonedError({ message: "The row's time was up" }),
-      { sink: DROPPED, ctx: { source: "owed-work", phase: kind } },
+      {
+        sink: DROPPED,
+        ctx: { source: "owed-work", phase: kind },
+      },
     );
   }
   return expired.length;

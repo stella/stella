@@ -34,6 +34,7 @@ import {
   fileComparisonUploads,
   folioCollabPublications,
   folioCollabRooms,
+  notifications,
   pendingUploads,
   properties,
   workspaceMembers,
@@ -49,20 +50,25 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { reserveObjectCleanupIntent } from "@/api/lib/buffer-intent-reconciliation";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
+import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { createFileKey } from "@/api/lib/file-key";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import * as roomOwner from "@/api/lib/folio-collab-rooms";
+import { runOwedWork } from "@/api/lib/idempotency/owed-work";
 import * as extractionOwner from "@/api/lib/search/process-extraction";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { commentedDocx } from "@/api/tests/helpers/commented-docx";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -371,6 +377,62 @@ test("the checkpoint becomes the current version, and the room goes on from it",
     baseVersionId: document.current,
     checkpoint: null,
   });
+});
+
+test("a shared edit tells whom its comments name once a published version holds them", async () => {
+  const room = await openRoom();
+  await testDb.insert(workspaceMembers).values({
+    id: createSafeId<"workspaceMember">(),
+    workspaceId: room.workspaceId,
+    userId: ids.userA2,
+  });
+  const comment = { id: 7, paraId: "5A3B1C2D", text: "Prosím ověřit, @Bob" };
+  const named = (commentId: number) => ({
+    authorId: ids.userA1,
+    commentId,
+    label: "@Bob",
+    userId: ids.userA2,
+  });
+  await saveCheckpoint(room, await commentedDocx([comment]));
+  // The second comment was written after the checkpoint was stored.
+  await testDb
+    .update(folioCollabRooms)
+    .set({ commentMentionIntents: [named(7), named(8)] })
+    .where(eq(folioCollabRooms.id, room.roomId));
+  const { docxCheckpointSha256Hex } = await readRoom(room);
+
+  const published = await withLostCommitEffects(
+    async () =>
+      await publish(room, Bun.randomUUIDv7(), {
+        expectedSha256Hex:
+          docxCheckpointSha256Hex ?? panic("The checkpoint was not stored"),
+      }),
+  );
+  const { current } = await readDocument(room);
+  expect(published).toMatchObject({ versionId: current });
+  const told = async () =>
+    await testDb
+      .select({
+        userId: notifications.userId,
+        documentComment: notifications.documentComment,
+      })
+      .from(notifications)
+      .where(eq(notifications.entityId, room.entityId));
+  expect(await told()).toEqual([]);
+
+  expect(
+    await runOwedWork(executeRowsDatabase(testDb), documentCommentMentionWork, {
+      sourceId: current,
+    }),
+  ).toBe("done");
+
+  expect(await told()).toEqual([
+    {
+      userId: ids.userA2,
+      documentComment: { paraId: comment.paraId, propertyId: room.propertyId },
+    },
+  ]);
+  expect((await readRoom(room)).commentMentionIntents).toEqual([named(8)]);
 });
 
 /** The room's edited state, stored after the version it edits was saved. */
@@ -957,7 +1019,9 @@ describe("a new version of a document edited together", () => {
 
     expect(
       await VERSION_WRITERS["a file replaced from the browser"](room),
-    ).toMatchObject({ error: { code: "edit_session_open", status: 409 } });
+    ).toMatchObject({
+      error: { code: "edit_session_open", status: 409 },
+    });
 
     expect((await readDocument(room)).versions).toHaveLength(2);
     expect((await readRoom(room)).generation).toBe(GENERATION);

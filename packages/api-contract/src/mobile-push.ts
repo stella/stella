@@ -130,6 +130,8 @@ export type MobilePushData = {
   workspaceId: string | null;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  /** The comment in the document pointed at, by its `w14:paraId`. */
+  documentCommentId: string | null;
 };
 
 export type MobilePushPayload = {
@@ -155,4 +157,5 @@ export const mobilePushDataSchema = v.object({
   workspaceId: v.nullable(v.pipe(v.string(), v.minLength(1))),
   entityType: v.nullable(v.picklist(NOTIFICATION_ENTITY_TYPES)),
   entityId: v.nullable(v.pipe(v.string(), v.minLength(1))),
+  documentCommentId: v.nullable(v.pipe(v.string(), v.minLength(1))),
 });
