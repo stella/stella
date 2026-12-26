@@ -331,22 +331,19 @@ describe("shared documentation MCP HTTP server", () => {
       }
     };
     const socketClosed = new Promise<void>((resolve) => {
-      // A FIN leaves this half-open client writable. The first write can
-      // succeed locally before the peer's reset reaches the next write.
-      const probe = Buffer.alloc(1024, 120);
-      const probePeer = (remaining: number) => {
-        if (
-          remaining > 0 &&
-          uploading &&
-          socket.writable &&
-          !socket.destroyed
-        ) {
+      // The server sends its FIN a moment before it closes, and after a FIN
+      // this half-open client learns of the close only from a refused write.
+      // Any fixed number of writes can fit into that gap, so it writes until
+      // the connection ends.
+      const probe = Buffer.alloc(1, 120);
+      const probePeer = () => {
+        if (uploading && socket.writable && !socket.destroyed) {
           socket.write(probe, () => {
-            setImmediate(() => probePeer(remaining - 1));
+            setImmediate(probePeer);
           });
         }
       };
-      socket.once("end", () => probePeer(8));
+      socket.once("end", probePeer);
       socket.once("close", () => {
         stopUploading();
         resolve();
