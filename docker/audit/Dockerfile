@@ -6,6 +6,7 @@ COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
 ENV RUSTUP_TOOLCHAIN=1.100.1
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash ca-certificates curl git python3 pkg-config libwebkit2gtk-4.1-dev \
       librsvg2-dev libayatana-appindicator3-dev patchelf \
@@ -28,6 +29,7 @@ RUN bun scripts/ci-generated-sources.ts prepare
 RUN bun --filter @stll/api build && bun --filter @stll/collab build && bun --filter @stll/web build
 RUN bun build --target=bun --outdir .audit-build/api apps/api/src/server.ts
 RUN bun --filter @stll/desktop build:view
+# hadolint ignore=DL3003
 RUN cd apps/desktop/src-tauri && cargo fetch --locked && cargo build --locked
 RUN bun --cwd apps/api run ocr:fetch-models
 RUN node_modules/.bin/playwright install --with-deps chromium
