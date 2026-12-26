@@ -9,6 +9,7 @@ import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import type { PermissionInput } from "@stll/permissions";
 
+import { professionalUseKey } from "@/lib/account/auth-query-keys.logic";
 import {
   bindAuthQueryOwner,
   isAuthBootstrapQuery,
@@ -278,7 +279,7 @@ export const professionalUseOptions = (userId: string | undefined) =>
   resourceQueryOptions(
     queryOptions({
       retry: BOOT_QUERY_RETRY,
-      queryKey: rootKeys.professionalUse(userId),
+      queryKey: professionalUseKey(userId),
       queryFn:
         userId === undefined
           ? skipToken

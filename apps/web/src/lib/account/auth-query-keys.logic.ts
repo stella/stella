@@ -6,7 +6,8 @@
 export const rootKeys = {
   session: ["session"],
   role: ["role"],
-  professionalUse: (userId: string | undefined) =>
-    ["professional-use", userId] as const,
   activeMember: ["active-organization-member"],
 };
+
+export const professionalUseKey = (userId: string | undefined) =>
+  ["professional-use", userId] as const;
