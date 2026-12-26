@@ -261,7 +261,8 @@ const noteTracker = (
       ) {
         const callId = call.slice(1);
         const opening = ids.get(callId);
-        const labels = calls.get(block.note.noteId);
+        const target = block.note.noteId ?? panic("Unrecorded backlink");
+        const labels = calls.get(target);
         if (
           !opening ||
           !ids.get(noteId) ||
@@ -278,7 +279,7 @@ const noteTracker = (
           kind: "note-return",
           call: callId,
           sourceId: noteId,
-          target: block.note.noteId,
+          target,
           label: block.note.label,
         });
         return true;

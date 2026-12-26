@@ -149,6 +149,31 @@ describe("columns of one opinion", () => {
     }
   });
 
+  test("a recorded return identifies its source call and stored note", () => {
+    const row = opinionRow({
+      xml_harvard: `<opinion type="majority"><p>${FACTS}<a class="footnote" id="r1" href="#n1">1</a></p><div class="footnote" id="n1" label="1"><a class="footnote" href="#r1">1</a><p>${NOTE}</p></div></opinion>`,
+    });
+    const opinions = [{ row, type: "020lead" }] as const;
+    let target: string | undefined;
+    const read = composeCourtListenerText(opinions, {}, (fields) => {
+      for (const entry of fields.flatMap((field) => field.entries)) {
+        if (entry.kind === "note-return") {
+          expect(entry.call).toBe("r1");
+          expect(entry.sourceId).toBe("n1");
+          target = entry.target;
+        }
+      }
+    });
+    expect(target).toBeDefined();
+    expect(
+      read.status === "parsed" &&
+        read.blocks.some(
+          (block) =>
+            block.type === "paragraph" && block.note?.noteId === target,
+        ),
+    ).toBe(true);
+  });
+
   test("unrecorded removals refuse before publishing any record", () => {
     const row = opinionRow({
       html: html(FACTS, "<script>hidden()</script>", ORDER),
