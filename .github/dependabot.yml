@@ -425,17 +425,3 @@ updates:
       prefix: "chore"
     reviewers:
       - "nnad3N"
-
-  - package-ecosystem: "pip"
-    directory: "/tools/sql"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "03:00"
-      timezone: "Europe/Prague"
-    cooldown:
-      default-days: 5
-    labels:
-      - "📦 dependencies"
-    commit-message:
-      prefix: "chore"

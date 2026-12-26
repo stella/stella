@@ -29,11 +29,5 @@ case "$1" in
     unzip -p "$bin/download" swiftformat_linux >"$bin/swiftformat"
     chmod +x "$bin/swiftlint" "$bin/swiftformat"
     ;;
-  sql)
-    python3 -m venv "$bin/sql"
-    bash scripts/retry.sh "$bin/sql/bin/python" -m pip install --disable-pip-version-check \
-      --require-hashes --only-binary=:all: -r tools/sql/requirements.txt
-    ln -sf "$bin/sql/bin/sqlfluff" "$bin/sqlfluff"
-    ;;
   *) exit 2 ;;
 esac

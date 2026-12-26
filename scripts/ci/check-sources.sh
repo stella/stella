@@ -12,11 +12,13 @@ fi
 shell_files=()
 swift_files=()
 sql_files=()
+migrations=()
 while IFS= read -r -d '' file; do
   case "$file" in
-    *.sh) shell_files+=("./$file") ;;
+    *.sh | apps/api/docker/collab) shell_files+=("./$file") ;;
     *.swift) swift_files+=("./$file") ;;
     scripts/fixtures/*) ;;
+    apps/api/drizzle/*.sql) migrations+=("./$file") ;;
     *.sql) sql_files+=("./$file") ;;
   esac
 done <"$paths"
@@ -37,7 +39,12 @@ if ((${#swift_files[@]})); then
   swiftlint lint --strict --disable-sourcekit --no-cache --config .swiftlint.yml "${swift_files[@]}"
   swiftformat --lint --cache ignore --config .swiftformat "${swift_files[@]}"
 fi
+# Drizzle splits files on exact comment bytes. Formatting a migration can
+# turn its --> statement-breakpoint into an ordinary comment.
+if ((${#migrations[@]})); then
+  node_modules/.bin/squawk check "${migrations[@]}"
+fi
 if ((${#sql_files[@]})); then
-  tools sql "${2:-}"
-  sqlfluff lint --ignore-local-config --config .sqlfluff "${sql_files[@]}"
+  node_modules/.bin/squawk check --no-assume-in-transaction "${sql_files[@]}"
+  node_modules/.bin/squawk format --check "${sql_files[@]}"
 fi
