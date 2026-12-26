@@ -8,6 +8,7 @@ import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import type { LeaveAnswer, LeaveQuestion } from "@/hooks/open-work";
@@ -453,15 +454,15 @@ test.each([true, false])(
       );
       await advance(0);
       expect(
-        view.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+        isDisabledControl(view.getByRole("button", { name: "Save" })),
       ).toBe(false);
     }
     edit(view.container, "Draft C");
     await advance(400);
     expect(view.container.textContent).toContain("Draft C");
-    expect(
-      view.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
-    ).toBe(false);
+    expect(isDisabledControl(view.getByRole("button", { name: "Save" }))).toBe(
+      false,
+    );
   },
 );
 

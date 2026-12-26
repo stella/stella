@@ -8,11 +8,14 @@ import {
   SHAREPOINT_LINK_LAST_CHECK,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
+  type SharepointWriteRunOutcome,
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
+
+import { sharepointWriteRunServer } from "./sharepoint-write-run.test-support";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
@@ -43,15 +46,20 @@ afterAll(async () => {
 const WORKSPACE_ID = "matter-fixture";
 const ENTITY_ID = "019a0000-0000-7000-8000-000000000003";
 const PUBLISH = "Publish";
+const FIRST_VERSION = "019a0000-0000-7000-8000-000000000011";
+const SECOND_VERSION = "019a0000-0000-7000-8000-000000000012";
 const WRITE_GRANT: Microsoft365Capability[] = ["files.read", "files.readwrite"];
 
-const Editor = () => {
+const Editor = ({ published }: { published: () => string }) => {
   const { pushPublishedVersion } = useSharepointPushAfterPublish({
     workspaceId: WORKSPACE_ID,
     entityId: ENTITY_ID,
   });
   return (
-    <button onClick={() => pushPublishedVersion(() => undefined)} type="button">
+    <button
+      onClick={() => pushPublishedVersion(published(), () => undefined)}
+      type="button"
+    >
       {PUBLISH}
     </button>
   );
@@ -71,6 +79,8 @@ const linkedFile = {
   lastCheck: SHAREPOINT_LINK_LAST_CHECK.read,
 };
 
+type PushedWrite = { outcome: SharepointWriteRunOutcome; link: unknown };
+
 /**
  * An editor who granted Microsoft file writes, on a synced document, in an
  * organization that lets members grant `enabledCapabilities`. The push
@@ -79,13 +89,22 @@ const linkedFile = {
  */
 const mount = (
   enabledCapabilities: Microsoft365Capability[],
-  reply?: () => Promise<Response>,
+  reply?: () => Promise<PushedWrite | "unknown">,
+  published: () => string = () => FIRST_VERSION,
 ) => {
   const pushes: string[] = [];
+  const keys: (string | null)[] = [];
+  const bodies: unknown[] = [];
   let linkReads = 0;
+  const writeRuns = sharepointWriteRunServer();
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { pathname } = new URL(new Request(input, init).url);
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      const ended = writeRuns.read(pathname);
+      if (ended !== null) {
+        return ended;
+      }
       if (pathname.endsWith("/sharepoint/connection")) {
         return Response.json({
           connection: {
@@ -111,11 +130,22 @@ const mount = (
       }
       if (pathname.endsWith("/push")) {
         pushes.push(pathname);
+        keys.push(request.headers.get("Idempotency-Key"));
+        bodies.push(await request.json());
         if (reply) {
-          return await reply();
+          const write = await reply();
+          return writeRuns.start(
+            write === "unknown"
+              ? { status: "unknown" }
+              : { status: "completed", ...write },
+          );
         }
         return enabledCapabilities.includes("files.readwrite")
-          ? Response.json({ result: "pushed", link: null })
+          ? writeRuns.start({
+              status: "completed",
+              outcome: "pushed",
+              link: null,
+            })
           : Response.json(
               {
                 code: SHAREPOINT_REFUSAL_CODE.writeNotGranted,
@@ -157,12 +187,12 @@ const mount = (
             wordEditShortcut: null,
           }}
         >
-          <Editor />
+          <Editor published={published} />
         </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { pushes, linkReads: () => linkReads, queryClient };
+  return { pushes, keys, bodies, linkReads: () => linkReads, queryClient };
 };
 
 /** Publishes, then lets the push plan and any push it starts settle. */
@@ -180,17 +210,17 @@ test("publishing while a prior upload holds the link sends the newer version aft
   const stored: string[] = [];
   const server = mount(WRITE_GRANT, async () => {
     if (busy) {
-      return Response.json({ result: "superseded", link: linkedFile });
+      return { outcome: "superseded", link: linkedFile };
     }
     const version = current;
     busy = true;
     await release.promise;
     stored.push(version);
     busy = false;
-    return Response.json({
-      result: "pushed",
+    return {
+      outcome: "pushed",
       link: { ...linkedFile, syncedVersionId: version },
-    });
+    };
   });
   const button = screen.getByRole("button", { name: PUBLISH });
   try {
@@ -211,11 +241,75 @@ test("publishing while a prior upload holds the link sends the newer version aft
   expect(server.pushes).toHaveLength(2);
 });
 
+test("a version sent again after a lost answer asks for the first run", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  let version = FIRST_VERSION;
+  let lost = true;
+  try {
+    const server = mount(
+      WRITE_GRANT,
+      async () => {
+        if (lost) {
+          lost = false;
+          throw new TypeError("Failed to fetch");
+        }
+        return { outcome: "pushed", link: linkedFile };
+      },
+      () => version,
+    );
+    const press = async (sent: number) => {
+      fireEvent.click(screen.getByRole("button", { name: PUBLISH }));
+      await waitFor(() => expect(server.keys).toHaveLength(sent));
+      await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+    };
+    await press(1);
+    await press(2);
+    // The next version is another write.
+    version = SECOND_VERSION;
+    await press(3);
+
+    const [first, again, next] = server.keys;
+    expect(first).toEqual(expect.any(String));
+    expect(again).toBe(first);
+    expect(next).toEqual(expect.any(String));
+    expect(next).not.toBe(first);
+    expect(server.bodies).toEqual([
+      { versionId: FIRST_VERSION },
+      { versionId: FIRST_VERSION },
+      { versionId: SECOND_VERSION },
+    ]);
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("pressing twice before the first answer asks for one run", async () => {
+  const release = Promise.withResolvers<undefined>();
+  const server = mount(WRITE_GRANT, async () => {
+    await release.promise;
+    return { outcome: "pushed", link: linkedFile };
+  });
+  const button = screen.getByRole("button", { name: PUBLISH });
+  try {
+    fireEvent.click(button);
+    await waitFor(() => expect(server.keys).toHaveLength(1));
+    fireEvent.click(button);
+    await waitFor(() => expect(server.queryClient.isMutating()).toBe(2));
+  } finally {
+    release.resolve(undefined);
+  }
+  await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+  expect(server.keys).toEqual([
+    expect.any(String),
+    server.keys.at(0) ?? "no key",
+  ]);
+});
+
 test("a queued publish does not send as a replacement member", async () => {
   const release = Promise.withResolvers<undefined>();
   const server = mount(WRITE_GRANT, async () => {
     await release.promise;
-    return Response.json({ result: "pushed", link: linkedFile });
+    return { outcome: "pushed", link: linkedFile };
   });
   const button = screen.getByRole("button", { name: PUBLISH });
   try {
@@ -234,12 +328,69 @@ test("a queued publish does not send as a replacement member", async () => {
 test("a superseded automatic publish reports that the version was not saved", async () => {
   const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
   try {
-    const server = mount(WRITE_GRANT, async () =>
-      Response.json({ result: "superseded", link: linkedFile }),
-    );
+    const server = mount(WRITE_GRANT, async () => ({
+      outcome: "superseded",
+      link: linkedFile,
+    }));
     await publish(server);
     expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
       { type: "warning", title: messages.sharepoint.conflict.notSavedTitle },
+    ]);
+    expect(server.pushes).toHaveLength(1);
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("a version overtaken by the next one in line is left to that one's answer", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  const release = Promise.withResolvers<undefined>();
+  let version = FIRST_VERSION;
+  let answered = 0;
+  try {
+    const server = mount(
+      WRITE_GRANT,
+      async () => {
+        answered += 1;
+        if (answered > 1) {
+          return { outcome: "pushed", link: linkedFile };
+        }
+        await release.promise;
+        return { outcome: "superseded", link: linkedFile };
+      },
+      () => version,
+    );
+    const button = screen.getByRole("button", { name: PUBLISH });
+    fireEvent.click(button);
+    await waitFor(() => expect(server.bodies).toHaveLength(1));
+    version = SECOND_VERSION;
+    fireEvent.click(button);
+    await waitFor(() => expect(server.queryClient.isMutating()).toBe(2));
+    release.resolve(undefined);
+    await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
+
+    expect(server.bodies).toEqual([
+      { versionId: FIRST_VERSION },
+      { versionId: SECOND_VERSION },
+    ]);
+    expect(toasts).not.toHaveBeenCalled();
+  } finally {
+    release.resolve(undefined);
+    toasts.mockRestore();
+  }
+});
+
+test("a publish whose write ended without an answer is reported as not confirmed", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  try {
+    const server = mount(WRITE_GRANT, async () => "unknown");
+    await publish(server);
+    expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
+      {
+        type: "warning",
+        title: messages.sharepoint.save.title,
+        description: messages.sharepoint.import.unconfirmed,
+      },
     ]);
     expect(server.pushes).toHaveLength(1);
   } finally {

@@ -251,6 +251,7 @@ export type SafeIdType =
   | "sharepointPushAttempt"
   // parser-output-unchanged: Adds the SharePoint sync conflict id kind; no parser reads or emits it.
   | "sharepointSyncConflict"
+  | "sharepointWriteRun"
   | "sharepointOAuthState"
   | "styleSet"
   | "taskAssignee"

@@ -36,7 +36,10 @@ import type {
   TemplateDensity,
   TemplateRowActions,
 } from "@/features/knowledge/views/templates/templates-seam";
-import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
+import {
+  languagePickerLabel,
+  languagePickerTag,
+} from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -338,11 +341,11 @@ const RowStats = ({ template, lang, usage, usageRef }: RowStatsProps) => {
           {template.languages.map((tag) => (
             <span
               aria-label={languagePickerLabel(tag, lang)}
-              className="bg-muted text-3xs rounded-sm px-1.5 py-0.5 font-medium uppercase"
+              className="bg-muted text-3xs rounded-sm px-1.5 py-0.5 font-medium"
               key={tag}
               role="group"
             >
-              {tag}
+              {languagePickerTag(tag)}
             </span>
           ))}
         </span>

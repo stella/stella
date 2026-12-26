@@ -456,8 +456,7 @@
         "powerpoint": "Apresentação",
         "text": "Arquivo de texto",
         "word": "Documento do Word"
-      },
-      "showLess": "Mostrar menos"
+      }
     },
     "generatedView": "Visualização gerada",
     "generatedViewDrill": "Busque decisões com o filtro de tribunal {court} e o ano {year}.",
@@ -1102,6 +1101,7 @@
       "compare_versions": "Comparando versões",
       "configure_template_fields": "Configurar campos do modelo",
       "connect_connector": "Solicitando a conexão de um conector",
+      "copy_documents_to_folder": "Copiando arquivos originais",
       "counterparty_check": "Verificando a contraparte",
       "create-document": "Preparando documento",
       "create_matter_document": "Criando documento",

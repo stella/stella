@@ -16,6 +16,7 @@ import {
   isEntityCopyStored,
   remapFileIds,
   rollbackS3Copies,
+  selectTransferableEntries,
   snapshotOfCurrentVersion,
 } from "@/api/handlers/entities/copy-utils";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -254,6 +255,12 @@ const duplicateEntityHandler = async function* ({
 
     sourceEntities = subtree;
   }
+
+  sourceEntities = yield* selectTransferableEntries({
+    sourceEntities,
+    sourceEntityId,
+    transfer: { type: "copy" },
+  });
 
   const fileCopySources = collectFileCopySources({
     sourceEntities,

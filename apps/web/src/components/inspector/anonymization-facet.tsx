@@ -1099,7 +1099,7 @@ export const AnonymizationFacet = ({
       })()}
 
       <div className="flex flex-col gap-1">
-        <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        <div className="text-muted-foreground text-xs font-medium">
           {noOpenDocument || !matchesReady
             ? t("inspector.anonymization.workspaceTermsHeading", {
                 count: String(entries.length),
@@ -1224,7 +1224,7 @@ export const AnonymizationFacet = ({
       )}
       {!noOpenDocument && matchesReady && detectedGroups.length > 0 && (
         <div className="flex flex-col gap-1">
-          <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+          <div className="text-muted-foreground text-xs font-medium">
             {t("inspector.anonymization.detectedHeading", {
               count: String(
                 detectedGroups.reduce((sum, [, rows]) => sum + rows.length, 0),

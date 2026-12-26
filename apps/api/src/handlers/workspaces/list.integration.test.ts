@@ -17,13 +17,17 @@ import {
   workspaceMembers,
   workspaces as workspaceTable,
 } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { workspaceCreationCapacity } from "@/api/lib/workspaces/creation-capacity";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+} from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -33,6 +37,7 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+import createWorkspace from "./create";
 import readWorkspaces from "./list";
 
 // Every identity in the members payload arrives through `workspace_members`
@@ -257,6 +262,34 @@ describe("matter list status", () => {
       canCreate: false,
       limit: 1000,
     });
+
+    const scope = [
+      testDb,
+      capacityWorkspaceIds,
+      capacityIds.organization,
+      capacityIds.user,
+    ] as const;
+    const refused = await createWorkspace.handler(
+      createTestHandlerContext<Parameters<typeof createWorkspace.handler>[0]>({
+        audit: NO_AUDIT,
+        body: { name: "One matter too many" },
+        memberRole: sessionMemberRole("owner"),
+        safeDb: createSafeDb(...scope),
+        scopedDb: createScopedDb(...scope),
+        session: { activeOrganizationId: capacityIds.organization },
+        user: { id: capacityIds.user },
+      }),
+    );
+    expect(refused).toEqual({
+      code: 400,
+      response: { message: "Workspaces limit reached" },
+    });
+    expect(
+      await testDb.$count(
+        workspaceTable,
+        eq(workspaceTable.organizationId, capacityIds.organization),
+      ),
+    ).toBe(1000);
   });
 
   test("returns exactly archived matters when archived is requested", async () => {

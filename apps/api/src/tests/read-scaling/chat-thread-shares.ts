@@ -1,19 +1,25 @@
 import { panic } from "better-result";
 import { eq, inArray } from "drizzle-orm";
 
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
+  chatFileDocuments,
   chatMessageRewrites,
   chatMessages,
   chatThreads,
   chatThreadShares,
+  entities,
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
+  userFiles,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import listChatFileDocuments from "@/api/handlers/chat/file-documents/list";
 import getMessageRewrite from "@/api/handlers/chat/messages/rewrites/get";
 import leaveChatThread from "@/api/handlers/chat/thread-shares/leave";
 import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
@@ -24,6 +30,7 @@ import shareChatThread from "@/api/handlers/chat/thread-shares/share";
 import { HttpStatusResponse } from "@/api/http/status";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
+import { createUserFileKey } from "@/api/lib/file-key";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
@@ -183,6 +190,44 @@ export const seedChatThreadSharesScaling = async (
       invitedByUserId: people.otherOwner,
     })),
   ]);
+  // One file of every thread, all saved as one document of the matter.
+  const documentId = createSafeId<"entity">();
+  await db.insert(entities).values({
+    id: documentId,
+    workspaceId,
+    kind: "document" as const,
+    name: "Scaling document",
+    createdBy: people.owner,
+  });
+  const files = [
+    { id: createSafeId<"userFile">(), threadId, userId: people.owner },
+    ...otherThreadIds.map((id) => ({
+      id: createSafeId<"userFile">(),
+      threadId: id,
+      userId: people.otherOwner,
+    })),
+  ];
+  await db.insert(userFiles).values(
+    files.map((file) => ({
+      ...file,
+      fileName: "scaling.txt",
+      mimeType: PLAIN_TEXT_MIME_TYPE,
+      sizeBytes: 1,
+      sha256Hex: "0".repeat(64),
+      s3Key: createUserFileKey({
+        fileId: file.id,
+        mimeType: PLAIN_TEXT_MIME_TYPE,
+        organizationId,
+      }),
+    })),
+  );
+  await db.insert(chatFileDocuments).values(
+    files.map(({ id }) => ({
+      userFileId: id,
+      workspaceId,
+      entityId: documentId,
+    })),
+  );
 
   const contextOf = (userId: SafeId<"user">, input: Record<string, unknown>) =>
     asTestRaw<Record<string, unknown> & { request: Request; route: string }>({
@@ -208,6 +253,12 @@ export const seedChatThreadSharesScaling = async (
     rewriteId,
     threadId,
     cleanup: async () => {
+      await db.delete(userFiles).where(
+        inArray(
+          userFiles.id,
+          files.map(({ id }) => id),
+        ),
+      );
       await db
         .delete(chatThreads)
         .where(inArray(chatThreads.id, [threadId, ...otherThreadIds]));
@@ -255,6 +306,21 @@ export const chatThreadShareScalingScenarios = [
                   messageId: fixture.questionId,
                   rewriteId: fixture.rewriteId,
                 },
+              }),
+            ),
+          ),
+      ),
+  },
+  {
+    name: "chat file document list",
+    definition: listChatFileDocuments,
+    measure: async (fixture: ChatThreadSharesFixture) =>
+      await measureShareRequest(
+        async () =>
+          await listChatFileDocuments.handler(
+            asTestRaw<Parameters<typeof listChatFileDocuments.handler>[0]>(
+              fixture.contextOf(fixture.people.owner, {
+                params: { threadId: fixture.threadId },
               }),
             ),
           ),

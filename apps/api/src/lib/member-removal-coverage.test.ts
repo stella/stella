@@ -6,12 +6,51 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import * as agentSchema from "@/api/db/agent-auth-schema";
 import * as authSchema from "@/api/db/auth-schema";
 import * as schema from "@/api/db/schema";
+import type { OwedWorkKind } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import type { OwedWorkPayload } from "@/api/lib/idempotency/owed-work";
 import { RETAINED_USER_ATTRIBUTION_COLUMNS } from "@/api/tests/helpers/user-attribution-retention";
 
 import {
   ORGANIZATION_MEMBER_CLEANUP_COLUMNS,
   WORKSPACE_MEMBER_CLEANUP_COLUMNS,
 } from "./member-assignment-offboarding";
+
+type MemberIdField =
+  `${string}${"user" | "User" | "member" | "Member"}Id${"" | "s"}`;
+
+/** The paths of a stored document that hold a user id, by brand or by name. */
+type MemberIdPath<T> = {
+  [F in keyof T & string]: F extends MemberIdField
+    ? F
+    : NonNullable<T[F]> extends SafeId<"user"> | readonly SafeId<"user">[]
+      ? F
+      : NonNullable<T[F]> extends string | number | boolean
+        ? never
+        : NonNullable<T[F]> extends readonly (infer Item)[]
+          ? Item extends string | number | boolean
+            ? never
+            : `${F}.${MemberIdPath<Item>}`
+          : `${F}.${MemberIdPath<NonNullable<T[F]>>}`;
+}[keyof T & string];
+
+type OwedWorkMemberId = {
+  [K in OwedWorkKind]: `${K}.${MemberIdPath<OwedWorkPayload<K>>}`;
+}[OwedWorkKind];
+
+/**
+ * What a removal means for each member id owed work holds. Bound to the
+ * payload schemas: a kind that names another member does not compile until it
+ * is decided here.
+ */
+const OWED_WORK_MEMBER_IDS = {
+  "version_diff.userId":
+    "Whom a stored version's word count runs as; the count belongs to the matter and is still stored.",
+  "mcp_token_revocation.userId":
+    "Whose tokens a provider is asked to take back; organization removal keeps them for a day at most, and matter removal leaves the person's connections.",
+  "task_assigned.actorUserId":
+    "Who assigned a task; the work ends without a notification once they left the organization.",
+} as const satisfies Record<OwedWorkMemberId, string>;
 
 /**
  * A column names a member when it references the user or member table, when
@@ -45,6 +84,7 @@ const JSON_MEMBER_REFERENCE_COLUMNS = [
   // Sequenced batches and id leases name their actor, which carries a user id.
   "folio_collab_room_records.record",
   "legal_list_generation_candidates.suggested_assignee_user_ids",
+  "owed_work.payload",
   "saved_searches.criteria",
   "signal_events.payload",
   "signals.evidence",
@@ -322,6 +362,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
 
 /** Member references both removal paths keep, and why. */
 const RETAINED_MEMBER_COLUMNS = {
+  "owed_work.payload": Object.values(OWED_WORK_MEMBER_IDS).join(" "),
   "outbound_actions.user_id":
     "Pending actions are removed; claimed and terminal delivery history remains attributable, with current membership and thread access gating reads.",
   "oauth_grant_revocations.user_id":
@@ -632,6 +673,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "sharepoint_sync_conflicts.user_id":
     "Retained attribution or request history; this column grants no matter membership.",
+  "sharepoint_write_runs.requested_by":
+    "Names whose connection performs the write; the run holds that member's current organization and matter access before it starts, so this column grants no matter membership.",
   "signal_events.actor_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "signals.assignee_user_id":

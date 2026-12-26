@@ -8,6 +8,7 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { allOf } from "@/api/db/predicates";
+import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   bufferObjectCleanupIntents,
@@ -19,7 +20,7 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { isHttpStatusResponse, status } from "@/api/http/status";
-import { captureError, detached } from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -61,15 +62,16 @@ import {
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { acceptHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
 } from "@/api/lib/entity-versions/cell-companions";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
 import { findDesktopEditableFileForProperty } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { CARRIED_FIELD_COLUMNS } from "@/api/lib/entity-versions/field-clone-policy";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
+import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import {
   buildVersionStamp,
   cloneFieldsForRevision,
@@ -92,6 +94,14 @@ import {
 } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
+import {
+  decideFolioCollabRoomsOnReplace,
+  lockDocumentFolioCollabRooms,
+  moveSavedFolioCollabRooms,
+  readSavedFolioCollabRooms,
+} from "@/api/lib/folio-collab-rooms";
+import type { FolioCollabRoomsOnReplace } from "@/api/lib/folio-collab-rooms";
+import { oweWork, startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -122,6 +132,33 @@ const FINALIZE_FAILED = failureSink({
   event: "desktop_edit.finalize_failed",
   expected: [],
 });
+
+/** Why a draft cannot become the next version, by the shared edits' state. */
+const DIVERGED_BY = {
+  editing: {
+    closeReason: "shared_edit_open",
+    retained:
+      "Someone is working in the shared edit of this file. Your draft was retained.",
+    closed:
+      "Someone is working in the shared edit of this file. Your local copy is preserved. Add your changes to the shared edit, or open the file again once everyone has left it.",
+  },
+  unsaved: {
+    closeReason: "shared_edit_unsaved",
+    retained:
+      "The shared edit of this file has changes that are in no version. Your draft was retained.",
+    closed:
+      "The shared edit of this file has changes that are in no version. Your local copy is preserved. Save the shared edit as a version in stella, then add your changes to it.",
+  },
+  replaceable: {
+    closeReason: "base_version_diverged",
+    retained: "The file changed while editing. Your draft was retained.",
+    closed:
+      "This file changed in stella while you were editing. Your local copy is preserved.",
+  },
+} satisfies Record<
+  FolioCollabRoomsOnReplace["type"],
+  { closeReason: string; retained: string; closed: string }
+>;
 
 export const hashFinalizedDesktopEditBytes = (
   storedBytes: Uint8Array,
@@ -272,6 +309,19 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     authorizedSession.value.fileType,
   );
   const safeDb = safeDbFromScoped(authorizedSession.value.scopedDb);
+  const savedRooms = await readSavedFolioCollabRooms({
+    safeDb,
+    organizationId: authorizedSession.value.organizationId,
+    workspaceId: authorizedSession.value.workspaceId,
+    entityId: authorizedSession.value.entityId,
+  });
+  if (Result.isError(savedRooms)) {
+    return observedStatus(
+      { sink: FINALIZE_FAILED, cause: savedRooms.error },
+      503,
+      { message: "The document's shared edits could not be read. Try again." },
+    );
+  }
   const sourceFileId = allocateFileObject();
   const sourceKey = createFileKey({
     fileId: sourceFileId,
@@ -397,6 +447,12 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         error: { message: "Workspace is not active", statusCode: 409 },
       } as const;
     }
+    // Between the matter and the document, the order of a version writer, and
+    // before the session, the order in which a withdrawn version takes them.
+    const rooms = await lockDocumentFolioCollabRooms(tx, {
+      workspaceId: authorizedSession.value.workspaceId,
+      entityId: authorizedSession.value.entityId,
+    });
 
     const editSession = await lockDesktopEditSession(
       tx,
@@ -449,7 +505,97 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       } as const;
     }
 
-    return { editSession };
+    return { editSession, rooms };
+  };
+
+  type LockedEditSession = Extract<
+    Awaited<ReturnType<typeof lockFinalization>>,
+    { rooms: unknown }
+  >["editSession"];
+
+  /** The version the draft was opened on, and its file in that version. */
+  const readBase = async (
+    tx: Transaction,
+    editSession: Pick<
+      LockedEditSession,
+      "baseVersionId" | "entityId" | "propertyId"
+    >,
+  ) => {
+    const baseVersion = await tx.query.entityVersions.findFirst({
+      where: {
+        entityId: { eq: editSession.entityId },
+        id: { eq: editSession.baseVersionId },
+        workspaceId: { eq: authorizedSession.value.workspaceId },
+      },
+      columns: {
+        versionNumber: true,
+      },
+      with: {
+        fields: { columns: CARRIED_FIELD_COLUMNS },
+      },
+    });
+    const baseFileTarget =
+      baseVersion === undefined
+        ? null
+        : findDesktopEditableFileForProperty({
+            fieldEntries: baseVersion.fields,
+            propertyId: editSession.propertyId,
+          });
+    return { baseVersion, baseFileTarget };
+  };
+
+  /** Ends the locked session without a version, for the audited reason. */
+  const cancelSession = async (
+    tx: Transaction,
+    {
+      session,
+      closedAt,
+      reason,
+      cleanupIntents = [],
+    }: {
+      session: Pick<LockedEditSession, "id" | "status">;
+      closedAt: Date;
+      reason: string;
+      cleanupIntents?: ReturnType<
+        typeof buildDesktopEditCheckpointCleanupIntents
+      >;
+    },
+  ): Promise<void> => {
+    const closed = await transition({
+      tx,
+      spec: TRANSITIONS.desktopEditSessions,
+      id: session.id,
+      options: {
+        from: ["open"],
+        to: "cancelled",
+        set: { closedAt },
+      },
+      recordTransitionAuditEvent: async (auditTx) => {
+        if (cleanupIntents.length > 0) {
+          await auditTx
+            .insert(bufferObjectCleanupIntents)
+            .values(cleanupIntents);
+        }
+        await recordAuditEvent(auditTx, {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+          resourceId: session.id,
+          changes: {
+            status: { old: session.status, new: "cancelled" },
+          },
+          metadata: { reason },
+        });
+      },
+    });
+    switch (closed.type) {
+      case "transitioned":
+        return;
+      case "stale":
+        return panic("Locked desktop edit session failed to close");
+      default:
+        closed satisfies never;
+        return panic("Unhandled desktop edit session transition");
+    }
   };
 
   try {
@@ -468,42 +614,17 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       if (locked.error !== undefined) {
         return { error: locked.error } as const;
       }
-      const { editSession } = locked;
+      const { editSession, rooms } = locked;
       if (
         editSession.checkpointSha256Hex === null ||
         editSession.checkpointSizeBytes === null ||
         editSession.checkpointUpdatedAt === null
       ) {
-        const closed = await transition({
-          tx,
-          spec: TRANSITIONS.desktopEditSessions,
-          id: editSession.id,
-          options: {
-            from: ["open"],
-            to: "cancelled",
-            set: { closedAt: new Date() },
-          },
-          recordTransitionAuditEvent: async (auditTx) => {
-            await recordAuditEvent(auditTx, {
-              action: AUDIT_ACTION.UPDATE,
-              resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
-              resourceId: editSession.id,
-              changes: {
-                status: { old: editSession.status, new: "cancelled" },
-              },
-              metadata: { reason: "no_checkpoint" },
-            });
-          },
+        await cancelSession(tx, {
+          session: editSession,
+          closedAt: new Date(),
+          reason: "no_checkpoint",
         });
-        switch (closed.type) {
-          case "transitioned":
-            break;
-          case "stale":
-            return panic("Locked desktop edit session failed to close");
-          default:
-            closed satisfies never;
-            return panic("Unhandled desktop edit session transition");
-        }
 
         return {
           outcome: "no_changes",
@@ -536,9 +657,22 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         } as const;
       }
 
+      const { baseVersion, baseFileTarget } = await readBase(tx, editSession);
+      const matchesBase =
+        editSession.checkpointSha256Hex ===
+        baseFileTarget?.fileContent.sha256Hex;
+
+      const roomOutcome = decideFolioCollabRoomsOnReplace({
+        rooms,
+        saved: savedRooms.value,
+        currentVersionId: entity.currentVersionId,
+      });
+      // A draft that changed nothing writes no version over the shared edit.
+      const sharedEdit = matchesBase ? "replaceable" : roomOutcome.type;
       const conflict = resolveEditVersionConflict({
         session: editSession,
         currentVersionId: entity.currentVersionId,
+        sharedEdit,
         onConflict: options.type === "client" ? options.onConflict : undefined,
       });
       if (conflict === "stale") {
@@ -550,7 +684,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         return {
           error: {
             code: "desktop_edit_session_draft_diverged",
-            message: "The file changed while editing. Your draft was retained.",
+            message: DIVERGED_BY[sharedEdit].retained,
             statusCode: 409,
           },
         } as const;
@@ -563,84 +697,41 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         workspaceId: authorizedSession.value.workspaceId,
       });
 
-      if (entity.currentVersionId !== editSession.baseVersionId) {
+      // Closing the session lets the shared edit be opened and saved again.
+      if (conflict !== "continue") {
         const closedAt = new Date();
-        const closed = await transition({
-          tx,
-          spec: TRANSITIONS.desktopEditSessions,
-          id: editSession.id,
-          options: {
-            from: ["open"],
-            to: "cancelled",
-            set: { closedAt },
-          },
-          recordTransitionAuditEvent: async (auditTx) => {
-            await auditTx.insert(bufferObjectCleanupIntents).values(
-              buildDesktopEditCheckpointCleanupIntents({
-                now: closedAt,
-                sessions: [
-                  {
-                    checkpointFileId: editSession.checkpointFileId,
-                    checkpointSizeBytes: editSession.checkpointSizeBytes,
-                    fileType: editSession.fileType,
-                    organizationId: authorizedSession.value.organizationId,
-                    workspaceId: authorizedSession.value.workspaceId,
-                  },
-                ],
-              }),
-            );
-            await recordAuditEvent(auditTx, {
-              action: AUDIT_ACTION.UPDATE,
-              resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
-              resourceId: editSession.id,
-              changes: {
-                status: { old: editSession.status, new: "cancelled" },
+        await cancelSession(tx, {
+          session: editSession,
+          closedAt,
+          reason:
+            conflict === "discard"
+              ? "divergent_draft_discarded"
+              : DIVERGED_BY[sharedEdit].closeReason,
+          cleanupIntents: buildDesktopEditCheckpointCleanupIntents({
+            now: closedAt,
+            sessions: [
+              {
+                checkpointFileId: editSession.checkpointFileId,
+                checkpointSizeBytes: editSession.checkpointSizeBytes,
+                fileType: editSession.fileType,
+                organizationId: authorizedSession.value.organizationId,
+                workspaceId: authorizedSession.value.workspaceId,
               },
-              metadata: {
-                reason:
-                  conflict === "discard"
-                    ? "divergent_draft_discarded"
-                    : "base_version_diverged",
-              },
-            });
-          },
+            ],
+          }),
         });
-        switch (closed.type) {
-          case "transitioned":
-            if (conflict === "discard") {
-              checkpointKeyToDelete = checkpointKey;
-              return { outcome: "no_changes" } as const;
-            }
-            break;
-          case "stale":
-            return panic("Locked desktop edit session failed to close");
-          default:
-            closed satisfies never;
-            return panic("Unhandled desktop edit session transition");
+        if (conflict === "discard") {
+          checkpointKeyToDelete = checkpointKey;
+          return { outcome: "no_changes" } as const;
         }
 
         return {
           error: {
-            message:
-              "This file changed in stella while you were editing. Your local copy is preserved.",
+            message: DIVERGED_BY[sharedEdit].closed,
             statusCode: 409,
           },
         } as const;
       }
-
-      const baseVersion = await tx.query.entityVersions.findFirst({
-        where: {
-          entityId: { eq: editSession.entityId },
-          id: { eq: editSession.baseVersionId },
-          workspaceId: { eq: authorizedSession.value.workspaceId },
-        },
-        columns: {
-          versionNumber: true,
-        },
-        with: {
-          fields: { columns: CARRIED_FIELD_COLUMNS },
-        },
-      });
 
       if (!baseVersion) {
         return {
@@ -651,11 +742,6 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         } as const;
       }
 
-      const baseFileTarget = findDesktopEditableFileForProperty({
-        fieldEntries: baseVersion.fields,
-        propertyId: editSession.propertyId,
-      });
-
       if (!baseFileTarget || baseFileTarget.fileType !== editSession.fileType) {
         return {
           error: {
@@ -665,45 +751,21 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         } as const;
       }
 
-      if (
-        editSession.checkpointSha256Hex === baseFileTarget.fileContent.sha256Hex
-      ) {
-        const closed = await transition({
-          tx,
-          spec: TRANSITIONS.desktopEditSessions,
-          id: editSession.id,
-          options: {
-            from: ["open"],
-            to: "cancelled",
-            set: { closedAt: new Date() },
-          },
-          recordTransitionAuditEvent: async (auditTx) => {
-            await recordAuditEvent(auditTx, {
-              action: AUDIT_ACTION.UPDATE,
-              resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
-              resourceId: editSession.id,
-              changes: {
-                status: { old: editSession.status, new: "cancelled" },
-              },
-              metadata: { reason: "checkpoint_matches_base" },
-            });
-          },
+      if (matchesBase) {
+        await cancelSession(tx, {
+          session: editSession,
+          closedAt: new Date(),
+          reason: "checkpoint_matches_base",
         });
-        switch (closed.type) {
-          case "transitioned":
-            break;
-          case "stale":
-            return panic("Locked desktop edit session failed to close");
-          default:
-            closed satisfies never;
-            return panic("Unhandled desktop edit session transition");
-        }
 
         checkpointKeyToDelete = checkpointKey;
 
         return {
           outcome: "no_changes",
         } as const;
+      }
+      if (roomOutcome.type !== "replaceable") {
+        return panic("A changed draft continued over a held shared edit");
       }
 
       // oxlint-disable-next-line no-network-in-transaction/no-network-in-transaction -- The session lock keeps the checkpoint bytes consistent with the recorded hash.
@@ -904,6 +966,19 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           entityId: editSession.entityId,
           tx: auditTx,
         });
+        if (editSession.fileType === "docx") {
+          await oweWork(auditTx, {
+            kind: "version_diff",
+            sourceId: nextVersionId,
+            organizationId: authorizedSession.value.organizationId,
+            payload: {
+              entityId: editSession.entityId,
+              versionId: nextVersionId,
+              workspaceId: authorizedSession.value.workspaceId,
+              userId: brandPersistedUserId(authorizedSession.value.userId),
+            },
+          });
+        }
 
         await recordAuditEvent(auditTx, [
           {
@@ -950,6 +1025,20 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
             },
           },
         ]);
+        await keepDocumentName(auditTx, {
+          workspaceId: authorizedSession.value.workspaceId,
+          entityId: editSession.entityId,
+          previousVersionId: editSession.baseVersionId,
+          recordAuditEvent,
+        });
+        await moveSavedFolioCollabRooms({
+          tx: auditTx,
+          rooms: roomOutcome.move,
+          versionId: nextVersionId,
+          organizationId: authorizedSession.value.organizationId,
+          workspaceId: authorizedSession.value.workspaceId,
+          recordAuditEvent,
+        });
 
         return (
           nextField?.id ??
@@ -1068,24 +1157,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       });
 
       if (result.fileType === "docx") {
-        // loss-ok: a version without a word count only lacks that line in the list
-        detached(async () => {
-          const counted = await computeVersionDiffStats({
-            versionId: result.versionId,
-            entityId: result.entityId,
-            scopedDb: authorizedSession.value.scopedDb,
-            workspaceId: authorizedSession.value.workspaceId,
-            organizationId: authorizedSession.value.organizationId,
-          });
-          if (Result.isError(counted)) {
-            captureError(
-              counted.error,
-              handlerErrorContext("desktopEdit.computeVersionDiff", {
-                versionId: result.versionId,
-              }),
-            );
-          }
-        }, "finalize-desktop-edit-session.compute-version-diff-stats");
+        startOwedWork(versionDiffWork, { sourceId: result.versionId });
       }
     }
 

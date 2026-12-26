@@ -18,7 +18,10 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
-import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import type { ChatQueueItem } from "@/features/chat/chat-queue";
 import type { WebApiRoutes } from "@/lib/api-contract";
@@ -654,7 +657,7 @@ test.each(COMMAND_SURFACES)(
     await testing.waitFor(() => {
       const offered = testing.screen
         .queryAllByRole("button", { name: messages.chat.newChat })
-        .filter((button) => !button.hasAttribute("disabled"));
+        .filter((button) => !isDisabledControl(button));
       expect(offered.length).toBeGreaterThan(0);
     });
     await write("/make-skill");
@@ -703,8 +706,7 @@ test.each(COMPOSER_SURFACES)(
       );
     }
     await testing.waitFor(() => expect(notices().length).toBe(0));
-    await testing.waitFor(() => expect(isDisabledControl(send())).toBe(false));
-    testing.fireEvent.click(send());
+    await pressWhenEnabled(() => send());
 
     await testing.waitFor(() => expect(turns).toHaveLength(1));
     expect(JSON.stringify(turns.at(0))).toContain("When does the lease end?");

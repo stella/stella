@@ -227,6 +227,8 @@ export type ChatSendMessageOptions = {
 export type ChatRouteHandoff = {
   /** Whether the server took the message's turn, once it answered. */
   accepted: Promise<ChatSendAcceptance>;
+  /** The matters the message was sent with, where the surface has a choice. */
+  contextMatterIds: readonly string[] | undefined;
   message: ChatRouteHandoffMessage;
 };
 
@@ -632,6 +634,13 @@ const scheduleStreamEmit: ChatEmitScheduler = (callback) => {
   };
 };
 
+/**
+ * What a request built now is: the first of a `new-turn`, one that goes on
+ * with the turn in flight or waiting (`continuation`), or a message `queued`
+ * for a later turn.
+ */
+export type ChatContextUse = "continuation" | "new-turn" | "queued";
+
 type CreateChatRuntimeProps = {
   /** The thread's turn not yet settled when the page loaded, which Stop
    *  cancels until a request names a newer one. */
@@ -642,7 +651,7 @@ type CreateChatRuntimeProps = {
   /** What the member said on this page; one over all runtimes of the page. */
   commands?: ChatCommandClient;
   /** A registry-owned runtime reads the attached surface at send time. */
-  context: ChatSurfaceContext | (() => ChatSurfaceContext);
+  context: ChatSurfaceContext | ((use: ChatContextUse) => ChatSurfaceContext);
   initialMessages: PersistedChatMessage[];
   key: ChatThreadKey;
   /** Hears each error the page shows; the runtime then reloads the thread. */
@@ -1623,13 +1632,22 @@ export const createChatRuntime = ({
       )?.id;
       const shownMessages = toPersistedChatMessages(messages);
       const prepared = Result.try({
-        try: () =>
-          buildSendRequestBody({
-            context: readContext(),
+        try: () => {
+          const continuation = normalizeChatContinuationRequestBody(data);
+          return buildSendRequestBody({
+            context: readContext(
+              sentTurnKindOf({
+                message: shownMessages.at(-1) ?? panic("Missing chat message"),
+                requestBody: continuation,
+                run: runContext,
+              }) === "resumed"
+                ? "continuation"
+                : "new-turn",
+            ),
             key,
             messages: shownMessages,
             run: runContext,
-            requestBody: normalizeChatContinuationRequestBody(data),
+            requestBody: continuation,
             answers: {
               turn: turnRunTarget,
               lastSent:
@@ -1639,7 +1657,8 @@ export const createChatRuntime = ({
                     undefined),
               ceiling: approvalCeiling.read(),
             },
-          }),
+          });
+        },
         catch: (cause) =>
           new ChatRequestError({
             kind: "preparation_failed",
@@ -1715,7 +1734,7 @@ export const createChatRuntime = ({
           {
             scope: {
               type: "handler",
-              handlerId: `chat-provider-diagnostic.${key.scope}.${getChatRuntimeContextKind(readContext())}`,
+              handlerId: `chat-provider-diagnostic.${key.scope}.${getChatRuntimeContextKind(readContext("continuation"))}`,
             },
             onDiagnostic: (diagnostic) => {
               providerDiagnostic = diagnostic;
@@ -3203,6 +3222,8 @@ export const createChatRuntime = ({
       });
     },
     startRouteHandoffMessage: async (message, options) => {
+      // Only read: a start refused below leaves the running turn as it is.
+      const contextMatterIds = readContext("queued").getContextMatterIds?.();
       const { acceptance, answer } = listenForSendAcceptance();
       const started = startClientSend({ acceptance, message, options });
       if (started.status === "not_started") {
@@ -3213,7 +3234,7 @@ export const createChatRuntime = ({
         started.stream.catch(captureRuntimeError),
         "chat-queries.stream",
       );
-      routeHandoff = { accepted, message };
+      routeHandoff = { accepted, contextMatterIds, message };
       return Result.ok(started);
     },
     takeRouteHandoff: () => {
@@ -3310,7 +3331,7 @@ export const createChatRuntime = ({
       turnIntent: _turnIntent,
       ...send
     } = buildSendRequestBody({
-      context: readContext(),
+      context: readContext("queued"),
       key,
       messages: toPersistedChatMessages([
         {

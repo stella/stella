@@ -4,6 +4,8 @@ import { afterAll, expect, mock, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { OVERLAY_LAYER_CLASS_NAMES } from "@stll/ui/overlay-layer";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { folioUIComponents } = await import("./folio-ui-components");
@@ -40,7 +42,7 @@ test("a reason-gated folio Button shows its reason and keeps its presses", () =>
 
   const button = view.getByRole("button", { name: "Toggle track changes" });
   expect(button.getAttribute("aria-disabled")).toBe("true");
-  expect(button.hasAttribute("disabled")).toBe(false);
+  expect(button.matches(":disabled")).toBe(false);
   expect(button.hasAttribute("title")).toBe(false);
   const describedBy = button.getAttribute("aria-describedby");
   expect(describedBy).not.toBeNull();
@@ -83,7 +85,7 @@ test("lifting a folio Button's gate keeps the focused DOM button", () => {
   const open = view.getByRole("button", { name: label });
   expect(open).toBe(gated);
   expect(document.activeElement).toBe(gated);
-  expect(open.hasAttribute("aria-disabled")).toBe(false);
+  expect(isDisabledControl(open)).toBe(false);
   view.unmount();
 });
 
@@ -97,7 +99,7 @@ test("a natively disabled folio Button stays inert", () => {
   );
 
   const button = view.getByRole("button", { name: "Replace" });
-  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(button.matches(":disabled")).toBe(true);
   expect(button.hasAttribute("aria-describedby")).toBe(false);
   fireEvent.click(button);
   expect(onClick).toHaveBeenCalledTimes(0);

@@ -50,6 +50,7 @@ const OTHER_PRODUCERS = {
   "push-notifications": [],
   "recording-transcriptions": [],
   "report-exports": [],
+  "sharepoint-write-runs": [],
   "skill-blind-tests": [],
   "style-set-package-cleanup": [],
   "timer-activity-updates": [],

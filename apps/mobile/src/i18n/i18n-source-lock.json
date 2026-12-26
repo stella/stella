@@ -431,6 +431,7 @@
   "chat.tool.compare_versions": "Comparing versions",
   "chat.tool.configure_template_fields": "Configure template fields",
   "chat.tool.connect_connector": "Asking to connect a connector",
+  "chat.tool.copy_documents_to_folder": "Copying original files",
   "chat.tool.counterparty_check": "Checking counterparty",
   "chat.tool.create-document": "Preparing document",
   "chat.tool.create_matter_document": "Creating document",

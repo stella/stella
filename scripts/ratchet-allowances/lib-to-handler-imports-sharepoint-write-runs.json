@@ -1,0 +1,5 @@
+{
+  "metric": "lib-to-handler-imports",
+  "delta": 1,
+  "reason": "The sweep of background writes to SharePoint takes its queue from the module that carries the writes out, which lives with the SharePoint handlers. `sharepoint-sync-poll` already reads from those handlers the same way. The other document runs keep their whole run in lib; moving the SharePoint write there would only relocate it."
+}

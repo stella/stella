@@ -60,7 +60,6 @@
     "chronology": {
       "claims": "{count, plural, one {# állítás alapul ezen a tényen} other {# állítás alapul ezen a tényen}}",
       "empty": "Ez a lista még nem tartalmaz tényeket.",
-      "moreClaims": "{count, plural, one {még # állítás} other {még # állítás}}",
       "undated": "Dátum nélkül"
     },
     "claimDetail": {

@@ -4008,29 +4008,36 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
         );
       })}
       <AssistantMessageTrailingParts
+        activeOrganizationId={activeOrganizationId}
         isTurnActive={isTurnActive}
         message={message}
-        threadId={threadRef?.threadId}
+        threadRef={threadRef}
       />
     </>
   );
 };
 
 const AssistantMessageTrailingParts = ({
+  activeOrganizationId,
   isTurnActive,
   message,
-  threadId,
+  threadRef,
 }: {
+  activeOrganizationId: string;
   isTurnActive: boolean;
   message: ChatUIMessage;
-  threadId: string | undefined;
+  threadRef: ChatThreadRef | undefined;
 }) => (
   <>
     <LocalRunNotices isTurnActive={isTurnActive} metadata={message.metadata} />
     <GeneratedFilesCard
+      chat={
+        threadRef === undefined
+          ? undefined
+          : { activeOrganizationId, threadRef }
+      }
       messageId={message.id}
       parts={message.parts.filter(isChatAttachmentPart)}
-      threadId={threadId}
     />
     <LocalRunFilesNotSharedNotice metadata={message.metadata} />
     <WebSearchSources parts={message.parts} />

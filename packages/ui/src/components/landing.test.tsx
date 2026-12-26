@@ -88,6 +88,30 @@ describe("landing layout in one column", () => {
   });
 });
 
+describe("landing layout whose page scrolls", () => {
+  const markup = renderToStaticMarkup(
+    <LandingLayout hero={<p>hero</p>} scrolls="page">
+      <LandingSection heading="Recent">
+        <p>row</p>
+      </LandingSection>
+    </LandingLayout>,
+  );
+
+  test("its rows stand in no scroll box but the page's", () => {
+    const beforeRow = markup.slice(0, markup.indexOf("<p>row</p>"));
+    expect(beforeRow.match(/data-slot="scroll-area-viewport"/gu)).toHaveLength(
+      1,
+    );
+  });
+
+  test("the columns take the height of their rows", () => {
+    const columns = classesOf(markup, COLUMNS_PATTERN);
+    expect(columns).toContain("@2xl:flex-row");
+    expect(columns).not.toContain("@2xl:flex-1");
+    expect(markup).not.toContain("@2xl:h-full");
+  });
+});
+
 describe("landing row icon", () => {
   test.each(["NS", "KS", "ÚS"])(
     "sizes to a two-letter court chip (%s) instead of clipping it",

@@ -108,7 +108,6 @@ const LONGER_THAN_THE_EDGE: readonly string[] = [
   "handlers/lists/verifications/claim-rechecks/bulk/create.ts",
   "handlers/lists/verifications/claim-rechecks/create.ts",
   "handlers/sharepoint/links/create.ts",
-  "handlers/sharepoint/links/push.ts",
   "handlers/skills/drafts/generate.ts",
   "handlers/skills/from-chat/draft.ts",
   "handlers/skills/proposals/from-comments/create.ts",

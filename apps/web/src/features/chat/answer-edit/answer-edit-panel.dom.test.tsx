@@ -6,6 +6,8 @@ import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 import { createWebTestEnvironment } from "../../../../tests/environment.test-fixtures";
 import type { acceptAnswerEdit, AnswerEditProposal } from "./answer-edit-api";
 
@@ -319,7 +321,7 @@ test("streaming disables submitting an edit", async () => {
       />
     </IntlProvider>,
   );
-  expect(view.getByRole("textbox").hasAttribute("disabled")).toBe(true);
+  expect(isDisabledControl(view.getByRole("textbox"))).toBe(true);
   expect(
     view
       .getByRole("button", { name: "Request change" })

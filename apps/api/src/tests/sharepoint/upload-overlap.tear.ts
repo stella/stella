@@ -71,6 +71,7 @@ const uploads = host<ReturnType<typeof open>, Action, Action, Snapshot>({
         graphAccess,
         bytes,
         ifMatch,
+        signal: null,
       });
       return Result.isError(result) ? result.error.type : "pushed";
     };

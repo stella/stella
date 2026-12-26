@@ -190,6 +190,7 @@
       "Load merge base measurement",
       "MCP app derived outputs guard",
       "Prepare environment",
+      "Published files declare their imports",
       "Rebuild every npm package to verify identical tarball bytes",
       "Restore generated sources",
       "Route tree drift guard",

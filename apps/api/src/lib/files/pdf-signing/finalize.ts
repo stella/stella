@@ -139,9 +139,10 @@ const terminal = (
 
 /**
  * Version-writer rejections, each with the reason the exchange ends for
- * and its status. `null` marks the one a retry can clear: the file is open
- * in a desktop edit session, which the user can close. Total over the
- * writer's codes, so a new rejection reaches a decision here.
+ * and its status. `null` marks those a retry can clear: the document is open
+ * for editing or its shared edit is unsaved, which the user can close or
+ * save. Total over the writer's codes, so a new rejection reaches a decision
+ * here.
  */
 const VERSION_WRITE_OUTCOME = {
   "current-version-changed": ["base_version_diverged", 409],
@@ -154,6 +155,7 @@ const VERSION_WRITE_OUTCOME = {
   "missing-file-field": ["base_version_diverged", 409],
   "source-version-not-found": ["base_version_diverged", 409],
   "target-file-not-found": ["base_version_diverged", 409],
+  "unsaved-shared-edit": null,
   "workspace-not-active": ["signing_failed", 409],
 } as const satisfies Record<
   EntityVersionTargetErrorCode,

@@ -33,9 +33,14 @@ export const decodeBase64DataUrl = (url: string) => {
 
   const encoded = url.slice(payloadStart + BASE64_DATA_MARKER.length);
   return Result.try(() => atob(encoded))
-    .map((binary) =>
-      Uint8Array.from(binary, (character) => character.codePointAt(0) ?? 0),
-    )
+    .map((binary) => {
+      // A plain loop: a file can hold millions of bytes.
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) {
+        bytes[index] = binary.codePointAt(index) ?? 0;
+      }
+      return bytes;
+    })
     .mapError(
       (cause) =>
         new ClientOperationError({

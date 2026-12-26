@@ -283,16 +283,11 @@ describe("what a message brings to the queue", () => {
         source: { type: "url", value: storedUrl, mimeType: "application/pdf" },
         metadata: { filename: "lease.pdf" },
       },
-      // Never stored: nothing of it can come back.
-      {
-        type: "image",
-        source: { type: "url", value: "data:image/png;base64,AA" },
-      },
     ]);
     expect(draft).toEqual({
       html: "<p>One</p>",
       pastedTexts: ["a long paste"],
-      storedFiles: [
+      files: [
         {
           type: "stored_file",
           filename: "lease.pdf",
