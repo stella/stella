@@ -120,6 +120,7 @@ describe("access rejections", () => {
   // The 403 and 404 branches need a signed-in member; this guard keeps every
   // branch in the module, also a new one, on a JSON body.
   test("auth.ts never answers with a bodiless status", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by requests of a signed-in member that the 403 and 404 branches refuse
     const source = readFileSync(new URL("auth.ts", import.meta.url), "utf-8");
     const code = source
       .split("\n")

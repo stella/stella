@@ -31,7 +31,7 @@ export function PublicToolDetailShell({
   title,
 }: PublicToolDetailShellProps) {
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-6">
         <div className="flex items-start gap-3">
           {headerIcon}
@@ -60,7 +60,7 @@ export function PublicToolDetailShell({
 
         <div className="border-border mt-2 border-t pt-4">{children}</div>
       </div>
-    </main>
+    </div>
   );
 }
 

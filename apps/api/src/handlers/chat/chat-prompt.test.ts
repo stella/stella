@@ -2308,6 +2308,7 @@ describe("system prompt tool-reference guard", () => {
   // The sections above are listed by hand; the source holds every section, so
   // one this file never renders cannot name a read that does not exist.
   test("the prompt source names no read a script cannot call", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the reads that every built prompt names, once the module lists all of its sections
     const source = await Bun.file(
       new URL("chat-prompt.ts", import.meta.url),
     ).text();

@@ -84,7 +84,7 @@ export const TeamFilterPopover = ({
   return (
     <div className="flex w-72 flex-col gap-2">
       <section className="flex flex-col gap-1">
-        <p className="text-muted-foreground px-2 text-xs font-medium tracking-tight uppercase">
+        <p className="text-muted-foreground px-2 text-xs font-medium">
           {t("workspaces.filters.team.lead")}
         </p>
         <Button
@@ -114,7 +114,7 @@ export const TeamFilterPopover = ({
       <Separator />
 
       <section className="flex flex-col gap-1">
-        <p className="text-muted-foreground px-2 text-xs font-medium tracking-tight uppercase">
+        <p className="text-muted-foreground px-2 text-xs font-medium">
           {t("common.members")}
         </p>
         <Input
@@ -177,7 +177,7 @@ export const TeamFilterPopover = ({
                       >
                         <span
                           className={cn(
-                            "text-3xs px-1.5 py-0.5 tracking-tight uppercase",
+                            "text-3xs px-1.5 py-0.5",
                             isLeadUser && "text-primary",
                           )}
                         >

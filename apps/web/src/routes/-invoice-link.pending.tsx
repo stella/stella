@@ -17,9 +17,9 @@ import { framePendingView } from "@/routes/-pending-view.logic";
 
 /** The page's column, around the invoice or the reason it did not open. */
 export const InvoiceLinkShell = ({ children }: PropsWithChildren) => (
-  <div className="flex min-h-full flex-1 justify-center px-4 py-10">
+  <main className="flex min-h-full flex-1 justify-center px-4 py-10">
     <div className="w-full max-w-xl">{children}</div>
-  </div>
+  </main>
 );
 
 type InvoiceSummaryShapeProps = {

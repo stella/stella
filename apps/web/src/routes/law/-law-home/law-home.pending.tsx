@@ -67,6 +67,7 @@ export const LawHomeShell = ({
 }: LawHomeShellProps) => (
   <LandingLayout
     placeholder={placeholder}
+    scrolls="page"
     hero={
       <>
         <LandingGreeting icon={<CaseLawIcon className="size-6" />}>
