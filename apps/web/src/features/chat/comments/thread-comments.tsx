@@ -1,4 +1,4 @@
-import { createContext, use, useRef } from "react";
+import { createContext, memo, use, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -55,6 +55,8 @@ type ThreadComments = {
   threadId: string;
 };
 
+const NO_COMMENTS: readonly ThreadComment[] = [];
+
 const ThreadCommentsContext = createContext<ThreadComments | null>(null);
 
 type ThreadCommentsProviderProps = {
@@ -94,7 +96,7 @@ export const ThreadCommentsProvider = ({
     }),
   );
   useQueryViewError(view, "ThreadComments:query");
-  const comments = view.type === "items" ? view.items : [];
+  const comments = view.type === "items" ? view.items : NO_COMMENTS;
 
   // A comment further up brings its page of the chat in.
   const soughtComment = comments.find(({ id }) => id === sought);
@@ -113,7 +115,13 @@ export const ThreadCommentsProvider = ({
     }
   }, [missing, loadOlder]);
 
-  const places = threadCommentPlaces(comments, loaded);
+  // Streaming hands over a new list of the same ids with every chunk. Keyed by
+  // the ids themselves, the places and all that reads them stay as they are.
+  const messageKey = loaded.messageIds.join(" ");
+  const places = threadCommentPlaces(comments, {
+    hasOlder: loaded.hasOlder,
+    messageIds: messageKey.split(" "),
+  });
   const thread: ThreadComments = {
     canComment,
     openOn,
@@ -163,10 +171,10 @@ export const MessageCommentButton = ({ messageId }: { messageId: string }) => {
 /** What people said about one message, with the box to answer in. */
 export const MessageComments = ({ messageId }: { messageId: string }) => {
   const thread = use(ThreadCommentsContext);
-  const comments = thread?.places.onMessage.get(messageId) ?? [];
+  const comments = thread?.places.onMessage.get(messageId);
   if (
     thread === null ||
-    (comments.length === 0 && thread.openOn !== messageId)
+    (comments === undefined && thread.openOn !== messageId)
   ) {
     return null;
   }
@@ -183,17 +191,16 @@ export const MessageComments = ({ messageId }: { messageId: string }) => {
  * What people said about an answer that a retry or an edit has replaced, right
  * after the last message kept before it.
  */
-export const EarlierVersionComments = ({
-  afterMessageId,
-}: {
-  afterMessageId: string;
-}) => {
-  const thread = use(ThreadCommentsContext);
-  const comments = thread?.places.afterMessage.get(afterMessageId);
-  return thread === null || comments === undefined ? null : (
-    <EarlierVersionConversation comments={comments} thread={thread} />
-  );
-};
+export const EarlierVersionComments = memo(
+  ({ afterMessageId }: { afterMessageId: string }) => {
+    const thread = use(ThreadCommentsContext);
+    const comments = thread?.places.afterMessage.get(afterMessageId);
+    return thread === null || comments === undefined ? null : (
+      <EarlierVersionConversation comments={comments} thread={thread} />
+    );
+  },
+);
+EarlierVersionComments.displayName = "EarlierVersionComments";
 
 /** Its authors still edit and delete; a new comment goes on a message. */
 const EarlierVersionConversation = ({
@@ -284,10 +291,8 @@ const CommentList = ({
         <SoughtComment key={comment.id} sought={sought === comment.id}>
           <CommentRow
             comment={comment}
-            onDelete={async () => await remove(comment.id)}
-            onSave={async (content) =>
-              await update({ commentId: comment.id, content })
-            }
+            onDelete={remove}
+            onSave={update}
             people={people}
           />
         </SoughtComment>
@@ -301,19 +306,20 @@ const MessageConversation = ({
   messageId,
   thread,
 }: {
-  comments: readonly ThreadComment[];
+  /** None yet when only the box is open. */
+  comments: readonly ThreadComment[] | undefined;
   messageId: string;
   thread: ThreadComments;
 }) => {
   const { everyone, readerIds, readers } = useThreadPeople(thread);
   return (
     <CommentSection>
-      {comments.length > 0 && (
+      {comments !== undefined && (
         <CommentList comments={comments} people={readers} thread={thread} />
       )}
       {thread.canComment && (
         <NewThreadComment
-          kind={comments.length === 0 ? "first" : "reply"}
+          kind={comments === undefined ? "first" : "reply"}
           messageId={messageId}
           onDone={() => thread.setOpenOn(null)}
           open={thread.openOn === messageId}

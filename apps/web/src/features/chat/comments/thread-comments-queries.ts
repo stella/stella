@@ -13,6 +13,7 @@ import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import {
@@ -41,10 +42,12 @@ const readCommentPage = async (
   signal: AbortSignal,
 ) =>
   unwrapApiResponse(
-    await threadRoutes(threadId).comments.get({
-      query: cursor === null ? {} : { cursor },
-      fetch: { signal },
-    }),
+    await api.chat
+      .threads({ threadId: toSafeId<"chatThread">(threadId) })
+      .comments.get({
+        query: cursor === null ? {} : { cursor },
+        fetch: { signal },
+      }),
   );
 
 export type ThreadComment = Awaited<
@@ -144,16 +147,19 @@ export const useCreateThreadComment = (threadId: string) => {
     scope: { type: "organization" },
     mutationFn: async (
       { content, messageId, shareWith }: NewThreadComment,
-      idempotencyKey: string,
+      replay: IdempotentRequest,
     ) =>
       await invokeAppOnlyWrite("chat.threads.comments.create", async () => {
         const message = { messageId: toSafeId<"chatMessage">(messageId) };
-        const request = { headers: { "Idempotency-Key": idempotencyKey } };
         return unwrapApiResponse(
           shareWith.length === 0
             ? await threadRoutes(threadId)
                 .messages(message)
-                .comments.post(written(content), request)
+                .comments.post(written(content), {
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  },
+                })
             : await threadRoutes(threadId)
                 .shares.messages(message)
                 .comments.post(
@@ -161,14 +167,18 @@ export const useCreateThreadComment = (threadId: string) => {
                     ...written(content),
                     shareWith: shareWith.map((id) => toSafeId<"user">(id)),
                   },
-                  request,
+                  {
+                    headers: {
+                      "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    },
+                  },
                 ),
         );
       }),
   });
   return useIdempotentMutation({
     mutationFn: async (comment: NewThreadComment, replay) =>
-      await create(comment, replay.headers["Idempotency-Key"]),
+      await create(comment, replay),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useCreateThreadComment:failure",

@@ -116,10 +116,8 @@ const TaskCommentRow = ({
   return (
     <CommentRow
       comment={comment}
-      onDelete={async () => await remove(comment.id)}
-      onSave={async (content) =>
-        await update({ commentId: comment.id, content })
-      }
+      onDelete={remove}
+      onSave={update}
       people={people}
     />
   );

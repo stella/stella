@@ -12,9 +12,11 @@ import type { CommentPeople } from "@/components/comments/people-list";
 import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { ReferenceChip } from "@/components/references/reference-chip";
 import { useRelativeTime } from "@/i18n/formatting-context";
+import type { SafeId } from "@/lib/safe-id";
 
 /** A written comment, as every place that shows people's comments reads it. */
-export type WrittenComment = CommentContent & {
+type WrittenComment = CommentContent & {
+  id: SafeId<"comment">;
   authorId: string | null;
   authorImage: string | null;
   /** Null once the author's account is gone. */
@@ -28,9 +30,12 @@ type CommentRowProps = {
   comment: WrittenComment;
   /** Whom an edit of it can name. */
   people: CommentPeople;
-  onSave: (content: CommentContent) => Promise<Result<void, unknown>>;
+  onSave: (edit: {
+    commentId: SafeId<"comment">;
+    content: CommentContent;
+  }) => Promise<Result<void, unknown>>;
   /** Rejects when it was not deleted; the confirmation then says so. */
-  onDelete: () => Promise<unknown>;
+  onDelete: (commentId: SafeId<"comment">) => Promise<unknown>;
 };
 
 /** One comment, with editing and deleting for whoever wrote it. */
@@ -45,14 +50,14 @@ export const CommentRow = ({
   const [state, setState] = useState<"shown" | "editing" | "deleting">("shown");
   const time = relativeTime(comment.createdAt);
   const save = async (content: CommentContent) => {
-    const saved = await onSave(content);
+    const saved = await onSave({ commentId: comment.id, content });
     if (Result.isOk(saved)) {
       setState("shown");
     }
     return saved;
   };
   const confirmDelete = async () => {
-    await onDelete();
+    await onDelete(comment.id);
     return "done" as const;
   };
 

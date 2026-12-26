@@ -211,7 +211,8 @@ const chatServer = (items: readonly unknown[]) => {
   return { answer, writes };
 };
 
-const button = (name: string) => screen.findByRole("button", { name });
+const button = async (name: string) =>
+  await screen.findByRole("button", { name });
 
 /** Puts words in the open box as its editor would hold them typed. */
 const fill = async (content: CommentContent) => {
