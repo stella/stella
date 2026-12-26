@@ -17,6 +17,7 @@ const SNAPSHOT: MailSnapshot = {
   bodyText: "Can you review the agreement?",
   cc: [],
   conversationId: null,
+  draftKind: "reply",
   fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: null,
@@ -84,7 +85,7 @@ describe("createAssistTurns", () => {
       prompt: "Is there a deadline?",
     });
     expect(sent).toHaveLength(2);
-    expect(turns().map((turn) => turn.kind)).toEqual(["answer", "summary"]);
+    expect(turns().map((turn) => turn.kind)).toEqual(["summary", "answer"]);
   });
 
   test("releases a request that failed, so it can be sent again", async () => {

@@ -89,6 +89,27 @@ describe("PostgreSQL shared-table DDL isolation", () => {
     expect(paths.has(ordinary)).toBe(false);
   });
 
+  test.each([
+    'import { guardPostgresSuiteSeeding } from "@/api/tests/helpers/corpus-projection-seeding-guard-postgres";',
+    'import { insertProjectedFixtureDecisions } from "../tests/helpers/corpus-projection-seeding-guard-postgres.ts";',
+  ])("isolates a suite that loads the seeding guard: %s", (source) => {
+    const suite = "src/db/projected.postgres.test.ts";
+    const paths = exclusivePostgresTests(
+      new Map([[suite, source]]),
+      SHARED_TABLES,
+    );
+    expect(paths.has(suite)).toBe(true);
+  });
+
+  test("isolates a committed suite that installs the seeding guard", async () => {
+    const suite = "src/lib/case-law/reread-store.postgres.test.ts";
+    const { exclusivePaths } = await classifyPostgresTestIsolation(
+      path.resolve(import.meta.dir, ".."),
+      [suite],
+    );
+    expect(exclusivePaths.has(suite)).toBe(true);
+  });
+
   test("identifies each shared target in a multi-statement suite", () => {
     expect(
       sharedTableDdlTargets(

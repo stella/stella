@@ -100,6 +100,7 @@ const listNotifications = createSafeRootHandler(
             metadata: notifications.metadata,
             entityType: notifications.entityType,
             entityId: notifications.entityId,
+            documentComment: notifications.documentComment,
             workspaceId: notifications.workspaceId,
             readAt: notifications.readAt,
             createdAt: notifications.createdAt,
