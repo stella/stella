@@ -32,12 +32,28 @@ const typeScriptSourceOf = (originModulePath, moduleName) => {
     : undefined;
 };
 
-config.resolver.resolveRequest = (context, moduleName, platform) =>
-  context.resolveRequest(
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // A separate Metro process for the simulator journey. Keep normal clients
+  // and every release bundle on the real transport.
+  if (
+    context.dev &&
+    platform === "ios" &&
+    process.env.EXPO_PUBLIC_STELLA_DRAFT_PORT &&
+    moduleName === "@/state/chat-stream" &&
+    context.originModulePath ===
+      path.join(__dirname, "src/components/use-chat-turn.ts")
+  ) {
+    return {
+      type: "sourceFile",
+      filePath: path.join(__dirname, "src/test-support/share-journey.ts"),
+    };
+  }
+  return context.resolveRequest(
     context,
     typeScriptSourceOf(context.originModulePath, moduleName) ?? moduleName,
     platform,
   );
+};
 
 // The document viewer bundles the faces folio lays documents out in
 // (src/components/document-viewer/folio-fonts.gen.ts) from @stll/folio-fonts.

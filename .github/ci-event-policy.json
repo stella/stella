@@ -8,6 +8,7 @@
     "mobile-fingerprint-check.yml/fingerprint": "pr-fast",
     "mobile-fingerprint-check.yml/fingerprint-macos": "pr-fast",
     "mobile-fingerprint-check.yml/label": "pr-fast",
+    "mobile-share-journey.yml/share": "pr-fast",
     "railway-smoke.yml/smoke": "main",
     "autofix.yml/regenerate-requested-files": "main",
     "autofix.yml/dependabot-docker-autofix": "pr-fast",
