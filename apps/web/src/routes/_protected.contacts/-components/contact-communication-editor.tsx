@@ -20,8 +20,13 @@ import {
 import type { LucideIcon } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
+import { usePracticeJurisdictions } from "@/hooks/use-practice-jurisdictions";
 import { normalizeOptionalArray, optionalArray } from "@/lib/arrays";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  countryFeatureOffered,
+  DATA_BOX_COUNTRIES,
+} from "@/lib/organization/country-feature.logic";
 import { AddContactMethodForm } from "@/routes/_protected.contacts/-components/add-contact-method-form";
 import { useContactPatch } from "@/routes/_protected.contacts/-components/contact-caches";
 import {
@@ -56,6 +61,12 @@ export const ContactCommunicationEditor = ({
   const phones = optionalArray(contact.phones);
   const metadata = getContactMetadata(contact);
   const dataBoxes = normalizeOptionalArray(metadata.dataBoxes);
+  const practice = usePracticeJurisdictions();
+  const dataBoxOffered = countryFeatureOffered({
+    countries: DATA_BOX_COUNTRIES,
+    practice,
+    records: dataBoxes.length > 0 ? "some" : "none",
+  });
 
   const addEmail = () => {
     const address = emailDraft.trim();
@@ -259,10 +270,12 @@ export const ContactCommunicationEditor = ({
                 <PhoneIcon />
                 {t("contacts.columns.phone")}
               </MenuItem>
-              <MenuItem onClick={() => setAdding("dataBox")}>
-                <InboxIcon />
-                {t("contacts.communication.dataBoxPlaceholder")}
-              </MenuItem>
+              {dataBoxOffered && (
+                <MenuItem onClick={() => setAdding("dataBox")}>
+                  <InboxIcon />
+                  {t("contacts.communication.dataBoxPlaceholder")}
+                </MenuItem>
+              )}
             </MenuPopup>
           </Menu>
         ) : undefined

@@ -6,9 +6,11 @@ import { SettingsRow } from "@stll/ui/settings";
 
 import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
-import type { CountryCode } from "@/lib/jurisdictions";
 import { cachedPracticeJurisdictions } from "@/lib/organization/cached-permissions.logic";
-import { countryFeatureOffered } from "@/lib/organization/country-feature.logic";
+import {
+  countryFeatureOffered,
+  DATA_BOX_COUNTRIES,
+} from "@/lib/organization/country-feature.logic";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
@@ -18,11 +20,6 @@ import { SettingsSectionPending } from "@/routes/_protected.settings/-components
  * row with its controls' faces (every member who reaches the page may edit
  * the boxes). The boxes themselves join above it once they are read.
  */
-
-/** The countries whose authorities and courts write to a data box. */
-export const DATA_BOX_COUNTRIES = [
-  "CZ",
-] as const satisfies readonly CountryCode[];
 
 /** The data boxes' section, in both phases. */
 export const OrganizationDataBoxesSectionFrame = ({
