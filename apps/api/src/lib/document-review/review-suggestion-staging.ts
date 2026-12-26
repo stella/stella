@@ -26,6 +26,10 @@ import type { DocxSuggestionSeverity } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type {
+  GroundedReviewFix,
+  StoredReviewFix,
+} from "@/api/lib/document-review/contract";
 import {
   DOCUMENT_REVIEW_DECISION,
   DOCUMENT_REVIEW_FINDINGS_PER_RUN_MAX,
@@ -35,7 +39,6 @@ import {
   lockDocxSuggestionPendingCapacity,
 } from "@/api/lib/docx/suggestion-pending-capacity";
 import { validateDocxSuggestionOperations } from "@/api/lib/folio-operation-validation";
-import type { GroundedReviewFix } from "@/api/lib/grounded-review-fix";
 import type { PositionSeverity } from "@/api/lib/workflow/playbook-positions";
 
 /**
@@ -101,7 +104,7 @@ export class RefusedReviewFixError extends TaggedError(
   message: string;
 }> {}
 
-const refusedFix = (fix: GroundedReviewFix) =>
+const refusedFix = (fix: StoredReviewFix) =>
   Result.err(
     new RefusedReviewFixError({
       message: `A derived ${fix.kind} fix is not a valid folio operation`,
@@ -110,7 +113,13 @@ const refusedFix = (fix: GroundedReviewFix) =>
 
 // The unique finding link and pending capacity both count decisions. Keep
 // every change for one finding in one row, even across a capacity boundary.
-const reviewPayload = (fix: GroundedReviewFix, id: string) => {
+const reviewPayload = (fix: StoredReviewFix, id: string) => {
+  // Recorded without the content it replaces, which nothing here can recover:
+  // hashing the paragraph as it is now would vouch for a text the review never
+  // read.
+  if (fix.kind === "replaceBlock" && fix.blockContentHash === undefined) {
+    return refusedFix(fix);
+  }
   if (fix.kind === "replaceParagraphs") {
     const operations = validateDocxSuggestionOperations(
       fix.replacements.map(({ blockId, find, replace }, index) => ({
@@ -213,7 +222,7 @@ export const stageReviewFixSuggestions = async ({
     findingId: SafeId<"documentReviewFinding">;
     severity: PositionSeverity;
     issue: string;
-    fix: GroundedReviewFix;
+    fix: StoredReviewFix;
   }[] = [];
 
   for (const row of findings) {
@@ -221,13 +230,10 @@ export const stageReviewFixSuggestions = async ({
     if (fix === null) {
       continue;
     }
-    // Older runs could store a whole clause against just the first citation, or
-    // without the content it replaces, which nothing here can recover: hashing
-    // the paragraph as it is now would vouch for a text the review never read.
+    // Older runs could store a whole clause against just the first citation.
     if (
       fix.kind === "replaceBlock" &&
-      (fix.blockContentHash === undefined ||
-        citations.some(({ blockId }) => blockId !== fix.blockId))
+      citations.some(({ blockId }) => blockId !== fix.blockId)
     ) {
       continue;
     }

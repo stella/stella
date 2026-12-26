@@ -9,7 +9,10 @@ import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
-import type { ReviewPerspective } from "@/api/lib/document-review/contract";
+import type {
+  ReviewFixAnchor,
+  ReviewPerspective,
+} from "@/api/lib/document-review/contract";
 import {
   gradeReferencePositions,
   REFERENCE_GRADE_BATCH_SIZE,

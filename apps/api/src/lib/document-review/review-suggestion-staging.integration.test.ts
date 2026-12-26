@@ -522,6 +522,7 @@ describe("review fixes staged as folio suggestions", () => {
       type: "completed",
       committed: 1,
       staged: 0,
+      refused: [{ _tag: "RefusedReviewFixError" }],
     });
     expect(await suggestionsFor(findingId)).toHaveLength(0);
   });

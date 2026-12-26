@@ -294,6 +294,12 @@ export const reportFinalizedReviewRun = (
       fields(finalized.skippedForUnreadableReference),
     );
   }
+  if (finalized.refused.length > 0) {
+    logger.warn(
+      "document_review_run.fixes_unstaged_refused",
+      fields(finalized.refused.length),
+    );
+  }
   for (const error of finalized.refused) {
     captureError(
       error,

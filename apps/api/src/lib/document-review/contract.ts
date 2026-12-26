@@ -142,3 +142,9 @@ export type StoredReviewFix =
       text: string;
       blockContentHash?: never;
     };
+
+/** A fix as a reader of the review sees it. The hash guarding a whole-paragraph
+ *  fix belongs to the staged suggestion and says nothing to a reader. */
+export type ReaderReviewFix =
+  | Exclude<GroundedReviewFix, { kind: "replaceBlock" }>
+  | { kind: "replaceBlock"; blockId: string; text: string };
