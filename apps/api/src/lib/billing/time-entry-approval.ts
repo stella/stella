@@ -383,7 +383,6 @@ export const approveTimeEntryBatch = async ({
             returnedAt: null,
             returnedByUserId: null,
             returnComment: null,
-            updatedAt: now,
           },
         },
         recordTransitionAuditEvent: auditReviewMoves(
@@ -515,7 +514,6 @@ export const returnTimeEntryBatch = async ({
             returnedAt: now,
             returnedByUserId: currentUserId,
             returnComment: comment,
-            updatedAt: now,
           },
         },
         recordTransitionAuditEvent: auditReviewMoves(

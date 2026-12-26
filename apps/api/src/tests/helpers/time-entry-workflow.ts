@@ -124,10 +124,7 @@ const seedTimeEntries = async ({
     id: typeof entryId,
     status: typeof timeEntries.$inferInsert.status,
   ) => {
-    await db
-      .update(timeEntries)
-      .set({ status, updatedAt: new Date() })
-      .where(eq(timeEntries.id, id));
+    await db.update(timeEntries).set({ status }).where(eq(timeEntries.id, id));
   };
   return {
     versionOf,

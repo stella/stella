@@ -122,7 +122,9 @@ const PersonSection = ({
   const rows = person.days.flatMap((day) => day.rows);
   // Checked entries narrow the approval; with none checked it covers them all.
   const selected = review.selectedOf(rows);
-  const target = selected.length > 0 ? selected : rows;
+  // One checked and changed since still narrows it: never the whole list then.
+  const narrowed = review.hasChoice(rows);
+  const target = narrowed ? selected : rows;
   return (
     <TimeApprovalPerson label={person.timekeeperName ?? undefined}>
       <TimeApprovalPersonHeader
@@ -147,11 +149,13 @@ const PersonSection = ({
           <>
             <ReturnSelected review={review} selected={selected} />
             <Button
+              disabled={target.length === 0}
+              disabledReason={t("billing.quickEntry.changed")}
               loading={target.some(({ id }) => review.isPending(id))}
               onClick={() => review.approve(target)}
               size="sm"
             >
-              {selected.length > 0
+              {narrowed
                 ? t("billing.approval.approveSelected", {
                     count: selected.length,
                   })

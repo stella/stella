@@ -10,6 +10,7 @@ import { visitCursorPages } from "@/lib/infinite-query";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   fetchTimeEntries,
+  fetchTimeEntry,
   fetchTimeEntrySuggestions,
   fetchTimeEntrySummary,
 } from "@/lib/workspaces/time-entries-api";
@@ -240,6 +241,20 @@ export const timeEntriesOptions = (
         });
         return items;
       },
+    }),
+    {
+      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
+
+/** One entry, wherever its date went; null once it is gone from the matter. */
+export const timeEntryOptions = (workspaceId: string, id: string) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: timeEntriesKeys.byId(workspaceId, id),
+      queryFn: async ({ signal }) =>
+        await fetchTimeEntry({ workspaceId, id, signal }),
     }),
     {
       resources: [RESOURCE_TYPE.TIME_ENTRY],

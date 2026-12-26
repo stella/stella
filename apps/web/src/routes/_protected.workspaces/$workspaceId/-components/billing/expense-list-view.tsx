@@ -16,7 +16,7 @@ import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { isVersionConflict } from "@/lib/errors/api";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { isNonEmptyPatch } from "@/lib/mutation-command";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
@@ -46,17 +46,20 @@ type Expense = Awaited<
 >[number];
 
 type EditedExpense = {
-  /** As it was when the form opened: a live update must not look edited. */
+  /** As last read for the form: a live update must not look edited. */
   opened: Expense;
   /** What the person had changed when the expense was read again. */
   kept?: Partial<ExpenseFormValues>;
+  /** What someone else has changed since the form first opened. */
+  stored?: Partial<ExpenseFormValues>;
+  /** Approved or deleted meanwhile: only what was typed is left. */
+  closed?: boolean;
 };
 
 const formValuesOf = (expense: Expense): ExpenseFormValues => ({
   matterId: expense.matterId ?? "",
   dateIncurred: expense.dateIncurred,
-  amount: expense.amount,
-  currency: expense.currency,
+  money: { amount: expense.amount, currency: expense.currency },
   category: expense.category,
   description: expense.description,
   billable: expense.billable,
@@ -136,6 +139,52 @@ export const ExpenseListView = ({
     });
   };
 
+  /** The draft as stored now, wherever it went; undefined once it is none. */
+  const readDraft = async (id: string) =>
+    queryClient
+      .getQueryData(listOptions.queryKey)
+      ?.find((expense) => expense.id === id) ??
+    // Outside the shown days, or on another work item.
+    (
+      await queryClient.fetchQuery({
+        ...expensesOptions(grant, {
+          workspaceId,
+          filters: { status: BILLING_STATUS.DRAFT },
+        }),
+        staleTime: 0,
+      })
+    ).find((expense) => expense.id === id);
+
+  /** The expense changed under the form: its new values, and what was typed. */
+  const reopenEdit = async (
+    edited: EditedExpense,
+    values: ExpenseFormValues,
+  ) => {
+    const read = await Result.tryPromise({
+      try: async () => await readDraft(edited.opened.id),
+      catch: (error: unknown): unknown => error,
+    });
+    if (!owner.isCurrent()) {
+      return;
+    }
+    if (Result.isError(read)) {
+      notifyUserError(read.error, t("billing.failedToSave"));
+      return;
+    }
+    const current = read.value;
+    if (current?.status !== BILLING_STATUS.DRAFT) {
+      setEditing({ ...edited, closed: true });
+      return;
+    }
+    const before = formValuesOf(edited.opened);
+    const now = formValuesOf(current);
+    setEditing({
+      opened: current,
+      kept: changedExpenseValues(before, values),
+      stored: { ...edited.stored, ...changedExpenseValues(before, now) },
+    });
+  };
+
   const handleEdit = async (values: ExpenseFormValues) => {
     if (editing === null || !owner.isCurrent()) {
       return;
@@ -170,14 +219,7 @@ export const ExpenseListView = ({
         setEditing(null);
       } else if (conflict) {
         // The refusal read the list again; the form goes on from there.
-        const current = queryClient
-          .getQueryData(listOptions.queryKey)
-          ?.find(({ id }) => id === opened.id);
-        setEditing(
-          current?.status === BILLING_STATUS.DRAFT
-            ? { opened: current, kept: changed }
-            : null,
-        );
+        await reopenEdit(editing, values);
       }
     });
   };
@@ -267,6 +309,12 @@ export const ExpenseListView = ({
                 }
                 defaultValues={formValuesOf(editing.opened)}
                 editedValues={editing.kept}
+                storedValues={editing.stored}
+                refusal={
+                  editing.closed === true
+                    ? t("billing.quickEntry.noLongerDraft")
+                    : undefined
+                }
                 key={editing.opened.updatedAt}
                 busy={save.pending}
                 onCancel={() => setEditing(null)}

@@ -14,9 +14,9 @@ export const changedExpenseValues = (
   ...(submitted.dateIncurred !== opened.dateIncurred && {
     dateIncurred: submitted.dateIncurred,
   }),
-  ...(submitted.amount !== opened.amount && { amount: submitted.amount }),
-  ...(submitted.currency !== opened.currency && {
-    currency: submitted.currency,
+  ...((submitted.money.amount !== opened.money.amount ||
+    submitted.money.currency !== opened.money.currency) && {
+    money: submitted.money,
   }),
   ...(submitted.category !== opened.category && {
     category: submitted.category,

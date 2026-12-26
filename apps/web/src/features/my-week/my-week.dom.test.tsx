@@ -34,6 +34,7 @@ const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { draftTimeEntry } = await import("@/__fixtures__/time-entry-forms");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
@@ -70,6 +71,9 @@ const SUPPLY_MATTER = {
 // the current week.
 const WEEK = weekOf(Temporal.Now.plainDateISO("UTC").toString());
 const MONDAY = WEEK.start;
+const LAST_WEEK = Temporal.PlainDate.from(MONDAY)
+  .subtract({ days: 1 })
+  .toString();
 
 const findEnabledAction = async (name: string) =>
   await waitFor(() => {
@@ -182,6 +186,24 @@ const rateRefusal = () =>
     },
     { status: 400 },
   );
+
+/** One entry of a matter, as its own route answers. */
+const readOne = (entries: readonly MyTimeEntry[], path: string) => {
+  const [, matterId, id] =
+    /^\/time-entries\/([^/]+)\/([^/]+)$/u.exec(path) ?? [];
+  const entry = entries.find(
+    (candidate) => candidate.id === id && candidate.workspaceId === matterId,
+  );
+  return entry === undefined
+    ? null
+    : draftTimeEntry({
+        id: entry.id,
+        dateWorked: entry.dateWorked,
+        durationMinutes: entry.durationMinutes,
+        narrative: entry.narrative,
+        updatedAt: entry.updatedAt,
+      });
+};
 
 const serveWeek = ({
   entries,
@@ -511,6 +533,10 @@ const serveWeek = ({
           return rateRefusal();
         }
         return writeResponse(decide(decision[1], body));
+      }
+      const one = readOne(entries, path);
+      if (request.method === "GET" && one !== null) {
+        return json(one);
       }
       const create = /^\/time-entries\/([^/]+)\/?$/u.exec(path);
       if (request.method === "PUT" && create?.[1] && isRecord(body)) {
@@ -1364,6 +1390,96 @@ describe("my week", () => {
         durationMinutes: 45,
       },
     ]);
+  });
+
+  test.each([
+    { where: "in the week", dateWorked: MONDAY },
+    { where: "outside the week", dateWorked: LAST_WEEK },
+  ])(
+    "minutes changed by both are said before a save replaces them, $where",
+    async ({ dateWorked }) => {
+      const entries = [draftEntry()];
+      serveWeek({ entries, suggestions: [] });
+      mount();
+      const edit = await screen.findByRole("button", {
+        name: `${messages.common.edit}: Review lease schedule`,
+      });
+      await act(async () => {
+        fireEvent.click(edit);
+      });
+      const dialog = await screen.findByRole("dialog");
+      await act(async () => {
+        fireEvent.change(
+          within(dialog).getByLabelText(messages.billing.minutes),
+          { target: { value: "45" } },
+        );
+      });
+      entries[0] = draftEntry({
+        dateWorked,
+        durationMinutes: 120,
+        updatedAt: "2026-10-20T10:00:00.000Z",
+      });
+      await act(async () => {
+        submitCreateForm(dialog);
+      });
+
+      expect(
+        await screen.findByRole("button", {
+          name: messages.billing.quickEntry.useStored,
+          description: "Changed meanwhile to 2 hr",
+        }),
+      ).toBeTruthy();
+      expect(
+        within(screen.getByRole("dialog")).getByLabelText(
+          messages.billing.minutes,
+        ),
+      ).toHaveProperty("value", "45");
+      await act(async () => {
+        submitCreateForm(screen.getByRole("dialog"));
+      });
+      await waitFor(() =>
+        expect(entries.at(0)).toMatchObject({
+          dateWorked,
+          durationMinutes: 45,
+        }),
+      );
+    },
+  );
+
+  test("a draft moved elsewhere meanwhile is not moved back by an edit", async () => {
+    const entries = [draftEntry()];
+    const calls = serveWeek({ entries, suggestions: [] });
+    mount();
+    const edit = await screen.findByRole("button", {
+      name: `${messages.common.edit}: Review lease schedule`,
+    });
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.change(
+        within(dialog).getByLabelText(messages.billing.minutes),
+        { target: { value: "45" } },
+      );
+    });
+    entries[0] = draftEntry({
+      workspaceId: SUPPLY_MATTER.id,
+      workspaceName: SUPPLY_MATTER.name,
+      updatedAt: "2026-10-20T10:00:00.000Z",
+    });
+    await act(async () => {
+      submitCreateForm(dialog);
+    });
+    expect(await screen.findByDisplayValue(SUPPLY_MATTER.name)).toBeTruthy();
+    await act(async () => {
+      submitCreateForm(screen.getByRole("dialog"));
+    });
+    await waitFor(() => expect(entries.at(0)?.durationMinutes).toBe(45));
+    expect(entries.at(0)?.workspaceId).toBe(SUPPLY_MATTER.id);
+    expect(
+      calls.findLast(({ method }) => method === "PATCH")?.body,
+    ).not.toHaveProperty("moveToWorkspaceId");
   });
 
   test("editing a non-billable entry keeps it non-billable", async () => {

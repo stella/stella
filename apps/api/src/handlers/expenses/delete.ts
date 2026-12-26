@@ -168,7 +168,6 @@ const deleteExpense = createSafeHandler(
           .update(expenses)
           .set({
             status: BILLING_STATUS.WRITTEN_OFF,
-            updatedAt: new Date(),
           })
           .where(target)
           .returning({ id: expenses.id, status: expenses.status });

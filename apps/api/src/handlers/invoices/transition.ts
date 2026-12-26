@@ -186,7 +186,6 @@ const releaseCreditedWork = async (
             originalInvoiceId,
             timeEntryIds: work.timeEntryIds,
           },
-          now,
           recordAuditEvent,
         });
   const releasedExpenses =
@@ -195,7 +194,6 @@ const releaseCreditedWork = async (
       : await releaseInvoiceExpenses(tx, {
           invoiceId: originalInvoiceId,
           selection: { type: "credited", expenseIds: work.expenseIds },
-          now,
           recordAuditEvent,
         });
   if (
@@ -240,14 +238,12 @@ const releaseInvoiceEntries = async (
   await releaseInvoiceTimeEntries(tx, {
     matterLocks,
     entries: { type: "invoice" },
-    now,
     recordAuditEvent,
   });
 
   await releaseInvoiceExpenses(tx, {
     invoiceId,
     selection: { type: "invoice" },
-    now,
     recordAuditEvent,
   });
 

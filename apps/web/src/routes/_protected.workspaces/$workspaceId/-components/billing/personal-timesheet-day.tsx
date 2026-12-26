@@ -48,7 +48,7 @@ import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isVersionConflict } from "@/lib/errors/api";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
 import {
   useCreateTimeEntry,
@@ -58,6 +58,7 @@ import {
 } from "@/lib/workspaces/mutations/time-entries";
 import {
   timeEntriesInfiniteOptions,
+  timeEntryOptions,
   timeEntrySuggestionsOptions,
   timeEntrySummaryOptions,
 } from "@/lib/workspaces/queries/time-entries";
@@ -88,6 +89,10 @@ type DayDialog =
       opened: ManualTimeEntryValues;
       /** What the person had changed when the entry was read again. */
       kept?: Partial<ManualTimeEntryValues>;
+      /** What someone else has changed since the form first opened. */
+      stored?: Partial<ManualTimeEntryValues>;
+      /** Handed in or deleted meanwhile: only what was typed is left. */
+      closed?: boolean;
       recorded: RecordedDay;
     }
   | { type: "accept"; suggestion: TimeEntrySuggestion; narrative: string };
@@ -243,22 +248,36 @@ export const PersonalTimesheetDay = ({
   };
 
   /** The entry changed under the form: its new values, and what was typed. */
-  const reopenEdit = (
+  const reopenEdit = async (
     edit: Extract<DayDialog, { type: "edit" }>,
     values: ManualTimeEntryValues,
   ) => {
-    // The refusal read the day again before it reached the form.
-    const current = queryClient
-      .getQueryData(entriesOptions.queryKey)
-      ?.pages.flatMap(({ items }) => items)
-      .find(({ id }) => id === edit.seen.id);
-    if (current?.status !== BILLING_STATUS.DRAFT) {
-      setDialog({ type: "closed" });
+    // By id: the entry may have left the day shown here.
+    const read = await Result.tryPromise({
+      try: async () =>
+        await queryClient.fetchQuery({
+          ...timeEntryOptions(workspaceId, edit.seen.id),
+          staleTime: 0,
+        }),
+      catch: (error: unknown): unknown => error,
+    });
+    if (Result.isError(read)) {
+      notifyUserError(read.error, tBilling("failedToSave"));
       return;
     }
+    const current = read.value;
+    if (current?.status !== BILLING_STATUS.DRAFT) {
+      setDialog({ ...edit, closed: true });
+      return;
+    }
+    const reopened = editDialogOf(current);
     setDialog({
-      ...editDialogOf(current),
+      ...reopened,
       kept: changedTimeEntryValues(edit.opened, values),
+      stored: {
+        ...edit.stored,
+        ...changedTimeEntryValues(edit.opened, reopened.opened),
+      },
     });
     setRevision((count) => count + 1);
   };
@@ -290,7 +309,7 @@ export const PersonalTimesheetDay = ({
         return Result.err(error);
       }
       if (dialog.type === "edit" && isVersionConflict(error)) {
-        reopenEdit(dialog, values);
+        await reopenEdit(dialog, values);
         return undefined;
       }
       if (isPanic(error)) {
@@ -513,6 +532,12 @@ export const PersonalTimesheetDay = ({
               dateLocked={dialog.type === "accept"}
               defaultValues={formDefaults}
               editedValues={dialog.type === "edit" ? dialog.kept : undefined}
+              storedValues={dialog.type === "edit" ? dialog.stored : undefined}
+              refusal={
+                dialog.type === "edit" && dialog.closed === true
+                  ? tBilling("quickEntry.noLongerDraft")
+                  : undefined
+              }
               key={revision}
               onCancel={() => setDialog({ type: "closed" })}
               onSubmit={submitOnce}

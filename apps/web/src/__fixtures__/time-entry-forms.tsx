@@ -107,11 +107,27 @@ export const serveTimeEntries = ({
         items: [],
       });
     }
+    const one = /^\/time-entries\/[^/]+\/([^/]+)$/u.exec(path)?.[1];
+    if (request.method === "GET" && one !== undefined) {
+      const entry = entries.find(({ id }) => id === one);
+      return entry === undefined
+        ? Response.json({ code: "not_found" }, { status: 404 })
+        : Response.json(entry);
+    }
     if (!/^\/time-entries\/[^/]+\/?$/u.test(path)) {
       return Response.json({ code: "not_found" }, { status: 404 });
     }
     if (request.method === "GET") {
-      return Response.json({ items: entries, limit: 100, nextCursor: null });
+      const query = new URL(request.url).searchParams;
+      const from = query.get("dateFrom") ?? "";
+      const to = query.get("dateTo") ?? "9999-12-31";
+      return Response.json({
+        items: entries.filter(
+          ({ dateWorked }) => dateWorked >= from && dateWorked <= to,
+        ),
+        limit: 100,
+        nextCursor: null,
+      });
     }
     const body = v.parse(WRITE_BODY, await request.json());
     writes.push({ method: request.method, body });

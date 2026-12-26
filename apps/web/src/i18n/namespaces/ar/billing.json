@@ -443,6 +443,7 @@
       "lockedThroughLimit": "الوقت مقفل حتى {date} ضمنًا. اختر تاريخًا لاحقًا.",
       "minimumUnit": "يُقرَّب الوقت لأعلى إلى الحد الأدنى لوحدة الفوترة.",
       "narrativeRequired": "أضف وصفًا قبل حفظ الوقت.",
+      "noLongerDraft": "لم يعد بالإمكان تغيير هذا القيد. ما كتبته باقٍ هنا لنسخه.",
       "outsideEditWindow": "هذا التاريخ خارج مهلة التعديل. اطلب من مسؤول إجراء التغيير.",
       "periodLocked": "هذا الشهر مقفل.",
       "positiveDurationRequired": "أدخل مدة أكبر من صفر.",
@@ -451,6 +452,8 @@
       "recordedOutsideWindow": "مضى على هذا القيد أكثر من {days, plural, zero {# يوم} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}، لذا لا يمكنك تعديله أو نقله إلى يوم آخر. اطلب ذلك من مسؤول.",
       "saveAndAddExpense": "حفظ وإضافة مصروف",
       "saveAndNew": "حفظ وإضافة إدخال آخر",
+      "storedNow": "تغيّرت القيمة في هذه الأثناء إلى <bdi>{value}</bdi>",
+      "useStored": "استخدام هذه القيمة",
       "viewDay": "عرض اليوم"
     },
     "rates": {

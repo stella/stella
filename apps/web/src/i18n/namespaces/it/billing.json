@@ -443,6 +443,7 @@
       "lockedThroughLimit": "Il tempo è bloccato (ultimo giorno bloccato: {date}). Scegli una data successiva.",
       "minimumUnit": "Il tempo viene arrotondato per eccesso all’unità minima di fatturazione.",
       "narrativeRequired": "Aggiungi una descrizione prima di salvare il tempo.",
+      "noLongerDraft": "Questa registrazione non può più essere modificata. Ciò che hai scritto resta qui da copiare.",
       "outsideEditWindow": "Questa data è fuori dalla finestra di modifica. Chiedi a un amministratore di apportare la modifica.",
       "periodLocked": "Questo mese è bloccato.",
       "positiveDurationRequired": "Inserisci una durata maggiore di zero.",
@@ -451,6 +452,8 @@
       "recordedOutsideWindow": "Questa registrazione risale a più di {days, plural, one {# giorno} many {# giorni} other {# giorni}} fa, quindi non puoi modificarla né spostarla a un altro giorno. Chiedi a un amministratore di farlo.",
       "saveAndAddExpense": "Salva e aggiungi spesa",
       "saveAndNew": "Salva e aggiungi un’altra",
+      "storedNow": "Modificato nel frattempo: <bdi>{value}</bdi>",
+      "useStored": "Usa questo valore",
       "viewDay": "Vedi giornata"
     },
     "rates": {

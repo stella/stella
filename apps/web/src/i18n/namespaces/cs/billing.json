@@ -443,6 +443,7 @@
       "lockedThroughLimit": "Čas je uzamčený do {date} včetně. Vyberte pozdější datum.",
       "minimumUnit": "Čas se zaokrouhluje nahoru na minimální účtovací jednotku.",
       "narrativeRequired": "Před uložením času přidejte popis.",
+      "noLongerDraft": "Tento záznam už nelze změnit. Co jste napsali, tu zůstává ke zkopírování.",
       "outsideEditWindow": "Toto datum je mimo lhůtu pro úpravy. O změnu požádejte správce.",
       "periodLocked": "Tento měsíc je uzamčený.",
       "positiveDurationRequired": "Zadejte délku větší než nula.",
@@ -451,6 +452,8 @@
       "recordedOutsideWindow": "Záznam je starší než {days, plural, one {# den} few {# dny} many {# dne} other {# dní}}, proto ho nemůžete upravit ani přesunout na jiný den. Požádejte o to správce.",
       "saveAndAddExpense": "Uložit a přidat výdaj",
       "saveAndNew": "Uložit a přidat další",
+      "storedNow": "Mezitím změněno: <bdi>{value}</bdi>",
+      "useStored": "Převzít",
       "viewDay": "Zobrazit den"
     },
     "rates": {

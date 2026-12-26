@@ -443,6 +443,7 @@
       "lockedThroughLimit": "El tiempo está bloqueado hasta el {date} inclusive. Elige una fecha posterior.",
       "minimumUnit": "El tiempo se redondea hacia arriba a la unidad mínima de facturación.",
       "narrativeRequired": "Añade una descripción antes de guardar el tiempo.",
+      "noLongerDraft": "Este registro ya no se puede modificar. Lo que has escrito sigue aquí para copiarlo.",
       "outsideEditWindow": "Esta fecha queda fuera del plazo de edición. Pide a un administrador que haga el cambio.",
       "periodLocked": "Este mes está bloqueado.",
       "positiveDurationRequired": "Introduzca una duración mayor que cero.",
@@ -451,6 +452,8 @@
       "recordedOutsideWindow": "Este registro tiene más de {days, plural, one {# día} many {# días} other {# días}}, por lo que no puedes modificarlo ni moverlo a otro día. Pide a un administrador que lo haga.",
       "saveAndAddExpense": "Guardar y añadir gasto",
       "saveAndNew": "Guardar y añadir otra entrada",
+      "storedNow": "Cambiado entretanto a <bdi>{value}</bdi>",
+      "useStored": "Usar este valor",
       "viewDay": "Ver día"
     },
     "rates": {

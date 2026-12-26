@@ -387,7 +387,6 @@ export const updateTimeEntryHandler = async function* ({
           currency: resolvedRateUpdate.currency,
         }
       : {}),
-    updatedAt: new Date(),
   };
 
   const updated = yield* Result.await(

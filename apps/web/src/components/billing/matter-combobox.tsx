@@ -9,6 +9,8 @@ import {
   ComboboxPopup,
 } from "@stll/ui/combobox";
 
+import { StoredNow } from "@/components/billing/stored-now";
+import type { StoredChange } from "@/components/billing/stored-now.logic";
 import type { useBlockingSubmission } from "@/components/blocking-form";
 import { entitySummariesOptions } from "@/lib/workspaces/queries/entities";
 
@@ -18,6 +20,8 @@ type MatterComboboxProps = {
   placeholder?: string;
   popup?: ReturnType<ReturnType<typeof useBlockingSubmission>["picker"]>;
   onChange: (matterId: string) => void;
+  /** The work item someone else stored while this one was picked. */
+  stored?: StoredChange | undefined;
   /** Names the field where no FieldLabel does. */
   "aria-label"?: string;
 };
@@ -28,6 +32,7 @@ export const MatterCombobox = ({
   onChange,
   placeholder,
   popup,
+  stored,
   "aria-label": ariaLabel,
 }: MatterComboboxProps) => {
   const t = useTranslations();
@@ -38,30 +43,42 @@ export const MatterCombobox = ({
   );
 
   return (
-    <Combobox
-      {...popup}
-      onValueChange={(val) => {
-        if (val) {
-          onChange(val);
+    <>
+      <Combobox
+        {...popup}
+        onValueChange={(val) => {
+          if (val) {
+            onChange(val);
+          }
+        }}
+        value={value || null}
+      >
+        <ComboboxInput
+          aria-label={ariaLabel}
+          placeholder={placeholder ?? t("billing.selectMatter")}
+          size="default"
+          triggerLabel={t("common.showOptions")}
+        />
+        <ComboboxPopup>
+          <ComboboxList>
+            {workItems.map((workItem) => (
+              <ComboboxItem key={workItem.id} value={workItem.id}>
+                {workItem.name}
+              </ComboboxItem>
+            ))}
+          </ComboboxList>
+        </ComboboxPopup>
+      </Combobox>
+      <StoredNow
+        change={
+          stored && {
+            ...stored,
+            text:
+              workItems.find(({ id }) => id === stored.text)?.name ??
+              t("common.unavailable"),
+          }
         }
-      }}
-      value={value || null}
-    >
-      <ComboboxInput
-        aria-label={ariaLabel}
-        placeholder={placeholder ?? t("billing.selectMatter")}
-        size="default"
-        triggerLabel={t("common.showOptions")}
       />
-      <ComboboxPopup>
-        <ComboboxList>
-          {workItems.map((workItem) => (
-            <ComboboxItem key={workItem.id} value={workItem.id}>
-              {workItem.name}
-            </ComboboxItem>
-          ))}
-        </ComboboxList>
-      </ComboboxPopup>
-    </Combobox>
+    </>
   );
 };

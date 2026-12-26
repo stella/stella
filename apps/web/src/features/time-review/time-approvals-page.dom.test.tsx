@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -349,6 +350,72 @@ describe("approving time by person", () => {
         name: "Approve 1 entry",
       }),
     ).toBeTruthy();
+  });
+
+  test("an entry changed after it was checked is unchecked, says so and is not approved", async () => {
+    serveQueue([submitted("adam-1"), submitted("adam-2")]);
+    const client = mount();
+    const checkbox = async () => {
+      const [first] = within(await personSection("Adam Novak")).getAllByRole(
+        "checkbox",
+        {
+          name: messages.billing.approval.selectEntry,
+        },
+      );
+      return first ?? panic("expected a selection checkbox");
+    };
+    const box = await checkbox();
+    await act(async () => {
+      fireEvent.click(box);
+    });
+
+    const calls = serveQueue([
+      submitted("adam-1", {
+        billedMinutes: 480,
+        updatedAt: "2026-10-20T10:00:00.000Z",
+      }),
+      submitted("adam-2"),
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      messages.billing.quickEntry.changed,
+    );
+    expect((await checkbox()).getAttribute("aria-checked")).toBe("false");
+    // The choice stays narrow: the button does not turn to the whole list.
+    const adam = await personSection("Adam Novak");
+    expect(within(adam).queryByRole("button", { name: /Approve all/u })).toBe(
+      null,
+    );
+    await act(async () => {
+      fireEvent.click(
+        within(adam).getByRole("button", { name: /^Approve 0/u }),
+      );
+    });
+    expect(calls.filter(({ method }) => method === "POST")).toEqual([]);
+
+    const again = await checkbox();
+    await act(async () => {
+      fireEvent.click(again);
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(await personSection("Adam Novak")).getByRole("button", {
+          name: "Approve 1 selected entry",
+        }),
+      );
+    });
+    await waitFor(() =>
+      expect(
+        calls.find(({ path }) => path === "/time-entries/approve")?.body,
+      ).toMatchObject({
+        expectedVersions: [
+          { id: "adam-1", updatedAt: "2026-10-20T10:00:00.000Z" },
+        ],
+      }),
+    );
   });
 
   test("a person filter reads that person's entries even when others fill the first page", async () => {

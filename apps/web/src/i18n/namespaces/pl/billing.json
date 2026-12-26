@@ -443,6 +443,7 @@
       "lockedThroughLimit": "Czas jest zablokowany do {date} włącznie. Wybierz późniejszą datę.",
       "minimumUnit": "Czas jest zaokrąglany w górę do minimalnej jednostki rozliczeniowej.",
       "narrativeRequired": "Dodaj opis przed zapisaniem czasu.",
+      "noLongerDraft": "Tego wpisu nie można już zmienić. Wpisana treść pozostaje tutaj do skopiowania.",
       "outsideEditWindow": "Ta data wykracza poza termin edycji. Poproś administratora o wprowadzenie zmiany.",
       "periodLocked": "Ten miesiąc jest zablokowany.",
       "positiveDurationRequired": "Wprowadź czas trwania większy od zera.",
@@ -451,6 +452,8 @@
       "recordedOutsideWindow": "Ten wpis ma więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}, dlatego nie możesz go zmienić ani przenieść na inny dzień. Poproś o to administratora.",
       "saveAndAddExpense": "Zapisz i dodaj wydatek",
       "saveAndNew": "Zapisz i dodaj kolejny wpis",
+      "storedNow": "W międzyczasie zmieniono: <bdi>{value}</bdi>",
+      "useStored": "Użyj tej wartości",
       "viewDay": "Pokaż dzień"
     },
     "rates": {

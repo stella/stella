@@ -21,13 +21,15 @@ import {
   useResourceMutation,
 } from "@/lib/workspace-realtime";
 
+/** Sent together: an amount in minor units belongs to its currency. */
+type ExpenseMoney = { amount: number; currency: string };
+
 type CreateExpenseVars = {
   workspaceId: string;
   matterId: string;
   dateIncurred: string;
   timezoneId: string;
-  amount: number;
-  currency: string;
+  money: ExpenseMoney;
   category: ExpenseCategory;
   description: string;
   invoiceDescription?: string | null;
@@ -45,7 +47,7 @@ export const useCreateExpense = (sharedSubmission?: QueryKey) => {
     mutation: "createExpense",
     queryClient,
     mutationFn: async (
-      { workspaceId, ...body }: CreateExpenseVars,
+      { workspaceId, money, ...body }: CreateExpenseVars,
       request: IdempotentRequest,
     ) => {
       const response = await api
@@ -53,6 +55,7 @@ export const useCreateExpense = (sharedSubmission?: QueryKey) => {
         .put(
           {
             ...body,
+            ...money,
             matterId: toSafeId<"entity">(body.matterId),
           },
           request,
@@ -98,8 +101,7 @@ type UpdateExpenseVars = {
   seen: SeenExpense;
 } & NonEmptyPatch<{
   dateIncurred: string;
-  amount: number;
-  currency: string;
+  money: ExpenseMoney;
   category: ExpenseCategory;
   description: string;
   invoiceDescription: string | null;
@@ -116,11 +118,12 @@ export const useUpdateExpense = () => {
   return useResourceMutation({
     resource: { mutation: "updateExpense" },
     mutationFn: async ({ workspaceId, ...body }: UpdateExpenseVars) => {
-      const { matterId, seen, ...restBody } = body;
+      const { matterId, seen, money, ...restBody } = body;
       const response = await api
         .expenses({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .patch({
           ...restBody,
+          ...money,
           id: toSafeId<"expense">(seen.id),
           expectedUpdatedAt: seen.updatedAt,
           ...(matterId !== undefined && {

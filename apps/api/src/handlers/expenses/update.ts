@@ -277,7 +277,6 @@ const updateExpense = createSafeHandler(
           ]),
           ...(restatedAmount === null ? {} : { amount: restatedAmount }),
           ...(body.amount !== undefined ? { amount: cents(body.amount) } : {}),
-          updatedAt: new Date(),
         };
 
         const [updated] = await tx

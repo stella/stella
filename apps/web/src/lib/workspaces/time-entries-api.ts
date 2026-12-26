@@ -3,6 +3,7 @@ import { BILLING_STATUS } from "@stll/api-contract";
 import {
   parsePolishedTimeEntryNarrativeResponse,
   parseTimeApprovalBatch,
+  parseTimeEntry,
   parseTimeEntryDeleteResponse,
   parseTimeEntryIdResponse,
   parseTimeEntryListPage,
@@ -29,6 +30,7 @@ const timeEntryResponseParsers = {
   decideSuggestion: parseTimeEntrySuggestionDecision,
   delete: parseTimeEntryDeleteResponse,
   list: parseTimeEntryListPage,
+  one: parseTimeEntry,
   polishNarrative: parsePolishedTimeEntryNarrativeResponse,
   return: parseTimeReturnBatch,
   suggestions: parseTimeEntrySuggestionsResponse,
@@ -101,6 +103,26 @@ export const fetchTimeEntries = async ({
       rateAtEntry: entry.rateAtEntry === null ? null : cents(entry.rateAtEntry),
     })),
   };
+};
+
+type FetchTimeEntryOptions = {
+  id: string;
+  signal: AbortSignal;
+  workspaceId: string;
+};
+
+/** One entry of a matter; null once the matter has no such entry to show. */
+export const fetchTimeEntry = async ({
+  id,
+  signal,
+  workspaceId,
+}: FetchTimeEntryOptions) => {
+  const response = await timeEntriesRoute(workspaceId)({ id }).get({
+    fetch: { signal },
+  });
+  return response.error?.status === 404
+    ? null
+    : parseTimeEntryResponse(response, timeEntryResponseParsers.one);
 };
 
 type FetchTimeEntrySummaryOptions = {

@@ -66,6 +66,7 @@ import { queryView, queryViewError } from "@/lib/query-view.logic";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
 import { myTimeEntriesInfiniteOptions } from "@/lib/workspaces/queries/my-time-entries";
 import { myTimeSuggestionsOptions } from "@/lib/workspaces/queries/my-time-suggestions";
+import { timeEntryOptions } from "@/lib/workspaces/queries/time-entries";
 import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 
 type MyWeekProps = {
@@ -86,6 +87,12 @@ type WeekDialog =
       entry: MyTimeEntry;
       /** What the person had changed when the entry was read again. */
       kept?: Partial<ManualTimeEntryValues>;
+      /** What someone else has changed since the form first opened. */
+      stored?: Partial<ManualTimeEntryValues>;
+      /** Where someone else moved the entry while it was moved here. */
+      movedTo?: MatterOption | undefined;
+      /** Handed in or deleted meanwhile: only what was typed is left. */
+      closed?: boolean;
       /** Where a draft goes on save; null when the entry cannot move. */
       matter: MatterOption | null;
     }
@@ -129,6 +136,44 @@ const movableMatterOf = (entry: MyTimeEntry): MatterOption | null =>
         color: null,
       }
     : null;
+
+type EditDialog = Extract<WeekDialog, { type: "edit" }>;
+
+/** The edit of an entry as stored now, with what was typed over it. */
+const reopenedEdit = (
+  edit: EditDialog,
+  current: MyTimeEntry,
+  values: ManualTimeEntryValues,
+): EditDialog => {
+  const movedHere = edit.matter?.id !== edit.entry.workspaceId;
+  const movedThere = current.workspaceId !== edit.entry.workspaceId;
+  return {
+    type: "edit",
+    entry: current,
+    kept: changedTimeEntryValues(edit.entry, values),
+    stored: { ...edit.stored, ...changedTimeEntryValues(edit.entry, current) },
+    matter: movedHere ? edit.matter : movableMatterOf(current),
+    movedTo:
+      movedHere && movedThere
+        ? (movableMatterOf(current) ?? undefined)
+        : edit.movedTo,
+  };
+};
+
+/** What the form needs to know about an entry already recorded. */
+const editFormProps = (dialog: WeekDialog) =>
+  dialog.type === "edit"
+    ? {
+        recordedDay: dialog.entry,
+        editedValues: dialog.kept,
+        storedValues: dialog.stored,
+        activityCode: dialog.entry.activityCode,
+      }
+    : { recordedDay: null, activityCode: null };
+
+/** The matter whose rates price the entry once it is saved. */
+const targetMatterId = (dialog: WeekDialog, matterId: string) =>
+  dialog.type === "edit" ? (dialog.matter?.id ?? matterId) : matterId;
 
 const dialogMatterId = (dialog: WeekDialog) => {
   switch (dialog.type) {
@@ -223,12 +268,35 @@ const useWeekData = ({
       suggestionRange === undefined
         ? undefined
         : pendingCountByDay(suggestionRange.days),
-    /** The entry as last read, for a write refused because it changed. */
-    readEntry: (id: string) =>
-      queryClient
+    /** The entry as stored now, for a write refused because it changed. */
+    readEntry: async (seen: MyTimeEntry) => {
+      const listed = queryClient
         .getQueryData(entriesOptions.queryKey)
         ?.pages.flatMap(({ items }) => items)
-        .find((entry) => entry.id === id),
+        .find((entry) => entry.id === seen.id);
+      if (listed !== undefined || seen.workspaceId === null) {
+        return listed;
+      }
+      // It left the week shown here; its matter still knows it.
+      const entry = await queryClient.fetchQuery({
+        ...timeEntryOptions(seen.workspaceId, seen.id),
+        staleTime: 0,
+      });
+      return entry === null
+        ? undefined
+        : {
+            ...seen,
+            activityCode: entry.activityCode,
+            billable: entry.billable,
+            dateWorked: entry.dateWorked,
+            durationMinutes: entry.durationMinutes,
+            narrative: entry.narrative,
+            narrativeLanguage: entry.narrativeLanguage,
+            status: entry.status,
+            timezoneId: entry.timezoneId,
+            updatedAt: entry.updatedAt,
+          };
+    },
     ready,
     suggestions,
     totals,
@@ -399,21 +467,24 @@ export const MyWeek = ({
   const openCreate = () => setDialog({ type: "create", date, matter: null });
 
   /** The entry changed under the form: its new values, and what was typed. */
-  const reopenEdit = (
-    edit: Extract<WeekDialog, { type: "edit" }>,
+  const reopenEdit = async (
+    edit: EditDialog,
     values: ManualTimeEntryValues,
   ) => {
-    const current = readEntry(edit.entry.id);
-    if (current?.status !== "draft") {
-      setDialog({ type: "closed" });
+    const read = await Result.tryPromise({
+      try: async () => await readEntry(edit.entry),
+      catch: (error: unknown): unknown => error,
+    });
+    if (Result.isError(read)) {
+      notifyUserError(read.error, t("billing.failedToSave"));
       return;
     }
-    setDialog({
-      type: "edit",
-      entry: current,
-      kept: changedTimeEntryValues(edit.entry, values),
-      matter: edit.matter,
-    });
+    const current = read.value;
+    if (current?.status !== "draft") {
+      setDialog({ ...edit, closed: true });
+      return;
+    }
+    setDialog(reopenedEdit(edit, current, values));
     setRevision((count) => count + 1);
   };
 
@@ -452,7 +523,7 @@ export const MyWeek = ({
           return panic("The week dialog could not submit", saved.error);
         }
         if (dialog.type === "edit" && isVersionConflict(saved.error)) {
-          reopenEdit(dialog, values);
+          await reopenEdit(dialog, values);
         }
         // Every time write reports its own failure.
         return Result.ok(undefined);
@@ -608,16 +679,21 @@ export const MyWeek = ({
             )}
             {matterId !== null && (
               <ManualTimeEntryForm
-                recordedDay={dialog.type === "edit" ? dialog.entry : null}
+                {...editFormProps(dialog)}
                 timezoneId={timezoneId}
                 dateLocked={dialog.type === "accept"}
                 defaultValues={dialogDefaults(dialog)}
-                editedValues={dialog.type === "edit" ? dialog.kept : undefined}
+                refusal={
+                  dialog.type === "edit" && dialog.closed === true
+                    ? t("billing.quickEntry.noLongerDraft")
+                    : undefined
+                }
                 key={revision}
                 leading={
                   dialog.type === "edit" && dialog.matter !== null ? (
                     <MoveEntryField
                       currentMatterId={matterId}
+                      movedTo={dialog.movedTo}
                       onChange={(matter) => setDialog({ ...dialog, matter })}
                       organizationId={organizationId}
                       userId={userId}
@@ -628,15 +704,8 @@ export const MyWeek = ({
                 onCancel={() => setDialog({ type: "closed" })}
                 onSubmit={submitDialog}
                 pending={actions.pending || submitGuard.pending}
-                activityCode={
-                  dialog.type === "edit" ? dialog.entry.activityCode : null
-                }
                 userId={userId}
-                workspaceId={
-                  dialog.type === "edit"
-                    ? (dialog.matter?.id ?? matterId)
-                    : matterId
-                }
+                workspaceId={targetMatterId(dialog, matterId)}
               />
             )}
           </DialogPanel>

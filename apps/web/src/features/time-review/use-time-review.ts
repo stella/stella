@@ -109,11 +109,17 @@ export const useTimeReview = () => {
   const pending = usePendingRows();
   const approve = useApproveTimeEntries();
   const returnEntries = useReturnTimeEntries();
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  const t = useTranslations();
+  /** Each checked entry's id, with the version that was on screen. */
+  const [checked, setChecked] = useState<
+    ReadonlyMap<string, TimeEntryReviewTarget["updatedAt"]>
+  >(new Map());
+  const isChecked = ({ id, updatedAt }: TimeEntryReviewTarget) =>
+    checked.has(id) && checked.get(id) === updatedAt;
 
   const uncheck = (ids: readonly string[]) =>
     setChecked((current) => {
-      const next = new Set(current);
+      const next = new Map(current);
       for (const id of ids) {
         next.delete(id);
       }
@@ -186,22 +192,35 @@ export const useTimeReview = () => {
   };
 
   return {
-    errors: itemErrors.errors,
+    /**
+     * What to say beside the entry: why the last action refused it, or that
+     * it changed after it was checked, which unchecked it.
+     */
+    noteOf: (row: TimeEntryReviewTarget) =>
+      itemErrors.errors[row.id] ??
+      (checked.has(row.id) && !isChecked(row) && !pending.has(row.id)
+        ? t("billing.quickEntry.changed")
+        : undefined),
     isPending: pending.has,
-    isChecked: (id: string) => checked.has(id),
-    setChecked: (id: string, value: boolean) =>
+    isChecked,
+    setChecked: ({ id, updatedAt }: TimeEntryReviewTarget, value: boolean) => {
+      itemErrors.show([id], {});
       setChecked((current) => {
-        const next = new Set(current);
+        const next = new Map(current);
         if (value) {
-          next.add(id);
+          next.set(id, updatedAt);
         } else {
           next.delete(id);
         }
         return next;
-      }),
-    /** The checked entries still on screen, in the order given. */
+      });
+    },
+    /** Whether some were picked, even if each has changed since. */
+    hasChoice: (rows: readonly TimeEntryReviewTarget[]) =>
+      rows.some(({ id }) => checked.has(id)),
+    /** The checked entries still on screen as seen, in the order given. */
     selectedOf: <T extends TimeEntryReviewTarget>(rows: readonly T[]) =>
-      rows.filter(({ id }) => checked.has(id)),
+      rows.filter(isChecked),
     approve: (targets: readonly TimeEntryReviewTarget[]) => {
       const requests = inBatches(
         targets,

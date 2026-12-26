@@ -251,7 +251,6 @@ export const deleteTimeEntryHandler = async function* ({
         options: {
           from: [existing.status],
           to: BILLING_STATUS.WRITTEN_OFF,
-          set: { updatedAt: new Date() },
           guard: eq(timeEntries.workspaceId, workspaceId),
         },
         recordTransitionAuditEvent: async (auditTx) => {
