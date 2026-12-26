@@ -55,9 +55,7 @@
     "attachmentReading": "Preparazione…",
     "attachmentUploading": "Caricamento in corso…",
     "background": {
-      "retry": "Riprova",
       "running": "{count, plural, one {# attività in background in esecuzione} many {# attività in background in esecuzione} other {# attività in background in esecuzione}}",
-      "stop": "Ferma",
       "stopFailed": "{count, plural, one {Non è stato possibile interrompere # attività in background} many {Non è stato possibile interrompere # attività in background} other {Non è stato possibile interrompere # attività in background}}",
       "stopping": "{count, plural, one {Interruzione di # attività in background…} many {Interruzione di # attività in background…} other {Interruzione di # attività in background…}}",
       "undelivered": "Il tuo computer si è disconnesso prima di confermare l'interruzione. {count, plural, one {# attività in background potrebbe essere ancora in esecuzione lì.} many {# attività in background potrebbero essere ancora in esecuzione lì.} other {# attività in background potrebbero essere ancora in esecuzione lì.}}"
