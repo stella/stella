@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
@@ -31,11 +32,24 @@ export const ASSIGNEE_WITHOUT_ACCESS_MESSAGE =
  * matter memberships before obligations and assignments.
  */
 class HeldAssignablePeople extends Set<string> {
+  readonly #tx: Transaction;
   readonly workspaceId: SafeId<"workspace">;
 
-  constructor(workspaceId: SafeId<"workspace">, userIds: readonly string[]) {
+  constructor(
+    {
+      tx,
+      workspaceId,
+    }: Pick<LockAssignablePeopleOptions, "tx" | "workspaceId">,
+    userIds: readonly string[],
+  ) {
     super(userIds);
+    this.#tx = tx;
     this.workspaceId = workspaceId;
+  }
+
+  /** The hold ends with its transaction, and so does what it proves. */
+  isHeldIn(tx: Transaction) {
+    return this.#tx === tx;
   }
 }
 
@@ -44,7 +58,7 @@ class HeldAssignablePeople extends Set<string> {
  * `lockAssignablePeople` until the transaction ends. An assignment write asks
  * for it, so none can skip the check or repeat it.
  */
-export type AssignablePeople = Readonly<HeldAssignablePeople>;
+export type AssignablePeople = HeldAssignablePeople;
 
 type LockAssignablePeopleOptions = {
   tx: Transaction;
@@ -69,11 +83,11 @@ export const lockAssignablePeople = async ({
     .for("key share");
   const workspace = workspacesLocked.at(0);
   if (!workspace) {
-    return new HeldAssignablePeople(workspaceId, []);
+    return new HeldAssignablePeople({ tx, workspaceId }, []);
   }
   const uniqueIds = [...new Set(userIds)].toSorted();
   if (uniqueIds.length === 0) {
-    return new HeldAssignablePeople(workspaceId, []);
+    return new HeldAssignablePeople({ tx, workspaceId }, []);
   }
   // Removal from the organization locks only the matters it finds the person
   // in. One they reach by role alone is not among them until this write
@@ -99,7 +113,7 @@ export const lockAssignablePeople = async ({
     )
     .limit(uniqueIds.length);
   return new HeldAssignablePeople(
-    workspaceId,
+    { tx, workspaceId },
     people.map((row) => row.userId),
   );
 };
@@ -169,6 +183,9 @@ export const writeTaskAssignments = async ({
   // audit: skip - createTaskEntityHandler, addAssigneeHandler and moveAssigneeHandler record task events in the same transaction.
   if (assignments.length === 0) {
     return [];
+  }
+  if (!assignable.isHeldIn(tx)) {
+    return panic("Assignable people were checked in another transaction");
   }
   if (assignments.some((row) => !assignable.has(row.userId))) {
     abortTransaction(
