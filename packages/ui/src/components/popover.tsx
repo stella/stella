@@ -1,7 +1,7 @@
 "use client";
 
 import type * as React from "react";
-import type { ComponentProps } from "react";
+import { type ComponentProps, createContext, useContext } from "react";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
@@ -24,7 +24,14 @@ import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
 const PopoverCreateHandle = PopoverPrimitive.createHandle;
 
-const Popover = PopoverPrimitive.Root;
+/** Whether this popover's own surface is already around the content. */
+const PopoverSurfaceContext = createContext(false);
+
+const Popover = <Payload,>(props: PopoverPrimitive.Root.Props<Payload>) => (
+  <PopoverSurfaceContext value={false}>
+    <PopoverPrimitive.Root {...props} />
+  </PopoverSurfaceContext>
+);
 
 const POPOVER_TRIGGER_CLASS_NAME = {
   default: undefined,
@@ -75,7 +82,30 @@ const POPOVER_PADDING = {
 
 type PopoverPadding = keyof typeof POPOVER_PADDING;
 
-const PopoverPopup = ({
+type PopoverPopupProps = PopoverPrimitive.Popup.Props & {
+  padding?: PopoverPadding;
+  side?: PopoverPrimitive.Positioner.Props["side"];
+  align?: PopoverPrimitive.Positioner.Props["align"];
+  sideOffset?: PopoverPrimitive.Positioner.Props["sideOffset"];
+  alignOffset?: PopoverPrimitive.Positioner.Props["alignOffset"];
+  anchor?: PopoverPrimitive.Positioner.Props["anchor"];
+  layer?: OverlayLayer;
+  tooltipStyle?: boolean;
+};
+
+/**
+ * The popover's surface. A popover has one: a second `PopoverPopup` or
+ * `PopoverPanel` inside it adds only its content, because the primitive would
+ * register the popup as its own parent and never finish walking its children.
+ */
+const PopoverPopup = (props: PopoverPopupProps): React.ReactNode =>
+  useContext(PopoverSurfaceContext) ? (
+    props.children
+  ) : (
+    <PopoverSurface {...props} />
+  );
+
+const PopoverSurface = ({
   children,
   className,
   side = "bottom",
@@ -87,16 +117,7 @@ const PopoverPopup = ({
   anchor,
   layer = "default",
   ...props
-}: PopoverPrimitive.Popup.Props & {
-  padding?: PopoverPadding;
-  side?: PopoverPrimitive.Positioner.Props["side"];
-  align?: PopoverPrimitive.Positioner.Props["align"];
-  sideOffset?: PopoverPrimitive.Positioner.Props["sideOffset"];
-  alignOffset?: PopoverPrimitive.Positioner.Props["alignOffset"];
-  anchor?: PopoverPrimitive.Positioner.Props["anchor"];
-  layer?: OverlayLayer;
-  tooltipStyle?: boolean;
-}) => (
+}: PopoverPopupProps) => (
   <PopoverPrimitive.Portal>
     <PopoverPrimitive.Positioner
       align={align}
@@ -136,7 +157,7 @@ const PopoverPopup = ({
           )}
           data-slot="popover-viewport"
         >
-          {children}
+          <PopoverSurfaceContext value>{children}</PopoverSurfaceContext>
         </PopoverPrimitive.Viewport>
       </PopoverPrimitive.Popup>
     </PopoverPrimitive.Positioner>
