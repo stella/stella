@@ -1,5 +1,11 @@
 # @stll/auth-model
 
+## 0.15.0
+
+### Minor Changes
+
+- [#12805](https://github.com/stella/stella/pull/12805) [`82b5ab3`](https://github.com/stella/stella/commit/82b5ab36ce5de7e9da343ba14120080e59f6033a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Align the schema contract version with better-auth 1.7.31; the core and organization schemas are unchanged. `BETTER_AUTH_CONTRACT_VERSION` and `BETTER_AUTH_PARITY_MANIFEST.betterAuthVersion` now carry the literal `"1.7.31"`; no entrypoints are removed.
+
 ## 0.14.2
 
 ### Patch Changes

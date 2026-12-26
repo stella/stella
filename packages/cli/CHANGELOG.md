@@ -1,5 +1,41 @@
 # @stll/cli
 
+## 10.0.0
+
+### Major Changes
+
+- [#12801](https://github.com/stella/stella/pull/12801) [`a6ed0f7`](https://github.com/stella/stella/commit/a6ed0f7200068c329ac0f6458fb76fede20a78b6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability lists items-comments-create` is removed, and with it `lists.items.comments.create.json` from the `./capabilities/*.json` entrypoint. A list item is a task: write its comments with `tasks comments-create`.
+
+### Minor Changes
+
+- [#12816](https://github.com/stella/stella/pull/12816) [`b3e7f15`](https://github.com/stella/stella/commit/b3e7f151d277d68eb0a85ed8872ac298686567f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Time entry and expense commands accept the version the caller read, and refuse a write when the entry changed since.
+
+- [#12727](https://github.com/stella/stella/pull/12727) [`38f1b30`](https://github.com/stella/stella/commit/38f1b303f84fb3117883b6b91b93676fcb302e78) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella chat messages list` says where an empty thread's first turn would run, on the member's computer or in the cloud, following the choice the member made last.
+
+- [#12823](https://github.com/stella/stella/pull/12823) [`044ad3e`](https://github.com/stella/stella/commit/044ad3ef0cfc945ea43266ab076523ef9941c91d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Always-mask terms accept the label "reference number", in the organization list and in a matter's.
+
+- [#12829](https://github.com/stella/stella/pull/12829) [`a380210`](https://github.com/stella/stella/commit/a3802103cd7d9a65d3bcab7cb165fce6e358604d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `tasks assignees-add`, `assignees-move` and `create`, the owner of a governed task, and the person who takes work over from a removed matter member can be anyone who can open the matter, not only people on its team. `tasks people-list` lists them.
+
+- [#12791](https://github.com/stella/stella/pull/12791) [`a816ef0`](https://github.com/stella/stella/commit/a816ef05ec2ef09853fc9f20259a7b4e31b2c512) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Contact updates name the version they were read at: `save_contact` takes `expected_updated_at` with `contact_id`, `contacts.update` takes `expectedUpdatedAt`, and `read_contact` and `save_contact` return `updatedAt`. A contact changed in between is refused and nothing is saved.
+
+- [#12739](https://github.com/stella/stella/pull/12739) [`cac6433`](https://github.com/stella/stella/commit/cac643342ec16ba0c0c1eaf21eee8ebce510561e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability tasks comments-list`, `comments-create`, `comments-update` and `comments-delete` read and write the comments on a task, and `tasks people-list` lists the people a comment can name.
+
+- [#12810](https://github.com/stella/stella/pull/12810) [`75b3b99`](https://github.com/stella/stella/commit/75b3b99ec62b1dcbb87c1365d475153ed90123b8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `preview_template_conditions` reports the reason `at_generation` for a condition that the fill itself decides.
+
+- [#12730](https://github.com/stella/stella/pull/12730) [`8f99d08`](https://github.com/stella/stella/commit/8f99d08c091f1ec7f6a44b4bff17d9c9cf549ad4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `sharepoint.links.create` and `sharepoint.links.push` start a background write and answer with its run; read how it ended with the new `sharepoint.write-runs.get`. `sharepoint.links.push` takes the `versionId` to write.
+
+### Patch Changes
+
+- [#12737](https://github.com/stella/stella/pull/12737) [`d8c81d2`](https://github.com/stella/stella/commit/d8c81d2a33b13f0cef85900e91e5b381a30f2db6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `catalogue.install` as supporting keyed retries in the capability catalog and return the id of the installed skill.
+
+- [#12737](https://github.com/stella/stella/pull/12737) [`d8c81d2`](https://github.com/stella/stella/commit/d8c81d2a33b13f0cef85900e91e5b381a30f2db6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `matters.members.add` as supporting keyed retries in the capability catalog.
+
+- [#12797](https://github.com/stella/stella/pull/12797) [`da28dad`](https://github.com/stella/stella/commit/da28dad9bac1a1d995fc74c312ff5ff99129464f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability tasks comments-create` says that the people on the task and earlier commenters are told of the comment.
+
+- [#12764](https://github.com/stella/stella/pull/12764) [`2d8ac2d`](https://github.com/stella/stella/commit/2d8ac2d1bb90010a89b0d9cde2f4030533435a11) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the MCP client and schema validation dependencies.
+- Updated dependencies [[`624d8ec`](https://github.com/stella/stella/commit/624d8ec97a96b2523273c578ca0522a7741de4d0)]:
+  - @stll/agent-input@0.8.1
+
 ## 9.22.0
 
 ### Minor Changes
