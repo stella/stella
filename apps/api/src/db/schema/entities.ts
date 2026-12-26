@@ -569,8 +569,11 @@ const DESKTOP_EDIT_FILE_TYPE_SQL_VALUES = sql.raw(
 
 /** A person a comment names, before any stored version holds the comment. */
 export type CommentMentionIntent = {
-  /** One request of the author; a comment's number can be used again. */
-  id: string;
+  /**
+   * One request of the author, as a comment's number can be used again. The
+   * mention it brings about is stored under it, so it tells of one comment.
+   */
+  id: SafeId<"documentCommentMention">;
   authorId: SafeId<"user">;
   /** The comment's `w:id` in the document being edited. */
   commentId: number;

@@ -1315,7 +1315,7 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
       const named = (commentId: number) => ({
         authorId: f.userId,
         commentId,
-        id: Bun.randomUUIDv7(),
+        id: createSafeId<"documentCommentMention">(),
         label: "@Bob",
         userId: colleagueId,
         writtenAs: null,

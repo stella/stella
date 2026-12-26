@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { CommentMentionIntent } from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
 import { landedMentions } from "@/api/lib/entities/comments/document-mention-work";
 import { withIntents } from "@/api/lib/entities/comments/document-mentions";
 import { LIMITS } from "@/api/lib/limits";
@@ -11,7 +12,7 @@ const intent = (
   commentId: number,
   overrides: Partial<CommentMentionIntent> = {},
 ): CommentMentionIntent => ({
-  id: Bun.randomUUIDv7(),
+  id: createSafeId<"documentCommentMention">(),
   authorId,
   commentId,
   label: "@Bob",

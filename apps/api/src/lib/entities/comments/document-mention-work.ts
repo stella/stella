@@ -10,7 +10,6 @@ import {
   type CommentMentionIntent,
   documentCommentMentions,
 } from "@/api/db/schema";
-import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { settleRoomIntents } from "@/api/lib/entities/comments/document-mentions";
 import { readMentionablePeople } from "@/api/lib/entities/comments/people";
@@ -47,20 +46,22 @@ type StoredComment = {
 export const storedComments = (
   comments: ParsedComments | undefined,
 ): StoredComment[] =>
-  (comments ?? []).map(({ author, content, date, id }) => ({
-    author,
-    date: date ?? null,
-    id,
-    paraId: content.findLast((paragraph) => paragraph.paraId)?.paraId ?? null,
-    text: content
-      .map((paragraph) =>
-        paragraph.content
-          .flatMap((part) => (part.type === "run" ? part.content : []))
-          .map((part) => (part.type === "text" ? part.text : ""))
-          .join(""),
-      )
-      .join("\n"),
-  }));
+  (comments === undefined ? [] : comments).map(
+    ({ author, content, date, id }) => ({
+      author,
+      date: date ?? null,
+      id,
+      paraId: content.findLast((paragraph) => paragraph.paraId)?.paraId ?? null,
+      text: content
+        .map((paragraph) =>
+          paragraph.content
+            .flatMap((part) => (part.type === "run" ? part.content : []))
+            .map((part) => (part.type === "text" ? part.text : ""))
+            .join(""),
+        )
+        .join("\n"),
+    }),
+  );
 
 /** Whether two files hold the same comment; an edit gives a key to one that
  *  had none, so what it says and who wrote it when count as well. */
@@ -178,7 +179,11 @@ type NamedByAuthor = Omit<AuthorScope, "userIds"> & {
   mentions: readonly LandedMention[];
 };
 
-/** Stores and tells whom one author's comments name, as far as both reach. */
+/**
+ * Stores and tells whom one author's comments name, as far as both reach.
+ * Answers with the requests that brought a mention about: one whose person had
+ * already been told of the comment is not among them.
+ */
 const tellNamedBy = async (
   db: SchedulerDb,
   {
@@ -189,7 +194,7 @@ const tellNamedBy = async (
     propertyId,
     workspaceId,
   }: NamedByAuthor,
-): Promise<void> => {
+): Promise<SafeId<"documentCommentMention">[]> => {
   const told = await readTold(db, {
     authorId,
     organizationId,
@@ -197,21 +202,21 @@ const tellNamedBy = async (
     workspaceId,
   });
   if (told === null) {
-    return;
+    return [];
   }
   const reached = mentions.filter(
     (mention) =>
       mention.userId !== authorId && told.userIds.includes(mention.userId),
   );
   if (reached.length === 0) {
-    return;
+    return [];
   }
   // audit: skip - whom a stored comment names; the version that stored it is audited.
   await db
     .insert(documentCommentMentions)
     .values(
       reached.map((mention) => ({
-        id: createSafeId<"documentCommentMention">(),
+        id: mention.id,
         workspaceId,
         entityId,
         propertyId,
@@ -262,6 +267,8 @@ const tellNamedBy = async (
       })),
     db,
   );
+  const stored = new Set(rows.map(({ id }) => id));
+  return reached.flatMap(({ id }) => (stored.has(id) ? [id] : []));
 };
 
 /**
@@ -298,9 +305,10 @@ export const documentCommentMentionWork = defineOwedWork(
       return Result.ok();
     }
     const landed = landedMentions({ before, mentions, stored });
+    const answered = new Set<SafeId<"documentCommentMention">>();
     for (const authorId of new Set(landed.map((mention) => mention.authorId))) {
       // db-await-in-loop: one author unless a shared edit was saved, each with their own reach
-      await tellNamedBy(db, {
+      const told = await tellNamedBy(db, {
         authorId,
         entityId,
         mentions: landed.filter((mention) => mention.authorId === authorId),
@@ -308,10 +316,15 @@ export const documentCommentMentionWork = defineOwedWork(
         propertyId,
         workspaceId,
       });
+      for (const id of told) {
+        answered.add(id);
+      }
     }
     if (roomId !== null) {
+      // A comment told of before may only share the number of the one meant: the
+      // request waits for the version that holds its own.
       await settleRoomIntents(db, {
-        intentIds: landed.map(({ id }) => id),
+        intentIds: [...answered],
         roomId,
         workspaceId,
       });

@@ -12,6 +12,7 @@ import {
   folioCollabRooms,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, userIdSchema } from "@/api/lib/custom-schema";
 import {
@@ -66,7 +67,8 @@ export const withIntents = (
   held: readonly CommentMentionIntent[] | null,
   added: readonly CommentMentionIntent[],
 ): CommentMentionIntent[] => {
-  const kept = (held ?? []).filter(
+  const waiting = held === null ? [] : held;
+  const kept = waiting.filter(
     (intent) =>
       !added.some(
         ({ authorId, commentId }) =>
@@ -192,7 +194,7 @@ export const recordDocumentCommentMentions = async ({
   }
   const intents = (writtenAs: string | null): CommentMentionIntent[] =>
     people.map((person) => ({
-      id: Bun.randomUUIDv7(),
+      id: createSafeId<"documentCommentMention">(),
       authorId: userId,
       commentId,
       label: mentionLabel(person.name),
@@ -313,13 +315,13 @@ export const recordDocumentCommentMentions = async ({
 };
 
 type SettleRoomIntentsOptions = {
-  /** The requests a stored version answered, not their comments' numbers. */
-  intentIds: readonly string[];
+  /** The requests that told someone, not their comments' numbers. */
+  intentIds: readonly SafeId<"documentCommentMention">[];
   roomId: SafeId<"folioCollabRoom">;
   workspaceId: SafeId<"workspace">;
 };
 
-/** Takes what a stored version answered out of what its room still waits on. */
+/** Takes the requests that told someone out of what their room waits on. */
 export const settleRoomIntents = async (
   db: Pick<Transaction, "update">,
   { intentIds, roomId, workspaceId }: SettleRoomIntentsOptions,

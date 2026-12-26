@@ -184,7 +184,7 @@ const tell = async (
 const intent = (
   overrides: Partial<CommentMentionIntent> = {},
 ): CommentMentionIntent => ({
-  id: Bun.randomUUIDv7(),
+  id: createSafeId<"documentCommentMention">(),
   authorId: ids.userA1,
   commentId: COMMENT.id,
   label: "@Bob",

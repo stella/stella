@@ -444,7 +444,7 @@ const openCommentedRoom = async () => {
     userId: ids.userA2,
   });
   const named = (commentId: number) => ({
-    id: Bun.randomUUIDv7(),
+    id: createSafeId<"documentCommentMention">(),
     authorId: ids.userA1,
     commentId,
     label: "@Bob",
@@ -531,6 +531,20 @@ test("names sent to a shared edit wait for its next version, and are looked for 
       documentComment: { paraId: comment.paraId, propertyId: room.propertyId },
     },
   ]);
+  expect((await readRoom(room)).commentMentionIntents).toBeNull();
+
+  // The comment is deleted and a new one takes its number before the next
+  // version: the published one still holds the first, already told of.
+  const next = { ...comment, paraId: "5A3B1C2E", text: "And this, @User A2" };
+  const early = (await send()) ?? panic("Nothing was owed");
+  expect(await runMentions(early)).toBe("done");
+  expect((await readRoom(room)).commentMentionIntents).toHaveLength(1);
+  await saveCheckpoint(room, await commentedDocx([next]));
+  expect(await runMentions(await publishCheckpoint(room))).toBe("done");
+  expect(
+    (await toldOf(room)).map(({ documentComment }) => documentComment?.paraId),
+  ).toEqual([comment.paraId, next.paraId]);
+  expect((await readRoom(room)).commentMentionIntents).toBeNull();
 });
 
 /** The room's edited state, stored after the version it edits was saved. */
@@ -583,12 +597,13 @@ describe("restoring an older version of a document edited together", () => {
   });
 
   test("a saved room nobody is in goes on from the restored version", async () => {
-    const room = await openRoom();
+    const { named, room, wait } = await openCommentedRoom();
     await publish(room, Bun.randomUUIDv7());
     await testDb
       .update(entities)
       .set({ name: "Nájemní smlouva 2026" })
       .where(eq(entities.id, room.entityId));
+    await wait([named(7)]);
 
     expect(await restore(room, room.versionId)).toMatchObject({
       versionNumber: 3,
@@ -602,6 +617,8 @@ describe("restoring an older version of a document edited together", () => {
       // The name of the document now, not of the version restored.
       fileName: "Nájemní smlouva 2026.docx",
       sourceVersionId: restored.current,
+      // Its comments are numbered afresh: nobody waits under an old number.
+      commentMentionIntents: null,
       seedState: "empty",
       yjsSnapshotUpdatedAt: null,
     });
