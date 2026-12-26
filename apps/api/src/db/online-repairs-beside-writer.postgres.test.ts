@@ -2269,12 +2269,12 @@ const SEEDS = {
   notifications_kind_check: noRowSeed(
     "notifications",
     "notifications_kind_check",
-    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture')`,
+    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
   ),
   notifications_comment_id_comments_id_fkey: noRowSeed(
     "notifications",
     "notifications_comment_id_comments_id_fkey",
-    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture')`,
+    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
   ),
   comments_thread_fk: noRowSeed(
     "comments",
@@ -2302,7 +2302,7 @@ const SEEDS = {
   notifications_entity_type_check: noRowSeed(
     "notifications",
     "notifications_entity_type_check",
-    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_type, entity_id) VALUES ('${ID}', 'user', 'org', 'task_assigned', '{}', 'fixture', 'task', '${ID_2}')`,
+    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_type, entity_id, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'task_assigned', '{}', 'fixture', 'task', '${ID_2}', 'open')`,
   ),
   "invoice-sent-at": {
     kind: "row-work",
