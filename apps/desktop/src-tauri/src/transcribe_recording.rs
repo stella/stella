@@ -1509,7 +1509,8 @@ fn capture_live_mic(
     std::thread::sleep(LIVE_POLL_INTERVAL);
     if recording_paused.load(Ordering::SeqCst) {
       let _ = recorder.take_level();
-      drop(recorder.take());
+      // The mix goes nowhere; the levels follow what is heard meanwhile.
+      drop(mixer.mix(&recorder.take()));
       drop(app.emit_to(
         TRANSCRIBE_WINDOW_LABEL,
         LIVE_LEVEL_EVENT,

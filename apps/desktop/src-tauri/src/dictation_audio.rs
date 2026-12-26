@@ -50,9 +50,12 @@ pub const GATED_SPEECH_MILLIS: usize = 5 * FRAME_MILLIS;
 const _: () = assert!(
   PAUSE_MILLIS.is_multiple_of(FRAME_MILLIS) && MIN_STRETCH_MILLIS > PAUSE_MILLIS
 );
-/// How long an input channel's level takes to follow its sound: long against
-/// a voice's own waves, short against its words.
-const CHANNEL_LEVEL_MILLIS: usize = 300;
+/// How long an input channel's power takes to follow its sound: long against
+/// a voice's own waves, and short against its words, so a loud sound on one
+/// input does not hold back a quieter voice on another.
+const CHANNEL_POWER_MILLIS: usize = 30;
+/// How long an input channel's steady offset takes to follow its signal.
+const CHANNEL_OFFSET_MILLIS: usize = 300;
 /// Added to the power of every input channel (-90 dBFS), so channels without
 /// sound weigh the same.
 const CHANNEL_POWER_FLOOR: f32 = 1e-9;
@@ -69,16 +72,27 @@ struct ChannelLevel {
 }
 
 impl ChannelLevel {
-  fn follow(&mut self, sample: f32, step: f32) {
+  fn follow(&mut self, sample: f32, steps: LevelSteps) {
     // A broken sample would stay in the level for good.
     if !sample.is_finite() {
       return;
     }
     let sample = sample.clamp(-1.0, 1.0);
     let offset = self.offset.get_or_insert(sample);
-    *offset += step * (sample - *offset);
-    self.power += step * ((sample - *offset).powi(2) - self.power);
+    *offset += steps.offset * (sample - *offset);
+    self.power += steps.power * ((sample - *offset).powi(2) - self.power);
   }
+
+  fn fade(&mut self, steps: LevelSteps) {
+    self.power -= steps.power * self.power;
+  }
+}
+
+/// How far one frame moves a channel's level towards its sound.
+#[derive(Debug, Clone, Copy)]
+struct LevelSteps {
+  offset: f32,
+  power: f32,
 }
 
 /// Mixes one stream's interleaved audio into one channel, each input channel
@@ -92,15 +106,18 @@ impl ChannelLevel {
 #[derive(Debug)]
 pub struct ChannelMixer {
   levels: Vec<ChannelLevel>,
-  /// How far one frame moves a level towards itself.
-  step: f32,
+  steps: LevelSteps,
 }
 
 impl ChannelMixer {
   pub fn new(channels: usize, rate: u32) -> Self {
+    let step = |millis| 1.0 / samples_in(millis, rate).max(1) as f32;
     Self {
       levels: vec![ChannelLevel::default(); channels.max(1)],
-      step: 1.0 / samples_in(CHANNEL_LEVEL_MILLIS, rate).max(1) as f32,
+      steps: LevelSteps {
+        offset: step(CHANNEL_OFFSET_MILLIS),
+        power: step(CHANNEL_POWER_MILLIS),
+      },
     }
   }
 
@@ -118,16 +135,21 @@ impl ChannelMixer {
 
   fn mix_frame(&mut self, frame: &[f32]) -> f32 {
     // The same sound on every channel is already mixed, and tells nothing
-    // about which input is in use.
+    // about which input is in use. In silence what was heard before fades.
     if let [first, rest @ ..] = frame
       && rest.iter().all(|sample| sample == first)
     {
+      if *first == 0.0 {
+        for level in &mut self.levels {
+          level.fade(self.steps);
+        }
+      }
       return *first;
     }
     let mut mixed = 0.0;
     let mut total = 0.0;
     for (level, sample) in self.levels.iter_mut().zip(frame) {
-      level.follow(*sample, self.step);
+      level.follow(*sample, self.steps);
       let power = level.power + CHANNEL_POWER_FLOOR;
       mixed += sample * power;
       total += power;
@@ -418,6 +440,25 @@ mod tests {
     assert!(steepest(&joined) <= steepest(&voice) * 1.05);
     let settled = level_dbfs(&voice) - level_dbfs(&after[after.len() - 4_800..]);
     assert!(settled < 1.0, "{settled} dB lost once settled");
+  }
+
+  #[test]
+  fn a_quiet_microphone_is_heard_soon_after_a_loud_one() {
+    let loud = tone_at_dbfs(-20.0, 1_000, MIXER_RATE);
+    let quiet = tone_at_dbfs(-50.0, 1_000, MIXER_RATE);
+    // At once, and after a second in which every input is silent.
+    for (silent_frames, heard_after) in [(0, 14_400), (48_000, 0)] {
+      let mut mixer = ChannelMixer::new(2, MIXER_RATE);
+      mixer.mix(&one_live_input(2, 0, &loud, 0.0));
+      mixer.mix(&vec![0.0; 2 * silent_frames]);
+      let mono = mixer.mix(&one_live_input(2, 1, &quiet, 0.0));
+      let lost = level_dbfs(&quiet[heard_after..heard_after + 2_400])
+        - level_dbfs(&mono[heard_after..heard_after + 2_400]);
+      assert!(
+        lost < 3.0,
+        "{lost} dB lost after {silent_frames} silent frames"
+      );
+    }
   }
 
   #[test]
