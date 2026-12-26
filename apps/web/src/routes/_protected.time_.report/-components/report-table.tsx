@@ -9,7 +9,6 @@ import {
 } from "@stll/api-contract/time-entry-report";
 import type {
   TimeEntryReport,
-  TimeEntryReportBucket,
   TimeEntryReportGroupBy,
   TimeEntryReportRow,
 } from "@stll/api-contract/time-entry-report";
@@ -82,9 +81,6 @@ type ReportTableProps = {
 
 const isGroupBy = (value: unknown): value is TimeEntryReportGroupBy =>
   TIME_ENTRY_REPORT_GROUPS.some((group) => group === value);
-
-const isBucket = (value: unknown): value is TimeEntryReportBucket =>
-  TIME_ENTRY_REPORT_BUCKETS.some((bucket) => bucket === value);
 
 /** Who spent how much time, by day, week or month. */
 export const ReportTable = ({ data, filter, onChange }: ReportTableProps) => {
@@ -222,10 +218,8 @@ export const ReportTable = ({ data, filter, onChange }: ReportTableProps) => {
               <MenuGroupLabel>{t(REPORT_LABELS.columns)}</MenuGroupLabel>
               <MenuRadioGroup
                 value={filter.bucket}
-                onValueChange={(bucket: unknown) => {
-                  if (isBucket(bucket)) {
-                    onChange({ ...filter, bucket });
-                  }
+                onValueChange={(bucket) => {
+                  onChange({ ...filter, bucket });
                 }}
               >
                 {TIME_ENTRY_REPORT_BUCKETS.map((value) => (

@@ -1,0 +1,3 @@
+{
+  "add-constraint": "notifications_kind_check and owed_work_kind_check are added NOT VALID, so no row is scanned and the statements change only the catalog; online constraint entries validate them after deploy. Each lock is awaited up to 1s and each statement runs up to 5s."
+}

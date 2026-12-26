@@ -532,11 +532,9 @@
       "example": "Pavyzdinį tekstą rodyti tik peržiūroje",
       "heading": "Skyriaus antraštė",
       "inUse": "Pirmiausia pašalinkite išsaugotą maketą, kuriame naudojamas šis elementas.",
-      "letterhead": "Firminis blankas",
       "letterheadName": "Firminio blanko pavadinimas",
       "letterheads": "Firminiai blankai",
       "library": "Dokumento maketas",
-      "manageDefault": "Tvarkyti organizacijos firminį blanką",
       "missing": "Stilius arba firminis blankas nebepasiekiamas. Pasirinkite kitą parinktį.",
       "none": "Be firminio blanko",
       "organizationDefault": "Naudoti kaip numatytąjį naujiems šios organizacijos dokumentams",
@@ -1034,13 +1032,10 @@
       "title": "Vertimas nepavyko"
     },
     "settings": {
-      "apiKeyLabel": "API raktas",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Išsaugotas raktas",
-      "description": "Sukonfigūruokite DeepL API raktą, kad galėtumėte versti dokumentus. Palaikomi tiek Free, tiek Pro raktai.",
+      "description": "Verčia dokumentus. Tinka ir Free, ir Pro raktai.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL vertimas"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Išsaugota kaip „{fileName}“",

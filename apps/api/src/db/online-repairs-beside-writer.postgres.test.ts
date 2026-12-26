@@ -1486,6 +1486,29 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "templates" },
   },
+  // A comment on a list item a writer holds: the moved row leaves its table,
+  // so the writer contends for the item both tables reference.
+  "list-comments-into-comments": {
+    kind: "row-work",
+    ...repairedWhen(
+      "list-comments-into-comments",
+      "SELECT EXISTS (SELECT 1 FROM comments WHERE entity_id = $1::uuid AND body = 'Checked') AND NOT EXISTS (SELECT 1 FROM legal_list_item_comments WHERE item_entity_id = $1::uuid) AS repaired",
+    ),
+    seed: async (client) => {
+      await exec(client, [
+        FIXTURE_ORGANIZATION,
+        FIXTURE_USER,
+        FIXTURE_WORKSPACE,
+      ]);
+      await withFixtureEntity(client);
+      await exec(client, [
+        `INSERT INTO legal_lists (id, workspace_id, name, created_by) VALUES ('${ID_2}', '${WORKSPACE_ID}', 'List', 'user')`,
+        `INSERT INTO legal_list_items (entity_id, workspace_id, list_id, position, added_by) VALUES ('${ENTITY_ID}', '${WORKSPACE_ID}', '${ID_2}', 'a', 'user')`,
+        `INSERT INTO legal_list_item_comments (id, workspace_id, list_id, item_entity_id, body, author_id) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', '${ENTITY_ID}', 'Checked', 'user')`,
+      ]);
+    },
+    writerLock: { id: ENTITY_ID, table: "entities" },
+  },
   // A usage row recorded before uses counted all time, its recount waiting
   // for the window to move: the carry marks it due while a writer holds it.
   "library-usage-all-time-uncounted": {

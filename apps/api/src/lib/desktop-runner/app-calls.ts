@@ -7,6 +7,7 @@ import type { StableStringifyInput } from "@stll/stable-stringify";
 import { desktopRunnerAppCalls, desktopRunnerRuns } from "@/api/db/schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
+import { sanitizeOutputCredentials } from "@/api/lib/observability/credential-text";
 
 /**
  * The ledger of what stella's MCP server answered a local run for tools that
@@ -28,10 +29,12 @@ const toStableInput = (value: unknown): StableStringifyInput => {
   if (
     value === null ||
     typeof value === "boolean" ||
-    typeof value === "number" ||
-    typeof value === "string"
+    typeof value === "number"
   ) {
     return value;
+  }
+  if (typeof value === "string") {
+    return sanitizeOutputCredentials(value);
   }
   if (Array.isArray(value)) {
     return value.map(toStableInput);
@@ -49,7 +52,8 @@ const toStableInput = (value: unknown): StableStringifyInput => {
 /**
  * The identity of a call's arguments: the same object in any key order has
  * the same hash, and a key without a value is no key, so the server's copy
- * and the harness's report compare.
+ * and the harness's report compare. The report is stored without the
+ * credentials in it, so both sides are hashed without them.
  */
 export const appCallArgumentsHash = (args: unknown): string =>
   sha256Hex(stableStringify(toStableInput(args)));

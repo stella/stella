@@ -399,6 +399,8 @@
     "dictationDenied": "Dictation needs the microphone. Allow it for this site in your browser.",
     "dictationFailed": "The recording could not be transcribed. Try again.",
     "dictationFinish": "Done dictating",
+    "dictationMicrophoneEnded": "The microphone stopped. What was recorded so far is being transcribed.",
+    "dictationMicrophoneMuted": "The microphone is muted. Unmute it to keep dictating.",
     "dictationNoMicrophone": "No microphone was found. Connect a microphone and try again.",
     "dictationSilent": "No speech was heard.",
     "dictationTranscribing": "Transcribing…",
@@ -1398,10 +1400,8 @@
   "webSearch": {
     "settings": {
       "description": "Bring your own web-search API keys so chat can search the web and read pages with your own provider account. Without them, chat uses the platform's shared keys when available. Page reading works without a key; add one to raise rate limits.",
-      "fetchTitle": "Page reader key (Jina)",
-      "platformFallback": "The platform's shared key is in use. Add your own to use your own provider account and quota.",
-      "searchTitle": "Search provider key (Tavily)",
-      "title": "Web search keys"
+      "fetchDescription": "Reads web pages for chat. Works without a key; your own raises the limits.",
+      "searchDescription": "Searches the web for chat."
     }
   }
 }

@@ -45,6 +45,7 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   aiMemories,
+  contacts,
   entities,
   entityVersions,
   fileComparisonUploads,
@@ -715,9 +716,9 @@ describe("MCP adversarial runtime isolation", () => {
       expect(textOf(matters)).not.toContain(fx.matterB);
       expect(textOf(matters)).not.toContain("Beta Privileged Matter");
 
-      const contacts = await callTool(fx.ownerA, "list_contacts", {});
-      expect(contacts.isError).not.toBe(true);
-      expect(textOf(contacts)).not.toContain(fx.contactB);
+      const listedContacts = await callTool(fx.ownerA, "list_contacts", {});
+      expect(listedContacts.isError).not.toBe(true);
+      expect(textOf(listedContacts)).not.toContain(fx.contactB);
 
       const tasks = await callTool(fx.ownerA, "list_tasks", {});
       expect(tasks.isError).not.toBe(true);
@@ -836,6 +837,16 @@ describe("MCP adversarial runtime isolation", () => {
     });
 
     test("org A owner cannot mutate or cross-link any org B resource", async () => {
+      const [storedContactB] = await testDb
+        .select({ updatedAt: contacts.updatedAt })
+        .from(contacts)
+        .where(eq(contacts.id, fx.contactB));
+      // The version in force, so only the organization can refuse the update.
+      const updateContactB = toolRun("save_contact", {
+        contact_id: fx.contactB,
+        expected_updated_at: storedContactB?.updatedAt.toISOString(),
+        display_name: "Hijacked Contact",
+      });
       const deniedWrites: readonly [string, ToolRun][] = [
         [
           "save_matter(update matterB)",
@@ -904,13 +915,7 @@ describe("MCP adversarial runtime isolation", () => {
           "delete_task(taskB)",
           toolRun("delete_task", { task_id: fx.taskB, confirm: true }),
         ],
-        [
-          "save_contact(update contactB)",
-          toolRun("save_contact", {
-            contact_id: fx.contactB,
-            display_name: "Hijacked Contact",
-          }),
-        ],
+        ["save_contact(update contactB)", updateContactB],
         [
           "delete_contact(contactB)",
           toolRun("delete_contact", { contact_id: fx.contactB, confirm: true }),
@@ -994,6 +999,10 @@ describe("MCP adversarial runtime isolation", () => {
         const res = await run(fx.ownerA);
         expectDenied(res, label);
       }
+      expectAllowed(
+        await updateContactB(fx.ownerB),
+        "control: ownerB save_contact(update contactB)",
+      );
 
       // Verify Org B records in DB remain completely intact
       const [matterRow] = await testDb

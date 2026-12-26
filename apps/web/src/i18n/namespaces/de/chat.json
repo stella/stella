@@ -399,6 +399,8 @@
     "dictationDenied": "Zum Diktieren braucht stella das Mikrofon. Erlauben Sie es für diese Website in Ihrem Browser.",
     "dictationFailed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es erneut.",
     "dictationFinish": "Diktat beenden",
+    "dictationMicrophoneEnded": "Das Mikrofon ist ausgefallen. Die bisherige Aufnahme wird transkribiert.",
+    "dictationMicrophoneMuted": "Das Mikrofon ist stummgeschaltet. Heben Sie die Stummschaltung auf, um weiter zu diktieren.",
     "dictationNoMicrophone": "Es wurde kein Mikrofon gefunden. Schließen Sie ein Mikrofon an und versuchen Sie es erneut.",
     "dictationSilent": "Es wurde keine Sprache erkannt.",
     "dictationTranscribing": "Wird transkribiert…",
@@ -1398,10 +1400,8 @@
   "webSearch": {
     "settings": {
       "description": "Verwenden Sie eigene API-Schlüssel für die Websuche, damit der Chat über Ihr eigenes Anbieterkonto im Web suchen und Seiten lesen kann. Ohne sie nutzt der Chat die gemeinsamen Schlüssel der Plattform, sofern verfügbar. Das Lesen von Seiten funktioniert ohne Schlüssel; mit einem Schlüssel steigen die Ratenlimits.",
-      "fetchTitle": "Schlüssel für den Seitenleser (Jina)",
-      "platformFallback": "Der gemeinsam genutzte Schlüssel der Plattform wird verwendet. Fügen Sie einen eigenen hinzu, um Ihr eigenes Anbieterkonto und Kontingent zu nutzen.",
-      "searchTitle": "Schlüssel des Suchanbieters (Tavily)",
-      "title": "Schlüssel für die Websuche"
+      "fetchDescription": "Liest Webseiten für den Chat. Funktioniert ohne Schlüssel; ein eigener erhöht die Limits.",
+      "searchDescription": "Sucht für den Chat im Web."
     }
   }
 }

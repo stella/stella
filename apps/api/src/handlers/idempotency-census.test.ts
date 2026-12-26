@@ -1700,8 +1700,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Retains native processing-run deduplication by source version.",
   "src/handlers/feedback/create.ts":
     "Submits to the detached feedback store outside the organization transaction.",
-  "src/handlers/lists/items/comments/create.ts":
-    "Fans out mention notifications after the comment transaction commits.",
   "src/handlers/lists/sample-case/create.ts":
     "Retains its native sample deduplication and durable document upload lifecycle.",
   "src/handlers/lists/verifications/create.ts":

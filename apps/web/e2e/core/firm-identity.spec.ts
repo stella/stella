@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { panic } from "better-result";
 import * as v from "valibot";
 
@@ -26,12 +27,17 @@ const { organizationSlug: TAKEN_HANDLE } =
 const LETTERHEAD_MARKER = "Lindqvist and Oduya, attorneys";
 const DOCUMENT_NAME = "Letter to the landlord";
 
+/** The countries as an entry of the activity log records them. */
+const recordedCountries = v.array(
+  v.strictObject({ countryCode: v.string(), isPrimary: v.boolean() }),
+);
+
 const createdDocument = v.object({ entityId: v.string() });
 
 test(
   "a firm takes a new handle, names its countries and puts its letterhead on a new document",
   { tag: CORE_WORKFLOW.firmIdentity },
-  async ({ browserErrors, colleague, ownOrganization, page, request }) => {
+  async ({ colleague, ownOrganization, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const matter = await createTestWorkspace(request, "Lease of the mill");
     const letterheadFile = await buildLetterheadDocx(LETTERHEAD_MARKER);
@@ -53,6 +59,9 @@ test(
         waitUntil: "commit",
       });
     };
+    const openDocumentDesign = async () => {
+      await page.goto("/knowledge/styles", { waitUntil: "commit" });
+    };
     /** Does something on the page and waits until its write was accepted. */
     const saved = async (
       { method, path }: { method: string; path: string },
@@ -72,35 +81,22 @@ test(
     };
 
     // 1. A handle another firm holds is refused; a free one is taken.
-    await openGeneral();
-    await page
-      .getByRole("button", { name: "Change handle", exact: true })
-      .click(ready);
-    const dialog = page.getByRole("dialog", { name: "Change handle" });
-    const handle = dialog.getByRole("textbox", {
-      name: "Organization handle",
-      exact: true,
-    });
-    const saveHandle = dialog.getByRole("button", {
-      name: "Save changes",
-      exact: true,
-    });
-    await expect(handle).toHaveValue(oldHandle, ready);
-    await handle.fill(TAKEN_HANDLE, ready);
-    browserErrors.expectCaptured(/status of 409 \(Conflict\)/u);
-    await saveHandle.click(ready);
-    await expect(
-      dialog.getByRole("alert").filter({
-        hasText: "This handle is already used by another organization.",
-      }),
-    ).toBeVisible(ready);
+    const takeHandle = async (slug: string) =>
+      await apiAnswer(request, {
+        method: "POST",
+        path: "/organizations/slug",
+        data: { type: "explicit", slug },
+      });
+    expect(
+      (await takeHandle(TAKEN_HANDLE)).status,
+      "a handle another firm holds is refused",
+    ).toBe(409);
     expect(
       await handleSeenBy(request),
       "a refused handle leaves the old one in place",
     ).toBe(oldHandle);
-    await handle.fill(newHandle, ready);
-    await saveHandle.click(ready);
-    await expect(dialog).toHaveCount(0, ready);
+    expect((await takeHandle(newHandle)).status).toBe(200);
+    await openGeneral();
 
     // 2. The first country leads until another one is made primary.
     const country = (name: string) =>
@@ -117,6 +113,9 @@ test(
       method: "POST",
       path: "/v1/organization-settings/practice-jurisdictions",
     };
+    const openCountries = async () =>
+      await page.getByRole("button", { name: /^Jurisdictions:/u }).click(ready);
+    await openCountries();
     for (const name of ["Germany", "Czechia"]) {
       await search.fill(name, ready);
       await saved(
@@ -132,6 +131,7 @@ test(
       page.getByText(newHandle, { exact: true }),
       "the page shows the handle the firm took",
     ).toBeVisible(ready);
+    await openCountries();
     await expect(country("Germany")).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -163,10 +163,10 @@ test(
 
     // 3. The letterhead goes on the next new document without being asked for.
     const letterheadPath = "/v1/organization-settings/letterhead";
-    const letterhead = page.getByRole("region", {
-      name: "Organization letterhead",
-      exact: true,
-    });
+    const letterhead = page
+      .getByRole("listitem")
+      .filter({ hasText: "Organization letterhead" });
+    await openDocumentDesign();
     await expect(letterhead.getByRole("status")).toHaveText("None", ready);
     await saved({ method: "POST", path: letterheadPath }, async () => {
       const [chooser] = await Promise.all([
@@ -181,7 +181,7 @@ test(
         buffer: letterheadFile,
       });
     });
-    await expect(letterhead.getByRole("status")).toHaveText("Active", ready);
+    await expect(letterhead.getByRole("status")).toHaveText("Default", ready);
 
     const views = await apiGet<ApiOk<"v1/views/:workspaceId", "get">>(
       request,
@@ -301,7 +301,7 @@ test(
     ).toContain(LETTERHEAD_MARKER);
 
     // 4. Removing the letterhead leaves the letter already written as it is.
-    await openGeneral();
+    await openDocumentDesign();
     await letterhead
       .getByRole("button", { name: "Remove", exact: true })
       .click(ready);
@@ -333,17 +333,56 @@ test(
       waitUntil: "commit",
     });
     await page
-      .getByRole("textbox", { name: "Resource type", exact: true })
+      .getByRole("button", { name: "More filters", exact: true })
+      .click(ready);
+    await page
+      .getByRole("textbox", { name: "Item type", exact: true })
       .fill("organization settings", ready);
-    const entry = (text: string) =>
-      page.getByRole("row").filter({ hasText: text });
-    await expect(
-      entry(`Slug: ${oldHandle} → ${newHandle}`),
+    // One person's changes to one item, one after another, stand as one row.
+    const settingsChanges = page.getByRole("button", { name: /\d+ times/u });
+    await expect(settingsChanges).toHaveCount(1, ready);
+    await settingsChanges.click(ready);
+    await page.getByRole("button", { name: /^Show all \d+$/u }).click(ready);
+    const changesOf = (field: string) =>
+      page.getByRole("row").filter({
+        has: page.getByRole("cell", { name: field, exact: true }),
+      });
+    const beforeAndAfter = async (row: Locator) => {
+      const [, before, after] = await row.getByRole("cell").allInnerTexts();
+      return { before, after };
+    };
+    const handleChanges = changesOf("Slug");
+    await expect(handleChanges).toHaveCount(1, ready);
+    expect(
+      await beforeAndAfter(handleChanges),
       "the activity log keeps the old and the new handle",
-    ).toHaveCount(1, ready);
+    ).toEqual({ before: oldHandle, after: newHandle });
+
+    const countryChanges = changesOf("Practice Jurisdictions");
     await expect(
-      entry("Practice Jurisdictions:"),
+      countryChanges,
       "every change of the countries has its own entry",
     ).toHaveCount(3, ready);
+    const countries = (text: string | undefined) =>
+      v
+        .parse(recordedCountries, JSON.parse(text ?? ""))
+        .toSorted((left, right) =>
+          left.countryCode.localeCompare(right.countryCode),
+        );
+    const recorded = await Promise.all(
+      (await countryChanges.all()).map(async (row) => {
+        const { before, after } = await beforeAndAfter(row);
+        return { before: countries(before), after: countries(after) };
+      }),
+    );
+    const germany = { countryCode: "DE", isPrimary: false };
+    const germanyLeads = { countryCode: "DE", isPrimary: true };
+    const czechia = { countryCode: "CZ", isPrimary: false };
+    const czechiaLeads = { countryCode: "CZ", isPrimary: true };
+    expect(recorded, "the latest change of the countries comes first").toEqual([
+      { before: [czechia, germanyLeads], after: [czechiaLeads, germany] },
+      { before: [germanyLeads], after: [czechia, germanyLeads] },
+      { before: [], after: [germanyLeads] },
+    ]);
   },
 );

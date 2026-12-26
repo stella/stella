@@ -26,6 +26,7 @@
       "bull:report-exports:*",
       "bull:sharepoint-write-runs:*",
       "bull:skill-blind-tests:*",
+      "bull:skill-law-suggestions:*",
       "bull:style-set-package-cleanup:*",
       "bull:timer-activity-updates:*",
       "bull:uploaded-mail-correspondence:*",

@@ -77,16 +77,8 @@ const REDIS_REPLY_REASONS: ReadonlyMap<string, FailureReason> = new Map(
   Object.entries(REDIS_REPLY_CODE_REASON),
 );
 
-/**
- * The failure reason of a Valkey error reply, or undefined for any other
- * error. It reads the error as raised, with the grader's own reply parser and
- * reason table, so a reply named here is one every failure sink grades the
- * same way. A worker can see one per fetch, so it reads two properties rather
- * than walking the whole error.
- */
-export const redisReplyReasonOf = (
-  error: unknown,
-): FailureReason | undefined => {
+/** The code a Valkey error reply opens with, undefined for any other error. */
+const redisReplyCodeOf = (error: unknown): string | undefined => {
   // The grader reads a reply only from an untagged error (failure-evidence.ts
   // `redisReply`); a tagged error is graded by its tag, so it is not one here.
   if (
@@ -102,7 +94,20 @@ export const redisReplyReasonOf = (
   if (code !== REDIS_SERVER_ERROR_CODE) {
     return undefined;
   }
-  const reply = redisReplyFrom(code, safeErrorMessage(error));
+  return redisReplyFrom(code, safeErrorMessage(error));
+};
+
+/**
+ * The failure reason of a Valkey error reply, or undefined for any other
+ * error. It reads the error as raised, with the grader's own reply parser and
+ * reason table, so a reply named here is one every failure sink grades the
+ * same way. A worker can see one per fetch, so it reads two properties rather
+ * than walking the whole error.
+ */
+export const redisReplyReasonOf = (
+  error: unknown,
+): FailureReason | undefined => {
+  const reply = redisReplyCodeOf(error);
   return reply === undefined ? undefined : REDIS_REPLY_REASONS.get(reply);
 };
 
@@ -124,6 +129,13 @@ export const isTransientRedisReplyError = (error: unknown): boolean =>
  */
 export const isRedisAccessDeniedError = (error: unknown): boolean =>
   redisReplyReasonOf(error) === "redis_access_denied";
+
+/**
+ * NOPERM alone: the user is known, and its access list does not grant the
+ * command, key or channel. A refused login (NOAUTH, WRONGPASS) is not one.
+ */
+export const isRedisGrantMissingError = (error: unknown): boolean =>
+  redisReplyCodeOf(error) === "NOPERM";
 
 /**
  * How long a queue worker waits before its next fetch after Valkey answered

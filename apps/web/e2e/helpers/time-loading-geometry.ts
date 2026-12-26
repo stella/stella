@@ -8,7 +8,7 @@ import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDelete, apiPost, apiPut, E2E_API_ORIGIN } from "./api";
 import { BILLING_TIME_ZONE } from "./billing";
 import { setPresentationPrefs } from "./presentation-prefs";
-import { captureLandmarks } from "./stable-geometry";
+import { captureLandmarks, waitForStableGeometry } from "./stable-geometry";
 import { createBrowserErrorCollector } from "./test";
 import { createTestWorkspace, deleteTestWorkspace } from "./workspace";
 
@@ -38,6 +38,8 @@ type LoadingSurface = CommonSurface &
     | {
         type: "filter";
         apiPath: string;
+        /** The closed fold the filter waits in. */
+        fold: (messages: typeof en | typeof cs) => string;
         filter: (messages: typeof en | typeof cs) => string;
       }
   );
@@ -92,16 +94,18 @@ const SURFACES = [
     type: "filter",
     path: "/settings/organization/audit-logs",
     apiPath: "/v1/audit-logs",
-    busy: "tbody[aria-busy=true]",
+    busy: "[data-slot=audit-log-entries][aria-busy=true]",
     // An entry, which opens; the row for no entries does not.
-    loaded: "tbody:not([aria-busy=true]) button[aria-expanded]",
+    loaded:
+      "[data-slot=audit-log-entries]:not([aria-busy=true]) button[aria-expanded]",
+    fold: (messages) => messages.settings.organization.auditLogsMoreFilters,
     filter: (messages) =>
       messages.settings.organization.auditLogsResourceTypePlaceholder,
     landmarks: {
       heading: "h1",
-      filters: "[data-slot=settings-panel] .grid.items-end",
-      table: "table",
-      firstRow: "tbody tr",
+      filters: "[data-slot=audit-log-filters]",
+      entries: "[data-slot=audit-log-entries]",
+      firstRow: "[data-slot=audit-log-entries] ul > li",
     },
   },
 ] as const satisfies readonly LoadingSurface[];
@@ -436,7 +440,24 @@ export const measureLoadingGeometry = async ({
                       exact: true,
                     })
                   : page.getByPlaceholder(surface.filter(messages));
+              if (surface.type === "filter") {
+                await page
+                  .getByRole("button", {
+                    name: surface.fold(messages),
+                    exact: true,
+                  })
+                  .click();
+              }
               await expect(next).toBeEnabled();
+              if (surface.type === "filter") {
+                await waitForStableGeometry(
+                  page,
+                  page.locator(Object.values(surface.landmarks).join(", ")),
+                );
+              }
+              // The open fold stands over the entries, so the page that
+              // reloads is measured against itself as it stands now.
+              const ready = await captureLandmarks(page, surface.landmarks);
               const isDataRequest = (url: URL) =>
                 url.pathname === surface.apiPath;
               const gate = Promise.withResolvers<undefined>();
@@ -463,6 +484,7 @@ export const measureLoadingGeometry = async ({
                   serverDocumentLanguage,
                   server,
                   loaded,
+                  ready,
                   pending,
                   stepped,
                 });

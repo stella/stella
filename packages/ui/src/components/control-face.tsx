@@ -29,7 +29,7 @@ import {
   INPUT_ELEMENT_CLASS_NAME,
   INPUT_SIZE_CLASS_NAMES,
 } from "./input-control";
-import { LABEL_VARIANT_CLASS_NAME } from "./label-classes";
+import { LABEL_VARIANT_CLASS_NAME, type LabelVariant } from "./label-classes";
 import {
   SEARCH_FIELD_FACE_BOX_CLASS,
   SEARCH_FIELD_FACE_LINE_CLASS,
@@ -368,12 +368,15 @@ export const SwitchFace = ({
 export const LabelFace = ({
   children,
   className,
+  variant = "default",
 }: {
   children: ReactNode;
   className?: string | undefined;
+  /** The caption variants; the choice rows have faces of their own. */
+  variant?: Extract<LabelVariant, "default" | "muted"> | undefined;
 }) => (
   <span
-    className={cn(LABEL_VARIANT_CLASS_NAME.default, className)}
+    className={cn(LABEL_VARIANT_CLASS_NAME[variant], className)}
     data-slot="label-face"
   >
     {children}

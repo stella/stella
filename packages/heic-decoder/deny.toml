@@ -12,17 +12,6 @@ allow = [
 ]
 confidence-threshold = 0.8
 
-# Heifer's compressed image items use Brotli's allocator crates.
-[[licenses.exceptions]]
-name = "alloc-no-stdlib"
-version = "=2.0.4"
-allow = ["BSD-3-Clause"]
-
-[[licenses.exceptions]]
-name = "alloc-stdlib"
-version = "=0.2.4"
-allow = ["BSD-3-Clause"]
-
 [bans]
 wildcards = "deny"
 multiple-versions = "warn"

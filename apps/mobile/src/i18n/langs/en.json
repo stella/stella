@@ -1064,6 +1064,10 @@
           "description": "When your organization posts an announcement.",
           "title": "Announcements"
         },
+        "comment": {
+          "description": "When someone comments on your task or on one you commented on.",
+          "title": "Task comments"
+        },
         "flowRunAwaitingApproval": {
           "description": "When a workflow is waiting for your approval.",
           "title": "Approvals"

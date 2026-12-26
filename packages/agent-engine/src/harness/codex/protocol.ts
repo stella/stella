@@ -90,6 +90,7 @@ export const CODEX_TURN_STATUSES = [
 ] as const;
 
 const TurnStatusSchema = v.picklist(CODEX_TURN_STATUSES);
+export type CodexTurnStatus = v.InferOutput<typeof TurnStatusSchema>;
 
 const TurnErrorSchema = v.object({
   message: v.string(),
@@ -274,6 +275,9 @@ export type CodexItem = v.InferOutput<typeof CodexItemSchema>;
 
 /** The subagent tool that starts an agent on a thread of its own. */
 export const CODEX_SPAWN_AGENT_TOOL = "spawnAgent";
+
+/** The kind of activity that says an agent was started. */
+export const CODEX_SPAWNED_ACTIVITY = "started";
 
 export type CodexAgentOutcome = "succeeded" | "failed" | "cancelled";
 
@@ -678,15 +682,12 @@ export const BackgroundTerminalsListResponseSchema = v.object({
   nextCursor: v.nullable(v.string()),
 });
 
-/** The item a completed item notification names. */
-export const ItemCompletedSchema = v.object({
-  item: v.object({ id: v.optional(v.string()) }),
-});
-
-/** The item a started item notification names, with its kind. */
-export const ItemStartedSchema = v.object({
-  item: v.object({ type: v.string(), id: v.optional(v.string()) }),
-});
+/**
+ * The `turnId` with which `turn/interrupt` ends whatever turn a thread runs,
+ * and is answered at once. A named turn is refused until the thread has
+ * registered it.
+ */
+export const CODEX_CURRENT_TURN = "";
 
 /** The notifications Stella sends the server. */
 export type CodexClientNotificationMethod = "initialized";

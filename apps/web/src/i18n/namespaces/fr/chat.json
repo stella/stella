@@ -399,6 +399,8 @@
     "dictationDenied": "La dictée a besoin du micro. Autorisez-le pour ce site dans votre navigateur.",
     "dictationFailed": "L’enregistrement n’a pas pu être transcrit. Réessayez.",
     "dictationFinish": "Terminer la dictée",
+    "dictationMicrophoneEnded": "Le micro s’est arrêté. Ce qui a été enregistré jusqu’ici est en cours de transcription.",
+    "dictationMicrophoneMuted": "Le micro est coupé. Réactivez-le pour continuer à dicter.",
     "dictationNoMicrophone": "Aucun micro n'a été détecté. Branchez un micro et réessayez.",
     "dictationSilent": "Aucune parole n’a été entendue.",
     "dictationTranscribing": "Transcription…",
@@ -1398,10 +1400,8 @@
   "webSearch": {
     "settings": {
       "description": "Utilisez vos propres clés d’API de recherche web pour que l’IA puisse, dans les conversations, chercher sur le web et lire des pages avec votre propre compte fournisseur. Sans elles, elle utilise les clés partagées de la plateforme lorsqu’elles sont disponibles. La lecture de pages fonctionne sans clé ; ajoutez-en une pour relever les limites de débit.",
-      "fetchTitle": "Clé du lecteur de pages (Jina)",
-      "platformFallback": "La clé partagée de la plateforme est utilisée. Ajoutez la vôtre pour utiliser votre propre compte et quota auprès du fournisseur.",
-      "searchTitle": "Clé du fournisseur de recherche (Tavily)",
-      "title": "Clés de recherche web"
+      "fetchDescription": "Lit des pages web pour les conversations. Fonctionne sans clé ; la vôtre relève les limites.",
+      "searchDescription": "Recherche sur le web pour les conversations."
     }
   }
 }

@@ -1112,7 +1112,7 @@
   {
     "access": "write",
     "command": ["capability", "contacts", "update"],
-    "description": "Change a contact in the organization address book, writing only the fields you pass and clearing a nullable one when you pass null. metadata is merged into the stored object rather than replacing it. An attorney id that is not a member of the organization is refused, and an unknown contact is a 404.",
+    "description": "Change a contact in the organization address book, writing only the fields you pass and clearing a nullable one when you pass null. metadata is merged into the stored object rather than replacing it. Send the updatedAt read with the contact as expectedUpdatedAt; a contact changed since then is a 409 and nothing is written. An attorney id that is not a member of the organization is refused, and an unknown contact is a 404.",
     "name": "capability:contacts.update",
     "title": "contacts.update"
   },
@@ -2173,13 +2173,6 @@
     "description": "Read one list item's activity trail, newest first with cursor pagination: the audit entries recorded against the item and against the task behind it, each with its action, the actor's name, the recorded changes, and the operation label. changesStatus is visible or feature_unavailable; non-visible changes and operation are null.",
     "name": "capability:lists.items.activity.list",
     "title": "lists.items.activity.list"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "lists", "items-comments-create"],
-    "description": "Add a comment to one list item. The comment is stored against the item and shows up in its activity trail.",
-    "name": "capability:lists.items.comments.create",
-    "title": "lists.items.comments.create"
   },
   {
     "access": "write",
@@ -4033,7 +4026,7 @@
   {
     "access": "write",
     "command": ["capability", "tasks", "comments-create"],
-    "description": "Comment on a task, for everyone who can open its matter. The body is plain text; each entry of mentions names a person by user id and the range of their written @name in the body (UTF-16 offsets), and tells them. Pick people from tasks.people.list.",
+    "description": "Comment on a task, for everyone who can open its matter. The body is plain text; each entry of mentions names a person by user id and the range of their written @name in the body (UTF-16 offsets), and tells them. Pick people from tasks.people.list. The people on the task and earlier commenters are told of the comment too.",
     "name": "capability:tasks.comments.create",
     "title": "tasks.comments.create"
   },

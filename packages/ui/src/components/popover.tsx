@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
+import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
 import {
   OVERLAY_COLLISION_PADDING,
   OVERLAY_LAYER_CLASS_NAMES,
@@ -24,19 +25,25 @@ const PopoverCreateHandle = PopoverPrimitive.createHandle;
 
 const Popover = PopoverPrimitive.Root;
 
+const POPOVER_TRIGGER_CLASS_NAME = {
+  default: undefined,
+  caption: cn(COMPOSER_PICKER_TRIGGER_CLASS, "relative", TOUCH_TARGET_CLASS),
+  field: FIELD_TRIGGER_CLASS_NAME,
+} as const;
+
+type PopoverTriggerAppearance = keyof typeof POPOVER_TRIGGER_CLASS_NAME;
+
 function PopoverTrigger({
   appearance = "default",
   className,
   tooltip,
   ...props
 }: PopoverPrimitive.Trigger.Props & {
-  appearance?: "default" | "caption";
+  /** `field`: the box of a form field that opens the popover. */
+  appearance?: PopoverTriggerAppearance;
   tooltip?: React.ReactNode;
 }) {
-  const appearanceClassName =
-    appearance === "caption"
-      ? cn(COMPOSER_PICKER_TRIGGER_CLASS, "relative", TOUCH_TARGET_CLASS)
-      : undefined;
+  const appearanceClassName = POPOVER_TRIGGER_CLASS_NAME[appearance];
   return renderTooltipTrigger({
     tooltip,
     trigger: (

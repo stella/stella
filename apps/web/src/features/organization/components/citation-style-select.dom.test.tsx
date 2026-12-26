@@ -28,6 +28,8 @@ const show = (settings: Parameters<typeof organizationStyleChoices>[0]) => {
         {...organizationStyleChoices(settings)}
         disabled={false}
         disabledReason=""
+        exampleId="example"
+        labelledBy="style"
         onChange={(next) => {
           stored.push(next);
         }}

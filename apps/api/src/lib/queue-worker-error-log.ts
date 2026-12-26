@@ -1,4 +1,4 @@
-import { Temporal } from "@stll/time";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { connectionErrorFields } from "@/api/lib/errors/utils";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -6,6 +6,7 @@ import { observeShadow } from "@/api/lib/observability/failure-shadow";
 import { logger } from "@/api/lib/observability/logger";
 import {
   isRecoverableRedisPollError,
+  isRedisGrantMissingError,
   isTransientRedisConnectionError,
   isTransientRedisReplyReason,
   REDIS_REPLY_BACKOFF_MAX_MS,
@@ -20,6 +21,13 @@ const workerAccess = failureSink({
 });
 const workerError = failureSink({ event: "queue.worker_error", expected: [] });
 
+const logWorkerError = (
+  event: string,
+  attributes: Record<string, string>,
+): void => {
+  logger.error(event, attributes);
+};
+
 const reportWorkerError = (
   event: string,
   error: unknown,
@@ -33,7 +41,7 @@ const reportWorkerError = (
         ? workerAccess
         : workerError,
   });
-  logger.error(event, attributes);
+  logWorkerError(event, attributes);
 };
 
 /**
@@ -229,5 +237,28 @@ export const createQueueWorkerErrorLogger = (
       ...connectionErrorFields(error),
       ...fields,
     });
+  };
+};
+
+/**
+ * Build the `claim` of a worker whose queue may start before its grant: a
+ * missing grant is logged under `event` once, and again after a day, without
+ * counting as a failure. Only a new grant ends it, so more lines would say
+ * nothing new. Every other error, a refused login included, is not claimed.
+ */
+export const createMissingGrantClaim = (
+  event: string,
+): ((error: unknown) => boolean) => {
+  let loggedAtMs: number | null = null;
+  return (error: unknown): boolean => {
+    if (!isRedisGrantMissingError(error)) {
+      return false;
+    }
+    const nowMs = Temporal.Now.instant().epochMilliseconds;
+    if (loggedAtMs === null || nowMs - loggedAtMs >= DAY_IN_MS) {
+      loggedAtMs = nowMs;
+      logWorkerError(event, connectionErrorFields(error));
+    }
+    return true;
   };
 };

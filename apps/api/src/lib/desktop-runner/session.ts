@@ -34,6 +34,12 @@ import {
   settleFolderRestore,
 } from "@/api/lib/desktop-runner/folder-restores";
 import {
+  createRunOutputMask,
+  type MaskedRunMessage,
+  type RunOutputMask,
+  type SequencedRunMessage,
+} from "@/api/lib/desktop-runner/run-output-mask";
+import {
   openRunAnswer,
   storedRunAnswerSchema,
 } from "@/api/lib/desktop-runner/sealed-answers";
@@ -57,7 +63,6 @@ import {
   type RunHolder,
   type RunnerBinding,
   type RunTransition,
-  type SequencedRunMessage,
 } from "@/api/lib/desktop-runner/store";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -232,6 +237,8 @@ type SessionState = {
   missedPings: number;
   /** Tokens this socket sent, refreshed before they expire. */
   readonly tokens: Map<string, TrackedToken>;
+  /** Takes credentials out of what this socket's runs produce. */
+  readonly outputMask: RunOutputMask;
   readonly pendingDiffs: Map<string, (answer: FolderDiffAnswer) => void>;
   readonly timeouts: Timer[];
   readonly intervals: Timer[];
@@ -741,17 +748,7 @@ const closeForTransition = (state: SessionState, transition: RunTransition) => {
 };
 
 /** Store a run message and acknowledge it, or close on what it violates. */
-const storeSequenced = async (
-  state: SessionState,
-  message: SequencedRunMessage,
-) => {
-  if (
-    message.type === DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent &&
-    !isFoldableChunk(message.chunk)
-  ) {
-    close(state, policyViolation("unfoldable_chunk"));
-    return;
-  }
+const storeMasked = async (state: SessionState, message: MaskedRunMessage) => {
   const stored = await persistRunMessage(state.context.db, {
     binding: state.binding,
     message,
@@ -797,6 +794,31 @@ const storeSequenced = async (
       stored satisfies never;
       panic("Unknown desktop runner persistence outcome");
     }
+  }
+};
+
+/**
+ * Store what a run message settles: itself, the one kept back before it, or
+ * nothing yet when it ends inside what may be a credential.
+ */
+const storeSequenced = async (
+  state: SessionState,
+  message: SequencedRunMessage,
+) => {
+  if (
+    message.type === DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent &&
+    !isFoldableChunk(message.chunk)
+  ) {
+    close(state, policyViolation("unfoldable_chunk"));
+    return;
+  }
+  const { earlier, current } = state.outputMask.next(message);
+  if (earlier !== null) {
+    await storeMasked(state, earlier);
+  }
+  // Storing the earlier message may have closed the socket.
+  if (current !== null && state.phase.type !== "closed") {
+    await storeMasked(state, current);
   }
 };
 
@@ -1237,6 +1259,7 @@ export const createRunnerSession = ({
     heard: true,
     missedPings: 0,
     tokens: new Map(),
+    outputMask: createRunOutputMask(),
     pendingDiffs: new Map(),
     timeouts: [],
     intervals: [],

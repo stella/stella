@@ -945,8 +945,7 @@
       "fileCount": "{count, plural, one {# fail} other {# faili}}",
       "matchingFileCount": "{count, plural, one {# vastav fail} other {# vastavat faili}}",
       "moveToRoot": "Lohistage siia, et liigutada juuretasemele",
-      "newSubfolder": "Uus alamkaust",
-      "noFilesYet": "Faile pole veel"
+      "newSubfolder": "Uus alamkaust"
     },
     "filters": {
       "chips": {

@@ -69,7 +69,10 @@ const SHARED_CALL_SITES: Readonly<
 /** Every production source file of the API, with the action kinds it names. */
 const productionFiles = () =>
   [...new Bun.Glob("**/*.ts").scanSync({ cwd: SOURCE_ROOT })]
-    .filter((file) => !file.endsWith(".test.ts") && !file.includes("/tests/"))
+    .filter(
+      (file) =>
+        !file.endsWith(".test.ts") && !file.split("/").includes("tests"),
+    )
     .map((file) => {
       const source = readFileSync(path.join(SOURCE_ROOT, file), "utf-8");
       return {

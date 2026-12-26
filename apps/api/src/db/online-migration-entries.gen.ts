@@ -108,6 +108,7 @@ export { default as constraints_user_locale_constraints } from "./online-migrati
 export { default as cutovers_case_law_decisions_updated_id_idx } from "./online-migration-entries/cutovers-case-law-decisions-updated-id-idx";
 export { default as indexes_account_audit_logs_user_event_idx } from "./online-migration-entries/indexes-account-audit-logs-user-event-idx";
 export { default as indexes_account_provider_account_id_uidx } from "./online-migration-entries/indexes-account-provider-account-id-uidx";
+export { default as indexes_agent_skill_proposals_law_signal_uidx } from "./online-migration-entries/indexes-agent-skill-proposals-law-signal-uidx";
 export { default as indexes_agent_skill_resources_original_s3_key_idx } from "./online-migration-entries/indexes-agent-skill-resources-original-s3-key-idx";
 export { default as indexes_agent_skill_resources_path_billing_trgm_idx } from "./online-migration-entries/indexes-agent-skill-resources-path-billing-trgm-idx";
 export { default as indexes_agent_skills_bound_client_idx } from "./online-migration-entries/indexes-agent-skills-bound-client-idx";
@@ -367,6 +368,7 @@ export { default as repairs_lifecycle_shape_constraint_validations } from "./onl
 export { default as repairs_list_claim_asserted_date_backfill } from "./online-migration-entries/repairs-list-claim-asserted-date-backfill";
 export { default as repairs_list_claim_asserted_on_constraint_validation } from "./online-migration-entries/repairs-list-claim-asserted-on-constraint-validation";
 export { default as repairs_list_claim_qualifiers_constraint_validation } from "./online-migration-entries/repairs-list-claim-qualifiers-constraint-validation";
+export { default as repairs_list_comment_move } from "./online-migration-entries/repairs-list-comment-move";
 export { default as repairs_list_generation_constraint_validations } from "./online-migration-entries/repairs-list-generation-constraint-validations";
 export { default as repairs_list_verification_constraint_validation } from "./online-migration-entries/repairs-list-verification-constraint-validation";
 export { default as repairs_list_verification_scope_constraint_validation } from "./online-migration-entries/repairs-list-verification-scope-constraint-validation";

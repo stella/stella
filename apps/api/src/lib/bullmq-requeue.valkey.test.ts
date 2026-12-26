@@ -1,11 +1,14 @@
-import { Queue } from "bullmq";
+import { createBunRedisClient, Queue } from "bullmq";
 import type { Job, JobsOptions } from "bullmq";
+import { RedisClient } from "bun";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { settledWithin } from "@stll/test-kit";
 
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import { createBullMqConnection } from "@/api/lib/redis-client";
+import { isRedisGrantMissingError } from "@/api/lib/redis-error-classification";
 
 import {
   QUEUE_REQUEUE_OUTCOME,
@@ -224,6 +227,53 @@ if (!redisUrl || !runValkeyTests) {
       await harness.settled(2);
 
       expect(harness.runs).toEqual([{ generation: 1 }, { generation: 11 }]);
+    });
+
+    test("a queue without a grant refuses by name until the grant arrives", async () => {
+      const name = `requeue-grant-${Bun.randomUUIDv7()}`;
+      const admin = new RedisClient(redisUrl);
+      const user = `probe-${Bun.randomUUIDv7()}`;
+      const password = Bun.randomUUIDv7();
+      const url = new URL(redisUrl);
+      url.username = user;
+      url.password = password;
+      await admin.send("ACL", [
+        "SETUSER",
+        user,
+        "on",
+        `>${password}`,
+        "+@all",
+        "&*",
+        "~bull:requeue-other:*",
+      ]);
+      const client = new RedisClient(url.href);
+      const connection = createBunRedisClient(client, { lazyConnect: true });
+      const queue = new Queue<ProbeData>(name, {
+        connection,
+        defaultJobOptions: KEEP_TERMINAL,
+      });
+      queue.on("error", () => {});
+      try {
+        for (const generation of [1, 2]) {
+          expect(
+            isRedisGrantMissingError(
+              await rejectionOf(requeue(queue, generation)),
+            ),
+          ).toBe(true);
+        }
+        await admin.send("ACL", ["SETUSER", user, `~bull:${name}:*`]);
+        expect(await requeue(queue, 3)).toBe(QUEUE_REQUEUE_OUTCOME.REQUEUED);
+        expect(await queue.getJobState(JOB_ID)).toBe("waiting");
+        await queue.obliterate({ force: true });
+      } finally {
+        // The queue leaves a connection it was given open, and removing the
+        // user would drop it: from here on its errors have no other listener.
+        connection.on("error", () => {});
+        await queue.close();
+        connection.disconnect();
+        await admin.send("ACL", ["DELUSER", user]);
+        admin.close();
+      }
     });
   });
 }

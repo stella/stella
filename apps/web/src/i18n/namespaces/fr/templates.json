@@ -532,11 +532,9 @@
       "example": "Afficher le texte d’exemple dans l’aperçu uniquement",
       "heading": "Titre de section",
       "inUse": "Supprimez d’abord la mise en page enregistrée qui utilise cet élément.",
-      "letterhead": "Papier à en-tête",
       "letterheadName": "Nom du papier à en-tête",
       "letterheads": "Papiers à en-tête",
       "library": "Mise en page du document",
-      "manageDefault": "Gérer le papier à en-tête de l’organisation",
       "missing": "Un style ou un papier à en-tête n’est plus disponible. Choisissez une autre option.",
       "none": "Aucun papier à en-tête",
       "organizationDefault": "Utiliser par défaut pour les nouveaux documents de l’organisation",
@@ -1034,13 +1032,10 @@
       "title": "Échec de la traduction"
     },
     "settings": {
-      "apiKeyLabel": "Clé API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Clé enregistrée",
-      "description": "Configurez une clé API DeepL pour activer la traduction de documents. Les clés Free et Pro sont toutes deux prises en charge.",
+      "description": "Traduit les documents. Les clés Free et Pro conviennent.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Traduction DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Enregistré sous « {fileName} »",
