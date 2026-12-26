@@ -4,6 +4,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { sha256Hex } from "@stll/sha256/browser";
 import { Button } from "@stll/ui/button";
@@ -39,6 +40,7 @@ import { contactsKeys, contactsOptions } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
 import { downloadFile } from "@/lib/utils";
 import { workspacesRouteOptions } from "@/lib/workspaces/queries";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { LinkedImport } from "./linked-import";
 import { matterImportCatalog } from "./matter-import-catalog";
@@ -185,13 +187,24 @@ const loadImportContext = async (
           staleTime: 0,
         }),
         // Check every contact page before treating a display name as unique.
-        queryClient.infiniteQuery({
-          ...contactList,
-          queryKey: [...contactsKeys.lists(organizationId), "matter-import"],
-          gcTime: 0,
-          staleTime: 0,
-          pages: Number.MAX_SAFE_INTEGER,
-        }),
+        queryClient.infiniteQuery(
+          resourceQueryOptions(
+            {
+              ...contactList,
+              queryKey: [
+                ...contactsKeys.lists(organizationId),
+                "matter-import",
+              ],
+              gcTime: 0,
+              staleTime: 0,
+              pages: Number.MAX_SAFE_INTEGER,
+            },
+            {
+              resources: [RESOURCE_TYPE.CONTACT],
+              scope: { type: "organization", organizationId },
+            },
+          ),
+        ),
         sha256Hex(selected),
       ]),
   );
