@@ -1307,6 +1307,42 @@ describe("one row per item", () => {
     ]);
   });
 
+  test("a deleted comment takes its news out of the row, and the last one takes the row", async () => {
+    const taskId = await newTask("Draft the lease");
+    const older = await newComment(taskId);
+    const naming = await newComment(taskId);
+    const first = await fileTaskEvent(taskId, {
+      actorName: "Clara Novak",
+      at: 1,
+      commentId: older,
+    });
+    await fileTaskEvent(taskId, {
+      actorName: "Tom Novak",
+      at: 2,
+      commentId: naming,
+      kind: "mention",
+    });
+    expect((await listAs(actor())).items).toMatchObject([
+      { commentId: naming, kind: "mention", unreadEventCount: 2 },
+    ]);
+
+    await testDb.delete(comments).where(eq(comments.id, naming));
+    const left = await listAs(actor());
+    expect(left.items).toMatchObject([
+      {
+        id: first,
+        commentId: older,
+        kind: "comment",
+        metadata: { actorName: "Clara Novak" },
+        unreadEventCount: 1,
+      },
+    ]);
+    expect(left.unreadCount).toBe(1);
+
+    await testDb.delete(comments).where(eq(comments.id, older));
+    expect(await listAs(actor())).toMatchObject({ items: [], unreadCount: 0 });
+  });
+
   const newDocument = async (name: string) => {
     const id = createSafeId<"entity">();
     await testDb

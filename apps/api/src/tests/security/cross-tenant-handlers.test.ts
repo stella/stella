@@ -9,7 +9,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -280,6 +280,7 @@ import deleteMemory from "@/api/handlers/memories/delete";
 import listMemories from "@/api/handlers/memories/list";
 import updateMemory from "@/api/handlers/memories/update";
 import listNotifications from "@/api/handlers/notifications/list";
+import markAllNotificationsRead from "@/api/handlers/notifications/read-all";
 import markNotificationRead from "@/api/handlers/notifications/read-state/update";
 import getNumberSeries from "@/api/handlers/number-series/get";
 import listNumberSeries from "@/api/handlers/number-series/list";
@@ -1731,6 +1732,7 @@ const isolationCases: IsolationCase[] = [
   ...readerAnswerIsolationCases(),
   ...chatFileDocumentIsolationCases(),
   ...chatCommentIsolationCases(),
+  ...notificationItemIsolationCases(),
   {
     name: "user file content (redirect)",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
@@ -6748,6 +6750,184 @@ function chatCommentIsolationCases(): IsolationCase[] {
       },
     ];
   });
+}
+
+/**
+ * One task both user A1 and user B1 were told about in organization B. The
+ * item is the same for both, so only the recipient keeps their events apart:
+ * in what a row counts and shows, and in what reading it marks.
+ */
+function notificationItemIsolationCases(): IsolationCase[] {
+  const own = createSafeId<"notification">();
+  const theirOlder = createSafeId<"notification">();
+  const theirNewest = createSafeId<"notification">();
+  const arrange = async () => {
+    const about = {
+      organizationId: ids.orgB,
+      workspaceId: ids.wsB1,
+      kind: NOTIFICATION_KIND.TASK_ASSIGNED,
+      entityType: "task",
+      entityId: workObligationEntityB,
+    } as const;
+    await testDb.insert(notifications).values([
+      {
+        ...about,
+        id: theirOlder,
+        userId: ids.userB1,
+        metadata: { actorName: "Told B1 first" },
+        idempotencyKey: "cross-tenant:item-b-older",
+        createdAt: new Date("2026-12-01T09:00:00Z"),
+      },
+      {
+        ...about,
+        id: own,
+        userId: ids.userA1,
+        metadata: { actorName: "Told A1" },
+        idempotencyKey: "cross-tenant:item-a",
+        createdAt: new Date("2026-12-01T10:00:00Z"),
+      },
+      {
+        ...about,
+        id: theirNewest,
+        userId: ids.userB1,
+        metadata: { actorName: "Told B1 last" },
+        idempotencyKey: "cross-tenant:item-b-newest",
+        createdAt: new Date("2026-12-01T11:00:00Z"),
+      },
+    ]);
+  };
+  const stillUnread = async () => {
+    const rows = await testDb
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(isNull(notifications.readAt));
+    return rows.map(({ id }) => id).toSorted();
+  };
+  const list = async (context: TestHandlerContext) =>
+    await runHandler(listNotifications, context, { query: {} });
+  const markRead = async (
+    context: TestHandlerContext,
+    notificationId: SafeId<"notification">,
+  ) => ({
+    answer: await runHandler(markNotificationRead, context, {
+      params: { notificationId },
+    }),
+    unread: await stillUnread(),
+  });
+  const markAllRead = async (context: TestHandlerContext) => ({
+    answer: await runHandler(markAllNotificationsRead, context, {}),
+    unread: await stillUnread(),
+  });
+  const everyone = [notificationB, own, theirNewest, theirOlder].toSorted();
+  const others = [notificationB, theirNewest, theirOlder].toSorted();
+  const listCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) => await list(workspaceB),
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            id: theirNewest,
+            metadata: { actorName: "Told B1 last" },
+            unreadEventCount: 2,
+          }),
+        ]),
+        unreadCount: 2,
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  const readCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) =>
+      await markRead(workspaceB, theirNewest),
+    expectPositive: (result) =>
+      expect(result).toEqual({
+        answer: { unreadCount: 1 },
+        unread: [notificationB, own].toSorted(),
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  const readAllCase = {
+    arrange,
+    runBPositive: async ({ workspaceB }) => await markAllRead(workspaceB),
+    expectPositive: (result) =>
+      expect(result).toEqual({
+        answer: { markedCount: 3, unreadCount: 0 },
+        unread: [own],
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  return [
+    {
+      ...listCase,
+      name: "notification row of an item two people follow",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await list(sameUserWorkspaceB),
+      expectDenied: (result) =>
+        expect(result).toMatchObject({
+          items: [
+            {
+              id: own,
+              metadata: { actorName: "Told A1" },
+              unreadEventCount: 1,
+            },
+          ],
+          unreadCount: 1,
+        }),
+    },
+    {
+      ...listCase,
+      name: "notification row of an item across organizations",
+      runAAgainstB: async ({ workspaceA }) => await list(workspaceA),
+      expectDenied: (result) =>
+        expect(result).toMatchObject({ items: [], unreadCount: 0 }),
+    },
+    {
+      ...readCase,
+      name: "notification mark read of somebody else's item row",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await markRead(sameUserWorkspaceB, theirNewest),
+      expectDenied: (result) => {
+        expectStatus(404)(recordField(result, "answer"));
+        expect(recordField(result, "unread")).toEqual(everyone);
+      },
+    },
+    {
+      ...readCase,
+      name: "notification mark read of an item two people follow",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await markRead(sameUserWorkspaceB, own),
+      expectDenied: (result) =>
+        expect(result).toEqual({ answer: { unreadCount: 0 }, unread: others }),
+    },
+    {
+      ...readCase,
+      name: "notification mark read across organizations",
+      runAAgainstB: async ({ workspaceA }) => await markRead(workspaceA, own),
+      expectDenied: (result) => {
+        expectStatus(404)(recordField(result, "answer"));
+        expect(recordField(result, "unread")).toEqual(everyone);
+      },
+    },
+    {
+      ...readAllCase,
+      name: "notification mark all read beside another recipient",
+      runAAgainstB: async ({ sameUserWorkspaceB }) =>
+        await markAllRead(sameUserWorkspaceB),
+      expectDenied: (result) =>
+        expect(result).toEqual({
+          answer: { markedCount: 1, unreadCount: 0 },
+          unread: others,
+        }),
+    },
+    {
+      ...readAllCase,
+      name: "notification mark all read across organizations",
+      runAAgainstB: async ({ workspaceA }) => await markAllRead(workspaceA),
+      expectDenied: (result) =>
+        expect(result).toEqual({
+          answer: { markedCount: 0, unreadCount: 0 },
+          unread: everyone,
+        }),
+    },
+  ];
 }
 
 function desktopPresenceIsolationCases(): IsolationCase[] {
