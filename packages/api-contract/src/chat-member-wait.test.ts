@@ -17,6 +17,7 @@ import {
   CHAT_TURN_INTERACTION_TYPES,
   type ChatTurnInteractionType,
 } from "./chat-thread-state";
+import { engineApprovalId } from "./tests/engine-approval-id";
 
 const call = ({
   approved,
@@ -39,7 +40,13 @@ const call = ({
   metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: executor },
   ...(approved === undefined
     ? {}
-    : { approval: { id: "approval-1", needsApproval: true, approved } }),
+    : {
+        approval: {
+          id: engineApprovalId(`call-${name}-${state}`),
+          needsApproval: true,
+          approved,
+        },
+      }),
   ...(output === undefined ? {} : { output }),
 });
 

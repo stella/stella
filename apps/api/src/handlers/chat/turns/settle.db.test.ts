@@ -1179,7 +1179,11 @@ describe("the refs of an answer a run goes on with", () => {
       resultOf("call-left", leftTaskId),
     ];
     const asked = renameOf("call-answered", answeredTaskId);
-    const approval = { id: "approval-1", needsApproval: true, approved: true };
+    const approval = {
+      id: `approval_${asked.id}`,
+      needsApproval: true,
+      approved: true,
+    };
     const seeded = await seedRunningTurnWithCheckpoint({
       data: [...left, { ...asked, approval, state: "approval-responded" }],
       metadata: {
