@@ -15,7 +15,10 @@ import type {
   ProviderCredentialDraft,
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
-import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
+import type {
+  OrganizationAIConfig,
+  SavedOrganizationAIConfig,
+} from "@/lib/organization/ai-config-queries";
 
 import { deriveInitialAIConfig } from "./ai-config-form.logic";
 import type { AIConfigFeedback } from "./ai-config-form.logic";
@@ -27,8 +30,8 @@ type UseAIConfigDraftsOptions = {
 
 /** What a save left stored: nothing, or this configuration. */
 export type SavedAIConfigChange =
-  | { type: "removed"; revision: OrganizationAIConfig["revision"] }
-  | { type: "saved"; config: OrganizationAIConfig };
+  | { type: "removed"; revision: SavedOrganizationAIConfig["revision"] }
+  | { type: "saved"; config: SavedOrganizationAIConfig };
 
 /** Draft state and edit handlers; saving and dirtiness live in `useAIConfigForm`. */
 export const useAIConfigDrafts = ({
