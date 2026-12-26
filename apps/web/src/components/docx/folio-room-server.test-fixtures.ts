@@ -93,13 +93,15 @@ export const createRoomServer = () => {
         if (this.readyState !== 0) {
           return;
         }
-        if (state.network === "offline") {
-          this.finishClose(CLOSED_ABNORMALLY);
-          return;
+        // Offline, the socket waits for the network instead of failing.
+        if (state.network !== "offline") {
+          this.open();
         }
-        this.readyState = SOCKET_OPEN;
-        this.emit("open", {});
       });
+    }
+    open() {
+      this.readyState = SOCKET_OPEN;
+      this.emit("open", {});
     }
     addEventListener(name: string, listener: SocketListener) {
       const listeners = this.listeners.get(name) ?? new Set();
@@ -192,6 +194,13 @@ export const createRoomServer = () => {
     goOffline: () => {
       state.network = "offline";
       RoomSocket.opened.at(-1)?.finishClose(CLOSED_ABNORMALLY);
+    },
+    goOnline: () => {
+      state.network = "online";
+      const waiting = RoomSocket.opened.at(-1);
+      if (waiting?.readyState === 0) {
+        waiting.open();
+      }
     },
     /** The room starts over from other contents, as a restored version does. */
     startGeneration: async (contents: ArrayBuffer) => {

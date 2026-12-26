@@ -3,7 +3,15 @@
  * only the socket and the API are stood in for.
  */
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -48,6 +56,7 @@ const {
   RouterProvider,
 } = await import("@tanstack/react-router");
 const { useState } = await import("react");
+const { HocuspocusProviderWebsocket } = await import("@hocuspocus/provider");
 const { create } = await import("zustand");
 const { aiAvailableResponse } = await import("@/__fixtures__/ai-availability");
 const { activeDocxKey, useActiveDocxStore } =
@@ -73,6 +82,22 @@ const { finishReleasedDocxEditors, useDocxEditorHostStore } =
   await import("./docx-editor-host-store");
 await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
 const messages = await loadLocaleMessages("en");
+
+// The provider waits a second or more before it opens another socket. Here it
+// goes at once, and the server's socket waits for the network.
+const { setConfiguration: configureSocket } =
+  HocuspocusProviderWebsocket.prototype;
+beforeEach(() => {
+  spyOn(
+    HocuspocusProviderWebsocket.prototype,
+    "setConfiguration",
+  ).mockImplementation(function configureWithoutDelay(
+    this: InstanceType<typeof HocuspocusProviderWebsocket>,
+    configuration,
+  ) {
+    configureSocket.call(this, { ...configuration, delay: 0, minDelay: 0 });
+  });
+});
 
 const originalFetch = globalThis.fetch;
 let closeHistory = () => {};
@@ -115,9 +140,6 @@ const USER = {
 const SHARED_TEXT = "Pay in 30 days.";
 const UNSENT_TEXT = "Pay in 60 days.";
 const CURRENT_TEXT = "Pay in 14 days.";
-/** The provider waits a second or more before it connects again. */
-const RECONNECT = { timeout: 8000 };
-const TEST_TIMEOUT_MS = 40_000;
 
 const docxOf = async (initialText: string) =>
   await createDocx(createEmptyDocument({ initialText }));
@@ -450,21 +472,33 @@ const editOffline = async (shared: SharedDocument) => {
 /** The room starts over from another version, and the connection returns. */
 const returnToAnotherVersion = async () => {
   await server.startGeneration(await docxOf(CURRENT_TEXT));
-  server.state.network = "online";
+  await act(async () => server.goOnline());
 };
 
-const keptNotice = async (text: string) =>
-  // real-time: the provider connects again on its own delay
-  await screen.findByText(text, {}, RECONNECT);
+const keptNotice = async (text: string) => await screen.findByText(text);
 
-const openCurrentVersion = () =>
-  fireEvent.click(
-    screen.getByRole("button", { name: messages.folio.openCurrentVersion }),
+/** Presses a button once it takes a press: one still at work ignores it. */
+const press = async (name: string) => {
+  const button = await waitFor(() => {
+    const found = screen.getByRole("button", { name });
+    expect(found.matches(":disabled, [aria-disabled=true]")).toBe(false);
+    return found;
+  });
+  fireEvent.click(button);
+};
+const openCurrentVersion = async () =>
+  await press(messages.folio.openCurrentVersion);
+const downloadCopy = async () => await press(messages.common.downloadCopy);
+
+const questionIsClosed = async () =>
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog") === null).toBe(true),
   );
-const downloadCopy = () =>
-  fireEvent.click(
-    screen.getByRole("button", { name: messages.common.downloadCopy }),
-  );
+const goBackToEditing = async () => {
+  await press(messages.common.goBackToEditing);
+  await questionIsClosed();
+};
+const confirmLeaving = async () => await press(messages.common.confirm);
 
 const expectKept = (shared: SharedDocument) => {
   expect(shared.text()).toBe(UNSENT_TEXT);
@@ -474,278 +508,203 @@ const expectKept = (shared: SharedDocument) => {
 };
 
 const expectCurrentVersion = async (shared: SharedDocument) => {
-  // real-time: the provider connects again on its own delay
-  await waitFor(() => expect(shared.text()).toBe(CURRENT_TEXT), RECONNECT);
+  await waitFor(() => expect(shared.text()).toBe(CURRENT_TEXT));
   await waitFor(() => expect(shared.registration().editable).toBe(true));
   expect(hasUnsavedWork()).toBe(false);
 };
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "unsent text stays on screen, read-only, until the current version is asked for",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    await returnToAnotherVersion();
-    // real-time: the provider connects again on its own delay
-    await waitFor(() => expect(server.state.joins).toBe(2), RECONNECT);
-    await waitFor(() => expect(shared.registration().editable).toBe(false));
-    expectKept(shared);
-    screen.getByText(messages.folio.unsentNewerVersion);
+test("unsent text stays on screen, read-only, until the current version is asked for", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  await returnToAnotherVersion();
+  await waitFor(() => expect(server.state.joins).toBe(2));
+  await waitFor(() => expect(shared.registration().editable).toBe(false));
+  expectKept(shared);
+  screen.getByText(messages.folio.unsentNewerVersion);
 
-    openCurrentVersion();
-    await expectCurrentVersion(shared);
-    expect(screen.queryByText(messages.folio.unsentNewerVersion)).toBeNull();
-  },
-  TEST_TIMEOUT_MS,
-);
+  await openCurrentVersion();
+  await expectCurrentVersion(shared);
+  expect(screen.queryByText(messages.folio.unsentNewerVersion)).toBeNull();
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "the copy holds the text that was never sent",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    await returnToAnotherVersion();
-    await keptNotice(messages.folio.unsentNewerVersion);
-    const copies: Blob[] = [];
-    spyOn(URL, "createObjectURL").mockImplementation((blob) => {
-      copies.push(
-        blob instanceof Blob ? blob : panic("The copy is not a file"),
-      );
-      return "blob:copy";
-    });
-    spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(noAction);
+test("the copy holds the text that was never sent", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
+  const copies: Blob[] = [];
+  spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    copies.push(blob instanceof Blob ? blob : panic("The copy is not a file"));
+    return "blob:copy";
+  });
+  spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(noAction);
 
-    downloadCopy();
-    await waitFor(() => expect(copies).toHaveLength(1));
-    const blob = copies.at(0) ?? panic("Nothing was downloaded");
-    expect(blob.type).toBe(DOCX_MIME_TYPE);
-    const copy = await textOf(blob);
-    expect(copy).toContain(UNSENT_TEXT);
-    expect(copy).not.toContain(SHARED_TEXT);
-    expectKept(shared);
-  },
-  TEST_TIMEOUT_MS,
-);
+  await downloadCopy();
+  await waitFor(() => expect(copies).toHaveLength(1));
+  const blob = copies.at(0) ?? panic("Nothing was downloaded");
+  expect(blob.type).toBe(DOCX_MIME_TYPE);
+  const copy = await textOf(blob);
+  expect(copy).toContain(UNSENT_TEXT);
+  expect(copy).not.toContain(SHARED_TEXT);
+  expectKept(shared);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "a copy that cannot be written says so and leaves the text on screen",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    await returnToAnotherVersion();
-    await keptNotice(messages.folio.unsentNewerVersion);
-    const save = spyOn(shared.editor(), "save").mockResolvedValue(null);
+test("a copy that cannot be written says so and leaves the text on screen", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
+  const save = spyOn(shared.editor(), "save").mockResolvedValue(null);
 
-    downloadCopy();
-    await screen.findByText(messages.folio.downloadCopyFailedTitle);
-    expect(save).toHaveBeenCalledTimes(1);
-    expectKept(shared);
-    screen.getByText(messages.folio.unsentNewerVersion);
-  },
-  TEST_TIMEOUT_MS,
-);
+  await downloadCopy();
+  await screen.findByText(messages.folio.downloadCopyFailedTitle);
+  expect(save).toHaveBeenCalledTimes(1);
+  expectKept(shared);
+  screen.getByText(messages.folio.unsentNewerVersion);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "a current version that cannot be joined leaves the text on screen",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    await returnToAnotherVersion();
-    await keptNotice(messages.folio.unsentNewerVersion);
+test("a current version that cannot be joined leaves the text on screen", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
 
-    server.state.joinStatus = 403;
-    openCurrentVersion();
-    await screen.findByText(messages.errors.api.forbidden);
-    expectKept(shared);
+  server.state.joinStatus = 403;
+  await openCurrentVersion();
+  await screen.findByText(messages.errors.api.forbidden);
+  expectKept(shared);
 
-    server.state.joinStatus = 200;
-    openCurrentVersion();
-    await expectCurrentVersion(shared);
-  },
-  TEST_TIMEOUT_MS,
-);
+  server.state.joinStatus = 200;
+  await openCurrentVersion();
+  await expectCurrentVersion(shared);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "a current version that cannot be downloaded leaves the text on screen",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    await returnToAnotherVersion();
-    await keptNotice(messages.folio.unsentNewerVersion);
+test("a current version that cannot be downloaded leaves the text on screen", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
 
-    server.state.seedStatus = 500;
-    // The join hands the seed out once; the next one is told to wait for it.
-    server.state.seed = "wanted";
-    openCurrentVersion();
-    await screen.findByText(messages.folio.editOpenFailed);
-    expectKept(shared);
-    screen.getByRole("button", { name: messages.common.downloadCopy });
+  server.state.seedStatus = 500;
+  // The join hands the seed out once; the next one is told to wait for it.
+  server.state.seed = "wanted";
+  await openCurrentVersion();
+  await screen.findByText(messages.folio.editOpenFailed);
+  expectKept(shared);
+  screen.getByRole("button", { name: messages.common.downloadCopy });
 
-    server.state.seedStatus = 200;
-    const { seedReads } = server.state;
-    openCurrentVersion();
-    await waitFor(() => expect(shared.text()).toBe(CURRENT_TEXT));
-    expect(server.state.seedReads).toBe(seedReads + 1);
-  },
-  TEST_TIMEOUT_MS,
-);
+  server.state.seedStatus = 200;
+  const { seedReads } = server.state;
+  await openCurrentVersion();
+  await waitFor(() => expect(shared.text()).toBe(CURRENT_TEXT));
+  expect(server.state.seedReads).toBe(seedReads + 1);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "a person who leaves while the current version is downloaded is left alone",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    await returnToAnotherVersion();
-    await keptNotice(messages.folio.unsentNewerVersion);
+test("a person who leaves while the current version is downloaded is left alone", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
 
-    const download = Promise.withResolvers<undefined>();
-    server.state.seedGate = download.promise;
-    const { seedReads } = server.state;
-    openCurrentVersion();
-    await waitFor(() => expect(server.state.seedReads).toBe(seedReads + 1));
-    expectKept(shared);
+  const download = Promise.withResolvers<undefined>();
+  server.state.seedGate = download.promise;
+  const { seedReads } = server.state;
+  await openCurrentVersion();
+  await waitFor(() => expect(server.state.seedReads).toBe(seedReads + 1));
+  expectKept(shared);
 
-    const left = shared.leave();
-    fireEvent.click(
-      await screen.findByRole("button", { name: messages.common.confirm }),
-    );
-    expect(await left).toBe(true);
-    const { joins } = server.state;
-    await act(async () => {
-      download.resolve(undefined);
-      await download.promise;
-    });
-    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
-    expect(server.state.joins).toBe(joins);
-    expect(server.state.seedReads).toBe(seedReads + 1);
-    expect(shared.timesClosed()).toBe(1);
-    expect(screen.queryByText(messages.folio.editOpenFailed)).toBeNull();
-  },
-  TEST_TIMEOUT_MS,
-);
+  const left = shared.leave();
+  await confirmLeaving();
+  expect(await left).toBe(true);
+  const { joins } = server.state;
+  await act(async () => {
+    download.resolve(undefined);
+    await download.promise;
+  });
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  expect(server.state.joins).toBe(joins);
+  expect(server.state.seedReads).toBe(seedReads + 1);
+  expect(shared.timesClosed()).toBe(1);
+  expect(screen.queryByText(messages.folio.editOpenFailed)).toBeNull();
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "a current version this person was asked to seed opens without waiting for it",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    server.state.seed = "wanted";
-    await returnToAnotherVersion();
-    await keptNotice(messages.folio.unsentNewerVersion);
-    expect(server.state.joins).toBe(2);
+test("a current version this person was asked to seed opens without waiting for it", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  server.state.seed = "wanted";
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
+  expect(server.state.joins).toBe(2);
 
-    openCurrentVersion();
-    await waitFor(() => expect(shared.text()).toBe(CURRENT_TEXT));
-    expect(server.state.joins).toBe(3);
-  },
-  TEST_TIMEOUT_MS,
-);
+  await openCurrentVersion();
+  await waitFor(() => expect(shared.text()).toBe(CURRENT_TEXT));
+  expect(server.state.joins).toBe(3);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "a new version opens at once when every edit was confirmed",
-  async () => {
-    const shared = await openSharedDocument();
-    shared.changeThirtyToSixty();
-    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
-    await goOffline();
-    await returnToAnotherVersion();
-    await expectCurrentVersion(shared);
-    expect(screen.queryByText(messages.folio.unsentNewerVersion)).toBeNull();
-  },
-  TEST_TIMEOUT_MS,
-);
+test("a new version opens at once when every edit was confirmed", async () => {
+  const shared = await openSharedDocument();
+  shared.changeThirtyToSixty();
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  await goOffline();
+  await returnToAnotherVersion();
+  await expectCurrentVersion(shared);
+  expect(screen.queryByText(messages.folio.unsentNewerVersion)).toBeNull();
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "an unreadable journal stops the editing and keeps the text",
-  async () => {
-    const shared = await openSharedDocument();
-    await act(async () => server.writeUnreadableJournalEntry());
-    await screen.findByText(messages.folio.unsentStopped);
-    expect(shared.text()).toBe(SHARED_TEXT);
-    expect(shared.registration().editable).toBe(false);
-    screen.getByRole("button", { name: messages.common.downloadCopy });
-    // Which edits the journal holds is unknown, so whoever goes is asked.
-    expect(hasUnsavedWork()).toBe(true);
-    const warned = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(warned);
-    expect(warned.defaultPrevented).toBe(true);
-  },
-  TEST_TIMEOUT_MS,
-);
+test("an unreadable journal stops the editing and keeps the text", async () => {
+  const shared = await openSharedDocument();
+  await act(async () => server.writeUnreadableJournalEntry());
+  await screen.findByText(messages.folio.unsentStopped);
+  expect(shared.text()).toBe(SHARED_TEXT);
+  expect(shared.registration().editable).toBe(false);
+  screen.getByRole("button", { name: messages.common.downloadCopy });
+  // Which edits the journal holds is unknown, so whoever goes is asked.
+  expect(hasUnsavedWork()).toBe(true);
+  const warned = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(warned);
+  expect(warned.defaultPrevented).toBe(true);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "an unreadable journal keeps an edit that was not confirmed before it",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    server.writeUnreadableJournalEntry();
-    server.state.network = "online";
-    await keptNotice(messages.folio.unsentStopped);
-    expectKept(shared);
-  },
-  TEST_TIMEOUT_MS,
-);
+test("an unreadable journal keeps an edit that was not confirmed before it", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  server.writeUnreadableJournalEntry();
+  await act(async () => server.goOnline());
+  await keptNotice(messages.folio.unsentStopped);
+  expectKept(shared);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "whoever leaves text that was never sent is asked first",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    await returnToAnotherVersion();
-    await keptNotice(messages.folio.unsentNewerVersion);
-    // The pane goes on treating the document as open work.
-    expect(shared.heldOpen.at(-1)).toBe(true);
-    const warned = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(warned);
-    expect(warned.defaultPrevented).toBe(true);
+test("whoever leaves text that was never sent is asked first", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
+  // The pane goes on treating the document as open work.
+  expect(shared.heldOpen.at(-1)).toBe(true);
+  const warned = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(warned);
+  expect(warned.defaultPrevented).toBe(true);
 
-    const stayed = shared.leave();
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: messages.common.goBackToEditing,
-      }),
-    );
-    expect(await stayed).toBe(false);
-    expectKept(shared);
-    await waitFor(() =>
-      expect(screen.queryByRole("alertdialog") === null).toBe(true),
-    );
+  const stayed = shared.leave();
+  await goBackToEditing();
+  expect(await stayed).toBe(false);
+  expectKept(shared);
 
-    const left = shared.leave();
-    fireEvent.click(
-      await screen.findByRole("button", { name: messages.common.confirm }),
-    );
-    expect(await left).toBe(true);
-    expect(shared.timesClosed()).toBe(1);
-    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
-  },
-  TEST_TIMEOUT_MS,
-);
+  const left = shared.leave();
+  await confirmLeaving();
+  expect(await left).toBe(true);
+  expect(shared.timesClosed()).toBe(1);
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "a stored file that cannot be read again leaves the open document alone",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    await shared.refuseStoredFile();
-    expect(shared.text()).toBe(UNSENT_TEXT);
-    expect(shared.registration().editable).toBe(true);
-    expect(hasUnsavedWork()).toBe(true);
-  },
-  TEST_TIMEOUT_MS,
-);
+test("a stored file that cannot be read again leaves the open document alone", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  await shared.refuseStoredFile();
+  expect(shared.text()).toBe(UNSENT_TEXT);
+  expect(shared.registration().editable).toBe(true);
+  expect(hasUnsavedWork()).toBe(true);
+});
 
 const show = async (next: Partial<Screen>) =>
   await act(async () => useScreen.setState(next));
@@ -753,21 +712,6 @@ const show = async (next: Partial<Screen>) =>
 /** The grace the panes have to hand the editor over is up. */
 const outlastHandOver = async () =>
   await finishReleasedDocxEditors(Number.MAX_SAFE_INTEGER);
-
-const goBackToEditing = async () => {
-  fireEvent.click(
-    await screen.findByRole("button", {
-      name: messages.common.goBackToEditing,
-    }),
-  );
-  await waitFor(() =>
-    expect(screen.queryByRole("alertdialog") === null).toBe(true),
-  );
-};
-const confirmLeaving = async () =>
-  fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.confirm }),
-  );
 
 const keepUnsentText = async (place: Place) => {
   const shared = await openSharedDocument(place);
@@ -778,101 +722,75 @@ const keepUnsentText = async (place: Place) => {
   return shared;
 };
 
-// timeout: the provider waits a second or more before it connects again.
 test.each([
   { name: "the pane stops asking for the edit", asked: { isEditing: false } },
   { name: "the edit permission goes", asked: { canUnlock: false } },
-])(
-  "unsent text stays on screen when $name",
-  async ({ asked }) => {
-    const shared = await keepUnsentText("editor");
-    await show(asked);
-    expectKept(shared);
-    screen.getByText(messages.folio.unsentNewerVersion);
+])("unsent text stays on screen when $name", async ({ asked }) => {
+  const shared = await keepUnsentText("editor");
+  await show(asked);
+  expectKept(shared);
+  screen.getByText(messages.folio.unsentNewerVersion);
 
-    const left = shared.leave();
-    await confirmLeaving();
-    expect(await left).toBe(true);
-    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
-  },
-  TEST_TIMEOUT_MS,
-);
+  const left = shared.leave();
+  await confirmLeaving();
+  expect(await left).toBe(true);
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "an edit made offline outlasts the pane that asked for it",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    await show({ isEditing: false });
-    expect(shared.text()).toBe(UNSENT_TEXT);
-    expect(hasUnsavedWork()).toBe(true);
+test("an edit made offline outlasts the pane that asked for it", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  await show({ isEditing: false });
+  expect(shared.text()).toBe(UNSENT_TEXT);
+  expect(hasUnsavedWork()).toBe(true);
 
-    await returnToAnotherVersion();
-    await keptNotice(messages.folio.unsentNewerVersion);
-    expectKept(shared);
-  },
-  TEST_TIMEOUT_MS,
-);
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
+  expectKept(shared);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "the current version opens in a pane that no longer asks for the edit",
-  async () => {
-    const shared = await keepUnsentText("editor");
-    await show({ isEditing: false });
-    openCurrentVersion();
-    await expectCurrentVersion(shared);
-  },
-  TEST_TIMEOUT_MS,
-);
+test("the current version opens in a pane that no longer asks for the edit", async () => {
+  const shared = await keepUnsentText("editor");
+  await show({ isEditing: false });
+  await openCurrentVersion();
+  await expectCurrentVersion(shared);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "unsent text goes along from the full view to the side panel and back",
-  async () => {
-    const shared = await keepUnsentText("fullView");
-    await show({ place: "panel" });
-    await screen.findByText("Panel edits");
-    expectKept(shared);
+test("unsent text goes along from the full view to the side panel and back", async () => {
+  const shared = await keepUnsentText("fullView");
+  await show({ place: "panel" });
+  await screen.findByText("Panel edits");
+  expectKept(shared);
 
-    // The panel gives the edit up before the full view has taken it over.
-    fireEvent.click(screen.getByRole("button", { name: HAND_OVER }));
-    await screen.findByText("Panel reads");
-    expectKept(shared);
-    await show({ place: "fullView" });
-    await outlastHandOver();
-    expectKept(shared);
-    expect(screen.queryByRole("alertdialog") === null).toBe(true);
-  },
-  TEST_TIMEOUT_MS,
-);
+  // The panel gives the edit up before the full view has taken it over.
+  await press(HAND_OVER);
+  await screen.findByText("Panel reads");
+  expectKept(shared);
+  await show({ place: "fullView" });
+  await outlastHandOver();
+  expectKept(shared);
+  expect(screen.queryByRole("alertdialog") === null).toBe(true);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "a document no pane shows any more asks before its unsent text goes",
-  async () => {
-    const shared = await keepUnsentText("fullView");
-    await show({ place: "panel" });
-    await show({ place: "nowhere" });
-    const stayed = outlastHandOver();
-    await goBackToEditing();
-    await stayed;
-    expectKept(shared);
+test("a document no pane shows any more asks before its unsent text goes", async () => {
+  const shared = await keepUnsentText("fullView");
+  await show({ place: "panel" });
+  await show({ place: "nowhere" });
+  const stayed = outlastHandOver();
+  await goBackToEditing();
+  await stayed;
+  expectKept(shared);
 
-    await show({ place: "panel" });
-    expectKept(shared);
-    await show({ place: "nowhere" });
-    const left = outlastHandOver();
-    await confirmLeaving();
-    await left;
-    expect(useDocxEditorHostStore.getState().registry).toEqual({});
-    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
-  },
-  TEST_TIMEOUT_MS,
-);
+  await show({ place: "panel" });
+  expectKept(shared);
+  await show({ place: "nowhere" });
+  const left = outlastHandOver();
+  await confirmLeaving();
+  await left;
+  expect(useDocxEditorHostStore.getState().registry).toEqual({});
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+});
 
-// timeout: the provider waits a second or more before it connects again.
 test.each([
   {
     name: "kept",
@@ -901,123 +819,96 @@ test.each([
     await screen.findByText(PUBLIC_PAGE);
     expect(hasUnsavedWork()).toBe(false);
   },
-  TEST_TIMEOUT_MS,
 );
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "closing unsent text and going on from there is one question",
-  async () => {
-    const shared = await keepUnsentText("page");
-    // The page goes on before it has rendered that the document is closed.
-    shared.whenClosed(() => {
-      detached(shared.router.navigate({ to: "/law" }), "test.navigation");
-    });
-    const left = shared.leave();
-    await confirmLeaving();
-    expect(await left).toBe(true);
-    await screen.findByText(PUBLIC_PAGE);
-    expect(shared.timesClosed()).toBe(1);
-  },
-  TEST_TIMEOUT_MS,
-);
-
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "an editor that lost the right to edit keeps its unsent text and takes no more",
-  async () => {
-    const shared = await openSharedDocument("page");
-    await editOffline(shared);
-    await show({ canUnlock: false });
-    expectKept(shared);
-    expect(shared.heldOpen.at(-1)).toBe(true);
-
-    // Nothing can be published from here, so whoever leaves is asked.
-    const stayed = shared.leave();
-    await goBackToEditing();
-    expect(await stayed).toBe(false);
-    expectKept(shared);
-
-    await show({ canUnlock: true });
-    await waitFor(() => expect(shared.registration().editable).toBe(true));
-    expect(shared.text()).toBe(UNSENT_TEXT);
-
-    await show({ canUnlock: false });
-    const left = shared.leave();
-    await confirmLeaving();
-    expect(await left).toBe(true);
-    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
-  },
-  TEST_TIMEOUT_MS,
-);
-
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "an edit on its way over an open connection leaves with the page in silence",
-  async () => {
-    const shared = await openSharedDocument();
-    server.state.network = "silent";
-    shared.changeThirtyToSixty();
-    expect(hasUnsavedWork()).toBe(true);
+test("closing unsent text and going on from there is one question", async () => {
+  const shared = await keepUnsentText("page");
+  // The page goes on before it has rendered that the document is closed.
+  shared.whenClosed(() => {
     detached(shared.router.navigate({ to: "/law" }), "test.navigation");
-    await screen.findByText(PUBLIC_PAGE);
-  },
-  TEST_TIMEOUT_MS,
-);
+  });
+  const left = shared.leave();
+  await confirmLeaving();
+  expect(await left).toBe(true);
+  await screen.findByText(PUBLIC_PAGE);
+  expect(shared.timesClosed()).toBe(1);
+});
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "a person who may no longer edit is asked before the page takes an unconfirmed edit down",
-  async () => {
-    const shared = await openSharedDocument();
-    server.state.network = "silent";
-    shared.changeThirtyToSixty();
-    await show({ canUnlock: false });
-    expectKept(shared);
+test("an editor that lost the right to edit keeps its unsent text and takes no more", async () => {
+  const shared = await openSharedDocument("page");
+  await editOffline(shared);
+  await show({ canUnlock: false });
+  expectKept(shared);
+  expect(shared.heldOpen.at(-1)).toBe(true);
 
-    detached(shared.router.navigate({ to: "/law" }), "test.refused-navigation");
-    await goBackToEditing();
-    expect(shared.router.state.location.pathname).toBe("/");
-    expectKept(shared);
+  // Nothing can be published from here, so whoever leaves is asked.
+  const stayed = shared.leave();
+  await goBackToEditing();
+  expect(await stayed).toBe(false);
+  expectKept(shared);
 
-    detached(shared.router.navigate({ to: "/law" }), "test.navigation");
-    await confirmLeaving();
-    await screen.findByText(PUBLIC_PAGE);
-    expect(hasUnsavedWork()).toBe(false);
-  },
-  TEST_TIMEOUT_MS,
-);
+  await show({ canUnlock: true });
+  await waitFor(() => expect(shared.registration().editable).toBe(true));
+  expect(shared.text()).toBe(UNSENT_TEXT);
 
-// timeout: the provider waits a second or more before it connects again.
-test(
-  "a refused person keeps reading an unconfirmed edit and is asked once before it goes",
-  async () => {
-    const shared = await openSharedDocument();
-    await editOffline(shared);
-    server.state.joinStatus = 403;
-    await returnToAnotherVersion();
-    // real-time: the provider connects again on its own delay
-    await waitFor(() => expect(server.state.joins).toBe(2), RECONNECT);
-    await waitFor(() => expect(shared.registration().editable).toBe(false));
-    expectKept(shared);
-    expect(shared.heldOpen.at(-1)).toBe(true);
-    for (const name of [
-      messages.common.downloadCopy,
-      messages.folio.openCurrentVersion,
-    ]) {
-      expect(screen.queryByRole("button", { name }) === null).toBe(true);
-    }
+  await show({ canUnlock: false });
+  const left = shared.leave();
+  await confirmLeaving();
+  expect(await left).toBe(true);
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+});
 
-    const stayed = shared.leave();
-    await goBackToEditing();
-    expect(await stayed).toBe(false);
-    expectKept(shared);
+test("an edit on its way over an open connection leaves with the page in silence", async () => {
+  const shared = await openSharedDocument();
+  server.state.network = "silent";
+  shared.changeThirtyToSixty();
+  expect(hasUnsavedWork()).toBe(true);
+  detached(shared.router.navigate({ to: "/law" }), "test.navigation");
+  await screen.findByText(PUBLIC_PAGE);
+});
 
-    const left = shared.leave();
-    await confirmLeaving();
-    expect(await left).toBe(true);
-    expect(shared.timesClosed()).toBe(1);
-    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
-  },
-  TEST_TIMEOUT_MS,
-);
+test("a person who may no longer edit is asked before the page takes an unconfirmed edit down", async () => {
+  const shared = await openSharedDocument();
+  server.state.network = "silent";
+  shared.changeThirtyToSixty();
+  await show({ canUnlock: false });
+  expectKept(shared);
+
+  detached(shared.router.navigate({ to: "/law" }), "test.refused-navigation");
+  await goBackToEditing();
+  expect(shared.router.state.location.pathname).toBe("/");
+  expectKept(shared);
+
+  detached(shared.router.navigate({ to: "/law" }), "test.navigation");
+  await confirmLeaving();
+  await screen.findByText(PUBLIC_PAGE);
+  expect(hasUnsavedWork()).toBe(false);
+});
+
+test("a refused person keeps reading an unconfirmed edit and is asked once before it goes", async () => {
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  server.state.joinStatus = 403;
+  await returnToAnotherVersion();
+  await waitFor(() => expect(server.state.joins).toBe(2));
+  await waitFor(() => expect(shared.registration().editable).toBe(false));
+  expectKept(shared);
+  expect(shared.heldOpen.at(-1)).toBe(true);
+  for (const name of [
+    messages.common.downloadCopy,
+    messages.folio.openCurrentVersion,
+  ]) {
+    expect(screen.queryByRole("button", { name }) === null).toBe(true);
+  }
+
+  const stayed = shared.leave();
+  await goBackToEditing();
+  expect(await stayed).toBe(false);
+  expectKept(shared);
+
+  const left = shared.leave();
+  await confirmLeaving();
+  expect(await left).toBe(true);
+  expect(shared.timesClosed()).toBe(1);
+  await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+});
