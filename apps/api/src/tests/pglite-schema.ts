@@ -3352,3 +3352,36 @@ export const installPgliteCorpusProjectionIntentRetention = async (
     await db.execute(sql.raw(statement));
   }
 };
+
+const CASE_LAW_REREAD_RUNS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261226115806_case_law_reread_runs",
+  "migration.sql",
+);
+
+/**
+ * Install the seal, prior-state mark, and decision-mark clearing triggers for
+ * `case_law_reread_runs` and `case_law_reread_items` in the PGlite test
+ * database so tests enforce the same trigger invariants as Postgres migrations.
+ */
+export const installPgliteCaseLawRereadTriggers = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    CASE_LAW_REREAD_RUNS_MIGRATION_PATH,
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION ") ||
+      source.startsWith("CREATE TRIGGER ")
+    );
+  });
+  if (statements.length !== 10) {
+    panic(
+      `Case-law reread migration trigger statements changed: ${statements.length}`,
+    );
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};

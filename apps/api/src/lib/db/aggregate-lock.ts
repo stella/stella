@@ -8308,6 +8308,7 @@ export const lockDocxSuggestions = async (
 export const lockRereadItemsForClearTx = async (
   tx: Pick<Transaction, "select">,
   decisionIds: readonly SafeId<"caseLawDecision">[],
+  limit = 1000,
 ) =>
   decisionIds.length === 0
     ? []
@@ -8320,11 +8321,11 @@ export const lockRereadItemsForClearTx = async (
         .where(
           and(
             inArray(caseLawRereadItems.decisionId, decisionIds),
-            isNotNull(caseLawRereadItems.priorState),
+            isNotNull(caseLawRereadItems.priorSnapshot),
           ),
         )
-        // oxlint-disable-next-line require-query-limit/require-query-limit -- SAFETY: bounded by the caller's decisionIds and the small number of runs holding an active 30-day prior_state for them; every matching snapshot must be cleared atomically on erasure or withdrawal.
         .orderBy(asc(caseLawRereadItems.runId), asc(caseLawRereadItems.seq))
+        .limit(limit)
         .for("update");
 
 /**
@@ -8344,7 +8345,7 @@ export const lockExpiredRereadItemsForClearTx = async (
     .from(caseLawRereadItems)
     .where(
       and(
-        isNotNull(caseLawRereadItems.priorState),
+        isNotNull(caseLawRereadItems.priorSnapshot),
         sql`${caseLawRereadItems.priorExpiresAt} <= now()`,
       ),
     )

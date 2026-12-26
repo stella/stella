@@ -203,6 +203,9 @@ export const ENUM_COLUMN_ROLES = {
     outcome: ATTRIBUTE,
     reason: ATTRIBUTE,
   },
+  case_law_reread_items: {
+    prior_clear_reason: ATTRIBUTE,
+  },
   case_law_research_answers: {
     failure_reason: ATTRIBUTE,
   },

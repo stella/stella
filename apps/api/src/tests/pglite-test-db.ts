@@ -69,6 +69,7 @@ import {
   installPgliteCaseLawParsedSourceInvalidation,
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
+  installPgliteCaseLawRereadTriggers,
   installPgliteCaseLawRetiredDecisions,
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
@@ -1166,6 +1167,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawCoverageSummary(db);
   await installPgliteCaseLawObservationFence(db);
   await installPgliteCaseLawParsedSourceInvalidation(db);
+  await installPgliteCaseLawRereadTriggers(db);
   await installPgliteCaseLawDroppedCopies(db);
   await installPgliteCaseLawContentChangedAt(db);
   await installPgliteCaseLawVisibilityRevisionFence(db);

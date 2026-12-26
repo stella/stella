@@ -9,8 +9,8 @@ import {
   dropOutlivedSavedStates,
   removeErasedCaseLawCopies,
 } from "@/api/handlers/case-law/erased-copies";
-import { clearExpiredRereadPriorStates } from "@/api/handlers/case-law/reread-store";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
+import { clearExpiredRereadPriorStates } from "@/api/lib/case-law/reread-store";
 import {
   censusCaseLawRawObjectsPage,
   RAW_CENSUS_MODE,

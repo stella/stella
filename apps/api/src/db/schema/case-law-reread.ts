@@ -153,7 +153,7 @@ export const caseLawRereadItems = p.pgTable(
     /** Lease expiry while a worker is actively processing a pending item. */
     leaseUntil: timestamptz("lease_until"),
     /** Replaced row's addresses and metadata; cleared on erasure, withdrawal, or expiry. */
-    priorState: jsonb("prior_state").$type<CaseLawRereadPriorState>(),
+    priorSnapshot: jsonb("prior_state").$type<CaseLawRereadPriorState>(),
     /** Retention deadline after which `prior_state` is cleared. */
     priorExpiresAt: timestamptz("prior_expires_at"),
     /** When `prior_state` was cleared. */
@@ -181,11 +181,11 @@ export const caseLawRereadItems = p.pgTable(
     p
       .index("case_law_reread_items_prior_decision_idx")
       .on(t.decisionId)
-      .where(sql`${t.priorState} IS NOT NULL`),
+      .where(sql`${t.priorSnapshot} IS NOT NULL`),
     p
       .index("case_law_reread_items_prior_expires_idx")
       .on(t.priorExpiresAt, t.runId, t.seq)
-      .where(sql`${t.priorState} IS NOT NULL`),
+      .where(sql`${t.priorSnapshot} IS NOT NULL`),
     p.check("case_law_reread_items_seq_positive", sql`${t.seq} > 0`),
     p.check(
       "case_law_reread_items_state_values",
@@ -208,7 +208,7 @@ export const caseLawRereadItems = p.pgTable(
     ),
     p.check(
       "case_law_reread_items_prior_expires_matches_state",
-      sql`(${t.priorState} IS NULL) = (${t.priorExpiresAt} IS NULL)`,
+      sql`(${t.priorSnapshot} IS NULL) = (${t.priorExpiresAt} IS NULL)`,
     ),
     p.check(
       "case_law_reread_items_prior_clear_whole",
@@ -216,7 +216,7 @@ export const caseLawRereadItems = p.pgTable(
     ),
     p.check(
       "case_law_reread_items_prior_not_both_present_and_cleared",
-      sql`${t.priorState} IS NULL OR ${t.priorClearedAt} IS NULL`,
+      sql`${t.priorSnapshot} IS NULL OR ${t.priorClearedAt} IS NULL`,
     ),
     p.check(
       "case_law_reread_items_prior_clear_reason_values",

@@ -32,15 +32,15 @@ import {
 import type { CaseLawRereadPriorState } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import {
-  clearExpiredRereadPriorStates,
-  clearRereadPriorStateForDecisionsTx,
-  createSealedRereadRunTx,
-} from "@/api/handlers/case-law/reread-store";
-import {
   DOCUMENT_REMOVAL,
   withdrawCaseLawDecisionDocument,
 } from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import {
+  clearExpiredRereadPriorStates,
+  clearRereadPriorStateForDecisionsTx,
+  createSealedRereadRunTx,
+} from "@/api/lib/case-law/reread-store";
 import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import {
   openGatedTestDatabase,
@@ -256,7 +256,7 @@ if (!databaseUrl || !runPostgresTests) {
     const markItemDoneWithPrior = async (
       runId: SafeId<"caseLawRereadRun">,
       seq: number,
-      priorState: CaseLawRereadPriorState,
+      priorSnapshot: CaseLawRereadPriorState,
       priorExpiresAt: ReturnType<typeof sql>,
     ) => {
       await db
@@ -264,7 +264,7 @@ if (!databaseUrl || !runPostgresTests) {
         .set({
           state: "done",
           completedAt: sql`now()`,
-          priorState,
+          priorSnapshot,
           priorExpiresAt,
         })
         .where(
@@ -281,7 +281,7 @@ if (!databaseUrl || !runPostgresTests) {
           .select({
             decisionId: caseLawRereadItems.decisionId,
             state: caseLawRereadItems.state,
-            priorState: caseLawRereadItems.priorState,
+            priorSnapshot: caseLawRereadItems.priorSnapshot,
             priorExpiresAt: caseLawRereadItems.priorExpiresAt,
             priorClearedAt: caseLawRereadItems.priorClearedAt,
             priorClearReason: caseLawRereadItems.priorClearReason,
@@ -364,7 +364,7 @@ if (!databaseUrl || !runPostgresTests) {
           runId: unsealedRun,
           seq: 1,
           decisionId: first.id,
-          priorState: buildPriorState(
+          priorSnapshot: buildPriorState(
             first.id,
             first.keys,
             first.sourceRawS3Key,
@@ -671,7 +671,7 @@ if (!databaseUrl || !runPostgresTests) {
         releaseEraseA();
         await eraseTxA;
         await expectPgError(snapTxA, "23514", /marked case-law decision/u);
-        expect((await readItem(runId, 5))?.priorState).toBeNull();
+        expect((await readItem(runId, 5))?.priorSnapshot).toBeNull();
 
         // Order B: snapshot first -> trigger takes FOR SHARE on decision ->
         // erasure waits -> after snapshot commits, erasure runs and clearing
@@ -728,7 +728,7 @@ if (!databaseUrl || !runPostgresTests) {
         await eraseTxB;
 
         const itemB = await readItem(runId, 6);
-        expect(itemB?.priorState).toBeNull();
+        expect(itemB?.priorSnapshot).toBeNull();
         expect(itemB?.priorClearReason).toBe("erased");
       });
     });
@@ -954,9 +954,9 @@ if (!databaseUrl || !runPostgresTests) {
       expect(outcome.isOk()).toBe(true);
 
       const targetItem = await readItem(runId, 1);
-      expect(targetItem?.priorState).toBeNull();
+      expect(targetItem?.priorSnapshot).toBeNull();
       expect(targetItem?.priorClearReason).toBe("erased");
-      expect((await readItem(runId, 2))?.priorState).not.toBeNull();
+      expect((await readItem(runId, 2))?.priorSnapshot).not.toBeNull();
       expect(deletedNewKeys.toSorted()).toEqual(
         [newKeys.textKey, newKeys.sectionsKey, newKeys.astKey].toSorted(),
       );
@@ -1040,7 +1040,7 @@ if (!databaseUrl || !runPostgresTests) {
         canonicalDecisionId: canonical.id,
         pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
       });
-      expect((await readItem(runId, 2))?.priorState).toBeNull();
+      expect((await readItem(runId, 2))?.priorSnapshot).toBeNull();
       expect((await readItem(runId, 2))?.priorClearReason).toBe("retired");
 
       // Path 1: emptyRowTx (PARSE_YIELDED_NO_DOCUMENT) clears canonical.
@@ -1054,7 +1054,7 @@ if (!databaseUrl || !runPostgresTests) {
       expect(emptyOutcome.isOk() && emptyOutcome.value).toEqual({
         type: "withdrawn",
       });
-      expect((await readItem(runId, 1))?.priorState).toBeNull();
+      expect((await readItem(runId, 1))?.priorSnapshot).toBeNull();
       expect((await readItem(runId, 1))?.priorClearReason).toBe("withdrawn");
 
       // Path 2: inspect immediately after the first transaction (markTextWithdrawn),
@@ -1065,7 +1065,7 @@ if (!databaseUrl || !runPostgresTests) {
         between: async () => {
           const midItem = await readItem(runId, 3);
           clearedAfterMarkOnly =
-            midItem?.priorState === null &&
+            midItem?.priorSnapshot === null &&
             midItem.priorClearReason === "withdrawn";
         },
       });
@@ -1082,7 +1082,7 @@ if (!databaseUrl || !runPostgresTests) {
       expect(clearedAfterMarkOnly).toBe(true);
 
       // Neighbor is untouched.
-      expect((await readItem(runId, 4))?.priorState).not.toBeNull();
+      expect((await readItem(runId, 4))?.priorSnapshot).not.toBeNull();
     });
 
     test("decision-mark triggers succeed under FORCE RLS for both owner and stella_ingestion roles, and refuse restoring cleared prior state", async () => {
@@ -1163,7 +1163,7 @@ if (!databaseUrl || !runPostgresTests) {
         db
           .update(caseLawRereadItems)
           .set({
-            priorState: buildPriorState(
+            priorSnapshot: buildPriorState(
               ownerRedacted.id,
               ownerRedacted.keys,
               ownerRedacted.sourceRawS3Key,
@@ -1183,7 +1183,7 @@ if (!databaseUrl || !runPostgresTests) {
         /Cannot store prior_state for marked case-law decision/u,
       );
 
-      expect((await readItem(runId, 5))?.priorState).not.toBeNull();
+      expect((await readItem(runId, 5))?.priorSnapshot).not.toBeNull();
     });
 
     test("background cleanup SKIP LOCKED does not block or deadlock against concurrent erasure of a decision listed in two runs", async () => {
@@ -1375,7 +1375,7 @@ if (!databaseUrl || !runPostgresTests) {
 
       for (const seq of [1, 2, 3, 4, 5, 6]) {
         const row = await readItem(runId, seq);
-        expect(row?.priorState).toBeNull();
+        expect(row?.priorSnapshot).toBeNull();
         expect(row?.priorClearReason).toBe("expired");
       }
       // Restoring an expired (live decision) cleared prior_state is refused by the seal guard.
@@ -1383,7 +1383,7 @@ if (!databaseUrl || !runPostgresTests) {
         db
           .update(caseLawRereadItems)
           .set({
-            priorState: buildPriorState(
+            priorSnapshot: buildPriorState(
               decisions[0]!.id,
               decisions[0]!.keys,
               decisions[0]!.sourceRawS3Key,
@@ -1402,7 +1402,7 @@ if (!databaseUrl || !runPostgresTests) {
         "23514",
         /Cannot restore or alter a cleared prior_state/u,
       );
-      expect((await readItem(runId, 7))?.priorState).not.toBeNull();
+      expect((await readItem(runId, 7))?.priorSnapshot).not.toBeNull();
     });
   });
 }

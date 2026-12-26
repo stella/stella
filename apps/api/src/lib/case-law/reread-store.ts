@@ -1,7 +1,6 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { Temporal } from "temporal-polyfill";
 
-import { DAY_IN_MS } from "@stll/time";
+import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawRereadItems, caseLawRereadRuns } from "@/api/db/schema";
@@ -15,12 +14,9 @@ import {
   lockRereadItemsForClearTx,
 } from "@/api/lib/db/aggregate-lock";
 
-/** How long a re-read item keeps its replaced row's addresses and metadata. */
-export const REREAD_PRIOR_RETENTION_DAYS = 30;
-export const REREAD_PRIOR_RETENTION_MS =
-  REREAD_PRIOR_RETENTION_DAYS * DAY_IN_MS;
-
 const INSERT_CHUNK_SIZE = 500;
+const REREAD_CLEAR_BATCH_LIMIT = 1000;
+const REREAD_CLEAR_MAX_ROUNDS = 10;
 
 /**
  * Minutely scheduler runs 1,440 passes/day (`caseLaw.reconcileRawSweeps.minutely`).
@@ -28,10 +24,10 @@ const INSERT_CHUNK_SIZE = 500;
  * clears a full day's burst in ~10 minutes while keeping each transaction short
  * and bounded by a 5s pass budget.
  */
-export const REREAD_RETENTION_BATCH_LIMIT = 500;
-export const REREAD_RETENTION_MAX_BATCHES = 10;
-export const REREAD_RETENTION_BUDGET_MS = 5000;
-export const REREAD_OVERDUE_COUNT_LIMIT = 1000;
+const REREAD_RETENTION_BATCH_LIMIT = 500;
+const REREAD_RETENTION_MAX_BATCHES = 10;
+const REREAD_RETENTION_BUDGET_MS = 5000;
+const REREAD_OVERDUE_COUNT_LIMIT = 1000;
 
 type CreateSealedRereadRunParams = {
   sourceId: SafeId<"caseLawSource">;
@@ -53,8 +49,8 @@ export const createSealedRereadRunTx = async (
   tx: Transaction,
   { sourceId, decisionIds, stopAfter = null }: CreateSealedRereadRunParams,
 ): Promise<CreateSealedRereadRunResult> => {
-  const runId = createSafeId<"caseLawRereadRun">();
   // audit: skip — internal case-law ingestion run bookkeeping; public case-law data
+  const runId = createSafeId<"caseLawRereadRun">();
   await tx.insert(caseLawRereadRuns).values({
     id: runId,
     sourceId,
@@ -69,7 +65,6 @@ export const createSealedRereadRunTx = async (
     offset += INSERT_CHUNK_SIZE
   ) {
     const chunk = decisionIds.slice(offset, offset + INSERT_CHUNK_SIZE);
-    // audit: skip — internal case-law ingestion run bookkeeping; public case-law data
     await tx.insert(caseLawRereadItems).values(
       chunk.map((decisionId, index) => ({
         runId,
@@ -82,7 +77,6 @@ export const createSealedRereadRunTx = async (
   const seal = replayWrite(caseLawRereadRuns, {
     sealedAt: sql`now()`,
   });
-  // audit: skip — internal case-law ingestion run bookkeeping; public case-law data
   await tx
     .update(caseLawRereadRuns)
     .set(seal.set)
@@ -91,9 +85,71 @@ export const createSealedRereadRunTx = async (
   return { runId, listedCount: decisionIds.length };
 };
 
+type LockedRereadItemKey = {
+  runId: SafeId<"caseLawRereadRun">;
+  seq: number;
+};
+
+const clearLockedRereadPriorStatesTx = async (
+  tx: Transaction,
+  {
+    locked,
+    reason,
+  }: {
+    locked: readonly LockedRereadItemKey[];
+    reason: CaseLawRereadPriorClearReason;
+  },
+): Promise<number> => {
+  // audit: skip — case-law prior-snapshot retention/removal bookkeeping; caller audits removal
+  if (locked.length === 0) {
+    return 0;
+  }
+  const clear = replayWrite(caseLawRereadItems, {
+    priorSnapshot: null,
+    priorExpiresAt: null,
+    priorClearedAt: sql`now()`,
+    priorClearReason: reason,
+  });
+  const pairs = sql.join(
+    locked.map(({ runId, seq }) => sql`(${runId}, ${seq})`),
+    sql`, `,
+  );
+  const cleared = await tx
+    .update(caseLawRereadItems)
+    .set(clear.set)
+    .where(
+      and(
+        clear.setWhere,
+        sql`(${caseLawRereadItems.runId}, ${caseLawRereadItems.seq}) IN (${pairs})`,
+        isNotNull(caseLawRereadItems.priorSnapshot),
+      ),
+    )
+    .returning({ seq: caseLawRereadItems.seq });
+  return cleared.length;
+};
+
 type ClearRereadPriorStateParams = {
   decisionIds: readonly SafeId<"caseLawDecision">[];
   reason: Exclude<CaseLawRereadPriorClearReason, "expired">;
+};
+
+const clearOneRereadDecisionBatchTx = async (
+  tx: Transaction,
+  { decisionIds, reason }: ClearRereadPriorStateParams,
+): Promise<{ lockedCount: number; clearedCount: number }> => {
+  const locked = await lockRereadItemsForClearTx(
+    tx,
+    decisionIds,
+    REREAD_CLEAR_BATCH_LIMIT,
+  );
+  if (locked.length === 0) {
+    return { lockedCount: 0, clearedCount: 0 };
+  }
+  const clearedCount = await clearLockedRereadPriorStatesTx(tx, {
+    locked,
+    reason,
+  });
+  return { lockedCount: locked.length, clearedCount };
 };
 
 /**
@@ -103,38 +159,23 @@ type ClearRereadPriorStateParams = {
  */
 export const clearRereadPriorStateForDecisionsTx = async (
   tx: Transaction,
-  { decisionIds, reason }: ClearRereadPriorStateParams,
+  params: ClearRereadPriorStateParams,
 ): Promise<number> => {
-  const locked = await lockRereadItemsForClearTx(tx, decisionIds);
-  if (locked.length === 0) {
-    return 0;
+  let totalCleared = 0;
+  for (let round = 0; round < REREAD_CLEAR_MAX_ROUNDS; round += 1) {
+    const { lockedCount, clearedCount } = await clearOneRereadDecisionBatchTx(
+      tx,
+      params,
+    );
+    totalCleared += clearedCount;
+    if (lockedCount < REREAD_CLEAR_BATCH_LIMIT) {
+      break;
+    }
   }
-  const clear = replayWrite(caseLawRereadItems, {
-    priorState: null,
-    priorExpiresAt: null,
-    priorClearedAt: sql`now()`,
-    priorClearReason: reason,
-  });
-  const pairs = sql.join(
-    locked.map(({ runId, seq }) => sql`(${runId}, ${seq})`),
-    sql`, `,
-  );
-  // audit: skip — erasure/withdrawal lifecycle bookkeeping; caller audits the removal
-  const cleared = await tx
-    .update(caseLawRereadItems)
-    .set(clear.set)
-    .where(
-      and(
-        clear.setWhere,
-        sql`(${caseLawRereadItems.runId}, ${caseLawRereadItems.seq}) IN (${pairs})`,
-        isNotNull(caseLawRereadItems.priorState),
-      ),
-    )
-    .returning({ seq: caseLawRereadItems.seq });
-  return cleared.length;
+  return totalCleared;
 };
 
-export type ClearExpiredRereadPriorStatesOptions = {
+type ClearExpiredRereadPriorStatesOptions = {
   scopedDb: ScopedDb;
   signal?: AbortSignal;
   batchLimit?: number;
@@ -144,7 +185,7 @@ export type ClearExpiredRereadPriorStatesOptions = {
   now?: () => number;
 };
 
-export type ClearExpiredRereadPriorStatesResult = {
+type ClearExpiredRereadPriorStatesResult = {
   expired: number;
   batches: number;
   /** Snapshots still present more than one day past their 30-day deadline (bounded by `overdueLimit`). */
@@ -159,32 +200,10 @@ const clearOneExpiredBatch = async (
 ): Promise<number> =>
   await scopedDb(async (tx) => {
     const locked = await lockExpiredRereadItemsForClearTx(tx, batchLimit);
-    if (locked.length === 0) {
-      return 0;
-    }
-    const expiredClear = replayWrite(caseLawRereadItems, {
-      priorState: null,
-      priorExpiresAt: null,
-      priorClearedAt: sql`now()`,
-      priorClearReason: "expired" as const,
+    return await clearLockedRereadPriorStatesTx(tx, {
+      locked,
+      reason: "expired",
     });
-    const pairs = sql.join(
-      locked.map(({ runId, seq }) => sql`(${runId}, ${seq})`),
-      sql`, `,
-    );
-    // audit: skip — background retention cleanup; public case-law bookkeeping
-    const rows = await tx
-      .update(caseLawRereadItems)
-      .set(expiredClear.set)
-      .where(
-        and(
-          expiredClear.setWhere,
-          sql`(${caseLawRereadItems.runId}, ${caseLawRereadItems.seq}) IN (${pairs})`,
-          isNotNull(caseLawRereadItems.priorState),
-        ),
-      )
-      .returning({ seq: caseLawRereadItems.seq });
-    return rows.length;
   });
 
 const countOverdueRereadPriorStates = async (
@@ -197,7 +216,7 @@ const countOverdueRereadPriorStates = async (
       .from(caseLawRereadItems)
       .where(
         and(
-          isNotNull(caseLawRereadItems.priorState),
+          isNotNull(caseLawRereadItems.priorSnapshot),
           sql`${caseLawRereadItems.priorExpiresAt} <= now() - interval '1 day'`,
         ),
       )
@@ -232,11 +251,11 @@ export const clearExpiredRereadPriorStates = async ({
   let expired = 0;
   let batches = 0;
 
-  while (batches < maxBatches) {
-    if (signal?.aborted) {
+  for (let batch = 0; batch < REREAD_RETENTION_MAX_BATCHES; batch += 1) {
+    if (batch >= maxBatches || signal?.aborted) {
       break;
     }
-    if (batches > 0 && now() - startedAt >= budgetMs) {
+    if (batch > 0 && now() - startedAt >= budgetMs) {
       break;
     }
     const cleared = await clearOneExpiredBatch(scopedDb, batchLimit);
