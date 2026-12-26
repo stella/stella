@@ -903,7 +903,6 @@
     "statedLinksImportHint": "يمكنك استيراد الكتاب كما هو. يبقى الرابط الذي لم يُعثر عليه كما كتبه المؤلف.",
     "statedLinksNotStored": "استُورد الكتاب وحُفظ نصه، لكن لم تُحفظ روابطه القانونية.",
     "statedLinksSummary": "الروابط: {stated}. عُثر عليها: {found}. لم يُعثر عليها: {notFound}. لم يُتحقق منها: {notChecked}.",
-    "statedLinksTruncated": "تظهر أول {count} فقط.",
     "statedLinksUnavailable": "تعذّر التحقق من الروابط الآن. سيتحقق منها الاستيراد مرة أخرى.",
     "statusLinkingFailed": "الروابط إلى التشريعات مفقودة",
     "statusLinkingLaw": "يجري الربط بالتشريعات…",

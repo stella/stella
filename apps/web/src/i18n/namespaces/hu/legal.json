@@ -903,7 +903,6 @@
     "statedLinksImportHint": "A könyvet így is importálhatja. A meg nem talált hivatkozás úgy marad, ahogy a szerző írta.",
     "statedLinksNotStored": "A könyv importálása megtörtént, a szövege el van mentve, de a jogforrásokra mutató hivatkozásait nem sikerült menteni.",
     "statedLinksSummary": "Hivatkozások: {stated}. Megtalálva: {found}. Nem található: {notFound}. Nem ellenőrzött: {notChecked}.",
-    "statedLinksTruncated": "Csak az első {count} látható.",
     "statedLinksUnavailable": "A hivatkozásokat most nem sikerült ellenőrizni. Az importálás újra ellenőrzi őket.",
     "statusLinkingFailed": "Hiányoznak a jogszabályi hivatkozások",
     "statusLinkingLaw": "Jogszabályok összekapcsolása…",

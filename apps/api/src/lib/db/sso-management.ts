@@ -6,9 +6,11 @@ import {
   eq,
   inArray,
   isNotNull,
+  ne,
   notExists,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { randomBytes } from "node:crypto";
 
@@ -17,10 +19,12 @@ import {
   domainTxtInstruction,
   identifySsoBrand,
   normalizeSsoDomain,
+  ORGANIZATION_SSO_CAPPED_LISTS,
   SSO_DOMAIN_TXT_VALUE_PREFIX,
 } from "@stll/api-contract/sso";
 import type {
   AccountSsoSignInResponse,
+  OrganizationSsoCappedList,
   OrganizationSsoDomainSummary,
   OrganizationSsoPolicyRequirement,
   OrganizationSsoProviderSummary,
@@ -54,7 +58,12 @@ import {
 } from "@/api/lib/db/audit-recording";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 import { leadingRows } from "@/api/lib/db/leading-rows";
-import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
+import {
+  readBounded,
+  readCapped,
+  readLeading,
+} from "@/api/lib/db/read-bounded";
+import type { CappedReadResult } from "@/api/lib/db/read-bounded";
 import {
   encodeNewSsoOidcConfig,
   encodeNewSsoSamlConfig,
@@ -65,6 +74,7 @@ import type { SamlNameIdFormat } from "@/api/lib/db/sso-provider-config";
 import {
   countOrganizationActiveSeats,
   listOrganizationPendingSsoMembers,
+  toPendingMemberSummary,
 } from "@/api/lib/db/sso-provisioning";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
@@ -158,6 +168,9 @@ export class SsoManagementError extends TaggedError("sso_management_error")<{
     | "provider_not_found"
     | "provider_already_exists"
     | "last_provider_while_required"
+    | "sso_provider_in_use_while_required"
+    | "sso_provider_limit_reached"
+    | "sso_domain_limit_reached"
     | "sso_provider_required"
     | "sso_members_not_signed_in"
     | "domain_already_exists"
@@ -315,9 +328,60 @@ const countMembersWithoutSsoAccount = async (
   return rows.at(0)?.total ?? 0;
 };
 
+type MemberBoundOnlyToProviderOptions = {
+  organizationId: SafeId<"organization">;
+  ssoProviderId: string;
+};
+
+/**
+ * Whether some member is bound to this provider and to no other one of the
+ * organization. Another provider refuses an account it is not bound to, so
+ * such a member cannot sign in through SSO once this one is gone.
+ */
+const hasMemberBoundOnlyToProvider = async (
+  tx: OrganizationSsoTx,
+  { organizationId, ssoProviderId }: MemberBoundOnlyToProviderOptions,
+): Promise<boolean> => {
+  const otherAccount = alias(account, "other_account");
+  const rows = await tx
+    .select({ id: member.id })
+    .from(member)
+    .innerJoin(
+      account,
+      and(
+        eq(account.userId, member.userId),
+        eq(account.ssoProviderId, ssoProviderId),
+      ),
+    )
+    .where(
+      and(
+        eq(member.organizationId, organizationId),
+        notExists(
+          tx
+            .select({ bound: sql`1` })
+            .from(otherAccount)
+            .innerJoin(
+              ssoProvider,
+              eq(otherAccount.ssoProviderId, ssoProvider.id),
+            )
+            .where(
+              and(
+                eq(otherAccount.userId, member.userId),
+                eq(ssoProvider.organizationId, organizationId),
+                ne(ssoProvider.id, ssoProviderId),
+              ),
+            ),
+        ),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+};
+
 /**
  * What the settings page shows. A list above its cap shows its leading rows,
- * so the page still opens and rows can be removed from it.
+ * so the page still opens and rows can be removed from it; `truncatedLists`
+ * names it.
  */
 export const readOrganizationSsoSettings = async (
   db: SsoManagementDb,
@@ -329,7 +393,7 @@ export const readOrganizationSsoSettings = async (
     providerRead,
     domainRead,
     activeSeatCount,
-    pendingMembers,
+    pendingRead,
     membersWithoutSsoCount,
   ] = await withAggregateTransaction(
     db,
@@ -366,6 +430,11 @@ export const readOrganizationSsoSettings = async (
       ]),
   );
   const policy = policyRows.at(0);
+  const reads = {
+    providers: providerRead,
+    domains: domainRead,
+    pendingMembers: pendingRead,
+  } satisfies Record<OrganizationSsoCappedList, CappedReadResult<unknown>>;
   return {
     requirement: policy?.requirement ?? DEFAULT_ORGANIZATION_SSO_REQUIREMENT,
     provisioningMode: policy?.provisioningMode ?? "invite_only",
@@ -376,7 +445,10 @@ export const readOrganizationSsoSettings = async (
       toProviderSummary(row, urls),
     ),
     domains: leadingRows(domainRead).map(toDomainSummary),
-    pendingMembers,
+    pendingMembers: leadingRows(pendingRead).map(toPendingMemberSummary),
+    truncatedLists: ORGANIZATION_SSO_CAPPED_LISTS.filter(
+      (list) => reads[list].type === "partial",
+    ),
   };
 };
 
@@ -429,7 +501,7 @@ const requireRoomForProvider = async (
     : Result.err(
         new SsoManagementError({
           message: `An organization can configure at most ${MAX_SSO_PROVIDERS_PER_ORG} SSO providers`,
-          reason: "invalid_config",
+          reason: "sso_provider_limit_reached",
         }),
       );
 };
@@ -777,18 +849,32 @@ export const deleteOrganizationSsoProvider = async (
       );
     }
 
-    if (existing.length === 1) {
-      const policy = await tx
-        .select({ requirement: organizationSsoPolicy.requirement })
-        .from(organizationSsoPolicy)
-        .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
-        .limit(1);
-      if (policy.at(0)?.requirement === "required") {
+    const policy = await tx
+      .select({ requirement: organizationSsoPolicy.requirement })
+      .from(organizationSsoPolicy)
+      .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
+      .limit(1);
+    if (policy.at(0)?.requirement === "required") {
+      if (existing.length === 1) {
         return Result.err(
           new SsoManagementError({
             message:
               "Disable required SSO before removing the organization's last identity provider",
             reason: "last_provider_while_required",
+          }),
+        );
+      }
+      if (
+        await hasMemberBoundOnlyToProvider(tx, {
+          organizationId: params.organizationId,
+          ssoProviderId: target.id,
+        })
+      ) {
+        return Result.err(
+          new SsoManagementError({
+            message:
+              "Disable required SSO before removing an identity provider that is some member's only way to sign in",
+            reason: "sso_provider_in_use_while_required",
           }),
         );
       }
@@ -994,7 +1080,7 @@ export const createOrganizationSsoDomain = async (
       return Result.err(
         new SsoManagementError({
           message: `An organization can list at most ${MAX_SSO_DOMAINS_PER_ORG} SSO domains`,
-          reason: "invalid_config",
+          reason: "sso_domain_limit_reached",
         }),
       );
     }
@@ -1287,21 +1373,21 @@ export const discoverVerifiedSsoProvidersByDomain = async (
     return [];
   }
 
-  const providersRead = await readBounded(
+  // The query picks the domain's providers, so the cap never hides one behind
+  // the organization's others. Both creates store normalized domains joined
+  // by a bare comma.
+  const matching = await readLeading(
     db
       .select()
       .from(ssoProvider)
-      .where(eq(ssoProvider.organizationId, verifiedOrgId))
+      .where(
+        and(
+          eq(ssoProvider.organizationId, verifiedOrgId),
+          sql`${domain} = any(string_to_array(${ssoProvider.domain}, ','))`,
+        ),
+      )
       .orderBy(asc(ssoProvider.createdAt)),
     MAX_SSO_PROVIDERS_PER_ORG,
-  );
-  const providers =
-    providersRead.type === "complete"
-      ? providersRead.rows
-      : panic("SSO provider list exceeded bounded cap");
-
-  const matching = providers.filter((provider) =>
-    splitDomains(provider.domain).includes(domain),
   );
   if (matching.length === 0) {
     return [];
@@ -1372,7 +1458,7 @@ export const listOrganizationSsoProvidersForMember = async (
       return [];
     }
 
-    const providersRead = await readBounded(
+    const providers = await readLeading(
       tx
         .select()
         .from(ssoProvider)
@@ -1380,10 +1466,6 @@ export const listOrganizationSsoProvidersForMember = async (
         .orderBy(asc(ssoProvider.createdAt)),
       MAX_SSO_PROVIDERS_PER_ORG,
     );
-    const providers =
-      providersRead.type === "complete"
-        ? providersRead.rows
-        : panic("SSO provider list exceeded bounded cap");
 
     const identity = await readPublicOrganizationIdentity(
       tx,

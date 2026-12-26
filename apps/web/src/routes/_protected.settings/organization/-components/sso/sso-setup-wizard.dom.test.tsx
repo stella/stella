@@ -67,6 +67,7 @@ const settingsWith = (
   providers,
   domains: [],
   pendingMembers: [],
+  truncatedLists: [],
   scimTokens: [],
 });
 

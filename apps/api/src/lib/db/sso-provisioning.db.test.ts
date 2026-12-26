@@ -9,6 +9,7 @@ import {
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
 } from "@/api/db/schema";
+import { leadingRows } from "@/api/lib/db/leading-rows";
 import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
 import {
   approveOrganizationSsoPendingMember,
@@ -71,6 +72,11 @@ const insertOrg = async (name: string) => {
   return orgId;
 };
 
+const pendingMembersOf = async (
+  organizationId: Parameters<typeof listOrganizationPendingSsoMembers>[1],
+) =>
+  leadingRows(await listOrganizationPendingSsoMembers(testDb, organizationId));
+
 describe("sso-provisioning", () => {
   test("enforces seat limits on JIT provisioning and gates approval until a seat opens", async () => {
     const adminId = await insertUser(`${unique("adm")}@bank.example.com`);
@@ -122,9 +128,7 @@ describe("sso-provisioning", () => {
       return;
     }
     expect(second.reason).toBe("seat_limit_reached");
-    expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toHaveLength(
-      1,
-    );
+    expect(await pendingMembersOf(orgId)).toHaveLength(1);
 
     // Admin approval is blocked while at 2/2 seats.
     const blocked = await approveOrganizationSsoPendingMember(testDb, {
@@ -153,9 +157,7 @@ describe("sso-provisioning", () => {
     });
     expect(approved.isOk()).toBe(true);
     expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(2);
-    expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toHaveLength(
-      0,
-    );
+    expect(await pendingMembersOf(orgId)).toHaveLength(0);
   });
 
   test("admin_approval queues users and reject leaves no membership", async () => {
@@ -194,9 +196,7 @@ describe("sso-provisioning", () => {
     });
     expect(rejected.isOk()).toBe(true);
     expect(await countOrganizationActiveSeats(testDb, orgId)).toBe(0);
-    expect(await listOrganizationPendingSsoMembers(testDb, orgId)).toHaveLength(
-      0,
-    );
+    expect(await pendingMembersOf(orgId)).toHaveLength(0);
   });
 
   test.each([

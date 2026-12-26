@@ -903,7 +903,6 @@
     "statedLinksImportHint": "Vous pouvez importer le livre tel quel. Un lien introuvable reste tel que l’auteur l’a écrit.",
     "statedLinksNotStored": "Le livre a été importé et son texte est enregistré, mais ses liens vers le droit n’ont pas été enregistrés.",
     "statedLinksSummary": "Liens : {stated}. Trouvés : {found}. Introuvables : {notFound}. Non vérifiés : {notChecked}.",
-    "statedLinksTruncated": "Seuls les {count} premiers sont affichés.",
     "statedLinksUnavailable": "Les liens n’ont pas pu être vérifiés pour le moment. L’importation les vérifiera à nouveau.",
     "statusLinkingFailed": "Les liens vers les textes de loi manquent",
     "statusLinkingLaw": "Création des liens vers les textes…",

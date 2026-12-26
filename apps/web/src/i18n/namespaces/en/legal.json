@@ -903,7 +903,6 @@
     "statedLinksImportHint": "You can import the book as it is. A link that was not found stays as the author wrote it.",
     "statedLinksNotStored": "The book was imported and its text is saved, but its links to the law were not saved.",
     "statedLinksSummary": "Links: {stated}. Found: {found}. Not found: {notFound}. Not checked: {notChecked}.",
-    "statedLinksTruncated": "Only the first {count} are listed.",
     "statedLinksUnavailable": "The links could not be checked now. The import checks them again.",
     "statusLinkingFailed": "Links to the law are missing",
     "statusLinkingLaw": "Linking the law…",

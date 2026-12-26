@@ -903,7 +903,6 @@
     "statedLinksImportHint": "Knygą galite importuoti tokią, kokia ji yra. Nerasta nuoroda lieka tokia, kokią parašė autorius.",
     "statedLinksNotStored": "Knyga importuota ir jos tekstas išsaugotas, bet jos nuorodos į teisės šaltinius neišsaugotos.",
     "statedLinksSummary": "Nuorodos: {stated}. Rasta: {found}. Nerasta: {notFound}. Nepatikrinta: {notChecked}.",
-    "statedLinksTruncated": "Rodomos tik pirmosios {count}.",
     "statedLinksUnavailable": "Dabar nuorodų patikrinti nepavyko. Importuojant jos bus patikrintos dar kartą.",
     "statusLinkingFailed": "Trūksta nuorodų į teisės aktus",
     "statusLinkingLaw": "Susiejama su teisės aktais…",
