@@ -373,7 +373,6 @@
         "revokeConfirm": "Los destinatarios ya no podrán abrir la factura con este enlace. Vuelva a enviar la factura para darles uno nuevo.",
         "revokeTitle": "¿Revocar este enlace?",
         "revoked": "Se revocó el enlace",
-        "sendAgain": "Enviar de nuevo",
         "sent": "Factura enviada",
         "sentBy": "{date}, enviada por {name}",
         "sentPartial": "Factura enviada, pero no se pudo entregar a estas direcciones: {addresses}",

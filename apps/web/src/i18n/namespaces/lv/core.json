@@ -508,6 +508,7 @@
     "selectTimeEntry": "Atlasiet laika uzskaites ierakstu.",
     "selected": "Atlasīts",
     "selectedCount": "{count, plural, zero {# atlasīti} one {# atlasīts} other {# atlasīti}}",
+    "sendAgain": "Sūtīt vēlreiz",
     "sending": "Notiek sūtīšana…",
     "settings": "Iestatījumi",
     "showAll": "Rādīt visu",

@@ -111,7 +111,7 @@ export const SignInDialog = ({
               email={step.email}
               initialOtp={step.devOtp ?? undefined}
               redirectTo={redirectTo}
-              surface="bare"
+              surface="dialog"
               onUseDifferentEmail={() => {
                 setStep({ status: "sign-in" });
               }}

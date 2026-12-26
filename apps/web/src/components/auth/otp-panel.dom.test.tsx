@@ -7,6 +7,8 @@ import { SIGN_IN_ATTEMPT_HEADER } from "@stll/api-contract/email-delivery";
 import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 const EMAIL_CODE = "1".repeat(AUTH_EMAIL_CODE_LENGTH);
 
 GlobalRegistrator.register({ url: "http://localhost:3000/auth/sign-in" });
@@ -17,7 +19,7 @@ const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(async () => Response.json(null), {
   preconnect: () => undefined,
 });
-const { cleanup, render, within, fireEvent, waitFor } =
+const { cleanup, render, fireEvent, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -79,33 +81,86 @@ test("a custom domain falls back to Gmail and Outlook, both with local logos", (
   ]);
 });
 
-test("the resend button reads as one inline run with one space before the email", () => {
+test("the code step names itself on a page, and a dialog's title is not repeated", () => {
   const email = "someone@protonmail.com";
-  const ui = withIntl(
-    <OTPPanelContent
-      email={email}
-      isBare
-      isOtpComplete={false}
-      isOtpPulsing={false}
-      onOtpChange={noop}
-      onResend={noop}
-      onSubmit={noop}
-      onUseDifferentEmail={noop}
-      otp=""
-      resendPending={false}
-      verifyPending={false}
-    />,
+  const page = withIntl(otpContent({ email }));
+  expect(
+    page.getByRole("heading", { name: messages.auth.checkYourEmail }),
+  ).toBeTruthy();
+  expect(page.getByText(/Code sent to/u).textContent).toBe(
+    `Code sent to ${email}`,
   );
+  cleanup();
 
-  const button = ui.getByRole("button", { name: /Send code again/u });
-  // The button lays out its children as flex items with a gap, so the text
-  // and the email must share a single child to keep their spacing.
-  const items = Array.from(button.childNodes).filter(
-    (node) => node.nodeType === Node.ELEMENT_NODE || node.textContent?.trim(),
+  const dialog = withIntl(otpContent({ email, hasTitle: false }));
+  expect(dialog.queryByRole("heading")).toBeNull();
+  expect(dialog.getByText(email)).toBeTruthy();
+});
+
+test("Verify waits for the whole code and then sends it", () => {
+  const sent: string[] = [];
+  const onSubmit = (code: string) => {
+    sent.push(code);
+  };
+  const ui = withIntl(otpContent({ onSubmit, otp: EMAIL_CODE.slice(1) }));
+  const verify = () => ui.getByRole("button", { name: messages.common.verify });
+  expect(isDisabledControl(verify())).toBe(true);
+  fireEvent.click(verify());
+  expect(sent).toEqual([]);
+
+  ui.rerender(
+    <IntlProvider locale="en" messages={messages}>
+      {otpContent({ onSubmit, otp: EMAIL_CODE })}
+    </IntlProvider>,
   );
-  expect(items).toHaveLength(1);
-  expect(items[0]?.textContent).toBe(`Send code again to ${email}`);
-  expect(within(button).getByText(email).textContent).toBe(email);
+  expect(isDisabledControl(verify())).toBe(false);
+  fireEvent.click(verify());
+  expect(sent).toEqual([EMAIL_CODE]);
+});
+
+const typeCode = (ui: ReturnType<typeof withIntl>, code: string) =>
+  fireEvent.change(ui.getByRole("textbox"), { target: { value: code } });
+
+test("a complete code is sent once, however it is changed while it is checked", () => {
+  const sent: string[] = [];
+  const onSubmit = (code: string) => {
+    sent.push(code);
+  };
+  const ui = withIntl(otpContent({ onSubmit, otp: "" }));
+  typeCode(ui, EMAIL_CODE);
+  expect(sent).toEqual([EMAIL_CODE]);
+
+  ui.rerender(
+    <IntlProvider locale="en" messages={messages}>
+      {otpContent({ onSubmit, otp: EMAIL_CODE, verifyPending: true })}
+    </IntlProvider>,
+  );
+  typeCode(ui, `${EMAIL_CODE.slice(0, -1)}9`);
+  fireEvent.click(ui.getByRole("button", { name: messages.common.verify }));
+  expect(sent).toEqual([EMAIL_CODE]);
+});
+
+test("the earlier code is not sent while a new one is on its way", () => {
+  const sent: string[] = [];
+  const ui = withIntl(
+    otpContent({
+      onSubmit: (code) => {
+        sent.push(code);
+      },
+      otp: "",
+      resendPending: true,
+    }),
+  );
+  typeCode(ui, EMAIL_CODE);
+  expect(sent).toEqual([]);
+});
+
+test("the code field is described by the line that says where the code is", () => {
+  const ui = withIntl(otpContent({ email: "someone@protonmail.com" }));
+  const line = ui.getByRole("textbox").getAttribute("aria-describedby") ?? "";
+  expect(document.querySelector(`[id="${line}"]`)?.textContent).toBe(
+    "Code sent to someone@protonmail.com",
+  );
 });
 
 test("OTP verification refreshes the existing session before the two-factor route guard", async () => {
@@ -221,9 +276,7 @@ const otpContent = (
 ) => (
   <OTPPanelContent
     email="new.member@example.test"
-    isBare
-    isOtpComplete={false}
-    isOtpPulsing={false}
+    hasTitle
     onOtpChange={noop}
     onResend={noop}
     onSubmit={noop}
@@ -241,9 +294,11 @@ test("a recipient server without STARTTLS is explained with its domain, and no c
   expect(ui.getByRole("alert").textContent).toBe(
     "We can't deliver email to example.test: its mail server doesn't accept encrypted email. Ask your IT to enable TLS (STARTTLS) on the mail server, or use a different email address.",
   );
-  expect(ui.queryByText(/We sent a code/u)).toBeNull();
+  expect(ui.queryByText(/Code sent to/u)).toBeNull();
   // The code can still be entered, sent again, or the address changed.
-  expect(ui.getByRole("button", { name: /Send code again/u })).toBeTruthy();
+  expect(
+    ui.getByRole("button", { name: messages.common.sendAgain }),
+  ).toBeTruthy();
   expect(
     ui.getByRole("button", { name: messages.auth.useDifferentEmail }),
   ).toBeTruthy();
@@ -262,7 +317,7 @@ test.each([
     expect(alert.textContent).toContain(phrase);
     expect(alert.textContent).toContain("new.member@example.test");
     expect(alert.textContent).toMatch(/use a different email address\.$/iu);
-    expect(ui.queryByText(/We sent a code/u)).toBeNull();
+    expect(ui.queryByText(/Code sent to/u)).toBeNull();
   },
 );
 
@@ -270,7 +325,7 @@ test("without a known failure the panel says a code was sent and shows no alert"
   const ui = withIntl(otpContent());
 
   expect(ui.queryByRole("alert")).toBeNull();
-  expect(ui.getByText(/We sent a code to/u)).toBeTruthy();
+  expect(ui.getByText(/Code sent to/u)).toBeTruthy();
 });
 
 test("the panel explains its own code mail's bounce, and a code sent again starts over", async () => {
@@ -344,10 +399,12 @@ test("the panel explains its own code mail's bounce, and a code sent again start
     expect((await ui.findByRole("alert")).textContent).toContain(
       "its mail server doesn't accept encrypted email",
     );
-    expect(ui.queryByText(/We sent a code to/u)).toBeNull();
+    expect(ui.queryByText(/Code sent to/u)).toBeNull();
 
-    fireEvent.click(ui.getByRole("button", { name: /Send code again/u }));
-    await ui.findByText(/We sent a code to/u);
+    fireEvent.click(
+      ui.getByRole("button", { name: messages.common.sendAgain }),
+    );
+    await ui.findByText(/Code sent to/u);
     expect(ui.queryByRole("alert")).toBeNull();
     // The new request carried a fresh attempt, and the panel asks about that
     // one only, by its id alone.
@@ -428,7 +485,9 @@ test("the code step offers a password in place of the code, for every address al
         ?.closest('[data-slot="input-control"]')
         ?.classList.contains("hidden"),
     ).toBe(true);
-    expect(ui.queryByRole("button", { name: /Send code again/u })).toBeNull();
+    expect(
+      ui.queryByRole("button", { name: messages.common.sendAgain }),
+    ).toBeNull();
     expect(
       ui.getByRole("button", { name: messages.auth.signInWithPassword }),
     ).toBeTruthy();
@@ -437,7 +496,7 @@ test("the code step offers a password in place of the code, for every address al
     fireEvent.click(
       ui.getByRole("button", { name: messages.auth.useEmailCode }),
     );
-    await ui.findByRole("button", { name: /Send code again/u });
+    await ui.findByRole("button", { name: messages.common.sendAgain });
     expect(ui.queryByPlaceholderText(messages.auth.password)).toBeNull();
   } finally {
     client.clear();
@@ -496,7 +555,7 @@ test("a caller that withholds the password keeps the code step without one", asy
         </IntlProvider>
       </QueryClientProvider>,
     );
-    await ui.findByRole("button", { name: /Send code again/u });
+    await ui.findByRole("button", { name: messages.common.sendAgain });
     await waitFor(() => {
       expect(
         client.getQueryState(authCapabilitiesOptions.queryKey)?.status,
@@ -573,7 +632,7 @@ test.each([
         </QueryClientProvider>,
       );
 
-      await ui.findByRole("button", { name: /Send code again/u });
+      await ui.findByRole("button", { name: messages.common.sendAgain });
       expect(
         ui.queryByText(messages.auth.professionalUseStatement) !== null,
       ).toBe(shown);

@@ -373,7 +373,6 @@
         "revokeConfirm": "Příjemci už fakturu přes tento odkaz neotevřou. Pokud jim chcete dát nový odkaz, odešlete fakturu znovu.",
         "revokeTitle": "Zrušit tento odkaz?",
         "revoked": "Odkaz byl zrušen",
-        "sendAgain": "Odeslat znovu",
         "sent": "Faktura odeslána",
         "sentBy": "{date}, odesílatel: {name}",
         "sentPartial": "Faktura odeslána, ale na tyto adresy ji nebylo možné doručit: {addresses}",

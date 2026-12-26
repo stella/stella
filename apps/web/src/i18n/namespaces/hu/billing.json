@@ -373,7 +373,6 @@
         "revokeConfirm": "A címzettek ezzel a linkkel már nem nyithatják meg a számlát. Küldje el újra a számlát, hogy új linket kapjanak.",
         "revokeTitle": "Visszavonja ezt a linket?",
         "revoked": "A linket visszavonta",
-        "sendAgain": "Újraküldés",
         "sent": "Számla elküldve",
         "sentBy": "{date}, küldő: {name}",
         "sentPartial": "Számla elküldve, de ezekre a címekre nem sikerült kézbesíteni: {addresses}",

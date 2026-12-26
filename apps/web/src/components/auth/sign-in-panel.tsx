@@ -928,15 +928,13 @@ export const SignInPanel = (props: SignInPanelProps) => {
     return <QueryViewFeedback view={capabilitiesView} />;
   }
   const showInvitationHint = isAcceptInvitationRedirect(props.redirectTo);
-  const invitationState = showInvitationHint
-    ? "visible-reserved"
-    : "hidden-reserved";
+  const lineState = showInvitationHint ? "visible-reserved" : "hidden-reserved";
   const reserveInvitationHint = props.reserveInvitationHint ?? false;
   const heading = (props.showHeading ?? true) && (
     <SignInHeading
       title={t("session.signIn")}
-      invitationState={reserveInvitationHint ? invitationState : "visible"}
-      invitation={
+      lineState={reserveInvitationHint ? lineState : "visible"}
+      line={
         showInvitationHint || reserveInvitationHint
           ? t("auth.signInBeforeInvitation")
           : undefined

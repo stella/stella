@@ -508,6 +508,7 @@
     "selectTimeEntry": "Seleccione un registro de tiempo.",
     "selected": "Seleccionado",
     "selectedCount": "{count, plural, one {# seleccionado} other {# seleccionados} many {# seleccionados}}",
+    "sendAgain": "Enviar de nuevo",
     "sending": "Enviando…",
     "settings": "Configuración",
     "showAll": "Mostrar todo",

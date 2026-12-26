@@ -508,6 +508,7 @@
     "selectTimeEntry": "Pasirinkite laiko apskaitos įrašą.",
     "selected": "Pasirinkta",
     "selectedCount": "{count, plural, one {# pasirinktas} few {# pasirinkti} many {# pasirinkto} other {# pasirinktų}}",
+    "sendAgain": "Siųsti dar kartą",
     "sending": "Siunčiama…",
     "settings": "Nustatymai",
     "showAll": "Rodyti viską",

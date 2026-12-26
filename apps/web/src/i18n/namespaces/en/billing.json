@@ -373,7 +373,6 @@
         "revokeConfirm": "The recipients will no longer be able to open the invoice with this link. Send the invoice again to give them a new one.",
         "revokeTitle": "Revoke this link?",
         "revoked": "Link revoked",
-        "sendAgain": "Send again",
         "sent": "Invoice sent",
         "sentBy": "{date}, sent by {name}",
         "sentPartial": "Invoice sent, but these addresses could not be reached: {addresses}",

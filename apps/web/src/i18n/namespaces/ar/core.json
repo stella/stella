@@ -508,6 +508,7 @@
     "selectTimeEntry": "يرجى اختيار قيد زمني.",
     "selected": "محدد",
     "selectedCount": "{count, plural, zero {لا شيء محدد} one {محدد واحد} two {محددان} few {# محددة} many {# محددًا} other {# محدد}}",
+    "sendAgain": "إرسال مرة أخرى",
     "sending": "جارٍ الإرسال…",
     "settings": "الإعدادات",
     "showAll": "عرض الكل",

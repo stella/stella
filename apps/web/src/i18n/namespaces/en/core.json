@@ -508,6 +508,7 @@
     "selectTimeEntry": "Select a time entry.",
     "selected": "Selected",
     "selectedCount": "{count, plural, one {# selected} other {# selected}}",
+    "sendAgain": "Send again",
     "sending": "Sending…",
     "settings": "Settings",
     "showAll": "Show all",
