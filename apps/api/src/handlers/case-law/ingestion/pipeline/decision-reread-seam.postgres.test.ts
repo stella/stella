@@ -108,7 +108,7 @@ if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
     };
 
     for (const settlement of ["commit", "rollback"] as const) {
-      test(`object replacement protects all prior keys through mirror ${settlement} and collection`, async () => {
+      test(`replacement sets a 30-day deadline and protects all prior keys through mirror ${settlement} and collection`, async () => {
         const { options, item, decision, row } = await seed();
         const storage = startFakeS3();
         try {

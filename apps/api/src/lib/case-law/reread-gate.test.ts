@@ -440,7 +440,7 @@ describe("positions in the stored original", () => {
     }
   });
 
-  test("only attested single letters may close up", () => {
+  test("letter joins require attested spacing", () => {
     for (const [original, changed] of [
       ["Codes A B C apply", "Codes ABC apply"],
       ["strana A i B souhlasí", "strana AiB souhlasí"],
@@ -449,9 +449,6 @@ describe("positions in the stored original", () => {
       ["A B  C D", "ABCD"],
       ["no&#8203;tax", "notax"],
       ["ČESKÁ REPUBLIKA OSŘ", "česká republika osř"],
-      ["Order :", "Order:"],
-      ["12 :", "12:"],
-      ["12 <span>:</span>", "12:"],
       ["&amp;nbsp;", " "],
     ] as const) {
       const input = pair(`<p>${original}</p>`, [
@@ -471,13 +468,14 @@ describe("positions in the stored original", () => {
       ).toBe("refuse");
     }
     for (const [raw, plain] of [
+      ["12 <span>:</span>", "12:"],
       ["R O Z S U D E K", "ROZSUDEK"],
       ["A B C D apply", "ABCD apply"],
       ["text  A B C D  here", "text ABCD here"],
       ["&amp;nbsp;", "&nbsp;"],
     ] as const) {
       const input = pair(`<p>${raw}</p>`, [
-        paragraph(raw.replace("&amp;", "&")),
+        paragraph(raw.replace("&amp;", "&").replaceAll(/<[^>]+>/gu, "")),
       ]);
       allow({
         ...input,
@@ -755,10 +753,72 @@ describe("stored subsequence and source gaps", () => {
                 });
                 break;
               }
-              case "punctuation":
-                refuse(pair(`<p>Text : ${a}</p>`, [paragraph(`Text : ${a}`)]), {
-                  blocks: [paragraph(`Text: ${a}`)],
-                });
+              case "punctuation": {
+                const check = (
+                  before: string,
+                  after: string,
+                  permitted: boolean,
+                ) => {
+                  const input = pair(`<p>${before}</p>`, [paragraph(before)]);
+                  allow(input);
+                  const blocks = [paragraph(after)];
+                  if (permitted) {
+                    allow({ ...input, newDoc: { ...input.newDoc, blocks } });
+                  } else {
+                    refuse(input, { blocks });
+                  }
+                };
+                for (const mark of `.,;:!?)]}“”‘’»›"'`) {
+                  for (const tail of ["", " text", ")", "a", right, "/", "("]) {
+                    check(
+                      `${a} ${mark}${tail}`,
+                      `${a}${mark}${tail}`,
+                      ["", " text", ")"].includes(tail),
+                    );
+                  }
+                }
+                for (const mark of `([{„‚“‘«‹"'`) {
+                  for (const head of ["", "text ", "(", "a", left, "/", ")"]) {
+                    check(
+                      `${head}${mark} ${b}`,
+                      `${head}${mark}${b}`,
+                      ["", "text ", "("].includes(head),
+                    );
+                  }
+                }
+                for (const [prefix, suffix] of [
+                  ["Text", ". End"],
+                  ["Text (", "End)"],
+                ] as const) {
+                  const breakHtml = `<p>${prefix}<br>${suffix}</p>`;
+                  const blocks = [paragraph(prefix + suffix)];
+                  allow(pair(breakHtml, blocks));
+                  const recorded = pair(breakHtml, [
+                    {
+                      ...paragraph(`${prefix}\n${suffix}`),
+                      inlines: [
+                        text(prefix),
+                        { type: "line-break" },
+                        text(suffix),
+                      ],
+                    },
+                  ]);
+                  allow(recorded);
+                  refuse(recorded, { blocks });
+                }
+                for (const quote of `"'“‘`) {
+                  check(`${a} ${quote} ${b}`, `${a}${quote}${b}`, false);
+                }
+                check(`${a}.`, `${a} .`, false);
+                check(`(${b}`, `( ${b}`, false);
+                check(`§ ${a} .${b}`, `§ ${a}.${b}`, false);
+                check(`21 Cdo ${a} /${b}`, `21 Cdo ${a}/${b}`, false);
+                check(`Text ${a}`, `Text${a}`, false);
+                check(`${a} text`, `${a}text`, false);
+                check("Text word", "Textword", false);
+                check(`A B C D ${a}`, `ABCD ${a}`, true);
+                break;
+              }
             }
           },
         ),

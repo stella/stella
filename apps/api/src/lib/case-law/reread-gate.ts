@@ -284,10 +284,9 @@ function compare(
   changes: Set<Change>,
 ) {
   const fail = (reason: Refusal, position: number) => ({ reason, position });
-  for (const stream of [prior, doc]) {
-    if (stream.failure) {
-      return fail(stream.failure, stream.failurePosition);
-    }
+  const invalid = prior.failure ? prior : doc;
+  if (invalid.failure) {
+    return fail(invalid.failure, invalid.failurePosition);
   }
   const { text } = page;
   if (text !== doc.text) {
@@ -332,8 +331,17 @@ function compare(
     letter(i) &&
     (gaps.has(i) || !letter(i - 1)) &&
     (gaps.has(i + 1) || !letter(i + 1));
+  const closes = (i: number) => /[.,;:!?)\]}“”‘’»›"']/u.test(text.charAt(i));
+  const opens = (i: number) => /[([{„‚“‘«‹"']/u.test(text.charAt(i));
+  const keptGap = (i: number) =>
+    !i || i === text.length || (gaps.has(i) && doc.gap(i));
   for (const i of gaps.union(doc.spaces)) {
     if (!i || i === text.length || doc.gap(i) === gaps.has(i)) {
+      continue;
+    }
+    const closing = closes(i) && (keptGap(i + 1) || closes(i + 1));
+    const opening = opens(i - 1) && (keptGap(i - 1) || opens(i - 2));
+    if (gaps.has(i) && (closing || opening)) {
       continue;
     }
     const fold = page.letterGaps.has(i) && !edges.has(i);
@@ -352,11 +360,9 @@ function compare(
     }
     // One link must cover even the widest possible placement of its text.
     const links = new Map<number, (typeof doc.marks)[number]>();
-    for (const mark of doc.marks) {
-      if (mark[0] === "link") {
-        for (let i = mark[1]; i < mark[2]; i++) {
-          links.set(i, mark);
-        }
+    for (const mark of doc.marks.filter(([kind]) => kind === "link")) {
+      for (let i = mark[1]; i < mark[2]; i++) {
+        links.set(i, mark);
       }
     }
     const anchors = prior.marks.filter(([kind]) => kind === "link");
@@ -371,14 +377,10 @@ function compare(
     const required = page.marks.filter(
       ([kind, start]) => kind !== "link" || links.has(start),
     );
-    for (const [index, m] of required.entries()) {
-      if (!Bun.deepEquals(m, doc.marks[index])) {
-        return fail("inline_mismatch", m[1]);
-      }
-    }
-    const extra = doc.marks.at(required.length);
-    if (extra) {
-      return fail("inline_mismatch", extra[1]);
+    const mismatch = required.find((m, i) => !Bun.deepEquals(m, doc.marks[i]));
+    const drift = mismatch ?? doc.marks.at(required.length);
+    if (drift) {
+      return fail("inline_mismatch", drift[1]);
     }
     const cuts = prior.edges.union(prior.breaks);
     cuts.delete(0);
@@ -453,7 +455,6 @@ export function evaluateRereadGate({
   if (oldRow.sourceRawS3Key !== rawKey || !keys.every(Boolean)) {
     return refuse("missing_old_corpus_keys");
   }
-
   const { metadata, blocks, contentHash: _, textFields, ...identity } = newDoc;
   const changes = new Set<Change>();
   let identical = true;
