@@ -52,6 +52,9 @@ export const MEMBER_ACCESS_LOST_CODE = {
   role: "member_role_insufficient",
 } as const;
 
+/** The request's own time ended before its work was stored; nothing was. */
+export const REQUEST_OUT_OF_TIME_CODE = "request_out_of_time";
+
 export const TIME_ENTRY_RATE_REQUIRED_CODE = "time_entry_rate_required";
 /** The same refusal for a member who cannot add the missing rate. Only the
  * desktop batch answers it: that client does not know the member's role. */

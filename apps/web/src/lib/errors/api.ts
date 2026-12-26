@@ -81,6 +81,7 @@ import {
   type ChatLocalRunRefusal,
   MEMBER_ACCESS_LOST_CODE,
   MEMBER_AI_REFUSAL_CODE,
+  REQUEST_OUT_OF_TIME_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "@stll/api-contract/refusal-constants";
 import type { ReportExportErrorCode } from "@stll/api-contract/report-export-error";
@@ -682,6 +683,7 @@ const CODE_ERROR_KEYS = {
     "ai.keyRequired.configUnreadable",
   [MEMBER_ACCESS_LOST_CODE.matter]: "errors.apiCodes.accessDenied",
   [MEMBER_ACCESS_LOST_CODE.role]: "errors.apiCodes.forbidden",
+  [REQUEST_OUT_OF_TIME_CODE]: "transportErrors.timeout",
   ...CHAT_INPUT_REFUSAL_ERROR_KEYS,
   ...CHAT_TRANSPORT_ERROR_KEYS,
   ...MODEL_RUN_CAP_ERROR_KEYS,
