@@ -48,14 +48,6 @@ type FlowState =
 type LeaveCommand =
   "onboarding_complete" | "onboarding_dismiss" | "onboarding_open_activity";
 
-/** The window was asked to close and did not. */
-type LeaveRefusal = {
-  /** Counts refusals, so a repeated one is announced again. */
-  attempt: number;
-  /** What was on view; the message goes once anything else is. */
-  snapshot: OnboardingSnapshot | null;
-};
-
 /** Calm glass sits behind the steps, each with its own arrangement, and
  *  heavy glass closes the tour as it opened it. */
 const glassOf = (
@@ -98,7 +90,8 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   // This window showed the opening, which then slides off the first step.
   const [opened, setOpened] = useState(false);
   const [stage, setStage] = useState<HTMLElement | null>(null);
-  const [refusal, setRefusal] = useState<LeaveRefusal | null>(null);
+  // The window was asked to close and stayed open.
+  const [closeRefused, setCloseRefused] = useState(false);
   const operations = useRef(Promise.resolve());
   const shown = flow.status === "ready" ? flow.snapshot : null;
 
@@ -130,6 +123,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     const stopFlow = subscribeDesktopEvent({
       event: ONBOARDING_CHANGED_EVENT,
       handler: () => {
+        setCloseRefused(false);
         void enqueue(refreshUnlessDisposed);
       },
       onError: reportOnboardingFailure,
@@ -167,15 +161,12 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   };
 
   /** Asks the native flow to close the window, which stays open when it
-   *  refuses: the message then belongs to what was on view. */
+   *  refuses. */
   const leave = async (command: LeaveCommand) => {
     const result = await Result.tryPromise(async () => invoke(command));
     if (Result.isError(result)) {
       reportOnboardingFailure();
-      setRefusal((earlier) => ({
-        attempt: (earlier?.attempt ?? 0) + 1,
-        snapshot: shown,
-      }));
+      setCloseRefused(true);
     }
   };
 
@@ -223,12 +214,15 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             "flex h-dvh w-1/2 min-w-0 flex-col px-12 pb-8",
             DESKTOP_PLATFORM === "mac" ? "pt-16" : "pt-12",
           )}
+          // Any next choice drops the message: it answers the last one alone.
+          onClickCapture={() => {
+            setCloseRefused(false);
+          }}
         >
           {flowContent()}
-          {refusal !== null && refusal.snapshot === shown ? (
+          {closeRefused && shown !== null ? (
             <p
               className="text-destructive-foreground motion-safe:animate-swap-in mt-3 text-sm text-pretty"
-              key={refusal.attempt}
               role="alert"
             >
               {t("errorClose")}

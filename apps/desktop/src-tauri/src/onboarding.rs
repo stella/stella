@@ -701,11 +701,14 @@ pub fn show(app: &AppHandle) {
   }
 }
 
-fn close_window(app: &AppHandle) {
-  if let Some(window) = app.get_webview_window(ONBOARDING_WINDOW_LABEL)
-    && window.close().is_err()
-  {
-    tracing::warn!("onboarding window could not be closed");
+/// A window that stays open is reported to its caller: only the window itself
+/// can tell the user.
+fn close_window(app: &AppHandle) -> Result<(), String> {
+  match app.get_webview_window(ONBOARDING_WINDOW_LABEL) {
+    Some(window) => window.close().map_err(crate::logging::with_cause_logged(
+      "The setup window could not be closed.",
+    )),
+    None => Ok(()),
   }
 }
 
@@ -845,8 +848,7 @@ pub async fn onboarding_complete(
     }
   });
   locked(&state)?.save(Progress::Completed);
-  close_window(&app);
-  Ok(())
+  close_window(&app)
 }
 
 /// Closes a fix or an introduction. A permission still off is forgotten so
@@ -857,7 +859,7 @@ pub async fn onboarding_dismiss(app: AppHandle) -> Result<(), String> {
   let state = app.state::<OnboardingState>();
   {
     let mut onboarding = locked(&state)?;
-    let mode = std::mem::replace(&mut onboarding.mode, Mode::Tour);
+    let mode = onboarding.mode.clone();
     onboarding.update_history(|progress| match mode {
       Mode::Tour => {}
       Mode::Fix { .. } => {
@@ -869,7 +871,9 @@ pub async fn onboarding_dismiss(app: AppHandle) -> Result<(), String> {
       Mode::Introduce { feature } => record_introduced(progress, feature),
     });
   }
-  close_window(&app);
+  close_window(&app)?;
+  // Not before: a window that stays open still shows what it was opened for.
+  locked(&state)?.mode = Mode::Tour;
   Ok(())
 }
 
@@ -885,8 +889,7 @@ pub async fn onboarding_open_activity(app: AppHandle) -> Result<(), String> {
 /// Closes the window and keeps the resume point for the next launch.
 #[tauri::command]
 pub async fn onboarding_later(app: AppHandle) -> Result<(), String> {
-  close_window(&app);
-  Ok(())
+  close_window(&app)
 }
 
 /// Starts the tour again from settings. Its window is reused, whatever it

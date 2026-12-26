@@ -180,7 +180,14 @@ const openWindow = async (
       await nextMacrotask();
     });
   };
-  return { asked, click, showInstead, view };
+  const accountChanged = async () => {
+    current = { ...current };
+    await act(async () => {
+      await emit("desktop-account-changed");
+      await nextMacrotask();
+    });
+  };
+  return { accountChanged, asked, click, showInstead, view };
 };
 
 const DONE = {
@@ -336,7 +343,7 @@ test.each(REFUSED_WAYS_TO_LEAVE)(
     );
     expect(tries()).toHaveLength(1);
 
-    // Screen readers announce a message only when it is new to the page.
+    // The next try takes the message away, and its refusal adds a new one.
     await click(name);
     const second = await view.findByRole("alert");
     expect(second.textContent).toBe(first.textContent);
@@ -355,6 +362,24 @@ test("the message that the window could not close goes once setup starts again i
   await showInstead(CONNECT);
 
   view.getByRole("heading", { name: onboarding.connectTitle });
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("the message that the window could not close stays through an account refresh, and goes with a step back inside the introduction", async () => {
+  const { accountChanged, click, view } = await openWindow(
+    INTRODUCES_DICTATION,
+    { refused: "onboarding_dismiss" },
+  );
+  await click(onboarding.continue);
+  await click(onboarding.continue);
+  await click(onboarding.openSettings);
+  await view.findByRole("alert");
+
+  await accountChanged();
+  view.getByRole("alert");
+
+  await click(onboarding.back);
+  view.getByRole("button", { name: onboarding.continue });
   expect(view.queryByRole("alert")).toBeNull();
 });
 
