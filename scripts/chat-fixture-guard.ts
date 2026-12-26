@@ -244,15 +244,24 @@ const approvalVariable = ({
     : value;
 };
 
+const isExpect = (node: Node): boolean =>
+  node.type === "Identifier" && node.name === "expect";
+
+/** Whether `node` hands `expect` the value to check: `expect(...)`, or
+ *  Playwright's `expect.soft(...)` and `expect.poll(...)`. */
+const isCheckedValueCall = (node: Node): boolean =>
+  node.type === "CallExpression" &&
+  (isExpect(node.callee) ||
+    (node.callee.type === "MemberExpression" &&
+      isExpect(node.callee.object) &&
+      node.callee.property.type === "Identifier" &&
+      ["poll", "soft"].includes(node.callee.property.name)));
+
 /** Whether `node` starts at `expect`: `expect(...).not`, `expect.any`. */
-const startsAtExpect = (node: Node): boolean => {
-  if (node.type === "MemberExpression") {
-    return startsAtExpect(node.object);
-  }
-  return node.type === "Identifier"
-    ? node.name === "expect"
-    : isCallOf(node, "expect");
-};
+const startsAtExpect = (node: Node): boolean =>
+  node.type === "MemberExpression"
+    ? startsAtExpect(node.object)
+    : isExpect(node) || isCheckedValueCall(node);
 
 /** Whether `node` is written straight into an expected result, such as the
  *  argument of `expect(...).toEqual(...)` or of an `expect.objectContaining`
@@ -264,6 +273,7 @@ const isExpectedResult = (node: Node, ancestors: readonly Node[]): boolean => {
   return (
     call?.type === "CallExpression" &&
     call.callee.type === "MemberExpression" &&
+    !isCheckedValueCall(call) &&
     startsAtExpect(call.callee) &&
     node.start >= call.callee.end
   );
@@ -411,6 +421,96 @@ const check = async (): Promise<number> => {
 
 const CALL = 'type: "tool-call", id: "c1"';
 
+/** What the approval check gets wrong, one line each. */
+const approvalSelfTestFailures = (): string[] => {
+  const approvalForms: readonly [string, string, number][] = [
+    [
+      "its call's id",
+      `{ ${CALL}, approval: { id: engineApprovalId("c1") } }`,
+      0,
+    ],
+    [
+      "another call's id",
+      `{ ${CALL}, approval: { id: engineApprovalId("c2") } }`,
+      1,
+    ],
+    [
+      "an expression both ids read",
+      '{ type: "tool-call", id: call.id, approval: { id: engineApprovalId(call.id) } }',
+      0,
+    ],
+    ["a written-out id", `{ ${CALL}, approval: { id: "approval_c1" } }`, 1],
+    ["an id of unknown origin", `{ ${CALL}, approval: { id: approvalId } }`, 1],
+    ["an unseen approval", `{ ${CALL}, approval }`, 1],
+    [
+      "the approval of an existing call",
+      `{ ${CALL}, approval: { ...call.approval, approved: true } }`,
+      0,
+    ],
+    [
+      "one branch with a written-out id",
+      `{ ${CALL}, approval: asks ? { id: "wrong" } : undefined }`,
+      1,
+    ],
+    [
+      "the escape",
+      `{ ${CALL}, approval: unsafeFixture("an id no engine gives", { id: "wrong" }) }`,
+      0,
+    ],
+    [
+      "a local run's tool",
+      `{ ${CALL}, name: ${LOCAL_RUN_REGISTRY}.nativeTool, approval: { id: "request-1" } }`,
+      0,
+    ],
+    [
+      "a written-out id in a partial call",
+      'makeToolCall({ approval: { id: "wrong" } })',
+      1,
+    ],
+    [
+      "a template id in a partial call",
+      `makeToolCall({ approval: { id: \`approval_\${id}\` } })`,
+      1,
+    ],
+  ];
+  const part = `{ ${CALL}, approval: { id: "approval_c1" } }`;
+  const sources: readonly [string, string, number][] = [
+    ...approvalForms.map(
+      ([label, literal, count]): [string, string, number] => [
+        label,
+        `const part = (${literal});`,
+        count,
+      ],
+    ),
+    ["an expected result", `expect(parts).toEqual([${part}]);`, 0],
+    [
+      "an expected subset",
+      `expect(parts).not.toEqual([expect.objectContaining(${part})]);`,
+      0,
+    ],
+    ["a soft expected result", `expect.soft(a).toEqual(${part});`, 0],
+    ["a polled expected result", `expect.poll(() => a).toEqual(${part});`, 0],
+    ["the value a matcher reads", `expect(read(${part})).toBe(true);`, 1],
+    ["a value checked softly", `expect.soft(${part}).toBeDefined();`, 1],
+    ["a polled value", `expect.poll(() => (${part})).toBeDefined();`, 1],
+    ["a call an expected result makes", `expect(a).toEqual(run(${part}));`, 1],
+    ["a method named like a matcher", `parts.toSpliced(0, 0, ${part});`, 1],
+    [
+      "a variable",
+      'const approval = { id: "approval_c1" }; f({ ...call, approval });',
+      1,
+    ],
+  ];
+  return sources.flatMap(([label, source, count]) => {
+    const found = findForeignApprovals("fixture.test.ts", source).length;
+    return found === count
+      ? []
+      : [
+          `an approval with ${label}: found ${String(found)}, expected ${String(count)}`,
+        ];
+  });
+};
+
 const selfTest = (): number => {
   const failures: string[] = [];
   const expectCount = (label: string, source: string, count: number) => {
@@ -517,89 +617,7 @@ const selfTest = (): number => {
     "const s = { type: EventType.RUN_FINISHED, runId: 'r' };",
     0,
   );
-  const approvalForms: readonly [string, string, number][] = [
-    [
-      "its call's id",
-      `{ ${CALL}, approval: { id: engineApprovalId("c1") } }`,
-      0,
-    ],
-    [
-      "another call's id",
-      `{ ${CALL}, approval: { id: engineApprovalId("c2") } }`,
-      1,
-    ],
-    [
-      "an expression both ids read",
-      '{ type: "tool-call", id: call.id, approval: { id: engineApprovalId(call.id) } }',
-      0,
-    ],
-    ["a written-out id", `{ ${CALL}, approval: { id: "approval_c1" } }`, 1],
-    ["an id of unknown origin", `{ ${CALL}, approval: { id: approvalId } }`, 1],
-    ["an unseen approval", `{ ${CALL}, approval }`, 1],
-    [
-      "the approval of an existing call",
-      `{ ${CALL}, approval: { ...call.approval, approved: true } }`,
-      0,
-    ],
-    [
-      "one branch with a written-out id",
-      `{ ${CALL}, approval: asks ? { id: "wrong" } : undefined }`,
-      1,
-    ],
-    [
-      "the escape",
-      `{ ${CALL}, approval: unsafeFixture("an id no engine gives", { id: "wrong" }) }`,
-      0,
-    ],
-    [
-      "a local run's tool",
-      `{ ${CALL}, name: ${LOCAL_RUN_REGISTRY}.nativeTool, approval: { id: "request-1" } }`,
-      0,
-    ],
-    [
-      "a written-out id in a partial call",
-      'makeToolCall({ approval: { id: "wrong" } })',
-      1,
-    ],
-    [
-      "a template id in a partial call",
-      `makeToolCall({ approval: { id: \`approval_\${id}\` } })`,
-      1,
-    ],
-  ];
-  for (const [label, literal, count] of approvalForms) {
-    const source = `const part = (${literal});`;
-    const found = findForeignApprovals("fixture.test.ts", source).length;
-    if (found !== count) {
-      failures.push(
-        `an approval with ${label}: found ${String(found)}, expected ${String(count)}`,
-      );
-    }
-  }
-  const part = `{ ${CALL}, approval: { id: "approval_c1" } }`;
-  for (const [label, source, count] of [
-    ["an expected result", `expect(parts).toEqual([${part}]);`, 0],
-    [
-      "an expected subset",
-      `expect(parts).not.toEqual([expect.objectContaining(${part})]);`,
-      0,
-    ],
-    ["the value a matcher reads", `expect(read(${part})).toBe(true);`, 1],
-    ["a call an expected result makes", `expect(a).toEqual(run(${part}));`, 1],
-    ["a method named like a matcher", `parts.toSpliced(0, 0, ${part});`, 1],
-  ] as const) {
-    const found = findForeignApprovals("fixture.test.ts", source).length;
-    if (found !== count) {
-      failures.push(
-        `an approval in ${label}: found ${String(found)}, expected ${String(count)}`,
-      );
-    }
-  }
-  const held =
-    'const approval = { id: "approval_c1" }; f({ ...call, approval });';
-  if (findForeignApprovals("fixture.test.ts", held).length !== 1) {
-    failures.push("an approval held in a variable: expected it to be found");
-  }
+  pushEach(failures, approvalSelfTestFailures());
   if (failures.length === 0) {
     console.log("chat-fixture-guard --self-test: PASS");
     return 0;
