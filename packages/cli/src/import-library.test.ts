@@ -91,10 +91,8 @@ const createDeps = ({
 
 describe("importLibraryFiles (MCP presigned upload)", () => {
   test("dry-run preserves future metadata and projects warnings without API-only fields", async () => {
-    const group = SAMPLE_PREVIEW.plan.groups.at(0);
-    if (!group) {
-      return panic("Expected a sample group");
-    }
+    const group =
+      SAMPLE_PREVIEW.plan.groups.at(0) ?? panic("Expected a sample group");
     const warning = {
       kind: "missing_number",
       message: "Chapter 3 missing",
@@ -137,10 +135,10 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
       dependencies,
       input: { filePaths: ["/tmp/book.docx"], dryRun: true },
     });
-    if (Result.isError(result) || !result.value.dryRun) {
-      return panic("Expected a preview");
-    }
-    const preview = result.value.preview.plan.groups.at(0);
+    const preview =
+      Result.isOk(result) && result.value.dryRun
+        ? result.value.preview.plan.groups.at(0)
+        : panic("Expected a preview");
     expect(preview).not.toHaveProperty("suggestedTarget");
     expect(preview).toHaveProperty("titleSource", "future_source");
     expect(preview?.warnings).toStrictEqual([warning]);
