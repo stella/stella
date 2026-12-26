@@ -45,6 +45,13 @@ export const CALLER_FEATURE = {
     undeclared: { type: "hidden" },
     routeImports: [],
   },
+  // Gates where a chat runs in its composer, not a route.
+  localAgents: {
+    id: "local-agents",
+    requires: [],
+    undeclared: { type: "hidden" },
+    routeImports: [],
+  },
   // Gates column options in the property composer, not a route.
   tableAnalysis: {
     id: "table-analysis",
