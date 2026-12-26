@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  personListKey,
   personQuery,
   settledDraft,
+  takePersonListKey,
   withBody,
   withPerson,
 } from "./comment-draft";
@@ -96,22 +96,28 @@ describe("a comment being written on a phone", () => {
 });
 
 test("the open list of people takes the keys that work it, and leaves the rest", () => {
-  const press = (key: string, list = {}) =>
-    personListKey({
+  const press = (key: string, list = {}) => {
+    const done: unknown[] = [];
+    const taken = takePersonListKey({
       active: 0,
       key,
+      onChoose: (person) => done.push(["choose", person]),
+      onClose: () => done.push("close"),
+      onMark: (index) => done.push(["mark", index]),
       pending: false,
       shiftKey: false,
-      shown: 3,
+      shown: ["eva", "jan", "ota"],
       ...list,
     });
-  expect(press("ArrowDown", { active: 2 })).toEqual({ type: "mark", index: 0 });
-  expect(press("ArrowUp")).toEqual({ type: "mark", index: 2 });
-  expect(press("Enter")).toEqual({ type: "choose" });
-  expect(press("Tab")).toEqual({ type: "choose" });
-  expect(press("Enter", { shiftKey: true })).toEqual({ type: "leave" });
-  expect(press("Escape", { shown: 0 })).toEqual({ type: "close" });
-  expect(press("Enter", { pending: true, shown: 0 })).toEqual({ type: "stay" });
-  expect(press("Enter", { shown: 0 })).toEqual({ type: "leave" });
-  expect(press("a")).toEqual({ type: "leave" });
+    return [taken, ...done];
+  };
+  expect(press("ArrowDown", { active: 2 })).toEqual([true, ["mark", 0]]);
+  expect(press("ArrowUp")).toEqual([true, ["mark", 2]]);
+  expect(press("Enter")).toEqual([true, ["choose", "eva"]]);
+  expect(press("Tab", { active: 1 })).toEqual([true, ["choose", "jan"]]);
+  expect(press("Enter", { shiftKey: true })).toEqual([false]);
+  expect(press("Escape", { shown: [] })).toEqual([true, "close"]);
+  expect(press("Enter", { pending: true, shown: [] })).toEqual([true]);
+  expect(press("Enter", { shown: [] })).toEqual([false]);
+  expect(press("a")).toEqual([false]);
 });

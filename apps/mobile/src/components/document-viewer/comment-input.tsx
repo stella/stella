@@ -10,8 +10,8 @@ import { flushSync } from "react-dom";
 import { panic } from "better-result";
 
 import {
-  personListKey,
   personQuery,
+  takePersonListKey,
   withBody,
   withPerson,
 } from "@stll/api-contract/comment-draft";
@@ -139,40 +139,21 @@ export const CommentInput = ({
   };
 
   /** Whether the open list took the key of an attached keyboard. */
-  const pickerKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (asked === null || event.nativeEvent.isComposing) {
-      return false;
-    }
-    const step = personListKey({
+  const pickerKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>) =>
+    asked !== null &&
+    !event.nativeEvent.isComposing &&
+    takePersonListKey({
       active,
       key: event.key,
+      onChoose: choose,
+      onClose: () => {
+        setDismissedAt(asked.start);
+      },
+      onMark: setActive,
       pending: load.type === "loading",
       shiftKey: event.shiftKey,
-      shown: shown.length,
+      shown,
     });
-    switch (step.type) {
-      case "leave":
-        return false;
-      case "stay":
-        return true;
-      case "close":
-        setDismissedAt(asked.start);
-        return true;
-      case "mark":
-        setActive(step.index);
-        return true;
-      case "choose": {
-        const person = shown.at(active);
-        if (person !== undefined) {
-          choose(person);
-        }
-        return true;
-      }
-      default:
-        step satisfies never;
-        return panic("Unhandled key in the list of people");
-    }
-  };
 
   return (
     <div>

@@ -110,48 +110,55 @@ export const withPerson = (
   };
 };
 
-type PersonListKey = {
+type PersonListKey<Person> = {
   key: string;
   shiftKey: boolean;
-  /** How many people the open list shows, and which of them is marked. */
-  shown: number;
+  /** The people the open list shows, and which of them is marked. */
+  shown: readonly Person[];
   active: number;
   pending: boolean;
+  onChoose: (person: Person) => void;
+  onClose: () => void;
+  onMark: (index: number) => void;
 };
 
-type PersonListStep =
-  /** The key is the comment's own. */
-  | { type: "leave" }
-  /** The list took the key and stays as it is. */
-  | { type: "stay" }
-  | { type: "close" }
-  | { type: "mark"; index: number }
-  | { type: "choose" };
-
-/** What a key pressed in the comment does to the open list of people. */
-export const personListKey = ({
+/**
+ * Lets the open list of people take a key pressed in the comment; false when
+ * the key is the comment's own.
+ */
+export const takePersonListKey = <Person>({
   active,
   key,
+  onChoose,
+  onClose,
+  onMark,
   pending,
   shiftKey,
   shown,
-}: PersonListKey): PersonListStep => {
+}: PersonListKey<Person>): boolean => {
   if (key === "Escape") {
-    return { type: "close" };
+    onClose();
+    return true;
   }
   if (key === "Enter" && pending) {
-    return { type: "stay" };
+    return true;
   }
-  if (shown === 0) {
-    return { type: "leave" };
+  if (shown.length === 0) {
+    return false;
   }
   if (key === "ArrowDown" || key === "ArrowUp") {
-    const step = key === "ArrowDown" ? 1 : shown - 1;
-    return { type: "mark", index: (active + step) % shown };
+    const step = key === "ArrowDown" ? 1 : shown.length - 1;
+    onMark((active + step) % shown.length);
+    return true;
   }
-  return (key === "Enter" && !shiftKey) || key === "Tab"
-    ? { type: "choose" }
-    : { type: "leave" };
+  if (key !== "Tab" && (key !== "Enter" || shiftKey)) {
+    return false;
+  }
+  const person = shown.at(active);
+  if (person !== undefined) {
+    onChoose(person);
+  }
+  return true;
 };
 
 /** The draft as it is stored. */
