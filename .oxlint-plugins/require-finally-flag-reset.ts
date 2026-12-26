@@ -8,13 +8,12 @@
 // tests it returns early.
 //
 // Flagged: `x = true` followed in the same statement list by `x = false`, with
-// a call, `new`, `await` or `yield` between them that can throw. `x` is a
-// binding from outside the function, or a property (`ref.current`,
-// `this.busy`).
-// Allowed: the reset in a `finally`; work between them that is wrapped in
-// `Result.try`, `Result.tryPromise` or a `try` with a `catch`; a state setter
-// (`setSaving(true)`), which only queues a render; a flag local to the function,
-// which a throw abandons.
+// a call, `new`, `await`, `yield` or `throw` between them. `x` is a binding
+// from outside the function, or a property (`ref.current`, `this.busy`).
+// Allowed: the reset in a `finally`, also one around both writes; work between
+// them that is wrapped in `Result.try`, `Result.tryPromise` or a `try` with a
+// `catch`; a state setter (`setSaving(true)`), which only queues a render; a
+// flag local to the function, which a throw abandons.
 // Outside this check: a reset in another function or a nested block.
 import type { ESTree, Plugin } from "@oxlint/plugins";
 
@@ -36,6 +35,7 @@ const THROWING_NODES = new Set([
   "AwaitExpression",
   "CallExpression",
   "NewExpression",
+  "ThrowStatement",
   "YieldExpression",
 ]);
 
@@ -137,7 +137,34 @@ export default {
               context.sourceCode.getScope(target).variableScope
           );
         };
-        const inspect = (statements: readonly ESTree.Node[]) => {
+        /** Whether a `finally` around `list`, in the same function, lowers it. */
+        const loweredAround = (list: ESTree.Node, name: string): boolean => {
+          let child: ESTree.Node = list;
+          let parent = child.parent;
+          while (parent && !FUNCTION_NODE_TYPES.has(parent.type)) {
+            if (
+              parent.type === "TryStatement" &&
+              parent.finalizer &&
+              parent.finalizer !== child &&
+              parent.finalizer.body.some((statement) => {
+                const lowered = flagWrite(statement, false);
+                return (
+                  lowered !== null &&
+                  context.sourceCode.getText(lowered.left) === name
+                );
+              })
+            ) {
+              return true;
+            }
+            child = parent;
+            parent = child.parent;
+          }
+          return false;
+        };
+        const inspect = (
+          list: ESTree.Node,
+          statements: readonly ESTree.Node[],
+        ) => {
           for (const [index, statement] of statements.entries()) {
             const raised = flagWrite(statement, true);
             if (raised === null || !outlivesThrow(raised.left)) {
@@ -154,6 +181,7 @@ export default {
             if (
               reset === -1 ||
               !canThrow(statements.slice(index + 1, reset)) ||
+              loweredAround(list, name) ||
               !guardEnforcesLine({
                 guard: RULE_NAME,
                 file: filenameForContext(context),
@@ -167,13 +195,13 @@ export default {
         };
         return {
           BlockStatement(node) {
-            inspect(node.body);
+            inspect(node, node.body);
           },
           Program(node) {
-            inspect(node.body);
+            inspect(node, node.body);
           },
           SwitchCase(node) {
-            inspect(node.consequent);
+            inspect(node, node.consequent);
           },
         };
       },

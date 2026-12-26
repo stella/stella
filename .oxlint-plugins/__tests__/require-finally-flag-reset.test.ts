@@ -19,9 +19,15 @@ test("rejects a flag lowered after work that can throw", async () => {
         "const f = () => { busy = true; try { work(); } finally { log(); } busy = false; };",
         "const h = () => { busy = true; setCount(count()); busy = false; };",
         "const g = (k) => { switch (k) { case 1: busy = true; work(); busy = false; } };",
+        "const i = () => { busy = true; try { work(); } catch (error) { throw error; } busy = false; };",
+        "const j = (k) => { busy = true; if (k) { throw k; } busy = false; };",
+        "const l = () => { try { busy = true; work(); busy = false; } finally { other = false; } };",
+        "const m = () => { try { busy = true; work(); busy = false; } finally { if (other) { busy = false; } } };",
+        "const n = () => { try { on(() => { busy = true; work(); busy = false; }); } finally { busy = false; } };",
+        "const o = () => { try { log(); } finally { busy = true; work(); busy = false; } };",
       ].join("\n"),
     ),
-  ).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  ).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 });
 
 test("allows a guarded reset, captured work, a local flag and no work", async () => {
@@ -39,6 +45,8 @@ test("allows a guarded reset, captured work, a local flag and no work", async ()
         "const h = async () => { ref.current = true; setSaving(true); await Result.tryPromise(save); ref.current = false; };",
         "const i = () => { busy = true; Result.try(() => log()).unwrapOr(undefined); busy = false; };",
         "const g = () => { busy = true; work(); other = false; };",
+        "const j = () => { try { busy = true; work(); busy = false; } finally { busy = false; } };",
+        "const k = () => { try { log(); } catch { if (other) { busy = true; work(); busy = false; } } finally { busy = false; } };",
       ].join("\n"),
     ),
   ).toEqual([]);
