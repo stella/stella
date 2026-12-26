@@ -54,6 +54,12 @@
     "attachment": "Załącznik",
     "attachmentReading": "Przygotowywanie…",
     "attachmentUploading": "Przesyłanie…",
+    "background": {
+      "running": "{count, plural, one {# zadanie działa w tle} few {# zadania działają w tle} many {# zadań działa w tle} other {# zadania działa w tle}}",
+      "stopFailed": "{count, plural, one {Nie udało się zatrzymać # zadania w tle} few {Nie udało się zatrzymać # zadań w tle} many {Nie udało się zatrzymać # zadań w tle} other {Nie udało się zatrzymać # zadania w tle}}",
+      "stopping": "{count, plural, one {Zatrzymywanie # zadania w tle…} few {Zatrzymywanie # zadań w tle…} many {Zatrzymywanie # zadań w tle…} other {Zatrzymywanie # zadania w tle…}}",
+      "undelivered": "Twój komputer rozłączył się, zanim potwierdził zatrzymanie. {count, plural, one {Być może w tle nadal działa tam # zadanie.} few {Być może w tle nadal działają tam # zadania.} many {Być może w tle nadal działa tam # zadań.} other {Być może w tle nadal działa tam # zadania.}}"
+    },
     "composerMenu": "Otwórz menu załączników i narzędzi",
     "composerPlaceholder": "Zapytaj aplikację stella",
     "dictate": "Dyktuj",
