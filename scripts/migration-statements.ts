@@ -460,8 +460,11 @@ const RELATION_ACCESS_PATTERN =
 const VALUE_SOURCE_PATTERN =
   /\bFROM\s+(?:pg_catalog\.)?(?:unnest|generate_series|jsonb?_array_elements(?:_text)?)\s*(?=\()/giu;
 
-/** The index just past the parenthesis that closes the one at `open`. */
-const closingParenthesisEnd = (sql: string, open: number): number => {
+/** The index just past the parenthesis that closes the one at `open`, if any. */
+const closingParenthesisEnd = (
+  sql: string,
+  open: number,
+): number | undefined => {
   let depth = 0;
   for (let index = open; index < sql.length; index += 1) {
     if (sql[index] === "(") {
@@ -473,23 +476,30 @@ const closingParenthesisEnd = (sql: string, open: number): number => {
       }
     }
   }
-  return sql.length;
+  return undefined;
 };
 
 // Only a call that ends its FROM list, bare or under a plain alias, is known to
 // bring in no relation; anything else after it stays refused.
+// LOOP is also a valid alias, so it ends a list only where no list goes on.
 const ENDS_FROM_LIST_PATTERN =
-  /^\s*(?:(?:AS\s+)?\w+\s+)?(?:\)|;|$|(?:WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT|LOOP)\b)/iu;
+  /^\s*(?:(?:AS\s+)?(?!(?:AS|LOOP)\b)\w+\s+)?(?:\)|;|$|(?:WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT)\b|LOOP\b(?!\s*[,(]))/iu;
 
 const accessesRelation = (sql: string): boolean => {
   const withoutValueSources = sql.replace(
     VALUE_SOURCE_PATTERN,
     (source, offset: number) => {
       const end = closingParenthesisEnd(sql, offset + source.length);
-      return ENDS_FROM_LIST_PATTERN.test(sql.slice(end)) ? " " : source;
+      return end !== undefined && ENDS_FROM_LIST_PATTERN.test(sql.slice(end))
+        ? " "
+        : source;
     },
   );
-  return RELATION_ACCESS_PATTERN.test(withoutValueSources);
+  return (
+    RELATION_ACCESS_PATTERN.test(withoutValueSources) ||
+    // `TABLE documents` is a query without FROM.
+    (withoutValueSources !== sql && /\bTABLE\b/iu.test(sql))
+  );
 };
 
 const surfaceQuotedBody = ({

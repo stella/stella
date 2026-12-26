@@ -703,6 +703,34 @@ describe("check-migration-safety", () => {
           `DO $$ BEGIN FOR item IN SELECT value FROM unnest(ARRAY[1, 2]) value UNION TABLE documents LOOP PERFORM item.value; END LOOP; END $$;`,
           "pre-deploy-row-loop",
         ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) loop, documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) AS loop, documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) AS loop(id), documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT id FROM unnest(ARRAY[1, 2]) id WHERE id > 0 UNION TABLE documents LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN (SELECT id FROM unnest(ARRAY[1, 2])) UNION TABLE documents LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT value FROM unnest(ARRAY(TABLE document_ids)) value LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2], documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
         // A trigger routine is not callable, but a DO block that loops is
         // refused whatever routine it sits beside.
         [
