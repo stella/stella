@@ -468,6 +468,14 @@ describe("a listed matter that ends", () => {
       });
       opener.focus();
       const client = clients.at(0) ?? panic("The page has a query client");
+      // React shows the list before the page subscribes to it; until then the
+      // cache takes it for one nobody looks at.
+      const held = client
+        .getQueryCache()
+        .find({ queryKey: workspacesKeys.list(user.activeOrganizationId) });
+      await testing.waitFor(() =>
+        expect(held?.getObserversCount()).toBeGreaterThan(0),
+      );
 
       const answer = Promise.withResolvers<undefined>();
       serve([LEASE]);
@@ -512,11 +520,11 @@ describe("a listed matter that ends", () => {
           });
         }
         dropEndedMatterAnswers(client, DISPUTE.id);
-        const held = client.getQueryData(
+        const left = client.getQueryData(
           workspacesKeys.list(user.activeOrganizationId),
         );
-        expect(JSON.stringify(held)).toContain(LEASE.id);
-        expect(JSON.stringify(held)).not.toContain(DISPUTE.id);
+        expect(JSON.stringify(left)).toContain(LEASE.id);
+        expect(JSON.stringify(left)).not.toContain(DISPUTE.id);
         const told = Promise.withResolvers<undefined>();
         notifyManager.schedule(() => told.resolve(undefined));
         await told.promise;
