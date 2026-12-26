@@ -54,6 +54,16 @@
     "attachment": "Anhang",
     "attachmentReading": "Wird vorbereitet…",
     "attachmentUploading": "Wird hochgeladen…",
+    "comments": {
+      "cannotOpenYet": "{names}: noch kein Zugriff auf diesen Chat.",
+      "mentionNotReader": "Erwähnt werden kann nur, wer diesen Chat bereits öffnen kann. Entfernen Sie den Namen und versuchen Sie es erneut.",
+      "messageGone": "Diese Nachricht ist nicht mehr im Chat.",
+      "notSharedYet": "Noch nicht geteilt",
+      "onlyPeople": "Nur Menschen sehen das.",
+      "reply": "Antworten",
+      "shareAndComment": "Zum Lesen teilen und kommentieren",
+      "shareExplained": "Beim Teilen wird der ganze Chat sichtbar, auch spätere Nachrichten. Die KI nutzt hier dann Ihr persönliches Gedächtnis und Ihre Konnektoren nicht mehr."
+    },
     "composerMenu": "Menü für Anhänge und Werkzeuge öffnen",
     "composerPlaceholder": "stella fragen",
     "dictate": "Diktieren",

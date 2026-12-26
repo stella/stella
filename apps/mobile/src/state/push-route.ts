@@ -10,6 +10,7 @@ const pushDataSchema = v.object({
   workspaceId: v.nullish(v.string()),
   entityType: v.nullish(v.string()),
   entityId: v.nullish(v.string()),
+  commentId: v.nullish(v.string()),
 });
 
 /**
@@ -23,7 +24,7 @@ export const routeForPush = (data: unknown): Href => {
   if (!parsed.success) {
     return "/";
   }
-  const { entityId, entityType, workspaceId } = parsed.output.stella;
+  const { commentId, entityId, entityType, workspaceId } = parsed.output.stella;
   // A chat opens by its id, inside or outside a matter.
   if (
     entityType === "chat_thread" &&
@@ -33,10 +34,13 @@ export const routeForPush = (data: unknown): Href => {
     // A matter's chat reads only within its matter.
     return {
       pathname: "/thread/[threadId]",
-      params:
-        workspaceId === null || workspaceId === undefined
-          ? { threadId: entityId }
-          : { matterId: workspaceId, threadId: entityId },
+      params: {
+        ...(workspaceId === null || workspaceId === undefined
+          ? {}
+          : { matterId: workspaceId }),
+        ...(commentId === null || commentId === undefined ? {} : { commentId }),
+        threadId: entityId,
+      },
     };
   }
   if (workspaceId === null || workspaceId === undefined) {

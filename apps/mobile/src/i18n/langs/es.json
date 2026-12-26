@@ -54,6 +54,16 @@
     "attachment": "Adjunto",
     "attachmentReading": "Preparando…",
     "attachmentUploading": "Subiendo…",
+    "comments": {
+      "cannotOpenYet": "{names}: aún sin acceso a este chat.",
+      "mentionNotReader": "Solo se puede mencionar a quien ya puede abrir este chat. Quita el nombre e inténtalo de nuevo.",
+      "messageGone": "Este mensaje ya no está en el chat.",
+      "notSharedYet": "Aún sin compartir",
+      "onlyPeople": "Solo lo ven personas.",
+      "reply": "Responder",
+      "shareAndComment": "Compartir para ver y comentar",
+      "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
+    },
     "composerMenu": "Abrir el menú de archivos adjuntos y herramientas",
     "composerPlaceholder": "Pregunta a stella",
     "dictate": "Dictar",

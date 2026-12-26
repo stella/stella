@@ -54,6 +54,16 @@
     "attachment": "Załącznik",
     "attachmentReading": "Przygotowywanie…",
     "attachmentUploading": "Przesyłanie…",
+    "comments": {
+      "cannotOpenYet": "{names}: jeszcze bez dostępu do tego czatu.",
+      "mentionNotReader": "Wspomnieć można tylko osoby, które już mogą otworzyć ten czat. Usuń imię i spróbuj ponownie.",
+      "messageGone": "Tej wiadomości nie ma już w czacie.",
+      "notSharedYet": "Jeszcze nie udostępniono",
+      "onlyPeople": "Widzą to tylko ludzie.",
+      "reply": "Odpowiedz",
+      "shareAndComment": "Udostępnij do odczytu i skomentuj",
+      "shareExplained": "Udostępnienie pokazuje cały czat, także późniejsze wiadomości. AI przestaje wtedy używać tutaj Twojej pamięci osobistej i konektorów."
+    },
     "composerMenu": "Otwórz menu załączników i narzędzi",
     "composerPlaceholder": "Zapytaj aplikację stella",
     "dictate": "Dyktuj",

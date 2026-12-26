@@ -54,6 +54,16 @@
     "attachment": "Attachment",
     "attachmentReading": "Preparing…",
     "attachmentUploading": "Uploading…",
+    "comments": {
+      "cannotOpenYet": "{names} can’t open this chat yet.",
+      "mentionNotReader": "Only people who can already open this chat can be named. Remove the name and try again.",
+      "messageGone": "This message is no longer in the chat.",
+      "notSharedYet": "Not shared yet",
+      "onlyPeople": "Only people see this.",
+      "reply": "Reply",
+      "shareAndComment": "Share to view and comment",
+      "shareExplained": "Sharing shows all of it, later messages too. The AI then stops using your personal memory and connectors here."
+    },
     "composerMenu": "Open attachments and tools menu",
     "composerPlaceholder": "Ask stella",
     "dictate": "Dictate",

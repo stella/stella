@@ -54,6 +54,16 @@
     "attachment": "Allegato",
     "attachmentReading": "Preparazione…",
     "attachmentUploading": "Caricamento in corso…",
+    "comments": {
+      "cannotOpenYet": "{names}: ancora nessun accesso a questa chat.",
+      "mentionNotReader": "Si può menzionare solo chi può già aprire questa chat. Rimuovi il nome e riprova.",
+      "messageGone": "Questo messaggio non è più nella chat.",
+      "notSharedYet": "Non ancora condivisa",
+      "onlyPeople": "Lo vedono solo le persone.",
+      "reply": "Rispondi",
+      "shareAndComment": "Condividi in lettura e commenta",
+      "shareExplained": "La condivisione mostra tutta la chat, anche i messaggi successivi. L’AI smette quindi di usare qui la tua memoria personale e i tuoi connettori."
+    },
     "composerMenu": "Apri il menu di allegati e strumenti",
     "composerPlaceholder": "Chiedi a stella",
     "dictate": "Detta",

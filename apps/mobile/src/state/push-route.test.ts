@@ -35,6 +35,23 @@ describe("where a tapped notification leads", () => {
     });
   });
 
+  test("a comment in a chat opens the chat at that comment", () => {
+    expect(
+      routeForPush({
+        stella: {
+          commentId: "comment-1",
+          entityId: "thread-1",
+          entityType: "chat_thread",
+          kind: "chat_comment",
+          workspaceId: null,
+        },
+      }),
+    ).toEqual({
+      params: { commentId: "comment-1", threadId: "thread-1" },
+      pathname: "/thread/[threadId]",
+    });
+  });
+
   test("a chat whose agent limit reset opens that chat, within its matter when it has one", () => {
     const chat = (workspaceId: string | null) =>
       routeForPush({

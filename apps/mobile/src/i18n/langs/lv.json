@@ -54,6 +54,16 @@
     "attachment": "Pielikums",
     "attachmentReading": "Sagatavo…",
     "attachmentUploading": "Augšupielādē…",
+    "comments": {
+      "cannotOpenYet": "{names}: vēl nav piekļuves šai tērzēšanai.",
+      "mentionNotReader": "Pieminēt var tikai tos, kas jau var atvērt šo tērzēšanu. Noņemiet vārdu un mēģiniet vēlreiz.",
+      "messageGone": "Šī ziņojuma tērzēšanā vairs nav.",
+      "notSharedYet": "Vēl nav kopīgots",
+      "onlyPeople": "To redz tikai cilvēki.",
+      "reply": "Atbildēt",
+      "shareAndComment": "Kopīgot skatīšanai un komentēt",
+      "shareExplained": "Kopīgojot būs redzama visa tērzēšana, arī vēlākie ziņojumi. AI šeit vairs neizmantos jūsu personīgo atmiņu un savienotājus."
+    },
     "composerMenu": "Atvērt pielikumu un rīku izvēlni",
     "composerPlaceholder": "Jautājiet lietotnei stella",
     "dictate": "Diktēt",

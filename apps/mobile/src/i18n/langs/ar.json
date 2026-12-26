@@ -54,6 +54,16 @@
     "attachment": "مرفق",
     "attachmentReading": "جارٍ التجهيز…",
     "attachmentUploading": "جارٍ الرفع…",
+    "comments": {
+      "cannotOpenYet": "{names}: لا وصول إلى هذه الدردشة بعد.",
+      "mentionNotReader": "لا يمكن ذكر إلا من يستطيع فتح هذه الدردشة بالفعل. أزل الاسم وحاول مرة أخرى.",
+      "messageGone": "لم تعد هذه الرسالة موجودة في الدردشة.",
+      "notSharedYet": "لم تتم المشاركة بعد",
+      "onlyPeople": "يراها الأشخاص فقط.",
+      "reply": "رد",
+      "shareAndComment": "مشاركة للعرض والتعليق",
+      "shareExplained": "المشاركة تُظهر الدردشة كاملة، والرسائل اللاحقة أيضًا. ويتوقف الذكاء الاصطناعي هنا عن استخدام ذاكرتك الشخصية وموصّلاتك."
+    },
     "composerMenu": "فتح قائمة المرفقات والأدوات",
     "composerPlaceholder": "اسأل stella",
     "dictate": "إملاء",

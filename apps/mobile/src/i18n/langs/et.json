@@ -54,6 +54,16 @@
     "attachment": "Manus",
     "attachmentReading": "Ettevalmistamine…",
     "attachmentUploading": "Üleslaadimine…",
+    "comments": {
+      "cannotOpenYet": "{names}: sellele vestlusele veel ligipääsu pole.",
+      "mentionNotReader": "Mainida saab ainult inimesi, kes saavad seda vestlust juba avada. Eemaldage nimi ja proovige uuesti.",
+      "messageGone": "Seda sõnumit vestluses enam pole.",
+      "notSharedYet": "Pole veel jagatud",
+      "onlyPeople": "Seda näevad ainult inimesed.",
+      "reply": "Vasta",
+      "shareAndComment": "Jaga vaatamiseks ja kommenteeri",
+      "shareExplained": "Jagamisel on näha kogu vestlus, ka hilisemad sõnumid. Tehisaru ei kasuta siin siis enam teie isiklikku mälu ega konnektoreid."
+    },
     "composerMenu": "Ava manuste ja tööriistade menüü",
     "composerPlaceholder": "Küsi rakenduselt stella",
     "dictate": "Dikteeri",

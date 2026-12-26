@@ -54,6 +54,16 @@
     "attachment": "Priedas",
     "attachmentReading": "Ruošiama…",
     "attachmentUploading": "Įkeliama…",
+    "comments": {
+      "cannotOpenYet": "{names}: dar nėra prieigos prie šio pokalbio.",
+      "mentionNotReader": "Paminėti galima tik tuos, kurie jau gali atidaryti šį pokalbį. Pašalinkite vardą ir bandykite dar kartą.",
+      "messageGone": "Šios žinutės pokalbyje nebėra.",
+      "notSharedYet": "Dar nebendrinama",
+      "onlyPeople": "Tai mato tik žmonės.",
+      "reply": "Atsakyti",
+      "shareAndComment": "Bendrinti peržiūrai ir komentuoti",
+      "shareExplained": "Bendrinant matomas visas pokalbis, taip pat ir vėlesnės žinutės. DI čia nebenaudos jūsų asmeninės atminties ir jungčių."
+    },
     "composerMenu": "Atverti priedų ir įrankių meniu",
     "composerPlaceholder": "Klauskite programos stella",
     "dictate": "Diktuoti",

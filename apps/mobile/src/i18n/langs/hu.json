@@ -54,6 +54,16 @@
     "attachment": "Melléklet",
     "attachmentReading": "Előkészítés…",
     "attachmentUploading": "Feltöltés…",
+    "comments": {
+      "cannotOpenYet": "{names}: még nincs hozzáférés ehhez a csevegéshez.",
+      "mentionNotReader": "Csak az említhető meg, aki már meg tudja nyitni ezt a csevegést. Törölje a nevet, majd próbálja újra.",
+      "messageGone": "Ez az üzenet már nincs a csevegésben.",
+      "notSharedYet": "Még nincs megosztva",
+      "onlyPeople": "Ezt csak emberek látják.",
+      "reply": "Válasz",
+      "shareAndComment": "Megosztás megtekintésre és hozzászólás",
+      "shareExplained": "Megosztáskor a teljes csevegés láthatóvá válik, a későbbi üzenetek is. Az AI ezután itt nem használja az Ön személyes memóriáját és összekötőit."
+    },
     "composerMenu": "Mellékletek és eszközök menüjének megnyitása",
     "composerPlaceholder": "Kérdezze a stella alkalmazást",
     "dictate": "Diktálás",
