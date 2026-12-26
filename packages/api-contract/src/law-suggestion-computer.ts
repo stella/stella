@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { CHAT_TURN_ON_COMPUTER } from "./organization-ai-availability";
 import type { ComputerAIAvailability } from "./organization-ai-availability";
 
@@ -63,4 +65,32 @@ export const lawSuggestionSwitchNote = ({
     return "agents_off";
   }
   return answer === "agreed" && pausedUntil !== null ? "stopped" : null;
+};
+
+export type LawSuggestionChange = "agree" | "decline" | "stop";
+
+type StoredLawSuggestionAnswer = Pick<
+  LawSuggestionSwitchNoteInput,
+  "answer" | "pausedUntil"
+> & { running: "running" | "idle" };
+
+/**
+ * Whether what was read after a change without an answer is what the change
+ * asked for, so that it is not called a failure although it was stored.
+ */
+export const isLawSuggestionChangeStored = (
+  change: LawSuggestionChange,
+  { answer, pausedUntil, running }: StoredLawSuggestionAnswer,
+): boolean => {
+  switch (change) {
+    case "agree":
+      return answer === "agreed";
+    case "decline":
+      return answer === "declined";
+    case "stop":
+      return running === "idle" && pausedUntil !== null;
+    default:
+      change satisfies never;
+      return panic("Unknown law suggestion change");
+  }
 };

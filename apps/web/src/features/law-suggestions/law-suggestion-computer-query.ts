@@ -5,13 +5,14 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
   API_VERSION_CONFLICT_ERROR_CODE,
   RESOURCE_TYPE,
 } from "@stll/api-contract";
+import { isLawSuggestionChangeStored } from "@stll/api-contract/law-suggestion-computer";
 
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -121,6 +122,33 @@ export const useChangeLawSuggestionComputer = () => {
     userId: user.id,
     organizationId: user.activeOrganizationId,
   });
+  /**
+   * Refused or unanswered, what is stored may differ from what is shown, so
+   * it is read first. A change whose answer was lost may be stored after all.
+   */
+  const settleFailure = async (
+    error: Error,
+    change: LawSuggestionComputerChange,
+  ) => {
+    const stored = await Result.tryPromise(
+      async () =>
+        await queryClient.query({
+          ...options,
+          // Offline the read fails at once instead of holding the message.
+          networkMode: "always",
+          staleTime: 0,
+        }),
+    );
+    if (
+      isAnswerChanged(error) ||
+      (Result.isOk(stored) &&
+        stored.value !== null &&
+        isLawSuggestionChangeStored(change.type, stored.value))
+    ) {
+      return;
+    }
+    notifyUserError(error, t("chat.answerEdit.acceptFailed"));
+  };
   return useMutation({
     // Answers reach the server in the order they were given.
     scope: {
@@ -130,16 +158,11 @@ export const useChangeLawSuggestionComputer = () => {
     onSuccess: (state) => {
       queryClient.setQueryData(options.queryKey, state);
     },
-    onError: (error) => {
-      if (!isAnswerChanged(error)) {
-        notifyUserError(error, t("chat.answerEdit.acceptFailed"));
-      }
-      // Refused or unanswered, what is stored may differ from what is shown.
+    onError: (error, change) =>
       detached(
-        queryClient.query({ ...options, staleTime: 0 }),
+        settleFailure(error, change),
         "law-suggestion-computer.reread-after-failure",
-      );
-    },
+      ),
   });
 };
 

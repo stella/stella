@@ -153,6 +153,31 @@ test("a stop that failed can be tried again", async () => {
   await waitFor(() => expect(screen.queryByText(running) === null).toBe(true));
 });
 
+test("a stop whose answer was lost, but which the server stored, is no failure", async () => {
+  const { client, fetch, server } = mount({
+    state: { ...AGREED, running: "running" },
+  });
+  await screen.findByText(running);
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const answer = await fetch(request);
+      return request.method === "POST"
+        ? await Promise.reject(new TypeError("Failed to fetch"))
+        : answer;
+    },
+    { preconnect: () => undefined },
+  );
+
+  await stop();
+  await waitFor(() => expect(screen.queryByText(running) === null).toBe(true));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(server.writes).toEqual([{ type: "stop" }]);
+  expect(
+    screen.queryByText(messages.chat.answerEdit.acceptFailed) === null,
+  ).toBe(true);
+});
+
 test("nothing is asked for a member whose computer takes no work", async () => {
   const { client, server } = mount({ computer: { status: "feature_off" } });
   await waitFor(() => {

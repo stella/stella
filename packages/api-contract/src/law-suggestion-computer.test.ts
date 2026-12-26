@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   computerAgents,
+  isLawSuggestionChangeStored,
   lawSuggestionSwitchNote,
 } from "./law-suggestion-computer";
 
@@ -54,3 +55,37 @@ test.each([
 ] as const)("$state says $note", ({ state, note }) => {
   expect(lawSuggestionSwitchNote(state)).toBe(note);
 });
+
+const RUNNING = {
+  answer: "agreed",
+  pausedUntil: null,
+  running: "running",
+} as const;
+
+test.each([
+  { change: "agree", state: RUNNING, stored: true },
+  { change: "agree", state: { ...RUNNING, answer: "declined" }, stored: false },
+  { change: "decline", state: RUNNING, stored: false },
+  {
+    change: "decline",
+    state: { ...RUNNING, answer: "declined", running: "idle" },
+    stored: true,
+  },
+  { change: "stop", state: RUNNING, stored: false },
+  // It ended by itself: nothing holds the next one back.
+  { change: "stop", state: { ...RUNNING, running: "idle" }, stored: false },
+  {
+    change: "stop",
+    state: {
+      ...RUNNING,
+      running: "idle",
+      pausedUntil: "2126-11-04T00:00:00.000Z",
+    },
+    stored: true,
+  },
+] as const)(
+  "$change against $state is stored: $stored",
+  ({ change, state, stored }) => {
+    expect(isLawSuggestionChangeStored(change, state)).toBe(stored);
+  },
+);
