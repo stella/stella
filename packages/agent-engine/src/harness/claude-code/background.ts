@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { HarnessLiveSession } from "../adapter";
@@ -16,26 +16,37 @@ import {
 import type { ClaudeCliClient, ClaudeCliHandlers } from "./cli-client";
 import {
   BackgroundTasksChangedSchema,
-  CLAUDE_BACKGROUND_COMMAND_TASK,
+  claudeReportedRun,
+  isClaudeKeptTask,
+  isClaudeSubagentMessage,
+  isClaudeTurnInit,
   SessionWritesLostSchema,
 } from "./protocol";
 
 /**
  * Claude Code's background work, across the turns one CLI process hosts.
  *
- * A Bash command the agent runs in the background is a task of the CLI
- * process: the next turn reads its output or stops it by its task id, and the
- * CLI reports the whole set of live tasks (`background_tasks_changed`) each
- * time it changes. Tasks live in the process and end with it, so a turn that
- * completes with a command running keeps the process (`keepLiveSession`) and
- * the chat's next turn is the next user message on its stdin. Background
- * sub-agents are not kept: they would go on working with nobody to see it,
- * so they are stopped when the turn ends. `stop_task` ends each task before
- * the process closes.
+ * A Bash command or a sub-agent that runs in the background is a task of the
+ * CLI process: the next turn reads its output or stops it by its task id, and
+ * the CLI reports the whole set of live tasks (`background_tasks_changed`)
+ * each time it changes. Tasks live in the process and end with it, so a turn
+ * that completes with one running keeps the process (`keepLiveSession`) and
+ * the chat's next turn is the next user message on its stdin. The member sees
+ * how many run and can stop them. A task of any other kind is not kept: it is
+ * stopped, and reported, so a kind a new CLI adds never works on unnoticed.
  *
  * When a background task ends the CLI may open a turn of its own to report
- * it. Between stella's turns nobody reads that turn, so it is interrupted;
- * the report stays in the session for the next turn.
+ * it. Between stella's turns nobody reads that turn, so it is interrupted as
+ * soon as it starts; the report stays in the session for the next turn. Until
+ * that turn ends the report is only in the process, and killing it loses the
+ * report, so the process is held for it: each ended task counts as `unread`
+ * for at most the grace period.
+ *
+ * The CLI is told that its tasks can be stopped one by one
+ * (`CLAUDE_TASK_STOP_DECLARATION`), so an interrupt ends a turn and not the
+ * sub-agents beside it. Nothing here may therefore rely on an interrupt to
+ * end a task: whatever ends a process first asks `stop_task` for each
+ * (`stopAll`), then closes it, then ends its tree.
  */
 
 /** The live sessions this adapter made, to continue a turn in. */
@@ -59,6 +70,24 @@ const UNSAVED_SESSIONS = new Set<HarnessSessionId>();
 /** Whether a process said it could not save `sessionId`'s transcript. */
 export const isSessionUnsaved = (sessionId: HarnessSessionId) =>
   UNSAVED_SESSIONS.has(sessionId);
+
+/**
+ * Said at `initialize` of every process a turn may leave work in. Without
+ * it, an interrupt also ends every sub-agent in the background.
+ */
+export const CLAUDE_TASK_STOP_DECLARATION = {
+  perTaskStopAffordance: true,
+} as const;
+
+/** A kind of task as telemetry may name it: the CLI's own identifier. */
+const TASK_KIND = /^[a-z][a-z_]{0,40}$/u;
+
+type ClaudeTask = { readonly kind: string; readonly run: string | null };
+
+/** A background task of a kind this adapter does not keep. */
+class ClaudeTaskKindNotKept extends TaggedError("ClaudeTaskKindNotKept")<{
+  message: string;
+}> {}
 
 /** What the CLI writes when it opens a turn of its own between turns. */
 const OWN_TURN_OUTPUT: ReadonlySet<string> = new Set([
@@ -84,8 +113,17 @@ export class ClaudeProcess {
   readonly background = new BackgroundTasks();
   private target: ClaudeCliHandlers = IGNORED;
   private attached: ClaudeCliClient | null = null;
-  /** Live background task ids to their kind, as the CLI last listed them. */
-  private tasks: ReadonlyMap<string, string> = new Map();
+  /** Live background tasks by id, as the CLI last listed them. */
+  private tasks: ReadonlyMap<string, ClaudeTask> = new Map();
+  /** No turn of stella's holds the process. */
+  private betweenTurns = false;
+  /** Tasks that ended between turns, until the CLI's own turn about each did. */
+  private readonly unreported = new Map<
+    string,
+    { run: string | null; reported: PromiseWithResolvers<undefined> }
+  >();
+  /** Tasks of a kind that is not kept, already reported. */
+  private readonly reported = new Set<string>();
   private kept: KeptSession | null = null;
   /**
    * An own turn of the CLI being interrupted: settles with its result.
@@ -175,6 +213,12 @@ export class ClaudeProcess {
    * within the grace period leaves the process to be ended instead.
    */
   async take(session: HarnessLiveSession): Promise<boolean> {
+    // The CLI's turn about a task that just ended may not have started yet.
+    await Promise.all(
+      [...this.unreported.values()].map(
+        async ({ reported }) => await reported.promise,
+      ),
+    );
     const ownTurn = this.ownTurnEnded;
     if (
       ownTurn !== null &&
@@ -191,6 +235,7 @@ export class ClaudeProcess {
       return false;
     }
     this.kept = null;
+    this.betweenTurns = false;
     return true;
   }
 
@@ -211,35 +256,58 @@ export class ClaudeProcess {
     return stopped.every(Boolean);
   }
 
-  private commands() {
-    return [...this.tasks.values()].filter(
-      (kind) => kind === CLAUDE_BACKGROUND_COMMAND_TASK,
-    ).length;
+  private keptCount() {
+    return [...this.tasks.values()].filter(({ kind }) => isClaudeKeptTask(kind))
+      .length;
+  }
+
+  /** Ends the live tasks of a kind that is not kept; whether all stopped. */
+  private async stopOthers(client: ClaudeCliClient): Promise<boolean> {
+    const others = [...this.tasks].filter(
+      ([, { kind }]) => !isClaudeKeptTask(kind),
+    );
+    for (const [taskId, { kind }] of others) {
+      if (!this.reported.has(taskId)) {
+        this.reported.add(taskId);
+        this.detached(
+          Promise.reject(
+            new ClaudeTaskKindNotKept({
+              message: "Claude Code ran a background task that is not kept",
+            }),
+          ),
+          `claude-live.task_not_kept:${TASK_KIND.test(kind) ? kind : "unnamed"}`,
+        );
+      }
+    }
+    return await this.stop(
+      client,
+      others.map(([taskId]) => taskId),
+    );
   }
 
   private async keep(
     client: ClaudeCliClient,
   ): Promise<HarnessLiveSession | null> {
-    if (this.commands() === 0) {
+    if (this.keptCount() === 0) {
       return null;
     }
     // Between turns from here on, before the first wait: a turn the CLI
-    // opens itself while its sub-agents stop is tracked and interrupted, and
+    // opens itself while other tasks stop is tracked and interrupted, and
     // never reaches the completed turn.
     this.ownTurnEnded = null;
-    this.route(this.betweenTurns(client));
-    const stopping = this.stop(
-      client,
-      [...this.tasks].flatMap(([taskId, kind]) =>
-        kind === CLAUDE_BACKGROUND_COMMAND_TASK ? [] : [taskId],
-      ),
-    );
-    // A sub-agent that did not stop would go on working unseen: then the
-    // process is not kept, and its shutdown ends everything.
+    this.betweenTurns = true;
+    this.route(this.unattended(client));
+    const stopping = this.stopOthers(client);
+    // A task that did not stop would go on working unseen: then the process
+    // is not kept, and its shutdown ends everything.
     if (
       !(await settlesWithin(stopping, this.gracePeriodMs)) ||
       !(await stopping)
     ) {
+      return null;
+    }
+    // Everything ended meanwhile, and nothing more is to be read of it.
+    if (this.background.done) {
       return null;
     }
     const kept = keepLiveSession({
@@ -261,10 +329,13 @@ export class ClaudeProcess {
    * The process's messages between stella's turns: a turn the CLI opens
    * itself is interrupted, and its requests are refused.
    */
-  private betweenTurns(client: ClaudeCliClient): ClaudeCliHandlers {
+  private unattended(client: ClaudeCliClient): ClaudeCliHandlers {
     return {
-      message: (type) => {
-        this.ownTurn(client, type);
+      message: (type, raw) => {
+        // A sub-agent at work writes messages of its own: no turn to end.
+        if (!isClaudeSubagentMessage(raw)) {
+          this.ownTurn(client, type, raw);
+        }
       },
       controlRequest: (requestId, subtype) => {
         client.respondError(
@@ -285,13 +356,16 @@ export class ClaudeProcess {
   }
 
   /** A turn the CLI opened itself between stella's turns is interrupted. */
-  private ownTurn(client: ClaudeCliClient, type: string) {
+  private ownTurn(client: ClaudeCliClient, type: string, raw: unknown) {
     if (type === "result") {
       this.ownTurnEnded?.resolve(undefined);
       this.ownTurnEnded = null;
+      this.reportEnded(claudeReportedRun(raw));
       return;
     }
-    if (!OWN_TURN_OUTPUT.has(type) || this.ownTurnEnded !== null) {
+    // A turn waiting for its model writes nothing after its start.
+    const running = isClaudeTurnInit(type, raw) || OWN_TURN_OUTPUT.has(type);
+    if (!running || this.ownTurnEnded !== null) {
       return;
     }
     this.ownTurnEnded = Promise.withResolvers<undefined>();
@@ -299,6 +373,36 @@ export class ClaudeProcess {
       settlesWithin(client.request("interrupt"), this.gracePeriodMs),
       "claude-live.interrupt",
     );
+  }
+
+  /** Holds the process until the CLI's own turn about `taskId` ended. */
+  private awaitReport(taskId: string, { run }: ClaudeTask) {
+    const reported = Promise.withResolvers<undefined>();
+    this.unreported.set(taskId, { run, reported });
+    this.detached(
+      (async () => {
+        // The CLI may open no turn for it, or one for several at once.
+        await settlesWithin(reported.promise, this.gracePeriodMs);
+        reported.resolve(undefined);
+        this.unreported.delete(taskId);
+        this.count();
+      })(),
+      "claude-live.report",
+    );
+  }
+
+  /** The CLI's own turn about `run` ended; the oldest, when it names none. */
+  private reportEnded(run: string | null) {
+    const waiting = [...this.unreported.values()];
+    const about =
+      run === null
+        ? waiting.at(0)
+        : waiting.find((task) => task.run === null || task.run === run);
+    about?.reported.resolve(undefined);
+  }
+
+  private count() {
+    this.background.set(this.keptCount(), this.unreported.size);
   }
 
   /**
@@ -319,9 +423,24 @@ export class ClaudeProcess {
     if (!parsed.success) {
       return;
     }
+    const before = this.tasks;
     this.tasks = new Map(
-      parsed.output.tasks.map((task) => [task.task_id, task.task_type]),
+      parsed.output.tasks.map(({ task_id, task_type, run_id }) => [
+        task_id,
+        { kind: task_type, run: run_id ?? null },
+      ]),
     );
-    this.background.set(this.commands());
+    if (this.betweenTurns) {
+      for (const [taskId, task] of before) {
+        if (!this.tasks.has(taskId)) {
+          this.awaitReport(taskId, task);
+        }
+      }
+    }
+    this.count();
+    if (this.kept !== null && this.kept.session.status === "open") {
+      // One a kept sub-agent started: it is not counted, so not left either.
+      this.detached(this.stopOthers(this.client), "claude-live.stop_task");
+    }
   }
 }
