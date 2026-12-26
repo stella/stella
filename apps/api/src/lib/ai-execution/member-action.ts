@@ -806,6 +806,7 @@ export const openMemberCalls = async ({
         if (mode === "background" && state.refusal !== null) {
           return Result.err(state.refusal);
         }
+        // db-await-in-loop: one more try after a wait, with the access read again.
         const answered = await tryOnce(call, false);
         // Other work of the member can hold the computer's places meanwhile.
         if (Result.isOk(answered) || !asksAgain(answered.error, signal)) {
