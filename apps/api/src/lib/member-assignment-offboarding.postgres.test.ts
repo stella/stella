@@ -594,6 +594,7 @@ if (!databaseUrl || !runPostgresTests) {
           const workspaceId = createSafeId<"workspace">();
           const taskId = createSafeId<"entity">();
           let contactId = createSafeId<"contact">();
+          const contactReadAt = new Date("2026-01-01T00:00:00Z");
           const contactWrite =
             kind === "contact-create" || kind === "contact-update";
           const recordAuditEvent = createBackgroundAuditRecorder({
@@ -673,6 +674,7 @@ if (!databaseUrl || !runPostgresTests) {
                   type: "person",
                   displayName: "Assignment contact",
                   responsibleAttorneyId: actorUserId,
+                  updatedAt: contactReadAt,
                 },
               ]);
             }
@@ -771,7 +773,10 @@ if (!databaseUrl || !runPostgresTests) {
                   organizationId,
                   contactId,
                   recordAuditEvent,
-                  body: { originatingAttorneyId: leaverUserId },
+                  body: {
+                    expectedUpdatedAt: contactReadAt.toISOString(),
+                    originatingAttorneyId: leaverUserId,
+                  },
                 }),
               );
             };

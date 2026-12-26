@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import { DATA_BOX_ID_PATTERN, EMAIL_ADDRESS_PATTERN } from "@stll/agent-input";
 
+import { apiDateTimeSchema } from "./api-date";
 import { INVOICE_LANGUAGES } from "./billing";
 import { contactBirthDateSchema } from "./contact-date";
 import { CURRENCY_CODE_LENGTH } from "./currency-code";
@@ -251,6 +252,8 @@ const nullableContactUpdateEntries = {
 };
 
 export const updateContactBodySchema = v.object({
+  /** The `updatedAt` read with the contact; a later change refuses the save. */
+  expectedUpdatedAt: apiDateTimeSchema,
   type: v.optional(v.picklist(CONTACT_TYPES)),
   ...nullableContactUpdateEntries,
   displayName: v.optional(contactCreateFieldsSchema.entries.displayName),

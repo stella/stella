@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Lai iestatītu stundas likmi, izvēlieties valūtu.",
       "title": "Norēķinu dati"
     },
+    "changedMeanwhile": "Šie dati mainījās rediģēšanas laikā, tāpēc jūsu versija netika saglabāta. Pārbaudiet, ko lapa rāda tagad, un mēģiniet vēlreiz.",
     "columns": {
       "phone": "Tālrunis"
     },

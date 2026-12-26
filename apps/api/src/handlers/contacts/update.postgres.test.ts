@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
@@ -5,6 +6,7 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import { contacts } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
+import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
@@ -70,8 +72,22 @@ if (!databaseUrl || !runPostgresTests) {
             displayName: "Šťastný a Ďuriš s. r. o.",
           });
         });
-        const update = async (
+        const storedVersion = async () =>
+          await db.transaction(async (tx) => {
+            await tx.execute(
+              sql`SELECT set_config('app.organization_id', ${organizationId}, true)`,
+            );
+            const [row] = await tx
+              .select({ updatedAt: contacts.updatedAt })
+              .from(contacts)
+              .where(eq(contacts.id, contactId));
+            return row
+              ? row.updatedAt.toISOString()
+              : panic("The contact fixture is missing");
+          });
+        const save = async (
           body: Parameters<typeof updateContact.handler>[0]["body"],
+          writer = db,
         ) =>
           await updateContact.handler(
             createTestHandlerContext<
@@ -84,7 +100,7 @@ if (!databaseUrl || !runPostgresTests) {
               user: { id: userId },
               params: { contactId },
               safeDb: createSafeDb(
-                markRlsDatabase(db),
+                markRlsDatabase(writer),
                 [],
                 organizationId,
                 userId,
@@ -92,6 +108,10 @@ if (!databaseUrl || !runPostgresTests) {
               body,
             }),
           );
+        const update = async (
+          fields: Omit<Parameters<typeof save>[0], "expectedUpdatedAt">,
+        ) =>
+          await save({ ...fields, expectedUpdatedAt: await storedVersion() });
         const read = async () =>
           await db.transaction(async (tx) => {
             await tx.execute(
@@ -116,14 +136,16 @@ if (!databaseUrl || !runPostgresTests) {
             vatPayer: true,
             invoiceLanguage: "sk",
           }),
-        ).toEqual({ id: contactId });
+        ).toMatchObject({ id: contactId });
         expect(await read()).toEqual({
           taxId: "2020123456",
           vatId: "SK2020123456",
           vatPayer: true,
           invoiceLanguage: "sk",
         });
-        expect(await update({ vatPayer: false })).toEqual({ id: contactId });
+        expect(await update({ vatPayer: false })).toMatchObject({
+          id: contactId,
+        });
         expect(await read()).toEqual({
           taxId: "2020123456",
           vatId: "SK2020123456",
@@ -137,12 +159,44 @@ if (!databaseUrl || !runPostgresTests) {
             vatPayer: null,
             invoiceLanguage: null,
           }),
-        ).toEqual({ id: contactId });
+        ).toMatchObject({ id: contactId });
         expect(await read()).toEqual({
           taxId: null,
           vatId: null,
           vatPayer: null,
           invoiceLanguage: null,
+        });
+
+        // Two people read one version and save at the same time.
+        const { db: otherDb } = openClient();
+        const version = await storedVersion();
+        const writes = [
+          { taxId: "2020123456", writer: db },
+          { taxId: "2020654321", writer: otherDb },
+        ];
+        const outcomes = await Promise.all(
+          writes.map(async ({ taxId, writer }) => ({
+            taxId,
+            result: await save({ taxId, expectedUpdatedAt: version }, writer),
+          })),
+        );
+        const saved = outcomes.filter(({ result }) => "id" in result);
+        const refused = outcomes.filter(({ result }) => !("id" in result));
+        expect(saved).toHaveLength(1);
+        expect(refused).toHaveLength(1);
+        expect(refused.at(0)?.result).toMatchObject({
+          code: 409,
+          response: { code: VERSION_CONFLICT_ERROR_CODE },
+        });
+        expect((await read())?.taxId).toBe(saved.at(0)?.taxId ?? "none saved");
+
+        // The refused person reads again; their other field joins the first.
+        expect(await update({ vatPayer: true })).toMatchObject({
+          id: contactId,
+        });
+        expect(await read()).toMatchObject({
+          taxId: saved.at(0)?.taxId,
+          vatPayer: true,
         });
       } finally {
         if (organizationInserted) {

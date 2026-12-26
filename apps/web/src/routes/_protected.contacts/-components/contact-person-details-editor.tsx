@@ -122,7 +122,10 @@ const PersonDetailsFacts = ({
 
 const PersonDetailsEditor = ({ contact }: { contact: ContactData }) => {
   const t = useTranslations();
-  const updateContact = useUpdateContact();
+  const updateContact = useUpdateContact({
+    contactId: contact.id,
+    changeShows: "beside-field",
+  });
   const [scope] = useState(() => ({
     organizationId: contact.organizationId,
     contactId: contact.id,
@@ -158,7 +161,7 @@ const PersonDetailsEditor = ({ contact }: { contact: ContactData }) => {
       ? { dateOfBirth, ...(nationality.dirty && { nationalityCodes }) }
       : { nationalityCodes };
     updateContact.mutate(
-      { ...scope, ...patch },
+      { ...scope, read: contact, ...patch },
       {
         onSuccess: () => {
           birth.release();

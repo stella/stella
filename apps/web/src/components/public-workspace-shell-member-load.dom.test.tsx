@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { createTestState } from "@stll/test-state";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cases" });
 // The build defines these.
@@ -37,6 +38,8 @@ const {
   createRouter,
   RouterProvider,
 } = await import("@tanstack/react-router");
+const { env } = await import("@/env");
+const deployment = createTestState({ file: import.meta.path, config: env });
 const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { DOCUMENT_OCR_AVAILABILITY } =
@@ -138,6 +141,19 @@ const only = (elements: NodeListOf<Element>) => {
   return elements.item(0);
 };
 
+const seedMember = () => {
+  client.setQueryData(
+    professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
+    {
+      status: "accepted",
+      statementVersion: "2026-10",
+      termsVersion: "2026-10",
+      acceptedAt: MEMBER_SESSION.session.createdAt.toISOString(),
+    },
+  );
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+};
+
 // A Suspense boundary that suspends again keeps what it showed in the page,
 // hidden, beside its fallback: two sidebars, one of them out of reach.
 test("a member's page holds one sidebar while the session answers and the sidebar's code loads", async () => {
@@ -149,16 +165,7 @@ test("a member's page holds one sidebar while the session answers and the sideba
   // Synchronous: on a first load the sidebar's code cannot arrive before the
   // assertions, so what they see is its loading view; later the sidebar.
   act(() => {
-    client.setQueryData(
-      professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
-      {
-        status: "accepted",
-        statementVersion: "2026-10",
-        termsVersion: "2026-10",
-        acceptedAt: MEMBER_SESSION.session.createdAt.toISOString(),
-      },
-    );
-    client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    seedMember();
   });
 
   const header = only(
@@ -177,3 +184,22 @@ test("a member's page holds one sidebar while the session answers and the sideba
   ).toHaveLength(0);
   only(container.querySelectorAll('[data-slot="sidebar-header"]'));
 });
+
+for (const audience of ["visitor", "member"]) {
+  for (const enabled of [false, true]) {
+    test(`the ${audience} sidebar follows public law availability (${String(enabled)})`, async () => {
+      deployment.setEnv("DEV", "");
+      deployment.setConfig("VITE_PUBLIC_LAW_ENABLED", enabled);
+      if (audience === "member") {
+        seedMember();
+      } else {
+        client.setQueryData(sessionOptions.queryKey, null);
+      }
+      const page = await renderShell();
+      await page.findByText(messages.common.matters);
+      expect(page.queryAllByText(messages.common.legalDatabase)).toHaveLength(
+        enabled ? 1 : 0,
+      );
+    });
+  }
+}
