@@ -1,5 +1,57 @@
 # @stll/cli
 
+## 9.22.0
+
+### Minor Changes
+
+- [#12594](https://github.com/stella/stella/pull/12594) [`0b647c2`](https://github.com/stella/stella/commit/0b647c2d70c48449b82f087075b09bad86fa854e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability lists items-list` takes `order`: `position` (the default) or `date`, which puts the earliest item first and items without a date last.
+
+- [#12594](https://github.com/stella/stella/pull/12594) [`0b647c2`](https://github.com/stella/stella/commit/0b647c2d70c48449b82f087075b09bad86fa854e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability lists create` takes `purpose` (`timeline`, `facts`, `questions`, `requirements` or `open`), and `lists list` and `lists get` report it. `lists items-list` says when a verified item was last checked and by whom.
+
+- [#12594](https://github.com/stella/stella/pull/12594) [`0b647c2`](https://github.com/stella/stella/commit/0b647c2d70c48449b82f087075b09bad86fa854e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability lists items-update` takes `occurredOn` (a date with day, month or year precision) for `fact` and `event` items, and `save_task` takes `occurred_on` when it creates one in a list. `lists items-list` shows an event's date.
+
+### Patch Changes
+
+- [#12700](https://github.com/stella/stella/pull/12700) [`d0a81d6`](https://github.com/stella/stella/commit/d0a81d608e2c9afde53d3b1af9a2d61f5fa7508a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `templates.clauses.link` as supporting keyed retries in the capability catalog.
+
+- [#12713](https://github.com/stella/stella/pull/12713) [`2d110fb`](https://github.com/stella/stella/commit/2d110fb2324c62c6c004ebdd4401a27bde84cf3a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The version list names the file a version was uploaded with.
+
+- [#12690](https://github.com/stella/stella/pull/12690) [`bcd0b1f`](https://github.com/stella/stella/commit/bcd0b1f30f6e35e47764da8fe9200560e3e215e7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Wait as long as the server works on commands that ask a model or convert a document, instead of the general 30 seconds.
+
+- [#12641](https://github.com/stella/stella/pull/12641) [`a71cdbe`](https://github.com/stella/stella/commit/a71cdbeaab1258ea103fae562983c06e8192eeb6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Repeating an Inbox decision (accept, assign, dismiss, snooze) with the same idempotency key returns the stored answer.
+
+- [#12622](https://github.com/stella/stella/pull/12622) [`8c98d78`](https://github.com/stella/stella/commit/8c98d782ec2aeb6aae0a532ecfe7a17ceba90eae) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The sign-in result page sets its title in stella's shared heading style.
+
+- [#12613](https://github.com/stella/stella/pull/12613) [`d762d88`](https://github.com/stella/stella/commit/d762d88b4a3f931f802c03b4a6a1a430e05f4b17) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `entities.blank-document.create` as supporting keyed retries in the capability catalog.
+
+- [#12640](https://github.com/stella/stella/pull/12640) [`a8fe7f2`](https://github.com/stella/stella/commit/a8fe7f2d996f5cb6000772cdca159934ac7a1823) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The `entities.placements.suggest` capability says that each description it asks for is one AI action, on the caller's own computer or in the cloud.
+
+- [#12651](https://github.com/stella/stella/pull/12651) [`8ec8b7f`](https://github.com/stella/stella/commit/8ec8b7f690746ec373417b7343ab5b60201afcbc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List the countries `resolve_law_citation` and `resolve_case_law_decision` read in the tool registry snapshot.
+
+- [#12657](https://github.com/stella/stella/pull/12657) [`3fc6830`](https://github.com/stella/stella/commit/3fc6830a4b293e6cfabab67c36ef2a9271e3bd9c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Repeating `reports.builtins.clone` with the same idempotency key returns the first copy.
+
+- [#12629](https://github.com/stella/stella/pull/12629) [`7d201f0`](https://github.com/stella/stella/commit/7d201f0f67e685b128ee337a62917d03b8bdaae1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `reports.builtins.clone` names every copy after the built-in with a (copy) suffix.
+
+- [#12587](https://github.com/stella/stella/pull/12587) [`7bd1511`](https://github.com/stella/stella/commit/7bd1511abc5ca392c4425fb5b7bbbfb84b036953) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Decision reads name a further text from the same source for what it is: a dissent, a concurrence or another copy of the decision.
+
+- [#12613](https://github.com/stella/stella/pull/12613) [`d762d88`](https://github.com/stella/stella/commit/d762d88b4a3f931f802c03b4a6a1a430e05f4b17) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `templates.blank.create` and `templates.from-style-set.create` as supporting keyed retries in the capability catalog.
+
+- [#12700](https://github.com/stella/stella/pull/12700) [`d0a81d6`](https://github.com/stella/stella/commit/d0a81d608e2c9afde53d3b1af9a2d61f5fa7508a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `style-sets.create`, `style-sets.from-editor.create` and `views.create` as supporting keyed retries in the capability catalog.
+
+- [#12700](https://github.com/stella/stella/pull/12700) [`d0a81d6`](https://github.com/stella/stella/commit/d0a81d608e2c9afde53d3b1af9a2d61f5fa7508a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `templates.create` and `templates.fills.create` as supporting keyed retries in the capability catalog.
+
+- [#12689](https://github.com/stella/stella/pull/12689) [`2518f17`](https://github.com/stella/stella/commit/2518f179afab50ca2ccfac0c89f647a4c4f0dbae) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Splitting a time entry shares out its billed minutes exactly; the parts bill what the entry did.
+
+- [#12649](https://github.com/stella/stella/pull/12649) [`e650429`](https://github.com/stella/stella/commit/e6504294ffa455edb05fb577963a4e5ea5dce4b3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `skills.create`, `skills.upload`, `skills.from-blueprint.create`, `skills.comments.create`, `skills.proposals.create`, `skills.proposals.from-comments.create` and `skills.proposals.suggest-improvements.create` as supporting keyed retries in the capability catalog.
+
+- [#12700](https://github.com/stella/stella/pull/12700) [`d0a81d6`](https://github.com/stella/stella/commit/d0a81d608e2c9afde53d3b1af9a2d61f5fa7508a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `entities.create` and `properties.create` as supporting keyed retries in the capability catalog.
+
+- [#12613](https://github.com/stella/stella/pull/12613) [`d762d88`](https://github.com/stella/stella/commit/d762d88b4a3f931f802c03b4a6a1a430e05f4b17) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `clauses.create`, `clauses.variants.create`, `clauses.categories.create` and `templates.categories.create` as supporting keyed retries in the capability catalog.
+
+- [#12613](https://github.com/stella/stella/pull/12613) [`d762d88`](https://github.com/stella/stella/commit/d762d88b4a3f931f802c03b4a6a1a430e05f4b17) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `playbooks.create` and `playbooks.from-run.create` as supporting keyed retries in the capability catalog.
+- Updated dependencies [[`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f), [`8ec8b7f`](https://github.com/stella/stella/commit/8ec8b7f690746ec373417b7343ab5b60201afcbc)]:
+  - @stll/agent-input@0.8.0
+
 ## 9.21.0
 
 ### Minor Changes
