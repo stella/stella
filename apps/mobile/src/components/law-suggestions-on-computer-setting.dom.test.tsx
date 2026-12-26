@@ -129,9 +129,20 @@ const AGENTS_OFF = messages.settings.betaRequiresFeatures.replace(
 
 type ServerOptions = {
   state?: Partial<LawSuggestionComputerState>;
-  /** `missing`: a server from before the routes. */
-  reads?: "answered" | "broken" | "missing" | "read-only";
+  /**
+   * `missing`: a server from before the routes. `refused`: one that has them
+   * and does not open them to the phone yet.
+   */
+  reads?: "answered" | "broken" | "missing" | "read-only" | "refused";
 };
+
+/** How the server refuses the phone a route that is not on its list. */
+const refused = () =>
+  new Response(null, {
+    status: 403,
+    headers: { "WWW-Authenticate": 'Bearer error="insufficient_scope"' },
+  });
+const ANSWER_PATHS = ["/my-law-suggestions", "/my-law-suggestions/stop"];
 
 /** The server's rules: agreeing names the last revision, stopping an agreement. */
 const createServer = ({ state, reads = "answered" }: ServerOptions) => {
@@ -163,6 +174,9 @@ const createServer = ({ state, reads = "answered" }: ServerOptions) => {
     Response.json({ code: API_VERSION_CONFLICT_ERROR_CODE }, { status: 409 });
   const fetch: Fetch = async (input, init) => {
     const path = input.replace(`${SESSION.serverUrl}${SETTINGS}`, "");
+    if (stored.reads === "refused" || !ANSWER_PATHS.includes(path)) {
+      return refused();
+    }
     if (stored.reads === "missing") {
       return Response.json({ message: "Not found" }, { status: 404 });
     }
@@ -415,7 +429,10 @@ test("a failed read says so and can be tried again; a failed change says so and 
   );
 });
 
-test("a server without the routes shows nothing", async () => {
-  const phone = await open({ reads: "missing" });
-  expect(phone.shown()).toBe("");
-});
+test.each(["missing", "refused"] as const)(
+  "a server whose routes are %s shows nothing",
+  async (reads) => {
+    const phone = await open({ reads });
+    expect(phone.shown()).toBe("");
+  },
+);

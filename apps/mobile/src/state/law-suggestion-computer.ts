@@ -5,7 +5,7 @@ import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
-import { requestApi } from "@/state/api-request";
+import { needsConsent, requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 
 const ANSWER_PATH = "/v1/organization-settings/my-law-suggestions";
@@ -44,8 +44,13 @@ type Connection = {
   readonly source: AccessTokenSource;
 };
 
+/**
+ * The server has no such route, or does not open it to the phone yet. Every
+ * sign-in may read, so signing in again would not help with the latter.
+ */
 const isAbsent = (error: ApiError) =>
-  error._tag === "ApiRequestError" && error.status === HTTP_NOT_FOUND;
+  needsConsent(error) ||
+  (error._tag === "ApiRequestError" && error.status === HTTP_NOT_FOUND);
 
 /** The answer changed since it was read, in the browser or on another phone. */
 const isAnswerChanged = (error: ApiError) =>
