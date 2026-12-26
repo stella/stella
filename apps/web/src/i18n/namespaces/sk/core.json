@@ -508,6 +508,7 @@
     "selectTimeEntry": "Vyberte časový záznam.",
     "selected": "Vybrané",
     "selectedCount": "{count, plural, one {# vybraný} few {# vybrané} other {# vybraných} many {# vybraného}}",
+    "sendAgain": "Odoslať znova",
     "sending": "Odosiela sa…",
     "settings": "Nastavenia",
     "showAll": "Zobraziť všetko",

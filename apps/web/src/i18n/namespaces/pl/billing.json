@@ -382,7 +382,6 @@
         "revokeConfirm": "Odbiorcy nie otworzą już faktury za pomocą tego linku. Wyślij fakturę ponownie, aby przekazać nowy link.",
         "revokeTitle": "Unieważnić ten link?",
         "revoked": "Link został unieważniony",
-        "sendAgain": "Wyślij ponownie",
         "sent": "Faktura wysłana",
         "sentBy": "{date}, nadawca: {name}",
         "sentPartial": "Faktura wysłana, ale nie udało się jej doręczyć na adresy: {addresses}",

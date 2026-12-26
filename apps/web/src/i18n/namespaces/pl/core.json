@@ -508,6 +508,7 @@
     "selectTimeEntry": "Wybierz wpis czasu pracy.",
     "selected": "Zaznaczone",
     "selectedCount": "{count, plural, one {# zaznaczony} few {# zaznaczone} many {# zaznaczonych} other {# zaznaczonego}}",
+    "sendAgain": "Wyślij ponownie",
     "sending": "Wysyłanie…",
     "settings": "Ustawienia",
     "showAll": "Pokaż wszystko",

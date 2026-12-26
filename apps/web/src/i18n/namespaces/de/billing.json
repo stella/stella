@@ -382,7 +382,6 @@
         "revokeConfirm": "Die Empfänger können die Rechnung mit diesem Link nicht mehr öffnen. Senden Sie die Rechnung erneut, um ihnen einen neuen Link zu geben.",
         "revokeTitle": "Diesen Link widerrufen?",
         "revoked": "Der Link wurde widerrufen",
-        "sendAgain": "Erneut senden",
         "sent": "Rechnung gesendet",
         "sentBy": "{date}, gesendet von {name}",
         "sentPartial": "Rechnung gesendet, aber diese Adressen waren nicht erreichbar: {addresses}",

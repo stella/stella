@@ -508,6 +508,7 @@
     "selectTimeEntry": "Sélectionnez une saisie de temps.",
     "selected": "Sélectionné",
     "selectedCount": "{count, plural, one {# élément sélectionné} other {# éléments sélectionnés} many {# éléments sélectionnés}}",
+    "sendAgain": "Renvoyer",
     "sending": "Envoi en cours…",
     "settings": "Paramètres",
     "showAll": "Tout afficher",

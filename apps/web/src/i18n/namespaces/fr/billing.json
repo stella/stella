@@ -382,7 +382,6 @@
         "revokeConfirm": "Les destinataires ne pourront plus ouvrir la facture avec ce lien. Renvoyez la facture pour leur donner un nouveau lien.",
         "revokeTitle": "Révoquer ce lien ?",
         "revoked": "Le lien a été révoqué",
-        "sendAgain": "Renvoyer",
         "sent": "Facture envoyée",
         "sentBy": "{date}, envoyée par {name}",
         "sentPartial": "Facture envoyée, mais ces adresses n'ont pas pu être atteintes : {addresses}",

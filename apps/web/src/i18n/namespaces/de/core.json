@@ -508,6 +508,7 @@
     "selectTimeEntry": "Wählen Sie einen Zeiteintrag aus.",
     "selected": "Ausgewählt",
     "selectedCount": "{count, plural, one {# ausgewählt} other {# ausgewählt}}",
+    "sendAgain": "Erneut senden",
     "sending": "Wird gesendet…",
     "settings": "Einstellungen",
     "showAll": "Alle anzeigen",

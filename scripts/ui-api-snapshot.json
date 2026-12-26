@@ -2194,6 +2194,7 @@
     "./use-latest": ["useLatest"],
     "./use-mobile": ["useIsMobile"],
     "./use-prefers-reduced-motion": ["usePrefersReducedMotion"],
+    "./use-screen-height": ["useScreenHeight"],
     "./use-viewport-width": ["useViewportWidth"],
     "./utils": ["cn", "composeRefs", "cx"],
     "./view-toolbar": [
@@ -2503,6 +2504,7 @@
     ],
     "InputGroupTextarea.appearance": ["composer", "default"],
     "InputGroupTextarea.fieldSizing": ["content", "fixed"],
+    "InputOTPGroup.size": ["default", "field"],
     "InspectorDock.mount": ["content", "shell-end"],
     "InspectorEntityTab.inactiveIcon": ["dim", "legible"],
     "KanbanCardShell.actionsVisibility": ["always", "hover"],

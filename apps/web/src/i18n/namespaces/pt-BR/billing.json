@@ -382,7 +382,6 @@
         "revokeConfirm": "Os destinatários não poderão mais abrir a fatura com este link. Envie a fatura novamente para dar a eles um novo link.",
         "revokeTitle": "Revogar este link?",
         "revoked": "O link foi revogado",
-        "sendAgain": "Enviar novamente",
         "sent": "Fatura enviada",
         "sentBy": "{date}, enviada por {name}",
         "sentPartial": "Fatura enviada, mas não foi possível entregar nestes endereços: {addresses}",

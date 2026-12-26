@@ -382,7 +382,6 @@
         "revokeConfirm": "Saņēmēji vairs nevarēs atvērt rēķinu ar šo saiti. Lai dotu viņiem jaunu saiti, nosūtiet rēķinu vēlreiz.",
         "revokeTitle": "Vai atsaukt šo saiti?",
         "revoked": "Saite tika atsaukta",
-        "sendAgain": "Sūtīt vēlreiz",
         "sent": "Rēķins nosūtīts",
         "sentBy": "{date}, sūtītājs: {name}",
         "sentPartial": "Rēķins nosūtīts, bet uz šīm adresēm to neizdevās piegādāt: {addresses}",

@@ -382,7 +382,6 @@
         "revokeConfirm": "Gavėjai nebegalės atidaryti sąskaitos šia nuoroda. Norėdami suteikti naują nuorodą, išsiųskite sąskaitą dar kartą.",
         "revokeTitle": "Atšaukti šią nuorodą?",
         "revoked": "Nuoroda buvo atšaukta",
-        "sendAgain": "Siųsti dar kartą",
         "sent": "Sąskaita išsiųsta",
         "sentBy": "{date}, siuntėjas: {name}",
         "sentPartial": "Sąskaita išsiųsta, bet šiais adresais jos pristatyti nepavyko: {addresses}",

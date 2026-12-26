@@ -460,6 +460,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `InputGroupAddon` `align`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `InputGroupTextarea`, `Textarea` `appearance`: `composer`, `default`
 - `InputGroupTextarea`, `Textarea` `fieldSizing`: `content`, `fixed`
+- `InputOTPGroup` `size`: `default`, `field`
 - `InspectorDock` `mount`: `content`, `shell-end`
 - `InspectorEntityTab` `inactiveIcon`: `dim`, `legible`
 - `KanbanCardShell` `actionsVisibility`: `always`, `hover`

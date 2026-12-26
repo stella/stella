@@ -508,6 +508,7 @@
     "selectTimeEntry": "Válasszon egy időbejegyzést.",
     "selected": "Kijelölve",
     "selectedCount": "{count, plural, one {# kijelölve} other {# kijelölve}}",
+    "sendAgain": "Újraküldés",
     "sending": "Küldés folyamatban…",
     "settings": "Beállítások",
     "showAll": "Az összes megjelenítése",
