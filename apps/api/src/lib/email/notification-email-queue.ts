@@ -8,6 +8,7 @@ import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import { createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { isTransactionalEmailConfigured } from "@/api/lib/email/email";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -28,7 +29,14 @@ const QUEUE_OPERATION_TIMEOUT_MS = 2000;
  * one recipient, so naming it names both; the worker reads the recipient and
  * their settings from the database, never from the job.
  */
-export type NotificationEmailJobData = { notificationId: string };
+export type NotificationEmailJobData = {
+  notificationId: string;
+  /**
+   * The claim of an earlier attempt, if the mail service refused the email and
+   * the claim could not be given back: this job may take it over.
+   */
+  refusedClaim?: TimestampCasToken;
+};
 
 /**
  * Retries back off from thirty seconds; five attempts span about fifteen

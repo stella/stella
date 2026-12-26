@@ -3,6 +3,7 @@ import { useState } from "react";
 import { panic } from "better-result";
 
 import {
+  isDecisionModelAsSeen,
   providerDraftsFromStoredProviders,
   rebaseAIConfigDrafts,
   rebaseDecisionModel,
@@ -93,19 +94,32 @@ export const useAIConfigDrafts = ({
       current: { providers, roleModels },
       stored: { providers: stored.storedProviders, roleModels: stored.roles },
     });
+    // A save without providers removes the decision model with them. One stored
+    // since the member looked is not theirs to remove, so the page shows the
+    // providers stored now.
+    const keepsStoredProviders =
+      rebased.providers.length === 0 &&
+      stored.decision !== null &&
+      !isDecisionModelAsSeen(stored.decision, storedDecision);
     setInitialization("initialized");
     setRecoveryAction("keep");
     setBaseRevision(stored.revision);
     setStoredProviders(stored.storedProviders);
-    setProviders(rebased.providers);
+    setProviders(
+      keepsStoredProviders ? stored.storedProviders : rebased.providers,
+    );
     setSavedRoles(stored.roles);
-    setRoleModels(rebased.roleModels);
+    setRoleModels(keepsStoredProviders ? stored.roles : rebased.roleModels);
+    // An edit goes only with the member's own removal of every provider; one
+    // made beside a provider they kept is still theirs to save.
     setDecisionState(
-      rebaseDecisionModel({
-        base: storedDecision,
-        state: decisionState,
-        stored: stored.decision,
-      }),
+      keepsStoredProviders && providers.length === 0
+        ? { kind: "untouched" }
+        : rebaseDecisionModel({
+            base: storedDecision,
+            state: decisionState,
+            stored: stored.decision,
+          }),
     );
     setStoredDecision(stored.decision);
   };

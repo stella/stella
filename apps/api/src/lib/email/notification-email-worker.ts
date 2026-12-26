@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { NOTIFICATION_CHANNEL } from "@stll/api-contract/notification-preferences";
@@ -28,6 +28,11 @@ import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { readNotificationEmailAccount } from "@/api/lib/db/account-row";
 import type { NotificationEmailAccount } from "@/api/lib/db/account-row";
+import {
+  timestampCasToken,
+  timestampMatchesCasToken,
+} from "@/api/lib/db/timestamp-cas";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   isTransactionalEmailConfigured,
   sendNotificationEmail,
@@ -128,14 +133,20 @@ export type NotificationEmailDeps = {
   appUrl: (destination: NotificationDestination) => string | null;
   /**
    * Takes the email for this worker, while the notification is still unread
-   * and theirs to see; false when it is not, or another worker took it.
+   * and theirs to see, and answers with its claim; null when it is not, or
+   * another worker took it. `refusedClaim` is a claim this job made before
+   * and may take over.
    */
   claim: (
     recipient: NotificationEmailRecipient,
     notificationId: SafeId<"notification">,
-  ) => Promise<boolean>;
-  /** Gives back the email this worker took, for a later attempt to take. */
-  release: (notificationId: SafeId<"notification">) => Promise<void>;
+    refusedClaim: TimestampCasToken | undefined,
+  ) => Promise<TimestampCasToken | null>;
+  /** Gives back this worker's own claim, and no other. */
+  release: (
+    notificationId: SafeId<"notification">,
+    claim: TimestampCasToken,
+  ) => Promise<void>;
   sendEmail: (email: NotificationEmail) => Promise<EmailSendOutcome>;
 };
 
@@ -166,7 +177,12 @@ export type NotificationEmailResult =
 /** The mail service did not take the email; a later attempt sends it. */
 class NotificationEmailRefusedError extends TaggedError(
   "NotificationEmailRefusedError",
-)<{ message: string; cause: unknown }> {}
+)<{
+  message: string;
+  cause: unknown;
+  /** The claim the row still holds because giving it back failed. */
+  heldClaim: TimestampCasToken | undefined;
+}> {}
 
 const notificationIdSchema = v.pipe(v.string(), v.uuid());
 
@@ -234,7 +250,8 @@ export const deliverNotificationEmail = async (
     oneClickUnsubscribeUrl: links.oneClickUrl,
     details: visible.details,
   };
-  if (!(await deps.claim(recipient, notificationId))) {
+  const claim = await deps.claim(recipient, notificationId, data.refusedClaim);
+  if (claim === null) {
     return Result.ok({ status: "skipped", reason: "not_claimed" });
   }
   const sent = await Result.tryPromise({
@@ -245,11 +262,15 @@ export const deliverNotificationEmail = async (
     if (!emailWasNotAccepted(sent.error)) {
       return Result.ok({ status: "uncertain", error: sent.error });
     }
-    await deps.release(notificationId);
+    const released = await Result.tryPromise({
+      try: async () => await deps.release(notificationId, claim),
+      catch: (error) => error,
+    });
     return Result.err(
       new NotificationEmailRefusedError({
         message: "The mail service did not take the email",
         cause: sent.error,
+        heldClaim: released.isErr() ? claim : undefined,
       }),
     );
   }
@@ -485,7 +506,8 @@ export const createNotificationEmailDeps = (
     const path = notificationAppPath(destination);
     return path === null ? null : new URL(path, frontendUrl).toString();
   },
-  claim: async (recipient, notificationId) => {
+  claim: async (recipient, notificationId, refusedClaim) => {
+    const at = new Date(now());
     // Under the recipient's row security, like the read before it: a matter
     // lost or a comment deleted since then leaves nothing to claim.
     const claimed = await createRootMembershipScopedDb(
@@ -496,26 +518,48 @@ export const createNotificationEmailDeps = (
         // audit: skip - delivery bookkeeping on the recipient's own notification.
         await tx
           .update(notifications)
-          .set({ emailClaimedAt: new Date(now()) })
+          .set({
+            // Always later than the claim taken over, whatever the clocks
+            // say, so that one can be neither taken over nor given back again.
+            emailClaimedAt:
+              refusedClaim === undefined
+                ? at
+                : sql`greatest(${at.toISOString()}::timestamptz, ${refusedClaim}::timestamptz + interval '1 millisecond')`,
+          })
           .where(
             and(
               eq(notifications.id, notificationId),
               eq(notifications.userId, recipient.userId),
               eq(notifications.organizationId, recipient.organizationId),
               isNull(notifications.readAt),
-              isNull(notifications.emailClaimedAt),
+              or(
+                isNull(notifications.emailClaimedAt),
+                refusedClaim === undefined
+                  ? undefined
+                  : timestampMatchesCasToken(
+                      notifications.emailClaimedAt,
+                      refusedClaim,
+                    ),
+              ),
             ),
           )
-          .returning({ id: notifications.id }),
+          .returning({
+            claim: timestampCasToken(notifications.emailClaimedAt),
+          }),
     );
-    return claimed.length > 0;
+    return claimed.at(0)?.claim ?? null;
   },
-  release: async (notificationId) => {
+  release: async (notificationId, claim) => {
     // audit: skip - delivery bookkeeping on the recipient's own notification.
     await db
       .update(notifications)
       .set({ emailClaimedAt: null })
-      .where(eq(notifications.id, notificationId));
+      .where(
+        and(
+          eq(notifications.id, notificationId),
+          timestampMatchesCasToken(notifications.emailClaimedAt, claim),
+        ),
+      );
   },
   sendEmail,
 });
@@ -524,9 +568,15 @@ export const createNotificationEmailDeps = (
 export const runNotificationEmailJob = async (
   data: NotificationEmailJobData,
   deps: NotificationEmailDeps,
+  updateData: (data: NotificationEmailJobData) => Promise<void>,
 ): Promise<void> => {
   const delivered = await deliverNotificationEmail(data, deps);
   if (Result.isError(delivered)) {
+    const { heldClaim } = delivered.error;
+    if (heldClaim !== undefined) {
+      // The row still says taken: only this job knows that nothing was sent.
+      await updateData({ ...data, refusedClaim: heldClaim });
+    }
     await Promise.reject(delivered.error);
     return;
   }
@@ -569,7 +619,11 @@ export const initNotificationEmailWorker = ({ db }: BullMqWorkerContext) => {
     NOTIFICATION_EMAIL_QUEUE_NAME,
     async (job) => {
       if (deps !== null) {
-        await runNotificationEmailJob(job.data, deps);
+        await runNotificationEmailJob(
+          job.data,
+          deps,
+          async (data) => await job.updateData(data),
+        );
       }
     },
     {

@@ -18,6 +18,7 @@ import { Fragment, startTransition, useRef } from "react";
 
 import { panic } from "better-result";
 
+import type { ExternalChatEditorContext as ActiveExternal } from "@stll/api-contract/chat-external";
 import {
   setAISuggestionsMeta,
   setFocusedSuggestionMeta,
@@ -58,16 +59,6 @@ type ActiveFile = {
   editable?: boolean | undefined;
   fileFieldId?: string | undefined;
   fileName: string;
-};
-
-type ActiveExternal = {
-  connectorSlug?: string | undefined;
-  provider?: string | undefined;
-  snippet?: string | undefined;
-  sourceToolName?: string | undefined;
-  text?: string | undefined;
-  title: string;
-  url: string;
 };
 
 type ActiveDocumentDraft = {

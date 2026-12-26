@@ -2243,6 +2243,253 @@ test("a removal refused over another admin's provider keeps the removal and save
   await waitFor(() => expect(hasUnsavedWork()).toBe(false));
 });
 
+const removeOnlyProvider = async () => {
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    }),
+  );
+  fireEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("AIza****1234") === null).toBe(true),
+  );
+};
+
+const openCustomAdvanced = () =>
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: `${messages.common.advanced} ${messages.common.custom}`,
+    }),
+  );
+const expectDecisionShown = (modelId: string) =>
+  expect(
+    within(decisionRow()).getByLabelText(
+      messages.organization.aiConfig.modelForRole.replace(
+        "{role}",
+        () => messages.organization.aiConfig.decision.label,
+      ),
+    ),
+  ).toHaveProperty("value", modelId);
+
+test.each([null, "first-id"])(
+  "a removal refused over another admin's decision key gives way and shows it (key seen before: %s)",
+  async (seenKeyId) => {
+    const providers = savedConfig.providers.map((provider) => ({
+      ...provider,
+      apiKeyId: "first-id",
+    }));
+    const theirs = {
+      provider: "typesafe",
+      modelId: "their-model",
+      apiKeyMasked: "****",
+      apiKeyId: "their-id",
+    } as const;
+    const stored = { ...savedConfig, providers, overrideModels: null };
+    await mount({
+      ...stored,
+      decision:
+        seenKeyId === null
+          ? null
+          : { ...theirs, modelId: "first-model", apiKeyId: seenKeyId },
+    });
+    storedMeanwhile = {
+      ...stored,
+      revision: "other-admin-revision",
+      decision: theirs,
+    };
+    await removeOnlyProvider();
+    savePage();
+    expect(
+      await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+    ).toBeDefined();
+
+    // What the member did not know of is on the page, with nothing left to save.
+    expect(providerQueries().getByText("AIza****1234")).toBeDefined();
+    openCustomAdvanced();
+    expectDecisionShown(theirs.modelId);
+    expect(hasUnsavedWork()).toBe(false);
+    expect(pageSave()).toBeNull();
+    expect(writes().map(({ body }): unknown => JSON.parse(body))).toEqual([
+      { revision: "saved-revision" },
+    ]);
+
+    // Removing it again, now knowingly, names the configuration shown.
+    await removeOnlyProvider();
+    savePage();
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes().at(1)?.method).toBe("DELETE");
+    expect(JSON.parse(writes().at(1)?.body ?? "null")).toEqual({
+      revision: "other-admin-revision",
+    });
+  },
+);
+
+test("a removal that gives way takes the member's unsaved decision model with it", async () => {
+  const stored = {
+    ...savedConfig,
+    providers: savedConfig.providers.map((provider) => ({
+      ...provider,
+      apiKeyId: "first-id",
+    })),
+    overrideModels: null,
+  };
+  await mount(stored);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.advanced }),
+  );
+  // Another provider than theirs, so an edit left in place would replace it.
+  await selectDecisionProvider();
+  fireEvent.change(
+    within(decisionRow()).getByLabelText(messages.organization.aiConfig.apiKey),
+    { target: { value: "fixture-decision-key" } },
+  );
+  storedMeanwhile = {
+    ...stored,
+    revision: "other-admin-revision",
+    decision: {
+      provider: "openai",
+      modelId: "their-model",
+      region: "eu",
+      apiKeyMasked: "****",
+      apiKeyId: "their-id",
+    },
+  };
+  await removeOnlyProvider();
+  savePage();
+  expect(
+    await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+  expect(providerQueries().getByText("AIza****1234")).toBeDefined();
+  openCustomAdvanced();
+  expectDecisionShown("their-model");
+  expect(hasUnsavedWork()).toBe(false);
+  expect(pageSave()).toBeNull();
+  expect(writes()).toHaveLength(1);
+});
+
+test("a member who removed only some providers keeps the typed decision model when the rest went meanwhile", async () => {
+  const google = {
+    provider: "google",
+    apiKeyMasked: "AIza****1234",
+    apiKeyId: "google-id",
+    region: "global",
+  } as const;
+  const anthropic = {
+    provider: "anthropic",
+    apiKeyMasked: "sk-ant-****5678",
+    apiKeyId: "anthropic-id",
+    region: "global",
+  } as const;
+  const stored = {
+    ...savedConfig,
+    providers: [google, anthropic],
+    providerDefaultModels: [
+      ...savedConfig.providerDefaultModels,
+      { provider: "anthropic", defaultModels: ANTHROPIC_DEFAULTS },
+    ],
+    overrideModels: null,
+  } satisfies OrganizationAIConfig;
+  await mount(stored);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.advanced }),
+  );
+  const provider = await selectDecisionProvider();
+  fireEvent.change(
+    within(decisionRow()).getByLabelText(messages.organization.aiConfig.apiKey),
+    { target: { value: "fixture-decision-key" } },
+  );
+  const removeAnthropic = screen
+    .getAllByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    })
+    .at(1);
+  if (removeAnthropic === undefined) {
+    panic("Second provider removal must be present");
+  }
+  fireEvent.click(removeAnthropic);
+  fireEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: messages.organization.aiConfig.removeProvider,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText(anthropic.apiKeyMasked) === null).toBe(true),
+  );
+  storedMeanwhile = {
+    ...stored,
+    revision: "other-admin-revision",
+    providers: [anthropic],
+    decision: {
+      provider: "openai",
+      modelId: "their-model",
+      region: "eu",
+      apiKeyMasked: "****",
+      apiKeyId: "their-id",
+    },
+  };
+  savePage();
+  expect(
+    await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+
+  // The one provider left is shown, so the next Save cannot remove everything.
+  expect(providerQueries().getByText(anthropic.apiKeyMasked)).toBeDefined();
+  expect(screen.queryByText(google.apiKeyMasked)).toBeNull();
+  const { defaultModelId } = DECISION_MODEL_CATALOG[provider];
+  expectDecisionShown(defaultModelId);
+  expect(hasUnsavedWork()).toBe(true);
+
+  savePage();
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(writes().map(({ method }) => method)).toEqual(["POST", "POST"]);
+  expect(JSON.parse(writes().at(1)?.body ?? "null")).toEqual({
+    revision: "other-admin-revision",
+    providers: [{ provider: "anthropic", region: "global" }],
+    overrideModels: null,
+    decision: {
+      provider,
+      modelId: defaultModelId,
+      apiKey: "fixture-decision-key",
+    },
+  });
+});
+
+test("a removal refused while the decision key stayed as seen is kept", async () => {
+  const stored = {
+    ...savedConfig,
+    providers: savedConfig.providers.map((provider) => ({
+      ...provider,
+      apiKeyId: "first-id",
+    })),
+    decision: {
+      provider: "typesafe",
+      modelId: "first-model",
+      apiKeyMasked: "****",
+      apiKeyId: "decision-id",
+    },
+  } as const;
+  await mount(stored);
+  storedMeanwhile = {
+    ...stored,
+    revision: "other-admin-revision",
+    overrideModels: null,
+  };
+  await removeOnlyProvider();
+  savePage();
+  expect(
+    await screen.findByText(messages.organization.aiConfig.changedMeanwhile),
+  ).toBeDefined();
+  expect(screen.queryByText("AIza****1234")).toBeNull();
+  expect(hasUnsavedWork()).toBe(true);
+  savePage();
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(writes().map(({ method }) => method)).toEqual(["DELETE", "DELETE"]);
+});
+
 test("page Save refuses writes after the session organization changes and retains every draft", async () => {
   await mount();
   dirtyKey();
