@@ -1,8 +1,7 @@
 import { panic } from "better-result";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { waitForExternalState } from "@stll/property-testing/external-state";
-
-import type { CoalesceSchedule } from "../src/harness/chunk-coalescer";
 
 /** Room for a fake to start as a real process on a busy computer. */
 const READ_TIMEOUT_MS = 10_000;
@@ -14,7 +13,7 @@ const READ_TIMEOUT_MS = 10_000;
 export const createHeldDeadlines = () => {
   const inFlight = new Map<() => void, number>();
   let sent = 0;
-  const schedule: CoalesceSchedule = (pass, delayMs) => {
+  const schedule: ScheduleTimeout = (pass, delayMs) => {
     sent += 1;
     inFlight.set(pass, delayMs);
     return () => {

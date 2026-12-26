@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import * as v from "valibot";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { createStartRuntime } from "@stll/start-runtime";
 import { waitFor } from "@stll/test-kit";
@@ -33,7 +34,6 @@ import {
   SSR_REFUSAL_RETRY_AFTER_SECONDS,
   ssrAdmissionLimitsFor,
 } from "./ssr-admission";
-import type { ScheduleTimeout } from "./ssr-admission";
 import {
   SSR_BUSY_CAUSE,
   SSR_BUSY_CAUSE_HEADER,

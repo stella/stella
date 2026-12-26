@@ -18,6 +18,7 @@ import type {
   DesktopRunnerCheckpointEvent,
 } from "@stll/api-contract/desktop-runner";
 import { DICTATION_CLEANUP_TEXT_SYSTEM_PROMPT } from "@stll/api-contract/dictation-cleanup-model";
+import { scheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { createDetached } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -36,10 +37,7 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../harness/adapter";
-import {
-  createChunkCoalescer,
-  scheduleTimeout,
-} from "../harness/chunk-coalescer";
+import { createChunkCoalescer } from "../harness/chunk-coalescer";
 import {
   type ClaudeCodeHarnessAdapterOptions,
   claudeCodeLaunch,
