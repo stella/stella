@@ -373,7 +373,9 @@
       "description": "Wybierz plik DOCX z nagłówkami lub stopkami, w tym dla pierwszej strony. Istniejące dokumenty pozostaną bez zmian.",
       "name": "Papier firmowy",
       "remove": "Usunąć papier firmowy dla nowych dokumentów i szablonów?",
+      "removeFailed": "Nie udało się usunąć papieru firmowego",
       "replace": "Zastąp plik DOCX",
+      "saveFailed": "Nie udało się zapisać papieru firmowego",
       "template": "Dodaj papier firmowy, jeśli szablon nie ma nagłówków ani stopek",
       "title": "Papier firmowy organizacji",
       "use": "Użyj papieru firmowego organizacji"

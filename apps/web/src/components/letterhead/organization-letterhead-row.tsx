@@ -219,11 +219,11 @@ export const OrganizationLetterheadRow = () => {
         // one, so it closes: a retry would only be refused again.
         if (isVersionConflict(error)) {
           setRemoveRevision(null);
-          notifyUserError(error, t("errors.actionFailed"));
+          notifyUserError(error, t("common.letterhead.removeFailed"));
         }
         return;
       }
-      notifyUserError(error, t("errors.actionFailed"), {
+      notifyUserError(error, t("common.letterhead.saveFailed"), {
         description: t("common.letterhead.description"),
       });
     },
@@ -274,7 +274,7 @@ export const OrganizationLetterheadRow = () => {
             error.status === 409 &&
             error.code === "conflict"
             ? t("styleSets.compose.inUse")
-            : describeUserError(error, t("errors.actionFailed"));
+            : describeUserError(error, t("common.letterhead.removeFailed"));
         }}
         inputLabel={t("admin.deleteTypeToConfirm", { name: title })}
         loading={mutation.isPending}

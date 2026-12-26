@@ -373,7 +373,9 @@
       "description": "Elige un archivo DOCX con encabezados o pies de página, incluidos los de la primera página. Los documentos existentes no se modificarán.",
       "name": "Membrete",
       "remove": "¿Quitar el membrete de los futuros documentos y plantillas?",
+      "removeFailed": "No se pudo quitar el membrete",
       "replace": "Sustituir DOCX",
+      "saveFailed": "No se pudo guardar el membrete",
       "template": "Añadir el membrete si la plantilla no tiene encabezados ni pies de página",
       "title": "Membrete de la organización",
       "use": "Usar el membrete de la organización"

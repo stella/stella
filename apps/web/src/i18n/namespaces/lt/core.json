@@ -373,7 +373,9 @@
       "description": "Pasirinkite DOCX failą su puslapinėmis antraštėmis arba poraštėmis, įskaitant pirmojo puslapio. Esami dokumentai nepasikeis.",
       "name": "Firminis blankas",
       "remove": "Pašalinti firminį blanką iš būsimų dokumentų ir šablonų?",
+      "removeFailed": "Nepavyko pašalinti firminio blanko",
       "replace": "Pakeisti DOCX failą",
+      "saveFailed": "Nepavyko išsaugoti firminio blanko",
       "template": "Pridėti firminį blanką, jei šablone nėra puslapinių antraščių ir poraščių",
       "title": "Organizacijos firminis blankas",
       "use": "Naudoti organizacijos firminį blanką"

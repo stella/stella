@@ -373,7 +373,9 @@
       "description": "Valige päiste või jalustega DOCX-fail, mis sisaldab ka esimese lehe päist või jalust, kui see on erinev. Olemasolevad dokumendid ei muutu.",
       "name": "Kirjaplank",
       "remove": "Kas eemaldada kirjaplank tulevastelt dokumentidelt ja mallidelt?",
+      "removeFailed": "Kirjaplanki ei saanud eemaldada",
       "replace": "Asenda DOCX-fail",
+      "saveFailed": "Kirjaplanki ei saanud salvestada",
       "template": "Lisa kirjaplank, kui mallil pole päiseid ega jaluseid",
       "title": "Organisatsiooni kirjaplank",
       "use": "Kasuta organisatsiooni kirjaplanki"

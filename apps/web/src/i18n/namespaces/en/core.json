@@ -373,7 +373,9 @@
       "description": "Choose a DOCX file with headers or footers, including any for the first page. Existing documents stay unchanged.",
       "name": "Letterhead",
       "remove": "Remove the letterhead for future documents and templates?",
+      "removeFailed": "The letterhead could not be removed",
       "replace": "Replace DOCX",
+      "saveFailed": "The letterhead could not be saved",
       "template": "Add letterhead if the template has no headers or footers",
       "title": "Organization letterhead",
       "use": "Use organization letterhead"

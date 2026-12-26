@@ -373,7 +373,9 @@
       "description": "Vyberte soubor DOCX se záhlavím nebo zápatím, včetně případných variant pro první stránku. Stávající dokumenty se nezmění.",
       "name": "Hlavičkový papír",
       "remove": "Odebrat hlavičkový papír pro budoucí dokumenty a vzory?",
+      "removeFailed": "Hlavičkový papír se nepodařilo odebrat",
       "replace": "Nahradit DOCX",
+      "saveFailed": "Hlavičkový papír se nepodařilo uložit",
       "template": "Přidat hlavičkový papír, pokud vzor nemá záhlaví ani zápatí",
       "title": "Hlavičkový papír organizace",
       "use": "Použít hlavičkový papír organizace"

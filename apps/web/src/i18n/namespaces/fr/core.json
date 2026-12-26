@@ -373,7 +373,9 @@
       "description": "Choisissez un fichier DOCX avec des en-têtes ou des pieds de page, y compris ceux de la première page. Les documents existants restent inchangés.",
       "name": "Papier à en-tête",
       "remove": "Retirer le papier à en-tête pour les futurs documents et modèles ?",
+      "removeFailed": "Impossible de retirer le papier à en-tête",
       "replace": "Remplacer le DOCX",
+      "saveFailed": "Impossible d’enregistrer le papier à en-tête",
       "template": "Ajouter le papier à en-tête si le modèle n’a ni en-tête ni pied de page",
       "title": "Papier à en-tête de l’organisation",
       "use": "Utiliser le papier à en-tête de l’organisation"

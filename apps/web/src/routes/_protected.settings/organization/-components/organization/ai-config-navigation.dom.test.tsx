@@ -781,7 +781,9 @@ test("the page's save says it is saving until all of it has ended", async () => 
     document.querySelector('[data-slot="settings-save-bar"] [role="status"]')
       ?.textContent;
   dirtyKey();
-  const watching = new MutationObserver(() => told.push(status()));
+  const watching = new MutationObserver(() => {
+    told.push(status());
+  });
   watching.observe(document.body, {
     characterData: true,
     childList: true,
