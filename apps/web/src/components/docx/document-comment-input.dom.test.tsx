@@ -59,6 +59,8 @@ const TOGGLE = "Toggle";
 const Composer = () => {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(true);
+  // What is written next is a reply, which keeps a draft of its own.
+  const [kind, setKind] = useState<"comment" | "reply">("comment");
   const { context, onCommentSubmitted } = useDocumentCommentMentions({
     holder: { type: "session", sessionId: SESSION },
     workspaceId: WORKSPACE,
@@ -69,14 +71,20 @@ const Composer = () => {
   };
   return (
     <DocumentCommentContext value={context}>
-      <button onClick={() => setOpen(!open)} type="button">
+      <button
+        onClick={() => {
+          setOpen(!open);
+          setKind("reply");
+        }}
+        type="button"
+      >
         {TOGGLE}
       </button>
       {open && (
         <DocumentCommentInput
           aria-label="Comment"
           inputRef={() => undefined}
-          kind="comment"
+          kind={kind}
           onChange={setText}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
