@@ -44,6 +44,18 @@ type FlowState =
   | { status: "failed" }
   | { snapshot: OnboardingSnapshot; status: "ready" };
 
+/** What closes the window for good, each from its own button. */
+type LeaveCommand =
+  "onboarding_complete" | "onboarding_dismiss" | "onboarding_open_activity";
+
+/** The window was asked to close and did not. */
+type LeaveRefusal = {
+  /** Counts refusals, so a repeated one is announced again. */
+  attempt: number;
+  /** What was on view; the message goes once anything else is. */
+  snapshot: OnboardingSnapshot | null;
+};
+
 /** Calm glass sits behind the steps, each with its own arrangement, and
  *  heavy glass closes the tour as it opened it. */
 const glassOf = (
@@ -86,7 +98,9 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   // This window showed the opening, which then slides off the first step.
   const [opened, setOpened] = useState(false);
   const [stage, setStage] = useState<HTMLElement | null>(null);
+  const [refusal, setRefusal] = useState<LeaveRefusal | null>(null);
   const operations = useRef(Promise.resolve());
+  const shown = flow.status === "ready" ? flow.snapshot : null;
 
   const enqueue = useCallback(async (operation: () => Promise<void>) => {
     const queued = operations.current.then(operation);
@@ -152,42 +166,29 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     });
   };
 
-  const finish = async (openSettings: boolean) => {
-    if (openSettings) {
-      const settingsResult = await Result.tryPromise(async () =>
-        invoke("onboarding_open_settings"),
-      );
-      if (Result.isError(settingsResult)) {
-        reportOnboardingFailure();
-      }
-    }
-    const result = await Result.tryPromise(async () =>
-      invoke("onboarding_complete"),
-    );
-    if (Result.isError(result)) {
-      reportOnboardingFailure();
-    }
-  };
-
-  const close = async (
-    command: "onboarding_dismiss" | "onboarding_open_activity",
-  ) => {
+  /** Asks the native flow to close the window, which stays open when it
+   *  refuses: the message then belongs to what was on view. */
+  const leave = async (command: LeaveCommand) => {
     const result = await Result.tryPromise(async () => invoke(command));
     if (Result.isError(result)) {
       reportOnboardingFailure();
+      setRefusal((earlier) => ({
+        attempt: (earlier?.attempt ?? 0) + 1,
+        snapshot: shown,
+      }));
     }
   };
 
-  /** Settings hold what an introduction leaves out; the introduction is
-   *  done once they open. */
-  const openSettingsAndDismiss = async () => {
+  /** Settings hold what setup leaves out; setup is done once they open, and
+   *  also when they do not. */
+  const openSettingsAndLeave = async (command: LeaveCommand) => {
     const result = await Result.tryPromise(async () =>
       invoke("onboarding_open_settings"),
     );
     if (Result.isError(result)) {
       reportOnboardingFailure();
     }
-    await close("onboarding_dismiss");
+    await leave(command);
   };
 
   if (flow.status === "loading") {
@@ -199,7 +200,6 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
       </div>
     );
   }
-  const shown = flow.status === "ready" ? flow.snapshot : null;
   return (
     <SetupStageProvider value={stage}>
       <div
@@ -225,6 +225,15 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
           )}
         >
           {flowContent()}
+          {refusal !== null && refusal.snapshot === shown ? (
+            <p
+              className="text-destructive-foreground motion-safe:animate-swap-in mt-3 text-sm text-pretty"
+              key={refusal.attempt}
+              role="alert"
+            >
+              {t("errorClose")}
+            </p>
+          ) : null}
         </main>
         <SetupStage className="w-1/2" {...glassOf(flow)}>
           <div className="absolute inset-0" ref={setStage} />
@@ -254,7 +263,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             return (
               <FixView
                 onDismiss={() => {
-                  void close("onboarding_dismiss");
+                  void leave("onboarding_dismiss");
                 }}
                 permissions={flow.snapshot.mode.permissions}
               />
@@ -292,7 +301,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     feature: IntroducedFeature,
   ) {
     const onDismiss = () => {
-      void close("onboarding_dismiss");
+      void leave("onboarding_dismiss");
     };
     switch (feature) {
       case "activityTimeline":
@@ -301,7 +310,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             activityPermissions={snapshot.activityPermissions}
             onDismiss={onDismiss}
             onOpenActivity={() => {
-              void close("onboarding_open_activity");
+              void leave("onboarding_open_activity");
             }}
           />
         );
@@ -311,7 +320,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
             dictationPermissions={snapshot.dictationPermissions}
             onDismiss={onDismiss}
             onOpenSettings={() => {
-              void openSettingsAndDismiss();
+              void openSettingsAndLeave("onboarding_dismiss");
             }}
           />
         );
@@ -349,10 +358,10 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
         return (
           <DoneStep
             onFinish={() => {
-              void finish(false);
+              void leave("onboarding_complete");
             }}
             onOpenSettings={() => {
-              void finish(true);
+              void openSettingsAndLeave("onboarding_complete");
             }}
             snapshot={snapshot}
           />

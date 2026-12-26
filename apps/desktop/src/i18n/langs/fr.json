@@ -1425,6 +1425,7 @@
     "doneBodyWindows": "stella desktop se trouve dans la zone de notification. Si son icône est sous ^, glissez-la dans la barre des tâches.",
     "doneTitle": "C'est prêt",
     "enablingDictation": "Activation de la dictée…",
+    "errorClose": "Cette fenêtre n'a pas pu être fermée. Réessayez ou redémarrez stella desktop.",
     "errorLoad": "stella desktop n'a pas pu charger la configuration.",
     "fixBody": "stella desktop en a besoin pour quelque chose que vous avez configuré. Réactivez-la, ou choisissez Plus tard pour ne plus être sollicité.",
     "fixTitle": "Une autorisation a été désactivée",

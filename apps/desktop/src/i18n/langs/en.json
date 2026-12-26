@@ -1425,6 +1425,7 @@
     "doneBodyWindows": "stella desktop lives in the notification area. If its icon hides under ^, drag it onto the taskbar.",
     "doneTitle": "You're set",
     "enablingDictation": "Turning on dictation…",
+    "errorClose": "This window could not be closed. Try again, or restart stella desktop.",
     "errorLoad": "stella desktop could not load setup.",
     "fixBody": "stella desktop needs it for something you set up. Turn it back on, or choose Not now to stop asking.",
     "fixTitle": "A permission was turned off",

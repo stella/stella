@@ -1425,6 +1425,7 @@
     "doneBodyWindows": "O stella desktop fica na área de notificação. Se o ícone ficar sob ^, arraste-o para a barra de tarefas.",
     "doneTitle": "Tudo pronto",
     "enablingDictation": "Ativando o ditado…",
+    "errorClose": "Não foi possível fechar esta janela. Tente novamente ou reinicie o stella desktop.",
     "errorLoad": "O stella desktop não conseguiu carregar a configuração.",
     "fixBody": "O stella desktop precisa dela para algo que você configurou. Ative-a novamente ou escolha Agora não para não perguntarmos mais.",
     "fixTitle": "Uma permissão foi desativada",

@@ -130,10 +130,11 @@ const openWindow = async (
   { refused, next = snapshot }: OpenWindowOptions = {},
 ) => {
   const asked: { args?: unknown; command: string }[] = [];
+  let current = snapshot;
   mockIPC(
     async (command, args) => {
       if (command === "onboarding_get_snapshot") {
-        return snapshot;
+        return current;
       }
       if (command === "permissions_get_snapshot") {
         return { rows: [] };
@@ -171,7 +172,15 @@ const openWindow = async (
     fireEvent.click(await view.findByRole("button", { name }));
     await act(nextMacrotask);
   };
-  return { asked, click, view };
+  /** The native flow moves the open window to something else. */
+  const showInstead = async (replacement: OnboardingSnapshot) => {
+    current = replacement;
+    await act(async () => {
+      await emit("onboarding-changed");
+      await nextMacrotask();
+    });
+  };
+  return { asked, click, showInstead, view };
 };
 
 const DONE = {
@@ -223,13 +232,6 @@ const WAYS_TO_LEAVE: Leaving[] = [
     asked: ["onboarding_open_settings", "onboarding_complete"],
   },
   {
-    leaving: "Done after a refused finish asks again",
-    snapshot: DONE,
-    refused: "onboarding_complete",
-    clicks: [onboarding.done, onboarding.done],
-    asked: ["onboarding_complete", "onboarding_complete"],
-  },
-  {
     leaving: "Not now closes the permission notice",
     snapshot: PERMISSION_OFF,
     clicks: [onboarding.notNow],
@@ -275,8 +277,86 @@ test.each(WAYS_TO_LEAVE)(
     }
 
     expect(opened.asked.map(({ command }) => command)).toEqual(asked);
+    expect(opened.view.queryByRole("alert")).toBeNull();
   },
 );
+
+const REFUSED_WAYS_TO_LEAVE = [
+  {
+    button: "Done on the last step",
+    snapshot: DONE,
+    before: [],
+    name: onboarding.done,
+    refused: "onboarding_complete",
+  },
+  {
+    button: "Open settings on the last step",
+    snapshot: DONE,
+    before: [],
+    name: onboarding.openSettings,
+    refused: "onboarding_complete",
+  },
+  {
+    button: "Not now on the permission notice",
+    snapshot: PERMISSION_OFF,
+    before: [],
+    name: onboarding.notNow,
+    refused: "onboarding_dismiss",
+  },
+  {
+    button: "Open settings on the dictation introduction",
+    snapshot: INTRODUCES_DICTATION,
+    before: [onboarding.continue, onboarding.continue],
+    name: onboarding.openSettings,
+    refused: "onboarding_dismiss",
+  },
+  {
+    button: "Open activity on its introduction",
+    snapshot: INTRODUCES_ACTIVITY,
+    before: [onboarding.continue],
+    name: onboarding.openActivity,
+    refused: "onboarding_open_activity",
+  },
+];
+
+test.each(REFUSED_WAYS_TO_LEAVE)(
+  "$button says when the window could not close, and each new try is answered",
+  async ({ snapshot, before, name, refused }) => {
+    const { asked, click, view } = await openWindow(snapshot, { refused });
+    const tries = () => asked.filter(({ command }) => command === refused);
+    for (const earlier of before) {
+      await click(earlier);
+    }
+    expect(view.queryByRole("alert")).toBeNull();
+
+    await click(name);
+    const first = await view.findByRole("alert");
+    expect(first.textContent).toBe(
+      "This window could not be closed. Try again, or restart stella desktop.",
+    );
+    expect(tries()).toHaveLength(1);
+
+    // Screen readers announce a message only when it is new to the page.
+    await click(name);
+    const second = await view.findByRole("alert");
+    expect(second.textContent).toBe(first.textContent);
+    expect(second).not.toBe(first);
+    expect(tries()).toHaveLength(2);
+  },
+);
+
+test("the message that the window could not close goes once setup starts again in it", async () => {
+  const { click, showInstead, view } = await openWindow(DONE, {
+    refused: "onboarding_complete",
+  });
+  await click(onboarding.done);
+  await view.findByRole("alert");
+
+  await showInstead(CONNECT);
+
+  view.getByRole("heading", { name: onboarding.connectTitle });
+  expect(view.queryByRole("alert")).toBeNull();
+});
 
 test("the opening leads to the first step by itself, and nothing leads back to it", async () => {
   const { asked, view } = await openWindow(

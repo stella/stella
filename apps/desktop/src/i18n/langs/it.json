@@ -1425,6 +1425,7 @@
     "doneBodyWindows": "stella desktop si trova nell’area di notifica. Se l’icona finisce sotto ^, trascinala sulla barra delle applicazioni.",
     "doneTitle": "Tutto pronto",
     "enablingDictation": "Attivazione della dettatura…",
+    "errorClose": "Impossibile chiudere questa finestra. Riprova o riavvia stella desktop.",
     "errorLoad": "stella desktop non è riuscita a caricare la configurazione.",
     "fixBody": "stella desktop ne ha bisogno per qualcosa che hai configurato. Riattivalo, oppure scegli Non ora per non ricevere più la richiesta.",
     "fixTitle": "Un’autorizzazione è stata disattivata",
