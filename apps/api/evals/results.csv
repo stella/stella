@@ -13,3 +13,4 @@ started_at,commit,eval,eval_version,model,judge_model,runs,passed,errors,latency
 2026-12-11T21:19:18.493Z,dd0ec5ec9a41daa087ea4e91148abe657edb006d,playbook-builder,3eacfb32084b,gpt-5.6-luna,gpt-5.6-luna,36,30,0,109459,4975912,367874,2.096920
 2026-12-14T23:08:25.743Z,aa570bbcd79063b500a58b9ffaf18fc2704b1d0c,judge-cases,ffa7c84fa9a3,gpt-5.6-luna,,546,536,0,1543,1335837,315241,0.650790
 2026-12-14T23:08:25.743Z,aa570bbcd79063b500a58b9ffaf18fc2704b1d0c,playbook-builder,d75492cd43ed,gpt-5.6-luna,gpt-5.6-luna,48,34,0,105002,7787024,538977,3.655250
+2026-12-26T14:25:48.229Z,83ac10a6f4b55862bc6abac0c07ec357979017ea,playbook-authoring,aa0cab8abfe6,gpt-5.6-luna,,18,17,0,5816,120160,7764,0.033490

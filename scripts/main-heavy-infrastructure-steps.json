@@ -112,6 +112,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check Python locks, lint, formatting and types",
+      "Check changed shell, Swift and SQL sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
@@ -1177,6 +1178,7 @@
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
       "Check Python locks, lint, formatting and types",
+      "Check changed shell, Swift and SQL sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
