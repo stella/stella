@@ -117,7 +117,7 @@ const renderAtConnect = async () => {
 };
 
 type OpenWindowOptions = {
-  /** The native command that fails. */
+  /** The native command that fails, until `allow` is called. */
   refused?: string;
   /** What the native flow answers to a step change. */
   next?: OnboardingSnapshot;
@@ -130,10 +130,12 @@ const openWindow = async (
   { refused, next = snapshot }: OpenWindowOptions = {},
 ) => {
   const asked: { args?: unknown; command: string }[] = [];
+  let current = snapshot;
+  let failing = refused;
   mockIPC(
     async (command, args) => {
       if (command === "onboarding_get_snapshot") {
-        return snapshot;
+        return current;
       }
       if (command === "permissions_get_snapshot") {
         return { rows: [] };
@@ -155,7 +157,7 @@ const openWindow = async (
       if (command.startsWith("onboarding_")) {
         asked.push({ command });
       }
-      return command === refused
+      return command === failing
         ? await Promise.reject(new Error("refused"))
         : null;
     },
@@ -171,7 +173,25 @@ const openWindow = async (
     fireEvent.click(await view.findByRole("button", { name }));
     await act(nextMacrotask);
   };
-  return { asked, click, view };
+  /** The native flow moves the open window to something else. */
+  const showInstead = async (replacement: OnboardingSnapshot) => {
+    current = replacement;
+    await act(async () => {
+      await emit("onboarding-changed");
+      await nextMacrotask();
+    });
+  };
+  const accountChanged = async () => {
+    current = { ...current };
+    await act(async () => {
+      await emit("desktop-account-changed");
+      await nextMacrotask();
+    });
+  };
+  const allow = () => {
+    failing = undefined;
+  };
+  return { accountChanged, allow, asked, click, showInstead, view };
 };
 
 const DONE = {
@@ -223,13 +243,6 @@ const WAYS_TO_LEAVE: Leaving[] = [
     asked: ["onboarding_open_settings", "onboarding_complete"],
   },
   {
-    leaving: "Done after a refused finish asks again",
-    snapshot: DONE,
-    refused: "onboarding_complete",
-    clicks: [onboarding.done, onboarding.done],
-    asked: ["onboarding_complete", "onboarding_complete"],
-  },
-  {
     leaving: "Not now closes the permission notice",
     snapshot: PERMISSION_OFF,
     clicks: [onboarding.notNow],
@@ -275,8 +288,114 @@ test.each(WAYS_TO_LEAVE)(
     }
 
     expect(opened.asked.map(({ command }) => command)).toEqual(asked);
+    expect(opened.view.queryByRole("alert")).toBeNull();
   },
 );
+
+const REFUSED_WAYS_TO_LEAVE = [
+  {
+    button: "Done on the last step",
+    snapshot: DONE,
+    before: [],
+    name: onboarding.done,
+    refused: "onboarding_complete",
+  },
+  {
+    button: "Open settings on the last step",
+    snapshot: DONE,
+    before: [],
+    name: onboarding.openSettings,
+    refused: "onboarding_complete",
+  },
+  {
+    button: "Not now on the permission notice",
+    snapshot: PERMISSION_OFF,
+    before: [],
+    name: onboarding.notNow,
+    refused: "onboarding_dismiss",
+  },
+  {
+    button: "Open settings on the dictation introduction",
+    snapshot: INTRODUCES_DICTATION,
+    before: [onboarding.continue, onboarding.continue],
+    name: onboarding.openSettings,
+    refused: "onboarding_dismiss",
+  },
+  {
+    button: "Open activity on its introduction",
+    snapshot: INTRODUCES_ACTIVITY,
+    before: [onboarding.continue],
+    name: onboarding.openActivity,
+    refused: "onboarding_open_activity",
+  },
+];
+
+test.each(REFUSED_WAYS_TO_LEAVE)(
+  "$button says when the window could not close, and each new try is answered",
+  async ({ snapshot, before, name, refused }) => {
+    const { allow, asked, click, view } = await openWindow(snapshot, {
+      refused,
+    });
+    const tries = () => asked.filter(({ command }) => command === refused);
+    for (const earlier of before) {
+      await click(earlier);
+    }
+    expect(view.queryByRole("alert")).toBeNull();
+
+    await click(name);
+    const first = await view.findByRole("alert");
+    expect(first.textContent).toBe(
+      "This window could not be closed. Try again, or restart stella desktop.",
+    );
+    expect(tries()).toHaveLength(1);
+
+    // The next try takes the message away, and its refusal adds a new one.
+    await click(name);
+    const second = await view.findByRole("alert");
+    expect(second.textContent).toBe(first.textContent);
+    expect(second).not.toBe(first);
+    expect(tries()).toHaveLength(2);
+
+    allow();
+    await click(name);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(tries()).toHaveLength(3);
+  },
+);
+
+test("the message that the window could not close goes once setup starts again in it", async () => {
+  const { click, showInstead, view } = await openWindow(DONE, {
+    refused: "onboarding_complete",
+  });
+  await click(onboarding.done);
+  await view.findByRole("alert");
+
+  await showInstead(CONNECT);
+
+  view.getByRole("heading", { name: onboarding.connectTitle });
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("the message that the window could not close stays while the same step is refreshed, and goes with a step back inside the introduction", async () => {
+  const { accountChanged, click, showInstead, view } = await openWindow(
+    INTRODUCES_DICTATION,
+    { refused: "onboarding_dismiss" },
+  );
+  await click(onboarding.continue);
+  await click(onboarding.continue);
+  await click(onboarding.openSettings);
+  await view.findByRole("alert");
+
+  await accountChanged();
+  view.getByRole("alert");
+  // The clipboard shortcut reports a change even where it changes nothing.
+  await showInstead({ ...INTRODUCES_DICTATION });
+  view.getByRole("alert");
+
+  await click(onboarding.back);
+  view.getByRole("button", { name: onboarding.continue });
+  expect(view.queryByRole("alert")).toBeNull();
+});
 
 test("the opening leads to the first step by itself, and nothing leads back to it", async () => {
   const { asked, view } = await openWindow(

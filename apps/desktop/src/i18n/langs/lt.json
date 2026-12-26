@@ -1425,6 +1425,7 @@
     "doneBodyWindows": "stella desktop rasite pranešimų srityje. Jei piktograma paslėpta po ^, nuvilkite ją į užduočių juostą.",
     "doneTitle": "Viskas paruošta",
     "enablingDictation": "Įjungiamas diktavimas…",
+    "errorClose": "Nepavyko uždaryti šio lango. Bandykite dar kartą arba paleiskite stella desktop iš naujo.",
     "errorLoad": "stella desktop nepavyko įkelti sąrankos.",
     "fixBody": "stella desktop jo reikia tam, ką nustatėte. Vėl jį įjunkite arba pasirinkite Ne dabar, kad daugiau neklaustume.",
     "fixTitle": "Leidimas buvo išjungtas",
