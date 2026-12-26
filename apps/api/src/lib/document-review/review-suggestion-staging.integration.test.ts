@@ -471,7 +471,7 @@ describe("every kind of fix, from the reading to the accepted edit", () => {
         supportingEvidenceVerified: true,
         targetLanguage: "EN-GB",
       });
-      expect(fix?.kind).toBe(kind);
+      expect(fix).toMatchObject({ kind });
 
       const target = reviewTarget();
       const runId = await seedRunningRun(target, 1);
