@@ -409,7 +409,8 @@ const scriptedCall = (kind: CallKind, toolCallId: string) => {
 type RequestOrigin = "continuation" | "message";
 
 /**
- * Scripts one model run and records it in the ledger: a step with only plain
+ * Scripts the model run of one accepted request and records both in the
+ * ledger: the settings the request stores, and a step with only plain
  * calls runs them and calls the model again, a step with interactions ends the
  * run waiting on them, a step without calls answers in text, and a failing
  * run ends the turn failed. An empty answer to a message is retried on the
@@ -422,6 +423,10 @@ const planRun = (
   nextId: () => string,
   origin: RequestOrigin,
 ): ScriptedTurn[] => {
+  storePickedMatters(ledger);
+  if (origin === "message") {
+    startOnChosenModel(ledger);
+  }
   // Until a grant covers it, the approval tool asks; after, it still asks on
   // a request that answers one of its approvals, which resumes on its gate.
   // Otherwise its calls run at once.
@@ -535,10 +540,6 @@ const planRequests = (
   nextId: () => string,
   origin: RequestOrigin,
 ): ScriptedTurn[][] => {
-  storePickedMatters(ledger);
-  if (origin === "message") {
-    startOnChosenModel(ledger);
-  }
   const planned = [planRun(ledger, runs[0] ?? TEXT_ANSWER, nextId, origin)];
   while (approvesAllOpen(ledger)) {
     ledger.effects.push(...ledger.pending);
