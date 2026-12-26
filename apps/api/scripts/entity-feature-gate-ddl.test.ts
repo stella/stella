@@ -128,11 +128,11 @@ test("a table with its policies but no triggers or grants still gets them", asyn
     grants: new Map([...effective.grants].filter(([key]) => key !== table)),
   }).join("\n");
 
-  expect(statements).toContain(
-    `CREATE TRIGGER entity_feature_gate_write BEFORE INSERT OR UPDATE ON public."${table}"`,
+  expect(statements).toMatch(
+    /CREATE TRIGGER entity_feature_gate_write BEFORE INSERT OR UPDATE OF [^;]*"entity_feature_gate"[^;]* ON public\."legal_list_item_sources"/u,
   );
-  expect(statements).toContain(
-    `CREATE TRIGGER entity_feature_gate_repair_missing AFTER INSERT OR UPDATE ON public."${table}"`,
+  expect(statements).toMatch(
+    /CREATE TRIGGER entity_feature_gate_repair_missing AFTER INSERT OR UPDATE OF [^;]* ON public\."legal_list_item_sources"/u,
   );
   expect(statements).toContain(`ON public."${table}" TO stella_entity_gate;`);
   expect(statements).not.toContain("CREATE POLICY");
@@ -152,9 +152,52 @@ test("a CREATE-then-DROP write-trigger history restores the trigger", async () =
     ...effective,
     triggers,
   });
-  expect(statements.join("\n")).toContain(
-    `CREATE TRIGGER entity_feature_gate_write BEFORE INSERT OR UPDATE ON public."${table}"`,
+  expect(statements.join("\n")).toMatch(
+    /CREATE TRIGGER entity_feature_gate_write BEFORE INSERT OR UPDATE OF [^;]*"entity_feature_gate"[^;]* ON public\."legal_list_item_sources"/u,
   );
+});
+
+// A row trigger that misses a column its gate is derived from would leave the
+// gate of an update stale; one without a column list, as earlier tables have,
+// covers every column.
+test("a row trigger scoped to other columns than the gate's is replaced", async () => {
+  const effective = await readEffectiveEntityFeatureGateDefinitions();
+  const key = "notifications.entity_feature_gate_write";
+  const stored = effective.triggers.get(key) ?? "";
+  expect(stored).toContain('"comment_id"');
+  const statements = entityFeatureGateTableSql(tables, descriptors, {
+    ...effective,
+    triggers: new Map(effective.triggers).set(
+      key,
+      stored.replace(', "comment_id"', ""),
+    ),
+  });
+  const dropped = statements.indexOf(
+    'DROP TRIGGER entity_feature_gate_write ON public."notifications";',
+  );
+  expect(dropped).toBeGreaterThan(-1);
+  expect(statements.join("\n")).toContain(stored);
+});
+
+test("a row trigger is kept in either right form, however it is spaced, and replaced in any other", async () => {
+  const effective = await readEffectiveEntityFeatureGateDefinitions();
+  const key = "notifications.entity_feature_gate_write";
+  const stored = effective.triggers.get(key) ?? "";
+  const stateOf = (sql: string) =>
+    entityFeatureGatePieces(tables, descriptors, {
+      ...effective,
+      triggers: new Map(effective.triggers).set(key, sql),
+    }).find(({ id }) => id === `trigger:${key}`)?.state;
+  const everyUpdate = stored.replace(/ UPDATE OF .*? ON /u, " UPDATE ON ");
+
+  expect(stateOf(stored.replaceAll(" ", "\n  "))).toBe("present");
+  expect(stateOf(everyUpdate)).toBe("present");
+  expect(
+    stateOf(
+      stored.replace("UPDATE OF", "UPDATE\n OF").replace(', "comment_id"', ""),
+    ),
+  ).toBe("stale");
+  expect(stateOf(everyUpdate.replace(" OR UPDATE", ""))).toBe("stale");
 });
 
 test("a dropped parent propagation trigger is restored", async () => {

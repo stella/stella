@@ -1124,9 +1124,9 @@ RESET ROLE;
 -- stella-migration-safety: reviewed grant-privileges - the migrator is already a member of the gate role; this only allows SET ROLE around the generated gate statements and withdraws it after them, as the gate migration does
 GRANT stella_entity_gate TO CURRENT_USER WITH SET FALSE;
 --> statement-breakpoint
-CREATE TRIGGER entity_feature_gate_write BEFORE INSERT OR UPDATE ON public."notifications" FOR EACH ROW EXECUTE FUNCTION public.entity_feature_gate_write();
+CREATE TRIGGER entity_feature_gate_write BEFORE INSERT OR UPDATE OF "workspace_id", "organization_id", "entity_feature_gate", "entity_feature_workspace_ids", "comment_id" ON public."notifications" FOR EACH ROW EXECUTE FUNCTION public.entity_feature_gate_write();
 --> statement-breakpoint
-CREATE TRIGGER entity_feature_gate_repair_missing AFTER INSERT OR UPDATE ON public."notifications" FOR EACH ROW WHEN (NEW.entity_feature_gate = 'missing') EXECUTE FUNCTION public.entity_feature_gate_repair_missing();
+CREATE TRIGGER entity_feature_gate_repair_missing AFTER INSERT OR UPDATE OF "workspace_id", "organization_id", "entity_feature_gate", "entity_feature_workspace_ids", "comment_id" ON public."notifications" FOR EACH ROW WHEN (NEW.entity_feature_gate = 'missing') EXECUTE FUNCTION public.entity_feature_gate_repair_missing();
 --> statement-breakpoint
 -- stella-migration-safety: reviewed grant-privileges - the migrator is already a member of the gate role; this only allows SET ROLE around the generated gate statements and withdraws it after them, as the gate migration does
 GRANT stella_entity_gate TO CURRENT_USER WITH SET TRUE;

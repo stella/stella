@@ -1,7 +1,7 @@
 -- A notification about a comment names it, is deleted with it, and is hidden
 -- while the comment's own item is. Rows filed before this keep NULL. The index
 -- is built concurrently by its online entry, which also validates the foreign
--- key.
+-- key; until then, writing or deleting a comment scans notifications once.
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 ALTER TABLE "notifications" ADD COLUMN "comment_id" uuid;--> statement-breakpoint
