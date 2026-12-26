@@ -587,7 +587,13 @@ describe("fanOutNotifications", () => {
           rows.map(({ idempotencyKey }) => idempotencyKey),
         ),
       );
-    seeded.push(...written.map(({ id }) => id));
+    // Gone at once: this many rows would fill the first page of other tests.
+    await testDb.delete(notifications).where(
+      inArray(
+        notifications.id,
+        written.map(({ id }) => id),
+      ),
+    );
     expect(written).toHaveLength(rows.length);
     expect(alerted.toSorted()).toEqual(written.map(({ id }) => id).toSorted());
   });
