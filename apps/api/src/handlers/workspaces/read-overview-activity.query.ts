@@ -27,6 +27,7 @@ import type {
 import { ownEntry } from "@stll/api-contract/own-key";
 import { isUuid } from "@stll/uuid-codec";
 
+import { member } from "@/api/db/auth-schema";
 import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDbError } from "@/api/db/safe-db-types";
@@ -43,6 +44,7 @@ import {
   legislationMatterLinks,
   playbookDefinitions,
 } from "@/api/db/schema";
+import { captureError } from "@/api/lib/analytics/capture";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
   auditReadActivityActionSql,
@@ -57,6 +59,7 @@ import { indexWalk, readInIndexOrder } from "@/api/lib/db/index-order-read";
 import { boundedReadLimit, readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import {
@@ -70,6 +73,7 @@ import {
   brandPersistedLegislationMatterLinkId,
   brandPersistedPlaybookDefinitionId,
 } from "@/api/lib/safe-id-boundaries";
+import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { readAuthorIdentities } from "@/api/lib/workspaces/author-identities";
 
 import {
@@ -1249,9 +1253,10 @@ const readOverviewActivity = async ({
                     inArray(entities.id, entityIds),
                   ),
                 );
-        const flowRunIds = rows
-          .filter((row) => row.resourceType === AUDIT_RESOURCE_TYPE.FLOW_RUN)
-          .map((row) => brandPersistedFlowRunId(row.resourceId));
+        const flowRunIds = linkedIds(rows, {
+          resourceType: AUDIT_RESOURCE_TYPE.FLOW_RUN,
+          idOf: ({ resourceId }) => resourceId,
+        }).map(brandPersistedFlowRunId);
         const flowRunRows =
           flowRunIds.length === 0
             ? []
@@ -1269,9 +1274,10 @@ const readOverviewActivity = async ({
                     inArray(flowRuns.id, flowRunIds),
                   ),
                 );
-        const playbookIds = rows
-          .filter((row) => row.resourceType === AUDIT_RESOURCE_TYPE.PLAYBOOK)
-          .map((row) => brandPersistedPlaybookDefinitionId(row.resourceId));
+        const playbookIds = linkedIds(rows, {
+          resourceType: AUDIT_RESOURCE_TYPE.PLAYBOOK,
+          idOf: ({ resourceId }) => resourceId,
+        }).map(brandPersistedPlaybookDefinitionId);
         const playbookRows =
           playbookIds.length === 0
             ? []
@@ -1299,6 +1305,10 @@ const readOverviewActivity = async ({
           columns: { color: true, name: true },
         });
 
+        const strangers = await readUnverifiedAssignees(tx, {
+          rows,
+          organizationId,
+        });
         const actorIds = [
           ...new Set(
             rows
@@ -1309,7 +1319,7 @@ const readOverviewActivity = async ({
                 row.triggerUserId,
                 row.approvedByUserId,
                 row.teamUserIdSnapshot,
-                activityAssigneeUserId(row),
+                namedAssigneeUserId(row, strangers),
               ])
               .filter((id): id is string => id !== null),
           ),
@@ -1326,6 +1336,7 @@ const readOverviewActivity = async ({
           playbookRows,
           reviewRunRows,
           rows,
+          strangers,
           versionRows,
           workspace,
         };
@@ -1341,17 +1352,27 @@ const readOverviewActivity = async ({
       );
     }
 
-    const decisionNames = yield* Result.await(
-      Result.tryPromise(
-        async () =>
-          await readDecisionNames(
-            linkedIds(result.rows, {
-              resourceType: AUDIT_RESOURCE_TYPE.CASE_LAW_MATTER_LINK,
-              idOf: (row) => row.decisionId,
-            }).map(brandPersistedCaseLawDecisionId),
-          ),
-      ),
+    const decisionNamesRead = await Result.tryPromise(
+      async () =>
+        await readDecisionNames(
+          linkedIds(result.rows, {
+            resourceType: AUDIT_RESOURCE_TYPE.CASE_LAW_MATTER_LINK,
+            idOf: (row) => row.decisionId,
+          }).map(brandPersistedCaseLawDecisionId),
+        ),
     );
+    if (Result.isError(decisionNamesRead)) {
+      captureError(
+        decisionNamesRead.error,
+        handlerErrorContext("workspaces.readOverviewActivity.decisionNames", {
+          method: "GET",
+          path: `/workspaces/${workspaceId}/overview/activity`,
+        }),
+      );
+    }
+    // The public corpus only lends its names: without it the matter's own
+    // story still reads, with the decisions unnamed.
+    const decisionNames = decisionNamesRead.unwrapOr(new Map<string, string>());
 
     const actorMap = new Map(
       result.actors.map((actor) => [
@@ -1431,7 +1452,7 @@ const readOverviewActivity = async ({
               };
 
         const linkedEntityId = activityLinkedEntityId(row);
-        const assigneeUserId = activityAssigneeUserId(row);
+        const assigneeUserId = namedAssigneeUserId(row, result.strangers);
 
         return {
           action: resolveActivityAction({
@@ -1548,6 +1569,61 @@ const linkedIds = <TRow extends { resourceType: string }>(
   ),
 ];
 
+type AssigneeRow = Parameters<typeof activityAssigneeUserId>[0] & {
+  metadataChange: string | null;
+};
+
+/**
+ * A removal used to be recorded for any id a request named, assigned or not,
+ * so its own word is not enough to look a person up.
+ */
+const removedAssigneeUserId = ({
+  assigneeUserId,
+  metadataChange,
+}: AssigneeRow): string | null =>
+  metadataChange === TASK_ASSIGNEE_AUDIT_CHANGE.REMOVED ? assigneeUserId : null;
+
+type ReadUnverifiedAssigneesOptions = {
+  rows: readonly AssigneeRow[];
+  organizationId: SafeId<"organization">;
+};
+
+/** The people removal entries name who are not in the organization. */
+const readUnverifiedAssignees = async (
+  tx: Pick<ActivityReadTransaction, "select">,
+  { rows, organizationId }: ReadUnverifiedAssigneesOptions,
+): Promise<ReadonlySet<string>> => {
+  const named = new Set(
+    rows.map(removedAssigneeUserId).filter((id): id is string => id !== null),
+  );
+  if (named.size === 0) {
+    return named;
+  }
+  const members = await tx
+    .select({ userId: member.userId })
+    .from(member)
+    .where(
+      and(
+        eq(member.organizationId, organizationId),
+        inArray(member.userId, [...named]),
+      ),
+    );
+  for (const { userId } of members) {
+    named.delete(userId);
+  }
+  return named;
+};
+
+const namedAssigneeUserId = (
+  row: AssigneeRow,
+  strangers: ReadonlySet<string>,
+): string | null => {
+  const removed = removedAssigneeUserId(row);
+  return removed !== null && strangers.has(removed)
+    ? null
+    : activityAssigneeUserId(row);
+};
+
 type ReadLinkedLegislationNamesOptions = {
   rows: readonly {
     legislationDocumentId: string | null;
@@ -1576,7 +1652,10 @@ const readLinkedLegislationNames = async (
     }
   }
   const unrecordedLinkIds = links
-    .filter(({ resourceId }) => !documentIdByLink.has(resourceId))
+    .filter(
+      ({ resourceId }) =>
+        isUuid(resourceId) && !documentIdByLink.has(resourceId),
+    )
     .map(({ resourceId }) => brandPersistedLegislationMatterLinkId(resourceId));
   if (unrecordedLinkIds.length > 0) {
     const standing = await tx
@@ -1795,17 +1874,12 @@ const targetForRow = ({
         name: entityDeletionRecorded ? entityNameSnapshot : null,
       });
     case "playbook":
-      return {
-        ...genericTarget({
-          color: null,
-          id: resourceId,
-          kind: "playbook",
-          name: playbookName ?? entityNameSnapshot,
-        }),
-        // Everyone who can open the matter reads the organization's playbooks,
-        // so one that is missing here is gone.
-        deleted: playbookName === null,
-      };
+      return genericTarget({
+        color: null,
+        id: resourceId,
+        kind: "playbook",
+        name: playbookName ?? entityNameSnapshot,
+      });
     case "automation":
       return genericTarget({
         color: null,

@@ -55,6 +55,11 @@ const flowRunId = createSafeId<"flowRun">();
 const playbookId = createSafeId<"playbookDefinition">();
 const foreignPlaybookId = createSafeId<"playbookDefinition">();
 
+const readPublishedDecisionNames = createReadLinkedDecisionNames(
+  createTestCaseLawReader(() => testDb),
+);
+let readDecisionNames = readPublishedDecisionNames;
+
 /** Records the events in the matter and returns the feed's items for them. */
 const narrate = async (...events: AuditEvent[]) => {
   const recorder = createBackgroundAuditRecorder({
@@ -74,9 +79,7 @@ const narrate = async (...events: AuditEvent[]) => {
   await transactionScopedDb(testDb)(async (tx) => await recorder(tx, events));
   const page = (
     await readOverviewActivityPage({
-      readDecisionNames: createReadLinkedDecisionNames(
-        createTestCaseLawReader(() => testDb),
-      ),
+      readDecisionNames,
       cursor: null,
       featureAccessSnapshot: undefined,
       filters: toMatterActivityFilters({}),
@@ -328,6 +331,35 @@ describe("what a matter activity entry is about", () => {
     expect(JSON.stringify(withdrawn)).not.toContain("22 Cdo 2/2026");
   });
 
+  test("the feed reads without the public corpus, the decision unnamed", async () => {
+    readDecisionNames = async () => await Promise.reject(new Error("closed"));
+    try {
+      const item = await narrateOne({
+        action: AUDIT_ACTION.CREATE,
+        resourceType: AUDIT_RESOURCE_TYPE.CASE_LAW_MATTER_LINK,
+        resourceId: Bun.randomUUIDv7(),
+        metadata: { decisionId: publishedDecisionId },
+      });
+      expect(item.target).toMatchObject({ kind: "court", name: null });
+    } finally {
+      readDecisionNames = readPublishedDecisionNames;
+    }
+  });
+
+  test.each([
+    AUDIT_RESOURCE_TYPE.FLOW_RUN,
+    AUDIT_RESOURCE_TYPE.PLAYBOOK,
+    AUDIT_RESOURCE_TYPE.LEGISLATION_MATTER_LINK,
+  ])("an entry with a malformed id reads unnamed: %s", async (resourceType) => {
+    const item = await narrateOne({
+      action: AUDIT_ACTION.EXECUTE,
+      resourceType,
+      resourceId: "not-an-id",
+    });
+
+    expect(item.target).toMatchObject({ deleted: false, name: null });
+  });
+
   test("a linked provision is named by its statute", async () => {
     const item = await narrateOne({
       action: AUDIT_ACTION.CREATE,
@@ -378,7 +410,11 @@ describe("what a matter activity entry is about", () => {
       kind: "playbook",
       name: "Lease review",
     });
-    expect(foreign.target).toMatchObject({ kind: "playbook", name: null });
+    expect(foreign.target).toMatchObject({
+      deleted: false,
+      kind: "playbook",
+      name: null,
+    });
   });
 
   test.each([
@@ -397,6 +433,33 @@ describe("what a matter activity entry is about", () => {
       entityId: documentId,
       kind: "translationRun",
       name: "Lease",
+    });
+  });
+
+  test("a removal names a person of the organization only", async () => {
+    const removal = (assigneeUserId: string) =>
+      ({
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+        resourceId: taskId,
+        metadata: {
+          kind: "task",
+          change: TASK_ASSIGNEE_AUDIT_CHANGE.REMOVED,
+          assigneeUserId,
+        },
+      }) satisfies AuditEvent;
+    const colleague = await narrateOne(removal(ids.userA2));
+    const stranger = await narrateOne(removal(ids.userB1));
+
+    expect(colleague.detail).toEqual({
+      change: "removed",
+      personName: "User A2",
+      type: "assignee",
+    });
+    expect(stranger.detail).toEqual({
+      change: "removed",
+      personName: null,
+      type: "assignee",
     });
   });
 

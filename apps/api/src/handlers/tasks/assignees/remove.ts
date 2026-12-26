@@ -54,13 +54,16 @@ export const removeAssigneeHandler = async function* ({
         );
       }
 
-      await removeTaskAssignment({
+      const removed = await removeTaskAssignment({
         tx,
         workspaceId,
         entityId: body.taskId,
         userId: body.userId,
       });
 
+      if (!removed) {
+        return Result.ok(undefined);
+      }
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.ENTITY,

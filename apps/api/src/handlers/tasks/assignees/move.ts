@@ -99,14 +99,14 @@ export const moveAssigneeHandler = async function* ({
         };
       }
 
-      if (fromUserId !== null) {
-        await removeTaskAssignment({
+      const removed =
+        fromUserId !== null &&
+        (await removeTaskAssignment({
           tx,
           workspaceId,
           entityId: taskId,
           userId: fromUserId,
-        });
-      }
+        }));
 
       const written =
         toUserId === null
@@ -124,7 +124,7 @@ export const moveAssigneeHandler = async function* ({
             });
 
       const events: AuditEvent[] = [];
-      if (fromUserId !== null) {
+      if (removed) {
         events.push({
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
