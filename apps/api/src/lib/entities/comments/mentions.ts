@@ -3,20 +3,17 @@ import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { COMMENT_BODY_MAX_LENGTH } from "@stll/api-contract/comments";
-import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 
 import { commentMentions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { detached } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { userIdSchema } from "@/api/lib/custom-schema";
+import type { OwedCommentMentions } from "@/api/lib/entities/comments/mention-work";
 import { readMentionablePeople } from "@/api/lib/entities/comments/people";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
+import { oweWork } from "@/api/lib/idempotency/owed-work";
 import { LIMITS } from "@/api/lib/limits";
-import { fanOutCrossUserNotifications } from "@/api/lib/notifications/notifications";
-import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 const offsetSchema = v.pipe(
@@ -74,9 +71,6 @@ const rangesFit = ({ body, mentions }: CommentContent): boolean => {
   return true;
 };
 
-/** Whom a comment write newly named, and who named them. */
-type MentionedPeople = { actorName: string; userIds: SafeId<"user">[] };
-
 type WriteCommentMentionsOptions = CommentContent & {
   tx: Transaction;
   actorUserId: SafeId<"user">;
@@ -87,7 +81,7 @@ type WriteCommentMentionsOptions = CommentContent & {
 
 /**
  * Replace the people a comment names, in the comment's own transaction, and
- * return whom to tell: those it did not name before. Each of them is checked
+ * record there whom to tell: those it did not name before. Each of them is checked
  * against the matter's access rule here, whatever the picker offered. Someone
  * already named may have lost access since: the author can still edit.
  */
@@ -100,7 +94,7 @@ export const writeCommentMentions = async ({
   tx,
   workspaceId,
 }: WriteCommentMentionsOptions): Promise<
-  Result<MentionedPeople, HandlerError>
+  Result<OwedCommentMentions, HandlerError>
 > => {
   // audit: skip - the comment write that calls this records the comment event in the same transaction.
   if (!rangesFit({ body, mentions })) {
@@ -119,7 +113,7 @@ export const writeCommentMentions = async ({
     .returning({ userId: commentMentions.userId });
   const already = new Set(before.map((mention) => mention.userId));
   const added = named.filter((id) => !already.has(id));
-  const { people, viewerName } = await readMentionablePeople(tx, {
+  const { people } = await readMentionablePeople(tx, {
     organizationId,
     userIds: added,
     viewerId: actorUserId,
@@ -144,51 +138,18 @@ export const writeCommentMentions = async ({
       })),
     );
   }
-  return Result.ok({
-    actorName: viewerName,
-    userIds: people
-      .map((person) => brandPersistedUserId(person.userId))
-      .filter((id) => id !== actorUserId),
-  });
-};
-
-type NotifyMentionedOptions = MentionedPeople & {
-  commentId: SafeId<"comment">;
-  organizationId: SafeId<"organization">;
-  taskId: SafeId<"entity">;
-  workspaceId: SafeId<"workspace">;
-};
-
-/**
- * Tell the people a task comment names, once it has committed: the rows are
- * addressed to others, which the author's own transaction may not write. The
- * key names the comment and the person, so an edit tells nobody twice.
- */
-export const notifyMentioned = ({
-  actorName,
-  commentId,
-  organizationId,
-  taskId,
-  userIds,
-  workspaceId,
-}: NotifyMentionedOptions): void => {
-  if (userIds.length === 0) {
-    return;
+  const told = people
+    .map((person) => brandPersistedUserId(person.userId))
+    .filter((id) => id !== actorUserId);
+  if (told.length === 0) {
+    return Result.ok(null);
   }
-  const rows = userIds.map((userId: SafeId<"user">): NewNotification => ({
-    kind: NOTIFICATION_KIND.MENTION,
-    metadata: { actorName },
-    entityType: "task",
-    entityId: taskId,
-    workspaceId,
+  const writeId = Bun.randomUUIDv7();
+  await oweWork(tx, {
+    kind: "task_comment_mention",
+    sourceId: writeId,
     organizationId,
-    userId,
-    idempotencyKey: `mention:${commentId}`,
-  }));
-  afterCommit(() => {
-    detached(
-      async () => fanOutCrossUserNotifications(rows),
-      "notifications.task-comment-mention",
-    );
+    payload: { writeId, commentId, workspaceId, userIds: told },
   });
+  return Result.ok({ writeId });
 };

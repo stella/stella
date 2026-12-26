@@ -46,6 +46,8 @@ type OwedWorkMemberId = {
 const OWED_WORK_MEMBER_IDS = {
   "version_diff.userId":
     "Whom a stored version's word count runs as; the count belongs to the matter and is still stored.",
+  "task_comment_mention.userIds":
+    "Whom a comment names; read again against the membership and the matter before anyone is told.",
   "mcp_token_revocation.userId":
     "Whose tokens a provider is asked to take back; organization removal keeps them for a day at most, and matter removal leaves the person's connections.",
   "task_assigned.actorUserId":

@@ -8,9 +8,9 @@ import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { startCommentMentions } from "@/api/lib/entities/comments/mention-work";
 import {
   commentContentEntries,
-  notifyMentioned,
   writeCommentMentions,
 } from "@/api/lib/entities/comments/mentions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -108,13 +108,7 @@ const updateTaskComment = createSafeHandler(
         return Result.ok(named.value);
       }),
     );
-    notifyMentioned({
-      ...mentioned,
-      commentId,
-      organizationId,
-      taskId,
-      workspaceId,
-    });
+    startCommentMentions(mentioned);
     return Result.ok({ id: commentId });
   },
 );

@@ -9,9 +9,9 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { startCommentMentions } from "@/api/lib/entities/comments/mention-work";
 import {
   commentContentEntries,
-  notifyMentioned,
   writeCommentMentions,
 } from "@/api/lib/entities/comments/mentions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -106,13 +106,7 @@ const createTaskComment = createSafeHandler(
         return Result.ok({ id, mentioned: mentioned.value });
       }),
     );
-    notifyMentioned({
-      ...written.mentioned,
-      commentId: written.id,
-      organizationId,
-      taskId,
-      workspaceId,
-    });
+    startCommentMentions(written.mentioned);
     return Result.ok({ id: written.id });
   },
 );
