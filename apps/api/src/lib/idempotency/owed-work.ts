@@ -105,6 +105,26 @@ const OWED_WORK_PAYLOADS = {
   }),
   chat_comment: v.strictObject({ commentId: resourceIdSchema("comment") }),
   chat_shared: v.strictObject({ shareId: resourceIdSchema("chatThreadShare") }),
+  document_comment_mention: v.strictObject({
+    entityId: resourceIdSchema("entity"),
+    propertyId: resourceIdSchema("property"),
+    versionId: resourceIdSchema("entityVersion"),
+    /** The version the edit started from: its comments were there before. */
+    startedFromVersionId: resourceIdSchema("entityVersion"),
+    workspaceId: resourceIdSchema("workspace"),
+    roomId: v.nullable(resourceIdSchema("folioCollabRoom")),
+    mentions: v.array(
+      v.strictObject({
+        authorId: resourceIdSchema("user"),
+        commentId: v.number(),
+        id: resourceIdSchema("documentCommentMention"),
+        /** The written `@Name`, to find in the stored comment. */
+        label: v.string(),
+        userId: resourceIdSchema("user"),
+        writtenAs: v.nullable(v.string()),
+      }),
+    ),
+  }),
 } satisfies Record<OwedWorkKind, v.GenericSchema>;
 
 type Payloads = typeof OWED_WORK_PAYLOADS;

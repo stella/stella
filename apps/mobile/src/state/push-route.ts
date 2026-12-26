@@ -11,12 +11,15 @@ const pushDataSchema = v.object({
   entityType: v.nullish(v.string()),
   entityId: v.nullish(v.string()),
   commentId: v.nullish(v.string()),
+  documentCommentId: v.nullish(v.string()),
+  documentPropertyId: v.nullish(v.string()),
 });
 
 /**
- * Where a tapped notification leads: the chat it points at, or the item it
- * points at in its matter, else the matter, else the app's first tab. Data the app cannot read opens
- * the app and nothing more.
+ * Where a tapped notification leads: the chat it points at, the document, at
+ * the comment if it is about one, or the item it points at in its matter, else
+ * the matter, else the app's first tab. Data the app cannot read opens the app
+ * and nothing more.
  */
 export const routeForPush = (data: unknown): Href => {
   // The server puts its part beside `aps`, under `stella`.
@@ -24,7 +27,14 @@ export const routeForPush = (data: unknown): Href => {
   if (!parsed.success) {
     return "/";
   }
-  const { commentId, entityId, entityType, workspaceId } = parsed.output.stella;
+  const {
+    commentId,
+    documentCommentId,
+    documentPropertyId,
+    entityId,
+    entityType,
+    workspaceId,
+  } = parsed.output.stella;
   // A chat opens by its id, inside or outside a matter.
   if (
     entityType === "chat_thread" &&
@@ -54,6 +64,21 @@ export const routeForPush = (data: unknown): Href => {
     return {
       pathname: "/matter/[workspaceId]/[entityId]",
       params: { entityId, workspaceId },
+    };
+  }
+  if (
+    entityType === "document" &&
+    entityId !== null &&
+    entityId !== undefined
+  ) {
+    return {
+      pathname: "/document/[workspaceId]/[entityId]",
+      params: {
+        ...(documentCommentId ? { comment: documentCommentId } : {}),
+        entityId,
+        ...(documentPropertyId ? { file: documentPropertyId } : {}),
+        workspaceId,
+      },
     };
   }
   return { pathname: "/matter/[workspaceId]", params: { workspaceId } };

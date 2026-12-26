@@ -265,6 +265,8 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["legal_list_fact_details", "updated_by", "set null"],
       ["legal_list_generation_runs", "requested_by", "set null"],
       ["comment_mentions", "user_id", "cascade"],
+      ["document_comment_mentions", "user_id", "cascade"],
+      ["document_comment_mentions", "author_id", "set null"],
       ["comments", "author_id", "set null"],
       ["legal_list_item_comments", "author_id", "set null"],
       ["legal_list_item_reviews", "reviewer_id", "set null"],

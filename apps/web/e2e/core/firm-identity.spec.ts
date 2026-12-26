@@ -329,9 +329,10 @@ test(
     expect(await readHeaders()).toContain(LETTERHEAD_MARKER);
 
     // 5. The activity log says what changed, from what, to what.
-    await page.goto("/settings/organization/audit-logs", {
+    await page.goto("/settings/organization/security", {
       waitUntil: "commit",
     });
+    await page.getByRole("link", { name: /^Activity logs/u }).click(ready);
     await page
       .getByRole("button", { name: "More filters", exact: true })
       .click(ready);

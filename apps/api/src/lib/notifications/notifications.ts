@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/notification-preferences";
 import type { NotificationChannel } from "@stll/api-contract/notification-preferences";
 import type {
+  DocumentCommentRef,
   NOTIFICATION_ENTITY_TYPE,
   NOTIFICATION_KIND,
   NotificationEntityType,
@@ -71,22 +72,29 @@ type ChatCommentRef = ChatRef & { commentId: SafeId<"comment"> };
  * the matter the producer already validated, never a value off a request body.
  *
  * A kind that tells of a comment names it in `commentId`: the notification is
- * deleted with the comment. Null for a comment kept outside `comments`.
+ * deleted with the comment. Null for a comment kept outside `comments`; one
+ * written in a document's file is named by `documentComment` instead.
  */
 type NotificationEntityRefByKind = TotalEntityRefMap<{
   // A comment on a list item points at the item, one on a document at the
   // document, one on a task at the task, one in a chat at the chat; each opens
   // on its own surface.
   [NOTIFICATION_KIND.MENTION]:
-    | {
-        entityType:
-          | typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT
-          | typeof NOTIFICATION_ENTITY_TYPE.ENTITY
-          | typeof NOTIFICATION_ENTITY_TYPE.TASK;
+    | ({
         entityId: SafeId<"entity">;
         workspaceId: SafeId<"workspace">;
-        commentId: SafeId<"comment"> | null;
-      }
+      } & (
+        | {
+            entityType: typeof NOTIFICATION_ENTITY_TYPE.DOCUMENT;
+            documentComment: DocumentCommentRef;
+          }
+        | {
+            entityType:
+              | typeof NOTIFICATION_ENTITY_TYPE.ENTITY
+              | typeof NOTIFICATION_ENTITY_TYPE.TASK;
+            commentId: SafeId<"comment"> | null;
+          }
+      ))
     | ChatCommentRef;
   [NOTIFICATION_KIND.COMMENT]: {
     entityType: "task";
@@ -267,6 +275,8 @@ const insertNotifications = async (
             metadata: row.metadata,
             entityType: row.entityType,
             entityId: row.entityId,
+            documentComment:
+              "documentComment" in row ? row.documentComment : null,
             workspaceId: row.workspaceId,
             commentId: "commentId" in row ? row.commentId : null,
             idempotencyKey: row.idempotencyKey,

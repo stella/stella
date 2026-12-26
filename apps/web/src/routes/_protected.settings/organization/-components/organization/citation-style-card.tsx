@@ -11,8 +11,9 @@ import {
   OrganizationCitationStyleCardPending,
   OrganizationCitationStyleRow,
 } from "@/features/organization/components/citation-style-card.pending";
+import { citationStyleExample } from "@/features/organization/components/citation-style-example.logic";
 import {
-  CitationStyleExample,
+  CitationStyleExampleLine,
   CitationStyleSelect,
 } from "@/features/organization/components/citation-style-select";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -69,22 +70,26 @@ export const OrganizationCitationStyleCard = () => {
     // and carries its one failure line.
     return null;
   }
-  const { choices, style } = organizationStyleChoices({
+  const { choices, country, style } = organizationStyleChoices({
     // While a change saves, the select shows the style asked for.
     organization: mutation.isPending
       ? mutation.variables
       : view.items.citationStyle,
     practiceJurisdictions: view.items.practiceJurisdictions,
   });
+  const example = citationStyleExample({ country, style });
   return (
     <OrganizationCitationStyleRow
-      example={<CitationStyleExample id={exampleId} style={style} />}
+      example={
+        example && <CitationStyleExampleLine example={example} id={exampleId} />
+      }
     >
       <CitationStyleSelect
         choices={choices}
+        country={country}
         disabled={!canEdit || mutation.isPending}
         disabledReason={t("errors.api.forbidden")}
-        exampleId={exampleId}
+        exampleId={example === null ? undefined : exampleId}
         labelledBy={CITATION_STYLE_LABEL_ID}
         onChange={(next) => {
           mutation.mutate(next);

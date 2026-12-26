@@ -4,7 +4,10 @@ import {
   NOTIFICATION_ENTITY_TYPES,
   NOTIFICATION_KINDS,
 } from "@stll/api-contract/notifications";
-import type { NotificationMetadataValue } from "@stll/api-contract/notifications";
+import type {
+  DocumentCommentRef,
+  NotificationMetadataValue,
+} from "@stll/api-contract/notifications";
 
 import {
   entityFeatureGateChecks,
@@ -94,6 +97,11 @@ export const notifications = p.pgTable(
     commentId: safeUuid<"comment">("comment_id").references(() => comments.id, {
       onDelete: "cascade",
     }),
+    /**
+     * The comment of the document pointed at; null where the notification is
+     * not about one.
+     */
+    documentComment: jsonb("document_comment").$type<DocumentCommentRef>(),
     idempotencyKey: p.text("idempotency_key").notNull(),
     /**
      * Whether the row shows in its recipient's inbox. False when they turned

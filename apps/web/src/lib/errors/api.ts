@@ -767,6 +767,8 @@ const CODE_ERROR_KEYS = {
   chat_comment_mention_not_reader:
     "errors.apiCodes.chatCommentMentionNotReader",
   chat_message_not_found: "errors.apiCodes.chatMessageNotFound",
+  comment_mention_document_closed:
+    "errors.apiCodes.commentMentionDocumentClosed",
   [LEGAL_HOLD_ACTIVE]: "errors.apiCodes.legalHoldActive",
   account_deletion_sole_owner: "errors.apiCodes.accountDeletionSoleOwner",
   account_deletion_task_reassignment_invalid:

@@ -4,25 +4,26 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## notifications · `notifications` · notifications.ts:56 · rls
+## notifications · `notifications` · notifications.ts:59 · rls
 
 A per-user awareness pointer: "you were mentioned", "your export finished", "your flow run needs approval", "announcement".
 
 ```text
-notifications.{...entityFeatureGateColumns()}           spread                                notifications.ts:59
-notifications.{...entityFeatureWorkspaceGateColumns()}  spread                                notifications.ts:60
-notifications.id                                        pUuid               pk,not null       notifications.ts:61
-notifications.user_id                                   text                fk,not null       notifications.ts:62
-notifications.organization_id                           safeOrganizationId  fk,not null       notifications.ts:66
-notifications.workspace_id                              safeWorkspaceId     fk,null           notifications.ts:79   The matter the entity pointer lives in, so the client can build the `/workspaces/:workspaceId/...` link a bare entity id cannot address.
-notifications.kind                                      text                not null          notifications.ts:85
-notifications.metadata                                  jsonb               not null          notifications.ts:87   Exactly the ICU parameters this kind's message renders.
-notifications.entity_type                               text                null              notifications.ts:88
-notifications.entity_id                                 text                null              notifications.ts:89
-notifications.comment_id                                safeUuid            fk,null           notifications.ts:94   The comment it tells of, wherever that comment sits; deleted with it.
-notifications.idempotency_key                           text                not null          notifications.ts:97
-notifications.in_inbox                                  boolean             default,not null  notifications.ts:103  Whether the row shows in its recipient's inbox.
-notifications.read_at                                   timestamptz         null              notifications.ts:105  NULL means unread.
-notifications.email_claimed_at                          timestamptz         null              notifications.ts:111  When a worker took the email about it to send; no other worker sends one after that.
-notifications.created_at                                timestamptz         default,not null  notifications.ts:112
+notifications.{...entityFeatureGateColumns()}           spread                                notifications.ts:62
+notifications.{...entityFeatureWorkspaceGateColumns()}  spread                                notifications.ts:63
+notifications.id                                        pUuid               pk,not null       notifications.ts:64
+notifications.user_id                                   text                fk,not null       notifications.ts:65
+notifications.organization_id                           safeOrganizationId  fk,not null       notifications.ts:69
+notifications.workspace_id                              safeWorkspaceId     fk,null           notifications.ts:82   The matter the entity pointer lives in, so the client can build the `/workspaces/:workspaceId/...` link a bare entity id cannot address.
+notifications.kind                                      text                not null          notifications.ts:88
+notifications.metadata                                  jsonb               not null          notifications.ts:90   Exactly the ICU parameters this kind's message renders.
+notifications.entity_type                               text                null              notifications.ts:91
+notifications.entity_id                                 text                null              notifications.ts:92
+notifications.comment_id                                safeUuid            fk,null           notifications.ts:97   The comment it tells of, wherever that comment sits; deleted with it.
+notifications.document_comment                          jsonb               null              notifications.ts:104  The comment of the document pointed at; null where the notification is not about one.
+notifications.idempotency_key                           text                not null          notifications.ts:105
+notifications.in_inbox                                  boolean             default,not null  notifications.ts:111  Whether the row shows in its recipient's inbox.
+notifications.read_at                                   timestamptz         null              notifications.ts:113  NULL means unread.
+notifications.email_claimed_at                          timestamptz         null              notifications.ts:119  When a worker took the email about it to send; no other worker sends one after that.
+notifications.created_at                                timestamptz         default,not null  notifications.ts:120
 ```

@@ -34,10 +34,14 @@ import {
 
 import type { useBlockingSubmission } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { SearchFindsRest } from "@/components/search-finds-rest";
+import { useBrowserRegion } from "@/hooks/use-browser-region";
+import { useLikelyFirst } from "@/hooks/use-likely-first";
+import { useKnownPracticeJurisdictions } from "@/hooks/use-practice-jurisdictions";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
+import { likelyCountries } from "@/i18n/likely-countries.logic";
 import { createCountryOptions } from "@/lib/jurisdictions";
 import {
-  filterNationalityOptions,
   normalizeBirthDateDigits,
   parseBirthDateDraft,
 } from "@/routes/_protected.contacts/-components/person-details-fields.logic";
@@ -68,7 +72,8 @@ export const PersonDetailsFields = ({
       : null;
   const format = useFormatter();
   const locale = useFormattingLocale();
-  const [query, setQuery] = useState("");
+  const practiceJurisdictions = useKnownPracticeJurisdictions();
+  const browserRegion = useBrowserRegion();
   const [open, setOpen] = useState(false);
   const nationalityPicker = picker?.("nationalities") ?? {
     open,
@@ -79,12 +84,19 @@ export const PersonDetailsFields = ({
   const nameByCode = new Map(
     allCountries.map(({ code, name }) => [code, name]),
   );
-  // Alphabetical, as `createCountryOptions` orders them; the popup is closed
-  // until the field is focused, so the full list is never on screen at rest.
-  const visibleCodes = filterNationalityOptions({
-    countries: allCountries,
-    query,
-  }).map(({ code }) => code);
+  const { props, query } = useLikelyFirst({
+    items: allCountries,
+    keyOf: ({ code }) => code,
+    likely: [
+      ...parsedNationalityCodes,
+      ...likelyCountries({
+        locale,
+        selected: practiceJurisdictions,
+        suggested: isCountryCode(browserRegion) ? [browserRegion] : [],
+      }),
+    ],
+    fields: ({ code, name }) => [name, code],
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -213,12 +225,10 @@ export const PersonDetailsFields = ({
         <FieldLabel>{t("contacts.fields.nationalities")}</FieldLabel>
         <Combobox
           {...nationalityPicker}
-          filter={null}
-          inputValue={query}
+          {...props}
           itemToStringLabel={(code) => nameByCode.get(code) ?? code}
-          items={visibleCodes}
+          items={props.items.map(({ code }) => code)}
           multiple
-          onInputValueChange={setQuery}
           onValueChange={onNationalityCodesChange}
           value={parsedNationalityCodes}
         >
@@ -262,6 +272,7 @@ export const PersonDetailsFields = ({
                 </ComboboxItem>
               )}
             </ComboboxList>
+            <SearchFindsRest query={query} rest="countries" />
           </ComboboxPopup>
         </Combobox>
       </Field>

@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 import { SettingsSection } from "@stll/ui/settings";
 
 import { usePendingCache } from "@/components/pending-cache";
-import { PendingText } from "@/components/pending-text";
 import { OrganizationCitationStyleCardPending } from "@/features/organization/components/citation-style-card.pending";
 import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
+import { DELETE_ORGANIZATION } from "@/routes/_protected.settings/-components/settings-availability.logic";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
@@ -55,10 +55,7 @@ export const OrganizationGeneralPageShell = ({
   timeZone,
 }: OrganizationGeneralPageShellProps) => (
   <>
-    <SettingsPageHeader
-      layout="sections"
-      title={<PendingText id="admin.general" />}
-    />
+    <SettingsPageHeader page="/settings/organization/general" />
     <SettingsSection>{profile}</SettingsSection>
     <SettingsSectionPending title="settings.organization.legalPractice">
       {jurisdictions}
@@ -79,8 +76,7 @@ const OrganizationGeneralPendingView = () => {
   // Every manager may change the profile and the settings; only
   // an owner may delete the organization.
   const isOwner =
-    queryClient !== null &&
-    cachedRoleGrants(queryClient, { organization: ["delete"] });
+    queryClient !== null && cachedRoleGrants(queryClient, DELETE_ORGANIZATION);
   return (
     <SettingsPagePending area="organization">
       <OrganizationGeneralPageShell

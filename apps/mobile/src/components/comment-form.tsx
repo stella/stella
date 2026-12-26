@@ -4,6 +4,12 @@ import { Result } from "better-result";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
+import {
+  personQuery,
+  settledDraft,
+  withBody,
+  withPerson,
+} from "@stll/api-contract/comment-draft";
 import type { CommentContent } from "@stll/api-contract/comments";
 import { peopleMatching } from "@stll/api-contract/list-search";
 import { Button } from "@stll/ui/button";
@@ -18,12 +24,6 @@ import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import type { ApiError } from "@/state/api-request";
-import {
-  personQuery,
-  settledDraft,
-  withBody,
-  withPerson,
-} from "@/state/comment-draft";
 import type { CommentPerson } from "@/state/comments";
 
 export type CommentConsequence = {

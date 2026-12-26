@@ -26,12 +26,10 @@ export function UsageShell({
             id="settings.organization.usageDescription"
           />
         }
-        title={
-          <PendingText barClassName="w-32" id="settings.organization.usage" />
-        }
+        page="/settings/organization/usage"
       />
       {children}
-      <div className="mt-6 space-y-6">{plans}</div>
+      <div className="space-y-6">{plans}</div>
     </>
   );
 }

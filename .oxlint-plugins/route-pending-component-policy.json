@@ -75,6 +75,7 @@
   "pendingSafeNamedImports": {
     "@tanstack/react-router": ["useParams", "useSearch"],
     "@/env": ["env"],
+    "@/lib/beta-features": ["betaFeaturesAvailable"],
     "@/lib/redirect": ["isAcceptInvitationRedirect", "normalizeRedirectTo"],
     "@/routes/dev/-visual-metadata": ["resolveVisualName", "visualRegistry"],
     "@/lib/chrome-header-actions": ["ChromeHeaderActions"]

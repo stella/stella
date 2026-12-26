@@ -11,7 +11,7 @@ import type { api } from "@/lib/api";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
 GlobalRegistrator.register({
-  url: "http://localhost:3000/settings/organization/ai",
+  url: "http://localhost:3000/settings/organization/models",
 });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
@@ -44,7 +44,7 @@ const { sessionOptions } = await import("@/lib/auth-query-options");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
-const { Route } = await import("./organization.ai");
+const { Route } = await import("./organization.models");
 const Page = Route.options.component ?? panic("AI settings page is missing");
 
 const USER = {
@@ -174,12 +174,12 @@ const mount = async (
   });
   const page = router.createRoute({
     getParentRoute: () => protectedRoute,
-    path: "/settings/organization/ai",
+    path: "/settings/organization/models",
     component: Page,
   });
   const appRouter = router.createRouter({
     history: router.createMemoryHistory({
-      initialEntries: ["/settings/organization/ai"],
+      initialEntries: ["/settings/organization/models"],
     }),
     isServer: false,
     routeTree: root.addChildren([protectedRoute.addChildren([page])]),

@@ -507,6 +507,7 @@ export const ENUM_COLUMNS = {
   ],
   desktop_runners: ["connection"],
   document_citations: ["entity_feature_gate", "kind", "resolution"],
+  document_comment_mentions: ["entity_feature_gate"],
   document_naming_runs: ["entity_feature_gate"],
   document_processing_runs: ["entity_feature_gate", "kind", "request_source"],
   document_review_findings: ["decision", "flags"],

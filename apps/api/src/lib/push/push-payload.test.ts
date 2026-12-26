@@ -31,6 +31,14 @@ const pointer = (kind: NotificationKind): PushNotificationPointer => ({
   entityType: kind === "announcement" ? null : "entity",
   entityId: kind === "announcement" ? null : "entity-1",
   commentId: null,
+  documentComment:
+    kind === "mention"
+      ? {
+          date: "2026-12-01T09:00:00Z",
+          paraId: "5A3B1C2D",
+          propertyId: "property-1",
+        }
+      : null,
   details: null,
 });
 
@@ -79,6 +87,8 @@ describe("mobile push payload", () => {
         entityType: "entity",
         entityId: "entity-1",
         commentId: null,
+        documentCommentId: "5A3B1C2D@2026-12-01T09:00:00Z",
+        documentPropertyId: "property-1",
       },
     });
     const serialized = JSON.stringify(payload);

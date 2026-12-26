@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { RouteComponent } from "@tanstack/react-router";
 import {
   afterAll,
   afterEach,
@@ -14,6 +15,7 @@ import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
+import { detached } from "@/lib/detached";
 import type { Notification } from "@/lib/notifications/notification-queries";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
@@ -22,9 +24,13 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { RouterProvider } = await import("@tanstack/react-router");
+const { RouterProvider, useNavigate, useSearch } =
+  await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { useExternalSyncEffect } = await import("@stll/ui/effects");
 const { Popover, PopoverTrigger } = await import("@stll/ui/popover");
+const { useInspectorCommandStore } =
+  await import("@/components/inspector/inspector-command-store");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { NotificationPanel } = await import("@/components/notification-bell");
@@ -43,6 +49,7 @@ const {
 
 const DOCUMENT_ID = "019a0000-0000-7000-8000-000000000801";
 const FILE_FIELD_ID = "019a0000-0000-7000-8000-000000000802";
+const FILE_PROPERTY_ID = "019a0000-0000-7000-8000-000000000803";
 const DOCUMENT_NAME = "Lease agreement.pdf";
 // Every character that would end or split a path segment or a query value.
 const RESERVED = "a/b?c&d=e#f %+";
@@ -69,7 +76,7 @@ beforeEach(() => {
             fields: [
               {
                 id: FILE_FIELD_ID,
-                propertyId: "019a0000-0000-7000-8000-000000000803",
+                propertyId: FILE_PROPERTY_ID,
                 content: {
                   type: "file",
                   fileName: DOCUMENT_NAME,
@@ -94,6 +101,7 @@ afterEach(() => {
     minimized: false,
     tabs: [],
   });
+  useInspectorCommandStore.setState(useInspectorCommandStore.getInitialState());
   mock.restore();
 });
 
@@ -101,21 +109,41 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+/** Takes the reveal out of the address once it has it, as the file tree does. */
+const FilesPage = () => {
+  const navigate = useNavigate();
+  const reveal = useSearch({ strict: false, select: (s) => s.reveal });
+  useExternalSyncEffect(() => {
+    if (reveal !== undefined) {
+      detached(
+        navigate({ to: ".", search: {}, replace: true }),
+        "files-page.clear-reveal",
+      );
+    }
+  }, [navigate, reveal]);
+  return null;
+};
+
 type MentionTarget = Pick<Notification, "entityId" | "entityType"> & {
   commentId?: Notification["commentId"];
+  documentComment?: Notification["documentComment"];
+  viewPage?: RouteComponent;
   workspaceId: string;
 };
 
 const showMention = async ({
   commentId = null,
+  documentComment = null,
   entityId,
   entityType,
+  viewPage,
   workspaceId,
 }: MentionTarget) => {
   const mention = {
     id: toSafeId<"notification">("019a0000-0000-7000-8000-000000000804"),
     kind: "mention",
     metadata: { actorName: "Radek Hovorka" },
+    documentComment,
     entityType,
     entityId,
     commentId,
@@ -158,7 +186,7 @@ const showMention = async ({
     defaultOptions: { queries: { retry: false } },
   });
   seedTestMatterTrees(queryClient);
-  const router = await createMatterViewTestRouter("/chat", OpenPanel);
+  const router = await createMatterViewTestRouter("/chat", OpenPanel, viewPage);
   render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -200,6 +228,35 @@ describe("following a mention", () => {
     );
     expect(router.state.location.search).toEqual({ reveal: DOCUMENT_ID });
     expect(onRead.mock.calls).toEqual([[mention]]);
+  });
+
+  test("in a document's comment opens the commented file at that comment", async () => {
+    const { router } = await showMention({
+      documentComment: {
+        date: "2026-12-01T09:00:00Z",
+        paraId: "5A3B1C2D",
+        propertyId: FILE_PROPERTY_ID,
+      },
+      entityId: DOCUMENT_ID,
+      entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+      viewPage: FilesPage,
+      workspaceId: TEST_MATTER_ID,
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Radek Hovorka/u }),
+    );
+
+    await waitFor(() =>
+      expect(
+        useInspectorCommandStore.getState().pendingDocxComment,
+      ).toMatchObject({
+        commentKey: "5A3B1C2D@2026-12-01T09:00:00Z",
+        tabId: FILE_FIELD_ID,
+      }),
+    );
+    expect(router.state.location.search).toEqual({});
+    expect(useInspectorTabsStore.getState().activeId).toBe(FILE_FIELD_ID);
   });
 
   test("a newer route wins while a document mention is resolving", async () => {
