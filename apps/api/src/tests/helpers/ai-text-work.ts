@@ -157,7 +157,7 @@ const paragraphsSchema = v.object({
 });
 
 /** The test's database, fixture and stored files, once its hooks made them. */
-export type ProofWorld = { db: TestDatabase; ids: TestIds; store: FakeS3 };
+type ProofWorld = { db: TestDatabase; ids: TestIds; store: FakeS3 };
 
 type AiTextWorkOptions = {
   world: () => ProofWorld;

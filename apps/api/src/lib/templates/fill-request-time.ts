@@ -55,7 +55,7 @@ export const fillReserveMs = (output: FillOutput, weight: number): number => {
 };
 
 /** What the model work of a fill has of its request. */
-export type FillModelTime = {
+type FillModelTime = {
   /** Ends all of the fill's model work, wherever it runs. */
   operationSignal?: AbortSignal | undefined;
   /** What the member's computer has; a cloud model behind it shares it. */

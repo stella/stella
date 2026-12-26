@@ -365,7 +365,7 @@ export type MemberCallsDeps = CustomerCompletionDeps &
   >;
 
 /** What one call passes to the owner beside its own request. */
-export type MemberCall = {
+type MemberCall = {
   deps: MemberCallsDeps & { session: CompletionSession };
   place: Pick<
     CallCloudOptions,
