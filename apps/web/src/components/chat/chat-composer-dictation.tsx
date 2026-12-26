@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { withCleanup } from "@stll/concurrency/with-cleanup";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { DictateIcon, SquareIcon } from "@stll/ui/icons";
@@ -125,19 +126,24 @@ export const ChatComposerDictation = ({
       }
     };
 
-    const outcome = await acquireAndStartRecording({
-      isStillValid: () => runGeneration === generation.current,
-      onStop: (audio, recorder) => {
-        if (activeSession.current?.recording.recorder !== recorder) {
-          return;
-        }
-        activeSession.current.release(activeSession.current.recording);
-        activeSession.current = null;
-        setPhase("transcribing");
-        detached(transcribe(audio), "chat-composer-dictation.transcribe");
+    const outcome = await withCleanup(
+      async () =>
+        await acquireAndStartRecording({
+          isStillValid: () => runGeneration === generation.current,
+          onStop: (audio, recorder) => {
+            if (activeSession.current?.recording.recorder !== recorder) {
+              return;
+            }
+            activeSession.current.release(activeSession.current.recording);
+            activeSession.current = null;
+            setPhase("transcribing");
+            detached(transcribe(audio), "chat-composer-dictation.transcribe");
+          },
+        }),
+      () => {
+        acquiring.current = false;
       },
-    });
-    acquiring.current = false;
+    );
 
     switch (outcome.type) {
       case "started":

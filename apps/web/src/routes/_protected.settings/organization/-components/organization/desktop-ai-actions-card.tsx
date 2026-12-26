@@ -1,11 +1,8 @@
-import { useId } from "react";
-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
-import { Label } from "@stll/ui/label";
-import { SettingsRow, SettingsSection } from "@stll/ui/settings";
+import { settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -21,6 +18,12 @@ import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
+import {
+  DESKTOP_AI_ACTIONS_ROW_ID,
+  DesktopAIActionsFrame,
+  DesktopAIActionsPending,
+} from "./where-ai-runs-section.pending";
+
 /**
  * Whether AI actions run on a member's connected computer, through the
  * coding-agent subscription signed in there, when it can take them. On for
@@ -28,7 +31,7 @@ import { organizationSettingsOptions } from "@/queries/organization-settings";
  */
 export const DesktopAIActionsCard = () => {
   const t = useTranslations();
-  const switchId = useId();
+  const ids = settingsRowIds(DESKTOP_AI_ACTIONS_ROW_ID);
   const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
@@ -76,37 +79,33 @@ export const DesktopAIActionsCard = () => {
   });
 
   if (settingsView.type === "pending") {
-    return null;
+    return <DesktopAIActionsPending />;
   }
   if (settingsView.type !== "items") {
-    return <QueryViewFeedback view={settingsView} />;
+    return (
+      <DesktopAIActionsFrame
+        notice={<QueryViewFeedback view={settingsView} />}
+      />
+    );
   }
-  const preferred = settingsView.items.desktopAIActions === "preferred";
 
   return (
-    <SettingsSection>
-      <SettingsRow
-        description={t("settings.organization.desktopAIActions.description")}
-        title={
-          <Label className="text-sm font-medium" htmlFor={switchId}>
-            {t("settings.organization.desktopAIActions.title")}
-          </Label>
+    <DesktopAIActionsFrame>
+      <Switch
+        aria-describedby={ids.description}
+        aria-labelledby={ids.label}
+        checked={settingsView.items.desktopAIActions === "preferred"}
+        disabled={!canEdit || mutation.isPending}
+        disabledReason={
+          canEdit
+            ? t("common.saving")
+            : t("settings.organization.desktopAIActions.adminOnly")
         }
-      >
-        <Switch
-          checked={preferred}
-          disabled={!canEdit || mutation.isPending}
-          disabledReason={
-            canEdit
-              ? t("common.saving")
-              : t("settings.organization.desktopAIActions.adminOnly")
-          }
-          id={switchId}
-          onCheckedChange={(checked) =>
-            mutation.mutate(checked ? "preferred" : "off")
-          }
-        />
-      </SettingsRow>
-    </SettingsSection>
+        id={ids.control}
+        onCheckedChange={(checked) =>
+          mutation.mutate(checked ? "preferred" : "off")
+        }
+      />
+    </DesktopAIActionsFrame>
   );
 };

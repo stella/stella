@@ -1398,10 +1398,8 @@
   "webSearch": {
     "settings": {
       "description": "Használja saját webes keresési API-kulcsait, hogy a csevegés az Ön szolgáltatói fiókján keresztül kereshessen a weben és olvashasson oldalakat. Ezek nélkül a csevegés a platform megosztott kulcsait használja, ha elérhetők. Az oldalak olvasása kulcs nélkül is működik; kulcs hozzáadásával magasabb kéréskorlátot kaphat.",
-      "fetchTitle": "Oldalolvasó kulcsa (Jina)",
-      "platformFallback": "A platform megosztott kulcsa van használatban. Saját szolgáltatói fiókja és kvótája használatához adja hozzá a saját kulcsát.",
-      "searchTitle": "Keresőszolgáltató kulcsa (Tavily)",
-      "title": "Webes keresési kulcsok"
+      "fetchDescription": "Weboldalakat olvas a csevegéshez. Kulcs nélkül is működik; a saját kulcs növeli a korlátokat.",
+      "searchDescription": "A weben keres a csevegéshez."
     }
   }
 }

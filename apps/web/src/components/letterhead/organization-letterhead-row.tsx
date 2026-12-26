@@ -4,13 +4,21 @@ import { useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
+import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import { openFilePicker } from "@stll/ui/file-picker";
+import { Trash2Icon } from "@stll/ui/icons";
 
-import { LetterheadSettingsSection } from "@/components/letterhead/letterhead-settings-section";
+import {
+  StyleSetDefaultBadge,
+  StyleSetRow,
+} from "@/components/letterhead/style-set-list.pending";
 import { useLetterheadStatus } from "@/components/letterhead/use-letterhead-status";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
+import type { WebApiRoutes } from "@/lib/api-contract";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { isDocxFile } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -25,15 +33,134 @@ import {
   notifyUserProblem,
 } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
+
+/** The stored letterhead is no longer the one the change was about. */
+const isVersionConflict = (error: unknown): boolean =>
+  APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
 
 type ChangeLetterhead =
   | { type: "upload"; file: File; revision: string }
   | { type: "remove"; revision: string };
 
-export const OrganizationLetterheadCard = () => {
+type LetterheadStatus =
+  WebApiRoutes["organization-settings"]["letterhead"]["get"]["response"][200];
+
+type OrganizationLetterheadRowFrameProps = {
+  status: LetterheadStatus | null;
+  failed: boolean;
+  canEdit: boolean;
+  busy: boolean;
+  retry: () => Promise<void>;
+  onUpload: (file: File, revision: string) => void;
+  onRemove: (revision: string) => void;
+};
+
+/** The letterhead new documents start with: whether one is stored, and its
+ *  actions. */
+export const OrganizationLetterheadRowFrame = ({
+  status,
+  failed,
+  canEdit,
+  busy,
+  retry,
+  onUpload,
+  onRemove,
+}: OrganizationLetterheadRowFrameProps) => {
+  const t = useTranslations();
+  const muted = (text: string) => (
+    <span className="text-muted-foreground text-sm">{text}</span>
+  );
+  const state = () => {
+    if (status === null) {
+      return muted(t("common.loading"));
+    }
+    return status.configured ? (
+      <StyleSetDefaultBadge>{t("styleSets.defaultBadge")}</StyleSetDefaultBadge>
+    ) : (
+      muted(t("common.none"))
+    );
+  };
+  return (
+    <StyleSetRow
+      description={
+        failed ? (
+          <span className="text-destructive text-xs" role="alert">
+            {t("common.somethingWentWrong")}
+          </span>
+        ) : (
+          canEdit && (
+            <span className="text-muted-foreground text-xs">
+              {t("common.letterhead.description")}
+            </span>
+          )
+        )
+      }
+      name={
+        <span className="text-sm font-medium">
+          {t("common.letterhead.title")}
+        </span>
+      }
+      trailing={
+        <div className="flex shrink-0 items-center gap-1 max-sm:ms-auto">
+          {failed ? (
+            <Button
+              onClick={() => detached(retry(), "letterhead.refetch")}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              {t("common.retry")}
+            </Button>
+          ) : (
+            <span role="status">{state()}</span>
+          )}
+          {!failed && status !== null && canEdit && (
+            <>
+              <Button
+                disabled={busy}
+                disabledReason={t("common.loading")}
+                onClick={() =>
+                  openFilePicker({
+                    accept: ".docx",
+                    onPick: ([file]) => onUpload(file, status.revision),
+                  })
+                }
+                size="xs"
+                type="button"
+                variant="ghost"
+              >
+                {status.configured
+                  ? t("common.letterhead.replace")
+                  : t("common.chooseFile")}
+              </Button>
+              {status.configured && (
+                <Button
+                  aria-label={t("common.remove")}
+                  disabled={busy}
+                  disabledReason={t("common.loading")}
+                  onClick={() => onRemove(status.revision)}
+                  size="icon-xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <Trash2Icon />
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      }
+      trailingLine="own"
+    />
+  );
+};
+
+/** The organization's own letterhead: read, uploaded, replaced and removed
+ *  here only. */
+export const OrganizationLetterheadRow = () => {
   const t = useTranslations();
   const { canRead, failed, organizationId, pending, fetching, retry, status } =
     useLetterheadStatus();
@@ -43,7 +170,7 @@ export const OrganizationLetterheadCard = () => {
   const mutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
-      handlerId: "OrganizationLetterheadCard.save",
+      handlerId: "OrganizationLetterheadRow.save",
     },
     mutationFn: resourceMutation({
       mutation: "updateOrganizationLetterhead",
@@ -88,9 +215,15 @@ export const OrganizationLetterheadCard = () => {
         detached(retry(), "organization-letterhead.reread-after-refusal");
       }
       if (change.type === "remove") {
+        // The question was about a letterhead that is no longer the stored
+        // one, so it closes: a retry would only be refused again.
+        if (isVersionConflict(error)) {
+          setRemoveRevision(null);
+          notifyUserError(error, t("common.letterhead.removeFailed"));
+        }
         return;
       }
-      notifyUserError(error, t("errors.actionFailed"), {
+      notifyUserError(error, t("common.letterhead.saveFailed"), {
         description: t("common.letterhead.description"),
       });
     },
@@ -119,7 +252,7 @@ export const OrganizationLetterheadCard = () => {
 
   return (
     <>
-      <LetterheadSettingsSection
+      <OrganizationLetterheadRowFrame
         status={status}
         failed={failed}
         canEdit={canEdit}
@@ -133,13 +266,16 @@ export const OrganizationLetterheadCard = () => {
         confirmation={title}
         confirmLabel={t("common.remove")}
         description={t("common.letterhead.remove")}
-        describeFailure={(error) =>
-          APIError.is(error) &&
-          error.status === 409 &&
-          error.code === "conflict"
+        describeFailure={(error) => {
+          if (isVersionConflict(error)) {
+            return null;
+          }
+          return APIError.is(error) &&
+            error.status === 409 &&
+            error.code === "conflict"
             ? t("styleSets.compose.inUse")
-            : describeUserError(error, t("errors.actionFailed"))
-        }
+            : describeUserError(error, t("common.letterhead.removeFailed"));
+        }}
         inputLabel={t("admin.deleteTypeToConfirm", { name: title })}
         loading={mutation.isPending}
         onConfirm={async () => {

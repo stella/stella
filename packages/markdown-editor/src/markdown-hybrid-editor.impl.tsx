@@ -200,6 +200,8 @@ export type MarkdownHybridEditorProps = {
    */
   allowsImageSource: (src: string | null) => boolean;
   readOnly?: boolean;
+  /** Shown in place of the text while there is none, in the member's language. */
+  placeholder?: string | undefined;
   /**
    * Text to diff against. Setting it puts the editor in diff mode: `markdown`
    * stays the editable document while the baseline's removed and changed blocks
@@ -215,6 +217,34 @@ export type MarkdownHybridEditorProps = {
   onRangeSelection?:
     ((selection: MarkdownSelection | null) => void) | undefined;
   className?: string;
+};
+
+type EditorPlaceholderProps = {
+  model: EditorModel;
+  text: string | undefined;
+};
+
+/** The hint over an empty document, gone with its first character. */
+const EditorPlaceholder = ({ model, text }: EditorPlaceholderProps) => {
+  const [isEmpty, setIsEmpty] = useState(
+    () => model.sourceText.get().value === "",
+  );
+  useExternalSyncEffect(() => {
+    const subscription = createEffect((reader) => {
+      setIsEmpty(model.sourceText.read(reader).value === "");
+    });
+    return () => {
+      subscription.dispose();
+    };
+  }, [model]);
+  if (text === undefined || !isEmpty) {
+    return null;
+  }
+  return (
+    <p className="markdown-editor-placeholder" dir="auto">
+      {text}
+    </p>
+  );
 };
 
 /**
@@ -239,6 +269,7 @@ export const MarkdownHybridEditor = ({
   changeEmission = "debounced",
   allowsImageSource,
   readOnly = false,
+  placeholder,
   baseline,
   findHighlights,
   onActiveHighlight,
@@ -561,11 +592,13 @@ export const MarkdownHybridEditor = ({
       // syntax markers, caret movement, and block layout must not mirror.
       dir="ltr"
       className={cn(
-        "markdown-hybrid-editor min-h-0 flex-1 overflow-y-auto",
+        "markdown-hybrid-editor relative min-h-0 flex-1 overflow-y-auto",
         className,
       )}
       ref={hostRef}
       role="region"
-    />
+    >
+      <EditorPlaceholder model={model} text={placeholder} />
+    </div>
   );
 };

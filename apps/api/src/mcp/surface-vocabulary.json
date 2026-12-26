@@ -759,7 +759,9 @@
     }
   },
   "vocabulary": {
-    "awaitingFirstUse": {},
+    "awaitingFirstUse": {
+      "capabilityNonCalendarDateInputs.contacts.update.body.expectedUpdatedAt": "the contact update that refuses a stale write, which lands next"
+    },
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
