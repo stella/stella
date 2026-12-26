@@ -11,6 +11,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
+import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import type { Role } from "@/lib/auth-client";
 import { defaultInviteRole } from "@/lib/organization/role-assignment.logic";
 import type { MemberInvitation } from "@/routes/_protected.settings/organization/-components/members-invitations";
@@ -104,6 +105,7 @@ const { organizationOptions } = await import("@/lib/organization/queries");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { IntlProvider } = await import("use-intl");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { InviteMemberDialog } = await import("./invite-member-dialog");
@@ -148,6 +150,14 @@ const mount = (actorRole: Role, children: ReactElement) => {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(sessionOptions.queryKey, {
+    session: {
+      ...MEMBER_SESSION.session,
+      activeOrganizationId: USER.activeOrganizationId,
+      userId: USER.id,
+    },
+    user: { ...MEMBER_SESSION.user, id: USER.id },
+  });
   client.setQueryData(roleOptions.queryKey, actorRole);
   return render(
     <QueryClientProvider client={client}>
