@@ -2036,6 +2036,7 @@
   "chat.localRun.approvalScopeUnknown": "It is not known which files this touches or what else it allows.",
   "chat.localRun.backgroundTasks": "{count, plural, one {# background task running} other {# background tasks running}}",
   "chat.localRun.desktopSettingsSteps": "In stella desktop on your computer, open Settings › General › AI subscriptions.",
+  "chat.localRun.errorAccessEnded": "Your access to a matter in this chat or to agents on your computer ended, so the agent stopped. Ask an administrator if you still need it.",
   "chat.localRun.errorActionsUnchecked": "The coding agent on your computer could not check some of its actions, so they did not run. Choose another option under Permissions so it asks you about them, then send this again.",
   "chat.localRun.errorFailed": "The agent on your computer ended this turn without saying why. Try again.",
   "chat.localRun.errorFolderUnavailable": "The folder linked to this chat is not available on your computer. Check it in stella desktop, then send this again.",

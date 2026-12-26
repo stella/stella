@@ -1785,6 +1785,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           recordAuditEvent: async () => undefined,
           dependencies: {
             broadcastSessionEvent: () => undefined,
+            endRunsWithoutAccessSoon: () => undefined,
             broadcastWorkspaceResourceSetUpdated: () => undefined,
             closeSessionConnections: () => undefined,
             revokeWorkspaceSseAccess: async () => undefined,

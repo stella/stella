@@ -124,6 +124,8 @@ export const AI_ERROR_RETRYABLE = {
   // The turn runs when sent again once the member's agents are back.
   local_runner_turned_off: true,
   local_runner_unlinked: true,
+  // Sent again, the turn runs on the matters the member still reaches.
+  local_runner_access_ended: true,
   // The undo finishes in a moment; the turn runs when sent again.
   local_runner_restoring: true,
   // The turn runs when sent again once the linked folder is back.
@@ -170,6 +172,7 @@ export const AI_ERROR_FAILURE_CODE = {
   local_runner_relinked: "provider-error",
   local_runner_turned_off: "provider-error",
   local_runner_unlinked: "provider-error",
+  local_runner_access_ended: "provider-error",
   local_runner_restoring: "provider-error",
   local_runner_folder_unavailable: "provider-error",
   local_runner_no_computer: "provider-error",

@@ -1,4 +1,14 @@
-import { and, asc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  inArray,
+  isNull,
+  not,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
@@ -18,6 +28,7 @@ import type {
   DesktopRunnerDoorbell,
   DesktopRunnerRunBell,
 } from "@/api/lib/desktop-runner/doorbell";
+import { runReachesItsMattersSql } from "@/api/lib/desktop-runner/run-matters";
 import {
   DESKTOP_RUNNER_OPEN_RUN_STATES,
   type DesktopRunnerAccessLoss,
@@ -25,6 +36,7 @@ import {
 import {
   type DesktopRunnerDb,
   endRunnersAccess,
+  endRunsWithoutMatters,
   type RunnerIdentity,
   type RunOwner,
 } from "@/api/lib/desktop-runner/store";
@@ -36,13 +48,20 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 /**
  * A run works on a member's computer only while the member is in the
- * organization, has agents on their computer turned on, and the computer's
- * credential is live. A socket checks this when it opens and on every
- * heartbeat, but the agent works on without a socket, and a computer that is
- * away has none. So the API ends the runs themselves here: every sweep finds
- * the open runs whose access ended, however it ended, and an act that ends it
- * (the member's switch, unlinking the computer) asks for its account at once,
- * after its own transaction committed.
+ * organization, has agents on their computer turned on, the computer's
+ * credential is live, and the member reaches every matter the run holds
+ * (`run-matters.ts`). A socket checks the first three when it opens and on
+ * every heartbeat, and the last whenever it sends a run's start or a token,
+ * but the agent works on without a socket, and a computer that is away has
+ * none. So the API ends the runs themselves here: every sweep finds the open
+ * runs whose access ended, however it ended, and an act that ends it (the
+ * member's switch, unlinking the computer, a matter taken from the member)
+ * asks for it at once, after its own transaction committed
+ * (`access-ended.ts`).
+ *
+ * A lost matter ends the runs that hold it rather than narrowing them: what
+ * the agent was given of the matter is on the computer already. The member's
+ * other runs go on.
  */
 
 const runner = desktopRunners;
@@ -51,6 +70,22 @@ const runs = desktopRunnerRuns;
 const FEATURE_IDS = [
   ...featurePrerequisiteClosure(FEATURE_REGISTRY, DESKTOP_RUNNER_FEATURE_ID),
 ];
+
+/** The open runs of the computer a query reads, those matching `only`. */
+const openRunsOfComputer = (only?: SQL) =>
+  new QueryBuilder()
+    .select({ one: sql`1` })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.userId, runner.userId),
+        eq(runs.organizationId, runner.organizationId),
+        eq(runs.desktopId, runner.desktopId),
+        eq(runs.deviceJkt, runner.deviceJkt),
+        inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+        only,
+      ),
+    );
 
 type ComputersWithOpenRunsOptions = {
   /** Only this account's computers; every account's by default. */
@@ -85,6 +120,10 @@ const computersWithOpenRuns = async (
         featureIds: FEATURE_IDS,
       }),
       key: DESKTOP_KEY_LIVENESS_COLUMNS,
+      /** Whether one of its open runs holds a matter its member lost. */
+      holdsLostMatter: sql<boolean>`${exists(
+        openRunsOfComputer(not(runReachesItsMattersSql())),
+      )}`,
     })
     .from(runner)
     .leftJoin(
@@ -107,20 +146,7 @@ const computersWithOpenRuns = async (
         after === null
           ? undefined
           : sql`(${runner.userId}, ${runner.organizationId}, ${runner.desktopId}, ${runner.deviceJkt}) > (${after.userId}, ${after.organizationId}, ${after.desktopId}::uuid, ${after.deviceJkt})`,
-        exists(
-          new QueryBuilder()
-            .select({ one: sql`1` })
-            .from(runs)
-            .where(
-              and(
-                eq(runs.userId, runner.userId),
-                eq(runs.organizationId, runner.organizationId),
-                eq(runs.desktopId, runner.desktopId),
-                eq(runs.deviceJkt, runner.deviceJkt),
-                inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
-              ),
-            ),
-        ),
+        exists(openRunsOfComputer()),
       ),
     )
     .orderBy(
@@ -194,7 +220,7 @@ export const readOwnersWithoutRunAccess = async (
   const computers = await computersWithOpenRuns(db, { after, limit });
   const owners = new Map<string, RunOwner>();
   for (const computer of computers) {
-    if (accessLossOf(computer, now) !== null) {
+    if (computer.holdsLostMatter || accessLossOf(computer, now) !== null) {
       const { organizationId, userId } = computer;
       owners.set(`${organizationId}:${userId}`, { organizationId, userId });
     }
@@ -204,6 +230,43 @@ export const readOwnersWithoutRunAccess = async (
     next: computers.length < limit ? null : (computers.at(-1) ?? null),
   };
 };
+
+/** Members whose runs one change ends at once; the sweep ends any others. */
+const OWNERS_PER_CHANGE = 100;
+
+/**
+ * The members of one organization with an open run that holds a matter they no
+ * longer reach, for a change that takes a matter from several members. It
+ * reads through the organization's member list, the way in to the runs' index.
+ */
+export const readOwnersWithoutMatters = async (
+  db: Pick<DesktopRunnerDb, "select">,
+  { organizationId }: Pick<RunOwner, "organizationId">,
+): Promise<RunOwner[]> =>
+  (
+    await db
+      .select({ userId: runs.userId })
+      .from(member)
+      .innerJoin(
+        runs,
+        and(
+          eq(runs.userId, member.userId),
+          eq(runs.organizationId, member.organizationId),
+        ),
+      )
+      .where(
+        and(
+          eq(member.organizationId, organizationId),
+          inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+          not(runReachesItsMattersSql()),
+        ),
+      )
+      .groupBy(runs.userId)
+      .limit(OWNERS_PER_CHANGE)
+  ).map((row) => ({
+    organizationId,
+    userId: brandPersistedUserId(row.userId),
+  }));
 
 /** An account links few computers; each round ends the runs of these. */
 const COMPUTERS_PER_ACCOUNT = 100;
@@ -269,7 +332,9 @@ export const endRunsWithoutAccess = async ({
       loss: "computer_unlinked",
       now,
     });
-    return [turnedOff, removed, unlinked];
+    // Last, so a run whose computer lost its access reads why.
+    const withoutMatters = await endRunsWithoutMatters(tx, { owner, now });
+    return [turnedOff, removed, unlinked, withoutMatters];
   });
   for (const { holders, runIds } of ended) {
     for (const runId of runIds) {

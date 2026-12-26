@@ -219,6 +219,23 @@ export const memberReachesMatterSql = (
 ): SQL<boolean> =>
   sql<boolean>`stella_workspace_access(${organizationId}, ${userId}, ${workspaceId}::uuid)`;
 
+/**
+ * Whether one organization member reaches every matter of a stored list now,
+ * none of them being deleted: `memberReachableMatterIds` as a condition on
+ * the row that stores the list, for a statement that must decide and write at
+ * once. `workspaceIds` is a `text[]`; an empty list is always reached.
+ */
+export const memberReachesMattersSql = (
+  { organizationId, userId }: MemberScope,
+  workspaceIds: SQLWrapper,
+): SQL<boolean> => sql<boolean>`NOT EXISTS (
+    SELECT pg_catalog.unnest(${workspaceIds})
+    EXCEPT
+    SELECT a.workspace_id::text
+    FROM stella_authorized_workspace_ids(${organizationId}, ${userId}) a
+    WHERE a.workspace_status <> ${WORKSPACE_STATUS.deleting}
+  )`;
+
 type MemberMatterSetLookup = MemberScope & {
   workspaceIds: readonly string[];
 };
