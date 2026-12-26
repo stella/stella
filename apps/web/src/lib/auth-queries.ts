@@ -278,7 +278,7 @@ export const professionalUseOptions = (userId: string | undefined) =>
   resourceQueryOptions(
     queryOptions({
       retry: BOOT_QUERY_RETRY,
-      queryKey: ["professional-use", userId],
+      queryKey: rootKeys.professionalUse(userId),
       queryFn:
         userId === undefined
           ? skipToken
