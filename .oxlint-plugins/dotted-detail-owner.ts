@@ -71,7 +71,9 @@ export default {
         messages: {
           dotted:
             'A dotted underline means "more here". Words that open a card are ' +
-            "`DottedDetail` (`@stll/ui/dotted-detail`); a citation whose card " +
+            "`DottedDetail` (`@stll/ui/dotted-detail`): the fact a reader " +
+            'decides by stays in the words ("written by AI"), only its ' +
+            "detail waits in the card; a citation whose card " +
             "is the reference peek takes its `DOTTED_DETAIL_RULE_CLASS`; a " +
             "mark on a document's text is `TextMark`. A link or a button that " +
             "leads somewhere takes a solid underline.",
