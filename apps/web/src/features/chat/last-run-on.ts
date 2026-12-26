@@ -45,7 +45,7 @@ const store = async (update: ChatLastRunOnUpdate) =>
               fetch: {
                 // A pick stands also when the page is left right after it.
                 keepalive: true,
-                signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
+                timeoutMs: WRITE_TIMEOUT_MS,
               },
             }),
           ),
