@@ -310,6 +310,8 @@ const OFFLINE_WORKSPACE_FORMAT = JSON.stringify([
   "cargo",
   "--offline",
   "fmt",
+  "--manifest-path",
+  "apps/desktop/src-tauri/Cargo.toml",
   "--all",
   "--check",
 ]);

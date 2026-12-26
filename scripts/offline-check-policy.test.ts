@@ -72,9 +72,11 @@ test("new check invocations cannot bypass the offline preload in nested shell or
 test("native workspace formatting requires offline Cargo", () => {
   const violations = (run: string) =>
     offlineCheckViolations(enumerateOfflineChecks(workflow(run)), []);
-  expect(violations("cargo --offline fmt --all --check")).toEqual([]);
-  expect(violations("cargo fmt --all --check")).toHaveLength(1);
-  expect(violations("cargo --offline run --all --check")).toHaveLength(1);
+  const args =
+    "--manifest-path apps/desktop/src-tauri/Cargo.toml --all --check";
+  expect(violations(`cargo --offline fmt ${args}`)).toEqual([]);
+  expect(violations(`cargo fmt ${args}`)).toHaveLength(1);
+  expect(violations(`cargo --offline run ${args}`)).toHaveLength(1);
 });
 
 test("protected caller census covers manifests, turbo commands, workflows, and test spawns", () => {
