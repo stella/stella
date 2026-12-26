@@ -144,7 +144,7 @@
     "elsewhereReview": "Prüfen Sie die vorgeschlagenen Änderungen im Dokumenteditor. Kehren Sie dann hierher zurück und aktualisieren Sie den Chat.",
     "elsewhereSecret": "Dieser Schritt braucht einen Schlüssel. Aus Sicherheitsgründen werden Schlüssel in stella auf Ihrem Computer hinzugefügt, nicht in der App.",
     "elsewhereUnreadable": "Die App konnte den nächsten Schritt nicht laden. Aktualisieren Sie den Chat oder öffnen Sie ihn im Web.",
-    "emptyTitle": "Noch keine Konversationen",
+    "emptyDescription": "Fragen Sie zu Ihren Akten und Dokumenten, und kommen Sie später auf jede Antwort zurück.",
     "failure": {
       "aiDeadlineExceeded": "Die KI hat nicht rechtzeitig geantwortet. Bitte versuchen Sie es gleich noch einmal.",
       "aiOutputInvalid": "Die KI-Antwort hatte ein unerwartetes Format. Versuchen Sie es erneut.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "Unbenannte Datei"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Was ändert das neue Urteil für Vermieter?",
+      "notice": "Wie lang ist die Kündigungsfrist im Mietvertrag?",
+      "reply": "Entwirf eine Antwort an die Gegenseite"
+    },
+    "example": "Beispiel"
+  },
   "header": {
     "search": "Suchen"
   },
@@ -1069,8 +1077,7 @@
     "create": "Erstellen",
     "createFailed": "Die Akte konnte nicht erstellt werden. Versuchen Sie es erneut.",
     "duplicatesFailed": "Akten mit ähnlichem Namen konnten nicht geprüft werden.",
-    "emptyDescription": "Ihre zuletzt bearbeiteten Akten erscheinen hier.",
-    "emptyTitle": "Noch keine Akten",
+    "emptyDescription": "Alles zu einem Fall an einem Ort: Dokumente, Fristen, Zeiten und Rechnungen.",
     "findClient": "Kontakt suchen oder hinzufügen",
     "groupBy": "Gruppieren nach",
     "loadFailed": "Ihre Akten konnten nicht geladen werden.",
@@ -1458,7 +1465,6 @@
     },
     "dueOn": "fällig {day}",
     "dueTitle": "Fällig",
-    "emptyDescription": "Hier erscheinen offene Aufgaben, die Ihnen zugewiesen sind.",
     "emptyFilteredDescription": "Aufgaben, die zu diesem Filter passen, erscheinen hier.",
     "emptyFilteredTitle": "Keine Aufgaben",
     "emptyTitle": "Keine offenen Aufgaben",

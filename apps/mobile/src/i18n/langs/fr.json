@@ -144,7 +144,7 @@
     "elsewhereReview": "Vérifiez les modifications proposées dans l’éditeur de documents. Revenez ensuite ici et actualisez la conversation.",
     "elsewhereSecret": "Cette étape nécessite une clé. Par sécurité, les clés s’ajoutent dans stella sur votre ordinateur, pas dans l’app.",
     "elsewhereUnreadable": "L’application n’a pas pu charger l’étape suivante. Actualisez la conversation ou ouvrez-la sur le Web pour continuer.",
-    "emptyTitle": "Aucune conversation",
+    "emptyDescription": "Posez vos questions sur vos dossiers et documents, et revenez plus tard à chaque réponse.",
     "failure": {
       "aiDeadlineExceeded": "L’IA n’a pas répondu à temps. Réessayez dans un instant.",
       "aiOutputInvalid": "La réponse de l’IA avait un format inattendu. Réessayez.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "Fichier sans nom"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Que change le nouveau jugement pour les bailleurs ?",
+      "notice": "Quel est le délai de préavis prévu par le bail ?",
+      "reply": "Rédige une réponse à l’avocat de la partie adverse"
+    },
+    "example": "Exemple"
+  },
   "header": {
     "search": "Rechercher"
   },
@@ -1069,8 +1077,7 @@
     "create": "Créer",
     "createFailed": "Le dossier n’a pas pu être créé. Réessayez.",
     "duplicatesFailed": "Les dossiers au nom similaire n’ont pas pu être vérifiés.",
-    "emptyDescription": "Vos dossiers récents apparaîtront ici.",
-    "emptyTitle": "Aucun dossier pour le moment",
+    "emptyDescription": "Tout ce qui concerne l’affaire d’un client au même endroit : documents, échéances, temps et factures.",
     "findClient": "Rechercher ou ajouter un contact",
     "groupBy": "Regrouper par ",
     "loadFailed": "Impossible de charger vos dossiers.",
@@ -1458,7 +1465,6 @@
     },
     "dueOn": "échéance {day}",
     "dueTitle": "Échéance",
-    "emptyDescription": "Les tâches ouvertes qui vous sont attribuées apparaîtront ici.",
     "emptyFilteredDescription": "Les tâches correspondant à ce filtre apparaîtront ici.",
     "emptyFilteredTitle": "Aucune tâche",
     "emptyTitle": "Aucune tâche en cours",

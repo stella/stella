@@ -144,7 +144,7 @@
     "elsewhereReview": "Vaadake pakutud muudatused dokumendiredaktoris üle. Seejärel tulge siia tagasi ja värskendage vestlust.",
     "elsewhereSecret": "See samm vajab võtit. Turvalisuse huvides lisatakse võtmed arvutis rakenduses stella, mitte mobiilirakenduses.",
     "elsewhereUnreadable": "Rakendus ei saanud järgmist sammu laadida. Jätkamiseks värskendage vestlust või avage see veebis.",
-    "emptyTitle": "Vestlusi pole veel",
+    "emptyDescription": "Küsige oma toimikute ja dokumentide kohta ning tulge iga vastuse juurde hiljem tagasi.",
     "failure": {
       "aiDeadlineExceeded": "AI ei vastanud õigeaegselt. Proovi hetke pärast uuesti.",
       "aiOutputInvalid": "Tehisintellekti vastus oli ootamatus vormingus. Proovige uuesti.",
@@ -791,6 +791,14 @@
     },
     "unnamed": "Nimetu fail"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Mida muudab uus kohtuotsus üürileandjate jaoks?",
+      "notice": "Kui pikk on üürilepingu etteteatamistähtaeg?",
+      "reply": "Koosta vastus teise poole advokaadile"
+    },
+    "example": "Näide"
+  },
   "header": {
     "search": "Otsing"
   },
@@ -1069,8 +1077,7 @@
     "create": "Loo",
     "createFailed": "Toimikut ei õnnestunud luua. Proovige uuesti.",
     "duplicatesFailed": "Sarnase nimega toimikuid ei õnnestunud kontrollida.",
-    "emptyDescription": "Teie hiljutised toimikud ilmuvad siia.",
-    "emptyTitle": "Toimikuid veel pole",
+    "emptyDescription": "Kõik ühe kliendi juhtumi kohta ühes kohas: dokumendid, tähtajad, aeg ja arved.",
     "findClient": "Otsi või lisa kontakt",
     "groupBy": "Rühmita",
     "loadFailed": "Teie toimikuid ei õnnestunud laadida.",
@@ -1458,7 +1465,6 @@
     },
     "dueOn": "tähtaeg {day}",
     "dueTitle": "Tähtaeg",
-    "emptyDescription": "Siin kuvatakse teile määratud avatud ülesanded.",
     "emptyFilteredDescription": "Sellele filtrile vastavad ülesanded kuvatakse siin.",
     "emptyFilteredTitle": "Ülesandeid pole",
     "emptyTitle": "Avatud ülesandeid pole",

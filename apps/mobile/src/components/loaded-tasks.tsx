@@ -1,5 +1,6 @@
 import { use } from "react";
 
+import { useRouter } from "expo-router";
 import { Platform, RefreshControl, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTimeZone, useTranslations } from "use-intl";
@@ -13,7 +14,7 @@ import { Text } from "@stll/ui/text";
 import { EmptyCard } from "@/components/empty-state-screen";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
-import { RoleFailureNotice } from "@/components/role";
+import { RoleFailureNotice, useCan } from "@/components/role";
 import { listContentStyle } from "@/components/screen-content";
 import { TaskRow } from "@/components/task-row";
 import { TasksFilter } from "@/components/tasks-view";
@@ -76,12 +77,7 @@ export const LoadedTasks = ({
         title={t("loadFailed")}
       />
     ) : (
-      <EmptyCard
-        description={
-          mineOpen ? t("emptyDescription") : t("emptyFilteredDescription")
-        }
-        title={mineOpen ? t("emptyTitle") : t("emptyFilteredTitle")}
-      />
+      <NoTasks mineOpen={mineOpen} query={query.trim()} />
     );
 
   const footer = (() => {
@@ -210,6 +206,43 @@ export const LoadedTasks = ({
       sections={sections}
       stickySectionHeadersEnabled={false}
     />
+  );
+};
+
+/** Nothing left to do, or nothing that matches the filter or the search. */
+const NoTasks = ({ mineOpen, query }: { mineOpen: boolean; query: string }) => {
+  const t = useTranslations("tasks");
+  const search = useTranslations("search");
+  const router = useRouter();
+  const canAdd = useCan({ entity: ["create"] });
+  if (query !== "") {
+    return (
+      <EmptyCard
+        description={search("noResults", { query })}
+        title={search("noResultsTitle")}
+      />
+    );
+  }
+  if (!mineOpen) {
+    return (
+      <EmptyCard
+        description={t("emptyFilteredDescription")}
+        title={t("emptyFilteredTitle")}
+      />
+    );
+  }
+  return (
+    <EmptyCard title={t("emptyTitle")}>
+      {canAdd ? (
+        <Button
+          onPress={() => {
+            router.push("/task/new");
+          }}
+        >
+          {t("newTask")}
+        </Button>
+      ) : null}
+    </EmptyCard>
   );
 };
 
