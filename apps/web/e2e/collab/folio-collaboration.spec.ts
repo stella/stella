@@ -27,7 +27,7 @@ import {
   readEntity,
 } from "../helpers/docx";
 import { readOrganizationSession, test } from "../helpers/member-test";
-import { apiError, respond } from "../helpers/route-mock";
+import { apiError, relay, respond } from "../helpers/route-mock";
 import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
@@ -482,7 +482,7 @@ test.describe("lockless DOCX collaboration", () => {
       const previousVersions = await readDocumentVersionIds(request, entity);
       // Lose the first response after a real commit. Only the user's retry
       // should send a second POST, using the original publication identity.
-      const committed: v.InferOutput<typeof publicationReceipt>[] = [];
+      const receipts: v.InferOutput<typeof publicationReceipt>[] = [];
       let attempts = 0;
       await page.route(
         "**/folio-collab-rooms/publish-version",
@@ -492,16 +492,19 @@ test.describe("lockless DOCX collaboration", () => {
             return;
           }
           attempts += 1;
-          if (attempts > 1) {
-            await route.continue();
-            return;
-          }
+          const isRetry = attempts > 1;
           const response = await route.fetch({
             timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
           });
           try {
             expect(response.ok()).toBe(true);
-            committed.push(v.parse(publicationReceipt, await response.json()));
+            // Read here: the page leaves once it has the reply, and the
+            // browser then drops the body.
+            receipts.push(v.parse(publicationReceipt, await response.json()));
+            if (isRetry) {
+              await relay(route, response);
+              return;
+            }
             await respond(
               route,
               apiError(503, { message: "Publication response interrupted" }),
@@ -534,9 +537,9 @@ test.describe("lockless DOCX collaboration", () => {
       expect(attempts).toBe(1);
       const replay = await publish();
       expect(replay.ok()).toBe(true);
-      const receipt = v.parse(publicationReceipt, await replay.json());
+      const receipt = receipts.at(-1) ?? panic("The retry got no receipt");
       expect(receipt.idempotent).toBe(true);
-      expect(committed).toEqual([{ ...receipt, idempotent: false }]);
+      expect(receipts).toEqual([{ ...receipt, idempotent: false }, receipt]);
       await returnToDocument(convergedText);
       expect(attempts).toBe(2);
       expect(await readDocumentVersionIds(request, entity)).toEqual([
