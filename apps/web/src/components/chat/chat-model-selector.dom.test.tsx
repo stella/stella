@@ -33,6 +33,14 @@ const { ChatComposerChips } =
   await import("@/components/chat/chat-model-selector");
 const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const desktopBridge = await import("@/lib/desktop-bridge");
+const { citationCheckSettings } =
+  await import("@/__fixtures__/citation-check-settings");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { CALLER_FEATURE } =
+  await import("@/lib/organization/feature-access/surfaces");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -47,6 +55,16 @@ type LocalRunnersResponse =
   WebApiRoutes["chat"]["local-runners"]["get"]["response"][200];
 
 const ORGANIZATION_ID = "org-local-run";
+const MEMBER = {
+  activeOrganizationId: ORGANIZATION_ID,
+  email: "member@example.test",
+  id: "user-local-run",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
 const LOCAL_TARGET = {
   kind: "local",
   harness: "codex",
@@ -127,11 +145,14 @@ const renderChips = (
   ],
   {
     disabled = false,
+    localAgents = "enabled",
     offers = "choice",
     state = { type: "ready" },
   }: {
     /** The chat is not ready for a pick yet. */
     disabled?: boolean;
+    /** Whether the member may run turns on a computer. */
+    localAgents?: "enabled" | "hidden";
     /** `cloud_only`: a chat about a file only stella's models can work on. */
     offers?: "choice" | "cloud_only";
     state?: StoredChoiceState;
@@ -140,6 +161,19 @@ const renderChips = (
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  queryClient.setQueryData(
+    organizationSettingsOptions({
+      organizationId: ORGANIZATION_ID,
+      userId: MEMBER.id,
+    }).queryKey,
+    {
+      ...citationCheckSettings("hidden"),
+      declaredFeatureIds: [CALLER_FEATURE.localAgents.id],
+      capabilities: {
+        [CALLER_FEATURE.localAgents.id]: { status: localAgents },
+      },
+    },
+  );
   if (readiness !== "unreadable") {
     queryClient.setQueryData(
       localRunnersOptions(ORGANIZATION_ID).queryKey,
@@ -189,7 +223,9 @@ const renderChips = (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <Composer />
+          <AuthenticatedUserProvider user={MEMBER}>
+            <Composer />
+          </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -272,6 +308,56 @@ test.each([
     expect(screen.queryByRole("button", { name: CLOUD_PLACE })).toBeNull();
     expect(screen.queryByText(/Your computer/u)).toBeNull();
     expect(screen.queryByText(messages.chat.runOn.checkFailed)).toBeNull();
+  },
+);
+
+/** Counts the reads of the member's computers; each answers `READINESS`. */
+const countRunnerReads = () => {
+  const served = globalThis.fetch;
+  const reads: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(new Request(input, init).url);
+      if (!pathname.endsWith("/chat/local-runners")) {
+        return await served(input, init);
+      }
+      reads.push(pathname);
+      return Response.json(READINESS);
+    },
+    { preconnect: () => undefined },
+  );
+  return {
+    reads,
+    restore: () => {
+      globalThis.fetch = served;
+    },
+  };
+};
+
+test.each([
+  ["enabled", 1],
+  ["hidden", 0],
+] as const)(
+  "a chat that only stella's models can work on reads the member's computers only for one who may use them: %s",
+  async (localAgents, expected) => {
+    const { reads, restore } = countRunnerReads();
+    try {
+      renderChips(null, "unreadable", [CLOUD_MODEL], {
+        localAgents,
+        offers: "cloud_only",
+      });
+      expect(
+        await screen.findByRole("button", { name: AUTO_LABEL }),
+      ).toBeTruthy();
+      if (localAgents === "enabled") {
+        expect(await screen.findByText(CLOUD_PLACE)).toBeTruthy();
+      } else {
+        expect(screen.queryByText(CLOUD_PLACE)).toBeNull();
+      }
+      expect(reads).toHaveLength(expected);
+    } finally {
+      restore();
+    }
   },
 );
 

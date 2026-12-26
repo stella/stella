@@ -56,6 +56,8 @@ import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useChatAnonymized } from "@/lib/chat-anonymized-store";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
+import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
+import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 
 type ChatModelSelectorProps = {
@@ -170,9 +172,18 @@ const CloudOnlyPlace = ({
   activeOrganizationId: string;
 }) => {
   const t = useTranslations();
+  // This chat runs on no computer, so the member's computers are read only
+  // for one who may use them.
+  const mayRunOnComputer = useCallerFeatureEnabled(CALLER_FEATURE.localAgents);
   const runnersView = queryView(
-    useQuery(localRunnersOptions(activeOrganizationId)),
+    useQuery({
+      ...localRunnersOptions(activeOrganizationId),
+      enabled: mayRunOnComputer,
+    }),
   );
+  if (!mayRunOnComputer) {
+    return null;
+  }
   // A failed read proves nothing about the member's computers, and where this
   // chat runs is certain either way.
   if (
