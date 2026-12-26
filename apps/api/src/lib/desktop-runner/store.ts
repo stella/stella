@@ -3403,6 +3403,7 @@ export const readChatRunSession = async (
         eq(lostRuns.chatThreadId, runs.chatThreadId),
         eq(lostRuns.desktopId, runs.desktopId),
         eq(lostRuns.harness, runs.harness),
+        sql`${lostRuns.linkedFolderId} IS NOT DISTINCT FROM ${runs.linkedFolderId}`,
         isNotNull(lostRuns.harnessSessionLost),
         sql`(${lostRuns.createdAt}, ${lostRuns.runId}) > (select r.created_at, r.run_id from desktop_runner_runs r where r.run_id = ${runs.runId})`,
       ),

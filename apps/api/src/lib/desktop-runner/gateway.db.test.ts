@@ -5342,6 +5342,49 @@ describe("chat turns on a computer", () => {
       });
     });
 
+    test("a session lost in another folder does not keep an earlier one from being forked", async () => {
+      await whileForking(async () => {
+        const { chatThreadId, firstTurnId } = await answeredThread(
+          "codex-session-this-folder",
+        );
+        const secondTurnId = await startTurn(chatThreadId);
+        expect(
+          await runTurn(
+            chatThreadId,
+            secondTurnId,
+            "codex-session-this-folder",
+          ),
+        ).toBe("codex-session-this-folder");
+        const elsewhereTurnId = await startTurn(chatThreadId);
+        await failedRunTurn(
+          chatThreadId,
+          elsewhereTurnId,
+          async () => [],
+          "failed",
+          { id: null, lost: "session_not_saved" },
+        );
+        // As if the chat had worked in another folder for that one turn.
+        await db
+          .update(desktopRunnerRuns)
+          .set({ linkedFolderId: Bun.randomUUIDv7() })
+          .where(eq(desktopRunnerRuns.chatTurnId, elsewhereTurnId));
+
+        // Back in the first folder, with its second message edited.
+        const edited = await replayFrom(
+          chatThreadId,
+          await askedBy(secondTurnId),
+          "Work on the other matter",
+        );
+        expect(
+          await runTurnStart(chatThreadId, edited, "codex-session-forked-back"),
+        ).toEqual({
+          sessionId: "codex-session-this-folder",
+          forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
+        });
+      });
+    });
+
     test("a run that never reached its prompt does not hide the session before it", async () => {
       const { chatThreadId } = await answeredThread("codex-session-kept");
       const secondTurnId = await startTurn(chatThreadId);
