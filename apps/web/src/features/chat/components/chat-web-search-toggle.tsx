@@ -7,16 +7,14 @@ import { GlobeIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
+import { writeChatWebSearch } from "@/features/chat/chat-web-search-write";
 import {
   invalidateChatThread,
   matchesChatThread,
 } from "@/features/chat/queries";
-import { api } from "@/lib/api";
 import { useChatWebSearchPreferenceStore } from "@/lib/chat-web-search-store";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { toSafeId } from "@/lib/safe-id";
 
 import { restoreChatWebSearchQuerySnapshots } from "./chat-web-search-toggle.logic";
 
@@ -68,20 +66,8 @@ export const useSetChatWebSearch = (
     scope: {
       id: `chat-web-search-toggle:${threadRef.scope}:${threadRef.threadId}`,
     },
-    mutationFn: async (nextEnabled: boolean) => {
-      const response = await api.chat
-        .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
-        .patch(
-          { webSearchEnabled: nextEnabled },
-          {
-            query:
-              threadRef.scope === "workspace"
-                ? { workspaceId: toSafeId<"workspace">(threadRef.workspaceId) }
-                : {},
-          },
-        );
-      return unwrapApiResponse(response);
-    },
+    mutationFn: async (nextEnabled: boolean) =>
+      await writeChatWebSearch(threadRef, nextEnabled),
     onMutate: async (nextEnabled) => {
       // Flipping them here turns the icon on/off instantly and smoothly
       // instead of snapping only once the PATCH round-trips.
