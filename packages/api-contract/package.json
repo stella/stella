@@ -367,6 +367,7 @@
     "./user-file-url": "./src/user-file-url.ts",
     "./storage-link": "./src/storage-link.ts",
     "./s3-addressing": "./src/s3-addressing.ts",
+    "./inbox": "./src/inbox.ts",
     "./signals": "./src/signals.ts",
     "./spot": "./src/spot.ts",
     "./sse-heartbeat": "./src/sse-heartbeat.ts",

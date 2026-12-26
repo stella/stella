@@ -94,6 +94,7 @@ export * from "./schema/action-costs";
 export * from "./schema/workflow";
 export * from "./schema/matter-deadlines";
 export * from "./schema/signals";
+export * from "./schema/inbox";
 export * from "./schema/notifications";
 export * from "./schema/push-devices";
 export * from "./schema/security-email-log";

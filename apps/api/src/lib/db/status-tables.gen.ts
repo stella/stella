@@ -562,6 +562,7 @@ export const ENUM_COLUMNS = {
   folio_collab_room_tokens: ["entity_feature_gate"],
   folio_collab_rooms: ["entity_feature_gate"],
   usage_provider_webhook_events: ["result"],
+  inbox_item_marks: ["entity_feature_gate"],
   invoice_advance_deductions: ["vat_treatment"],
   invoice_lines: ["billing_purpose", "source", "vat_treatment"],
   invoice_payments: ["method", "origin"],

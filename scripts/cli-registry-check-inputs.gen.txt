@@ -130,6 +130,9 @@ apps/api/src/lib/s3/credential-guard.ts
 apps/api/src/lib/s3/credentials.ts
 apps/api/src/lib/s3/multipart-sink.ts
 apps/api/src/lib/signals/emit.ts
+apps/api/src/lib/signals/inbox/items.ts
+apps/api/src/lib/signals/inbox/marks.ts
+apps/api/src/lib/signals/inbox/read.ts
 apps/api/src/lib/signals/proofs/may-create-signal-request.ts
 apps/api/src/lib/signals/proofs/signal-visible-to.ts
 apps/api/src/lib/signals/read.ts

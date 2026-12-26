@@ -203,6 +203,7 @@ const DOMAIN_SCOPE: Record<string, string> = {
   // transcript back as a new document, like a translation run.
   "recording-transcriptions": "stella:matters_write",
   signals: "stella:matters_write",
+  inbox: "stella:matters_write",
   // Now carries invoice create/delete/transition capabilities, not just the
   // read tool, so it reuses the billing write bucket.
   invoices: "stella:billing_write",

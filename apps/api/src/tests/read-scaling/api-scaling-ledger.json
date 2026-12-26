@@ -5220,6 +5220,18 @@
       }
     },
     {
+      "id": "PUT /v1/inbox/later",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/inbox/seen",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PUT /v1/invoices/:workspaceId",
       "reason": {
         "type": "awaits-write-harness"

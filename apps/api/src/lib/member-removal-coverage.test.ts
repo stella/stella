@@ -631,6 +631,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "document_comment_mentions.author_id":
     "Retained attribution or request history; this column grants no matter membership.",
+  "inbox_item_marks.user_id":
+    "Whose Inbox a mark is about; the row policy also requires present access to the matter.",
+  "inbox_item_marks.passed_on_to":
+    "Whom an item was passed on to; reading it also requires present access to the matter.",
   "comment_mentions.user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "comments.author_id":

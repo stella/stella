@@ -1,0 +1,641 @@
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { eq, inArray } from "drizzle-orm";
+import fc from "fast-check";
+
+import {
+  INBOX_DAYS_AHEAD,
+  INBOX_ITEM_TYPE,
+  INBOX_LIST,
+} from "@stll/api-contract/inbox";
+import { SIGNAL_KIND } from "@stll/api-contract/signals";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { assertProperty } from "@stll/property-testing";
+import { Temporal } from "@stll/time";
+
+import { user } from "@/api/db/auth-schema";
+import { workspaces } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  markInboxItemSeen,
+  putInboxItemOff,
+} from "@/api/lib/signals/inbox/marks";
+import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import {
+  FIRM_PEOPLE,
+  hearingEvidence,
+  requestEvidence,
+  seedInboxFirm,
+  unacknowledgedEvidence,
+} from "@/api/tests/helpers/inbox-firm";
+import type { FirmPerson } from "@/api/tests/helpers/inbox-firm";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+
+// timeout: the property seeds a firm for each run and reads every person's list on several days
+setDefaultTimeout(180_000);
+const databaseUrl = process.env["DATABASE_URL"];
+const runPostgres = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+const TODAY = "2026-12-28";
+const inDays = (days: number, from = TODAY) =>
+  Temporal.PlainDate.from(from).add({ days }).toString();
+const ids = (items: readonly { id: string }[]) => items.map(({ id }) => id);
+
+if (!databaseUrl || !runPostgres) {
+  describe.skip("inbox items (postgres)", () => {
+    test("requires Postgres test gate and database URL", () => {
+      expect(runPostgres && Boolean(databaseUrl)).toBe(false);
+    });
+  });
+} else {
+  describe("inbox items (postgres)", () => {
+    const { db, cleanUp } = openGatedTestDatabase(databaseUrl, {
+      max: 2,
+    });
+    const organizationIds: SafeId<"organization">[] = [];
+    const userIds: SafeId<"user">[] = [];
+    const newFirm = async () => {
+      const firm = await seedInboxFirm(db);
+      organizationIds.push(firm.organizationId);
+      userIds.push(...Object.values(firm.people));
+      return firm;
+    };
+    cleanUp(async () => {
+      if (organizationIds.length > 0) {
+        await deleteOrganizationsForTest(db, organizationIds);
+        await db.delete(user).where(inArray(user.id, userIds));
+      }
+    });
+
+    const { NEEDS_YOU, LATER, WITH_OTHERS, DONE } = INBOX_LIST;
+
+    test("the list holds the reader's own late, present and near work in that order", async () => {
+      const firm = await newFirm();
+      const lease = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice", "bob"],
+      });
+      const mine = { matter: lease, people: ["alice"] as const };
+      const near = await firm.task({ ...mine, due: inDays(3) });
+      const late = await firm.task({ ...mine, due: inDays(-1) });
+      const today = await firm.task({ ...mine, due: TODAY });
+      // The hard deadline counts, also where the working date is missing.
+      const deadline = await firm.task({
+        matter: lease,
+        owner: "alice",
+        deadline: inDays(5),
+      });
+      await firm.task({ ...mine, due: inDays(INBOX_DAYS_AHEAD + 1) });
+      await firm.task({ ...mine, due: inDays(-1), status: "done" });
+      await firm.task({ matter: lease, people: ["bob"], due: TODAY });
+
+      const items = await firm.inbox("alice", NEEDS_YOU, TODAY);
+      expect(items.map(({ id, group, reason }) => [id, group, reason])).toEqual(
+        [
+          [late, "overdue", "yours"],
+          [today, "today", "yours"],
+          [near, "next-days", "yours"],
+          [deadline, "next-days", "yours"],
+        ],
+      );
+      expect(await firm.counts("alice", TODAY)).toEqual({
+        needsYou: 4,
+        later: 0,
+        withOthers: 0,
+      });
+    });
+
+    test("work whose only holder lost the matter goes to the matter's people", async () => {
+      const firm = await newFirm();
+      const lease = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice", "bob"],
+      });
+      const task = await firm.task({
+        matter: lease,
+        people: ["bob"],
+        due: TODAY,
+      });
+      expect(await firm.inbox("alice", NEEDS_YOU, TODAY)).toEqual([]);
+
+      await firm.leaveMatter("bob", lease);
+
+      const [item] = await firm.inbox("alice", NEEDS_YOU, TODAY);
+      expect(item).toMatchObject({ id: task, reason: "nobodys" });
+      expect(await firm.inbox("bob", NEEDS_YOU, TODAY)).toEqual([]);
+      // Not everyone who could open it: the matter still has its people.
+      expect(await firm.inbox("petra", NEEDS_YOU, TODAY)).toEqual([]);
+    });
+
+    test("work put off returns on its own day at the latest", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Northwind share purchase",
+        assigned: ["alice"],
+      });
+      const task = await firm.task({
+        matter,
+        people: ["alice"],
+        due: inDays(2),
+      });
+      await firm.mark({
+        by: "alice",
+        item: { task, matter },
+        laterUntil: inDays(30),
+      });
+      expect(ids(await firm.inbox("alice", NEEDS_YOU, TODAY))).toEqual([]);
+      expect(ids(await firm.inbox("alice", LATER, TODAY))).toEqual([task]);
+      expect(ids(await firm.inbox("alice", NEEDS_YOU, inDays(1)))).toEqual([]);
+      expect(ids(await firm.inbox("alice", NEEDS_YOU, inDays(2)))).toEqual([
+        task,
+      ]);
+    });
+
+    test("a hearing waits for each of the matter's people until they have seen it", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Orchard Mills v. Tallis",
+        assigned: ["alice", "bob"],
+      });
+      const signal = await firm.signal({
+        matter,
+        evidence: hearingEvidence("2027-01-05T08:30:00.000Z"),
+      });
+      await firm.mark({ by: "alice", item: { signal, matter }, seen: true });
+      expect(await firm.inbox("alice", NEEDS_YOU, TODAY)).toEqual([]);
+      expect(ids(await firm.inbox("bob", NEEDS_YOU, TODAY))).toEqual([signal]);
+    });
+
+    test("a request belongs to the person asked, and to the asker as waiting", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice", "bob", "petra"],
+      });
+      const signal = await firm.signal({
+        matter,
+        evidence: requestEvidence("Is the cap still there?"),
+        assignee: "bob",
+        createdBy: "alice",
+      });
+      expect(await firm.inbox("bob", NEEDS_YOU, TODAY)).toMatchObject([
+        { id: signal, reason: "yours", askedBy: firm.names.alice },
+      ]);
+      expect(await firm.inbox("petra", NEEDS_YOU, TODAY)).toEqual([]);
+      expect(await firm.inbox("alice", NEEDS_YOU, TODAY)).toEqual([]);
+      expect(await firm.inbox("alice", WITH_OTHERS, TODAY)).toMatchObject([
+        { id: signal, with: firm.names.bob },
+      ]);
+    });
+
+    test("a warning about a task is never a second row", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Orchard Mills v. Tallis",
+        assigned: ["alice"],
+      });
+      const task = await firm.task({
+        matter,
+        owner: "alice",
+        deadline: inDays(2),
+      });
+      await firm.signal({
+        matter,
+        evidence: {
+          kind: SIGNAL_KIND.WORK_DEADLINE_AT_RISK,
+          obligationEntityId: task,
+          ownerUserId: firm.people.alice,
+          hardDeadlineDate: inDays(2),
+          workingTargetDate: null,
+          daysUntilDeadline: 2,
+          obligationStatus: "active",
+        },
+      });
+      expect(ids(await firm.inbox("alice", NEEDS_YOU, TODAY))).toEqual([task]);
+    });
+
+    test("work passed on without a date is on the colleague's list, and with others until done", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice", "bob"],
+      });
+      const task = await firm.task({ matter, people: ["bob"] });
+      await firm.mark({
+        by: "alice",
+        item: { task, matter },
+        passedOnTo: "bob",
+      });
+      expect(await firm.inbox("bob", NEEDS_YOU, TODAY)).toMatchObject([
+        { id: task, reason: "passed-on", passedOnBy: firm.names.alice },
+      ]);
+      expect(await firm.inbox("alice", WITH_OTHERS, TODAY)).toMatchObject([
+        { id: task, with: firm.names.bob },
+      ]);
+      expect(await firm.counts("alice", TODAY)).toEqual({
+        needsYou: 0,
+        later: 0,
+        withOthers: 1,
+      });
+      expect(await firm.inbox("bob", DONE, TODAY)).toEqual([]);
+
+      await firm.finish(task);
+      for (const person of ["alice", "bob"] as const) {
+        expect(await firm.inbox(person, WITH_OTHERS, TODAY)).toEqual([]);
+        expect(await firm.inbox(person, DONE, TODAY)).toMatchObject([
+          { id: task, outcome: "done" },
+        ]);
+      }
+    });
+
+    test("an open task keeps its deadline when its obligation is closed", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Orchard Mills v. Tallis",
+        assigned: ["alice"],
+      });
+      const task = await firm.task({
+        matter,
+        owner: "alice",
+        deadline: TODAY,
+        closedWork: true,
+      });
+      expect(ids(await firm.inbox("alice", NEEDS_YOU, TODAY))).toEqual([task]);
+    });
+
+    test("a warning whose owner lost the matter brings its undated task to the matter's people", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice", "bob"],
+      });
+      const task = await firm.task({
+        matter,
+        owner: "bob",
+        acknowledged: false,
+      });
+      await firm.signal({
+        matter,
+        evidence: unacknowledgedEvidence(task, firm.people.bob),
+      });
+      expect(ids(await firm.inbox("bob", NEEDS_YOU, TODAY))).toEqual([task]);
+      expect(await firm.inbox("alice", NEEDS_YOU, TODAY)).toEqual([]);
+      await firm.leaveMatter("bob", matter);
+      expect(await firm.inbox("bob", NEEDS_YOU, TODAY)).toEqual([]);
+      // Nobody has it now, so the row does not name who had it.
+      expect(await firm.inbox("alice", NEEDS_YOU, TODAY)).toMatchObject([
+        { id: task, reason: "nobodys", with: null },
+      ]);
+    });
+
+    test("a request that became a task is followed as that task, by the asker too", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice", "bob"],
+      });
+      const signal = await firm.signal({
+        matter,
+        evidence: requestEvidence("Please check the cap"),
+        assignee: "bob",
+        createdBy: "alice",
+      });
+      const task = await firm.task({ matter, people: ["bob"] });
+      await firm.decide("bob", signal, { task, matter });
+      expect(ids(await firm.inbox("alice", WITH_OTHERS, TODAY))).toEqual([
+        task,
+      ]);
+      expect(await firm.inbox("bob", WITH_OTHERS, TODAY)).toEqual([]);
+      expect(await firm.inbox("alice", DONE, TODAY)).toEqual([]);
+
+      await firm.finish(task);
+      expect(await firm.inbox("alice", WITH_OTHERS, TODAY)).toEqual([]);
+      for (const person of ["alice", "bob"] as const) {
+        expect(ids(await firm.inbox(person, DONE, TODAY))).toEqual([task]);
+      }
+    });
+
+    test("storing or clearing the same mark twice records it once, with its matter", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice"],
+      });
+      const taskId = await firm.task({
+        matter,
+        people: ["alice"],
+        due: inDays(5),
+      });
+      const events: { workspaceId: unknown; metadata: unknown }[] = [];
+      const putOff = async (until: string | null) =>
+        (
+          await firm.write(
+            "alice",
+            async (tx) =>
+              await putInboxItemOff({
+                tx,
+                reader: firm.reader("alice", TODAY),
+                item: { type: INBOX_ITEM_TYPE.TASK, taskId },
+                until,
+                recordAuditEvent: async (_tx, event) => {
+                  for (const { workspaceId, metadata } of [event].flat()) {
+                    events.push({ workspaceId, metadata });
+                  }
+                  await Promise.resolve();
+                },
+              }),
+          )
+        ).unwrap();
+      const until = inDays(2);
+      expect((await putOff(until)).isOk()).toBe(true);
+      expect((await putOff(until)).isOk()).toBe(true);
+      expect((await putOff(null)).isOk()).toBe(true);
+      expect((await putOff(null)).isOk()).toBe(true);
+      expect(events).toEqual([
+        { workspaceId: matter, metadata: { change: "inbox-put-off", until } },
+        {
+          workspaceId: matter,
+          metadata: { change: "inbox-put-off", until: null },
+        },
+      ]);
+    });
+
+    test("a hearing seen twice, or brought back twice, is recorded once each time", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice"],
+      });
+      const hearing = await firm.signal({
+        matter,
+        evidence: hearingEvidence("2027-01-05T08:30:00.000Z"),
+      });
+      const recorded: unknown[] = [];
+      const see = async (seen: boolean) =>
+        (
+          await firm.write(
+            "alice",
+            async (tx) =>
+              await markInboxItemSeen({
+                tx,
+                reader: firm.reader("alice", TODAY),
+                item: { type: INBOX_ITEM_TYPE.SIGNAL, signalId: hearing },
+                seen,
+                recordAuditEvent: async (_tx, event) => {
+                  recorded.push(...[event].flat().map((e) => e.metadata));
+                  await Promise.resolve();
+                },
+              }),
+          )
+        ).unwrap();
+      for (const seen of [true, true, false, false]) {
+        expect((await see(seen)).unwrap()).toEqual({ seen });
+        const left = await firm.inbox("alice", NEEDS_YOU, TODAY);
+        expect(left.map(({ id }) => id)).toEqual(seen ? [] : [hearing]);
+      }
+      expect(recorded).toEqual([
+        { change: "inbox-seen" },
+        { change: "inbox-unseen" },
+      ]);
+    });
+
+    test("a request outside a matter names its holder only while they may answer it", async () => {
+      const firm = await newFirm();
+      const signal = await firm.signal({
+        matter: null,
+        evidence: requestEvidence("Who takes the new enquiry?"),
+        assignee: "iva",
+      });
+      expect(await firm.inbox("petra", NEEDS_YOU, TODAY)).toMatchObject([
+        { id: signal, reason: "nobodys", with: null },
+      ]);
+    });
+
+    test("a dismissed request is done for the asker and for who dismissed it", async () => {
+      const firm = await newFirm();
+      const matter = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice", "bob", "petra"],
+      });
+      const signal = await firm.signal({
+        matter,
+        evidence: requestEvidence("Please check the cap"),
+        assignee: "bob",
+        createdBy: "alice",
+      });
+      await firm.decide("bob", signal, null);
+      for (const person of ["alice", "bob"] as const) {
+        expect(await firm.inbox(person, DONE, TODAY)).toMatchObject([
+          { id: signal, outcome: "dismissed" },
+        ]);
+      }
+      expect(await firm.inbox("petra", DONE, TODAY)).toEqual([]);
+    });
+
+    const person = fc.constantFrom(...FIRM_PEOPLE);
+    const day = fc.integer({ min: -20, max: 25 }).map((days) => inDays(days));
+    const generatedTask = fc.record({
+      matter: fc.nat({ max: 3 }),
+      due: fc.option(day),
+      deadline: fc.option(day),
+      status: fc.constantFrom("open", "in_progress", "done", null),
+      people: fc.uniqueArray(person, { maxLength: 2 }),
+      owner: fc.option(person),
+      acknowledged: fc.boolean(),
+      closedWork: fc.boolean(),
+      warned: fc.boolean(),
+      readOnly: fc.boolean(),
+    });
+    const generatedMark = fc.record({
+      by: person,
+      task: fc.nat({ max: 7 }),
+      laterUntil: fc.option(day, { nil: undefined }),
+      seen: fc.boolean(),
+      passedOnTo: fc.option(person, { nil: undefined }),
+    });
+
+    test("no unfinished work with a near or past day is missing from every list", async () => {
+      await assertProperty(
+        "no unfinished work with a near or past day is missing from every list",
+        fc.asyncProperty(
+          fc.array(generatedTask, { minLength: 1, maxLength: 8 }),
+          fc.array(generatedMark, { maxLength: 8 }),
+          fc.record({
+            leaves: fc.option(fc.constantFrom("alice", "bob"), { nil: null }),
+            archives: fc.boolean(),
+          }),
+          fc.uniqueArray(fc.integer({ min: 0, max: 24 }), {
+            minLength: 2,
+            maxLength: 2,
+          }),
+          async (tasks, marks, { leaves, archives }, days) => {
+            const firm = await newFirm();
+            const matters = [
+              await firm.matter({
+                name: "Harbour Lane lease",
+                assigned: ["alice", "bob"],
+                lead: "petra",
+              }),
+              await firm.matter({
+                name: "Northwind share purchase",
+                assigned: [],
+                visibility: "all_members",
+                lead: "iva",
+              }),
+              await firm.matter({
+                name: "Orchard Mills v. Tallis",
+                assigned: ["bob"],
+                visibility: "admins_and_assigned",
+              }),
+              await firm.matter({
+                name: "Quayside licence",
+                assigned: [],
+                visibility: "admins_and_assigned",
+                lead: "alice",
+              }),
+            ] as const;
+            const seeded: {
+              id: SafeId<"entity">;
+              matter: SafeId<"workspace">;
+              day: string | null;
+              open: boolean;
+              finishable: boolean;
+              warned: boolean;
+              named: readonly FirmPerson[];
+            }[] = [];
+            for (const generated of tasks) {
+              const matter = matters.at(generated.matter) ?? matters[0];
+              // db-await-in-loop: the generated firm is small and its rows depend on each other.
+              const id = await firm.task({ ...generated, matter });
+              if (generated.warned) {
+                // db-await-in-loop: the warning names the task just made.
+                await firm.signal({
+                  matter,
+                  evidence: unacknowledgedEvidence(id, firm.people.petra),
+                });
+              }
+              seeded.push({
+                id,
+                matter,
+                day:
+                  [generated.due, generated.deadline]
+                    .filter((value) => value !== null)
+                    .toSorted()
+                    .at(0) ?? null,
+                open: generated.status !== "done",
+                warned: generated.warned,
+                named: [
+                  ...generated.people,
+                  ...(generated.owner === null ? [] : [generated.owner]),
+                ],
+                finishable:
+                  !generated.readOnly && !(archives && generated.matter === 0),
+              });
+            }
+            const seen = new Set<string>();
+            for (const generated of marks) {
+              const task = seeded.at(generated.task);
+              // db-await-in-loop: only who can open an item can mark it.
+              if (
+                task !== undefined &&
+                (await firm.reaches(generated.by, task.matter))
+              ) {
+                // db-await-in-loop: a later mark replaces an earlier one of the same person.
+                await firm.mark({
+                  ...generated,
+                  item: { task: task.id, matter: task.matter },
+                });
+                const key = `${generated.by}:${task.id}`;
+                if (generated.seen) {
+                  seen.add(key);
+                } else {
+                  seen.delete(key);
+                }
+              }
+            }
+            if (leaves !== null) {
+              await firm.leaveMatter(leaves, matters[0]);
+            }
+            if (archives) {
+              await db
+                .update(workspaces)
+                .set({ status: WORKSPACE_STATUS.archived })
+                .where(eq(workspaces.id, matters[0]));
+            }
+
+            const reach = new Map<string, FirmPerson[]>();
+            for (const matter of matters) {
+              const admitted: FirmPerson[] = [];
+              for (const name of FIRM_PEOPLE) {
+                // db-await-in-loop: the database's own rule is the oracle, asked for each pair.
+                if (await firm.reaches(name, matter)) {
+                  admitted.push(name);
+                }
+              }
+              reach.set(matter, admitted);
+            }
+
+            for (const asOf of days.map((offset) => inDays(offset))) {
+              const lists = new Map<
+                FirmPerson,
+                { now: Set<string>; later: Set<string> }
+              >();
+              for (const name of FIRM_PEOPLE) {
+                // db-await-in-loop: one reader after another on one small firm.
+                const now = await firm.inbox(name, NEEDS_YOU, asOf);
+                const later = await firm.inbox(name, LATER, asOf);
+                lists.set(name, {
+                  now: new Set(ids(now)),
+                  later: new Set(ids(later)),
+                });
+                expect(await firm.counts(name, asOf)).toMatchObject({
+                  needsYou: now.length,
+                  later: later.length,
+                });
+              }
+              for (const task of seeded) {
+                const admitted = reach.get(task.matter) ?? [];
+                const holders = FIRM_PEOPLE.filter((name) =>
+                  lists.get(name)?.now.has(task.id),
+                );
+                const waiting = FIRM_PEOPLE.filter((name) =>
+                  lists.get(name)?.later.has(task.id),
+                );
+                // Nobody reads what they cannot open, and nothing finished waits.
+                expect(admitted).toEqual(
+                  expect.arrayContaining([...holders, ...waiting]),
+                );
+                if (!task.open) {
+                  expect([...holders, ...waiting]).toEqual([]);
+                  continue;
+                }
+                const near =
+                  task.day !== null &&
+                  task.day <= inDays(INBOX_DAYS_AHEAD, asOf);
+                // Seeing it ends it for that person alone.
+                const hasSeen = (name: FirmPerson) =>
+                  seen.has(`${name}:${task.id}`);
+                const having = task.named.filter((name) =>
+                  admitted.includes(name),
+                );
+                const ended =
+                  !task.finishable &&
+                  (having.length === 0
+                    ? admitted.some(hasSeen)
+                    : having.every(hasSeen));
+                if ((!near && !task.warned) || admitted.length === 0 || ended) {
+                  continue;
+                }
+                expect([...holders, ...waiting]).not.toEqual([]);
+                if (task.day !== null && task.day <= asOf) {
+                  // On its day and after it, putting it off hides nothing.
+                  expect(waiting).toEqual([]);
+                }
+              }
+            }
+          },
+        ),
+        { numRuns: 25 },
+      );
+    });
+  });
+}
