@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { desc, eq, sql } from "drizzle-orm";
 
 import {
@@ -79,15 +79,16 @@ export const LAW_REVISION = {
 };
 
 /** What a draft's model request comes to when the cloud answers it. */
-export const answeredInCloud = (object: unknown) => ({
-  object,
-  execution: {
-    target: "cloud",
-    actionKind: "skills.suggest-law-change",
-    model: "test-model",
-    fallbackReason: "no_acting_member",
-  } as const satisfies AIExecutionRecord,
-});
+export const answeredInCloud = (object: unknown) =>
+  Result.ok({
+    object,
+    execution: {
+      target: "cloud",
+      actionKind: "skills.suggest-law-change",
+      model: "test-model",
+      fallbackReason: "no_acting_member",
+    } as const satisfies AIExecutionRecord,
+  });
 
 /** An organization whose team skill cites a provision of an invented statute. */
 export const seedCitingSkill = async (

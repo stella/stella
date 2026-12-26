@@ -68,6 +68,7 @@ import type {
 import {
   agentSkillCitations as citations,
   agentSkillComments,
+  agentSkillLawJobs,
   agentSkillProposals,
   agentSkills,
   billingArrangements,
@@ -8089,6 +8090,29 @@ export const lockSkillProposal = async (
       .limit(1)
       .for("update")
   ).at(0);
+
+/**
+ * An organization's law suggestions that wait for a computer, for the UPDATE
+ * that moves them: locked in one order, two such writers cannot block each
+ * other.
+ */
+export const waitingLawDraftsInOrder = (
+  tx: Pick<Transaction, "select">,
+  organizationId: SafeId<"organization">,
+) =>
+  tx
+    .select({ signalId: agentSkillLawJobs.signalId })
+    .from(agentSkillLawJobs)
+    .where(
+      and(
+        eq(agentSkillLawJobs.organizationId, organizationId),
+        isNotNull(agentSkillLawJobs.waitsUntil),
+      ),
+    )
+    // SAFETY: the rows stay inside the enclosing UPDATE, which moves all of them.
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- the enclosing UPDATE moves every waiting draft; see SAFETY above
+    .orderBy(asc(agentSkillLawJobs.signalId))
+    .for("update");
 
 /** Keep the existing per-package key shared by replacement, rename and deletion. */
 export const lockStyleSetForEdit = async (

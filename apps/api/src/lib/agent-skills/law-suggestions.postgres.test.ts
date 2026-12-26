@@ -44,6 +44,7 @@ import {
 } from "@/api/tests/helpers/completion-computer";
 import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { lawMembersOf } from "@/api/tests/helpers/law-member-computers";
 import {
   answeredInCloud,
   LAW_REVISION,
@@ -237,7 +238,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       },
     );
 
-    test("a draft goes to the provider with the organization's own key, never to a member's computer", async () => {
+    test("a draft goes to the provider with the organization's own key, never to the computer of a member who did not agree", async () => {
       await withCitingSkill(async ({ db, fixture }) => {
         const { organizationId } = fixture;
         await takeLawSuggestions(db, organizationId);
@@ -345,6 +346,83 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           for (const spy of [admitters, metering, cloud]) {
             spy.mockRestore();
           }
+          await computer.stop();
+        }
+      });
+    });
+
+    test("without a key, the computer of a member who agreed writes the draft, and no provider is asked", async () => {
+      await withCitingSkill(async ({ db, fixture }) => {
+        const { organizationId, userId } = fixture;
+        const member = { organizationId, userId };
+        const now = new Date(FIRST_DAY);
+        await takeLawSuggestions(db, organizationId, { key: false });
+        await lawMembersOf(db, organizationId).agree(userId, now);
+        await fixture.history.publish();
+        await fixture.watch();
+        const [signalId = panic("Missing signal")] = await fixture.signalIds();
+        const computer = await connectMemberComputer(db, member);
+        const createAdmitter = admission.createModelActionAdmitter;
+        const admitters = spyOn(
+          admission,
+          "createModelActionAdmitter",
+        ).mockImplementation((options) =>
+          createAdmitter({
+            ...options,
+            admit: async (action) =>
+              await withActionAdmission({ ...action, enabled: false }),
+          }),
+        );
+        const cloud = spyOn(provider, "generateTanStackObjectForTask");
+        try {
+          expect(
+            await runSkillLawDraft({
+              db,
+              legislationDb: fixture.legislationDb,
+              signalId,
+              now: () => now,
+            }),
+          ).toBe("drafted");
+          expect(cloud).not.toHaveBeenCalled();
+          expect(computer.received).toHaveLength(1);
+          const runs = await db
+            .select({
+              runId: desktopRunnerRuns.runId,
+              userId: desktopRunnerRuns.userId,
+            })
+            .from(desktopRunnerRuns)
+            .where(eq(desktopRunnerRuns.organizationId, organizationId));
+          expect(runs).toEqual([{ runId: expect.any(String), userId }]);
+          expect(
+            await db
+              .select({
+                target: aiExecutionRecords.target,
+                runId: aiExecutionRecords.runId,
+                signalId: agentSkillProposals.lawSignalId,
+              })
+              .from(aiExecutionRecords)
+              .innerJoin(
+                agentSkillProposals,
+                eq(
+                  agentSkillProposals.id,
+                  aiExecutionRecords.agentSkillProposalId,
+                ),
+              )
+              .where(eq(aiExecutionRecords.organizationId, organizationId)),
+          ).toEqual([
+            {
+              target: "desktop",
+              runId: runs.at(0)?.runId ?? null,
+              signalId,
+            },
+          ]);
+          // The computer is free again.
+          expect(
+            await lawMembersOf(db, organizationId).storedAnswers(),
+          ).toMatchObject([{ runningRunId: null, runningUntil: null }]);
+        } finally {
+          admitters.mockRestore();
+          cloud.mockRestore();
           await computer.stop();
         }
       });

@@ -1,0 +1,414 @@
+import { and, eq, inArray, isNull, lte, min, or, sql } from "drizzle-orm";
+
+import { DAY_IN_MS } from "@stll/time";
+
+import {
+  agentSkillLawJobs as jobs,
+  agentSkillLawMemberSettings as members,
+  type LawSuggestionComputerAnswer,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  type AuditRecorder,
+} from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { waitingLawDraftsInOrder } from "@/api/lib/db/aggregate-lock";
+import { readLeading } from "@/api/lib/db/read-bounded";
+import {
+  isTimestampCasToken,
+  type TimestampCasToken,
+  timestampCasToken,
+  timestampCasTokenText,
+  timestampMatchesCasToken,
+} from "@/api/lib/db/timestamp-cas";
+import { connectedRunnerExists } from "@/api/lib/desktop-runner/store";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { utcDayStart } from "@/api/lib/usage/lane-budget";
+
+/**
+ * Whose computer may write an organization's law suggestions: the one place
+ * that reads and writes a member's answer, their stop for the day and the run
+ * writing one now. A run's answer is stored only while its id stands here, so
+ * a member who takes the agreement back, or stops, ends it with one write.
+ */
+
+export type LawMember = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
+type Reader = Pick<SchedulerDb | Transaction, "select">;
+type Writer = Pick<SchedulerDb | Transaction, "update">;
+
+/** Members with a connected computer one try reads at most. */
+const CONNECTED_MEMBERS_PER_TRY = 64;
+
+const rowOf = ({ organizationId, userId }: LawMember) =>
+  and(eq(members.organizationId, organizationId), eq(members.userId, userId));
+
+const at = (time: Date) => sql`${time.toISOString()}::timestamptz`;
+
+/** Agreed, and not stopped at `now`. */
+const takesRuns = (now: Date) =>
+  and(
+    eq(members.answer, "agreed"),
+    or(isNull(members.pausedUntil), lte(members.pausedUntil, at(now))),
+  );
+
+/** When the UTC day after `now` starts. */
+export const nextUtcDay = (now: Date) =>
+  new Date(utcDayStart(now).getTime() + DAY_IN_MS);
+
+const stateColumns = {
+  answer: members.answer,
+  pausedUntil: members.pausedUntil,
+  runningRunId: members.runningRunId,
+  runningUntil: members.runningUntil,
+  revision: timestampCasToken(members.updatedAt),
+};
+
+type StoredState = {
+  answer: LawSuggestionComputerAnswer;
+  pausedUntil: Date | null;
+  runningRunId: string | null;
+  runningUntil: Date | null;
+  revision: TimestampCasToken;
+};
+
+// Every write moves the revision forward, also twice within one microsecond.
+const nextRevision = sql`greatest(clock_timestamp(), ${members.updatedAt} + interval '1 microsecond')`;
+
+/** What a member sees of their own answer; `never_asked` without a row. */
+export type LawComputerState = {
+  answer: LawSuggestionComputerAnswer | "never_asked";
+  pausedUntil: string | null;
+  running: "running" | "idle";
+  revision: string | null;
+};
+
+const NEVER_ASKED = {
+  answer: "never_asked",
+  pausedUntil: null,
+  running: "idle",
+  revision: null,
+} as const satisfies LawComputerState;
+
+const stateOf = (stored: StoredState, now: Date): LawComputerState => ({
+  answer: stored.answer,
+  pausedUntil:
+    stored.pausedUntil !== null && stored.pausedUntil > now
+      ? stored.pausedUntil.toISOString()
+      : null,
+  running:
+    stored.runningUntil !== null && stored.runningUntil > now
+      ? "running"
+      : "idle",
+  revision: timestampCasTokenText(stored.revision),
+});
+
+export const readLawComputer = async (
+  tx: Reader,
+  member: LawMember,
+  now: Date,
+): Promise<LawComputerState> => {
+  const [stored] = await tx
+    .select(stateColumns)
+    .from(members)
+    .where(rowOf(member))
+    .limit(1);
+  return stored === undefined ? NEVER_ASKED : stateOf(stored, now);
+};
+
+type ChangeOptions = {
+  member: LawMember;
+  now: Date;
+  recordAuditEvent: AuditRecorder;
+};
+
+const auditOf = (
+  { userId }: LawMember,
+  change: LawSuggestionComputerAnswer | "stopped_for_today",
+) =>
+  ({
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    resourceId: userId,
+    metadata: { settings: "law-suggestions-on-own-computer", change },
+  }) as const;
+
+/**
+ * Store that the member agrees, on the revision they last read (null: no
+ * answer yet). Null when it changed since. A stop for today stands.
+ */
+export const agreeToLawSuggestions = async (
+  tx: Transaction,
+  {
+    member,
+    revision,
+    now,
+    recordAuditEvent,
+  }: ChangeOptions & { revision: string | null },
+): Promise<LawComputerState | null> => {
+  const agreed = { answer: "agreed", answeredAt: now } as const;
+  let rows: StoredState[] = [];
+  if (revision === null) {
+    rows = await tx
+      .insert(members)
+      .values({ ...member, ...agreed })
+      .onConflictDoNothing()
+      .returning(stateColumns);
+  } else if (isTimestampCasToken(revision)) {
+    rows = await tx
+      .update(members)
+      .set({ ...agreed, updatedAt: nextRevision })
+      .where(
+        and(
+          rowOf(member),
+          timestampMatchesCasToken(members.updatedAt, revision),
+        ),
+      )
+      .returning(stateColumns);
+  }
+  const stored = rows.at(0);
+  if (stored === undefined) {
+    return null;
+  }
+  await recordAuditEvent(tx, auditOf(member, "agreed"));
+  return stateOf(stored, now);
+};
+
+/** A member's change that ends their run, and the run to cancel. */
+export type EndedByMember = {
+  state: LawComputerState;
+  cancelRunId: string | null;
+};
+
+const NO_RUN = { runningRunId: null, runningUntil: null } as const;
+
+/** The state a change leaves, and the run that stood before it. */
+const endingColumns = {
+  ...stateColumns,
+  endedRunId: sql<
+    string | null
+  >`old.${sql.identifier(members.runningRunId.name)}`,
+};
+
+/** Store that the member does not agree. It applies whatever was stored. */
+export const declineLawSuggestions = async (
+  tx: Transaction,
+  { member, now, recordAuditEvent }: ChangeOptions,
+): Promise<EndedByMember | null> => {
+  const declined = { answer: "declined", answeredAt: now } as const;
+  await tx
+    .insert(members)
+    .values({ ...member, ...declined })
+    .onConflictDoNothing();
+  const [stored] = await tx
+    .update(members)
+    .set({ ...declined, ...NO_RUN, updatedAt: nextRevision })
+    .where(rowOf(member))
+    .returning(endingColumns);
+  if (stored === undefined) {
+    return null;
+  }
+  await recordAuditEvent(tx, auditOf(member, "declined"));
+  return {
+    state: stateOf(stored, now),
+    cancelRunId: stored.endedRunId,
+  };
+};
+
+/**
+ * End the member's run and take none on their computer until the next UTC day.
+ * Null for a member who did not agree, whose computer takes none anyway.
+ */
+export const stopLawSuggestionsToday = async (
+  tx: Transaction,
+  { member, now, recordAuditEvent }: ChangeOptions,
+): Promise<EndedByMember | null> => {
+  const [stored] = await tx
+    .update(members)
+    .set({ pausedUntil: nextUtcDay(now), ...NO_RUN, updatedAt: nextRevision })
+    .where(and(rowOf(member), eq(members.answer, "agreed")))
+    .returning(endingColumns);
+  if (stored === undefined) {
+    return null;
+  }
+  await recordAuditEvent(tx, auditOf(member, "stopped_for_today"));
+  return {
+    state: stateOf(stored, now),
+    cancelRunId: stored.endedRunId,
+  };
+};
+
+/** Not writing one now: a member's computer takes one at a time. */
+const isFree = (now: Date) =>
+  or(isNull(members.runningUntil), lte(members.runningUntil, at(now)));
+
+/** Whether the member's computer may take a run now. */
+export const memberTakesLawRuns = async (
+  tx: Reader,
+  member: LawMember,
+  now: Date,
+): Promise<boolean> =>
+  (
+    await tx
+      .select({ userId: members.userId })
+      .from(members)
+      .where(and(rowOf(member), takesRuns(now)))
+      .limit(1)
+  ).length > 0;
+
+type AgreedMembers =
+  /** Nobody in the organization agreed. */
+  | { type: "none" }
+  /** Everyone who agreed stopped for today. */
+  | { type: "stopped"; resumesAt: Date }
+  | { type: "some"; resumesAt: Date | null };
+
+/** Whether anybody agreed, and when the first who stopped takes runs again. */
+export const readAgreedMembers = async (
+  db: Reader,
+  organizationId: SafeId<"organization">,
+  now: Date,
+): Promise<AgreedMembers> => {
+  const [found] = await db
+    .select({
+      taking: sql<number>`count(*) FILTER (WHERE ${takesRuns(now)})::int`,
+      resumesAt: min(
+        sql`CASE WHEN ${members.pausedUntil} > ${at(now)} THEN ${members.pausedUntil} END`,
+      ).mapWith(members.pausedUntil),
+    })
+    .from(members)
+    .where(
+      and(
+        eq(members.organizationId, organizationId),
+        eq(members.answer, "agreed"),
+      ),
+    );
+  const resumesAt = found?.resumesAt ?? null;
+  if (found !== undefined && found.taking > 0) {
+    return { type: "some", resumesAt };
+  }
+  return resumesAt === null ? { type: "none" } : { type: "stopped", resumesAt };
+};
+
+/**
+ * The members whose connected computer may be asked, in order: the skill's
+ * author, then whoever's computer wrote one longest ago. Members who never did
+ * change places from try to try, so a page never hides the same ones.
+ */
+export const readMembersToAsk = async (
+  db: Reader,
+  {
+    organizationId,
+    authorId,
+    now,
+  }: {
+    organizationId: SafeId<"organization">;
+    authorId: SafeId<"user">;
+    now: Date;
+  },
+): Promise<SafeId<"user">[]> => {
+  const rows = await readLeading(
+    db
+      .select({ userId: members.userId })
+      .from(members)
+      .where(
+        and(
+          eq(members.organizationId, organizationId),
+          takesRuns(now),
+          isFree(now),
+          connectedRunnerExists(db, members),
+        ),
+      )
+      .orderBy(
+        sql`${members.userId} = ${authorId} DESC`,
+        sql`${members.lastRunAt} ASC NULLS FIRST`,
+        sql`md5(${members.userId} || ${now.toISOString()}::text)`,
+      ),
+    CONNECTED_MEMBERS_PER_TRY,
+  );
+  return rows.map((row) => brandPersistedUserId(row.userId));
+};
+
+type RunHold = { member: LawMember; runId: string };
+
+/**
+ * Hold the member's computer for a run about to start, under an id of its own
+ * until the computer names the run. False when they do not take runs now, or
+ * their computer writes another one.
+ */
+export const holdLawRun = async (
+  db: Writer,
+  { member, runId, until, now }: RunHold & { until: Date; now: Date },
+): Promise<boolean> => {
+  // audit: skip - bookkeeping of a run; the call and its proposal are audited.
+  const held = await db
+    .update(members)
+    .set({ runningRunId: runId, runningUntil: until, lastRunAt: now })
+    .where(and(rowOf(member), takesRuns(now), isFree(now)))
+    .returning({ userId: members.userId });
+  return held.length > 0;
+};
+
+/**
+ * Put the run the computer took in the place of the one held before. False
+ * when the member ended that one meanwhile: this one may not go on.
+ */
+export const replaceLawRun = async (
+  db: Writer,
+  { member, runId, next }: RunHold & { next: string },
+): Promise<boolean> => {
+  // audit: skip - bookkeeping of a run; the call and its proposal are audited.
+  const replaced = await db
+    .update(members)
+    .set({ runningRunId: next })
+    .where(and(rowOf(member), eq(members.runningRunId, runId)))
+    .returning({ userId: members.userId });
+  return replaced.length > 0;
+};
+
+/**
+ * End the run. False when it is no longer the member's: they ended it, or left,
+ * and its answer may not be stored.
+ */
+export const endLawRun = async (
+  db: Writer,
+  { member, runId }: RunHold,
+): Promise<boolean> => {
+  // audit: skip - bookkeeping of a run; the call and its proposal are audited.
+  const ended = await db
+    .update(members)
+    .set(NO_RUN)
+    .where(and(rowOf(member), eq(members.runningRunId, runId)))
+    .returning({ userId: members.userId });
+  return ended.length > 0;
+};
+
+/**
+ * This member's computer can take drafts now: the ones that wait for a
+ * computer in their organization are due again. The watch rings them.
+ */
+export const wakeWaitingLawDrafts = async (
+  db: Pick<SchedulerDb, "select" | "update">,
+  member: LawMember,
+  now: Date,
+): Promise<void> => {
+  if (!(await memberTakesLawRuns(db, member, now))) {
+    return;
+  }
+  // audit: skip - when a waiting draft is tried is internal coordination.
+  await db
+    .update(jobs)
+    .set({ runAt: sql`least(${jobs.runAt}, ${at(now)})` })
+    .where(
+      inArray(
+        jobs.signalId,
+        waitingLawDraftsInOrder(db, member.organizationId),
+      ),
+    );
+};

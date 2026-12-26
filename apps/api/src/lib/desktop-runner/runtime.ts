@@ -4,6 +4,7 @@ import { chatBackgroundTasksChangedRealtimeEvent } from "@stll/api-contract";
 
 import { readComputerAwayThreadsOfSender, rootDb } from "@/api/db/root";
 import type { HttpServer } from "@/api/http/context";
+import { wakeWaitingLawDrafts } from "@/api/lib/agent-skills/law-member-computers";
 import { detached } from "@/api/lib/analytics/capture";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { desktopKeyLiveness } from "@/api/lib/business-registries/desktop/liveness";
@@ -134,6 +135,12 @@ export const startDesktopRunnerGateway = async () => {
       detached(
         async () => await ringComputerAwayThreads(owner),
         "chat-queue.computer-ready",
+      );
+      // Drafts of law suggestions that wait for a computer are due again, if
+      // this member agreed to write them. The watch rings them.
+      detached(
+        async () => await wakeWaitingLawDrafts(rootDb, owner, new Date()),
+        "skill-law-suggestions.computer-ready",
       );
     },
     instanceId: INSTANCE_ID,

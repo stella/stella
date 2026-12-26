@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import {
   and,
+  type AnyColumn,
   asc,
   desc,
   eq,
@@ -2145,6 +2146,24 @@ export type ConnectedRunner = {
   /** Linked folders the member let runs work in. */
   readonly approvedFolderIds: readonly string[];
 };
+
+/** Whether the member a row of `owner`'s table names has a connected runner. */
+export const connectedRunnerExists = (
+  db: Pick<DesktopRunnerDb, "select">,
+  owner: { organizationId: AnyColumn; userId: AnyColumn },
+) =>
+  exists(
+    db
+      .select({ desktopId: runner.desktopId })
+      .from(runner)
+      .where(
+        and(
+          eq(runner.organizationId, owner.organizationId),
+          eq(runner.userId, owner.userId),
+          eq(runner.connection, "connected"),
+        ),
+      ),
+  );
 
 /** A member's connected runners seen since `seenSince`, most recent first. */
 export const readConnectedRunners = async (

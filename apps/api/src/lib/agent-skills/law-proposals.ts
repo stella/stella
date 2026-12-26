@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import {
   and,
   asc,
@@ -8,6 +9,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { SIGNAL_KIND } from "@stll/api-contract/signals";
 import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
@@ -19,27 +21,49 @@ import {
   agentSkillProposals as proposals,
   agentSkills as skills,
   legislationDocuments,
+  organizationSettings,
   signals,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import {
+  endLawRun,
+  holdLawRun,
+  type LawMember,
+  memberTakesLawRuns,
+  replaceLawRun,
+  wakeWaitingLawDrafts,
+} from "@/api/lib/agent-skills/law-member-computers";
+import {
   draftSkillLawProposal,
   type GenerateLawRevision,
+  type GenerateOnComputer,
+  generateOnMemberComputer,
 } from "@/api/lib/agent-skills/law-proposal-draft";
 import {
   publicationInstant,
   publicationTiming,
 } from "@/api/lib/agent-skills/law-publication-date";
 import {
+  chooseLawComputer,
+  type ReadLawComputer,
+  readLawComputerSide,
+} from "@/api/lib/agent-skills/law-suggestion-computer";
+import {
   dropUnwantedDrafts,
+  type LawCallPlace,
   lawWatchAuditBindings,
   startableDraft,
   startLawSuggestionCall,
+  waitsForComputer,
 } from "@/api/lib/agent-skills/law-suggestions";
 import { memberSkillEditAccess } from "@/api/lib/agent-skills/member-edit-access";
 import { publishSkillProposal } from "@/api/lib/agent-skills/publish-proposal";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
+import {
+  type ComputerGap,
+  recordedReason,
+} from "@/api/lib/ai-execution/action-place";
 import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
 import {
   AUDIT_ACTION,
@@ -77,8 +101,19 @@ type DraftOptions = Options & {
   signalId: SafeId<"signal">;
   signal?: AbortSignal | undefined;
   generate?: GenerateLawRevision;
+  readComputer?: ReadLawComputer;
+  generateOnComputer?: GenerateOnComputer;
 };
 type DraftClock = Pick<DraftOptions, "db" | "now">;
+/** The skill, its citation and the change a draft was made from. */
+type LawChangeSource = {
+  body: string;
+  citation: typeof citations.$inferSelect;
+  evidence: Extract<
+    (typeof signals.$inferSelect)["evidence"],
+    { kind: typeof SIGNAL_KIND.LAW_CHANGE }
+  >;
+};
 type PublicationOptions = Options & {
   now: Date;
   signalId?: SafeId<"signal">;
@@ -103,7 +138,7 @@ const claimed = (job: Job) =>
 const moveLease = async (
   tx: Transaction,
   job: Job,
-  next: Pick<Job, "attempts" | "runAt">,
+  next: PgUpdateSetSource<typeof jobs>,
 ) => {
   // audit: skip - a lease is internal coordination. Drafting and publication audit their durable effects.
   const [lease] = await tx
@@ -114,11 +149,28 @@ const moveLease = async (
   return lease;
 };
 
+const MINUTE_MS = 60_000;
+/** The lease of a publication's first try, which calls no model. */
+const PUBLICATION_LEASE_MS = 5 * MINUTE_MS;
+/** The lease of a draft's first try, which outlasts all it may ask for. */
+export const DRAFT_LEASE_MS = 15 * MINUTE_MS;
+const MAX_LEASE_MS = 360 * MINUTE_MS;
+
+type ClaimOptions = {
+  work: SQL | undefined;
+  now: Date;
+  leaseMs: number;
+  /** What else the claim stores. */
+  also?: Pick<PgUpdateSetSource<typeof jobs>, "waitsUntil">;
+};
+
 /** Leases the oldest job `work` admits. A crash or a failed model call leaves a
  * bounded retry delay, and a late worker cannot commit after another worker
- * has reclaimed the job. The first delay outlasts a draft: its model call,
- * repeats included, ends at a deadline well below it. */
-const claim = async (tx: Transaction, work: SQL | undefined, now: Date) => {
+ * has reclaimed the job. */
+const claim = async (
+  tx: Transaction,
+  { work, now, leaseMs, also }: ClaimOptions,
+) => {
   const [candidate] = await tx
     .select()
     .from(jobs)
@@ -128,10 +180,14 @@ const claim = async (tx: Transaction, work: SQL | undefined, now: Date) => {
   if (!candidate) {
     return undefined;
   }
-  const delayMinutes = Math.min(360, 5 * 2 ** Math.min(candidate.attempts, 7));
+  const delayMs = Math.min(
+    MAX_LEASE_MS,
+    leaseMs * 2 ** Math.min(candidate.attempts, 7),
+  );
   return await moveLease(tx, candidate, {
+    ...also,
     attempts: candidate.attempts + 1,
-    runAt: new Date(now.getTime() + delayMinutes * 60_000),
+    runAt: new Date(now.getTime() + delayMs),
   });
 };
 
@@ -151,20 +207,60 @@ const giveBack = async (job: Job, { db, now }: DraftClock) => {
   });
 };
 
-/** Counts each model request on the day it leaves. */
-const callStarter =
-  ({ organizationId, signalId, skillId }: Job, { db, now }: DraftClock) =>
-  async () =>
-    await withAggregateTransaction(
-      db,
-      async (tx) =>
-        await startLawSuggestionCall(tx, {
-          organizationId,
-          signalId,
-          skillId,
-          now: now(),
-        }),
-    );
+/**
+ * No computer and no key: the try is given back, and the draft waits as long
+ * as its claim says, or until a member's stop ends. One that was woken since
+ * the claim keeps its earlier time.
+ */
+const waitForComputer = async (
+  job: Job,
+  resumesAt: Date | null,
+  { db, now }: DraftClock,
+) => {
+  await withAggregateTransaction(db, async (tx) => {
+    const until = sql`least(coalesce(${jobs.waitsUntil}, ${now().toISOString()}::timestamptz), ${resumesAt?.toISOString() ?? null}::timestamptz)`;
+    await moveLease(tx, job, {
+      attempts: job.attempts - 1,
+      // oxlint-disable-next-line no-truncated-timestamp-comparison/no-date-under-timestamp-cast -- the claim wrote this time from a Date, so the column holds the same milliseconds
+      runAt: sql`CASE WHEN ${jobs.runAt} = ${job.runAt.toISOString()}::timestamptz THEN ${until} ELSE ${jobs.runAt} END`,
+    });
+  });
+};
+
+/**
+ * Counts each model request on the day it leaves, for the worker that still
+ * has the try. The draft waits for no computer from then on, so nothing makes
+ * it due before its lease ends.
+ */
+const startCall = async (
+  tx: Transaction,
+  job: Job,
+  { place, now }: { place: LawCallPlace; now: Date },
+) => {
+  const { organizationId, signalId, skillId } = job;
+  const counted = await startLawSuggestionCall(tx, {
+    organizationId,
+    signalId,
+    skillId,
+    place,
+    now,
+  });
+  return (
+    counted &&
+    (await moveLease(tx, job, { waitsUntil: null, runAt: job.runAt })) !==
+      undefined
+  );
+};
+
+/** A run ended: its member is free, and what waits for a computer is due. */
+const endMemberRun = async (
+  db: Options["db"],
+  run: Parameters<typeof endLawRun>[1],
+  now: Date,
+) => {
+  await endLawRun(db, run);
+  await wakeWaitingLawDrafts(db, run.member, now);
+};
 
 /** Use live membership and the same binding reach as interactive review. */
 const mayEdit = async (
@@ -343,98 +439,167 @@ const draftSource = async (db: Options["db"], job: Job) => {
   return source;
 };
 
-const draft = async (
+/** What a draft says to a model, whichever place answers it. */
+type DraftRequest = Omit<
+  Parameters<typeof draftSkillLawProposal>[0],
+  "startCall" | "userId"
+>;
+type DraftedLawProposal = Awaited<ReturnType<typeof draftSkillLawProposal>>;
+type DraftRefusal = Extract<DraftedLawProposal, { status: "error" }>["error"];
+type LawRevision = Extract<DraftedLawProposal, { status: "ok" }>["value"];
+
+/** What the members' computers made of a draft. */
+type ComputerDraft =
+  | { type: "drafted"; revision: LawRevision; member: LawMember }
+  /** The answer settles the draft, or the try ends without one. */
+  | { type: "refused"; reason: DraftRefusal["reason"] }
+  /** No run began: no computer took the draft. */
+  | { type: "not_asked"; gap: ComputerGap; resumesAt: Date | null }
+  /** A run began and gave no answer that can be used. */
+  | { type: "failed"; gap: ComputerGap }
+  /** The member ended their part: the draft is the next one's. */
+  | { type: "member_ended" };
+
+type OnComputerOptions = Pick<
+  DraftOptions,
+  "db" | "generateOnComputer" | "now" | "readComputer"
+> & { authorId: SafeId<"user">; request: DraftRequest };
+
+/** Asks one member's computer, chosen now, for the draft. */
+const draftOnComputer = async (
   job: Job,
   {
+    authorId,
     db,
-    legislationDb = legislationPublicReadDb,
-    signal,
-    generate,
+    generateOnComputer = generateOnMemberComputer,
     now,
-  }: DraftOptions,
-) => {
-  const { organizationId, skillId, signalId } = job;
-  const source = await draftSource(db, job);
-  const finish = async () =>
-    await withAggregateTransaction(db, async (tx) => await retire(tx, job));
-  if (
-    !source ||
-    source.evidence.kind !== SIGNAL_KIND.LAW_CHANGE ||
-    source.evidence.skillId !== skillId ||
-    source.evidence.proposalId
-  ) {
-    await finish();
-    return "inactive";
+    readComputer = async (reader) => await readLawComputerSide(reader),
+    request,
+  }: OnComputerOptions,
+): Promise<ComputerDraft> => {
+  const { organizationId } = job;
+  const choice = await chooseLawComputer(db, {
+    organizationId,
+    authorId,
+    mayEdit: async (candidate) => await mayEdit(job, candidate),
+    readComputer,
+    now: now(),
+  });
+  if (choice.type === "none") {
+    return { type: "not_asked", gap: choice.gap, resumesAt: choice.resumesAt };
   }
-  if (await alreadyProposed(db, job)) {
-    await finish();
-    return "already_proposed";
-  }
-  const { citation, body, evidence } = source;
-  // The applied document identifies the source shared by all versions of this work.
-  const [allowed] = await legislationDb(
-    async (tx) =>
-      await tx
-        .select({ id: legislationDocuments.id })
-        .from(legislationDocuments)
-        .where(
-          and(
-            eq(legislationDocuments.id, citation.documentId),
-            derivedAiLegislationVersion,
-          ),
-        )
-        .limit(1),
-  );
-  if (!allowed) {
-    await finish();
-    return "restricted";
-  }
-  const passages = await db
-    .select({ passage: citations.passage })
-    .from(citations)
-    .where(
-      and(
-        eq(citations.organizationId, organizationId),
-        eq(citations.skillId, skillId),
-        eq(citations.revisionId, citation.revisionId),
-        eq(citations.country, citation.country),
-        eq(citations.eli, citation.eli),
-        eq(citations.anchor, citation.anchor),
-      ),
-    )
-    .limit(evidence.passageCount);
-  const userId = await draftAuthor(
-    job,
-    db,
-    brandPersistedUserId(source.authorId),
-  );
-  if (!userId) {
-    return "deferred";
-  }
+  const { member: owner } = choice;
+  const run: {
+    /** Holds the member's computer; the run's own id once it was taken. */
+    id: string;
+    held: "not_yet" | "held";
+    gap: ComputerGap | null;
+  } = { id: Bun.randomUUIDv7(), held: "not_yet", gap: null };
+  const end = async () => {
+    await endMemberRun(db, { member: owner, runId: run.id }, now());
+  };
   const result = await draftSkillLawProposal(
     {
-      organizationId,
-      userId,
-      body,
-      evidence,
-      passages: passages.map((row) => row.passage),
-      signal,
-      startCall: callStarter(job, { db, now }),
+      ...request,
+      userId: owner.userId,
+      startCall: async () => {
+        if (!(await mayEdit(job, owner.userId))) {
+          return false;
+        }
+        const started = await withAggregateTransaction(db, async (tx) => {
+          const at = now();
+          const holds =
+            run.held === "held" ||
+            (await holdLawRun(tx, {
+              member: owner,
+              runId: run.id,
+              until: job.runAt,
+              now: at,
+            }));
+          return (
+            holds &&
+            (await startCall(tx, job, {
+              place: {
+                type: "computer",
+                userId: owner.userId,
+                runId: run.id,
+              },
+              now: at,
+            }))
+          );
+        });
+        if (started) {
+          run.held = "held";
+        }
+        return started;
+      },
     },
-    generate,
-  );
-  if (result.isErr()) {
-    if (result.error.reason === "held") {
-      await giveBack(job, { db, now });
-    }
-    if (
-      result.error.reason === "unchanged" ||
-      result.error.reason === "stale_passage"
-    ) {
-      await finish();
-    }
-    return result.error.reason;
+    async (input) => {
+      const generated = await generateOnComputer(input, async (runId) => {
+        const kept = await replaceLawRun(db, {
+          member: owner,
+          runId: run.id,
+          next: runId,
+        });
+        run.id = runId;
+        return kept ? null : { type: "stopped_by_member" };
+      });
+      if (generated.isErr()) {
+        run.gap = generated.error;
+      }
+      return generated;
+    },
+  ).catch(async (error: unknown) => {
+    await end();
+    throw error;
+  });
+  if (result.isOk()) {
+    // Still to be saved, on the member's agreement at that time.
+    return { type: "drafted", revision: result.value, member: owner };
   }
+  await end();
+  const { reason } = result.error;
+  switch (reason) {
+    case "held":
+      return { type: "member_ended" };
+    case "stale_passage":
+    case "unchanged":
+    case "cancelled":
+      return { type: "refused", reason };
+    case "generation_failed":
+    case "invalid_output":
+      break;
+    default:
+      reason satisfies never;
+      return panic("Unknown reason a law change was not drafted");
+  }
+  const gap = run.gap ?? { type: "invalid_answer" };
+  if (run.held === "not_yet") {
+    return { type: "not_asked", gap, resumesAt: null };
+  }
+  const goesOn =
+    (await memberTakesLawRuns(db, owner, now())) &&
+    (await mayEdit(job, owner.userId));
+  return goesOn ? { type: "failed", gap } : { type: "member_ended" };
+};
+
+type SaveOptions = DraftClock & {
+  revision: LawRevision;
+  /** The member whose computer wrote it; null for the organization's model. */
+  member: LawMember | null;
+  source: LawChangeSource;
+};
+
+/** Stores a draft as the signal's one proposal, if it may still be one. */
+const saveDraft = async (
+  job: Job,
+  { db, now, revision, member: writer, source }: SaveOptions,
+) => {
+  const { organizationId, skillId, signalId } = job;
+  const { body, citation, evidence } = source;
+  const { execution } = revision;
+  // A skill can be bound to a matter only the member's own reach tells.
+  const reaches = writer === null || (await mayEdit(job, writer.userId));
   return await withAggregateTransaction(db, async (tx) => {
     const recordAuditEvent = createBackgroundAuditRecorder(
       lawWatchAuditBindings(organizationId),
@@ -455,6 +620,19 @@ const draft = async (
       await retire(tx, job);
       return "superseded";
     }
+    if (writer !== null) {
+      // The run is the member's until they stop it, take the agreement back
+      // or leave; only then is its answer theirs to give.
+      const stands =
+        execution.target === "desktop" &&
+        (await endLawRun(tx, { member: writer, runId: execution.runId })) &&
+        reaches &&
+        (await memberSkillEditAccess(tx, { ...writer, skillId })) === "content";
+      if (!stands) {
+        await moveLease(tx, job, { attempts: job.attempts - 1, runAt: now() });
+        return "member_ended";
+      }
+    }
     if (!(await retire(tx, job))) {
       return "lost";
     }
@@ -472,8 +650,8 @@ const draft = async (
         organizationId,
         skillId,
         baseRevisionId: citation.revisionId,
-        body: result.value.body,
-        summary: result.value.summary,
+        body: revision.body,
+        summary: revision.summary,
         status: "proposed",
         lawSignalId: signalId,
         ...timing,
@@ -490,7 +668,7 @@ const draft = async (
     await recordAIExecution(tx, {
       organizationId,
       subject: { type: "skill_proposal", id: proposal.id, workspaceId: null },
-      record: result.value.execution,
+      record: execution,
     });
     await tx
       .update(signals)
@@ -527,6 +705,179 @@ const draft = async (
   });
 };
 
+/** Whether the organization has its own AI key for these drafts. */
+const readOwnKey = async (
+  db: Options["db"],
+  organizationId: SafeId<"organization">,
+) =>
+  (
+    await db
+      .select({ id: organizationSettings.id })
+      .from(organizationSettings)
+      .where(
+        and(
+          eq(organizationSettings.organizationId, organizationId),
+          isNotNull(organizationSettings.aiConfigEncrypted),
+        ),
+      )
+      .limit(1)
+  ).length > 0;
+
+const draft = async (job: Job, options: DraftOptions) => {
+  const {
+    db,
+    generate,
+    legislationDb = legislationPublicReadDb,
+    now,
+    signal,
+  } = options;
+  const { organizationId, skillId } = job;
+  const stored = await draftSource(db, job);
+  const finish = async () =>
+    await withAggregateTransaction(db, async (tx) => await retire(tx, job));
+  if (
+    !stored ||
+    stored.evidence.kind !== SIGNAL_KIND.LAW_CHANGE ||
+    stored.evidence.skillId !== skillId ||
+    stored.evidence.proposalId
+  ) {
+    await finish();
+    return "inactive";
+  }
+  if (await alreadyProposed(db, job)) {
+    await finish();
+    return "already_proposed";
+  }
+  const { citation, body, evidence } = stored;
+  const source = { citation, body, evidence };
+  // The applied document identifies the source shared by all versions of this work.
+  const [allowed] = await legislationDb(
+    async (tx) =>
+      await tx
+        .select({ id: legislationDocuments.id })
+        .from(legislationDocuments)
+        .where(
+          and(
+            eq(legislationDocuments.id, citation.documentId),
+            derivedAiLegislationVersion,
+          ),
+        )
+        .limit(1),
+  );
+  if (!allowed) {
+    await finish();
+    return "restricted";
+  }
+  const passages = await db
+    .select({ passage: citations.passage })
+    .from(citations)
+    .where(
+      and(
+        eq(citations.organizationId, organizationId),
+        eq(citations.skillId, skillId),
+        eq(citations.revisionId, citation.revisionId),
+        eq(citations.country, citation.country),
+        eq(citations.eli, citation.eli),
+        eq(citations.anchor, citation.anchor),
+      ),
+    )
+    .limit(evidence.passageCount);
+  const authorId = brandPersistedUserId(stored.authorId);
+  const request: DraftRequest = {
+    organizationId,
+    body,
+    evidence,
+    passages: passages.map((row) => row.passage),
+    signal,
+  };
+  const settle = async (reason: DraftRefusal["reason"]) => {
+    if (reason === "held") {
+      await giveBack(job, { db, now });
+    }
+    if (reason === "unchanged" || reason === "stale_passage") {
+      await finish();
+    }
+    return reason;
+  };
+  const onComputer = await draftOnComputer(job, {
+    ...options,
+    authorId,
+    request,
+  });
+  switch (onComputer.type) {
+    case "drafted": {
+      const { member: writer, revision } = onComputer;
+      try {
+        return await saveDraft(job, {
+          db,
+          now,
+          revision,
+          member: writer,
+          source,
+        });
+      } finally {
+        if (revision.execution.target === "desktop") {
+          const { runId } = revision.execution;
+          await endMemberRun(db, { member: writer, runId }, now());
+        }
+      }
+    }
+    case "refused":
+      return await settle(onComputer.reason);
+    case "member_ended":
+      await giveBack(job, { db, now });
+      return "member_ended";
+    case "not_asked":
+    case "failed":
+      break;
+    default:
+      onComputer satisfies never;
+      return panic("Unknown outcome of a draft on a member's computer");
+  }
+  if (!(await readOwnKey(db, organizationId))) {
+    if (onComputer.type === "failed") {
+      return "computer_failed";
+    }
+    await waitForComputer(job, onComputer.resumesAt, { db, now });
+    return "waiting";
+  }
+  const userId = await draftAuthor(job, db, authorId);
+  if (!userId) {
+    return "deferred";
+  }
+  const written = await draftSkillLawProposal(
+    {
+      ...request,
+      userId,
+      startCall: async () =>
+        await withAggregateTransaction(
+          db,
+          async (tx) =>
+            await startCall(tx, job, { place: { type: "cloud" }, now: now() }),
+        ),
+    },
+    generate,
+  );
+  if (written.isErr()) {
+    return await settle(written.error.reason);
+  }
+  const { execution, ...revision } = written.value;
+  return await saveDraft(job, {
+    db,
+    now,
+    revision: {
+      ...revision,
+      // The proposal says why no member's computer wrote it.
+      execution:
+        execution.target === "cloud"
+          ? { ...execution, fallbackReason: recordedReason(onComputer.gap) }
+          : execution,
+    },
+    member: null,
+    source,
+  });
+};
+
 /**
  * Drafts the proposal of one signal when its job is due and may start. A ring
  * that comes twice, or too late, finds nothing to do.
@@ -534,13 +885,14 @@ const draft = async (
 export const runSkillLawDraft = async (options: DraftOptions) => {
   const { db, now, signalId } = options;
   const job = await withAggregateTransaction(db, async (tx) => {
-    await dropUnwantedDrafts(tx, { signalId });
     const claimedAt = now();
-    return await claim(
-      tx,
-      and(eq(jobs.signalId, signalId), startableDraft(tx, claimedAt)),
-      claimedAt,
-    );
+    await dropUnwantedDrafts(tx, { signalId }, claimedAt);
+    return await claim(tx, {
+      work: and(eq(jobs.signalId, signalId), startableDraft(tx, claimedAt)),
+      now: claimedAt,
+      leaseMs: DRAFT_LEASE_MS,
+      also: waitsForComputer(tx, claimedAt),
+    });
   });
   if (!job) {
     return "idle";
@@ -568,15 +920,15 @@ export const runDueSkillLawPublication = async (
   const job = await withAggregateTransaction(
     db,
     async (tx) =>
-      await claim(
-        tx,
-        and(
+      await claim(tx, {
+        work: and(
           isNotNull(jobs.proposalId),
           sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
           signalId === undefined ? undefined : eq(jobs.signalId, signalId),
         ),
         now,
-      ),
+        leaseMs: PUBLICATION_LEASE_MS,
+      }),
   );
   return job === undefined ? "idle" : await activate(job, options);
 };

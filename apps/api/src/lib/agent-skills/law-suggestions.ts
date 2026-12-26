@@ -4,20 +4,26 @@ import {
   exists,
   gt,
   gte,
+  inArray,
   isNotNull,
   isNull,
+  not,
   notExists,
   or,
   sql,
 } from "drizzle-orm";
 
+import { DAY_IN_MS } from "@stll/time";
+
 import {
   agentSkillLawCallDays as callDays,
   agentSkillLawJobs as jobs,
+  agentSkillLawMemberSettings as members,
   organizationSettings as settings,
   signals,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { nextUtcDay } from "@/api/lib/agent-skills/law-member-computers";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -26,6 +32,7 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { waitingLawDraftsInOrder } from "@/api/lib/db/aggregate-lock";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 
@@ -38,14 +45,58 @@ export const MAX_LAW_SUGGESTION_CALLS_PER_DAY = 5;
 const utcDay = (now: Date) =>
   sql<string>`(${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')::date`;
 
-/** The organization turned suggestions on and has its own AI key for them. */
-export const lawSuggestionsRun = () =>
+type Reader = Pick<SchedulerDb | Transaction, "select">;
+
+/**
+ * The organization turned suggestions on and something may write them: its own
+ * AI key, or the computer of a member who agreed.
+ */
+export const lawSuggestionsRun = (db: Reader) =>
   and(
     isNotNull(settings.lawSuggestionsEnabledAt),
-    isNotNull(settings.aiConfigEncrypted),
+    // sql-perf-allow: bounded by the one settings row of the organization the outer query names, and its members by primary key prefix
+    or(
+      isNotNull(settings.aiConfigEncrypted),
+      exists(
+        db
+          .select({ userId: members.userId })
+          .from(members)
+          .where(
+            and(
+              eq(members.organizationId, settings.organizationId),
+              eq(members.answer, "agreed"),
+            ),
+          ),
+      ),
+    ),
   );
 
-type Reader = Pick<SchedulerDb | Transaction, "select">;
+/** The job's organization has its own AI key, which waits for no computer. */
+const hasOwnKey = (db: Reader) =>
+  exists(
+    db
+      .select({ organizationId: settings.organizationId })
+      .from(settings)
+      .where(
+        and(
+          eq(settings.organizationId, jobs.organizationId),
+          isNotNull(settings.aiConfigEncrypted),
+        ),
+      ),
+  );
+
+/** How long a draft waits for a member's computer. */
+const COMPUTER_WAIT_MS = 2 * DAY_IN_MS;
+
+/**
+ * What a draft waits for once a worker takes it: a member's computer, for two
+ * days from the first try that needs one, or nothing beside the organization's
+ * own key. Stored with the claim, so a computer that gets ready while the
+ * worker still looks for one finds the draft waiting.
+ */
+export const waitsForComputer = (db: Reader, now: Date) => ({
+  waitsUntil: sql`CASE WHEN ${hasOwnKey(db)} THEN NULL ELSE coalesce(${jobs.waitsUntil}, ${new Date(now.getTime() + COMPUTER_WAIT_MS).toISOString()}::timestamptz) END`,
+});
 
 /** The stored day takes no more calls at `now`; a later day never does. */
 const dayUsedUp = (now: Date) =>
@@ -100,14 +151,16 @@ export const lawWatchAuditBindings = (organizationId: SafeId<"organization">) =>
   }) as const;
 
 /**
- * Drafts still waiting for a switch that is off now, or for an earlier
- * opt-in window than the current one. A job with a proposal is the wake-up
+ * Drafts still waiting for a switch that is off now, for an earlier opt-in
+ * window than the current one, or for a computer past the time they wait for
+ * one. A job with a proposal is the wake-up
  * of an accepted change and is never among them. Each one is audited as
  * cancelled. A draft clears only its own; the watch clears every one.
  */
 export const dropUnwantedDrafts = async (
   tx: Transaction,
   scope: "all" | { signalId: SafeId<"signal"> },
+  now: Date,
 ) => {
   const dropped = await tx
     .delete(jobs)
@@ -115,20 +168,27 @@ export const dropUnwantedDrafts = async (
       and(
         scope === "all" ? undefined : eq(jobs.signalId, scope.signalId),
         isNull(jobs.proposalId),
-        notExists(
-          tx
-            .select({ id: signals.id })
-            .from(signals)
-            .innerJoin(
-              settings,
-              eq(settings.organizationId, signals.organizationId),
-            )
-            .where(
-              and(
-                eq(signals.id, jobs.signalId),
-                sql`${signals.createdAt} >= ${settings.lawSuggestionsEnabledAt}::timestamptz`,
+        // sql-perf-allow: small table agent_skill_law_jobs, each row looked up by the primary keys of its signal and settings
+        or(
+          and(
+            sql`${jobs.waitsUntil} <= ${now.toISOString()}::timestamptz`,
+            not(hasOwnKey(tx)),
+          ),
+          notExists(
+            tx
+              .select({ id: signals.id })
+              .from(signals)
+              .innerJoin(
+                settings,
+                eq(settings.organizationId, signals.organizationId),
+              )
+              .where(
+                and(
+                  eq(signals.id, jobs.signalId),
+                  sql`${signals.createdAt} >= ${settings.lawSuggestionsEnabledAt}::timestamptz`,
+                ),
               ),
-            ),
+          ),
         ),
       ),
     )
@@ -156,11 +216,16 @@ export const dropUnwantedDrafts = async (
 /**
  * Drafts that are due and may start now: those of an organization that may
  * still start a call today. The others stay as they are, their tries included.
+ * One that waits for a computer is due at once when its organization has a key.
  */
 export const startableDraft = (db: Reader, now: Date) =>
   and(
     isNull(jobs.proposalId),
-    sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
+    // sql-perf-allow: small table agent_skill_law_jobs, each row looked up by its organization's one settings row
+    or(
+      sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
+      and(isNotNull(jobs.waitsUntil), hasOwnKey(db)),
+    ),
     exists(
       db
         .select({ organizationId: settings.organizationId })
@@ -168,7 +233,7 @@ export const startableDraft = (db: Reader, now: Date) =>
         .where(
           and(
             eq(settings.organizationId, jobs.organizationId),
-            lawSuggestionsRun(),
+            lawSuggestionsRun(db),
             notExists(
               db
                 .select({ organizationId: callDays.organizationId })
@@ -185,22 +250,74 @@ export const startableDraft = (db: Reader, now: Date) =>
     ),
   );
 
+/**
+ * What answers a call: a cloud model with the organization's own key, or the
+ * computer of one member, for the run its row is held for.
+ */
+export type LawCallPlace =
+  | { type: "cloud" }
+  | { type: "computer"; userId: SafeId<"user">; runId: string };
+
 type StartLawSuggestionCallOptions = {
   organizationId: SafeId<"organization">;
   signalId: SafeId<"signal">;
   skillId: SafeId<"agentSkill">;
+  place: LawCallPlace;
   now: Date;
 };
 
+const placeStands = (tx: Transaction, place: LawCallPlace) =>
+  place.type === "cloud"
+    ? isNotNull(settings.aiConfigEncrypted)
+    : exists(
+        tx
+          .select({ userId: members.userId })
+          .from(members)
+          .where(
+            and(
+              eq(members.organizationId, settings.organizationId),
+              eq(members.userId, place.userId),
+              eq(members.runningRunId, place.runId),
+            ),
+          ),
+      );
+
 /**
- * Counts and audits one model call before it starts. False when the organization's day
- * is used up, or its switch or key is gone. One statement decides and counts,
- * so two workers cannot both take the last call; a crash after it costs a
- * counted call, never an uncounted one.
+ * The day's last call was started: what waits for a computer cannot start
+ * before the next day, so that time does not count as waiting. Locked in one
+ * order, as every write of several waiting drafts is.
+ */
+const extendWaiting = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  now: Date,
+) => {
+  const lostMs = nextUtcDay(now).getTime() - now.getTime();
+  // audit: skip - until when a draft waits is internal coordination.
+  await tx
+    .update(jobs)
+    .set({
+      waitsUntil: sql`${jobs.waitsUntil} + ${lostMs} * interval '1 millisecond'`,
+    })
+    .where(inArray(jobs.signalId, waitingLawDraftsInOrder(tx, organizationId)));
+};
+
+/**
+ * Counts and audits one model call before it starts. False when the
+ * organization's day is used up, its switch is off, or its key or the member's
+ * run is gone. One statement decides and counts, so two workers cannot both
+ * take the last call; a crash after it costs a counted call, never an
+ * uncounted one.
  */
 export const startLawSuggestionCall = async (
   tx: Transaction,
-  { organizationId, signalId, skillId, now }: StartLawSuggestionCallOptions,
+  {
+    organizationId,
+    signalId,
+    skillId,
+    place,
+    now,
+  }: StartLawSuggestionCallOptions,
 ): Promise<boolean> => {
   const [started] = await tx
     .insert(callDays)
@@ -213,7 +330,11 @@ export const startLawSuggestionCall = async (
         })
         .from(settings)
         .where(
-          and(eq(settings.organizationId, organizationId), lawSuggestionsRun()),
+          and(
+            eq(settings.organizationId, organizationId),
+            isNotNull(settings.lawSuggestionsEnabledAt),
+            placeStands(tx, place),
+          ),
         ),
     )
     .onConflictDoUpdate({
@@ -228,6 +349,9 @@ export const startLawSuggestionCall = async (
   if (started === undefined) {
     return false;
   }
+  if (started.startedCalls === MAX_LAW_SUGGESTION_CALLS_PER_DAY) {
+    await extendWaiting(tx, organizationId, now);
+  }
   await recordAuditGroups({
     tx,
     groups: [
@@ -238,7 +362,12 @@ export const startLawSuggestionCall = async (
             action: AUDIT_ACTION.EXECUTE,
             resourceType: AUDIT_RESOURCE_TYPE.SIGNAL,
             resourceId: signalId,
-            metadata: { skillId, operation: "law_suggestion", ...started },
+            metadata: {
+              skillId,
+              operation: "law_suggestion",
+              ...started,
+              ...(place.type === "computer" ? { member: place.userId } : {}),
+            },
           },
         ],
       },

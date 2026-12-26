@@ -104,7 +104,7 @@ export const ringDueLawSuggestions = async ({
   Result<RingDueLawSuggestionsResult, unknown>
 > => {
   const due = await withAggregateTransaction(db, async (tx) => {
-    await dropUnwantedDrafts(tx, "all");
+    await dropUnwantedDrafts(tx, "all", now);
     return await readCapped(
       tx
         .select({
