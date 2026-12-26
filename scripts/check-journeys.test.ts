@@ -584,6 +584,9 @@ rm -f "$response"
         await chmod(path.join(work, file), 0o755);
       }),
     );
+    // The script tries a request twice. Both attempts end before the guard, so
+    // its own report says which journey got no answer.
+    const requestLimit = scenario.delay ? "0.1" : "2";
     const {
       stdout,
       stderr,
@@ -614,7 +617,7 @@ rm -f "$response"
         JOURNEY_RETRY_PAUSE_SECONDS: "0",
         JOURNEY_SEARCH_SLOT: scenario.searchSlot ?? "0",
         JOURNEY_PROBE_SLOT: scenario.probeSlot ?? "0",
-        JOURNEY_PROBE_TIMEOUT_SECONDS: scenario.delay ? "0.1" : "3",
+        JOURNEY_PROBE_TIMEOUT_SECONDS: requestLimit,
         JOURNEY_PROBE_RUN_SECONDS: scenario.probeRunSeconds ?? "240",
         // Outside the busy window unless a test moves the clock into it.
         ...(scenario.nowEpochAfterCoverage === undefined
@@ -635,7 +638,7 @@ rm -f "$response"
           : {}),
         STELLA_DESKTOP_RETRY_PAUSE_SECONDS: "0",
         STELLA_DESKTOP_NOW_EPOCH: "1791536400",
-        JOURNEY_TIMEOUT_SECONDS: scenario.delay ? "0.1" : "3",
+        JOURNEY_TIMEOUT_SECONDS: requestLimit,
         CLI_FIXTURE: path.join(work, "stella"),
         JOURNEY_RELEASES_API_URL: `${baseUrl}/releases`,
         PROMOTION_VERSION: scenario.promotionVersion ?? "10.0.0",
@@ -701,7 +704,7 @@ rm -f "$response"
 describe("scheduled read journeys", () => {
   test("reports each public and authenticated probe", async () => {
     const result = await run();
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout.match(/ passed /gu)).toHaveLength(8);
     expect(result.calls.map(({ name }) => name)).toEqual([
       "search_case_law",
@@ -725,13 +728,13 @@ describe("scheduled read journeys", () => {
   });
   test("names all skips without credentials", async () => {
     const result = await run({ token: "" });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout.match(/ skipped no_credential/gu)).toHaveLength(5);
     expect(result.counts.get("/mcp")).toBeUndefined();
   });
   test("retries a request once and bounds the request budget", async () => {
     const result = await run({ scenario: { firstStatus: 503 } });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.counts.get("/law/cases")).toBe(2);
     expect(
       result.stdout.match(/passed_after_retry http_status/gu),
@@ -745,7 +748,7 @@ describe("scheduled read journeys", () => {
     const result = await run({
       scenario: { firstStatus: 503, session: "required" },
     });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(
       result.stdout.match(/passed_after_retry http_status/gu),
     ).toHaveLength(3);
@@ -756,7 +759,7 @@ describe("scheduled read journeys", () => {
   });
   test("counts a bounded public redirect", async () => {
     const result = await run({ scenario: { redirect: "once" } });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(
       [...result.counts.values()].reduce((sum, value) => sum + value, 0),
     ).toBe(9);
@@ -769,7 +772,7 @@ describe("scheduled read journeys", () => {
   });
   test("retains the first failure reason after recovery", async () => {
     const result = await run({ scenario: { firstHtml: "<h1>Fixture</h1>" } });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(
       result.stdout.match(/passed_after_retry missing_marker/gu),
     ).toHaveLength(3);
@@ -822,7 +825,7 @@ describe("scheduled read journeys", () => {
   });
   test("negotiates a session and initializes it before tools", async () => {
     const result = await run({ scenario: { session: "required" } });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout).not.toContain("fixture-session");
     expect(result.counts.get("/mcp")).toBe(6);
   });
@@ -858,7 +861,7 @@ describe("scheduled read journeys", () => {
           },
         },
       });
-      expect(result.exit).toBe(0);
+      expect(result.exit, result.stdout).toBe(0);
       passes(result.stdout);
     });
     test("accepts figures exactly at the margin before the window", async () => {
@@ -872,7 +875,7 @@ describe("scheduled read journeys", () => {
           },
         },
       });
-      expect(result.exit).toBe(0);
+      expect(result.exit, result.stdout).toBe(0);
       passes(result.stdout);
     });
     test("fails a pending refresh outside the window", async () => {
@@ -992,7 +995,7 @@ describe("scheduled read journeys", () => {
           },
         },
       });
-      expect(result.exit).toBe(0);
+      expect(result.exit, result.stdout).toBe(0);
       passes(result.stdout);
     });
     test("fails a pending refresh whose answer arrives after the window closed", async () => {
@@ -1017,7 +1020,7 @@ describe("scheduled read journeys", () => {
         html: '<h1>Fixture</h1><a href="/law/hun/cases/fixture">case</a><a href="/law/cze/statutes/fixture">statute</a><article>text</article>',
       },
     });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.calls.at(0)?.args).toEqual({
       queries: ["szerződés"],
       country: "HUN",
@@ -1032,7 +1035,7 @@ describe("scheduled read journeys", () => {
   });
   test("runs journeys when the installed CLI meets the promoted target", async () => {
     const result = await run({ mode: "cli" });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout.match(/ passed ok/gu)).toHaveLength(3);
     expect(result.installClean).toBe(true);
     expect(result.counts.get("/versions")).toBeUndefined();
@@ -1062,7 +1065,7 @@ describe("scheduled read journeys", () => {
       mode: "cli",
       scenario: { cliVersion: "2.0.0" },
     });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout.match(/skipped pending_release/gu)).toHaveLength(3);
     expect(
       result.stdout.match(/target 10\.0\.0; publication deadline /gu),
@@ -1161,7 +1164,7 @@ describe("scheduled read journeys", () => {
       },
       mode: "cli",
     });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout.match(/ passed ok/gu)).toHaveLength(3);
   });
   test.each(["401", "403", "key rejected"])(
@@ -1178,12 +1181,12 @@ describe("scheduled read journeys", () => {
   );
   test("names authenticated CLI skips", async () => {
     const result = await run({ mode: "cli", token: "" });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout.match(/ skipped no_credential/gu)).toHaveLength(2);
   });
   test("compares desktop latest with stable tags numerically and checks installers", async () => {
     const result = await run({ mode: "desktop" });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.counts.get("/assets/Stella-macos-universal.dmg")).toBe(1);
     expect(result.counts.get("/assets/Stella-windows-x64-setup.exe")).toBe(1);
     expect(
@@ -1196,7 +1199,7 @@ describe("scheduled read journeys", () => {
       scenario: { latest: "v2.0.0", newestReleaseDraft: true },
       mode: "desktop",
     });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout).toBe("desktop-release-policy: publishing\n");
   });
   test("judges only the newest desktop run, so a rerun after a failure is still publishing", async () => {
@@ -1218,7 +1221,7 @@ describe("scheduled read journeys", () => {
       },
       mode: "desktop",
     });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout).toBe("desktop-release-policy: publishing\n");
   });
   test("allows a young in-progress run while the newest desktop release is publishing", async () => {
@@ -1229,7 +1232,7 @@ describe("scheduled read journeys", () => {
       },
       mode: "desktop",
     });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout).toBe("desktop-release-policy: publishing\n");
   });
   test("ignores an in-progress desktop run for another tag", async () => {
@@ -1270,7 +1273,7 @@ describe("scheduled read journeys", () => {
       },
       mode: "desktop",
     });
-    expect(publishing.exit).toBe(0);
+    expect(publishing.exit, publishing.stdout).toBe(0);
     expect(publishing.stdout).toBe("desktop-release-policy: publishing\n");
 
     const otherTag = await run({
@@ -1340,7 +1343,7 @@ describe("scheduled read journeys", () => {
       },
       mode: "desktop",
     });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout).toBe("desktop-release-policy: publishing\n");
   });
   test("rejects a lightweight tag with no release workflow or release", async () => {
@@ -1377,7 +1380,7 @@ describe("scheduled read journeys", () => {
       },
       mode: "desktop",
     });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout).toBe("desktop-release-policy: publishing\n");
   });
   test("rejects a lightweight tag whose release workflow is outside the publishing window", async () => {
@@ -1422,7 +1425,7 @@ describe("scheduled read journeys", () => {
       scenario: { firstAssetStatus: 503 },
       mode: "desktop",
     });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.stdout).toBe(
       [
         "journey desktop_installer passed_after_retry http_status",
@@ -1471,7 +1474,7 @@ describe("case-law search probe", () => {
 
   test("searches every country and two apex courts once, without retries", async () => {
     const result = await run({ mode: "search-probe" });
-    expect(result.exit).toBe(0);
+    expect(result.exit, result.stdout).toBe(0);
     expect(result.calls.map(({ name }) => name)).toEqual(
       Array.from({ length: 7 }, () => "search_case_law"),
     );
@@ -1505,7 +1508,7 @@ describe("case-law search probe", () => {
     );
     const queries = new Set<string>();
     for (const result of results) {
-      expect(result.exit).toBe(0);
+      expect(result.exit, result.stdout).toBe(0);
       const first = result.calls.at(0);
       expect(first).toBeDefined();
       queries.add(probeArgs(first?.args).queries.join(" "));
