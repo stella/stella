@@ -127,29 +127,63 @@ export const SignInStepShell = ({
 
 export const SignInHeading = ({
   title,
-  invitation,
-  invitationState = "visible",
+  level = 2,
+  line,
+  lineId,
+  lineState = "visible",
 }: {
   title: ReactNode;
-  invitation?: ReactNode;
-  invitationState?: "visible" | "visible-reserved" | "hidden-reserved";
+  level?: 1 | 2;
+  /** One quiet line under the title: why, or where to look. */
+  line?: ReactNode;
+  lineId?: string;
+  lineState?: "visible" | "visible-reserved" | "hidden-reserved";
 }) => (
   <div className="mb-3 flex flex-col gap-2">
-    <Heading level={2} variant="display" data-auth-heading="">
+    <Heading level={level} variant="display" data-auth-heading="">
       {title}
     </Heading>
-    {invitation !== undefined && invitation !== null && (
+    {line !== undefined && line !== null && (
       <p
-        aria-hidden={invitationState === "hidden-reserved" || undefined}
+        id={lineId}
+        aria-hidden={lineState === "hidden-reserved" || undefined}
         className={cn(
           "text-muted-foreground text-sm",
-          invitationState !== "visible" && "min-h-10 max-sm:min-h-15",
-          invitationState === "hidden-reserved" && "invisible",
+          lineState !== "visible" && "min-h-10 max-sm:min-h-15",
+          lineState === "hidden-reserved" && "invisible",
         )}
       >
-        {invitation}
+        {line}
       </p>
     )}
+  </div>
+);
+
+/**
+ * What a sign-in step says when it is over: one fact, one line and the way on,
+ * centred a little above the middle. The frame owns both that line and the
+ * one the steps' headings start on.
+ */
+export const SignInMessage = ({
+  title,
+  line,
+  actions,
+}: {
+  title: ReactNode;
+  line: ReactNode;
+  actions: ReactNode;
+}) => (
+  <div
+    className="flex w-full max-w-md flex-col items-center pt-(--auth-message) text-center"
+    role="alert"
+  >
+    <Heading level={1} variant="display">
+      {title}
+    </Heading>
+    <p className="text-muted-foreground mt-2 text-sm text-balance">{line}</p>
+    <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+      {actions}
+    </div>
   </div>
 );
 
@@ -222,10 +256,8 @@ export const SignInPanelPending = ({
         showHeading && (
           <SignInHeading
             title={<PendingText id="session.signIn" barClassName="w-24" />}
-            invitationState={
-              reserveInvitationHint ? "hidden-reserved" : "visible"
-            }
-            invitation={
+            lineState={reserveInvitationHint ? "hidden-reserved" : "visible"}
+            line={
               reserveInvitationHint ||
               isAcceptInvitationRedirect(redirectTo) ? (
                 <PendingText

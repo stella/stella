@@ -116,8 +116,6 @@
     "connect": "Verbinden",
     "connected": "Verbunden",
     "connecting": "Verbindung wird hergestellt…",
-    "connectionLost": "Verbindung verloren",
-    "connectionLostDescription": "Die Verbindung zum Server wurde unterbrochen. Automatische Wiederholung.",
     "contactUs": "Kontaktieren Sie uns",
     "convertTo": "Konvertieren zu",
     "copied": "Kopiert",
@@ -407,6 +405,7 @@
     "nextMatch": "Nächster Treffer",
     "noAuthor": "Ohne Autor",
     "noChangesToSave": "Es gibt keine Änderungen zu speichern.",
+    "noConnection": "Keine Verbindung zu stella",
     "noDateToClear": "Es ist kein Datum eingetragen.",
     "noFileChosen": "Keine Datei ausgewählt",
     "noFiltersToClear": "Es sind keine Filter gesetzt.",
@@ -455,6 +454,7 @@
     "reason": "Grund",
     "recommended": "Empfohlen",
     "reconnect": "Erneut verbinden",
+    "reconnectFailed": "Mehrere Versuche, die Verbindung wiederherzustellen, sind fehlgeschlagen.",
     "reconnecting": "Verbindung wird wiederhergestellt…",
     "reference": "Referenz",
     "refresh": "Aktualisieren",
@@ -508,6 +508,7 @@
     "selectTimeEntry": "Wählen Sie einen Zeiteintrag aus.",
     "selected": "Ausgewählt",
     "selectedCount": "{count, plural, one {# ausgewählt} other {# ausgewählt}}",
+    "sendAgain": "Erneut senden",
     "sending": "Wird gesendet…",
     "settings": "Einstellungen",
     "showAll": "Alle anzeigen",
@@ -909,10 +910,12 @@
   "routeError": {
     "backToMatters": "Zu den Akten zurückkehren",
     "copyReference": "Fehlerreferenz kopieren",
-    "descriptionAdministrator": "Versuchen Sie es erneut. Wenn das Problem weiterhin besteht, kehren Sie zu Ihren Akten zurück oder wenden Sie sich mit der unten stehenden Referenz an Ihre Administration.",
-    "descriptionNone": "Versuchen Sie es erneut. Wenn das Problem weiterhin besteht, kehren Sie zu Ihren Akten zurück.",
-    "descriptionReport": "Versuchen Sie es erneut. Wenn das Problem weiterhin besteht, kehren Sie zu Ihren Akten zurück oder melden Sie es mit der unten stehenden Referenz.",
+    "descriptionAdministrator": "Versuchen Sie es gleich noch einmal. Tritt das Problem weiterhin auf, senden Sie Ihrer Administration die Referenz unter „Details“.",
+    "descriptionNone": "Versuchen Sie es gleich noch einmal.",
+    "descriptionReport": "Versuchen Sie es gleich noch einmal. Tritt das Problem weiterhin auf, melden Sie es unter „Details“.",
     "errorReferencePending": "Warten Sie, bis die Fehlerreferenz angezeigt wird.",
+    "notAvailable": "Diese Seite ist nicht verfügbar",
+    "notAvailableDescription": "Sie wurde verschoben oder gelöscht oder nicht für Sie freigegeben.",
     "reference": "Fehlerreferenz",
     "reportProblem": "Problem melden",
     "title": "Diese Seite konnte nicht geöffnet werden"
@@ -1038,6 +1041,8 @@
     }
   },
   "session": {
+    "ended": "Ihre Sitzung ist beendet",
+    "endedDescription": "Nach der Anmeldung kehren Sie auf diese Seite zurück.",
     "expired": "Ihre Sitzung ist abgelaufen",
     "expiredDescription": "Melden Sie sich in einem neuen Tab an. Ihre Eingaben bleiben auf dieser Seite erhalten.",
     "noOrganization": {

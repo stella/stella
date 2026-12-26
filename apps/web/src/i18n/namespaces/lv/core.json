@@ -116,8 +116,6 @@
     "connect": "Pievienot",
     "connected": "Pievienots",
     "connecting": "Notiek savienojuma izveide…",
-    "connectionLost": "Savienojums zaudēts",
-    "connectionLostDescription": "Zaudējām savienojumu ar serveri. Automātiska atkārtota mēģināšana.",
     "contactUs": "Sazinieties ar mums",
     "convertTo": "Pārvērst par",
     "copied": "Nokopēts",
@@ -407,6 +405,7 @@
     "nextMatch": "Nākamā atbilstība",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Nav saglabājamu izmaiņu.",
+    "noConnection": "Nav savienojuma ar stella",
     "noDateToClear": "Nav norādīts datums, ko notīrīt.",
     "noFileChosen": "Nav izvēlēts neviens fails",
     "noFiltersToClear": "Nav iestatīti filtri, ko notīrīt.",
@@ -455,6 +454,7 @@
     "reason": "Iemesls",
     "recommended": "Ieteiktie",
     "reconnect": "Pievienot vēlreiz",
+    "reconnectFailed": "Vairāki mēģinājumi atjaunot savienojumu neizdevās.",
     "reconnecting": "Atkārtota savienošana…",
     "reference": "Atsauce",
     "refresh": "Atsvaidzināt",
@@ -508,6 +508,7 @@
     "selectTimeEntry": "Atlasiet laika uzskaites ierakstu.",
     "selected": "Atlasīts",
     "selectedCount": "{count, plural, zero {# atlasīti} one {# atlasīts} other {# atlasīti}}",
+    "sendAgain": "Sūtīt vēlreiz",
     "sending": "Notiek sūtīšana…",
     "settings": "Iestatījumi",
     "showAll": "Rādīt visu",
@@ -909,10 +910,12 @@
   "routeError": {
     "backToMatters": "Atgriezties pie lietām",
     "copyReference": "Kopēt kļūdas atsauci",
-    "descriptionAdministrator": "Mēģiniet vēlreiz. Ja problēma turpinās, atgriezieties pie savām lietām vai sazinieties ar administratoru, izmantojot tālāk norādīto atsauci.",
-    "descriptionNone": "Mēģiniet vēlreiz. Ja problēma turpinās, atgriezieties pie savām lietām.",
-    "descriptionReport": "Mēģiniet vēlreiz. Ja problēma turpinās, atgriezieties pie savām lietām vai ziņojiet par to, izmantojot tālāk norādīto atsauci.",
+    "descriptionAdministrator": "Pēc brīža mēģiniet vēlreiz. Ja tas atkārtojas, nosūtiet administratoram atsauci no sadaļas Detaļas.",
+    "descriptionNone": "Pēc brīža mēģiniet vēlreiz.",
+    "descriptionReport": "Pēc brīža mēģiniet vēlreiz. Ja tas atkārtojas, ziņojiet par to sadaļā Detaļas.",
     "errorReferencePending": "Uzgaidiet, līdz tiek parādīts kļūdas identifikators.",
+    "notAvailable": "Šī lapa nav pieejama",
+    "notAvailableDescription": "Tā ir pārvietota vai dzēsta, vai arī nav kopīgota ar jums.",
     "reference": "Kļūdas atsauce",
     "reportProblem": "Ziņot par problēmu",
     "title": "Šo lapu neizdevās atvērt"
@@ -1038,6 +1041,8 @@
     }
   },
   "session": {
+    "ended": "Jūsu sesija ir beigusies",
+    "endedDescription": "Pēc pierakstīšanās jūs atgriezīsieties šajā lapā.",
     "expired": "Jūsu sesija ir beigusies",
     "expiredDescription": "Pierakstieties jaunā cilnē. Ievadītais paliek šajā lapā.",
     "noOrganization": {
