@@ -48,8 +48,13 @@ const startShell = () => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-process-job-"));
   const worker = path.join(root, "worker.cjs");
   const pidFile = path.join(root, "pid");
-  cleanups.push(() => {
-    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+  // Windows keeps the folder of a process that has just ended busy for a while.
+  cleanups.push(async () => {
+    await until("the shell's folder can be removed", () =>
+      Result.isOk(
+        Result.try(() => rmSync(root, { recursive: true, force: true })),
+      ),
+    );
   });
   const tree = spawnHarnessProcessTree({
     command: ["cmd", "/d", "/q", "/k", "prompt $s"],
