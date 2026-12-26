@@ -162,7 +162,7 @@ const usePasswordStep = ({
   };
 };
 
-export const OTPPanel = ({
+export const OTPPanelBody = ({
   email,
   initialOtp,
   redirectTo,

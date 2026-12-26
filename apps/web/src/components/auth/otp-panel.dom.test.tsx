@@ -25,7 +25,7 @@ const { IntlProvider } = await import("use-intl");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { InboxQuickJump, PROVIDERS, PROVIDER_ICON_URLS } =
   await import("./inbox-quick-jump");
-const { OTPPanelContent, OTPPanel } = await import("./otp-panel");
+const { OTPPanelContent, OTPPanelBody } = await import("./otp-panel");
 
 const PUBLIC_DIR = `${import.meta.dir}/../../../public`;
 
@@ -204,7 +204,7 @@ test("OTP verification refreshes the existing session before the two-factor rout
     getParentRoute: () => root,
     path: "/auth/otp",
     component: () => (
-      <OTPPanel
+      <OTPPanelBody
         passwordStep="offered"
         email="member@example.test"
         initialOtp={EMAIL_CODE}
@@ -371,7 +371,7 @@ test("the panel explains its own code mail's bounce, and a code sent again start
     getParentRoute: () => root,
     path: "/auth/otp",
     component: () => (
-      <OTPPanel
+      <OTPPanelBody
         passwordStep="offered"
         email="new.member@example.test"
         redirectTo="/account"
@@ -450,7 +450,7 @@ test("the code step offers a password in place of the code, for every address al
     getParentRoute: () => root,
     path: "/auth/otp",
     component: () => (
-      <OTPPanel
+      <OTPPanelBody
         passwordStep="offered"
         email="new.member@example.test"
         redirectTo="/account"
@@ -533,7 +533,7 @@ test("a caller that withholds the password keeps the code step without one", asy
     getParentRoute: () => root,
     path: "/auth/error",
     component: () => (
-      <OTPPanel
+      <OTPPanelBody
         email="new.member@example.test"
         onVerified={() => undefined}
         passwordStep="withheld"
@@ -609,7 +609,7 @@ test.each([
       getParentRoute: () => root,
       path: "/auth/otp",
       component: () => (
-        <OTPPanel
+        <OTPPanelBody
           passwordStep="offered"
           email="someone@example.test"
           professionalUse={professionalUse}

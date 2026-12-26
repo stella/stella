@@ -19,7 +19,7 @@ import {
   newSignInAttempt,
   signInAttemptHeaders,
 } from "@/components/auth/email-delivery.logic";
-import { OTPPanel } from "@/components/auth/otp-panel";
+import { OTPPanelBody } from "@/components/auth/otp-panel";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authClient } from "@/lib/auth-client";
 import { detached } from "@/lib/detached";
@@ -153,7 +153,7 @@ export const SocialRecoveryPanel = ({
   if (isCodeRecoveryError(error) && step.type === "otp") {
     return (
       <div className="w-full max-w-md">
-        <OTPPanel
+        <OTPPanelBody
           signInAttempt={step.signInAttempt}
           onSignInAttemptChange={(signInAttempt) => {
             setStep({ type: "otp", email: step.email, signInAttempt });

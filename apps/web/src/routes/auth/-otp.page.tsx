@@ -1,6 +1,6 @@
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 
-import { OTPPanel } from "@/components/auth/otp-panel";
+import { OTPPanelBody } from "@/components/auth/otp-panel";
 import { SIGN_IN_MODE } from "@/components/auth/sign-in-mode";
 import { detached } from "@/lib/detached";
 import { afterSignInNavigation } from "@/lib/redirect";
@@ -36,7 +36,7 @@ export function OTPPage() {
 
   return (
     <OTPRouteShell>
-      <OTPPanel
+      <OTPPanelBody
         signInAttempt={signInAttempt}
         email={email}
         initialOtp={devOtp ?? undefined}
