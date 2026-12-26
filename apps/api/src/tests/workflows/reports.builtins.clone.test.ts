@@ -78,6 +78,17 @@ testRlsWriteWorkflow(
       });
       await expectRefusals(cloneReport, read, [
         { input: input("intern"), refusal: FORBIDDEN },
+        {
+          input: input("lawyer", "table-report"),
+          refusal: {
+            code: 400,
+            response: {
+              code: "validation_error",
+              message:
+                'Built-in report template "table-report" cannot be customized.',
+            },
+          },
+        },
       ]);
       const bytes = new Uint8Array(await builtin.loadBuffer());
       await verify({
