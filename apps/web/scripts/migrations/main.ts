@@ -12,7 +12,13 @@ import { MAX_PACKAGE_BYTES } from "../../src/features/matter-import/migration-pa
 import { planMatters, verifyMatter } from "./plan";
 import { digest, jobId, MigrationError, openQueue, type Queue } from "./queue";
 import { clientIds, decode, drain } from "./worker";
-import * as client from "./writes";
+import {
+  createMatter,
+  getIdentity,
+  readCapability,
+  validateCapabilities,
+  writeLinked,
+} from "./writes";
 
 const usage =
   "Expected <private-directory> submit <organization-id> <zip> | work | status <job> | pause <job> | resume <job> | retry <job> <pending> | confirm <job> <pending> <destination-id>";
@@ -23,7 +29,7 @@ const identity = async () => {
       message: "Set STELLA_SERVER_URL and STELLA_API_KEY",
     });
   }
-  const { organizationId } = await client.getIdentity();
+  const { organizationId } = await getIdentity();
   if (!organizationId) {
     throw new MigrationError({ message: "Unknown organization" });
   }
@@ -54,10 +60,10 @@ const submit = async (
     return existing;
   }
   const { matters, records } = await decode(archive);
-  client.validateCapabilities(records);
+  validateCapabilities(records);
   const plan = await planMatters({
     matters,
-    read: client.readCapability,
+    read: readCapability,
     imported: new Map(),
   });
   return queue.status(
@@ -76,7 +82,12 @@ const run = async (queue: Queue, args: string[]) => {
   const [action, id, index, destination] = args;
   if (action === "work" && args.length === 1) {
     const { owner } = await identity();
-    const failures = await drain(queue, owner, client);
+    const failures = await drain(queue, owner, {
+      createMatter,
+      readCapability,
+      validateCapabilities,
+      writeLinked,
+    });
     if (failures) {
       process.exitCode = 1;
     }
@@ -120,7 +131,7 @@ const run = async (queue: Queue, args: string[]) => {
       const matter = matters[status.pending];
       if (matter) {
         await verifyMatter({
-          read: client.readCapability,
+          read: readCapability,
           matter,
           clientId: clientIds(job)[status.pending] ?? null,
           destination,
