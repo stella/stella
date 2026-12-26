@@ -673,6 +673,43 @@ const appModules = readdirSync(SOURCE_ROOT, { recursive: true })
   )
   .toSorted();
 
+const REPO_ROOT = path.join(SOURCE_ROOT, "..", "..", "..");
+
+/**
+ * Every workspace-package module the app's own modules import, directly or
+ * through one another. Type-only imports never reach the phone, so the
+ * transpiler reads the imports, not a pattern.
+ */
+const bundledPackageModules = (): string[] => {
+  const transpilers = {
+    ts: new Bun.Transpiler({ loader: "ts" }),
+    tsx: new Bun.Transpiler({ loader: "tsx" }),
+  };
+  const queue = appModules.map((name) => path.join(SOURCE_ROOT, name));
+  const seen = new Set(queue);
+  for (const file of queue) {
+    const transpiler = file.endsWith("x") ? transpilers.tsx : transpilers.ts;
+    for (const { path: name } of transpiler.scanImports(
+      readFileSync(file, "utf-8"),
+    )) {
+      const isPackage = name.startsWith("@stll/");
+      const isWithinPackage =
+        name.startsWith(".") && !file.startsWith(SOURCE_ROOT);
+      if (!isPackage && !isWithinPackage) {
+        continue;
+      }
+      const resolved = Bun.resolveSync(name, path.dirname(file));
+      const native = resolved.replace(/(?=\.tsx?$)/u, ".native");
+      const next = existsSync(native) ? native : resolved;
+      if (/\.tsx?$/u.test(next) && !seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return queue.slice(appModules.length);
+};
+
 describe("the app's JavaScript engine", () => {
   test("finds the app's modules to scan", () => {
     expect(appModules).toContain(path.join("state", "chat-threads.ts"));
@@ -687,6 +724,23 @@ describe("the app's JavaScript engine", () => {
       ).toEqual([]);
     },
   );
+
+  test("the workspace packages it bundles call none either", () => {
+    const bundled = bundledPackageModules();
+    // The walk must reach the packages, or it would pass vacuously.
+    expect(bundled).toContain(
+      path.join(REPO_ROOT, "packages", "api-contract", "src", "mobile-push.ts"),
+    );
+    expect(
+      bundled
+        .filter((file) =>
+          /\.(?:toSorted|toReversed|toSpliced)\(/u.test(
+            readFileSync(file, "utf-8"),
+          ),
+        )
+        .map((file) => file.slice(REPO_ROOT.length + 1)),
+    ).toEqual([]);
+  });
 });
 
 describe("the app's plurals", () => {
