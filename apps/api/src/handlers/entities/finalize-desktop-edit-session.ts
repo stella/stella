@@ -19,7 +19,7 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { isHttpStatusResponse, status } from "@/api/http/status";
-import { captureError, detached } from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -61,15 +61,16 @@ import {
 } from "@/api/lib/desktop-edit-sessions";
 import { DESKTOP_EDIT_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { acceptHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
 } from "@/api/lib/entity-versions/cell-companions";
-import { computeVersionDiffStats } from "@/api/lib/entity-versions/compute-version-diff";
 import { findDesktopEditableFileForProperty } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { CARRIED_FIELD_COLUMNS } from "@/api/lib/entity-versions/field-clone-policy";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
+import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import {
   buildVersionStamp,
   cloneFieldsForRevision,
@@ -92,6 +93,7 @@ import {
 } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
+import { oweWork, startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -904,6 +906,19 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           entityId: editSession.entityId,
           tx: auditTx,
         });
+        if (editSession.fileType === "docx") {
+          await oweWork(auditTx, {
+            kind: "version_diff",
+            sourceId: nextVersionId,
+            organizationId: authorizedSession.value.organizationId,
+            payload: {
+              entityId: editSession.entityId,
+              versionId: nextVersionId,
+              workspaceId: authorizedSession.value.workspaceId,
+              userId: brandPersistedUserId(authorizedSession.value.userId),
+            },
+          });
+        }
 
         await recordAuditEvent(auditTx, [
           {
@@ -950,6 +965,12 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
             },
           },
         ]);
+        await keepDocumentName(auditTx, {
+          workspaceId: authorizedSession.value.workspaceId,
+          entityId: editSession.entityId,
+          previousVersionId: editSession.baseVersionId,
+          recordAuditEvent,
+        });
 
         return (
           nextField?.id ??
@@ -1068,24 +1089,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       });
 
       if (result.fileType === "docx") {
-        detached(
-          async () =>
-            computeVersionDiffStats({
-              versionId: result.versionId,
-              entityId: result.entityId,
-              scopedDb: authorizedSession.value.scopedDb,
-              workspaceId: authorizedSession.value.workspaceId,
-              organizationId: authorizedSession.value.organizationId,
-            }).catch((error: unknown) => {
-              captureError(
-                error,
-                handlerErrorContext("desktopEdit.computeVersionDiff", {
-                  versionId: result.versionId,
-                }),
-              );
-            }),
-          "finalize-desktop-edit-session.compute-version-diff-stats",
-        );
+        startOwedWork(versionDiffWork, { sourceId: result.versionId });
       }
     }
 

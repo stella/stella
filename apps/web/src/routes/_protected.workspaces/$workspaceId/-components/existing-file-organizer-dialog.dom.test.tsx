@@ -4,7 +4,11 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { stellaToast } = await import("@stll/ui/toast");
@@ -14,10 +18,13 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { ExistingFileOrganizerDialog } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog");
+const { roleOptions } = await import("@/lib/auth-queries");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 const originalFetch = globalThis.fetch;
@@ -92,6 +99,11 @@ const mountDialog = () => {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(
+    aiAvailabilityOptions({ organizationId: "org", userId: "user" }).queryKey,
+    aiAvailableResponse(),
+  );
+  client.setQueryData(roleOptions.queryKey, "member");
   const tree = (open: boolean) => (
     <Providers client={client}>
       <ExistingFileOrganizerDialog
@@ -173,7 +185,7 @@ test("a failed AI call keeps offering a retry", async () => {
   fireEvent.click(generate);
   await waitFor(() => {
     expect(document.body.textContent).toContain(
-      messages.workspaces.importOrganizer.aiUnavailable,
+      messages.errors.apiCodes.aiUnknown,
     );
   });
   // Nothing moves the dialog out of the failed state on its own.
@@ -181,7 +193,7 @@ test("a failed AI call keeps offering a retry", async () => {
     await Promise.resolve();
   });
   expect(document.body.textContent).toContain(
-    messages.workspaces.importOrganizer.aiUnavailable,
+    messages.errors.apiCodes.aiUnknown,
   );
   expect(
     [...document.body.querySelectorAll("button")].some(
@@ -189,6 +201,47 @@ test("a failed AI call keeps offering a retry", async () => {
     ),
   ).toBe(true);
 });
+
+for (const { name, code, text } of [
+  {
+    name: "cannot be reached",
+    code: AI_FAILURE_CODES.local_runner_not_reached,
+    text: messages.chat.localRun.errorNotReached,
+  },
+  {
+    name: "is busy",
+    code: CHAT_LOCAL_RUN_REFUSAL.computerBusy,
+    text: messages.chat.consult.error.desktopBusy,
+  },
+]) {
+  test(`a computer that ${name} is named`, async () => {
+    serveSuggestions(() =>
+      Response.json(
+        {
+          code,
+          message: "refused",
+        },
+        { status: 409 },
+      ),
+    );
+    mountDialog();
+    const generate = await waitFor(() => {
+      const button = generateButton();
+      expect(button).toBeDefined();
+      return button;
+    });
+    if (!generate) {
+      throw new Error("Expected the generate button");
+    }
+    fireEvent.click(generate);
+    await waitFor(() => {
+      expect(document.body.textContent).toContain(text);
+    });
+    expect(document.body.textContent).not.toContain(
+      messages.errors.apiCodes.aiUnknown,
+    );
+  });
+}
 
 test("reopening the dialog while an apply is running cannot start a second one", async () => {
   const writes = Promise.withResolvers<Response>();

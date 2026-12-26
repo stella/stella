@@ -345,14 +345,16 @@
 }
 
 :root {
-  --chart-1: color-mix(in oklch, var(--option-blue) 70%, var(--foreground));
-  --chart-2: color-mix(in oklch, var(--option-emerald) 70%, var(--foreground));
-  --chart-3: color-mix(in oklch, var(--option-amber) 70%, var(--foreground));
-  --chart-4: color-mix(in oklch, var(--option-violet) 70%, var(--foreground));
-  --chart-5: color-mix(in oklch, var(--option-red) 70%, var(--foreground));
-  --chart-6: color-mix(in oklch, var(--option-cyan) 70%, var(--foreground));
-  --chart-7: color-mix(in oklch, var(--option-lime) 70%, var(--foreground));
-  --chart-8: color-mix(in oklch, var(--option-fuchsia) 70%, var(--foreground));
+  /* Charts take the palette in its own order: neighbours stay apart for
+     colour-blind readers, so a chart never picks a colour out of turn. */
+  --chart-1: var(--sky-day-main);
+  --chart-2: var(--sky-golden-main);
+  --chart-3: var(--sky-dusk-main);
+  --chart-4: var(--sky-dawn-main);
+  --chart-5: var(--sky-night-main);
+  --chart-6: var(--sky-horizon-main);
+  --chart-7: var(--sky-sunset-main);
+  --chart-8: var(--sky-haze-main);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   /* The corner radius generated visuals receive (`VISUAL_THEME_VARIABLES`);
      app markup uses the `rounded-*` scale. Equal to `--radius-lg`. */
@@ -396,10 +398,10 @@
   --accent-foreground: var(--color-neutral-900);
   --destructive: var(--color-red-500);
   --destructive-foreground: var(--color-red-700);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-700);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
+  --info: var(--sky-day-main);
+  --info-foreground: var(--sky-day-text);
+  --success: #3e9649;
+  --success-foreground: #215e29;
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --highlight: --alpha(var(--color-yellow-300) / 50%);
@@ -414,7 +416,7 @@
     var(--color-neutral-400) 50%,
     var(--color-neutral-500)
   );
-  --switch-track-checked: var(--color-emerald-600);
+  --switch-track-checked: #358540;
   --switch-thumb: var(--color-white);
   --ring: var(--color-neutral-400);
   --sidebar: var(--color-neutral-50);
@@ -464,10 +466,10 @@
     var(--color-white)
   );
   --destructive-foreground: var(--color-red-400);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-400);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-400);
+  --info: var(--sky-day-main);
+  --info-foreground: var(--sky-day-text);
+  --success: #4baa56;
+  --success-foreground: #84d48a;
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-400);
   --highlight: --alpha(var(--color-yellow-500) / 20%);
@@ -475,7 +477,7 @@
   --border: --alpha(var(--color-white) / 8%);
   --input: --alpha(var(--color-white) / 10%);
   --switch-track: var(--color-neutral-500);
-  --switch-track-checked: var(--color-emerald-600);
+  --switch-track-checked: #358540;
   --ring: var(--color-neutral-500);
   --sidebar: color-mix(
     in srgb,
@@ -495,309 +497,111 @@
   --sidebar-ring: var(--color-neutral-400);
 }
 
-/* Flexoki by Steph Ango (https://stephango.com/flexoki), MIT license */
-
-/* Flexoki palette — light */
-.palette-flexoki {
-  --background: #fffcf0;
-  --foreground: #100f0f;
-  --card: #f2f0e5;
-  --card-foreground: #100f0f;
-  --popover: #fffcf0;
-  --popover-foreground: #100f0f;
-  --primary: #100f0f;
-  --primary-foreground: #fffcf0;
-  --secondary: #e6e4d9;
-  --secondary-foreground: #100f0f;
-  --muted: #e6e4d9;
-  /* base-700: base-600 stood under 4.5:1 on the card (#f2f0e5). */
-  --muted-foreground: #575653;
-  --accent: #e6e4d9;
-  --accent-foreground: #100f0f;
-  --destructive: #af3029;
-  --destructive-foreground: #af3029;
-  --info: #205ea6;
-  --info-foreground: #205ea6;
-  --success: #66800b;
-  --success-foreground: #66800b;
-  --warning: #ad8301;
-  --warning-foreground: #ad8301;
-  --highlight: color-mix(in srgb, #ad8301 25%, #fffcf0);
-  --highlight-foreground: #100f0f;
-  --border: #dad8ce;
-  --input: #cecdc3;
-  --switch-track: #878580;
-  --switch-track-checked: #66800b;
-  --ring: #b7b5ac;
-  --sidebar: #f2f0e5;
-  --sidebar-foreground: #1c1b1a;
-  --sidebar-primary: #100f0f;
-  --sidebar-primary-foreground: #fffcf0;
-  --sidebar-accent: #e6e4d9;
-  --sidebar-accent-foreground: #100f0f;
-  --sidebar-border: #dad8ce;
-  --sidebar-ring: #b7b5ac;
-}
-
-/* Flexoki palette — dark */
-.palette-flexoki.dark {
-  --background: #100f0f;
-  --foreground: #cecdc3;
-  --card: #1c1b1a;
-  --card-foreground: #cecdc3;
-  --popover: #1c1b1a;
-  --popover-foreground: #cecdc3;
-  --primary: #cecdc3;
-  --primary-foreground: #100f0f;
-  --secondary: #282726;
-  --secondary-foreground: #cecdc3;
-  --muted: #282726;
-  /* base-500 stood under 4.5:1 on the muted surface (#282726) and base-400
-     above `--foreground-label` on the page; the foreground mixed into the
-     page lands between `--foreground-muted` and the label. */
-  --muted-foreground: color-mix(
-    in srgb,
-    var(--foreground) 70%,
-    var(--background)
-  );
-  --accent: #282726;
-  --accent-foreground: #cecdc3;
-  --destructive: #d14d41;
-  --destructive-foreground: #d14d41;
-  --info: #4385be;
-  --info-foreground: #4385be;
-  --success: #879a39;
-  --success-foreground: #879a39;
-  --warning: #d0a215;
-  --warning-foreground: #d0a215;
-  --highlight: color-mix(in srgb, #d0a215 20%, #100f0f);
-  --highlight-foreground: #cecdc3;
-  --border: #343331;
-  --input: #403e3c;
-  --switch-track: #6f6e69;
-  --switch-track-checked: #879a39;
-  --ring: #575653;
-  --sidebar: #1c1b1a;
-  --sidebar-foreground: #b7b5ac;
-  --sidebar-primary: #cecdc3;
-  --sidebar-primary-foreground: #100f0f;
-  --sidebar-accent: #282726;
-  --sidebar-accent-foreground: #cecdc3;
-  --sidebar-border: #343331;
-  --sidebar-ring: #575653;
-}
-
-/* Nord palette — light
- * Based on Nord by Arctic Ice Studio (https://www.nordtheme.com), MIT license.
- * nord0 #2e3440 .. nord3 #4c566a,
- * nord4 #d8dee9, nord5 #e5e9f0, nord6 #eceff4 */
-.palette-nord {
-  --background: #eceff4;
-  --foreground: #2e3440;
-  --card: #e5e9f0;
-  --card-foreground: #2e3440;
-  --popover: #eceff4;
-  --popover-foreground: #2e3440;
-  --primary: #2e3440;
-  --primary-foreground: #eceff4;
-  --secondary: #e5e9f0;
-  --secondary-foreground: #2e3440;
-  --muted: #e5e9f0;
-  --muted-foreground: #4c566a;
-  /* Nord's foreground stands lower on its surfaces than neutral-900 on white,
-     so its text ladder keeps the default steps' distance from the foreground
-     at 0.55 of theirs: `muted` reaches 4.5:1 on the dark sidebar accent
-     (#434c5e), and nord3 above stays under `label`. */
-  --foreground-muted: color-mix(in srgb, var(--foreground) 78%, transparent);
-  --foreground-placeholder: color-mix(
-    in srgb,
-    var(--foreground) 80%,
-    transparent
-  );
-  --foreground-ghost: color-mix(in srgb, var(--foreground) 83%, transparent);
-  --foreground-label: color-mix(in srgb, var(--foreground) 85%, transparent);
-  --foreground-strong-muted: color-mix(
-    in srgb,
-    var(--foreground) 89%,
-    transparent
-  );
-  --accent: #e5e9f0;
-  --accent-foreground: #2e3440;
-  --destructive: #bf616a;
-  --destructive-foreground: #a5454e;
-  --info: #5e81ac;
-  --info-foreground: #4c6e96;
-  --success: #a3be8c;
-  --success-foreground: #6d8b5e;
-  --warning: #ebcb8b;
-  --warning-foreground: #a68c3e;
-  --highlight: color-mix(in srgb, #ebcb8b 30%, #eceff4);
-  --highlight-foreground: #2e3440;
-  --border: #d8dee9;
-  --input: #cdd4e0;
-  --switch-track: #6d7a8f;
-  --switch-track-checked: #6d8b5e;
-  --ring: #b8c1cf;
-  --sidebar: #e5e9f0;
-  --sidebar-foreground: #3b4252;
-  --sidebar-primary: #2e3440;
-  --sidebar-primary-foreground: #eceff4;
-  --sidebar-accent: #dce1eb;
-  --sidebar-accent-foreground: #2e3440;
-  --sidebar-border: #d8dee9;
-  --sidebar-ring: #b8c1cf;
-}
-
-/* Nord palette — dark */
-.palette-nord.dark {
-  --background: #2e3440;
-  --foreground: #d8dee9;
-  --card: #3b4252;
-  --card-foreground: #d8dee9;
-  --popover: #3b4252;
-  --popover-foreground: #d8dee9;
-  --primary: #d8dee9;
-  --primary-foreground: #2e3440;
-  --secondary: #3b4252;
-  --secondary-foreground: #d8dee9;
-  --muted: #3b4252;
-  /* No Nord grey falls between nord3 and nord4: nord4 mixed into the page
-     lands between `--foreground-muted` and the label. */
-  --muted-foreground: color-mix(
-    in srgb,
-    var(--foreground) 83%,
-    var(--background)
-  );
-  --accent: #3b4252;
-  --accent-foreground: #d8dee9;
-  --destructive: #bf616a;
-  --destructive-foreground: #bf616a;
-  --info: #81a1c1;
-  --info-foreground: #81a1c1;
-  --success: #a3be8c;
-  --success-foreground: #a3be8c;
-  --warning: #ebcb8b;
-  --warning-foreground: #ebcb8b;
-  --highlight: color-mix(in srgb, #ebcb8b 20%, #2e3440);
-  --highlight-foreground: #d8dee9;
-  --border: #434c5e;
-  --input: #4c566a;
-  --switch-track: color-mix(in srgb, #4c566a 50%, #d8dee9);
-  --switch-track-checked: #a3be8c;
-  --ring: #616e88;
-  --sidebar: #3b4252;
-  --sidebar-foreground: #d8dee9;
-  --sidebar-primary: #d8dee9;
-  --sidebar-primary-foreground: #2e3440;
-  --sidebar-accent: #434c5e;
-  --sidebar-accent-foreground: #d8dee9;
-  --sidebar-border: #434c5e;
-  --sidebar-ring: #616e88;
-}
-
 /* ==================================================================
- * Option tag colors
+ * The sky palette: every colour stella uses to tell things apart.
  *
- * Each palette defines swatch colors (--option-{name}). Backgrounds
- * and foregrounds are derived automatically via color-mix() using the
- * palette's --background and --foreground, so badges adapt to every
- * palette and dark-mode combination without extra overrides.
+ * One day of the sky behind sign-in, starting from the brand's Blue
+ * Accent. Each colour has four steps, and a step has one job:
+ *   tint  the ground of a tag or an icon
+ *   soft  a border or a highlight
+ *   main  a chart, a dot, the picker's swatch
+ *   text  words and thin lines, at least 4.5:1 on the page and the tint
+ * Failed, done and careful are not in it: those are the status tokens.
  * ================================================================== */
-
-/* ---- Swatches: neutral (Tailwind defaults) ---- */
 :root {
-  --option-red: var(--color-red-500);
-  --option-orange: var(--color-orange-500);
-  --option-amber: var(--color-amber-500);
-  --option-yellow: var(--color-yellow-500);
-  --option-lime: var(--color-lime-500);
-  --option-green: var(--color-green-500);
-  --option-emerald: var(--color-emerald-500);
-  --option-teal: var(--color-teal-500);
-  --option-cyan: var(--color-cyan-500);
-  --option-sky: var(--color-sky-500);
-  --option-blue: var(--color-blue-500);
-  --option-indigo: var(--color-indigo-500);
-  --option-violet: var(--color-violet-500);
-  --option-purple: var(--color-purple-500);
-  --option-fuchsia: var(--color-fuchsia-500);
+  --sky-day-tint: #def0fd;
+  --sky-day-soft: #a9d8fb;
+  --sky-day-main: #59a1d4;
+  --sky-day-text: #246088;
+  --sky-golden-tint: #f8ebd7;
+  --sky-golden-soft: #eacc9d;
+  --sky-golden-main: #d7a03d;
+  --sky-golden-text: #775308;
+  --sky-dusk-tint: #efe9ff;
+  --sky-dusk-soft: #d7c7f9;
+  --sky-dusk-main: #614092;
+  --sky-dusk-text: #5f4489;
+  --sky-dawn-tint: #fde6ec;
+  --sky-dawn-soft: #f9becf;
+  --sky-dawn-main: #d87495;
+  --sky-dawn-text: #8b3d58;
+  --sky-night-tint: #e3edff;
+  --sky-night-soft: #bad2fd;
+  --sky-night-main: #34589d;
+  --sky-night-text: #3a5993;
+  --sky-horizon-tint: #d7f4f0;
+  --sky-horizon-soft: #9be0d9;
+  --sky-horizon-main: #0f938a;
+  --sky-horizon-text: #0d6962;
+  --sky-sunset-tint: #fde8df;
+  --sky-sunset-soft: #f9c3ab;
+  --sky-sunset-main: #b85e31;
+  --sky-sunset-text: #8c431e;
+  --sky-haze-tint: #eceafe;
+  --sky-haze-soft: #d0cafc;
+  --sky-haze-main: #9284d6;
+  --sky-haze-text: #5b4f90;
+}
+
+.dark {
+  --sky-day-tint: #10293a;
+  --sky-day-soft: #1c4c6c;
+  --sky-day-main: #50a0d9;
+  --sky-day-text: #85c6f6;
+  --sky-golden-tint: #32240a;
+  --sky-golden-soft: #5d420f;
+  --sky-golden-main: #c7943c;
+  --sky-golden-text: #dfb776;
+  --sky-dusk-tint: #2a2139;
+  --sky-dusk-soft: #4e3e6a;
+  --sky-dusk-main: #8a63be;
+  --sky-dusk-text: #c7b0f2;
+  --sky-dawn-tint: #381d25;
+  --sky-dawn-soft: #683546;
+  --sky-dawn-main: #d87495;
+  --sky-dawn-text: #f1a4bb;
+  --sky-night-tint: #1a263c;
+  --sky-night-soft: #314770;
+  --sky-night-main: #3967c1;
+  --sky-night-text: #9cbefc;
+  --sky-horizon-tint: #032d2a;
+  --sky-horizon-soft: #08534e;
+  --sky-horizon-main: #2fa79d;
+  --sky-horizon-text: #6ed2c8;
+  --sky-sunset-tint: #381f13;
+  --sky-sunset-soft: #693a23;
+  --sky-sunset-main: #c56a3e;
+  --sky-sunset-text: #f2ab8a;
+  --sky-haze-tint: #26223b;
+  --sky-haze-soft: #48406d;
+  --sky-haze-main: #9d92de;
+  --sky-haze-text: #bdb3f7;
+}
+
+/* ---- Option colours, by the names tags and matters store. Red, amber and
+   green are the status colours, for a list whose values mean something. ---- */
+:root {
+  --option-red: var(--destructive);
+  --option-orange: var(--sky-sunset-main);
+  --option-amber: var(--warning);
+  --option-yellow: var(--sky-golden-main);
+  --option-lime: var(--sky-golden-main);
+  --option-green: var(--success);
+  --option-emerald: var(--sky-horizon-main);
+  --option-teal: var(--sky-horizon-main);
+  --option-cyan: var(--sky-horizon-main);
+  --option-sky: var(--sky-day-main);
+  --option-blue: var(--sky-day-main);
+  --option-indigo: var(--sky-night-main);
+  --option-violet: var(--sky-dusk-main);
+  --option-purple: var(--sky-haze-main);
+  --option-fuchsia: var(--sky-dawn-main);
   --option-gray: var(--color-gray-400);
   --option-empty: var(--color-slate-400);
 
   /* The border of the chosen card in a choice of one. It is what tells the
      choice, so it keeps 3:1 against the surfaces of every palette. */
-  --choice-border: var(--option-blue);
-}
-
-/* ---- Swatches: Flexoki light (400 series) ---- */
-.palette-flexoki {
-  --option-red: #af3029;
-  --option-orange: #bc5215;
-  --option-amber: color-mix(in oklch, #bc5215, #ad8301);
-  --option-yellow: #ad8301;
-  --option-lime: color-mix(in oklch, #ad8301, #66800b);
-  --option-green: #66800b;
-  --option-emerald: color-mix(in oklch, #66800b, #24837b);
-  --option-teal: color-mix(in oklch, #24837b 65%, #66800b);
-  --option-cyan: #24837b;
-  --option-sky: color-mix(in oklch, #24837b, #205ea6);
-  --option-blue: #205ea6;
-  --option-indigo: color-mix(in oklch, #205ea6, #5e409d);
-  --option-violet: color-mix(in oklch, #5e409d 65%, #205ea6);
-  --option-purple: #5e409d;
-  --option-fuchsia: #a02f6f;
-  --option-gray: #878580;
-  --option-empty: #b7b5ac;
-}
-
-/* ---- Swatches: Flexoki dark (300 series) ---- */
-.palette-flexoki.dark {
-  --option-red: #d14d41;
-  --option-orange: #da702c;
-  --option-amber: color-mix(in oklch, #da702c, #d0a215);
-  --option-yellow: #d0a215;
-  --option-lime: color-mix(in oklch, #d0a215, #879a39);
-  --option-green: #879a39;
-  --option-emerald: color-mix(in oklch, #879a39, #3aa99f);
-  --option-teal: color-mix(in oklch, #3aa99f 65%, #879a39);
-  --option-cyan: #3aa99f;
-  --option-sky: color-mix(in oklch, #3aa99f, #4385be);
-  --option-blue: #4385be;
-  --option-indigo: color-mix(in oklch, #4385be, #8b7ec8);
-  --option-violet: color-mix(in oklch, #8b7ec8 65%, #4385be);
-  --option-purple: #8b7ec8;
-  --option-fuchsia: #ce5d97;
-  --option-gray: #878580;
-  --option-empty: #575653;
-}
-
-/* ---- Swatches: Nord (Aurora + Frost, same in light and dark) ---- */
-.palette-nord {
-  --option-red: #bf616a;
-  --option-orange: #d08770;
-  --option-amber: color-mix(in oklch, #d08770, #ebcb8b);
-  --option-yellow: #ebcb8b;
-  --option-lime: color-mix(in oklch, #ebcb8b, #a3be8c);
-  --option-green: #a3be8c;
-  --option-emerald: color-mix(in oklch, #a3be8c, #8fbcbb);
-  --option-teal: #8fbcbb;
-  --option-cyan: color-mix(in oklch, #8fbcbb, #88c0d0);
-  --option-sky: #88c0d0;
-  --option-blue: #81a1c1;
-  --option-indigo: #5e81ac;
-  --option-violet: color-mix(in oklch, #5e81ac, #b48ead);
-  --option-purple: #b48ead;
-  --option-fuchsia: color-mix(in oklch, #b48ead, #bf616a);
-  --option-gray: color-mix(in oklch, #4c566a, #d8dee9);
-  --option-empty: color-mix(in oklch, #4c566a 60%, #d8dee9);
-
-  /* Nord's swatch blue is 2.2:1 on its light surfaces; the deeper frost blue
-     holds there. */
-  --choice-border: var(--option-indigo);
-}
-
-.palette-nord.dark {
-  --choice-border: var(--option-blue);
+  --choice-border: var(--sky-day-text);
 }
 
 /* ---- Topic swatches ----
@@ -826,148 +630,72 @@
 
 /* ---- Derived backgrounds and foregrounds: light ---- */
 :root {
-  --option-red-bg: color-mix(in srgb, var(--option-red) 12%, var(--background));
-  --option-red-fg: color-mix(
-    in oklch,
-    var(--option-red) 50%,
-    var(--foreground)
-  );
-  --option-orange-bg: color-mix(
+  --option-red-soft: color-mix(
     in srgb,
-    var(--option-orange) 12%,
+    var(--destructive) 45%,
     var(--background)
   );
-  --option-orange-fg: color-mix(
-    in oklch,
-    var(--option-orange) 50%,
-    var(--foreground)
-  );
-  --option-amber-bg: color-mix(
+  --option-orange-soft: var(--sky-sunset-soft);
+  --option-amber-soft: color-mix(
     in srgb,
-    var(--option-amber) 12%,
+    var(--warning) 45%,
     var(--background)
   );
-  --option-amber-fg: color-mix(
-    in oklch,
-    var(--option-amber) 50%,
-    var(--foreground)
-  );
-  --option-yellow-bg: color-mix(
+  --option-yellow-soft: var(--sky-golden-soft);
+  --option-lime-soft: var(--sky-golden-soft);
+  --option-green-soft: color-mix(
     in srgb,
-    var(--option-yellow) 12%,
+    var(--success) 45%,
     var(--background)
   );
-  --option-yellow-fg: color-mix(
-    in oklch,
-    var(--option-yellow) 50%,
-    var(--foreground)
-  );
-  --option-lime-bg: color-mix(
+  --option-emerald-soft: var(--sky-horizon-soft);
+  --option-teal-soft: var(--sky-horizon-soft);
+  --option-cyan-soft: var(--sky-horizon-soft);
+  --option-sky-soft: var(--sky-day-soft);
+  --option-blue-soft: var(--sky-day-soft);
+  --option-indigo-soft: var(--sky-night-soft);
+  --option-violet-soft: var(--sky-dusk-soft);
+  --option-purple-soft: var(--sky-haze-soft);
+  --option-fuchsia-soft: var(--sky-dawn-soft);
+  --option-gray-soft: color-mix(
     in srgb,
-    var(--option-lime) 12%,
+    var(--option-gray) 45%,
     var(--background)
   );
-  --option-lime-fg: color-mix(
-    in oklch,
-    var(--option-lime) 50%,
-    var(--foreground)
-  );
-  --option-green-bg: color-mix(
+  --option-red-bg: color-mix(
     in srgb,
-    var(--option-green) 12%,
+    var(--destructive) 12%,
     var(--background)
   );
-  --option-green-fg: color-mix(
-    in oklch,
-    var(--option-green) 50%,
-    var(--foreground)
-  );
-  --option-emerald-bg: color-mix(
-    in srgb,
-    var(--option-emerald) 12%,
-    var(--background)
-  );
-  --option-emerald-fg: color-mix(
-    in oklch,
-    var(--option-emerald) 50%,
-    var(--foreground)
-  );
-  --option-teal-bg: color-mix(
-    in srgb,
-    var(--option-teal) 12%,
-    var(--background)
-  );
-  --option-teal-fg: color-mix(
-    in oklch,
-    var(--option-teal) 50%,
-    var(--foreground)
-  );
-  --option-cyan-bg: color-mix(
-    in srgb,
-    var(--option-cyan) 12%,
-    var(--background)
-  );
-  --option-cyan-fg: color-mix(
-    in oklch,
-    var(--option-cyan) 50%,
-    var(--foreground)
-  );
-  --option-sky-bg: color-mix(in srgb, var(--option-sky) 12%, var(--background));
-  --option-sky-fg: color-mix(
-    in oklch,
-    var(--option-sky) 50%,
-    var(--foreground)
-  );
-  --option-blue-bg: color-mix(
-    in srgb,
-    var(--option-blue) 12%,
-    var(--background)
-  );
-  --option-blue-fg: color-mix(
-    in oklch,
-    var(--option-blue) 50%,
-    var(--foreground)
-  );
-  --option-indigo-bg: color-mix(
-    in srgb,
-    var(--option-indigo) 12%,
-    var(--background)
-  );
-  --option-indigo-fg: color-mix(
-    in oklch,
-    var(--option-indigo) 50%,
-    var(--foreground)
-  );
-  --option-violet-bg: color-mix(
-    in srgb,
-    var(--option-violet) 12%,
-    var(--background)
-  );
-  --option-violet-fg: color-mix(
-    in oklch,
-    var(--option-violet) 50%,
-    var(--foreground)
-  );
-  --option-purple-bg: color-mix(
-    in srgb,
-    var(--option-purple) 12%,
-    var(--background)
-  );
-  --option-purple-fg: color-mix(
-    in oklch,
-    var(--option-purple) 50%,
-    var(--foreground)
-  );
-  --option-fuchsia-bg: color-mix(
-    in srgb,
-    var(--option-fuchsia) 12%,
-    var(--background)
-  );
-  --option-fuchsia-fg: color-mix(
-    in oklch,
-    var(--option-fuchsia) 50%,
-    var(--foreground)
-  );
+  --option-red-fg: var(--destructive-foreground);
+  --option-orange-bg: var(--sky-sunset-tint);
+  --option-orange-fg: var(--sky-sunset-text);
+  --option-amber-bg: color-mix(in srgb, var(--warning) 12%, var(--background));
+  --option-amber-fg: var(--warning-foreground);
+  --option-yellow-bg: var(--sky-golden-tint);
+  --option-yellow-fg: var(--sky-golden-text);
+  --option-lime-bg: var(--sky-golden-tint);
+  --option-lime-fg: var(--sky-golden-text);
+  --option-green-bg: color-mix(in srgb, var(--success) 12%, var(--background));
+  --option-green-fg: var(--success-foreground);
+  --option-emerald-bg: var(--sky-horizon-tint);
+  --option-emerald-fg: var(--sky-horizon-text);
+  --option-teal-bg: var(--sky-horizon-tint);
+  --option-teal-fg: var(--sky-horizon-text);
+  --option-cyan-bg: var(--sky-horizon-tint);
+  --option-cyan-fg: var(--sky-horizon-text);
+  --option-sky-bg: var(--sky-day-tint);
+  --option-sky-fg: var(--sky-day-text);
+  --option-blue-bg: var(--sky-day-tint);
+  --option-blue-fg: var(--sky-day-text);
+  --option-indigo-bg: var(--sky-night-tint);
+  --option-indigo-fg: var(--sky-night-text);
+  --option-violet-bg: var(--sky-dusk-tint);
+  --option-violet-fg: var(--sky-dusk-text);
+  --option-purple-bg: var(--sky-haze-tint);
+  --option-purple-fg: var(--sky-haze-text);
+  --option-fuchsia-bg: var(--sky-dawn-tint);
+  --option-fuchsia-fg: var(--sky-dawn-text);
   --option-gray-bg: color-mix(
     in srgb,
     var(--option-gray) 15%,
@@ -992,148 +720,6 @@
 
 /* ---- Derived backgrounds and foregrounds: dark ---- */
 .dark {
-  --option-red-bg: color-mix(in srgb, var(--option-red) 18%, var(--background));
-  --option-red-fg: color-mix(
-    in oklch,
-    var(--option-red) 70%,
-    var(--foreground)
-  );
-  --option-orange-bg: color-mix(
-    in srgb,
-    var(--option-orange) 18%,
-    var(--background)
-  );
-  --option-orange-fg: color-mix(
-    in oklch,
-    var(--option-orange) 70%,
-    var(--foreground)
-  );
-  --option-amber-bg: color-mix(
-    in srgb,
-    var(--option-amber) 18%,
-    var(--background)
-  );
-  --option-amber-fg: color-mix(
-    in oklch,
-    var(--option-amber) 70%,
-    var(--foreground)
-  );
-  --option-yellow-bg: color-mix(
-    in srgb,
-    var(--option-yellow) 18%,
-    var(--background)
-  );
-  --option-yellow-fg: color-mix(
-    in oklch,
-    var(--option-yellow) 70%,
-    var(--foreground)
-  );
-  --option-lime-bg: color-mix(
-    in srgb,
-    var(--option-lime) 18%,
-    var(--background)
-  );
-  --option-lime-fg: color-mix(
-    in oklch,
-    var(--option-lime) 70%,
-    var(--foreground)
-  );
-  --option-green-bg: color-mix(
-    in srgb,
-    var(--option-green) 18%,
-    var(--background)
-  );
-  --option-green-fg: color-mix(
-    in oklch,
-    var(--option-green) 70%,
-    var(--foreground)
-  );
-  --option-emerald-bg: color-mix(
-    in srgb,
-    var(--option-emerald) 18%,
-    var(--background)
-  );
-  --option-emerald-fg: color-mix(
-    in oklch,
-    var(--option-emerald) 70%,
-    var(--foreground)
-  );
-  --option-teal-bg: color-mix(
-    in srgb,
-    var(--option-teal) 18%,
-    var(--background)
-  );
-  --option-teal-fg: color-mix(
-    in oklch,
-    var(--option-teal) 70%,
-    var(--foreground)
-  );
-  --option-cyan-bg: color-mix(
-    in srgb,
-    var(--option-cyan) 18%,
-    var(--background)
-  );
-  --option-cyan-fg: color-mix(
-    in oklch,
-    var(--option-cyan) 70%,
-    var(--foreground)
-  );
-  --option-sky-bg: color-mix(in srgb, var(--option-sky) 18%, var(--background));
-  --option-sky-fg: color-mix(
-    in oklch,
-    var(--option-sky) 70%,
-    var(--foreground)
-  );
-  --option-blue-bg: color-mix(
-    in srgb,
-    var(--option-blue) 18%,
-    var(--background)
-  );
-  --option-blue-fg: color-mix(
-    in oklch,
-    var(--option-blue) 70%,
-    var(--foreground)
-  );
-  --option-indigo-bg: color-mix(
-    in srgb,
-    var(--option-indigo) 18%,
-    var(--background)
-  );
-  --option-indigo-fg: color-mix(
-    in oklch,
-    var(--option-indigo) 70%,
-    var(--foreground)
-  );
-  --option-violet-bg: color-mix(
-    in srgb,
-    var(--option-violet) 18%,
-    var(--background)
-  );
-  --option-violet-fg: color-mix(
-    in oklch,
-    var(--option-violet) 70%,
-    var(--foreground)
-  );
-  --option-purple-bg: color-mix(
-    in srgb,
-    var(--option-purple) 18%,
-    var(--background)
-  );
-  --option-purple-fg: color-mix(
-    in oklch,
-    var(--option-purple) 70%,
-    var(--foreground)
-  );
-  --option-fuchsia-bg: color-mix(
-    in srgb,
-    var(--option-fuchsia) 18%,
-    var(--background)
-  );
-  --option-fuchsia-fg: color-mix(
-    in oklch,
-    var(--option-fuchsia) 70%,
-    var(--foreground)
-  );
   --option-gray-bg: color-mix(
     in srgb,
     var(--option-gray) 20%,
@@ -1159,9 +745,39 @@
 /* Force light mode when printing to avoid wasting toner
  * and ensure readable output on paper. */
 @media print {
-  .dark,
-  .palette-flexoki.dark,
-  .palette-nord.dark {
+  .dark {
+    --sky-day-tint: #def0fd;
+    --sky-day-soft: #a9d8fb;
+    --sky-day-main: #59a1d4;
+    --sky-day-text: #246088;
+    --sky-golden-tint: #f8ebd7;
+    --sky-golden-soft: #eacc9d;
+    --sky-golden-main: #d7a03d;
+    --sky-golden-text: #775308;
+    --sky-dusk-tint: #efe9ff;
+    --sky-dusk-soft: #d7c7f9;
+    --sky-dusk-main: #614092;
+    --sky-dusk-text: #5f4489;
+    --sky-dawn-tint: #fde6ec;
+    --sky-dawn-soft: #f9becf;
+    --sky-dawn-main: #d87495;
+    --sky-dawn-text: #8b3d58;
+    --sky-night-tint: #e3edff;
+    --sky-night-soft: #bad2fd;
+    --sky-night-main: #34589d;
+    --sky-night-text: #3a5993;
+    --sky-horizon-tint: #d7f4f0;
+    --sky-horizon-soft: #9be0d9;
+    --sky-horizon-main: #0f938a;
+    --sky-horizon-text: #0d6962;
+    --sky-sunset-tint: #fde8df;
+    --sky-sunset-soft: #f9c3ab;
+    --sky-sunset-main: #b85e31;
+    --sky-sunset-text: #8c431e;
+    --sky-haze-tint: #eceafe;
+    --sky-haze-soft: #d0cafc;
+    --sky-haze-main: #9284d6;
+    --sky-haze-text: #5b4f90;
     --background: var(--color-white);
     --foreground: var(--color-neutral-900);
     --card: var(--color-white);
@@ -1178,10 +794,10 @@
     --accent-foreground: var(--color-neutral-900);
     --destructive: var(--color-red-500);
     --destructive-foreground: var(--color-red-700);
-    --info: var(--color-blue-500);
-    --info-foreground: var(--color-blue-700);
-    --success: var(--color-emerald-500);
-    --success-foreground: var(--color-emerald-700);
+    --info: var(--sky-day-main);
+    --info-foreground: var(--sky-day-text);
+    --success: #3e9649;
+    --success-foreground: #215e29;
     --warning: var(--color-amber-500);
     --warning-foreground: var(--color-amber-700);
     --highlight: --alpha(var(--color-yellow-300) / 50%);
@@ -1193,7 +809,7 @@
       var(--color-neutral-400) 50%,
       var(--color-neutral-500)
     );
-    --switch-track-checked: var(--color-emerald-600);
+    --switch-track-checked: #358540;
     --ring: var(--color-neutral-400);
     --sidebar: var(--color-neutral-50);
     --sidebar-foreground: var(--color-neutral-900);
@@ -1206,156 +822,6 @@
 
     /* Reset option tag derived colors to light-mode ratios so
      * badges printed from dark mode match those from light. */
-    --option-red-bg: color-mix(
-      in srgb,
-      var(--option-red) 12%,
-      var(--background)
-    );
-    --option-red-fg: color-mix(
-      in oklch,
-      var(--option-red) 50%,
-      var(--foreground)
-    );
-    --option-orange-bg: color-mix(
-      in srgb,
-      var(--option-orange) 12%,
-      var(--background)
-    );
-    --option-orange-fg: color-mix(
-      in oklch,
-      var(--option-orange) 50%,
-      var(--foreground)
-    );
-    --option-amber-bg: color-mix(
-      in srgb,
-      var(--option-amber) 12%,
-      var(--background)
-    );
-    --option-amber-fg: color-mix(
-      in oklch,
-      var(--option-amber) 50%,
-      var(--foreground)
-    );
-    --option-yellow-bg: color-mix(
-      in srgb,
-      var(--option-yellow) 12%,
-      var(--background)
-    );
-    --option-yellow-fg: color-mix(
-      in oklch,
-      var(--option-yellow) 50%,
-      var(--foreground)
-    );
-    --option-lime-bg: color-mix(
-      in srgb,
-      var(--option-lime) 12%,
-      var(--background)
-    );
-    --option-lime-fg: color-mix(
-      in oklch,
-      var(--option-lime) 50%,
-      var(--foreground)
-    );
-    --option-green-bg: color-mix(
-      in srgb,
-      var(--option-green) 12%,
-      var(--background)
-    );
-    --option-green-fg: color-mix(
-      in oklch,
-      var(--option-green) 50%,
-      var(--foreground)
-    );
-    --option-emerald-bg: color-mix(
-      in srgb,
-      var(--option-emerald) 12%,
-      var(--background)
-    );
-    --option-emerald-fg: color-mix(
-      in oklch,
-      var(--option-emerald) 50%,
-      var(--foreground)
-    );
-    --option-teal-bg: color-mix(
-      in srgb,
-      var(--option-teal) 12%,
-      var(--background)
-    );
-    --option-teal-fg: color-mix(
-      in oklch,
-      var(--option-teal) 50%,
-      var(--foreground)
-    );
-    --option-cyan-bg: color-mix(
-      in srgb,
-      var(--option-cyan) 12%,
-      var(--background)
-    );
-    --option-cyan-fg: color-mix(
-      in oklch,
-      var(--option-cyan) 50%,
-      var(--foreground)
-    );
-    --option-sky-bg: color-mix(
-      in srgb,
-      var(--option-sky) 12%,
-      var(--background)
-    );
-    --option-sky-fg: color-mix(
-      in oklch,
-      var(--option-sky) 50%,
-      var(--foreground)
-    );
-    --option-blue-bg: color-mix(
-      in srgb,
-      var(--option-blue) 12%,
-      var(--background)
-    );
-    --option-blue-fg: color-mix(
-      in oklch,
-      var(--option-blue) 50%,
-      var(--foreground)
-    );
-    --option-indigo-bg: color-mix(
-      in srgb,
-      var(--option-indigo) 12%,
-      var(--background)
-    );
-    --option-indigo-fg: color-mix(
-      in oklch,
-      var(--option-indigo) 50%,
-      var(--foreground)
-    );
-    --option-violet-bg: color-mix(
-      in srgb,
-      var(--option-violet) 12%,
-      var(--background)
-    );
-    --option-violet-fg: color-mix(
-      in oklch,
-      var(--option-violet) 50%,
-      var(--foreground)
-    );
-    --option-purple-bg: color-mix(
-      in srgb,
-      var(--option-purple) 12%,
-      var(--background)
-    );
-    --option-purple-fg: color-mix(
-      in oklch,
-      var(--option-purple) 50%,
-      var(--foreground)
-    );
-    --option-fuchsia-bg: color-mix(
-      in srgb,
-      var(--option-fuchsia) 12%,
-      var(--background)
-    );
-    --option-fuchsia-fg: color-mix(
-      in oklch,
-      var(--option-fuchsia) 50%,
-      var(--foreground)
-    );
     --option-gray-bg: color-mix(
       in srgb,
       var(--option-gray) 15%,
@@ -1376,29 +842,6 @@
       var(--option-empty) 40%,
       var(--foreground)
     );
-  }
-
-  /* Flexoki dark uses brighter 300-series swatches; reset to the
-   * 400-series light swatches so print output matches light mode.
-   * Nord uses identical swatches in light and dark, so no reset. */
-  .palette-flexoki.dark {
-    --option-red: #af3029;
-    --option-orange: #bc5215;
-    --option-amber: color-mix(in oklch, #bc5215, #ad8301);
-    --option-yellow: #ad8301;
-    --option-lime: color-mix(in oklch, #ad8301, #66800b);
-    --option-green: #66800b;
-    --option-emerald: color-mix(in oklch, #66800b, #24837b);
-    --option-teal: color-mix(in oklch, #24837b 65%, #66800b);
-    --option-cyan: #24837b;
-    --option-sky: color-mix(in oklch, #24837b, #205ea6);
-    --option-blue: #205ea6;
-    --option-indigo: color-mix(in oklch, #205ea6, #5e409d);
-    --option-violet: color-mix(in oklch, #5e409d 65%, #205ea6);
-    --option-purple: #5e409d;
-    --option-fuchsia: #a02f6f;
-    --option-gray: #878580;
-    --option-empty: #b7b5ac;
   }
 }
 
@@ -1687,17 +1130,6 @@
       black 12.5px
     );
   }
-}
-
-/* An activity timeline line stops 4px short of its 28px marker (10px from
- * the entry's top), so the gap shows the panel behind on any surface. */
-@utility timeline-marker-cutout {
-  mask-image: linear-gradient(
-    to bottom,
-    black 6px,
-    transparent 6px 42px,
-    black 42px
-  );
 }
 
 /* The connector between two outcome tiles stops 2px short of the 20px badge

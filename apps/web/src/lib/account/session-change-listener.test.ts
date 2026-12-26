@@ -89,6 +89,7 @@ const createTab = async () => {
   let visible: () => void = () => undefined;
   const reloads: number[] = [];
   installSessionChangeListener(queryClient, {
+    endPage: () => undefined,
     listen: (onSignal) => {
       signal = onSignal;
       return () => undefined;

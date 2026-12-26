@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
@@ -8,8 +8,10 @@ import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
+import type { LeaveAnswer, LeaveQuestion } from "@/hooks/open-work";
 import englishMessages from "@/i18n/langs/en.json";
 import { browserStorage } from "@/lib/account/browser-storage";
 import type { api } from "@/lib/api";
@@ -104,6 +106,9 @@ globalThis.fetch = Object.assign(
 
 const { hasMarkdownDraft, keepMarkdownDraft, markdownDraft } =
   await import("./markdown-drafts");
+const { registerOpenWorkQuestion } = await import("@/hooks/open-work");
+const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
+const { pageWorkUnderWay } = await import("@/lib/account/page-work");
 const { useMarkdownFileDraft } = await import("./use-markdown-file-draft");
 const { MarkdownFileViewer, MarkdownDraftActions } =
   await import("./markdown-file-viewer");
@@ -308,6 +313,13 @@ const publish = async (client: InstanceType<typeof QueryClient>) => {
 
 afterEach(async () => {
   restoreRealTimers();
+  // A save nobody answered would be under way in the next test too.
+  for (const { answer } of requests) {
+    answer.resolve(
+      Response.json({ message: "Publication refused" }, { status: 409 }),
+    );
+  }
+  await waitFor(() => expect(pageWorkUnderWay().size).toBe(0));
   await act(async () => cleanup());
   requests.length = 0;
   publishedText = "Server text";
@@ -442,15 +454,15 @@ test.each([true, false])(
       );
       await advance(0);
       expect(
-        view.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+        isDisabledControl(view.getByRole("button", { name: "Save" })),
       ).toBe(false);
     }
     edit(view.container, "Draft C");
     await advance(400);
     expect(view.container.textContent).toContain("Draft C");
-    expect(
-      view.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
-    ).toBe(false);
+    expect(isDisabledControl(view.getByRole("button", { name: "Save" }))).toBe(
+      false,
+    );
   },
 );
 
@@ -654,4 +666,99 @@ test("a save without a connection is sent at once instead of waiting", async () 
     onlineManager.setOnline(true);
   }
   restoreRealTimersWithPendingRequest();
+});
+
+const askToLeave = (answer: LeaveAnswer) => {
+  const ask = mock(async (question: LeaveQuestion) => {
+    expect(question.isAtRisk()).toBe(true);
+    return await Promise.resolve(answer);
+  });
+  const unregister = registerOpenWorkQuestion({
+    ask,
+    showWait: () => () => undefined,
+  });
+  return { ask, unregister };
+};
+
+/** Has the text of the open file on its way to the server. */
+const startSave = async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  restoreRealTimers();
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(requests).toHaveLength(1));
+  return view;
+};
+
+test("a session change waits until a saved text is settled, and asks nothing", async () => {
+  await startSave();
+  const { ask, unregister } = askToLeave("stay");
+  try {
+    const change = mock(async () => await Promise.resolve("changed"));
+    const outcome = settleBeforeSessionChange(change);
+    const reading = Promise.withResolvers<undefined>();
+    const rest = Promise.withResolvers<undefined>();
+    // The answer has begun, which says that the text is stored; the rest of
+    // it is still to come.
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull: async (controller) => {
+          reading.resolve(undefined);
+          await rest.promise;
+          controller.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({
+                fieldId: toSafeId<"field">("next-field"),
+                versionId: toSafeId<"entityVersion">("version"),
+                versionNumber: 2,
+              } satisfies ApiAnswer<EntityRoutes["upload-version"]["post"]>),
+            ),
+          );
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    requests
+      .at(0)
+      ?.answer.resolve(
+        new Response(body, { headers: { "content-type": "application/json" } }),
+      );
+    await act(async () => await reading.promise);
+    expect([...pageWorkUnderWay()]).toEqual(["write"]);
+    expect(change).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    expect(markdownDraft("field")).toBe("Draft B");
+
+    await act(async () => {
+      rest.resolve(undefined);
+      expect(await outcome).toEqual({ type: "ran", result: "changed" });
+    });
+    expect(ask).not.toHaveBeenCalled();
+    expect(hasMarkdownDraft("field")).toBe(false);
+  } finally {
+    unregister();
+  }
+});
+
+test("a session change asks about a text whose save never answers", async () => {
+  await startSave();
+  const { ask, unregister } = askToLeave("stay");
+  const limit = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+    AbortSignal.abort(),
+  );
+  try {
+    const change = mock(async () => await Promise.resolve("changed"));
+    expect(await settleBeforeSessionChange(change)).toEqual({ type: "stayed" });
+    expect(ask.mock.calls.map(([{ risk }]) => risk)).toEqual([
+      "unfinished-work",
+    ]);
+    expect(change).not.toHaveBeenCalled();
+    expect(markdownDraft("field")).toBe("Draft B");
+    expect([...pageWorkUnderWay()]).toEqual(["write"]);
+  } finally {
+    limit.mockRestore();
+    unregister();
+  }
 });

@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/react/shallow";
@@ -37,6 +37,7 @@ import {
   getSettledSearchMatchSummary,
   type SearchMatchSummary,
 } from "@/lib/search-match-navigation";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const EMPTY_SEARCH_MATCHES: NonNullable<PDFPageProps["searchMatches"]> = [];
 
@@ -166,29 +167,35 @@ const PDFViewerContent = ({
       ]),
     );
   const hasSearchText = hasPDFSearchQuery(searchText);
-  const searchPageQuery = useQuery({
-    enabled: hasSearchText,
-    queryFn: async ({ signal }) => {
-      const { findPDFSearchResultsInWorker } =
-        await import("@/lib/pdf/pdf-search-worker-client");
-      signal.throwIfAborted();
-      return await findPDFSearchResultsInWorker({
-        bytes: buffer.slice(0),
-        password,
-        pageSource: document.pageSource,
-        searchText,
-        signal,
-      });
-    },
-    queryKey: [
-      "pdf-search-page",
-      document.document.fingerprints,
-      document.pageSource,
-      searchText,
-      password === undefined ? "unprotected" : "password-protected",
-    ],
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  const searchPageQuery = useQuery(
+    resourceQueryOptions(
+      queryOptions({
+        enabled: hasSearchText,
+        queryFn: async ({ signal }) => {
+          const { findPDFSearchResultsInWorker } =
+            await import("@/lib/pdf/pdf-search-worker-client");
+          signal.throwIfAborted();
+          return await findPDFSearchResultsInWorker({
+            bytes: buffer.slice(0),
+            password,
+            pageSource: document.pageSource,
+            searchText,
+            signal,
+          });
+        },
+        queryKey: [
+          "pdf-search-page",
+          document.document.fingerprints,
+          document.pageSource,
+          searchText,
+          password === undefined ? "unprotected" : "password-protected",
+        ],
+        staleTime: Number.POSITIVE_INFINITY,
+      }),
+      // Searches the bytes the viewer already holds.
+      { type: "independent" },
+    ),
+  );
 
   const activeSearchMatch = searchPageQuery.data?.matches.at(
     activeSearchMatchIndex,

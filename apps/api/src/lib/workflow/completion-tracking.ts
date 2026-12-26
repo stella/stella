@@ -12,15 +12,16 @@ import {
 // the entity once, and returns progress. Bundling the operations closes the
 // stale-run check/write race; SADD/SCARD makes retries idempotent per entity.
 //
-// All six keys must share one cluster slot, which the `workflow-run` hashtag
+// All seven keys must share one cluster slot, which the `workflow-run` hashtag
 // on the workspace id guarantees; a cluster rejects a script whose keys span
 // slots.
 //
 // KEYS[1] = request-id, KEYS[2] = running, KEYS[3] = completed-entities,
 // KEYS[4] = total, KEYS[5] = transitional completed counter,
-// KEYS[6] = set-mode marker. ARGV[1] = requestId,
+// KEYS[6] = set-mode marker, KEYS[7] = read-versions. ARGV[1] = requestId,
 // ARGV[2] = transitional running-lock value, ARGV[3] = entityId,
-// ARGV[4] = run-state TTL seconds.
+// ARGV[4] = run-state TTL seconds, ARGV[5] = the version of the document the
+// run has read to its end, or "" when it has not.
 export const COMPLETE_ENTITY_SCRIPT = `
 local currentRequestId = redis.call("GET", KEYS[1])
 local runningValue = redis.call("GET", KEYS[2])
@@ -28,6 +29,7 @@ local requestId = ARGV[1]
 local transitionalRunningLockValue = ARGV[2]
 local entityId = ARGV[3]
 local runStateTtlSec = ARGV[4]
+local readVersionId = ARGV[5]
 
 if currentRequestId ~= requestId then
   return {0, 0, 0}
@@ -43,6 +45,10 @@ end
 
 redis.call("SADD", KEYS[3], entityId)
 redis.call("EXPIRE", KEYS[3], tonumber(runStateTtlSec))
+if readVersionId ~= "" then
+  redis.call("SADD", KEYS[7], readVersionId)
+  redis.call("EXPIRE", KEYS[7], tonumber(runStateTtlSec))
+end
 local completed = redis.call("SCARD", KEYS[3])
 
 if redis.call("EXISTS", KEYS[6]) == 1 then
@@ -104,6 +110,7 @@ export type WorkflowCompletionKeys = {
   total: CoordinationKey;
   transitionalCompleted: CoordinationKey;
   setMode: CoordinationKey;
+  readVersions: CoordinationKey;
 };
 
 type RecordEntityCompletionArgs = {
@@ -112,6 +119,8 @@ type RecordEntityCompletionArgs = {
   activeRequestId: string;
   transitionalRunningLockValue: string;
   entityId: string;
+  /** The version read to its end; null where the document was not. */
+  readVersionId: string | null;
   runStateTtlSec: number;
 };
 
@@ -121,27 +130,30 @@ export const recordEntityCompletion = async ({
   activeRequestId,
   transitionalRunningLockValue,
   entityId,
+  readVersionId,
   runStateTtlSec,
 }: RecordEntityCompletionArgs): Promise<EntityCompletionReply> => {
   const reply = await redis.send("EVAL", [
     COMPLETE_ENTITY_SCRIPT,
-    "6",
+    "7",
     keys.requestId,
     keys.running,
     keys.completedEntities,
     keys.total,
     keys.transitionalCompleted,
     keys.setMode,
+    keys.readVersions,
     activeRequestId,
     transitionalRunningLockValue,
     entityId,
     String(runStateTtlSec),
+    readVersionId ?? "",
   ]);
   return parseEntityCompletionReply(reply);
 };
 
 /**
- * Clear the prior run's completion set before enqueuing a new run. The set is
+ * Clear what the prior run completed and read before enqueuing a new run. The set is
  * populated lazily, so a process death or TTL discrepancy can otherwise leave
  * stale members that make the next run finalize early.
  */
@@ -149,18 +161,24 @@ export const resetCompletionState = async ({
   redis,
   completedEntitiesKey,
   transitionalCompletedKey,
+  readVersionsKey,
   setModeKey,
   runStateTtlSec,
 }: {
   redis: EntityCompletionRedis;
   completedEntitiesKey: CoordinationKey;
   transitionalCompletedKey: CoordinationKey;
+  readVersionsKey: CoordinationKey;
   setModeKey: CoordinationKey;
   runStateTtlSec: number;
 }): Promise<void> => {
-  // Both keys carry the same workspace hashtag, so this multi-key DEL stays
+  // The keys carry the same workspace hashtag, so this multi-key DEL stays
   // inside one cluster slot.
-  await redis.send("DEL", [completedEntitiesKey, transitionalCompletedKey]);
+  await redis.send("DEL", [
+    completedEntitiesKey,
+    transitionalCompletedKey,
+    readVersionsKey,
+  ]);
   await redis.send(
     "SET",
     coordinationSetArguments({

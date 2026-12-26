@@ -340,6 +340,7 @@ describe("Inbox window: entities and signals in one result set", () => {
       "signal A2",
       "task A2",
       "signal A1 deadline",
+      "signal unscoped",
     ]);
   });
 
@@ -370,7 +371,8 @@ describe("Inbox window: entities and signals in one result set", () => {
           role: "member",
         }),
       ),
-    ).toEqual(["signal A2", "task A2"]);
+      // A suggestion of no matter is open to whoever may triage.
+    ).toEqual(["signal A2", "task A2", "signal unscoped"]);
   });
 
   test("another organization's tasks and signals never appear, even for a member of both", async () => {
@@ -447,19 +449,19 @@ describe("Inbox window: entities and signals in one result set", () => {
     }
   });
 
-  test("unscoped signals need triage and have no task kind", async () => {
-    const all = await readInbox({ body: { filters: [] } });
-    const unscoped = all.items.find(
+  test("unscoped signals need triage and are work to decide like any other", async () => {
+    const opened = await readInbox();
+    const unscoped = opened.items.find(
       (row) => labels.get(rowId(row)) === "signal unscoped",
     );
     expect(unscoped).toMatchObject({
       kind: ENTITY_VIEW_ROW_KIND.SIGNAL,
       signal: { workspaceId: null, workspaceName: null, workspaceColor: null },
+      projection: { kind: "task", agendaKind: null, dueDate: null },
     });
     expect(
       seededLabels(await readInbox({ body: { filters: [] }, role: "intern" })),
     ).not.toContain("signal unscoped");
-    expect(seededLabels(await readInbox())).not.toContain("signal unscoped");
   });
 
   test("a type filter matches the work a signal proposes", async () => {
@@ -490,6 +492,44 @@ describe("Inbox window: entities and signals in one result set", () => {
       agendaKind: "deadline",
       dueDate: "2026-01-06",
     });
+  });
+
+  test("work that proposes no task has no type, and a stored task without one is a task", async () => {
+    const agendaKind = { type: "builtin", field: "agendaKind" } as const;
+    const all = seededLabels(await readInbox());
+    const tasks = seededLabels(
+      await readInbox({
+        body: {
+          filters: [
+            ...TASKS_ONLY,
+            {
+              type: "predicate",
+              operand: agendaKind,
+              op: "in",
+              value: ["task"],
+            },
+          ],
+        },
+      }),
+    );
+    const untyped = seededLabels(
+      await readInbox({
+        body: {
+          filters: [
+            ...TASKS_ONLY,
+            { type: "predicate", operand: agendaKind, op: "is_empty" },
+          ],
+        },
+      }),
+    );
+    expect(untyped).toEqual(["signal unscoped"]);
+    expect(tasks).toEqual(
+      all.filter(
+        (label) =>
+          label !== "signal unscoped" && label !== "signal A1 deadline",
+      ),
+    );
+    expect(tasks).toContain("task A1");
   });
 
   test("resolved holds finished tasks; snoozed holds no tasks", async () => {

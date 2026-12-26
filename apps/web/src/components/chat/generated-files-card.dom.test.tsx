@@ -280,18 +280,18 @@ describe("GeneratedFilesCard", () => {
     });
 
     expect(view.getByText("7 files created")).toBeTruthy();
-    expect(view.getAllByRole("listitem")).toHaveLength(5);
+    expect(view.queryByText("annex-1")).toBeNull();
 
     const toggle = view.getByRole("button", { name: "Show 2 more" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
 
     fireEvent.click(toggle);
-    expect(view.getAllByRole("listitem")).toHaveLength(7);
-    expect(
-      view
-        .getByRole("button", { name: "Show fewer" })
-        .getAttribute("aria-expanded"),
-    ).toBe("true");
+    // The row that folds the list back is a list item too, but not a file.
+    const fold = view.getByRole("button", { name: "Show less" });
+    const rows = view.getAllByRole("listitem");
+    expect(rows.filter((row) => !row.contains(fold))).toHaveLength(7);
+    expect(rows.at(-1)?.contains(fold)).toBe(true);
+    expect(view.getByText("annex-2")).toBeTruthy();
   });
 
   test("renders unavailable files muted and disabled without download actions", () => {

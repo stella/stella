@@ -6,7 +6,7 @@ import type { DocumentFormatKind } from "@stll/api-contract/document-format";
 import type { TranslationKey } from "@/i18n/types";
 import { apiUrl } from "@/lib/api-url";
 
-/** Rows shown before collapsing behind a "Show more" toggle. */
+/** Files a card lists before folding the rest. */
 export const GENERATED_FILES_COLLAPSE_LIMIT = 5;
 
 const STAR_FILENAME_RE = /filename\*\s*=\s*UTF-8''([^;\r\n]+)/iu;

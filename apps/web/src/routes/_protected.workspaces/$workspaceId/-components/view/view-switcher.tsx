@@ -51,12 +51,10 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { getLangDir, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import type { ViewLayout, ViewLayoutType } from "@/lib/api-contract";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import type { WorkspaceView } from "@/lib/types";
-import { createUuid } from "@/lib/uuid";
 import {
   useConvertView,
   useCreateView,
@@ -182,14 +180,7 @@ export const ViewSwitcher = ({
     .filter((view) => !views.includes(view))
     .map((view) => view.id);
   const handleReorder = (reordered: string[]) => {
-    reorderViews.mutate(
-      { viewIds: [...reordered, ...hiddenViewIds] },
-      {
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToReorderViews"));
-        },
-      },
-    );
+    reorderViews.mutate({ viewIds: [...reordered, ...hiddenViewIds] });
   };
 
   const addControl = canCreateView ? (
@@ -217,7 +208,6 @@ export const ViewSwitcher = ({
               onSelect: () => {
                 createView.mutate(
                   {
-                    id: createUuid(),
                     name: "",
                     layout: defaultLayouts[layoutType],
                   },
@@ -227,9 +217,6 @@ export const ViewSwitcher = ({
                       if (canUpdateView && !isSingleViewLayout(layoutType)) {
                         setRenamingViewId(view.id);
                       }
-                    },
-                    onError: (error) => {
-                      notifyUserError(error, t("errors.failedToCreateView"));
                     },
                   },
                 );
@@ -438,7 +425,7 @@ export const ViewRenameEditor = ({
   // Text nobody changed is no new name, even after a rename elsewhere.
   const [openedWith] = useState(name);
   const [renameValue, setRenameValue] = useState(name);
-  const updateView = useUpdateView(workspaceId);
+  const updateView = useUpdateView(workspaceId, "errors.failedToRenameView");
 
   const handleRename = () => {
     const trimmed = renameValue.trim();
@@ -452,8 +439,7 @@ export const ViewRenameEditor = ({
       { viewId: id, name: trimmed },
       {
         onSuccess: onStop,
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToRenameView"));
+        onError: () => {
           onStop();
           setRenameValue(name);
         },
@@ -506,7 +492,10 @@ const useViewActionsMenu = ({
   const canCreateView = usePermissions({ view: ["create"] });
   const canUpdateView = usePermissions({ view: ["update"] });
   const canDeleteView = usePermissions({ view: ["delete"] });
-  const createView = useCreateView(workspaceId);
+  const duplicateView = useCreateView(
+    workspaceId,
+    "errors.failedToDuplicateView",
+  );
   const convertView = useConvertView(workspaceId);
   const deleteView = useDeleteView(workspaceId);
   const [target, setTarget] = useState<ViewActionsTarget | null>(null);
@@ -516,32 +505,17 @@ const useViewActionsMenu = ({
   const hasActions = canUpdateView || canCreateView || canDeleteView;
 
   const handleDuplicate = (view: WorkspaceView) => {
-    createView.mutate(
-      {
-        id: createUuid(),
-        name:
-          view.name === ""
-            ? ""
-            : t("workspaces.views.copySuffix", { name: view.name }),
-        layout: view.layout,
-      },
-      {
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToDuplicateView"));
-        },
-      },
-    );
+    duplicateView.mutate({
+      name:
+        view.name === ""
+          ? ""
+          : t("workspaces.views.copySuffix", { name: view.name }),
+      layout: view.layout,
+    });
   };
 
   const handleDelete = (viewId: string) => {
-    deleteView.mutate(
-      { viewId },
-      {
-        onError: (error) => {
-          notifyUserError(error, t("errors.failedToDeleteView"));
-        },
-      },
-    );
+    deleteView.mutate({ viewId });
   };
 
   const renderItems = ({ view, canDelete }: ViewActionsTarget) => {
@@ -594,20 +568,10 @@ const useViewActionsMenu = ({
                       icon: VIEW_LAYOUT_ICONS[layoutType],
                       label: t(VIEW_LAYOUT_LABEL_KEYS[layoutType]),
                       onSelect: () => {
-                        convertView.mutate(
-                          {
-                            viewId: id,
-                            targetType: layoutType,
-                          },
-                          {
-                            onError: (error) => {
-                              notifyUserError(
-                                error,
-                                t("errors.failedToChangeViewType"),
-                              );
-                            },
-                          },
-                        );
+                        convertView.mutate({
+                          viewId: id,
+                          targetType: layoutType,
+                        });
                       },
                     },
                   ];

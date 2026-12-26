@@ -47,15 +47,11 @@
     "calendarHijri": "Hidžra (Umm al-Kura)",
     "cool": "Vēss",
     "dark": "Tumšs",
-    "flexoki": "Flexoki",
     "light": "Gaišs",
-    "neutral": "Neitrāls",
-    "nord": "Nord",
     "numbers": "Cipari",
     "numbersAuto": "Automātiski",
     "numbersEastern": "Austrumu (٠١٢٣)",
     "numbersWestern": "Rietumu (0123)",
-    "palette": "Palete",
     "regionalFormat": "Reģionālais formāts",
     "regionalFormatAuto": "Automātiski",
     "system": "Sistēma",
@@ -945,6 +941,12 @@
       "knowhowGroupNameTaken": "Grupa ar šādu nosaukumu jau pastāv.",
       "knowhowGroups": "Zināšanu apmaiņas grupas",
       "knowhowGroupsEmpty": "Vēl nav nevienas grupas.",
+      "lawSuggestions": {
+        "description": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu, ne vairāk kā 5 reizes dienā. Nekas nemainās, kamēr kāds ieteikumu neapstiprina. Tam tiek izmantota jūsu organizācijas AI atslēga.",
+        "title": "Ieteikumi, kad mainās likums",
+        "unavailable": "Vispirms pievienojiet savas organizācijas AI atslēgu.",
+        "usedUpToday": "Šodienas {limit} ieteikumi ir izmantoti. Nākamie būs rīt."
+      },
       "localRuns": {
         "description": "Visvairāk, ko tērzēšana drīkst darīt, nejautājot: programmēšanas aģents, kas palaiž tērzēšanu dalībnieka datorā, un darbības dalībnieka pārlūkā. Zemāks ierobežojums stājas spēkā ar katra dalībnieka nākamo ziņu; jau notiekoša palaišana saglabā savas atļaujas.",
         "title": "Tērzēšanas atļaujas",

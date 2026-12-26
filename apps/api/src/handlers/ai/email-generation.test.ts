@@ -255,6 +255,7 @@ const generate = async (
       traceId: "email-helpers-test",
     }),
     abortSignal: new AbortController().signal,
+    deadlineMs: 55_000,
     resolveTextModel: model.resolveTextModel,
     completion: cloudOnlyCompletionDeps(),
   });

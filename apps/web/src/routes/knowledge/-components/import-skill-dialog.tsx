@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { stellaToast } from "@stll/ui/toast";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { FileDropZone } from "@/components/file-drop-zone";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -38,7 +39,9 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { submittedFileToken } from "@/lib/idempotency/submitted-files";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import {
@@ -101,6 +104,10 @@ const SKIPPED_FILE_REASON_MESSAGE_KEY = {
   "unsupported-folder": "knowledge.agentSkills.skippedReasonUnsupportedFolder",
 } as const satisfies Record<SkippedFileReason, TranslationKey>;
 
+/** Without the pack that was sent, picked again or not. */
+const withoutPack = (packs: readonly File[], sent: File) =>
+  packs.filter((pack) => submittedFileToken(pack) !== submittedFileToken(sent));
+
 type ImportSkillDialogProps = {
   canManageTeam: boolean;
   onImported: () => void;
@@ -145,6 +152,9 @@ const ImportSkillDialogBody = ({
   const [skippedFiles, setSkippedFiles] = useState<
     SkippedImportFile<SkippedFileReason>[]
   >([]);
+  // Packs whose upload failed, of which the last is offered again.
+  const [failedPacks, setFailedPacks] = useState<readonly File[]>([]);
+  const failedPack = failedPacks.at(-1);
 
   const discover = useMutation({
     meta: { showsAhead: [] },
@@ -176,18 +186,14 @@ const ImportSkillDialogBody = ({
     onMutate: () => onBusyChange(true),
     onSettled: () => onBusyChange(false),
     mutationFn: async (source: SkillDiscovery) => {
-      const response = await submit.run({
-        operation: "skill-import-urls",
-        send: async (body) => api.skills["import-urls"].post(body),
-        body: {
-          items: source.skills
-            .filter((skill) => selected.has(skill.sourceUrl))
-            .map((skill) => ({
-              integrity: skill.integrity,
-              sourceUrl: skill.sourceUrl,
-            })),
-          scope,
-        },
+      const response = await api.skills["import-urls"].post({
+        items: source.skills
+          .filter((skill) => selected.has(skill.sourceUrl))
+          .map((skill) => ({
+            integrity: skill.integrity,
+            sourceUrl: skill.sourceUrl,
+          })),
+        scope,
       });
       return unwrapApiResponse(response);
     },
@@ -255,10 +261,22 @@ const ImportSkillDialogBody = ({
     mutation: "uploadSkillPack",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (file: File) =>
+    mutationFn: async ({
+      body,
+      replay,
+    }: {
+      body: { file: File; scope: typeof scope };
+      replay: IdempotentRequest;
+    }) =>
       await invokeCapability("skills.upload", async (request) =>
         unwrapApiResponse(
-          await api.skills.upload.post({ file, scope }, request),
+          await api.skills.upload.post(body, {
+            ...request,
+            headers: {
+              "Idempotency-Key": replay.headers["Idempotency-Key"],
+              ...request.headers,
+            },
+          }),
         ),
       ),
   });
@@ -267,8 +285,14 @@ const ImportSkillDialogBody = ({
     meta: { showsAhead: [] },
     onMutate: () => onBusyChange(true),
     onSettled: () => onBusyChange(false),
-    mutationFn: storePack,
-    onSuccess: (result) => {
+    mutationFn: async (file: File) =>
+      await submit.run({
+        operation: "skills.upload",
+        body: { file, scope },
+        send: async (body, replay) => await storePack({ body, replay }),
+      }),
+    onSuccess: (result, file) => {
+      setFailedPacks((current) => withoutPack(current, file));
       onImported();
       stellaToast.add({
         title: tSkills("importedSkills", { count: 1 }),
@@ -284,7 +308,8 @@ const ImportSkillDialogBody = ({
       setSelected(new Set());
       setSkippedFiles(skipped);
     },
-    onError: (error) => {
+    onError: (error, file) => {
+      setFailedPacks((current) => [...withoutPack(current, file), file]);
       notifyUserError(error, t("common.unexpectedError"));
     },
   });
@@ -387,6 +412,7 @@ const ImportSkillDialogBody = ({
               className="min-h-11 w-full sm:min-h-0 sm:w-auto"
               disabled={url.trim().length === 0 || busy}
               disabledReason={busy ? t("common.loading") : t("common.enterUrl")}
+              enterSends={url.trim().length > 0}
               onClick={() => discover.mutate()}
               type="button"
               variant="outline"
@@ -434,6 +460,25 @@ const ImportSkillDialogBody = ({
               {tSkills("uploadHelp")}
             </p>
           </div>
+
+          {failedPack !== undefined && !uploadPack.isPending && (
+            <div className="flex items-center gap-2">
+              <TruncatedText className="flex-1 text-sm" dir="auto">
+                {failedPack.name}
+              </TruncatedText>
+              <Button
+                aria-label={`${t("common.retry")}: ${failedPack.name}`}
+                className="min-h-11 sm:min-h-0"
+                disabled={busy}
+                disabledReason={t("common.loading")}
+                onClick={() => uploadPack.mutate(failedPack)}
+                type="button"
+                variant="outline"
+              >
+                {t("common.retry")}
+              </Button>
+            </div>
+          )}
 
           {canManageTeam && (
             <div className="flex items-center justify-end gap-2">

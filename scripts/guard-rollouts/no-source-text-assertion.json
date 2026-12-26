@@ -1,0 +1,20 @@
+{
+  "id": "no-source-text-assertion",
+  "rules": ["no-source-text-assertion/no-source-text-assertion"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-source-text-assertion/no-source-text-assertion",
+    "apps",
+    "packages",
+    "scripts"
+  ]
+}

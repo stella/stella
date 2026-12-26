@@ -12,17 +12,16 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, userIdSchema } from "@/api/lib/custom-schema";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { NewNotification } from "@/api/lib/notifications/notifications";
 import {
   lockTaskAssignmentMembers,
   removeTaskAssignment,
   writeTaskAssignments,
 } from "@/api/lib/tasks/assignment-membership";
 import {
-  fileTaskAssignedNotifications,
-  taskAssignedNotifications,
+  type OwedTaskAssigned,
+  oweTaskAssigned,
+  startTaskAssigned,
 } from "@/api/lib/tasks/assignment-notifications";
-import type { FileTaskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
 
 const moveAssigneeBodySchema = v.object({
   taskId: resourceIdSchema("entity"),
@@ -37,11 +36,10 @@ export type MoveAssigneeHandlerProps = {
   actorUserId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   body: v.InferOutput<typeof moveAssigneeBodySchema>;
-  fileNotifications?: FileTaskAssignedNotifications;
 };
 
 type MoveAssigneeTxResult =
-  | { ok: true; notifications: NewNotification[] }
+  | { ok: true; owed: OwedTaskAssigned | null }
   | { ok: false; status: 400 | 404 | 409; message: string };
 
 // Lock workspace -> membership -> task for both halves of a move. A failed
@@ -52,7 +50,6 @@ export const moveAssigneeHandler = async function* ({
   actorUserId,
   recordAuditEvent,
   body,
-  fileNotifications = fileTaskAssignedNotifications,
 }: MoveAssigneeHandlerProps) {
   const { taskId, fromUserId, toUserId } = body;
 
@@ -154,7 +151,7 @@ export const moveAssigneeHandler = async function* ({
 
       return {
         ok: true,
-        notifications: await taskAssignedNotifications(tx, {
+        owed: await oweTaskAssigned(tx, {
           actorUserId,
           workspaceId,
           written,
@@ -169,7 +166,7 @@ export const moveAssigneeHandler = async function* ({
     );
   }
 
-  fileNotifications(txResult.notifications);
+  startTaskAssigned(txResult.owed);
   return Result.ok({ success: true });
 };
 

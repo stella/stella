@@ -47,15 +47,11 @@
     "calendarHijri": "Hégira (Umm al-Qura)",
     "cool": "Fria",
     "dark": "Escuro",
-    "flexoki": "Flexoki",
     "light": "Claro",
-    "neutral": "Neutro",
-    "nord": "Nord",
     "numbers": "Números",
     "numbersAuto": "Automático",
     "numbersEastern": "Orientais (٠١٢٣)",
     "numbersWestern": "Ocidentais (0123)",
-    "palette": "Paleta",
     "regionalFormat": "Formato regional",
     "regionalFormatAuto": "Automático",
     "system": "Sistema",
@@ -945,6 +941,12 @@
       "knowhowGroupNameTaken": "Já existe um grupo com esse nome.",
       "knowhowGroups": "Grupos de compartilhamento de conhecimento",
       "knowhowGroupsEmpty": "Ainda não há grupos.",
+      "lawSuggestions": {
+        "description": "Quando uma disposição citada em uma habilidade muda, a stella sugere uma nova redação, no máximo 5 vezes por dia. Nada muda até que alguém aprove a sugestão. Para isso, é usada a chave de IA própria da sua organização.",
+        "title": "Sugestões quando a lei muda",
+        "unavailable": "Adicione primeiro a chave de IA própria da sua organização.",
+        "usedUpToday": "As {limit} sugestões de hoje foram usadas. As próximas virão amanhã."
+      },
       "localRuns": {
         "description": "O máximo que o chat pode fazer sem perguntar: um agente de programação que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",
         "title": "Permissões do chat",

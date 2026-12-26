@@ -16,6 +16,7 @@ import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  actionComputerSide,
   type ActionPlaceDeps,
   type CallCloudOptions,
   type CloudSide,
@@ -25,9 +26,9 @@ import {
   decideActionPlace,
   type KeptComputer,
   type MemberComputer,
+  openCompletionCeiling,
   type PlaceWithoutComputer,
   placeWithoutComputer,
-  readComputerSide,
   recordedReason,
   settleCloudSide,
   type SettledCloudSide,
@@ -48,6 +49,7 @@ import {
 import type { RunOwner } from "@/api/lib/desktop-runner/store";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
@@ -77,11 +79,12 @@ import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
 const COMPLETION_ANSWER_MS = 90_000;
 
 /**
- * The same with no cloud model behind the computer, for a caller that set no
- * deadline. Such a caller answers one HTTP request, which the load balancer
- * ends after 60 s without a byte: the computer's own reason still gets out.
+ * The most an answer takes that one HTTP request waits for: the load balancer
+ * ends a request after 60 s without a byte, and a refusal's own reason still
+ * gets out. It also bounds a computer with no cloud model behind it for a
+ * caller that set no deadline.
  */
-const COMPUTER_ONLY_ANSWER_MS = 55_000;
+export const REQUEST_ANSWER_MS = REQUEST_WORK_LIMIT_MS;
 
 const MIN_DESKTOP_REMAINING_MS = 2000;
 const CANCEL_BUDGET_MS = 250;
@@ -232,6 +235,7 @@ type RunAnswerOptions = {
   deps: CustomerCompletionDeps;
   progress: RunProgress;
   owner: RunOwner;
+  actionKind: ActionKind;
   computer: MemberComputer;
   instructions: string;
   messages: readonly ModelMessage[];
@@ -540,6 +544,7 @@ const runOnDesktop = async ({
   deps,
   progress,
   owner,
+  actionKind,
   computer,
   instructions,
   messages,
@@ -561,6 +566,7 @@ const runOnDesktop = async ({
     reasoningEffort: null,
     instructions,
     messages: messages.map((message) => ({ ...message })),
+    maxOpenCompletions: openCompletionCeiling(actionKind),
     ...(outputSchema === null ? {} : { outputSchema }),
   });
   if (started.isErr()) {
@@ -694,19 +700,19 @@ const computerSideOf = async (
 ): Promise<ComputerSide> => {
   const { actionKind, organizationId, userId } = options.admission;
   const standing = standingGap({ actionKind, userId });
-  if (standing !== null || userId === null) {
-    return { type: "gap", gap: standing ?? { type: "no_acting_member" } };
+  if (standing !== null) {
+    return { type: "gap", gap: standing };
   }
   // Only what a completion carries goes to a computer: text messages.
   const messages = completionMessages(options);
   if (messages.length === 0 || !messages.every(isTextOnly)) {
     return { type: "gap", gap: { type: "not_text" } };
   }
-  const read = async () =>
-    await readComputerSide(deps, { userId, organizationId });
-  return deps.session === undefined
-    ? await read()
-    : await deps.session.computer(read);
+  return await actionComputerSide(deps, {
+    actionKind,
+    userId,
+    organizationId,
+  });
 };
 
 /**
@@ -727,7 +733,7 @@ const completionBudget = (
     start +
     (cloudAnswers
       ? Math.min(deps.answerMs, (deadlineMs ?? Infinity) / 2)
-      : (deadlineMs ?? COMPUTER_ONLY_ANSWER_MS));
+      : (deadlineMs ?? REQUEST_ANSWER_MS));
   return {
     desktopDeadline,
     // What the stop takes, the caller waits longer or the cloud has less.
@@ -1196,6 +1202,7 @@ const runOnDesktopWithRecord = async ({
         deps,
         progress,
         owner,
+        actionKind: admission.actionKind,
         computer,
         instructions: options.system ?? "",
         messages: completionMessages(options),

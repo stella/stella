@@ -167,7 +167,6 @@
       "GeminiLogoIcon",
       "GitHubLogoIcon",
       "GoogleIcon",
-      "HexColorPicker",
       "HighlightedTextarea",
       "HoverCard",
       "HoverCardContent",
@@ -281,6 +280,7 @@
       "MicrosoftIcon",
       "NotificationBellTrigger",
       "NotificationPanel",
+      "OPTION_PRESETS",
       "OUTLINE_CONTROL_MIN_SIZE",
       "OUTLINE_EMPHASIS",
       "OVERLAY_COLLISION_PADDING",
@@ -439,6 +439,7 @@
       "buttonAccessibleDisabledClass",
       "buttonVariants",
       "cn",
+      "colorDotStyle",
       "composeRefs",
       "containedEventHandler",
       "containedHandler",
@@ -469,9 +470,13 @@
       "layoutResourceCalendarEntries",
       "nextCalendarDate",
       "notificationSnapshot",
+      "optionColorOf",
       "optionColors",
       "orderKanbanCellsByColumns",
       "outlineEntryText",
+      "paletteColorAt",
+      "paletteColorOf",
+      "paletteColors",
       "registerKanbanBoardAutoScroll",
       "registerKanbanCardDrag",
       "resolveDragWidth",
@@ -491,6 +496,7 @@
       "shouldForceSidebarCollapsed",
       "sidebarIdentityTriggerClassName",
       "sortableColumnIds",
+      "statusColors",
       "stellaToast",
       "stripDirectionalControls",
       "tableColumnIds",
@@ -628,9 +634,15 @@
       "CalendarHeaderCell",
       "CalendarHeaderRow"
     ],
+    "./capped-items": ["CappedItems"],
     "./checkbox": ["Checkbox"],
     "./collapsible": ["Collapsible", "CollapsiblePanel", "CollapsibleTrigger"],
-    "./color-picker": ["ColorPicker", "ColorPickerContent", "DEFAULT_PRESETS"],
+    "./color-picker": [
+      "ColorPicker",
+      "ColorPickerContent",
+      "DEFAULT_PRESETS",
+      "OPTION_PRESETS"
+    ],
     "./combobox": [
       "Combobox",
       "ComboboxChip",
@@ -752,7 +764,8 @@
     "./components/color-picker": [
       "ColorPicker",
       "ColorPickerContent",
-      "DEFAULT_PRESETS"
+      "DEFAULT_PRESETS",
+      "OPTION_PRESETS"
     ],
     "./components/combobox": [
       "Combobox",
@@ -843,7 +856,6 @@
       "FramePanel",
       "FrameTitle"
     ],
-    "./components/hex-color-picker": ["HexColorPicker"],
     "./components/horizontal-scroller": [
       "HorizontalScroller",
       "fitsRow",
@@ -1263,7 +1275,6 @@
       "FrameTitle"
     ],
     "./heading": ["HEADING_VARIANT_CLASS_NAMES", "Heading"],
-    "./hex-color-picker": ["HexColorPicker"],
     "./highlighted-textarea": ["HighlightedTextarea"],
     "./hooks/use-contained-handler": [
       "containedEventHandler",
@@ -1358,6 +1369,7 @@
       "CopyFromMenuIcon",
       "CopyPlusIcon",
       "CopyToClipboardIcon",
+      "CornerDownLeftIcon",
       "CpuIcon",
       "CropIcon",
       "DatabaseIcon",
@@ -1831,7 +1843,17 @@
     "./notification-history": ["firstNotificationPage", "notificationSnapshot"],
     "./notification-panel": ["NotificationBellTrigger", "NotificationPanel"],
     "./number-input": ["NumberInput"],
-    "./option-color": ["emptyColor", "optionColors", "resolveOptionColor"],
+    "./option-color": [
+      "colorDotStyle",
+      "emptyColor",
+      "optionColorOf",
+      "optionColors",
+      "paletteColorAt",
+      "paletteColorOf",
+      "paletteColors",
+      "resolveOptionColor",
+      "statusColors"
+    ],
     "./orientation-gate": ["OrientationGate"],
     "./orientation-gate-face": ["OrientationGateFace"],
     "./outcome-screen": ["OutcomeScreen"],
@@ -2323,6 +2345,7 @@
     ],
     "ButtonTextRun.layout": ["wrap"],
     "ButtonTextRun.variant": ["link", "plain"],
+    "CappedItems.placement": ["compact", "inline", "list", "text"],
     "Checkbox.appearance": ["cell", "default"],
     "Checkbox.firstLine": ["control", "text"],
     "ColorPicker.align": ["center", "end", "start"],
@@ -2491,6 +2514,7 @@
     ],
     "LandingBoxPending.box": ["composer", "search"],
     "LandingItemText.iconTone": ["matter", "muted"],
+    "LandingLayout.scrolls": ["columns", "page"],
     "LandingRowIcon.tone": ["matter", "muted"],
     "ListGroupTitle.tone": ["default", "destructive"],
     "ListItem.layout": ["inline", "wrap"],
@@ -2676,10 +2700,10 @@
     "TextMark.tone": [
       "destructive",
       "muted",
-      "option-green",
+      "option-fuchsia",
       "option-purple",
-      "option-red",
       "option-sky",
+      "option-teal",
       "option-violet",
       "option-yellow",
       "success",

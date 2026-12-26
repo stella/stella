@@ -18,6 +18,7 @@ import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { todayFor } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -219,11 +220,11 @@ test.each([
           }),
         );
         expect(
-          screen
-            .getByRole("button", {
+          isDisabledControl(
+            screen.getByRole("button", {
               name: labels.record,
-            })
-            .hasAttribute("disabled"),
+            }),
+          ),
         ).toBe(false);
       });
       expect(changes).toEqual([]);

@@ -2,11 +2,12 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { roundToBillingIncrement } from "@stll/api-contract/billing";
-
 import { BILLING_STATUS, timeEntries } from "@/api/db/schema";
 import { timeEntryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { apportionSplitDurations } from "@/api/handlers/time-entries/split-durations";
+import {
+  apportionMinutes,
+  apportionSplitDurations,
+} from "@/api/handlers/time-entries/split-durations";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
@@ -48,8 +49,8 @@ const splitEntry = createSafeHandler(
       "Split one time entry across several work items by percentage, between " +
       "2 and 10 parts totalling 100. The original entry is deleted and " +
       "replaced by new entries that share a splitGroupId and inherit its " +
-      "date, rate, narrative, codes, and status, with the minutes " +
-      "apportioned and re-rounded to the billing increment. A billed or " +
+      "date, rate, narrative, codes, and status, with its " +
+      "logged and its billed minutes each apportioned exactly. A billed or " +
       "written-off entry, and a duration too short to divide, are refused.",
     permissions: { timeEntry: ["approve"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -178,10 +179,14 @@ const splitEntry = createSafeHandler(
     const now = new Date();
     const newEntryIds: SafeId<"timeEntry">[] = [];
 
+    const percentages = body.splits.map((split) => split.percentage);
     const durations = apportionSplitDurations(
       original.durationMinutes,
-      body.splits.map((split) => split.percentage),
+      percentages,
     );
+    // The parts bill what the entry bills: its minutes were rounded, or set
+    // on an invoice, when they were first decided.
+    const billed = apportionMinutes(original.billedMinutes, percentages);
 
     // Limit check + delete + inserts in one transaction with
     // advisory lock to prevent TOCTOU on the workspace limit.
@@ -274,13 +279,14 @@ const splitEntry = createSafeHandler(
         for (let i = 0; i < body.splits.length; i++) {
           const split = body.splits[i];
           const durationMinutes = durations[i];
-          if (!split || durationMinutes === undefined) {
+          const billedMinutes = billed[i];
+          if (
+            !split ||
+            durationMinutes === undefined ||
+            billedMinutes === undefined
+          ) {
             continue;
           }
-          const billedMinutes = roundToBillingIncrement(
-            durationMinutes,
-            policy.timeMinimumUnitMinutes,
-          );
           const entryId = createSafeId<"timeEntry">();
 
           successorRows.push({

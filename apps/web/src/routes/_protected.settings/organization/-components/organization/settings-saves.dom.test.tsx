@@ -8,6 +8,7 @@ import * as v from "valibot";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
@@ -189,7 +190,6 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { getAnalytics } = await import("@/lib/analytics/provider");
 const { stellaToast } = await import("@stll/ui/toast");
-const { setPageMember } = await import("@/lib/account/page-member");
 const { OrganizationInstructionsCard } =
   await import("./organization-instructions-card");
 const { TimePolicyCard } = await import("./time-policy-card");
@@ -201,7 +201,6 @@ const { documentTypesOptions } = await import("@/lib/knowledge/queries");
 
 afterEach(() => {
   cleanup();
-  setPageMember(null);
   mock.restore();
   reads.length = 0;
   writes.length = 0;
@@ -313,13 +312,11 @@ test("a refused letterhead upload reports once and refreshes the revision before
   status = 400;
   const { view, settled } = await mount(<OrganizationLetterheadCard />);
   const upload = async () => {
-    const button = await view.findByRole("button", {
-      name: messages.common.chooseFile,
-    });
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+    await pressWhenEnabled(() =>
+      view.getByRole("button", {
+        name: messages.common.chooseFile,
+      }),
     );
-    fireEvent.click(button);
     const picker =
       document.querySelector('input[type="file"]') ??
       panic("Missing file chooser");
@@ -377,11 +374,9 @@ const mountDenyList = async (terms: readonly string[]) => {
         target: { value: term },
       },
     );
-    const button = view.getByRole("button", { name: messages.common.add });
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+    await pressWhenEnabled(() =>
+      view.getByRole("button", { name: messages.common.add }),
     );
-    fireEvent.click(button);
     await saved(saves);
   };
   return { ...mounted, add, saved };

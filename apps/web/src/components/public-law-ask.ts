@@ -11,10 +11,7 @@ import {
   findQueuedChatSend,
   queueChatSend,
 } from "@/features/chat/queued-chat-sends";
-import {
-  createChatDraftState,
-  useChatDraftStore,
-} from "@/lib/chat-draft-store";
+import { useChatDraftStore } from "@/lib/chat-draft-store";
 import { createChatThreadId, getChatThreadKey } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 
@@ -52,9 +49,9 @@ export const openPublicLawChat = ({
       : ensureLegalDocumentChatThread({ documentKey });
   useChatDraftStore
     .getState()
-    .setDraft(
+    .fillDraft(
       getChatThreadKey({ scope: "global", threadId }),
-      createChatDraftState({ doc: createChatComposerDocument(prompt) }),
+      createChatComposerDocument(prompt),
     );
   useInspectorTabsStore.getState().openChat({
     id: threadId,

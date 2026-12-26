@@ -26,16 +26,9 @@ describe("structured-output request settings", () => {
     expect(EXPANSION_REQUEST.maxOutputTokens).toBe(200);
   });
 
-  test("search expansion sends those settings and no timeout of its own", () => {
-    const handler = source("handlers/case-law/decisions/search-expand.ts");
-    expect(handler).toContain("...EXPANSION_REQUEST,");
-    expect(handler).not.toContain("AbortSignal.timeout(");
-    // The constant's own value is the only literal allowance in the file.
-    expect(handler.match(/maxOutputTokens:\s*\d/gu)).toHaveLength(1);
-  });
-
   test("titles run on the standard tier for admission and generation", () => {
     expect(TITLE_SERVICE_TIER).toBe("standard");
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a title request that shows the tier it is admitted on and the tier it asks the model for
     const handler = source("handlers/chat/generate-thread-title.ts");
     expect(handler.match(/serviceTier: TITLE_SERVICE_TIER,/gu)).toHaveLength(2);
     expect(handler).not.toMatch(/serviceTier:\s*"/u);

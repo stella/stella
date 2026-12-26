@@ -35,7 +35,7 @@ export const TASK_STATUS_COLORS = {
   in_progress: "text-foreground dark:text-foreground-muted",
   in_review: "text-warning",
   done: "text-success dark:text-success",
-  cancelled: "text-destructive dark:text-destructive",
+  cancelled: "text-muted-foreground",
 } as const satisfies Record<keyof typeof TASK_STATUS_ICONS, string>;
 
 export type TaskStatusGlyph = keyof typeof TASK_STATUS_ICONS;

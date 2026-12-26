@@ -141,6 +141,7 @@ export const finalizeAgentSkill = async function* ({
       if (!finalizedRows.at(0)) {
         panic("Pending upload finalize marker update returned no rows");
       }
+      return Result.ok(undefined);
     },
     origin: "upload",
     parsed: parsed.value,

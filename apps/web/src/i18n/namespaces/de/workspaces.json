@@ -252,6 +252,7 @@
     "showVersionList": "Versionsverlauf anzeigen",
     "uploadDate": "Hochladedatum",
     "uploadNewVersion": "Neue Version hochladen",
+    "uploadedAs": "Hochgeladen als {name}",
     "uploadedBy": "Hochgeladen von",
     "versionHistory": "Versionsverlauf",
     "viewVersionHistory": "Details und Verlauf anzeigen",
@@ -343,7 +344,6 @@
         "assignedOnly": "Nur die dieser Akte zugewiesenen Personen können sie öffnen."
       },
       "description": "Alle, die diese Akte öffnen können, werden die Dateien hier lesen können, auch Personen, denen SharePoint das Öffnen nicht erlaubt.",
-      "more": "und {count, plural, one {# weitere Person} other {# weitere Personen}}",
       "readers": "Außer Ihnen:",
       "title": "Wer kann diese Dateien lesen?"
     },
@@ -562,6 +562,7 @@
     "hardDeadlineOverdue": "Verbindliche Frist überschritten",
     "linkEntity": "Element verknüpfen",
     "linkedEntities": "Verknüpfte Elemente",
+    "markDone": "Als erledigt markieren",
     "myTasksTitle": "Meine Aufgaben",
     "myWorkTitle": "Meine Arbeit",
     "newDeadline": "Neue Frist",
@@ -688,7 +689,9 @@
       "operation": "Vorgang",
       "rootFolder": "(Stammordner)",
       "sourceChanged": "Das Element wurde während des Verschiebens geändert. Versuchen Sie es erneut.",
+      "sourceFolderHoldsListItems": "Dieser Ordner enthält Elemente, die zu einer Liste gehören. Nehmen Sie sie aus dem Ordner und verschieben Sie ihn dann erneut.",
       "sourceInUse": "Das Element wird gerade verwendet. Schließen Sie die Verarbeitung, Bearbeitung, Zusammenarbeit oder Unterzeichnung ab und versuchen Sie es erneut.",
+      "sourceListItem": "Dieses Element gehört zu einer Liste und kann weder kopiert noch verschoben werden. Legen Sie es in der Liste an, in der Sie es benötigen.",
       "sourceReferenced": "Dieses Element ist mit Zeiteinträgen oder Ausgaben verknüpft und kann nicht verschoben werden.",
       "sourceVersionLimit": "Dieses Element hat zu viele Versionen oder Feldwerte und kann nicht verschoben werden.",
       "targetFolder": "Zielordner (optional)",
@@ -987,7 +990,6 @@
     "importOrganizer": {
       "action": "Dateien organisieren",
       "actionSelected": "Ausgewählte organisieren ({count, number})",
-      "aiUnavailable": "KI-Vorschläge konnten nicht generiert werden. Überprüfen Sie die KI-Konfiguration und versuchen Sie es erneut.",
       "apply": "Änderungen anwenden",
       "applying": "Dateien werden reorganisiert…",
       "collapseFolder": "Ordner einklappen",
@@ -1101,6 +1103,7 @@
         "title": "Was möchten Sie im Blick behalten?"
       }
     },
+    "matterActions": "Aktionen für die Akte",
     "matterInfo": "Akteninformationen",
     "mattersCount": "{count, plural, one {# Akte} other {# Akten}}",
     "members": {
@@ -1109,6 +1112,7 @@
       "addingMember": "Mitglied wird hinzugefügt…",
       "alreadyOnMatter": "Bereits in dieser Akte",
       "noMembersFound": "Keine Mitglieder gefunden",
+      "noOneLeftToAdd": "In Ihrer Organisation gibt es sonst niemanden, den Sie hinzufügen können.",
       "removeMemberConfirm": "Dieses Mitglied aus der Akte entfernen?",
       "selectMemberToAdd": "Wählen Sie ein Mitglied aus, das Sie hinzufügen möchten."
     },
@@ -1176,9 +1180,7 @@
           "team": "Aktenteam"
         },
         "list": {
-          "actor": "Akteur",
-          "dateTime": "Datum und Uhrzeit",
-          "provenance": "Ursprung"
+          "actor": "Akteur"
         },
         "loading": "Wird geladen…",
         "provenance": {
@@ -1232,13 +1234,12 @@
       "askAboutMatter": "Frage zur Akte stellen",
       "matterDetails": "Aktendetails",
       "membersCount": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
-      "nextDeadline": "Nächste Frist",
+      "noRecentDocuments": "Zuletzt wurde kein Dokument geändert",
       "noUpcomingTasks": "Keine anstehenden Aufgaben",
-      "openTasks": "Offene Agenda",
       "recentActivity": "Letzte Aktivität",
+      "runningWorkflows": "{count, plural, one {# Workflow läuft} other {# Workflows laufen}}",
       "timeAndTeam": "Zeit & Team",
       "timeThisWeek": "Zeit diese Woche",
-      "totalDocuments": "Dokumente gesamt",
       "totalItems": "Einträge",
       "totalThisWeek": "Gesamt diese Woche",
       "upcomingTasks": "Anstehende Agenda"

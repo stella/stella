@@ -98,7 +98,14 @@ export const compactPaymentDate = (date: string): InvoicingResult<string> => {
     30,
     31,
   ].at(month - 1);
-  if (year === 0 || daysInMonth === undefined || day < 1 || day > daysInMonth) {
+  if (
+    year === 0 ||
+    // `at` counts month 00 back to December.
+    month === 0 ||
+    daysInMonth === undefined ||
+    day < 1 ||
+    day > daysInMonth
+  ) {
     return invalidInput("QR payment due date must be a real calendar date");
   }
   return Result.ok(date.replaceAll("-", ""));

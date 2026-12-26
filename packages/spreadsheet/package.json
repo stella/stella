@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@stll/docx-core": "catalog:",
-    "@stll/time": "0.5.2",
+    "@stll/time": "0.5.3",
     "better-result": "catalog:"
   }
 }

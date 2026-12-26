@@ -30,6 +30,8 @@ const NON_REPLAY_REASONS = {
     "The operation owns external effects or durable worker handoff outside a response receipt.",
   credential:
     "The operation handles credentials or expiring authorization state that is not retained in receipts.",
+  "unstored-answer":
+    "The operation stores nothing and returns what a model wrote; a repeat asks the model again.",
   lifecycle:
     "The operation owns a multi-step lifecycle whose result is not represented by its create response.",
 } as const;
@@ -1054,6 +1056,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organization-settings/law-suggestions": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organization-settings/local-runs": {
     type: "non-replay",
     reason: "current-state",
@@ -1290,37 +1296,22 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/skills": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/:skillId/comments": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/:skillId/proposals": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/skills": { type: "replay" },
+  "POST /v1/skills/:skillId/comments": { type: "replay" },
+  "POST /v1/skills/:skillId/proposals": { type: "replay" },
   "POST /v1/skills/:skillId/proposals/:proposalId/review": {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/skills/:skillId/proposals/from-comments": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/:skillId/proposals/suggest-improvements": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/skills/:skillId/proposals/from-comments": { type: "replay" },
+  "POST /v1/skills/:skillId/proposals/suggest-improvements": { type: "replay" },
   "POST /v1/skills/:skillId/publish": {
     type: "non-replay",
     reason: "current-state",
   },
   "POST /v1/skills/:skillId/resources": {
     type: "non-replay",
-    reason: "authorization-in-handler",
+    reason: "current-state",
   },
   "POST /v1/skills/:skillId/resources/archive": {
     type: "non-replay",
@@ -1346,17 +1337,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "POST /v1/skills/from-blueprint": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
+  "POST /v1/skills/from-blueprint": { type: "replay" },
   "POST /v1/skills/from-chat": {
     type: "non-replay",
     reason: "read",
   },
   "POST /v1/skills/generate-draft": {
     type: "non-replay",
-    reason: "external-effect",
+    reason: "unstored-answer",
   },
   "POST /v1/skills/import-url": {
     type: "non-replay",
@@ -1366,14 +1354,8 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "external-effect",
   },
-  "POST /v1/skills/save-draft": {
-    type: "non-replay",
-    reason: "authorization-in-handler",
-  },
-  "POST /v1/skills/upload": {
-    type: "non-replay",
-    reason: "external-effect",
-  },
+  "POST /v1/skills/save-draft": { type: "replay" },
+  "POST /v1/skills/upload": { type: "replay" },
   "POST /v1/style-sets/:styleSetId": {
     type: "non-replay",
     reason: "lifecycle",
@@ -1633,26 +1615,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "PUT /v1/style-sets": {
-    type: "non-replay",
-    reason: "lifecycle",
-  },
-  "PUT /v1/style-sets/editor": {
-    type: "non-replay",
-    reason: "lifecycle",
-  },
+  "PUT /v1/style-sets": { type: "replay" },
+  "PUT /v1/style-sets/editor": { type: "replay" },
   "PUT /v1/template-categories": { type: "replay" },
   "PUT /v1/template-recipes": {
     type: "replay",
   },
-  "PUT /v1/templates": {
-    type: "non-replay",
-    reason: "lifecycle",
-  },
-  "PUT /v1/templates/:templateId/clauses": {
-    type: "non-replay",
-    reason: "lifecycle",
-  },
+  "PUT /v1/templates": { type: "replay" },
+  "PUT /v1/templates/:templateId/clauses": { type: "replay" },
   "PUT /v1/templates/blank": { type: "replay" },
   "PUT /v1/templates/style-set": { type: "replay" },
   "PUT /v1/templates/styles": {
@@ -1709,13 +1679,6 @@ const apiRoot = path.resolve(import.meta.dir, "../..");
 
 // These lifecycle boundaries cannot retain a scoped JSON replay receipt.
 const IDEMPOTENCY_EXCEPTIONS = {
-  "src/handlers/entities/create.ts":
-    "Folder reservations, file uploads and file organization require lifecycle work beyond the create response.",
-  "src/handlers/properties/create.ts":
-    "Property creation participates in upload task chains whose completion is outside this create operation.",
-  "src/handlers/views/create.ts":
-    "View selection and template workflows generate fresh caller IDs, so a create receipt cannot represent the complete selection intent.",
-
   "src/handlers/account-exports/create.ts":
     "Retains native account-scoped request serialization and durable queue handoff.",
   "src/handlers/api-keys/create.ts":
@@ -1742,16 +1705,8 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Retains its native sample deduplication and durable document upload lifecycle.",
   "src/handlers/lists/verifications/create.ts":
     "Retains durable run admission and queue handoff outside the request transaction.",
-  "src/handlers/style-sets/create.ts":
-    "Stores a style package through the durable upload lifecycle.",
-  "src/handlers/style-sets/from-editor/create.ts":
-    "Stores generated style-package bytes through the durable upload lifecycle.",
   "src/handlers/template-packs/installs/create.ts":
     "Retains native install deduplication while storing templates through durable uploads.",
-  "src/handlers/templates/create.ts":
-    "Stores template bytes through the durable upload lifecycle.",
-  "src/handlers/templates/fills/create.ts":
-    "Creates filled document bytes through the durable upload lifecycle.",
   "src/handlers/templates/from-styles/create.ts":
     "Stores generated template bytes through the durable upload lifecycle.",
   "src/handlers/desktop-time-entries/create.ts":

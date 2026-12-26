@@ -885,12 +885,6 @@
     "reason": "The move's target folder row lock reads the parent id from an argument instead of the request body; same row, same transaction, same lock order."
   },
   {
-    "file": "apps/api/src/handlers/entities/rename-operation.ts",
-    "fingerprint": "27aa0a792bc5c43d8020b3d3bf2d09301267960457e7625ac5e11e6250144716",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/entities/rename-operation.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/entities/upload.ts",
     "fingerprint": "63f7d8169fdeb868caa4b582e5f54c6c35be98b0bfe0ca7c02eae8b5674eab37",
     "count": 1,
@@ -931,12 +925,6 @@
     "fingerprint": "f145af6d4d3d2e68a7ed33fe0650ed20f0584cd589b58bfa37aa5fe422464e4b",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/entities/versions/delete.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/entities/versions/restore.ts",
-    "fingerprint": "0523b6e02ec871b0aa5c976ec8eaeef9bfe01382bb7de76164019127df3613bc",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/entities/versions/restore.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/entity-views/create.ts",
@@ -1825,9 +1813,9 @@
   },
   {
     "file": "apps/api/src/lib/email/inbound/store.ts",
-    "fingerprint": "2549ffaa6ac8946adeb343310c294922f33429798bff95f693a4e5251640261b",
+    "fingerprint": "178d5d64bbc0c149bc7da1511aa96e59e470698993a8a4b3a5a96a6ded57aa3f",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: a recorded drop also requests a workspace announcement that goes out after commit; same transaction and row locks, no additional acquisition."
+    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: the lock owner spells the role setting it records; same transaction, statement and row locks, no additional acquisition."
   },
   {
     "file": "apps/api/src/lib/email/inbound/store.ts",

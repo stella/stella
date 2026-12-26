@@ -169,17 +169,24 @@ test("frame replacement completes cleanup after a delayed route update", async (
       invalidation.pending = appRouter.invalidate();
     });
     await contextStarted.promise;
-    expect(observations).toEqual(["mounted:frame-one", "unmounted:frame-one"]);
+    await testing.waitFor(() =>
+      expect(observations).toEqual([
+        "mounted:frame-one",
+        "unmounted:frame-one",
+      ]),
+    );
     await testing.act(async () => {
       contextReleased.resolve(undefined);
       await invalidation.pending;
     });
     await testing.waitFor(() => view.getByTestId("frame-frame-two"));
-    expect(observations).toEqual([
-      "mounted:frame-one",
-      "unmounted:frame-one",
-      "mounted:frame-two",
-    ]);
+    await testing.waitFor(() =>
+      expect(observations).toEqual([
+        "mounted:frame-one",
+        "unmounted:frame-one",
+        "mounted:frame-two",
+      ]),
+    );
     expect(removalsAfterHiding).toEqual([false, true]);
     expect(queryClient.getQueryState(frameKey("frame-one"))).toBeUndefined();
   } finally {

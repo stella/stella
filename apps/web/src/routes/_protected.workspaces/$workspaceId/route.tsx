@@ -30,7 +30,6 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { loadRouteResource } from "@/lib/errors/route-resource";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import { pageTitle, pageTitleLiteral } from "@/lib/page-title";
 import { queryView } from "@/lib/query-view.logic";
 import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
@@ -53,7 +52,7 @@ import {
 } from "@/lib/workspaces/use-workspace-view-params";
 import { LeafPendingView } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
-import { MatterUploadAction } from "@/routes/_protected.workspaces/$workspaceId/-components/matter-upload-action";
+import { MatterHeaderActions } from "@/routes/_protected.workspaces/$workspaceId/-components/matter-header-actions";
 import { ReportExportTracker } from "@/routes/_protected.workspaces/$workspaceId/-components/view/report-export-tracker";
 import { WorkspaceDropZone } from "@/routes/_protected.workspaces/$workspaceId/-components/workspace-drop-zone";
 import { loadWorkspaceRouteQueries } from "@/routes/_protected.workspaces/$workspaceId/-route-loader.logic";
@@ -229,16 +228,7 @@ const ArchivedMatterView = ({ workspaceId }: { workspaceId: string }) => {
           className="self-start"
           disabled={unarchive.isPending}
           disabledReason={t("common.restoring")}
-          onClick={() =>
-            unarchive.mutate(
-              { workspaceId: workspace.id },
-              {
-                onError: (error) => {
-                  notifyUserError(error, t("errors.actionFailed"));
-                },
-              },
-            )
-          }
+          onClick={() => unarchive.mutate({ workspaceId: workspace.id })}
         >
           {t("workspaces.unarchiveMatter")}
         </Button>
@@ -267,7 +257,6 @@ function ActiveMatterRoute() {
       case REALTIME_EVENT_TYPE.RESOURCES_CHANGED:
       case REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED:
         return;
-      case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
       case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
         return;
       case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
@@ -368,7 +357,18 @@ function ActiveMatterRoute() {
         previewClearTimers={previewClearTimers}
       />
       <ReportExportTracker workspaceId={workspaceId} />
-      <MatterUploadAction workspaceId={workspaceId} />
+      <MatterHeaderActions
+        matter={
+          liveWorkspace && {
+            id: workspaceId,
+            name: liveWorkspace.name,
+            color: liveWorkspace.color,
+            client: liveWorkspace.client,
+            isArchived: liveWorkspace.status === WORKSPACE_STATUS.archived,
+          }
+        }
+        workspaceId={workspaceId}
+      />
       {/* Outlives the empty matter's first-use screen. */}
       <SharepointFirstUseImportDialog
         key={`sharepoint-import-${workspaceId}`}

@@ -30,6 +30,7 @@ import {
   TableRow,
 } from "@stll/ui/table";
 
+import { CappedItems } from "@/components/capped-items";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import {
@@ -116,14 +117,10 @@ const CitationGroup = <Check,>({
   renderCheck,
   title,
 }: CitationGroupProps<Check>) => {
-  const t = useTranslations();
   const format = useFormatter();
-  const [showsAll, setShowsAll] = useState(false);
   if (checks.length === 0) {
     return null;
   }
-  const shown = showsAll ? checks : checks.slice(0, CITATIONS_SHOWN);
-  const hidden = checks.length - shown.length;
   return (
     <ListGroup className="w-full">
       <ListGroupHeader>
@@ -135,18 +132,9 @@ const CitationGroup = <Check,>({
         </ListGroupDescription>
       </ListGroupHeader>
       <List>
-        {shown.map(renderCheck)}
-        {hidden > 0 && (
-          <ListItem
-            render={
-              <Button onClick={() => setShowsAll(true)} variant="plain" />
-            }
-          >
-            <span className="text-muted-foreground text-sm">
-              {t("common.showMoreCount", { count: format.number(hidden) })}
-            </span>
-          </ListItem>
-        )}
+        <CappedItems items={checks} limit={CITATIONS_SHOWN} placement="list">
+          {renderCheck}
+        </CappedItems>
       </List>
     </ListGroup>
   );

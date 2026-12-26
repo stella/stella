@@ -12,9 +12,9 @@ Apply when building or modifying user-facing UI components.
 Keywords: **crystal-clear, subtle, detail-oriented, high-precision.**
 Clean, solid, precise surfaces; the fluted glass is the one brand material.
 
-Default palette: clean neutral grays on white. Accent palettes
-(Nord, Flexoki) available as user preferences; brand stays
-monochrome with the Stella symbol (`StellaMark` from
+Default palette: clean neutral grays on white, and the sky palette
+(`DESIGN.md`) for what has to be told apart; there are no other themes.
+The brand stays monochrome with the Stella symbol (`StellaMark` from
 `@stll/ui/stella-mark`). Never substitute a letter or a section-sign glyph
 for the symbol; static markup uses the official
 `apps/landing/public/brand/stella-symbol.svg` asset. An app's own
@@ -38,6 +38,12 @@ rather than raw colour values.
 
 ### Colour Discipline
 
+- **Only palette colours.** What tells things apart uses the sky palette, each
+  step for its own job; red, green and amber only ever mean failed, done and
+  careful. People choose from the palette too, with no
+  free colour field; the options of a list also offer red, amber and green,
+  which stella never assigns by itself.
+  [test: scripts/sky-palette.test.ts]
 - **One accent per surface.** A screen region gets at most one
   saturated accent; everything else is neutral or semantic status
   colours. Competing accents create visual noise. [review]
@@ -160,6 +166,13 @@ first level they take in at a glance, and it is short.
   apps/desktop/tests/browser/static-dialog-fit.playwright.spec.ts,
   apps/web/e2e/specs/onboarding.spec.ts,
   apps/outlook/e2e/sign-in.spec.ts]
+- **A bar of actions ends with the main button.** In a dialog, a setup step
+  or the bar under a panel, the main button stands last, at the end of the
+  row (the right in English), and quieter actions stand before it. The start
+  of the bar says where the person is: "1 of 6" with its arrows, or how far
+  a run has come. The bar's component sets the places, so no screen orders
+  them itself (`ReviewPage`, `DialogFooter`, `SetupFooter`). [test:
+  apps/web/src/components/inspector/review-page.dom.test.tsx]
 - **A setup step asks one thing.** Each choice is a title and one short
   line; an answer that is not offered says why on that line. Controls show
   only inside the choice that was made, and extras, such as a second key,
@@ -340,17 +353,27 @@ touch equivalent.
   second tint under it; a window closes with the system's own controls, with
   no "x" of ours beside them. [review]
 
-**Start with the label alone.** Remove any sentence that repeats a heading,
-button or visible state. If someone still needs a fact to choose safely,
-put one short line beside the choice. Keep further explanation in
-on-demand help. Prefer a clear label over an unfamiliar icon that needs
-a tooltip to make sense.
+**Start with the label alone; say each fact once per page.** Remove any
+sentence that repeats a heading, button or visible state. An explanatory line
+is right only when a person needs that fact to choose safely: then put one
+short line beside the choice. Keep further explanation in on-demand help.
+Prefer a clear label over an unfamiliar icon that needs a tooltip to make
+sense. `agent:drive` lists words a page shows twice under "Worth a second
+look"; it is advice, you decide.
+[test: apps/web/e2e/unit/second-look.test.ts]
 
 ## Typography Polish
 
 Headings are `Heading` (`@stll/ui/heading`): one light `display` or `title`
 leads a screen, and `section`, `label` and `note` only name things.
 `heading-owner` rejects a heading styled by hand.
+
+No text is drawn in capitals: a small heading reads "Firm setup", never
+"FIRM SETUP". `no-css-capitals` rejects the `uppercase` class and
+`text-transform: uppercase`, and Stylelint rejects it in stylesheets. A code
+whose letters are capitals (EN, PDF) is written that way in its value, by the
+code that owns it.
+[test: scripts/stylelint.test.ts]
 
 The base stylesheet applies `-webkit-font-smoothing: antialiased` globally for
 crisper macOS text on light backgrounds. Numbers that change in place
@@ -480,6 +503,13 @@ error next to the field.
   (`<TruncatedText lines={2}>` with `min-w-0` on the column), and collapse a
   long list into a count that opens a popover ("15 permissions"). The
   trailing actions stay on screen at every width. [review]
+- **A long list beside other content shows its first rows, then "Show 7
+  more".** `CappedItems` (`@stll/ui/capped-items`, in the web app
+  `@/components/capped-items`) owns the cap, the words and where focus goes; a
+  list that would hide a single row shows it. The opened list grows with the
+  page, never in a scroll box of its own, and "Show less" stands under its
+  last row. A page's own collection and a table page instead.
+  [test: packages/ui/src/components/capped-items.dom.test.tsx]
 - **Status is a dot plus a label** (`ListItemStatus` with a tone). The
   label carries the meaning; colour is never the only signal. [review]
 - **Anything people look up by name gets search.** Use

@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
-import { useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -66,13 +66,17 @@ import {
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
+import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { toSafeId } from "@/lib/safe-id";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import { workspacesKeys } from "@/lib/workspaces/queries";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   buildFileNameSuggestions,
   normalizeFolderPath,
@@ -96,6 +100,11 @@ type ExistingOrganizerFile = {
   mimeType: string | null;
 };
 
+const ORGANIZE_ACTION = {
+  capability: "ai",
+  actionKind: "entities.suggest-placements",
+} as const satisfies ActionDescriptor;
+
 const decodeInstructions = (raw: string | null) => raw ?? "";
 const encodeInstructions = (value: string) => value;
 
@@ -115,7 +124,10 @@ type ExistingOrganizerRow = FileNameSuggestion & {
   mimeType: string | null;
 };
 
-type SuggestionStatus = "generating" | "ready" | "failed";
+type SuggestionState =
+  | { status: "generating" }
+  | { status: "ready" }
+  | { status: "failed"; error: unknown };
 
 type OrganizerCache = {
   key: string;
@@ -312,8 +324,9 @@ const ExistingFileOrganizerBody = ({
     locale,
     userInstructions: userInstructions.trim(),
   }));
-  const [suggestionStatus, setSuggestionStatus] =
-    useState<SuggestionStatus>("ready");
+  const [suggestionState, setSuggestionState] = useState<SuggestionState>({
+    status: "ready",
+  });
   const [deleteFolders, setDeleteFolders] = useState<
     FolderDeletionSuggestion[]
   >(() => (cachedForFiles === null ? [] : cachedForFiles.deleteFolders));
@@ -366,12 +379,12 @@ const ExistingFileOrganizerBody = ({
     () => cachedForFiles?.rows ?? initialRows,
   );
 
-  const isGeneratingSuggestions = suggestionStatus === "generating";
+  const isGeneratingSuggestions = suggestionState.status === "generating";
   const selectedDeleteFolders = deleteFolders.filter(
     (folder) => folder.selected,
   );
   const canApply =
-    suggestionStatus !== "generating" &&
+    suggestionState.status !== "generating" &&
     (rows.length > 0 || selectedDeleteFolders.length > 0);
 
   const getSuggestionRequestState = useLatestCallback(() => ({
@@ -699,43 +712,48 @@ const ExistingFileOrganizerBody = ({
     setDeleteFolders([]);
     setNameOnlyCount(0);
     setMatterDraft(null);
-    setSuggestionStatus("generating");
+    setSuggestionState({ status: "generating" });
 
     try {
       const { locale: requestLocale, userInstructions: trimmedInstructions } =
         getSuggestionRequestContext();
-      const data = await queryClient.query({
-        queryKey: [
-          ...entitiesKeys.all(workspaceId),
-          "organize-suggestions",
-          requestKey,
-          suggestionRequestFolders,
-          suggestionRequestFiles,
-          requestLocale,
-          trimmedInstructions,
-          suggestMatter,
-        ],
-        queryFn: async ({ signal }) => {
-          const entitiesApi = api.entities({
-            workspaceId: toSafeId<"workspace">(workspaceId),
-          });
+      const data = await queryClient.query(
+        resourceQueryOptions(
+          queryOptions({
+            queryKey: [
+              ...entitiesKeys.all(workspaceId),
+              "organize-suggestions",
+              requestKey,
+              suggestionRequestFolders,
+              suggestionRequestFiles,
+              requestLocale,
+              trimmedInstructions,
+              suggestMatter,
+            ],
+            queryFn: async ({ signal }) => {
+              const entitiesApi = api.entities({
+                workspaceId: toSafeId<"workspace">(workspaceId),
+              });
 
-          const response = await entitiesApi["organize-suggestions"].post(
-            {
-              existingFolders: suggestionRequestFolders,
-              files: suggestionRequestFiles,
-              locale: requestLocale,
-              ...(suggestMatter ? { suggestMatter: true } : {}),
-              ...(trimmedInstructions.length > 0
-                ? { userInstructions: trimmedInstructions }
-                : {}),
+              const response = await entitiesApi["organize-suggestions"].post(
+                {
+                  existingFolders: suggestionRequestFolders,
+                  files: suggestionRequestFiles,
+                  locale: requestLocale,
+                  ...(suggestMatter ? { suggestMatter: true } : {}),
+                  ...(trimmedInstructions.length > 0
+                    ? { userInstructions: trimmedInstructions }
+                    : {}),
+                },
+                { fetch: { signal } },
+              );
+
+              return unwrapApiResponse(response);
             },
-            { fetch: { signal } },
-          );
-
-          return unwrapApiResponse(response);
-        },
-      });
+          }),
+          { type: "no-live-refresh" },
+        ),
+      );
 
       const aiSuggestions = new Map(
         data.suggestions.map((suggestion) => [suggestion.entityId, suggestion]),
@@ -814,7 +832,7 @@ const ExistingFileOrganizerBody = ({
         matter: nextMatterDraft,
         nameOnlyCount: nextNameOnlyCount,
       });
-      setSuggestionStatus("ready");
+      setSuggestionState({ status: "ready" });
     } catch (error) {
       const latestRequestState = getSuggestionRequestState();
       if (
@@ -833,7 +851,7 @@ const ExistingFileOrganizerBody = ({
           handlerId: "ExistingFileOrganizerDialog.requestAiSuggestions:failure",
         },
       });
-      setSuggestionStatus("failed");
+      setSuggestionState({ status: "failed", error });
     }
   };
   const hasAiSuggestions = cachedSuggestions?.key === requestKey;
@@ -880,9 +898,10 @@ const ExistingFileOrganizerBody = ({
           onToggle={() => setShowInstructions((current) => !current)}
           value={userInstructions}
         />
-        {suggestionStatus === "failed" && (
+        {suggestionState.status === "failed" && (
           <FailureBanner
             disabled={false}
+            error={suggestionState.error}
             onRetry={() => {
               detached(
                 requestAiSuggestions(),
@@ -929,30 +948,35 @@ const ExistingFileOrganizerBody = ({
           {t("common.cancel")}
         </Button>
         {!hasAiSuggestions && (
-          <Button
-            className="me-auto"
-            disabled={isGeneratingSuggestions || rows.length === 0}
-            disabledReason={
-              isGeneratingSuggestions
-                ? t("common.loading")
-                : t("workspaces.importOrganizer.noFilesToOrganize")
-            }
-            onClick={() => {
-              detached(
-                requestAiSuggestions(),
-                "existing-file-organizer-dialog.request-ai-suggestions",
-              );
-            }}
-            type="button"
-            variant="outline"
-          >
-            {isGeneratingSuggestions ? (
-              <Loader label={t("common.loading")} size="sm" />
-            ) : (
-              <SparklesIcon />
+          <CapabilityAction action={ORGANIZE_ACTION} surface="control">
+            {(unavailable) => (
+              <Button
+                className="me-auto"
+                disabled={isGeneratingSuggestions || rows.length === 0}
+                disabledReason={
+                  isGeneratingSuggestions
+                    ? t("common.loading")
+                    : t("workspaces.importOrganizer.noFilesToOrganize")
+                }
+                onClick={() => {
+                  detached(
+                    requestAiSuggestions(),
+                    "existing-file-organizer-dialog.request-ai-suggestions",
+                  );
+                }}
+                type="button"
+                variant="outline"
+                {...unavailable}
+              >
+                {isGeneratingSuggestions ? (
+                  <Loader label={t("common.loading")} size="sm" />
+                ) : (
+                  <SparklesIcon />
+                )}
+                {t("workspaces.importOrganizer.generateAi")}
+              </Button>
             )}
-            {t("workspaces.importOrganizer.generateAi")}
-          </Button>
+          </CapabilityAction>
         )}
         <Button
           disabled={isGeneratingSuggestions || !canApply}
@@ -1098,17 +1122,22 @@ const UserInstructionsSection = ({
           </span>
         </Button>
         {expanded && (
-          <Button
-            disabled={disabled}
-            disabledReason={t("common.loading")}
-            onClick={onRegenerate}
-            size="xs"
-            type="button"
-            variant="outline"
-          >
-            <RotateCcwIcon className="size-3.5" />
-            {t("common.regenerate")}
-          </Button>
+          <CapabilityAction action={ORGANIZE_ACTION} surface="control">
+            {(unavailable) => (
+              <Button
+                disabled={disabled}
+                disabledReason={t("common.loading")}
+                onClick={onRegenerate}
+                size="xs"
+                type="button"
+                variant="outline"
+                {...unavailable}
+              >
+                <RotateCcwIcon className="size-3.5" />
+                {t("common.regenerate")}
+              </Button>
+            )}
+          </CapabilityAction>
         )}
       </div>
       {expanded && (
@@ -1133,17 +1162,20 @@ const UserInstructionsSection = ({
 
 type FailureBannerProps = {
   disabled: boolean;
+  error: unknown;
   onRetry: () => void;
 };
 
-const FailureBanner = ({ disabled, onRetry }: FailureBannerProps) => {
+const FailureBanner = ({ disabled, error, onRetry }: FailureBannerProps) => {
   const t = useTranslations();
 
   return (
     <div className="border-destructive/24 bg-destructive/8 mb-3 flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm">
       <div className="text-foreground flex min-w-0 items-center gap-2">
         <TriangleAlertIcon className="text-destructive size-4 shrink-0" />
-        <span>{t("workspaces.importOrganizer.aiUnavailable")}</span>
+        <span>
+          {userErrorFromThrown(error, t("errors.apiCodes.aiUnknown"))}
+        </span>
       </div>
       <Button
         disabled={disabled}
@@ -1839,10 +1871,10 @@ const ensureFolders = async ({
           name: segment,
           parentId: parentSafeId,
         } as const,
-        send: async (body) =>
+        send: async (body, request) =>
           api
             .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-            .put(body),
+            .put(body, request),
       });
 
       const newEntityId: string = unwrapApiResponse(response).entityId;

@@ -65,6 +65,7 @@ import type {
   AnswerMarginItem,
   ProvisionMarginItem,
 } from "@/components/legal-reader/margin-notes";
+import { ReadingPositionHold } from "@/components/legal-reader/reader-position";
 import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { WebDecisionReader as DecisionText } from "@/components/legal-reader/web-decision-reader";
@@ -1316,6 +1317,13 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                 scrollContainerRef={mainRef}
               />
             )}
+            {/* Before the text, so the place is measured and corrected in the
+                commit that draws the model's headnotes above it. */}
+            <ReadingPositionHold
+              key={`reading-position:${decisionId}`}
+              scrollerRef={mainRef}
+              shown={aiHeadnotes !== null}
+            />
             <ReaderScrollViewport ref={attachViewport}>
               <ReaderStatusNotices
                 answerFailures={answers.failureNotices}
@@ -1454,8 +1462,8 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                   </div>
                 </aside>
 
-                {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- a click in a paragraph focuses it for the margin; the keyboard path is the paragraph's permalink, whose Enter click bubbles here */}
-                <main
+                {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a click in a paragraph focuses it for the margin; the keyboard path is the paragraph's permalink, whose Enter click bubbles here */}
+                <div
                   className={DECISION_PAPER_CLASS_NAME}
                   onClick={containedEventHandler((event) =>
                     marginCitations.focusParagraphAt(event.target),
@@ -1522,7 +1530,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                     loadingMessage={t("caseLaw.restLoading")}
                     rest={props.rest}
                   />
-                </main>
+                </div>
               </div>
             </ReaderScrollViewport>
           </LegalReaderAIChat>

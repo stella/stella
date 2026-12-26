@@ -27,6 +27,7 @@ import { KNOWLEDGE_TOOL_HANDLERS } from "@/api/mcp/knowledge-tools";
 import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { MATTER_TOOL_HANDLERS } from "@/api/mcp/matter-tools";
 import { MEMORY_TOOL_HANDLERS } from "@/api/mcp/memory-tools";
+import { boundaryInputSchema } from "@/api/mcp/opaque-cursor-markers";
 import { READER_ANNOTATION_TOOL_HANDLERS } from "@/api/mcp/reader-annotation-tools";
 import { RESEARCH_ADMIN_TOOL_HANDLERS } from "@/api/mcp/research-admin-tools";
 import { SITE_NOTES_TOOL_HANDLERS } from "@/api/mcp/site-notes-tools";
@@ -42,6 +43,7 @@ import {
 } from "@/api/mcp/tool-handler-call";
 import { runToolWithRealtime } from "@/api/mcp/tool-realtime";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
+import { wordToolResponse } from "@/api/mcp/tool-utils";
 import {
   ACCOUNT_ACCESS_UNAVAILABLE_MESSAGE,
   type AccountOperationCheck,
@@ -188,6 +190,40 @@ const CHAT_RESOURCE_ADMISSION_FAILURE = failureSink({
   event: "chat.resource_admission_failed",
   expected: [],
 });
+
+const executeAndWordRegistryWrite = async ({
+  args,
+  authorizedContext,
+  staticDefinition,
+  toolName,
+}: {
+  args: Record<string, unknown>;
+  authorizedContext: Parameters<typeof runToolWithRealtime>[0]["context"];
+  staticDefinition: Parameters<typeof boundaryInputSchema>[0];
+  toolName: RegistryWriteToolName;
+}) => {
+  const rawResponse = await runToolHandlerCall({
+    ...chatToolCallEnvelope(authorizedContext, toolName),
+    run: async () =>
+      await runToolWithRealtime({
+        args: applyChatApprovalConfirmation({ args, toolName }),
+        context: authorizedContext,
+        handler: REGISTRY_WRITE_TOOL_HANDLERS[toolName],
+        toolName,
+      }),
+  });
+  return finalizeToolEgress({
+    outputSchema:
+      getStaticMcpToolOutputContract(toolName)?.outputSchemaSource ??
+      panic("Registry tool output contract missing"),
+    context: authorizedContext,
+    mode: "default",
+    response: wordToolResponse(
+      rawResponse,
+      boundaryInputSchema(staticDefinition),
+    ),
+  });
+};
 
 export const runRegistryWriteTool = async (
   { toolName, args, context, refRegistry }: RunRegistryWriteToolProps,
@@ -370,26 +406,11 @@ export const runRegistryWriteTool = async (
     return Result.err(toRegistryChatToolError(needsMatter.error));
   }
 
-  const response = await runToolHandlerCall({
-    ...chatToolCallEnvelope(authorizedContext, toolName),
-    run: async () =>
-      await runToolWithRealtime({
-        args: applyChatApprovalConfirmation({
-          args: normalized.value,
-          toolName,
-        }),
-        context: authorizedContext,
-        handler: REGISTRY_WRITE_TOOL_HANDLERS[toolName],
-        toolName,
-      }),
-  });
-  const finished = await finalizeToolEgress({
-    outputSchema:
-      getStaticMcpToolOutputContract(toolName)?.outputSchemaSource ??
-      panic("Registry tool output contract missing"),
-    context: authorizedContext,
-    mode: "default",
-    response,
+  const finished = await executeAndWordRegistryWrite({
+    args: normalized.value,
+    authorizedContext,
+    staticDefinition,
+    toolName,
   });
 
   if (finished.status === "error") {

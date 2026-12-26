@@ -111,7 +111,7 @@ launch(
   "Staged copy of the migration entrypoint",
   "db/migrate.ts",
 );
-for (const line of [57, 269, 543]) {
+for (const line of [57, 270, 544]) {
   launch(
     `db/online-migration-registry.test.ts:${line}`,
     "Temporary checkout runs the registry generator and Git",
@@ -119,7 +119,7 @@ for (const line of [57, 269, 543]) {
   );
 }
 launch(
-  "db/online-migration-registry.test.ts:425",
+  "db/online-migration-registry.test.ts:426",
   "Temporary checkout runs the legacy revision gate",
   "/scripts/check-online-migration-legacy-revisions.ts",
 );
@@ -202,7 +202,7 @@ launch(
   "tests/helpers/body-resolution-oracle-worker.ts",
 );
 launch(
-  "tests/helpers/chat-thread-invariants.test.ts:161",
+  "tests/helpers/chat-thread-invariants.test.ts:162",
   "Generated mutation runner loads the assertion helper",
   "tests/helpers/chat-thread-invariants.ts",
 );
@@ -268,6 +268,7 @@ const packageLaunches = {
   "packages/scripts/src/model-catalog-benchmarks-gen.test.ts": 1,
   "packages/scripts/src/model-catalog-capabilities-gen.test.ts": 1,
   "packages/scripts/src/model-catalog-snapshot.test.ts": 1,
+  "packages/scripts/src/mutation/run.ts": 1,
   "packages/scripts/src/prepared-generated-sources.test.ts": 3,
   "packages/scripts/src/process-spawn.ts": 2,
   "packages/scripts/src/require-billing-cap-crossings.test.ts": 1,
@@ -282,7 +283,6 @@ const packageLaunches = {
   "packages/scripts/src/workspace-hygiene.ts": 1,
   "packages/test-state/src/test-state.test.ts": 1,
   "packages/typescript-config/bun-test-each.test.ts": 1,
-  "packages/ui/src/components/hex-color-picker.tsx": 1,
 };
 // Development commands are assembled as steps before reaching the
 // generic process launcher. Read direct operands and expand API script names.

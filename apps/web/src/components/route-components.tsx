@@ -22,6 +22,7 @@ import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
 import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
+import { InPlaceOfPage, PageMain } from "@/components/page-main";
 import {
   isNetworkError,
   recoverRouteError,
@@ -32,7 +33,7 @@ import { StellaMark } from "@/components/stella-mark";
 import { env } from "@/env";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { useSignOut } from "@/hooks/use-sign-out";
+import { useEndedSessionSignOut } from "@/hooks/use-sign-out";
 import { createErrorReference } from "@/lib/analytics/error-reference";
 import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -120,7 +121,13 @@ const useNetworkRetry = ({
  * it lacks, or what the boot gate's classifier judges a missing built-in or
  * syntax) says how to update instead of offering a retry that cannot work.
  */
-export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => {
+export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => (
+  <InPlaceOfPage state="failed">
+    <RouteFailure {...props} />
+  </InPlaceOfPage>
+);
+
+const RouteFailure = (props: DefaultErrorComponentProps) => {
   const { error, className } = props;
   if (BrowserFeatureUnsupportedError.is(error)) {
     return (
@@ -482,7 +489,7 @@ const UnexpectedRouteError = ({
 
 const UnauthorizedError = () => {
   const t = useTranslations();
-  const { mutate, isPending } = useSignOut();
+  const { mutate, isPending } = useEndedSessionSignOut();
   const signOut = useLatestCallback(mutate);
 
   useMountEffect(() => {
@@ -542,11 +549,18 @@ export {
   PENDING_STATUS_PROPS,
 } from "./default-pending";
 
-export const DefaultNotFoundComponent = () => {
+/** What was asked for is missing, inside the frame or layout around it. */
+export const PageNotFound = () => (
+  <InPlaceOfPage state="missing">
+    <NotFoundMessage />
+  </InPlaceOfPage>
+);
+
+const NotFoundMessage = () => {
   const t = useTranslations();
 
   return (
-    <main className="flex min-h-0 flex-1 items-center justify-center p-6">
+    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
       <section className="flex max-w-md flex-col items-center gap-4 text-center">
         <Heading level={1} variant="title">
           {t("errors.api.notFound")}
@@ -555,6 +569,13 @@ export const DefaultNotFoundComponent = () => {
           {t("navigation.goToMatters")}
         </Button>
       </section>
-    </main>
+    </div>
   );
 };
+
+/** The same where no frame stands around it. */
+export const DefaultNotFoundComponent = () => (
+  <PageMain>
+    <NotFoundMessage />
+  </PageMain>
+);

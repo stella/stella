@@ -2,7 +2,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
 
-import { MatterIcon, MatterIconLocaleProvider } from "./matter-icon";
+import {
+  MatterIcon,
+  MatterIconLocaleProvider,
+  MattersNavIcon,
+} from "./matter-icon";
 import {
   MATTER_TILE_DARK_GROUND_PERCENT,
   MATTER_TILE_LIGHT_GROUND_PERCENT,
@@ -59,7 +63,9 @@ describe("MatterIcon", () => {
   test("leaves aggregate and no-matter glyphs as layers", () => {
     const all = renderToStaticMarkup(<MatterIcon variant="all" />);
     const none = renderToStaticMarkup(<MatterIcon variant="none" />);
+    const navigation = renderToStaticMarkup(<MattersNavIcon />);
 
+    expect(navigation).toContain("lucide-layers");
     expect(all).toContain('stroke="var(--option-blue)"');
     expect(none).toContain("lucide-layers");
     expect(all).not.toContain("matter-tile");

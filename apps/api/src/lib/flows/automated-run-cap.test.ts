@@ -300,6 +300,9 @@ test("pending automated evidence retains the prepared execution rows", async () 
           return aggregateExecutionRows(statement);
         },
         $count: async () => await Promise.resolve(0),
+        query: {
+          flowRuns: { findFirst: async () => await Promise.resolve(undefined) },
+        },
         insert: () => ({
           values: async (value: unknown) => {
             written.push(value);

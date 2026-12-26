@@ -187,12 +187,6 @@
     "memos": 0,
     "reasons": ["Use of incompatible library"]
   },
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/property-popover.tsx::PropertyPopover": {
-    "memos": 0,
-    "reasons": [
-      "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"
-    ]
-  },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.tsx::SelectionActions": {
     "memos": 0,
     "reasons": [
@@ -226,10 +220,6 @@
     ]
   },
   "packages/ui/src/components/combobox.tsx::ComboboxChips": {
-    "memos": 0,
-    "reasons": ["Cannot access refs during render"]
-  },
-  "packages/ui/src/components/hex-color-picker.tsx::InteractiveArea": {
     "memos": 0,
     "reasons": ["Cannot access refs during render"]
   },

@@ -350,6 +350,67 @@ describe("docx suggestion hydration cache", () => {
     }
   });
 
+  test("a write leaves a list nobody shows due for its next read", async () => {
+    const queryClient = new QueryClient();
+    seedCache(queryClient, ["s1"]);
+    await refetchDocxSuggestionsList(target(queryClient));
+
+    await writeDocxSuggestionsCache({
+      ...target(queryClient),
+      write: {
+        type: DOCX_SUGGESTION_CACHE_WRITE.leavePending,
+        suggestionIds: ["s1"],
+      },
+    });
+
+    expect(queryClient.getQueryState(listQueryKey())?.isInvalidated).toBe(true);
+  });
+
+  test("a write during a read of the shown list has the list read once more", async () => {
+    const queryClient = new QueryClient();
+    seedCache(queryClient, ["s1"]);
+    const interrupted = deferred<undefined>();
+    const started = deferred<undefined>();
+    let reads = 0;
+    const observer = new QueryObserver(queryClient, {
+      queryKey: listQueryKey(),
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        if (++reads === 1) {
+          started.resolve(undefined);
+          await interrupted.promise;
+          return { items: [row("s1")] };
+        }
+        return { items: [row("s2")] };
+      },
+    });
+    const reread = deferred<undefined>();
+    const unsubscribe = observer.subscribe(({ data }) => {
+      if (data?.items.some(({ id }) => id === "s2") === true) {
+        reread.resolve(undefined);
+      }
+    });
+    try {
+      const refresh = refetchDocxSuggestionsList(target(queryClient));
+      await started.promise;
+      await writeDocxSuggestionsCache({
+        ...target(queryClient),
+        write: {
+          type: DOCX_SUGGESTION_CACHE_WRITE.leavePending,
+          suggestionIds: ["s1"],
+        },
+      });
+      interrupted.resolve(undefined);
+      await refresh;
+      await reread.promise;
+      hydrateFromCache(queryClient);
+      expect(sessionIds()).toEqual(["s2"]);
+    } finally {
+      unsubscribe();
+      queryClient.clear();
+    }
+  });
+
   test("an unmounted initial read cannot repopulate the list after replay", async () => {
     const queryClient = new QueryClient();
     const staleFetch = startStaleListFetch(queryClient, ["s1"]);

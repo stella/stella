@@ -89,30 +89,20 @@
     "closeNotification": "Cerrar notificación",
     "closeTabNote": "Puedes cerrar esta pestaña.",
     "colorPicker": {
-      "area": "Saturación y brillo",
-      "areaValue": "Saturación {saturation} %, brillo {brightness} %",
       "colors": {
         "amber": "Ámbar",
-        "black": "Negro",
         "blue": "Azul",
-        "cyan": "Cian",
-        "emerald": "Esmeralda",
         "fuchsia": "Fucsia",
         "gray": "Gris",
         "green": "Verde",
         "indigo": "Índigo",
-        "lime": "Lima",
         "orange": "Naranja",
         "purple": "Morado",
         "red": "Rojo",
-        "sky": "Celeste",
         "teal": "Verde azulado",
         "violet": "Violeta",
-        "white": "Blanco",
         "yellow": "Amarillo"
       },
-      "customHex": "Color hexadecimal personalizado",
-      "hue": "Tono",
       "noColor": "Sin color"
     },
     "columns": "Columnas",
@@ -438,6 +428,7 @@
     "organization": "Organización",
     "organizationName": "Nombre de la organización",
     "organizations": "Organizaciones",
+    "otherPeople": "y {count, plural, one {# persona más} many {# personas más} other {# personas más}}",
     "outOfDate": "Desactualizada",
     "outlineCollapse": "Contraer {entry}",
     "outlineExpand": "Expandir {entry}",
@@ -1022,6 +1013,19 @@
   "session": {
     "expired": "Su sesión ha caducado",
     "expiredDescription": "Inicie sesión en una pestaña nueva. Lo que ha escrito se mantiene en esta página.",
+    "noOrganization": {
+      "description": "Su texto sigue aquí. Si lo necesita, cópielo antes de continuar.",
+      "title": "Ya no puede guardar en esta página"
+    },
+    "otherOrganization": {
+      "continueIn": "Continuar en {organization}",
+      "stillShown": "Esta página sigue mostrando la organización {organization}. Lo que ha escrito se mantiene aquí. Para seguir trabajando en ella, vuelva a esa organización.",
+      "switchBack": "Volver a la organización",
+      "switchBackFailed": "No se ha podido volver a la organización",
+      "title": "Ahora hay otra organización abierta en este navegador",
+      "unsaved": "El cambio no se ha guardado. Lo que ha escrito se mantiene en esta página.",
+      "unsavedUntilSwitchBack": "El cambio no se ha guardado. Lo que ha escrito se mantiene en esta página. Para guardarlo, vuelva a la organización {organization} y guarde de nuevo."
+    },
     "rateLimitExceeded": "Demasiados intentos. Inténtelo de nuevo más tarde.",
     "reauthenticationRequired": "Vuelva a iniciar sesión para continuar con esta acción.",
     "signIn": "Iniciar sesión",
@@ -1034,7 +1038,8 @@
       "setUp": "Configurar la autenticación en dos pasos",
       "setupRequiredDescription": "Esta organización requiere autenticación en dos pasos. Configura una aplicación de autenticación para continuar. Tus otras organizaciones no se ven afectadas.",
       "setupRequiredTitle": "Se requiere autenticación en dos pasos"
-    }
+    },
+    "unfinishedWork": "No se ha terminado de guardar o subir contenido en esta página. Si sale ahora, puede perder trabajo sin guardar."
   },
   "success": {
     "aiConfigDeleted": "Configuración de IA eliminada",

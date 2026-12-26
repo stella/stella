@@ -157,7 +157,7 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
         {data && (
           <>
             <div className="rounded-lg border p-4">
-              <p className="text-muted-foreground mb-3 text-xs font-semibold tracking-wider uppercase">
+              <p className="text-muted-foreground mb-3 text-xs font-semibold">
                 {tRoot("workspaces.views.layouts.overview")}
               </p>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -185,7 +185,7 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
             </div>
 
             <div className="rounded-lg border p-4">
-              <p className="text-muted-foreground mb-3 text-xs font-semibold tracking-wider uppercase">
+              <p className="text-muted-foreground mb-3 text-xs font-semibold">
                 {tMonitor("engagement")}
               </p>
               {data.totalReads === 0 ? (
@@ -209,7 +209,7 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
 
             <div className="rounded-lg border p-4">
               <div className="mb-3 flex items-center justify-between gap-2">
-                <p className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+                <p className="text-muted-foreground text-xs font-semibold">
                   {tMonitor("contextUsage")}
                 </p>
                 {data.errorReads > 0 && (

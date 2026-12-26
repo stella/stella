@@ -27,7 +27,7 @@ import {
   getStaticMcpToolOutputContract,
 } from "@/api/mcp/static-tool-definitions";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
-import { serializeToolResult } from "@/api/mcp/tool-utils";
+import { serializeToolResult, wordToolResponse } from "@/api/mcp/tool-utils";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -389,11 +389,12 @@ const mcpStructuredContent = async (fixture: Fixture): Promise<unknown> => {
       buildMcpContextFromChat(chatDeps(fixture.testDependencies)),
     ),
   });
-  if (isMcpEgressPlan(response)) {
+  const worded = wordToolResponse(response, {});
+  if (isMcpEgressPlan(worded)) {
     return panic(`${fixture.toolName} answers without an egress plan`);
   }
   const wire = serializeToolResult(
-    response,
+    worded,
     getStaticMcpToolOutputContract(fixture.toolName),
     fixture.toolName,
   );

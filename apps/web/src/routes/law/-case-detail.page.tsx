@@ -269,7 +269,7 @@ export function PublicDecisionViewer({
   });
 
   const noDocument = decisionHasNoDocument(decision);
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const find = useInspectorFind({
     contentRef,

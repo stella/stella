@@ -171,7 +171,6 @@ import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refre
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
 import { workflowActionsDisabled } from "@/lib/workspaces/queries/workspace.logic";
-import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { useWorkspaceViewParams } from "@/lib/workspaces/use-workspace-view-params";
 
 export type VirtualAnchor = {
@@ -575,9 +574,6 @@ export const RowActions = ({
 
   const openVersionHistory = file
     ? () => {
-        useWorkspaceStore.getState().setPdfViewerState({
-          sidebar: "versions",
-        });
         detached(
           navigate({
             to: "/workspaces/$workspaceId/$viewId/document",
@@ -2093,9 +2089,6 @@ const CreateSubfolderMenuItem = ({
           });
           onSubfolderCreated(data.entityId, entity.entityId);
         },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
       },
     );
   };
@@ -2159,7 +2152,6 @@ const CreateFolderFromSelectionMenuItem = ({
         }),
     );
     if (Result.isError(created)) {
-      notifyUserError(created.error, t("errors.actionFailed"));
       return;
     }
     stellaToast.add({ title: t("success.folderCreated"), type: "success" });

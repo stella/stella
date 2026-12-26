@@ -98,11 +98,6 @@ export const WEEKDAY_NAME_FORMAT = {
   weekday: "long",
 } as const satisfies Intl.DateTimeFormatOptions;
 
-/** "M" — a weekday heading a column that fits one glyph. */
-export const WEEKDAY_INITIAL_FORMAT = {
-  weekday: "narrow",
-} as const satisfies Intl.DateTimeFormatOptions;
-
 const relativeTimeFormatters = new BoundedLruCache<
   string,
   Intl.RelativeTimeFormat

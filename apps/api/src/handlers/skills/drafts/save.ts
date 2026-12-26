@@ -13,10 +13,16 @@ import {
   parseSkillDraft,
   skillDraftTexts,
 } from "@/api/lib/agent-skills/draft-package";
+import { authorizeCreatedSkillReplay } from "@/api/lib/agent-skills/replay-authorization";
 import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
+import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import {
+  completeHandlerReceipt,
+  skipHandlerReceipt,
+} from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import { installSkill } from "@/api/lib/skills/install";
 
@@ -54,6 +60,7 @@ const saveDraftBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  idempotency: { type: "replay", commit: "handler" },
   contentDelivery: {
     type: "none",
     reason:
@@ -88,6 +95,7 @@ const saveSkillDraft = createSafeRootHandler(
     body,
     memberRole,
     recordAuditEvent,
+    requestReceipt,
     safeDb,
     scopedDb,
     session,
@@ -105,6 +113,8 @@ const saveSkillDraft = createSafeRootHandler(
     );
     const unapproved = unapprovedSkillDraftNames(names, body.approvedNames);
     if (unapproved.length > 0) {
+      // Nothing is stored, the names it found included.
+      skipHandlerReceipt(requestReceipt);
       return Result.ok<SaveDraftOutcome>({ type: "review", names: unapproved });
     }
 
@@ -112,11 +122,17 @@ const saveSkillDraft = createSafeRootHandler(
     yield* Result.await(
       authorizeSkillBinding({ binding, memberRole, safeDb, scope: "private" }),
     );
+    const saved = (id: SafeId<"agentSkill">): SaveDraftOutcome => ({
+      type: "saved",
+      skill: { id },
+    });
     const installed = yield* Result.await(
       installSkill({
         binding,
         use: NEW_SKILL_USE,
         memberRole,
+        onInstalled: async (tx, { id }) =>
+          await completeHandlerReceipt(tx, { requestReceipt, body: saved(id) }),
         origin: "authored",
         parsed: skill,
         recordAuditEvent,
@@ -127,7 +143,11 @@ const saveSkillDraft = createSafeRootHandler(
         user,
       }),
     );
-    return Result.ok<SaveDraftOutcome>({ type: "saved", skill: installed });
+    return Result.ok(saved(installed.id));
+  },
+  {
+    authorize: authorizeOrganizationReplay,
+    authorizeReplay: authorizeCreatedSkillReplay,
   },
 );
 

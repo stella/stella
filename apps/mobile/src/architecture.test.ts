@@ -299,6 +299,7 @@ describe("the app's builds", () => {
       path.join(extension, "StellaShare-Info.plist"),
       "utf-8",
     );
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the native build puts these settings in; no value exists before it
     const config = readFileSync(
       path.join(SOURCE_ROOT, "..", "app.config.ts"),
       "utf-8",
@@ -364,6 +365,7 @@ describe("the app's builds", () => {
       "utf-8",
     );
     expect(plist).toContain("<key>RequestsOpenAccess</key>\n\t\t\t<true/>");
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the native build puts these settings in; no value exists before it
     const config = readFileSync(
       path.join(SOURCE_ROOT, "..", "app.config.ts"),
       "utf-8",

@@ -43,7 +43,7 @@ jobs:
     steps:
       - name: Checkout tested revision
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -58,13 +58,13 @@ jobs:
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
       # Historical target SHAs need the test service launcher from the workflow.
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@47e71d31b98ea7d10389970b77dabc7ed754ca0c
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -98,7 +98,7 @@ jobs:
         timeout-minutes: 6
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ steps.registry.outcome == 'success' }}
-          POSTGRES_IMAGE: docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+          POSTGRES_IMAGE: docker.io/library/postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
 
       - name: Log out of the test service registry

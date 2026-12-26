@@ -31,10 +31,13 @@ import { workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
+import type { CreatedTemplate } from "@/api/lib/templates/create-template";
 
 const config = {
   effect: "write",
   contract: "patch",
+  // Storing the file is too long for one transaction.
+  idempotency: { type: "replay", commit: "handler" },
   contentDelivery: {
     type: "none",
     reason: "Clones a report template without delivering stored-file bytes.",
@@ -56,7 +59,7 @@ const config = {
   body: v.object({ key: v.pipe(v.string(), v.minLength(1), v.maxLength(128)) }),
 } satisfies WorkspaceHandlerConfig;
 
-export type CloneBuiltinReportTemplateDependencies = {
+type CloneBuiltinReportTemplateDependencies = {
   createStoredTemplate: typeof createStoredTemplate;
 };
 
@@ -64,12 +67,23 @@ const defaultCloneBuiltinReportTemplateDependencies = {
   createStoredTemplate,
 } satisfies CloneBuiltinReportTemplateDependencies;
 
-export const createCloneBuiltinReportTemplate = (
+const clonedTemplate = ({ id }: Pick<CreatedTemplate, "id">) => ({
+  templateId: id,
+});
+
+const createCloneBuiltinReportTemplate = (
   dependencies: CloneBuiltinReportTemplateDependencies = defaultCloneBuiltinReportTemplateDependencies,
 ) =>
   createSafeHandler(
     config,
-    async function* ({ safeDb, session, user, body, recordAuditEvent }) {
+    async function* ({
+      safeDb,
+      session,
+      user,
+      body,
+      recordAuditEvent,
+      requestReceipt,
+    }) {
       const builtin = getBuiltinReportTemplate(body.key);
       if (!builtin) {
         return Result.err(
@@ -113,12 +127,10 @@ export const createCloneBuiltinReportTemplate = (
         fileName,
         kind: "report",
         recordAuditEvent,
+        requestReceipt,
+        responseOf: clonedTemplate,
       });
-      if (Result.isError(created)) {
-        return Result.err(created.error);
-      }
-
-      return Result.ok({ templateId: created.value.id });
+      return created.map(clonedTemplate);
     },
   );
 

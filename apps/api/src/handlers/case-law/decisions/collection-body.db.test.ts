@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -72,6 +72,7 @@ const { readDecisionReaderSource } = await import("./reader");
 
 const sourceId = createSafeId<"caseLawSource">();
 const collectionSourceId = createSafeId<"caseLawSource">();
+const polishSourceId = createSafeId<"caseLawSource">();
 const decisionId = createSafeId<"caseLawDecision">();
 const observedAt = "2026-10-09T12:00:00.000Z";
 const collectionText = "The official collection supplies the court's reasons.";
@@ -142,6 +143,10 @@ testState.beforeAll(async () => {
       id: collectionSourceId,
       adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
     }),
+    caseLawSourceRow({
+      id: polishSourceId,
+      adapterKey: ADAPTER_KEYS.PL_COURTS,
+    }),
   ]);
   await fixture.db.insert(caseLawDecisions).values({
     id: decisionId,
@@ -157,6 +162,12 @@ afterAll(async () => {
   store.stop();
   await client.close();
 });
+
+/** The attachment of the first test; others attach theirs to the same source. */
+const ownAttachment = and(
+  eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId),
+  eq(caseLawHeldDecisionAttachments.sourceDocumentId, "123"),
+);
 
 test("public API and MCP blocks share attachment-to-host body selection and provenance", async () => {
   const hostNote = "Publisher 📖 headnote: § 1 applies.";
@@ -345,7 +356,7 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   await fixture.db
     .update(caseLawHeldDecisionAttachments)
     .set({ hostDecisionId: retiredId, sourceRawS3Key: retiredKey })
-    .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId));
+    .where(ownAttachment);
   store.put(
     envBase.S3_BUCKET,
     retiredKey,
@@ -371,14 +382,14 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   await fixture.db
     .update(caseLawHeldDecisionAttachments)
     .set({ sourceRawS3Key: wrongEntryKey })
-    .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId));
+    .where(ownAttachment);
   expect((await readApi()).documentReadFailed).toBe(true);
 
   const requestsBeforeForeignKey = store.requests.length;
   await fixture.db
     .update(caseLawHeldDecisionAttachments)
     .set({ sourceRawS3Key: key })
-    .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId));
+    .where(ownAttachment);
   expect((await readApi()).documentReadFailed).toBe(true);
   expect(store.requests.length).toBe(requestsBeforeForeignKey);
   await fixture.db
@@ -388,7 +399,7 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
       metadata: null,
       hostWithdrawnAt: new Date(observedAt),
     })
-    .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId));
+    .where(ownAttachment);
   const withdrawn = await readApi();
   expect(withdrawn.bodySource).toEqual({ textSource: "host" });
   expect(withdrawn.fulltext).not.toContain(collectionText);
@@ -397,13 +408,7 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
 test("retained Polish publication parts compose through public readers and yield to a later host body", async () => {
   const ownId = createSafeId<"caseLawDecision">();
   const canonicalId = createSafeId<"caseLawDecision">();
-  const collectionId = createSafeId<"caseLawSource">();
-  await fixture.db.insert(caseLawSources).values(
-    caseLawSourceRow({
-      id: collectionId,
-      adapterKey: ADAPTER_KEYS.PL_COURTS,
-    }),
-  );
+  const collectionId = polishSourceId;
   const identity = {
     caseNumber: "III CZP 1/2025",
     court: "Sąd Najwyższy",
@@ -586,7 +591,16 @@ test("retained Polish publication parts compose through public readers and yield
       observedAt: caseLawHeldDecisionAttachments.observedAt,
     })
     .from(caseLawHeldDecisionAttachments)
-    .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionId));
+    .where(
+      and(
+        eq(caseLawHeldDecisionAttachments.sourceId, collectionId),
+        inArray(caseLawHeldDecisionAttachments.sourceDocumentId, [
+          "part-1",
+          "part-2",
+          "complete",
+        ]),
+      ),
+    );
   expect(retainedRows).toHaveLength(3);
   expect(
     retainedRows.every(
@@ -843,20 +857,7 @@ test("an empty retained snapshot does not attest an empty publisher page", async
 test("already preferred collection keeps every paragraph, anchor and citation offset", async () => {
   expect(corpusStorageMode()).toBe("dual-write");
   const id = createSafeId<"caseLawDecision">();
-  await fixture.db
-    .insert(caseLawSources)
-    .values(
-      caseLawSourceRow({
-        id: createSafeId<"caseLawSource">(),
-        adapterKey: ADAPTER_KEYS.PL_COURTS,
-      }),
-    )
-    .onConflictDoNothing();
-  const [publisher] = await fixture.db
-    .select({ id: caseLawSources.id })
-    .from(caseLawSources)
-    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
-  const source = publisher?.id ?? panic("Missing collection publisher");
+  const source = polishSourceId;
   const identity = {
     caseNumber: "III CZP 2/2026",
     court: "Sąd Najwyższy",

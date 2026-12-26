@@ -89,30 +89,20 @@
     "closeNotification": "Sulge teavitus",
     "closeTabNote": "Võite selle vahekaardi sulgeda.",
     "colorPicker": {
-      "area": "Küllastus ja heledus",
-      "areaValue": "Küllastus {saturation}%, heledus {brightness}%",
       "colors": {
         "amber": "Merevaigukollane",
-        "black": "Must",
         "blue": "Sinine",
-        "cyan": "Tsüaan",
-        "emerald": "Smaragdroheline",
         "fuchsia": "Fuksia",
         "gray": "Hall",
         "green": "Roheline",
         "indigo": "Indigo",
-        "lime": "Laimiroheline",
         "orange": "Oranž",
         "purple": "Lilla",
         "red": "Punane",
-        "sky": "Taevasinine",
         "teal": "Sinakasroheline",
         "violet": "Violetne",
-        "white": "Valge",
         "yellow": "Kollane"
       },
-      "customHex": "Kohandatud värv hex-koodina",
-      "hue": "Värvitoon",
       "noColor": "Värv puudub"
     },
     "columns": "Veerud",
@@ -438,6 +428,7 @@
     "organization": "Organisatsioon",
     "organizationName": "Organisatsiooni nimi",
     "organizations": "Organisatsioonid",
+    "otherPeople": "ja {count, plural, one {veel # inimene} other {veel # inimest}}",
     "outOfDate": "Aegunud",
     "outlineCollapse": "Ahenda {entry}",
     "outlineExpand": "Laienda {entry}",
@@ -1022,6 +1013,19 @@
   "session": {
     "expired": "Teie seanss on aegunud",
     "expiredDescription": "Logige sisse uuel vahekaardil. Sisestatud tekst jääb sellele lehele alles.",
+    "noOrganization": {
+      "description": "Teie tekst on alles. Kui seda vajate, kopeerige see enne jätkamist.",
+      "title": "Sellel lehel ei saa te enam salvestada"
+    },
+    "otherOrganization": {
+      "continueIn": "Jätka organisatsioonis {organization}",
+      "stillShown": "See leht kuulub endiselt organisatsioonile {organization}. Sisestatud tekst jääb siia alles. Selles töö jätkamiseks vahetage tagasi.",
+      "switchBack": "Vaheta tagasi",
+      "switchBackFailed": "Tagasi vahetamine ebaõnnestus",
+      "title": "Selles brauseris on nüüd avatud teine organisatsioon",
+      "unsaved": "Teie muudatust ei salvestatud. Sisestatud tekst jääb sellele lehele alles.",
+      "unsavedUntilSwitchBack": "Teie muudatust ei salvestatud. Sisestatud tekst jääb sellele lehele alles. Selle salvestamiseks vahetage tagasi organisatsioonile {organization} ja salvestage uuesti."
+    },
     "rateLimitExceeded": "Liiga palju katseid. Palun proovige hiljem uuesti.",
     "reauthenticationRequired": "Selle toimingu jätkamiseks logige uuesti sisse.",
     "signIn": "Logi sisse",
@@ -1034,7 +1038,8 @@
       "setUp": "Seadista kaheastmeline autentimine",
       "setupRequiredDescription": "See organisatsioon nõuab kaheastmelist autentimist. Jätkamiseks seadistage autentimisrakendus. Teie teisi organisatsioone see ei mõjuta.",
       "setupRequiredTitle": "Nõutav on kaheastmeline autentimine"
-    }
+    },
+    "unfinishedWork": "Salvestamine või üleslaadimine sellel lehel ei jõudnud lõpule. Kui lahkute kohe, võib salvestamata töö kaotsi minna."
   },
   "success": {
     "aiConfigDeleted": "AI seadistus eemaldatud",

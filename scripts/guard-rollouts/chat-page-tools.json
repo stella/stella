@@ -1,0 +1,19 @@
+{
+  "id": "chat-page-tools",
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "confine-owner/confine-owner",
+    "apps/api",
+    "apps/web",
+    "packages/api-contract"
+  ]
+}

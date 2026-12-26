@@ -1,0 +1,28 @@
+{
+  "id": "one-main-landmark",
+  "rules": ["no-native-ui/no-native-workspace-shell"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-01T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-native-ui/no-native-workspace-shell",
+    "apps/desktop/src",
+    "apps/landing/src",
+    "apps/outlook/src",
+    "apps/playground/src",
+    "apps/web/src",
+    "packages/chat/src",
+    "packages/decision-reader/src",
+    "packages/markdown-editor/src",
+    "packages/mcp-apps/src",
+    "packages/workspace-ui/src"
+  ]
+}

@@ -1,12 +1,21 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useBlocker } from "@tanstack/react-router";
 import type { ShouldBlockFn } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
-import { create } from "zustand";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import {
+  isOpenWorkLeft,
+  leavePhase,
+  registerOpenWork,
+} from "@/hooks/open-work";
+import type { LeaveAnswer, OpenWork } from "@/hooks/open-work";
+import { registerTypedText } from "@/hooks/typed-text";
+import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
+import type { ReadDirty } from "@/hooks/unsaved-work-registry";
+import { isLeavingHeldPage } from "@/lib/account/page-document";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { transformUnknownError } from "@/lib/errors/client";
 
@@ -14,7 +23,9 @@ import { transformUnknownError } from "@/lib/errors/client";
 // Editors report dirtiness through `useUnsavedWork`; route blocking and the
 // `beforeunload` prompt both go through TanStack's history blocker here (or
 // `holdUnsavedWork`, where no component lives as long as the work), and
-// the stale-client refresh reads `hasUnsavedWork()` before reloading. The
+// the stale-client refresh reads `unsaved-work-registry.ts` before reloading. A sign-out
+// or another organization asks through `settle-open-work.ts`, where every guard
+// here registers. The
 // `no-direct-unsaved-work-guard` lint rule keeps other modules from
 // installing their own blocker or unload listener.
 
@@ -33,74 +44,69 @@ type UnsavedWorkSurface =
   | "skill-editor"
   | "template-studio";
 
-// Open registrations per surface: a surface can be dirty in more than one
-// mounted instance (a chat provider per shell), and each unregisters itself.
-const useUnsavedWorkStore = create<
-  Readonly<Record<UnsavedWorkSurface, number>>
->(() => ({
-  "ai-provider-settings": 0,
-  "chat-draft": 0,
-  "chat-message-edit": 0,
-  "contact-notes": 0,
-  "contact-person-details": 0,
-  "docx-edit-session": 0,
-  "document-docx-editor": 0,
-  "file-upload": 0,
-  "markdown-file": 0,
-  "pdf-page-organizer": 0,
-  "playbook-editor": 0,
-  "skill-editor": 0,
-  "template-studio": 0,
-}));
+/** Only the browser warns about a running upload: it is no unsaved change,
+ *  which is what the question before a session change speaks of. */
+const isAskedBeforeSessionChange = (surface: UnsavedWorkSurface): boolean =>
+  surface !== "file-upload";
 
-const adjustRegistrations = (surface: UnsavedWorkSurface, delta: 1 | -1) => {
-  useUnsavedWorkStore.setState((counts) => ({
-    [surface]: counts[surface] + delta,
-  }));
-};
+/** An upload goes on until the server has changed the session; after that it
+ *  has nothing left to be saved to, like everything else on the page. */
+const isLeftWithSession = (surface: UnsavedWorkSurface): boolean =>
+  leavePhase() === "page-ends" ||
+  (isAskedBeforeSessionChange(surface) && isOpenWorkLeft());
 
-const registerUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
-  adjustRegistrations(surface, 1);
-  return () => adjustRegistrations(surface, -1);
-};
+/** Whoever leaves a held page is asked once about all of its work
+ *  (`page-document-install.ts`). */
+const isAskedWithHeldPage = (
+  surface: UnsavedWorkSurface,
+  { current, next }: Move,
+): boolean =>
+  isAskedBeforeSessionChange(surface) && isLeavingHeldPage(current, next);
 
-/** Reads an editor that reports a change some time after it was made. */
-type ReadDirty = () => boolean;
-const useLateReportersStore = create<{ readers: readonly ReadDirty[] }>(() => ({
-  readers: [],
-}));
-
-const registerLateReporter = (isDirtyNow: ReadDirty): (() => void) => {
-  useLateReportersStore.setState(({ readers }) => ({
-    readers: [...readers, isDirtyNow],
-  }));
-  return () => {
-    useLateReportersStore.setState(({ readers }) => ({
-      readers: readers.filter((reader) => reader !== isDirtyNow),
-    }));
-  };
-};
-
-export const hasUnsavedWork = (): boolean =>
-  Object.values(useUnsavedWorkStore.getState()).some((count) => count > 0) ||
-  useLateReportersStore.getState().readers.some((isDirtyNow) => isDirtyNow());
-
-const askBeforeUnload = (event: BeforeUnloadEvent) => {
-  event.preventDefault();
-};
+/** Whether unsaved work of the surface is text the person can copy. */
+const HOLDS_TYPED_TEXT = {
+  "ai-provider-settings": true,
+  "chat-draft": true,
+  "chat-message-edit": true,
+  "contact-notes": true,
+  "contact-person-details": true,
+  "docx-edit-session": true,
+  // Only says that the document is open for editing; its edit session tells of
+  // the edits.
+  "document-docx-editor": false,
+  "file-upload": false,
+  "markdown-file": true,
+  "pdf-page-organizer": false,
+  "playbook-editor": true,
+  "skill-editor": true,
+  "template-studio": true,
+} as const satisfies Record<UnsavedWorkSurface, boolean>;
 
 /**
  * For work a module holds beyond any mounted editor: closing the tab asks, and
  * the stale-client refresh waits, until the returned function is called.
  */
 export const holdUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
-  const unregister = registerUnsavedWork(surface);
-  const listening = new AbortController();
-  window.addEventListener("beforeunload", askBeforeUnload, {
-    signal: listening.signal,
+  const unregister = registerUnsavedWork();
+  const unregisterOpen = registerOpenWork({
+    asks: "with-the-rest",
+    isUnsaved: () => true,
   });
+  const unregisterText = registerTypedText(() => HOLDS_TYPED_TEXT[surface]);
+  const listening = new AbortController();
+  window.addEventListener(
+    "beforeunload",
+    (event) => {
+      if (!isLeftWithSession(surface)) {
+        event.preventDefault();
+      }
+    },
+    { signal: listening.signal },
+  );
   return () => {
     listening.abort();
+    unregisterText();
+    unregisterOpen();
     unregister();
   };
 };
@@ -144,12 +150,26 @@ type LeavesWork = (move: Pick<Move, "current" | "next">) => boolean;
  *  the person leaves, so what `isDirty` has not heard of yet counts. */
 type LateReports = { isDirtyNow?: ReadDirty };
 
+/** For work the app may have begun by itself: only what the person added is
+ *  asked about before the session changes. */
+type OwnShare = { isOwnWork?: ReadDirty };
+
+/** What a sign-out or another organization does about the work. */
+type SettleForSession =
+  /** Saves without asking; true once nothing is left unsaved. */
+  | { type: "save"; save: () => Promise<boolean> }
+  /** Another guard of the same editor saves this work too. */
+  | { type: "covered" };
+
 type UnsavedWorkGuard =
   // Only defers the silent stale-client reload; no prompt, no route block.
-  | { guard: "silent-reload" }
+  | ({ guard: "silent-reload" } & OwnShare)
   // Prompts on tab close or hard navigation; in-app navigation proceeds, so
   // this is for work that goes on past it: a parked editor, an upload.
-  | ({ guard: "unload" } & LateReports)
+  | ({
+      guard: "unload";
+      onSessionChange?: Extract<SettleForSession, { type: "save" }>;
+    } & LateReports)
   // Blocks in-app navigation until the caller's dialog calls
   // `proceed` or `reset`. `shouldBlockNavigation` is read at navigation
   // time, for state a caller flips just before navigating away itself.
@@ -164,6 +184,7 @@ type UnsavedWorkGuard =
   | {
       guard: "decide-navigation";
       leavesWork?: LeavesWork;
+      onSessionChange: SettleForSession;
       shouldBlockNavigation: SettleWork;
     };
 
@@ -177,6 +198,33 @@ export type UnsavedWorkBlocker =
   | { status: "blocked"; proceed: () => void; reset: () => void };
 
 const IDLE_BLOCKER: UnsavedWorkBlocker = { status: "idle" };
+
+/** Puts the question of a session change to a dialog that takes a blocker. */
+export const useLeaveQuestion = () => {
+  const [blocker, setBlocker] = useState<UnsavedWorkBlocker>(IDLE_BLOCKER);
+  const pendingRef = useRef<((answer: LeaveAnswer) => void) | null>(null);
+
+  const ask = useLatestCallback(async (): Promise<LeaveAnswer> => {
+    const asked = Promise.withResolvers<LeaveAnswer>();
+    const answer = (value: LeaveAnswer) => {
+      pendingRef.current = null;
+      setBlocker(IDLE_BLOCKER);
+      asked.resolve(value);
+    };
+    pendingRef.current = asked.resolve;
+    setBlocker({
+      status: "blocked",
+      proceed: () => answer("leave"),
+      reset: () => answer("stay"),
+    });
+    return await asked.promise;
+  });
+
+  // Work that is gone has nothing left to ask about.
+  useExternalSyncEffect(() => () => pendingRef.current?.("leave"), []);
+
+  return { ask, blocker };
+};
 
 /**
  * Navigations that overlap share one settlement and its answer. Refusing the
@@ -242,6 +290,84 @@ const shouldBlockFor = ({
   }
 };
 
+/** How the work is asked about before the session changes; null when it is not
+ *  asked about here. */
+const asksOf = (
+  options: UseUnsavedWorkOptions,
+): Exclude<OpenWork["asks"], "nothing"> | null => {
+  if (!isAskedBeforeSessionChange(options.surface)) {
+    return null;
+  }
+  switch (options.guard) {
+    case "silent-reload":
+      return "with-the-rest";
+    case "unload":
+      return options.onSessionChange === undefined
+        ? "with-the-rest"
+        : "when-not-saved";
+    case "confirm-navigation":
+      return "itself";
+    case "decide-navigation":
+      return options.onSessionChange.type === "save" ? "when-not-saved" : null;
+    default:
+      options satisfies never;
+      return panic(`Unhandled unsaved-work guard: ${String(options)}`);
+  }
+};
+
+/** Has the editor asked before the session changes. Returns its question, for
+ *  the dialog that asks about navigation too. */
+const useOpenWork = (
+  options: UseUnsavedWorkOptions,
+  isDirtyNow: ReadDirty,
+): UnsavedWorkBlocker => {
+  const { ask, blocker } = useLeaveQuestion();
+  const [readOwnShare] = useState(createLateReportReader);
+
+  const isUnsaved = useLatestCallback(() =>
+    options.guard === "silent-reload" && options.isOwnWork !== undefined
+      ? readOwnShare(options.isOwnWork)
+      : options.isDirty || isDirtyNow(),
+  );
+  const isLeavingUnsaved = useLatestCallback(() => {
+    const isSettled =
+      options.guard === "confirm-navigation" &&
+      options.shouldBlockNavigation?.() === false;
+    return !isSettled && isUnsaved();
+  });
+  const save = useLatestCallback(async () =>
+    (options.guard === "decide-navigation" || options.guard === "unload") &&
+    options.onSessionChange?.type === "save"
+      ? await options.onSessionChange.save()
+      : panic("Only a guard that saves is asked to save"),
+  );
+
+  const asks = asksOf(options);
+  useExternalSyncEffect(() => {
+    switch (asks) {
+      case null:
+        return undefined;
+      case "itself":
+        return registerOpenWork({ asks, isUnsaved: isLeavingUnsaved, ask });
+      case "when-not-saved":
+        return registerOpenWork({ asks, isUnsaved, save });
+      case "with-the-rest":
+        return registerOpenWork({ asks, isUnsaved });
+      default:
+        asks satisfies never;
+        return panic(`Unhandled way to ask: ${String(asks)}`);
+    }
+  }, [ask, asks, isLeavingUnsaved, isUnsaved, save]);
+
+  const holdsTypedText = HOLDS_TYPED_TEXT[options.surface];
+  useExternalSyncEffect(
+    () => (holdsTypedText ? registerTypedText(isUnsaved) : undefined),
+    [holdsTypedText, isUnsaved],
+  );
+
+  return blocker;
+};
+
 export const useUnsavedWork = (
   options: UseUnsavedWorkOptions,
 ): UnsavedWorkBlocker => {
@@ -252,8 +378,8 @@ export const useUnsavedWork = (
     if (!isDirty) {
       return undefined;
     }
-    return registerUnsavedWork(surface);
-  }, [isDirty, surface]);
+    return registerUnsavedWork();
+  }, [isDirty]);
 
   const reportsLate = lateReportsOf(options) !== undefined;
   const [readLateReport] = useState(createLateReportReader);
@@ -264,16 +390,26 @@ export const useUnsavedWork = (
     if (!reportsLate) {
       return undefined;
     }
-    return registerLateReporter(isDirtyNow);
+    return registerUnsavedWork(isDirtyNow);
   }, [isDirtyNow, reportsLate]);
 
+  const question = useOpenWork(options, isDirtyNow);
+
+  const shouldBlock = shouldBlockFor({ isDirtyNow, options, shareSettlement });
   const blocker = useBlocker({
-    shouldBlockFn: shouldBlockFor({ isDirtyNow, options, shareSettlement }),
-    enableBeforeUnload: () => isDirty || isDirtyNow(),
+    shouldBlockFn: async (move) =>
+      isLeftWithSession(surface) || isAskedWithHeldPage(surface, move)
+        ? false
+        : await shouldBlock(move),
+    enableBeforeUnload: () =>
+      !isLeftWithSession(surface) && (isDirty || isDirtyNow()),
     disabled: guard === "silent-reload" || (!isDirty && !reportsLate),
     withResolver: guard === "confirm-navigation",
   });
 
+  if (question.status === "blocked") {
+    return question;
+  }
   // TanStack returns an idle resolver whenever `withResolver` is off; the
   // `void` in its signature only reflects the non-literal flag.
   if (blocker === undefined || blocker.status === "idle") {

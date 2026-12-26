@@ -501,6 +501,7 @@ const VersionItem = ({
   const t = useTranslations();
   const isSelected = version.file?.fieldId === currentFieldId;
   const isCurrent = version.id === currentVersionId;
+  const uploadedFileName = version.file?.uploadedFileName ?? null;
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [contextAnchor, setContextAnchor] = useState<{
     getBoundingClientRect: () => DOMRect;
@@ -540,7 +541,9 @@ const VersionItem = ({
         isViewing={isSelected && !isCurrent}
         loadDiff={loadDiff}
         meta={
-          (version.stamp !== null || version.label !== null) && (
+          (version.stamp !== null ||
+            version.label !== null ||
+            uploadedFileName !== null) && (
             <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5">
               {version.stamp !== null && (
                 <Tooltip
@@ -565,6 +568,11 @@ const VersionItem = ({
                   <TruncatedText>
                     {versionDisplayLabel(version, t)}
                   </TruncatedText>
+                </span>
+              )}
+              {uploadedFileName !== null && (
+                <span className="text-muted-foreground text-3xs w-full wrap-anywhere">
+                  {t("fileDetail.uploadedAs", { name: uploadedFileName })}
                 </span>
               )}
             </div>

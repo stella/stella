@@ -365,6 +365,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "organization-access-state-reconcile.ts",
     "Records organization access state.",
   ),
+  "owedWork.run": platform(
+    "owed-work.ts",
+    "Does the work a committed write recorded, inside the organization and matter that record names.",
+  ),
   "reviewOrganization.reset": platform(
     "review-organization-reset.ts",
     "Resets the configured restricted review organization; each run first proves its only member is the configured review account.",

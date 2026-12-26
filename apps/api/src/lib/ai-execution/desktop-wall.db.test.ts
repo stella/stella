@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -14,6 +14,7 @@ import {
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerHarnessReport,
 } from "@stll/api-contract/desktop-runner";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { OWNED_COMPLETION_KINDS } from "@stll/api-contract/owned-completion-kinds";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -32,23 +33,30 @@ import {
   chatThreads,
   clauses,
   clauseVersions,
+  contactExtractionUploads,
   desktopRunnerCommands,
   desktopRunnerRuns,
+  documentProcessingRuns,
   documentUnderstandingRecords,
+  entities,
+  entityVersions,
   extractedContent,
   featureEnrolments,
   fields,
   organizationAccessStates,
   organizationSettings,
+  templates,
   usageEntitlements,
   usagePolicies,
   usageSeatAssignments,
+  workspaceMembers,
   workspaceSearchDocuments,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import type { RootDatabase } from "@/api/db/types";
 import { registerMockAI } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
+import { envBase } from "@/api/env-base";
 import { createAskEmail } from "@/api/handlers/ai/ask-email";
 import { createDraftEmail } from "@/api/handlers/ai/draft-email";
 import { createSummarizeEmail } from "@/api/handlers/ai/summarize";
@@ -67,6 +75,8 @@ import { computerSideModels } from "@/api/handlers/chat/turn-place";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createRewriteClause } from "@/api/handlers/clauses/rewrite";
 import { createClauseVersionSummarize } from "@/api/handlers/clauses/versions/summarize";
+import { createExtractProcuracao } from "@/api/handlers/contacts/extract-procuracao";
+import { createSuggestPlacements } from "@/api/handlers/entities/placements/suggest";
 import { createExtractLibraryTitlePage } from "@/api/handlers/library/title-pages/extract";
 import { createSuggestPrompt } from "@/api/handlers/properties/prompt/suggest";
 import { createRefineSearchEndpoint } from "@/api/handlers/search/refine";
@@ -77,9 +87,10 @@ import { createCreateProposalFromComments } from "@/api/handlers/skills/proposal
 import { createSuggestSkillImprovements } from "@/api/handlers/skills/proposals/suggest-improvements/create";
 import { createRewriteSkillResource } from "@/api/handlers/skills/resources/rewrite";
 import { createSuggestFields } from "@/api/handlers/templates/fields/suggest";
+import { createPrefillTemplate } from "@/api/handlers/templates/prefill";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
 import { isHttpStatusResponse, unwrapStatus } from "@/api/http/status";
-import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import {
   ORG_AI_CONFIG_STATUS,
   type OrgAIConfigStatus,
@@ -94,6 +105,7 @@ import {
   type CustomerTextDeps,
   generateCustomerObject,
   generateCustomerText,
+  REQUEST_ANSWER_MS,
 } from "@/api/lib/ai-execution/customer-completion";
 import {
   AI_EXECUTION_RECORD_RETENTION_MS,
@@ -102,12 +114,18 @@ import {
   recordAIExecution,
   UNRECORDED_RAN_ON,
 } from "@/api/lib/ai-execution/execution-records";
+import { openMemberAction } from "@/api/lib/ai-execution/member-action";
 import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
-import { type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { MAX_OPEN_COMPLETIONS_PER_MEMBER } from "@/api/lib/desktop-runner/store";
-import { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
+import * as documentProcessingEnqueue from "@/api/lib/document-processing-enqueue";
+import { processDocumentDescriptionRun } from "@/api/lib/document-understanding/description-processing";
+import {
+  type DescriptionRunDependencies,
+  executeDescriptionRun,
+} from "@/api/lib/document-understanding/description-run";
 import {
   composeDocumentStructure,
   fileReading,
@@ -115,10 +133,15 @@ import {
 import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
+import { RETURN_PERIOD_SCRIPT } from "@/api/lib/rate-limit/action-period-budget";
+import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { contactExtractionUploadKey } from "@/api/lib/uploads/contact-extraction-upload";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
 import {
@@ -127,6 +150,7 @@ import {
 } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
+import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import {
   COMPUTER_HARNESS_VERSION,
   type ComputerBehaviour,
@@ -137,11 +161,17 @@ import {
   disconnectCompletionComputer,
   serveCompletions,
 } from "@/api/tests/helpers/completion-computer";
+import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
+import {
+  initAgentAuthTestDb,
+  releaseAgentAuthTestDb,
+} from "@/api/tests/helpers/mock-agent-auth-db";
 import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
+import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   applicationRoleDatabase,
@@ -153,7 +183,6 @@ import {
   setupRlsTestData,
 } from "@/api/tests/security/rls-helpers";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
-import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 /**
@@ -165,6 +194,8 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 let testDb: TestDatabase;
 let ids: TestIds;
+/** The stored files of the proof: its template, and each power of attorney. */
+let store: FakeS3;
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -177,7 +208,8 @@ testState.beforeAll(() => {
 
 // timeout: booting the full PGlite schema can exceed the default hook budget.
 testState.beforeAll(async () => {
-  testDb = await getTestDb();
+  // Placements ask for missing descriptions on the owner connection.
+  testDb = await initAgentAuthTestDb();
   ids = createTestIds();
   await setupRlsTestData(testDb, ids);
   // The narrative polish belongs to time and billing, which the member uses.
@@ -196,9 +228,15 @@ testState.beforeAll(async () => {
   await setAgents("on");
   // The file the description is asked of, as processing left it.
   await seedProcessedFile();
+  store = startFakeS3();
+  await seedTemplateFile();
+  await seedPlacedFile();
 }, 60_000);
 
-afterAll(releaseTestDb);
+afterAll(async () => {
+  store.stop();
+  await releaseAgentAuthTestDb();
+});
 
 const clock = createTestClock();
 const TIME_BILLING = "time-billing";
@@ -301,6 +339,76 @@ const seedProcessedFile = async () => {
   });
 };
 
+/** The one field the proof's template asks for. */
+const TEMPLATE_FIELD = "firm";
+
+/** The fixture's template, with a file to read its field from. */
+const seedTemplateFile = async () => {
+  const s3Key = `${ids.orgA}/templates/${ids.templateA}.docx`;
+  store.put(
+    envBase.S3_BUCKET,
+    s3Key,
+    await letterheadTemplate(`{{ ${TEMPLATE_FIELD} }}`),
+    DOCX_MIME_TYPE,
+  );
+  await testDb
+    .update(templates)
+    .set({ s3Key, scanState: "scanned" })
+    .where(eq(templates.id, ids.templateA));
+};
+
+/** A document without a stored file, so its name alone is judged. */
+const PLACED_ENTITY = createSafeId<"entity">();
+
+const seedPlacedFile = async () => {
+  const versionId = createSafeId<"entityVersion">();
+  await testDb.insert(entities).values({
+    id: PLACED_ENTITY,
+    workspaceId: ids.wsA1,
+    kind: "document",
+    name: "scan 1.pdf",
+  });
+  await testDb.insert(entityVersions).values({
+    id: versionId,
+    workspaceId: ids.wsA1,
+    entityId: PLACED_ENTITY,
+  });
+  await testDb
+    .update(entities)
+    .set({ currentVersionId: versionId })
+    .where(eq(entities.id, PLACED_ENTITY));
+};
+
+/** A power of attorney the member just uploaded; a read spends it. */
+const seedPowerOfAttorney = async () => {
+  const uploadId = createSafeId<"contactExtractionUpload">();
+  const bytes = await letterheadTemplate("OUTORGANTE: Fictional Grantor");
+  const key = contactExtractionUploadKey({
+    organizationId: ids.orgA,
+    uploadId,
+  });
+  await fetch(`${store.endpoint}/${envBase.S3_BUCKET}/${key}`, {
+    method: "PUT",
+    headers: {
+      "content-type": DOCX_MIME_TYPE,
+      "x-amz-checksum-algorithm": "SHA256",
+    },
+    body: bytes,
+    signal: AbortSignal.timeout(5000),
+  });
+  await testDb.insert(contactExtractionUploads).values({
+    id: uploadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    declaredName: "procuracao.docx",
+    declaredMime: DOCX_MIME_TYPE,
+    declaredSize: bytes.byteLength,
+    declaredSha256: sha256Hex(bytes),
+    expiresAt: new Date("2099-01-01T00:00:00.000Z"),
+  });
+  return uploadId;
+};
+
 /** What the cloud answers a description with. */
 const CLOUD_DESCRIPTION = {
   summary: "Cloud description.",
@@ -360,6 +468,33 @@ const chartDecisions = (kind: "bar" | "line") => {
 /** The one name the proof's book prints. */
 const TITLE_PAGE_NAME = "Institute of Fictional Law";
 
+const grantor = (nome: string) => ({
+  nome,
+  taxId: null,
+  rg: null,
+  nacionalidade: null,
+  estadoCivil: null,
+  uniaoEstavel: null,
+  profissao: null,
+  email: null,
+  endereco: null,
+  contactType: null,
+});
+
+const placement = (suggestedName: string) => ({
+  suggestions: [
+    {
+      entityId: PLACED_ENTITY,
+      folderPath: "",
+      suggestedName,
+      detectedDate: null,
+      documentType: "contract",
+    },
+  ],
+  deleteFolders: [],
+  matter: null,
+});
+
 /** What the cloud answers each structured kind with: the one its schema takes. */
 const CLOUD_OBJECTS: readonly unknown[] = [
   { people: [], placeOfPublication: null },
@@ -386,6 +521,9 @@ const CLOUD_OBJECTS: readonly unknown[] = [
   { query: "kauce jistota" },
   { alternatives: [{ term: "kauce", alternatives: ["jistota"] }] },
   { title: "Cloud summary", summary: "Cloud summary text.", citations: [] },
+  { fields: [{ id: "f1", value: "Cloud value", sourceSnippet: null }] },
+  { outorgantes: [grantor("Cloud Grantor")] },
+  placement("Cloud name.pdf"),
 ];
 
 type ProofDeps = CustomerTextDeps & CustomerObjectDeps;
@@ -417,6 +555,8 @@ const proofDeps = (
   });
   return { cloud, deps };
 };
+
+type ProofCompletionDeps = ReturnType<typeof proofDeps>["deps"];
 
 /**
  * What an owned kind's handler answered: its text, and where it ran, which
@@ -700,57 +840,177 @@ const titleSideModels = () => {
     : computerSideModels(organization.status);
 };
 
+/** The member's handles inside the fixture's matter. */
+const inMatter = () => ({
+  workspaceId: ids.wsA1,
+  safeDb: asTestRaw<SafeDb>(
+    createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+  ),
+  scopedDb: driverScopedDb(
+    createScopedDb(markRlsDatabase(testDb), [ids.wsA1], ids.orgA, ids.userA1),
+  ),
+});
+
+const drivePrefill = async (
+  deps: ProofCompletionDeps,
+  input: Record<string, unknown> = {},
+) =>
+  await driveHandler({
+    actionKind: "templates.prefill",
+    handler: createPrefillTemplate(deps),
+    input: {
+      params: { templateId: ids.templateA },
+      body: { text: "Fictional Law Office" },
+      ...input,
+    },
+    read: (answered) =>
+      v.parse(v.array(v.object({ value: v.string() })), answered["fields"])[0]
+        ?.value,
+  });
+
+const drivePlacements = async (
+  deps: ProofCompletionDeps,
+  input: Record<string, unknown> = {},
+) =>
+  await driveHandler({
+    actionKind: "entities.suggest-placements",
+    handler: createSuggestPlacements(deps),
+    input: {
+      ...inMatter(),
+      body: {
+        files: [{ entityId: PLACED_ENTITY, originalName: "scan 1.pdf" }],
+      },
+      ...input,
+    },
+    read: (answered) =>
+      v.parse(
+        v.array(v.object({ suggestedName: v.string() })),
+        answered["suggestions"],
+      )[0]?.suggestedName,
+  });
+
+/** The record keeps no description, so a run asks for one. */
+const forgetDescription = async () => {
+  await testDb
+    .update(documentUnderstandingRecords)
+    .set({
+      descriptionBuiltAt: null,
+      descriptionCiphertext: null,
+      descriptionIv: null,
+      descriptionVersion: null,
+    })
+    .where(eq(documentUnderstandingRecords.fieldId, ids.fileFieldA1));
+};
+
+/** The description run's collaborators, over the proof's computer and cloud. */
+const descriptionDependencies = (
+  deps: ProofCompletionDeps,
+  signal: AbortSignal,
+  overrides: Partial<DescriptionRunDependencies> = {},
+): DescriptionRunDependencies => ({
+  createAdmitter: () => async (work) =>
+    await Result.tryPromise({
+      try: async () =>
+        await work({
+          signal,
+          admission: {
+            ...admitFixtureModelDispatch({
+              userId: ids.userA1,
+              organizationId: ids.orgA,
+              actionKind: "documents.describe",
+              modelTier: MANAGED_MODEL_TIER.standard,
+            }),
+            signal,
+          },
+        }),
+      catch: (error: unknown) => error,
+    }),
+  describe: async (options, safeDb) =>
+    await generateCustomerObject(options, deps(safeDb)),
+  loadAISettings:
+    organization.status === ORG_AI_CONFIG_STATUS.ok
+      ? loadOrgSettingsForAuth
+      : async () => await Promise.resolve(keylessSettings(organization.status)),
+  placeDeps: deps,
+  recordDescription: recordDocumentDescription,
+  rlsDatabase: applicationRoleDatabase(testDb),
+  ...overrides,
+});
+
+/**
+ * The real admission of a description, over a store that keeps the period
+ * count as the scripts do; `action-period-budget.valkey.test.ts` runs them.
+ */
+const countedActions = () => {
+  const phases = new Set<string>();
+  let drawn = 0;
+  const redis = {
+    send: async (_command: string, args: string[]): Promise<unknown> => {
+      const phase = args.at(-1) ?? "";
+      if (args.at(0) === RETURN_PERIOD_SCRIPT) {
+        phases.delete(phase);
+      } else if (args.at(1) === "3") {
+        drawn += 1;
+        phases.add(phase);
+      }
+      return await Promise.resolve(1);
+    },
+  };
+  const createAdmitter: DescriptionRunDependencies["createAdmitter"] = (
+    options,
+  ) =>
+    createModelActionAdmitter({
+      ...options,
+      admit: async (admission) =>
+        await withActionAdmission({
+          ...admission,
+          enabled: true,
+          serviceBudgetsEnabled: false,
+          policy: {
+            organizationConcurrency: 20,
+            userConcurrency: 20,
+            leaseMs: 120_000,
+          },
+          periodPolicy: { periodMs: DAY_MS, limit: 100 },
+          costRecorder: null,
+          redis,
+        }),
+    });
+  return { createAdmitter, counted: () => phases.size, drawn: () => drawn };
+};
+
+/** One description run of `entityA1`'s file, asked for by the member. */
+const describeFile = async (
+  deps: ProofCompletionDeps,
+  signal: AbortSignal = new AbortController().signal,
+  overrides: Partial<DescriptionRunDependencies> = {},
+) =>
+  await executeDescriptionRun({
+    database: asTestRaw<RootDatabase>(testDb),
+    dependencies: descriptionDependencies(deps, signal, overrides),
+    run: {
+      entityId: ids.entityA1,
+      entityVersionId: ids.entityVersionA1,
+      fieldId: ids.fileFieldA1,
+      organizationId: ids.orgA,
+      requestedBy: ids.userA1,
+      sourceFileId: describedFileId,
+      sourceSha256Hex: describedSha,
+      workspaceId: ids.wsA1,
+    },
+    source: describedSource,
+  });
+
 /** How the proof drives each owned kind's real handler. */
 const OWNED_KIND_DRIVERS: Record<
   (typeof OWNED_COMPLETION_KINDS)[number],
   (deps: ReturnType<typeof proofDeps>["deps"]) => Promise<KindRun>
 > = {
   "documents.describe": async (deps) => {
-    // The record keeps no description, so the run asks for one.
-    await testDb
-      .update(documentUnderstandingRecords)
-      .set({
-        descriptionBuiltAt: null,
-        descriptionCiphertext: null,
-        descriptionIv: null,
-        descriptionVersion: null,
-      })
-      .where(eq(documentUnderstandingRecords.fieldId, ids.fileFieldA1));
-    const outcome = (
-      await executeDescriptionRun({
-        database: asTestRaw<RootDatabase>(testDb),
-        dependencies: {
-          createAdmitter: () => async (work) =>
-            Result.ok(
-              await work({
-                signal: new AbortController().signal,
-                admission: admitFixtureModelDispatch({
-                  userId: ids.userA1,
-                  organizationId: ids.orgA,
-                  actionKind: "documents.describe",
-                  modelTier: MANAGED_MODEL_TIER.standard,
-                }),
-              }),
-            ),
-          describe: async (options, safeDb) =>
-            await generateCustomerObject(options, deps(safeDb)),
-          loadAISettings: loadOrgAISettings,
-          recordDescription: recordDocumentDescription,
-          rlsDatabase: applicationRoleDatabase(testDb),
-        },
-        run: {
-          entityId: ids.entityA1,
-          entityVersionId: ids.entityVersionA1,
-          fieldId: ids.fileFieldA1,
-          organizationId: ids.orgA,
-          requestedBy: ids.userA1,
-          sourceFileId: describedFileId,
-          sourceSha256Hex: describedSha,
-          workspaceId: ids.wsA1,
-        },
-        source: describedSource,
-      })
-    ).unwrap("The description run settles");
+    await forgetDescription();
+    const outcome = (await describeFile(deps)).unwrap(
+      "The description run settles",
+    );
     expect(outcome).toEqual({ type: "described" });
     const [record] = await readDocumentUnderstandingRecords({
       entityVersionId: ids.entityVersionA1,
@@ -1061,6 +1321,19 @@ const OWNED_KIND_DRIVERS: Record<
           answered["suggestions"],
         )[0]?.literalText,
     }),
+  "templates.prefill": async (deps) => await drivePrefill(deps),
+  "entities.suggest-placements": async (deps) => await drivePlacements(deps),
+  "contacts.extract-power-of-attorney": async (deps) =>
+    await driveHandler({
+      actionKind: "contacts.extract-power-of-attorney",
+      handler: createExtractProcuracao(deps),
+      input: { body: { uploadId: await seedPowerOfAttorney() } },
+      read: (answered) =>
+        v.parse(
+          v.array(v.object({ nome: v.string() })),
+          answered["outorgantes"],
+        )[0]?.nome,
+    }),
   "properties.suggest-prompt": async (deps) => {
     const workspaceId = ids.wsA1;
     return await driveHandler({
@@ -1230,6 +1503,13 @@ const OWNED_KIND_ANSWERS: Record<
         },
       ],
     }),
+  "templates.prefill": (nonce) =>
+    JSON.stringify({
+      fields: [{ id: "f1", value: nonce, sourceSnippet: null }],
+    }),
+  "entities.suggest-placements": (nonce) => JSON.stringify(placement(nonce)),
+  "contacts.extract-power-of-attorney": (nonce) =>
+    JSON.stringify({ outorgantes: [grantor(nonce)] }),
   "properties.suggest-prompt": (nonce) => nonce,
   "skills.rewrite-resource": (nonce) => nonce,
   "library.read-title-page": () =>
@@ -1292,6 +1572,9 @@ const OWNED_KIND_ANSWER_TURNS: Record<
   "clauses.rewrite": 2,
   "versions.summarize": 2,
   "templates.suggest-fields": 2,
+  "templates.prefill": 2,
+  "entities.suggest-placements": 2,
+  "contacts.extract-power-of-attorney": 2,
   "properties.suggest-prompt": 1,
   "skills.rewrite-resource": 1,
   "library.read-title-page": 2,
@@ -1368,6 +1651,49 @@ const takeSeatsAway = async () => {
       if (taken.length > 0) {
         await testDb.insert(organizationAccessStates).values(taken);
       }
+    },
+  };
+};
+
+/** The member's plan has no cloud usage left until it is disposed. */
+const spentBudget = async () => {
+  const policyId = toSafeId<"usagePolicy">(Bun.randomUUIDv7());
+  const entitlementId = toSafeId<"usageEntitlement">(Bun.randomUUIDv7());
+  const assignmentId = toSafeId<"usageSeatAssignment">(Bun.randomUUIDv7());
+  testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
+  await testDb.insert(usagePolicies).values({
+    id: policyId,
+    policyKey: `spent-budget-${policyId}`.slice(0, 64),
+    displayName: "Spent budget fixture",
+    monthlyUsageUnits: 0,
+    storageBytesPerAssignment: 1_000_000n,
+  });
+  await testDb.insert(usageEntitlements).values({
+    id: entitlementId,
+    organizationId: ids.orgA,
+    usagePolicyId: policyId,
+    status: "active",
+    seats: 1,
+    currentPeriodStart: new Date(Date.UTC(2020, 0, 1)),
+    currentPeriodEnd: new Date(Date.UTC(2099, 0, 1)),
+    source: "manual",
+  });
+  await testDb.insert(usageSeatAssignments).values({
+    id: assignmentId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+  });
+
+  return {
+    [Symbol.asyncDispose]: async () => {
+      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", false);
+      await testDb
+        .delete(usageSeatAssignments)
+        .where(eq(usageSeatAssignments.id, assignmentId));
+      await testDb
+        .delete(usageEntitlements)
+        .where(eq(usageEntitlements.id, entitlementId));
+      await testDb.delete(usagePolicies).where(eq(usagePolicies.id, policyId));
     },
   };
 };
@@ -1581,8 +1907,6 @@ const KINDS_WITHOUT_A_RESPONSE: ReadonlySet<ActionKind> = new Set<ActionKind>([
 
 const RESETS_AT = "2099-01-01T00:00:00.000Z";
 
-type ProofCompletionDeps = ReturnType<typeof proofDeps>["deps"];
-
 /** Every state of the member's computer that answers no action, by name. */
 const COMPUTER_FAILURES: Record<
   string,
@@ -1709,9 +2033,6 @@ const FAILURE_CODES = Object.fromEntries(
   Object.entries(COMPUTER_FAILURES).map(([name, { code }]) => [name, code]),
 );
 
-/** Runs in the background and loads the settings itself, not `organization`. */
-const LOADS_OWN_SETTINGS = "documents.describe";
-
 /** The codes `refusalsOf` finds for a kind; one without a response tells none. */
 const failureCodesOf = (kind: (typeof OWNED_COMPLETION_KINDS)[number]) =>
   KINDS_WITHOUT_A_RESPONSE.has(kind)
@@ -1732,14 +2053,11 @@ describe("without an organization key, the member's computer alone answers", () 
       await setPolicy("preferred");
       // An organization that may only use its own key has none here either,
       // and settings that cannot be read allow none.
-      const statuses =
-        kind === LOADS_OWN_SETTINGS
-          ? ([ORG_AI_CONFIG_STATUS.ok] as const)
-          : ([
-              ORG_AI_CONFIG_STATUS.ok,
-              ORG_AI_CONFIG_STATUS.ownKeyRequired,
-              ORG_AI_CONFIG_STATUS.unreadable,
-            ] as const);
+      const statuses = [
+        ORG_AI_CONFIG_STATUS.ok,
+        ORG_AI_CONFIG_STATUS.ownKeyRequired,
+        ORG_AI_CONFIG_STATUS.unreadable,
+      ] as const;
       for (const status of statuses) {
         organization.status = status;
         const runBell = createLocalRunBell();
@@ -1774,65 +2092,61 @@ describe("without an organization key, the member's computer alone answers", () 
       expect(await refusalsOf(kind)).toEqual(failureCodesOf(kind));
     });
 
-    if (kind !== LOADS_OWN_SETTINGS) {
-      test(`${kind}: stella's own models never stand in for an organization's key or settings that cannot be read`, async () => {
-        testState.setConfig("USE_MOCK_AI", true);
-        testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
-        await setPolicy("preferred");
-        for (const status of [
-          ORG_AI_CONFIG_STATUS.ownKeyRequired,
-          ORG_AI_CONFIG_STATUS.unreadable,
-        ]) {
-          organization.status = status;
-          const { cloud, deps } = proofDeps(
-            createLocalRunBell(),
-            createComputerBell(),
-          );
-          const refused = await rejectionOf(
-            OWNED_KIND_DRIVERS[kind](deps),
-          ).finally(() => {
-            organization.status = ORG_AI_CONFIG_STATUS.ok;
+    test(`${kind}: stella's own models never stand in for an organization's key or settings that cannot be read`, async () => {
+      testState.setConfig("USE_MOCK_AI", true);
+      testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+      await setPolicy("preferred");
+      for (const status of [
+        ORG_AI_CONFIG_STATUS.ownKeyRequired,
+        ORG_AI_CONFIG_STATUS.unreadable,
+      ]) {
+        organization.status = status;
+        const { cloud, deps } = proofDeps(
+          createLocalRunBell(),
+          createComputerBell(),
+        );
+        const refused = await rejectionOf(
+          OWNED_KIND_DRIVERS[kind](deps),
+        ).finally(() => {
+          organization.status = ORG_AI_CONFIG_STATUS.ok;
+        });
+        if (!KINDS_WITHOUT_A_RESPONSE.has(kind)) {
+          expect(refused).toMatchObject({
+            code: AI_FAILURE_CODES.local_runner_no_computer,
           });
-          if (!KINDS_WITHOUT_A_RESPONSE.has(kind)) {
-            expect(refused).toMatchObject({
-              code: AI_FAILURE_CODES.local_runner_no_computer,
-            });
-          }
-          expect(cloud.dispatches).toBe(0);
         }
-      });
-    }
+        expect(cloud.dispatches).toBe(0);
+      }
+    });
 
-    if (kind !== LOADS_OWN_SETTINGS) {
-      test(`${kind}: a member without AI access is refused before any computer is asked, also when only the seat can be read`, async () => {
-        withoutKey();
-        await setPolicy("preferred");
-        await using _seats = await takeSeatsAway();
-        for (const status of [
-          ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
-          ORG_AI_CONFIG_STATUS.unreadable,
-        ]) {
-          organization.status = status;
-          const runBell = createLocalRunBell();
-          const binding = await connectComputer();
-          const bell = createComputerBell();
-          const { cloud, deps } = proofDeps(runBell, bell);
-          const refused = await rejectionOf(
-            OWNED_KIND_DRIVERS[kind](deps),
-          ).finally(() => {
-            organization.status = ORG_AI_CONFIG_STATUS.ok;
+    test(`${kind}: a member without AI access is refused before any computer is asked, also when only the seat can be read`, async () => {
+      withoutKey();
+      await setPolicy("preferred");
+      await using _seats = await takeSeatsAway();
+      for (const status of [
+        ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
+        ORG_AI_CONFIG_STATUS.unreadable,
+      ]) {
+        organization.status = status;
+        const runBell = createLocalRunBell();
+        const binding = await connectComputer();
+        const bell = createComputerBell();
+        const { cloud, deps } = proofDeps(runBell, bell);
+        const refused = await rejectionOf(
+          OWNED_KIND_DRIVERS[kind](deps),
+        ).finally(() => {
+          organization.status = ORG_AI_CONFIG_STATUS.ok;
+        });
+        if (!KINDS_WITHOUT_A_RESPONSE.has(kind)) {
+          expect(refused).toMatchObject({
+            code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
           });
-          if (!KINDS_WITHOUT_A_RESPONSE.has(kind)) {
-            expect(refused).toMatchObject({
-              code: AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE,
-            });
-          }
-          expect(await runsOn(binding.desktopId)).toEqual([]);
-          expect(cloud.dispatches).toBe(0);
-          await disconnect(binding.desktopId);
         }
-      });
-    }
+        expect(await runsOn(binding.desktopId)).toEqual([]);
+        expect(cloud.dispatches).toBe(0);
+        await disconnect(binding.desktopId);
+      }
+    });
   }
 });
 
@@ -1862,6 +2176,9 @@ const CHATS_READ = {
   "library.read-title-page": "no-chat",
   "versions.summarize": "no-chat",
   "templates.suggest-fields": "no-chat",
+  "templates.prefill": "no-chat",
+  "entities.suggest-placements": "no-chat",
+  "contacts.extract-power-of-attorney": "no-chat",
   "properties.suggest-prompt": "no-chat",
   "case-law.search-refine": "no-chat",
   "case-law.search-expand": "no-chat",
@@ -1952,35 +2269,9 @@ describe("what reads a chat on the member's computer runs there, never on a usab
 
   test("spent cloud budget refuses cloud-chat skill draft, passage edit, and table chart, but does not block computer chats when the computer is ready", async () => {
     await withCloudModel();
-    const policyId = toSafeId<"usagePolicy">(Bun.randomUUIDv7());
-    const entitlementId = toSafeId<"usageEntitlement">(Bun.randomUUIDv7());
-    const assignmentId = toSafeId<"usageSeatAssignment">(Bun.randomUUIDv7());
+    await using _budget = await spentBudget();
     let binding: Awaited<ReturnType<typeof connectComputer>> | null = null;
     try {
-      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
-      await testDb.insert(usagePolicies).values({
-        id: policyId,
-        policyKey: `spent-budget-${policyId}`.slice(0, 64),
-        displayName: "Spent budget fixture",
-        monthlyUsageUnits: 0,
-        storageBytesPerAssignment: 1_000_000n,
-      });
-      await testDb.insert(usageEntitlements).values({
-        id: entitlementId,
-        organizationId: ids.orgA,
-        usagePolicyId: policyId,
-        status: "active",
-        seats: 1,
-        currentPeriodStart: new Date(Date.UTC(2020, 0, 1)),
-        currentPeriodEnd: new Date(Date.UTC(2099, 0, 1)),
-        source: "manual",
-      });
-      await testDb.insert(usageSeatAssignments).values({
-        id: assignmentId,
-        organizationId: ids.orgA,
-        userId: ids.userA1,
-      });
-
       const runBell = createLocalRunBell();
       const bell = createComputerBell();
       binding = await connectComputer();
@@ -2036,18 +2327,660 @@ describe("what reads a chat on the member's computer runs there, never on a usab
         expect(cloud.dispatches).toBe(0);
       }
     } finally {
-      testState.setConfig("USAGE_ENFORCEMENT_ENABLED", false);
       await setPolicy("preferred");
       if (binding !== null) {
         await disconnect(binding.desktopId);
       }
-      await testDb
-        .delete(usageSeatAssignments)
-        .where(eq(usageSeatAssignments.id, assignmentId));
-      await testDb
-        .delete(usageEntitlements)
-        .where(eq(usageEntitlements.id, entitlementId));
-      await testDb.delete(usagePolicies).where(eq(usagePolicies.id, policyId));
+    }
+  });
+});
+
+describe("an action a member waits for, answered from text", () => {
+  const TEXT_KINDS = [
+    "library.read-title-page",
+    "templates.prefill",
+    "entities.suggest-placements",
+    "contacts.extract-power-of-attorney",
+  ] as const satisfies readonly (typeof OWNED_COMPLETION_KINDS)[number][];
+
+  const withoutKey = () => {
+    testState.setConfig("USE_MOCK_AI", false);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", true);
+  };
+
+  /** A ready computer of the member's that nothing serves, and the proof's cloud. */
+  const readyComputer = async () => {
+    await setPolicy("preferred");
+    const binding = await connectComputer();
+    const proof = proofDeps(createLocalRunBell(), createComputerBell());
+    return {
+      ...proof,
+      runs: async () => await runsOn(binding.desktopId),
+      [Symbol.asyncDispose]: async () => {
+        await disconnect(binding.desktopId);
+      },
+    };
+  };
+
+  /** The member leaves the fixture's matter until it is disposed. */
+  const leavingMatter = () => {
+    let left: (typeof workspaceMembers.$inferSelect)[] = [];
+    return {
+      leave: async () => {
+        if (left.length > 0) {
+          return;
+        }
+        left = await testDb
+          .delete(workspaceMembers)
+          .where(
+            and(
+              eq(workspaceMembers.workspaceId, ids.wsA1),
+              eq(workspaceMembers.userId, ids.userA1),
+            ),
+          )
+          .returning();
+        expect(left).toHaveLength(1);
+      },
+      hasLeft: () => left.length > 0,
+      [Symbol.asyncDispose]: async () => {
+        if (left.length > 0) {
+          await testDb.insert(workspaceMembers).values(left);
+        }
+      },
+    };
+  };
+
+  const open = async (
+    deps: (safeDb: SafeDb) => CustomerObjectDeps,
+    actionKind: (typeof TEXT_KINDS)[number],
+    budget = createRequestBudget({
+      workMs: REQUEST_ANSWER_MS,
+      signal: new AbortController().signal,
+    }),
+  ) =>
+    (
+      await openMemberAction({
+        budget,
+        actionKind,
+        task: "short-text",
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        safeDb: memberSafeDb(),
+        getOrgAISettings: async () =>
+          await Promise.resolve(keylessSettings(ORG_AI_CONFIG_STATUS.ok)),
+        completionDeps: deps,
+      })
+    ).unwrap("A cloud model or a ready computer opens the action");
+
+  const question = (
+    actionKind: (typeof TEXT_KINDS)[number],
+    prompt = "Name the lease.",
+  ) => ({
+    admission: admitFixtureModelDispatch({
+      userId: ids.userA1,
+      organizationId: ids.orgA,
+      actionKind,
+      modelTier: MANAGED_MODEL_TIER.standard,
+    }),
+    feature: "proof.member-action",
+    workspaceId: null,
+    reads: null,
+    cacheScopeKey: null,
+    system: "Answer from the text.",
+    prompt,
+    outputSchema: v.strictObject({ query: v.string() }),
+    serviceTier: "standard" as const,
+    fallback: { status: 502 as const, message: "The proof got no answer" },
+  });
+
+  for (const kind of TEXT_KINDS) {
+    test(`${kind}: what is over the computer's limits is refused as too long, and no cloud model is asked`, async () => {
+      withoutKey();
+      await using computer = await readyComputer();
+      const action = await open(computer.deps, kind);
+      const refused = await action.generateObject(
+        question(kind, "lease ".repeat(1_000_000)),
+      );
+      expect(refused.isErr() ? refused.error : null).toMatchObject({
+        status: 413,
+        code: AI_FAILURE_CODES.local_runner_turn_too_large,
+      });
+      // The handler answers the same refusal, not a failure of its own.
+      const tooLarge = (safeDb: SafeDb): ProofDeps => {
+        const base = computer.deps(safeDb);
+        return {
+          ...base,
+          control: {
+            ...base.control,
+            startCompletionRun: async () =>
+              await Promise.resolve(Result.ok({ type: "too_large" as const })),
+          },
+        };
+      };
+      expect(
+        await rejectionOf(OWNED_KIND_DRIVERS[kind](tooLarge)),
+      ).toMatchObject({ code: AI_FAILURE_CODES.local_runner_turn_too_large });
+      expect(await computer.runs()).toEqual([]);
+      expect(computer.cloud.dispatches).toBe(0);
+    });
+  }
+
+  /** The member's reads in the matter, which they leave right after one of them. */
+  const leavingAfter = (
+    leave: () => Promise<void>,
+    isLastRead: (value: unknown) => boolean,
+  ) => {
+    const { safeDb } = inMatter();
+    return asTestRaw<SafeDb>(async (run: Parameters<SafeDb>[0]) => {
+      const read = await safeDb(run);
+      if (read.isOk() && isLastRead(read.value)) {
+        await leave();
+      }
+      return read;
+    });
+  };
+
+  test("templates.prefill: a member who left a document's matter after it was read sends none of it anywhere", async () => {
+    withoutKey();
+    await using computer = await readyComputer();
+    await using matter = leavingMatter();
+    const documents = v.pipe(
+      v.array(v.object({ workspaceId: v.string(), text: v.string() })),
+      v.minLength(1),
+    );
+    expect(
+      await rejectionOf(
+        drivePrefill(computer.deps, {
+          ...inMatter(),
+          safeDb: leavingAfter(matter.leave, (value) => v.is(documents, value)),
+          getActiveWorkspaceIds: async () => [ids.wsA1],
+          body: { entityIds: JSON.stringify([ids.entityA1]) },
+        }),
+      ),
+    ).toMatchObject({ code: "not_found" });
+    expect(await computer.runs()).toEqual([]);
+    expect(computer.cloud.dispatches).toBe(0);
+    expect(matter.hasLeft()).toBe(true);
+  });
+
+  test("entities.suggest-placements: a member who left the matter after its files were read sends none of it anywhere", async () => {
+    withoutKey();
+    await using computer = await readyComputer();
+    await using matter = leavingMatter();
+    let reads = 0;
+    expect(
+      await rejectionOf(
+        drivePlacements(computer.deps, {
+          safeDb: leavingAfter(matter.leave, () => {
+            reads += 1;
+            // The files, then their descriptions; the access is read after both.
+            return reads === 2;
+          }),
+        }),
+      ),
+    ).toMatchObject({ code: "not_found" });
+    expect(await computer.runs()).toEqual([]);
+    expect(computer.cloud.dispatches).toBe(0);
+    expect(matter.hasLeft()).toBe(true);
+  });
+
+  test("entities.suggest-placements: a file without a description is described on the computer first, though the organization needs its own key", async () => {
+    withoutKey();
+    await setPolicy("preferred");
+    await forgetDescription();
+    await testDb
+      .delete(documentProcessingRuns)
+      .where(eq(documentProcessingRuns.entityId, ids.entityA1));
+    organization.status = ORG_AI_CONFIG_STATUS.ownKeyRequired;
+    const runBell = createLocalRunBell();
+    const bell = createComputerBell();
+    const binding = await connectComputer();
+    const computer = serveComputer(
+      binding,
+      [
+        {
+          type: "answer",
+          text: OWNED_KIND_ANSWERS["documents.describe"]("A lease."),
+        },
+        {
+          type: "answer",
+          text: JSON.stringify({
+            suggestions: [
+              {
+                entityId: ids.entityA1,
+                folderPath: "",
+                suggestedName: "lease.pdf",
+                detectedDate: null,
+                documentType: "contract",
+              },
+            ],
+            deleteFolders: [],
+            matter: null,
+          }),
+        },
+      ],
+      runBell,
+      bell,
+    );
+    const { cloud, deps } = proofDeps(runBell, bell);
+    // The description worker, without its queue.
+    const worked: Promise<void>[] = [];
+    const queue = spyOn(
+      documentProcessingEnqueue,
+      "enqueueDocumentDescriptionRun",
+    ).mockImplementation(
+      committedEnqueue("enqueueDocumentDescriptionRun", async (runId) => {
+        worked.push(
+          processDocumentDescriptionRun({
+            database: asTestRaw<RootDatabase>(testDb),
+            runId,
+            executeDescription: async (options) =>
+              await executeDescriptionRun({
+                ...options,
+                dependencies: descriptionDependencies(
+                  deps,
+                  new AbortController().signal,
+                ),
+              }),
+          }),
+        );
+        await Promise.resolve();
+      }),
+    );
+    try {
+      const run = await afterStopping(
+        computer,
+        driveHandler({
+          actionKind: "entities.suggest-placements",
+          handler: createSuggestPlacements(deps),
+          input: {
+            ...inMatter(),
+            body: {
+              files: [{ entityId: ids.entityA1, originalName: "scan 2.pdf" }],
+            },
+          },
+          read: (answered) => JSON.stringify(answered["coverage"]),
+        }),
+      );
+      expect(JSON.parse(run.text)).toEqual([
+        { entityId: ids.entityA1, basis: "description" },
+      ]);
+      expect(computer.received).toHaveLength(2);
+      expect(cloud.dispatches).toBe(0);
+    } finally {
+      queue.mockRestore();
+      organization.status = ORG_AI_CONFIG_STATUS.ok;
+      await Promise.all(worked);
+      await disconnect(binding.desktopId);
+    }
+  });
+
+  for (const cloudAnswers of [false, true]) {
+    test(`three descriptions at once leave the computer free for the answer they are for, ${cloudAnswers ? "with" : "without"} a cloud model`, async () => {
+      withoutKey();
+      testState.setConfig("USE_MOCK_AI", cloudAnswers);
+      testState.setConfig("REQUIRE_PERSONAL_AI_KEY", !cloudAnswers);
+      await forgetDescription();
+      await using computer = await readyComputer();
+      const stop = new AbortController();
+      const descriptions = [0, 1, 2].map(
+        async () => await describeFile(computer.deps, stop.signal),
+      );
+      // Two take the computer, which nothing serves; the third settles.
+      const settled = await Promise.race(descriptions);
+      expect(settled.isOk() ? settled.value : settled.error).toEqual({
+        type: cloudAnswers ? "described" : "computer_busy",
+      });
+      expect(await computer.runs()).toHaveLength(2);
+
+      const outcomes: string[] = [];
+      const answer = new AbortController();
+      const watched = (safeDb: SafeDb): ProofDeps => {
+        const base = computer.deps(safeDb);
+        return {
+          ...base,
+          control: {
+            ...base.control,
+            startCompletionRun: async (run) => {
+              const started = await base.control.startCompletionRun(run);
+              outcomes.push(started.isOk() ? started.value.type : "failed");
+              answer.abort();
+              return started;
+            },
+          },
+        };
+      };
+      const action = await open(watched, "entities.suggest-placements");
+      const asked = question("entities.suggest-placements");
+      await action.generateObject({
+        ...asked,
+        admission: { ...asked.admission, signal: answer.signal },
+      });
+      expect(outcomes).toEqual(["assigned"]);
+      stop.abort();
+      await Promise.all(descriptions);
+      await dropRuns(await computer.runs());
+    });
+  }
+
+  test("documents.describe: a run that found the computer full gives its action back, and draws one when it runs", async () => {
+    withoutKey();
+    await setPolicy("preferred");
+    organization.status = ORG_AI_CONFIG_STATUS.ownKeyRequired;
+    const runBell = createLocalRunBell();
+    const bell = createComputerBell();
+    const binding = await connectComputer();
+    const computer = serveComputer(
+      binding,
+      {
+        type: "answer",
+        text: OWNED_KIND_ANSWERS["documents.describe"]("A lease."),
+      },
+      runBell,
+      bell,
+    );
+    const { cloud, deps } = proofDeps(runBell, bell);
+    const actions = countedActions();
+    // Every run passed its first look at the computer before any starts.
+    const together = (count: number): ProofCompletionDeps => {
+      const all = Promise.withResolvers<undefined>();
+      let arrived = 0;
+      return (safeDb) => {
+        const base = deps(safeDb);
+        return {
+          ...base,
+          control: {
+            ...base.control,
+            startCompletionRun: async (run) => {
+              arrived += 1;
+              if (arrived === count) {
+                all.resolve(undefined);
+              }
+              await all.promise;
+              return await base.control.startCompletionRun(run);
+            },
+          },
+        };
+      };
+    };
+    const describeAtOnce = async (count: number) => {
+      await forgetDescription();
+      const atOnce = together(count);
+      const outcomes = await Promise.all(
+        Array.from({ length: count }, async () =>
+          (
+            await describeFile(atOnce, undefined, {
+              createAdmitter: actions.createAdmitter,
+            })
+          ).unwrap("The description run settles"),
+        ),
+      );
+      return outcomes.map(({ type }) => type).toSorted();
+    };
+    try {
+      expect(await describeAtOnce(4)).toEqual([
+        "computer_busy",
+        "computer_busy",
+        "described",
+        "described",
+      ]);
+      expect(actions.drawn()).toBe(4);
+      expect(actions.counted()).toBe(2);
+      // The two that waited are claimed again.
+      expect(await describeAtOnce(2)).toEqual(["described", "described"]);
+      expect(actions.counted()).toBe(4);
+      expect(cloud.dispatches).toBe(0);
+    } finally {
+      organization.status = ORG_AI_CONFIG_STATUS.ok;
+      await computer.stop();
+      await disconnect(binding.desktopId);
+    }
+  });
+
+  test("entities.suggest-placements: the computer is chosen before any description is asked for", async () => {
+    testState.setConfig("USE_MOCK_AI", true);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+    await using computer = await readyComputer();
+    const order: string[] = [];
+    const watched = (safeDb: SafeDb): ProofDeps => {
+      const base = computer.deps(safeDb);
+      return {
+        ...base,
+        control: {
+          ...base.control,
+          readMemberRunners: async (options) => {
+            order.push("computer");
+            return await base.control.readMemberRunners(options);
+          },
+          startCompletionRun: async () => {
+            order.push("start");
+            return await Promise.resolve(
+              Result.ok({ type: "completion_busy" as const }),
+            );
+          },
+        },
+      };
+    };
+    const { safeDb } = inMatter();
+    await drivePlacements(watched, {
+      safeDb: asTestRaw<SafeDb>(async (run: Parameters<SafeDb>[0]) => {
+        order.push("read");
+        return await safeDb(run);
+      }),
+    });
+    // Chosen once, then the descriptions and the member's access are read.
+    expect(
+      order.slice(order.indexOf("computer") + 1, order.indexOf("start")),
+    ).toEqual(["read", "read"]);
+    expect(order.filter((step) => step === "computer")).toHaveLength(1);
+  });
+
+  test("templates.prefill: a spent budget refuses the cloud before any call, and never the member's computer", async () => {
+    testState.setConfig("USE_MOCK_AI", true);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+    await using _budget = await spentBudget();
+    const kind = "templates.prefill";
+    const runBell = createLocalRunBell();
+    const bell = createComputerBell();
+    await setPolicy("off");
+    const refused = proofDeps(runBell, bell);
+    expect(
+      await rejectionOf(OWNED_KIND_DRIVERS[kind](refused.deps)),
+    ).toMatchObject({ code: "usage_limit_exceeded" });
+    expect(refused.cloud.dispatches).toBe(0);
+
+    // Without a cloud model that would answer, only the computer can.
+    withoutKey();
+    await setPolicy("preferred");
+    const binding = await connectComputer();
+    const computer = serveComputer(
+      binding,
+      { type: "answer", text: OWNED_KIND_ANSWERS[kind]("Answered here") },
+      runBell,
+      bell,
+    );
+    const { cloud, deps } = proofDeps(runBell, bell);
+    const run = await afterStopping(computer, OWNED_KIND_DRIVERS[kind](deps));
+    expect(run.ranOn).toEqual({ target: "desktop", harness: "claude-code" });
+    expect(cloud.dispatches).toBe(0);
+    await disconnect(binding.desktopId);
+  });
+
+  test("the time a handler spends before the call comes out of the answer's, which ends before the load balancer does", async () => {
+    testState.setConfig("USE_MOCK_AI", true);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+    // No computer takes it, so the cloud has all the time that is left.
+    await setPolicy("off");
+    const { cloud, deps } = proofDeps(
+      createLocalRunBell(),
+      createComputerBell(),
+    );
+    let now = 0;
+    const deadlines: (number | undefined)[] = [];
+    const timed = (safeDb: SafeDb): ProofDeps => {
+      const base = deps(safeDb);
+      return {
+        ...base,
+        now: () => now,
+        generateObject: async (options) => {
+          deadlines.push(options.deadlineMs);
+          return await base.generateObject(options);
+        },
+      };
+    };
+    const action = await open(
+      timed,
+      "templates.prefill",
+      createRequestBudget({
+        workMs: REQUEST_ANSWER_MS,
+        signal: new AbortController().signal,
+        clock: { now: () => now, expiry: () => new AbortController().signal },
+      }),
+    );
+    now = 20_000;
+    const answered = await action.generateObject(question("templates.prefill"));
+    expect(answered.isOk()).toBe(true);
+    expect(deadlines).toEqual([REQUEST_ANSWER_MS - 20_000]);
+    now = REQUEST_ANSWER_MS;
+    const late = await action.generateObject(question("templates.prefill"));
+    expect(late.isErr() ? late.error : null).toMatchObject({
+      code: AI_FAILURE_CODES.deadline_exceeded,
+    });
+    expect(cloud.dispatches).toBe(1);
+    await setPolicy("preferred");
+  });
+});
+
+describe("a power of attorney the member uploaded, within the request's time", () => {
+  const extract = async (
+    deps: (safeDb: SafeDb) => CustomerObjectDeps,
+    caller: AbortSignal = new AbortController().signal,
+  ) => {
+    const uploadId = await seedPowerOfAttorney();
+    const run = driveHandler({
+      actionKind: "contacts.extract-power-of-attorney",
+      handler: createExtractProcuracao(deps),
+      input: {
+        body: { uploadId },
+        request: new Request("https://api.example.test/action", {
+          signal: caller,
+        }),
+      },
+      read: () => "read",
+    });
+    const [settled] = await Promise.allSettled([run]);
+    const uploads = await testDb
+      .select({
+        status: contactExtractionUploads.status,
+        claimToken: contactExtractionUploads.claimToken,
+      })
+      .from(contactExtractionUploads)
+      .where(eq(contactExtractionUploads.id, uploadId));
+    return { settled, upload: uploads.at(0) };
+  };
+
+  const AVAILABLE = {
+    status: "pending",
+    claimToken: null,
+  } as const satisfies Pick<
+    typeof contactExtractionUploads.$inferSelect,
+    "status" | "claimToken"
+  >;
+
+  /** The cloud answers, and `onAnswer` runs just before its answer arrives. */
+  const cloudAnswering = async (onAnswer: () => void) => {
+    testState.setConfig("USE_MOCK_AI", true);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
+    await setPolicy("off");
+    const { deps } = proofDeps(createLocalRunBell(), createComputerBell());
+    return (safeDb: SafeDb): ProofDeps => {
+      const base = deps(safeDb);
+      return {
+        ...base,
+        generateObject: async (options) => {
+          onAnswer();
+          return await base.generateObject(options);
+        },
+      };
+    };
+  };
+
+  test("a computer still at work when the time is up gives the upload back, with its own reason", async () => {
+    testState.setConfig("USE_MOCK_AI", false);
+    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", true);
+    await setPolicy("preferred");
+    const binding = await connectComputer();
+    // The request and the computer spend the same time.
+    let now = 0;
+    const requestTime = spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const { cloud, deps } = proofDeps(
+        createLocalRunBell(),
+        createComputerBell(),
+      );
+      const { settled, upload } = await extract((safeDb) => {
+        const base = deps(safeDb);
+        return {
+          ...base,
+          now: () => now,
+          control: {
+            ...base.control,
+            startCompletionRun: async (run) => {
+              const started = await base.control.startCompletionRun(run);
+              now = REQUEST_ANSWER_MS;
+              return started;
+            },
+          },
+        };
+      });
+      expect(settled).toMatchObject({
+        status: "rejected",
+        reason: {
+          code: AI_FAILURE_CODES.deadline_exceeded,
+          text: expect.stringContaining("on your computer"),
+        },
+      });
+      expect(upload).toEqual(AVAILABLE);
+      expect(cloud.dispatches).toBe(0);
+    } finally {
+      requestTime.mockRestore();
+      await dropRuns(await runsOn(binding.desktopId));
+      await disconnect(binding.desktopId);
+    }
+  });
+
+  test("a caller who left before the answer gets the upload back", async () => {
+    const caller = new AbortController();
+    const { settled, upload } = await extract(
+      await cloudAnswering(() => {
+        caller.abort();
+      }),
+      caller.signal,
+    );
+    expect(settled).toMatchObject({
+      status: "rejected",
+      reason: { code: "service_unavailable" },
+    });
+    expect(upload).toEqual(AVAILABLE);
+    await setPolicy("preferred");
+  });
+
+  test("an answer that took nearly all the time is kept", async () => {
+    let elapsedMs = 0;
+    const requestTime = spyOn(performance, "now").mockImplementation(
+      () => elapsedMs,
+    );
+    try {
+      const { settled, upload } = await extract(
+        await cloudAnswering(() => {
+          elapsedMs = REQUEST_ANSWER_MS - 1000;
+        }),
+      );
+      expect(settled.status).toBe("fulfilled");
+      expect(upload).toEqual({ status: "used", claimToken: null });
+    } finally {
+      requestTime.mockRestore();
+      await setPolicy("preferred");
     }
   });
 });

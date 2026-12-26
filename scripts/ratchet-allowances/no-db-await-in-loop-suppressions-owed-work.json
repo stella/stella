@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/idempotency/owed-work.ts",
+  "delta": 1,
+  "reason": "Each due row is claimed, worked and settled alone, so one failure undoes no other. A run takes a fixed number of rows and stops at its time limit."
+}

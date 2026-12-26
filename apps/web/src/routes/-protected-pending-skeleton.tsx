@@ -139,7 +139,10 @@ export function ProtectedPendingSkeleton({
 function PendingPageBody({ body: Body }: { body: RouteComponent | undefined }) {
   if (Body === undefined) {
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-6">
+      <div
+        aria-hidden="true"
+        className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-6"
+      >
         <Skeleton className="h-7 w-1/3" />
         <Skeleton className="h-4 w-2/3" />
         <Skeleton className="h-40 w-full rounded-xl" />
@@ -151,7 +154,7 @@ function PendingPageBody({ body: Body }: { body: RouteComponent | undefined }) {
   // Inert: the page's own pending tree may hold its real links and headings,
   // and nothing in a placeholder frame takes focus or a click.
   return (
-    <div className="flex min-h-0 flex-1 flex-col" inert>
+    <div aria-hidden="true" className="flex min-h-0 flex-1 flex-col" inert>
       <Body />
     </div>
   );
@@ -237,14 +240,14 @@ function ProtectedPendingSkeletonContent({
       ? resolveInspectorPaneWidth({ ...paneSize, viewportWidth })
       : inspectorPaneWidthCss(paneSize);
   })();
+  // Around a page that is not there yet the chrome says nothing.
+  const decoration = content === undefined ? "true" : undefined;
   return (
-    <div
-      aria-hidden={content === undefined ? "true" : undefined}
-      className="bg-background flex h-full min-h-dvh"
-    >
+    <div className="bg-background flex h-full min-h-dvh">
       {/* Sidebar column: AppSidebar's 16rem width, logo header, primary nav,
           pinned matters, help, account. */}
       <div
+        aria-hidden={decoration}
         className="bg-sidebar hidden shrink-0 flex-col overflow-hidden border-e md:flex"
         data-slot="pending-sidebar"
         data-state={sidebarOpen ? "expanded" : "collapsed"}
@@ -354,6 +357,7 @@ function ProtectedPendingSkeletonContent({
       {/* Main content column: header bar (breadcrumb) + page body. */}
       <div className="flex min-w-0 flex-1 flex-col">
         <div
+          aria-hidden={decoration}
           className={cn(
             "flex shrink-0 items-center gap-3 border-b px-4",
             TOOLBAR_ROW_HEIGHT,
@@ -361,15 +365,17 @@ function ProtectedPendingSkeletonContent({
         >
           <Skeleton className="h-4 w-40" />
         </div>
-        {content === undefined ? (
-          <PendingPageBody body={body} />
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col">{content}</div>
-        )}
+        <main
+          className="flex min-h-0 flex-1 flex-col"
+          data-slot={content === undefined ? "pending-main" : undefined}
+        >
+          {content ?? <PendingPageBody body={body} />}
+        </main>
       </div>
 
       {/* Reserve the member's pane while its code and tabs load. */}
       <div
+        aria-hidden={decoration}
         className={cn(
           "bg-muted/50 text-muted-foreground hidden shrink-0 flex-col border-s md:flex",
           SIDE_RAIL_WIDTH,

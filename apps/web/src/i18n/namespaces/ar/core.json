@@ -89,30 +89,20 @@
     "closeNotification": "إغلاق الإشعار",
     "closeTabNote": "يمكنك إغلاق علامة التبويب هذه.",
     "colorPicker": {
-      "area": "التشبع والسطوع",
-      "areaValue": "التشبع {saturation}%، السطوع {brightness}%",
       "colors": {
         "amber": "كهرماني",
-        "black": "أسود",
         "blue": "أزرق",
-        "cyan": "سماوي",
-        "emerald": "زمردي",
         "fuchsia": "فوشيا",
         "gray": "رمادي",
         "green": "أخضر",
         "indigo": "نيلي",
-        "lime": "ليموني",
         "orange": "برتقالي",
         "purple": "أرجواني",
         "red": "أحمر",
-        "sky": "أزرق فاتح",
         "teal": "أزرق مخضر",
         "violet": "بنفسجي",
-        "white": "أبيض",
         "yellow": "أصفر"
       },
-      "customHex": "لون سداسي عشري مخصص",
-      "hue": "درجة اللون",
       "noColor": "بلا لون"
     },
     "columns": "الأعمدة",
@@ -438,6 +428,7 @@
     "organization": "المؤسسة",
     "organizationName": "اسم المؤسسة",
     "organizations": "المؤسسات",
+    "otherPeople": "{count, plural, zero {ولا أحد غيرهم} one {وشخص آخر} two {وشخصان آخران} few {و# أشخاص آخرون} many {و# شخصًا آخر} other {و# شخص آخر}}",
     "outOfDate": "غير محدَّث",
     "outlineCollapse": "طي {entry}",
     "outlineExpand": "توسيع {entry}",
@@ -1022,6 +1013,19 @@
   "session": {
     "expired": "انتهت جلستك",
     "expiredDescription": "سجّل الدخول من علامة تبويب جديدة. يبقى ما كتبته في هذه الصفحة.",
+    "noOrganization": {
+      "description": "لا يزال نصك هنا. إذا كنت بحاجة إليه، فانسخه قبل المتابعة.",
+      "title": "لم يعد بإمكانك الحفظ في هذه الصفحة"
+    },
+    "otherOrganization": {
+      "continueIn": "المتابعة في {organization}",
+      "stillShown": "لا تزال هذه الصفحة تعرض المؤسسة {organization}. يبقى ما كتبته هنا. لمتابعة العمل فيها، ارجع إليها.",
+      "switchBack": "الرجوع إلى المؤسسة",
+      "switchBackFailed": "تعذّر الرجوع إلى المؤسسة",
+      "title": "هناك مؤسسة أخرى مفتوحة الآن في هذا المتصفح",
+      "unsaved": "لم يُحفظ تغييرك. يبقى ما كتبته في هذه الصفحة.",
+      "unsavedUntilSwitchBack": "لم يُحفظ تغييرك. يبقى ما كتبته في هذه الصفحة. لحفظه، ارجع إلى المؤسسة {organization} ثم احفظ مجددًا."
+    },
     "rateLimitExceeded": "محاولات كثيرة جدًا. يُرجى المحاولة مرة أخرى لاحقًا.",
     "reauthenticationRequired": "سجّل الدخول مرة أخرى للمتابعة بهذا الإجراء.",
     "signIn": "تسجيل الدخول",
@@ -1034,7 +1038,8 @@
       "setUp": "إعداد المصادقة الثنائية",
       "setupRequiredDescription": "تتطلب هذه المؤسسة المصادقة الثنائية. أعدّ تطبيق مصادقة للمتابعة. لا يؤثر ذلك على مؤسساتك الأخرى.",
       "setupRequiredTitle": "المصادقة الثنائية مطلوبة"
-    }
+    },
+    "unfinishedWork": "لم يكتمل الحفظ أو الرفع في هذه الصفحة. إذا غادرت الآن، فقد تفقد عملًا غير محفوظ."
   },
   "success": {
     "aiConfigDeleted": "تمت إزالة إعدادات الذكاء الاصطناعي",
