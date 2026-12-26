@@ -412,7 +412,9 @@ mod tests {
         .map(|pair| (pair[1] - pair[0]).abs())
         .fold(0.0_f32, f32::max)
     };
-    let joined = [before, after.clone()].concat();
+    // From half a second before the handover: the first samples of a stream
+    // are where its levels are learned.
+    let joined = [&before[24_000..], &after[..]].concat();
     assert!(steepest(&joined) <= steepest(&voice) * 1.05);
     let settled = level_dbfs(&voice) - level_dbfs(&after[after.len() - 4_800..]);
     assert!(settled < 1.0, "{settled} dB lost once settled");
