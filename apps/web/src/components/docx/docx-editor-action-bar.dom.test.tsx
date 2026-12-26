@@ -6,8 +6,10 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
-const { cleanup, render, screen } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, waitFor } =
+  await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { Popover, PopoverPopup } = await import("@stll/ui/popover");
 const { EvidenceReferencesButton } = await import("./evidence-references");
 const { DocxZoomMenuRow } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/document/docx-zoom-menu-row");
@@ -27,11 +29,15 @@ test("the app's controls carry their names for the editor's menu", () => {
   render(
     <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <DocxZoomMenuRow />
-      <EvidenceReferencesButton
-        canInsert
-        hasReferences={false}
-        onClick={() => undefined}
-      />
+      <Popover defaultOpen>
+        <PopoverPopup>
+          <EvidenceReferencesButton
+            canInsert
+            hasReferences={false}
+            onClick={() => undefined}
+          />
+        </PopoverPopup>
+      </Popover>
     </IntlProvider>,
   );
   const row = screen.getByRole("group", { name: "Adjust zoom" });
@@ -52,6 +58,35 @@ test("the app's controls carry their names for the editor's menu", () => {
     expect(text.className).toContain("hidden");
     expect(text.className).toContain(`[.${MENU_LINE_CLASS}_&]`);
   }
+});
+
+test("the menu closes when the evidence dialog is asked for", async () => {
+  let asked = 0;
+  render(
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+      <Popover defaultOpen>
+        <PopoverPopup>
+          <EvidenceReferencesButton
+            canInsert
+            hasReferences={false}
+            onClick={() => {
+              asked += 1;
+            }}
+          />
+        </PopoverPopup>
+      </Popover>
+    </IntlProvider>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Insert evidence reference" }),
+  );
+  expect(asked).toBe(1);
+  await waitFor(() =>
+    expect(
+      screen.queryAllByRole("button", { name: "Insert evidence reference" })
+        .length,
+    ).toBe(0),
+  );
 });
 
 test("the published editor still marks the menu line the names wait for", async () => {

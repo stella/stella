@@ -19,6 +19,7 @@ import {
 import { useDebouncedCallback, useMountEffect } from "@stll/ui/effects";
 import { Link2Icon, PlusIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { PopoverClose } from "@stll/ui/popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { openSourceBoundEntityFile } from "@/components/chat/entity-open";
@@ -45,6 +46,7 @@ type EvidenceReferencesButtonProps = {
   onClick: () => void;
 };
 
+/** A row of the editor's "…" menu. The menu closes as the dialog opens. */
 export const EvidenceReferencesButton = ({
   canInsert,
   hasReferences,
@@ -61,21 +63,25 @@ export const EvidenceReferencesButton = ({
     : t("folio.evidenceReferences");
 
   return (
-    <Button
-      aria-label={label}
-      // In the editor's "…" menu: a whole row with its name, as wide as the
-      // rows the editor draws itself.
-      className="[.folio-toolbar-host_&]:-mx-2 [.folio-toolbar-host_&]:h-9 [.folio-toolbar-host_&]:w-[calc(100%+1rem)] [.folio-toolbar-host_&]:max-w-none [.folio-toolbar-host_&]:justify-start"
-      onClick={onClick}
-      size="icon"
-      variant="ghost"
-      tooltip={label}
-    >
-      <Link2Icon className="[.folio-toolbar-host_&]:ms-2 [.folio-toolbar-host_&]:me-2.5" />
-      <span className="hidden min-w-0 text-sm font-normal [.folio-toolbar-host_&]:flex">
-        <TruncatedText>{label}</TruncatedText>
-      </span>
-    </Button>
+    <PopoverClose
+      render={
+        <Button
+          aria-label={label}
+          // A whole row with its name, as wide as the rows the editor draws
+          // itself. The editor's own stylesheet caps the width of a control.
+          className="[.folio-toolbar-host_&]:-mx-2 [.folio-toolbar-host_&]:h-9 [.folio-toolbar-host_&]:w-[calc(100%+1rem)] [.folio-toolbar-host_&]:max-w-none! [.folio-toolbar-host_&]:justify-start"
+          onClick={onClick}
+          size="icon"
+          variant="ghost"
+          tooltip={label}
+        >
+          <Link2Icon className="[.folio-toolbar-host_&]:ms-2 [.folio-toolbar-host_&]:me-0.5" />
+          <span className="hidden min-w-0 text-sm font-normal [.folio-toolbar-host_&]:flex">
+            <TruncatedText>{label}</TruncatedText>
+          </span>
+        </Button>
+      }
+    />
   );
 };
 
