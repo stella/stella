@@ -673,7 +673,8 @@
         "runs": "Kus AI töötab",
         "saveIncomplete": "Mõnda muudatust ei salvestatud.",
         "services": "Muud teenused",
-        "sharedKey": "Kasutusel on jagatud võti"
+        "sharedKey": "Kasutusel on jagatud võti",
+        "unsavedSections": "Salvestamata muudatused: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Termin, mida alati maskeerida (nt meeskonna nimi)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Blokeeritud kuni kaheastmelise autentimise seadistamiseni",
       "auditLogsSentenceTwoFactorReset": "Liikme kaheastmeline autentimine lähtestati",
       "auditLogsSentenceUpdate": "Muudetud: {resource}",
-      "auditLogsShowAll": "Näita kõiki ({count, number})",
       "auditLogsTime": "Aeg",
       "auditLogsUnavailableResource": "{kind} (pole saadaval)",
       "auditLogsUnknownResource": "tundmatu üksus",

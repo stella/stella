@@ -673,7 +673,8 @@
         "runs": "Where AI runs",
         "saveIncomplete": "Some changes were not saved.",
         "services": "Other services",
-        "sharedKey": "Shared key in use"
+        "sharedKey": "Shared key in use",
+        "unsavedSections": "Unsaved changes: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Term to always mask (e.g. team name)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Blocked until two-factor authentication is set up",
       "auditLogsSentenceTwoFactorReset": "Reset a member's two-factor authentication",
       "auditLogsSentenceUpdate": "Changed: {resource}",
-      "auditLogsShowAll": "Show all {count, number}",
       "auditLogsTime": "Time",
       "auditLogsUnavailableResource": "{kind} (not available)",
       "auditLogsUnknownResource": "unknown item",

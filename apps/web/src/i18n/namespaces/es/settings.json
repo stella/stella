@@ -673,7 +673,8 @@
         "runs": "Dónde se ejecuta la IA",
         "saveIncomplete": "Algunos cambios no se han guardado.",
         "services": "Otros servicios",
-        "sharedKey": "Clave compartida en uso"
+        "sharedKey": "Clave compartida en uso",
+        "unsavedSections": "Cambios sin guardar: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Término que siempre se enmascarará (p. ej. nombre del equipo)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Bloqueado hasta configurar la autenticación en dos pasos",
       "auditLogsSentenceTwoFactorReset": "Se restableció la autenticación en dos pasos de un miembro",
       "auditLogsSentenceUpdate": "Modificación: {resource}",
-      "auditLogsShowAll": "Mostrar todas ({count, number})",
       "auditLogsTime": "Hora",
       "auditLogsUnavailableResource": "{kind} (no disponible)",
       "auditLogsUnknownResource": "elemento desconocido",

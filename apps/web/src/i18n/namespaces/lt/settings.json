@@ -673,7 +673,8 @@
         "runs": "Kur vykdomas DI",
         "saveIncomplete": "Kai kurie pakeitimai neišsaugoti.",
         "services": "Kitos paslaugos",
-        "sharedKey": "Naudojamas bendras raktas"
+        "sharedKey": "Naudojamas bendras raktas",
+        "unsavedSections": "Neišsaugoti pakeitimai: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Visada maskuotinas terminas (pvz., komandos pavadinimas)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Užblokuota, kol bus nustatytas dviejų veiksnių autentifikavimas",
       "auditLogsSentenceTwoFactorReset": "Nario dviejų veiksnių autentifikavimas nustatytas iš naujo",
       "auditLogsSentenceUpdate": "Pakeista: {resource}",
-      "auditLogsShowAll": "Rodyti visus ({count, number})",
       "auditLogsTime": "Laikas",
       "auditLogsUnavailableResource": "{kind} (nepasiekiama)",
       "auditLogsUnknownResource": "nežinomas elementas",

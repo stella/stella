@@ -757,6 +757,23 @@ test("leaving clean AI provider settings proceeds without a prompt", async () =>
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
+test("the page's save names the changes it covers, not the texts saved on their own", async () => {
+  await mount();
+  const covered = () =>
+    document.querySelector('[data-slot="settings-save-bar"] [role="status"]')
+      ?.textContent;
+  expect(covered()).toBeUndefined();
+  dirtyKey();
+  typeServiceKey("DeepL", "fixture-deepl-key");
+  const unsaved = messages.settings.organization.aiPage.unsavedSections;
+  expect(covered()).toBe(
+    unsaved.replace(
+      "{sections}",
+      () => `${messages.organization.aiConfig.providersPanel} and DeepL`,
+    ),
+  );
+});
+
 test("saving the key clears the navigation prompt", async () => {
   const appRouter = await mount();
   dirtyKey();

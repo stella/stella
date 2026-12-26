@@ -673,7 +673,8 @@
         "runs": "Dove viene eseguita l'AI",
         "saveIncomplete": "Alcune modifiche non sono state salvate.",
         "services": "Altri servizi",
-        "sharedKey": "Chiave condivisa in uso"
+        "sharedKey": "Chiave condivisa in uso",
+        "unsavedSections": "Modifiche non salvate: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Termine da mascherare sempre (es. nome del team)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Accesso bloccato finché non viene configurata l’autenticazione a due fattori",
       "auditLogsSentenceTwoFactorReset": "Reimpostata l’autenticazione a due fattori di un membro",
       "auditLogsSentenceUpdate": "Modificato: {resource}",
-      "auditLogsShowAll": "Mostra tutte ({count, number})",
       "auditLogsTime": "Ora",
       "auditLogsUnavailableResource": "{kind} (non disponibile)",
       "auditLogsUnknownResource": "elemento sconosciuto",

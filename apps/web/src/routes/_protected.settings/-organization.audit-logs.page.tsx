@@ -32,6 +32,7 @@ import {
 import { SettingsPanel } from "@stll/ui/settings";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { CappedItems } from "@/components/capped-items";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { CopyControl } from "@/components/copy-control";
 import { DateRangeFilter } from "@/components/date-range-filter";
@@ -850,11 +851,10 @@ const RUN_ENTRIES_SHOWN = 5;
 function AuditLogRunEntries({ run }: { run: AuditLogRun<AuditLogItem> }) {
   const t = useTranslations();
   const format = useFormatter();
-  const [showsAll, setShowsAll] = useState(false);
   return (
-    <div className="flex flex-col items-start gap-2">
-      <ul className="flex w-full flex-col gap-1">
-        {(showsAll ? run : run.slice(0, RUN_ENTRIES_SHOWN)).map((log) => (
+    <ul className="flex w-full flex-col gap-1">
+      <CappedItems items={run} limit={RUN_ENTRIES_SHOWN} placement="compact">
+        {(log) => (
           <li
             className="group/run-entry grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2"
             key={log.id}
@@ -888,25 +888,9 @@ function AuditLogRunEntries({ run }: { run: AuditLogRun<AuditLogItem> }) {
               </div>
             )}
           </li>
-        ))}
-      </ul>
-      {run.length > RUN_ENTRIES_SHOWN && (
-        // Stays as Show less, so the focus has a place to be.
-        <Button
-          aria-expanded={showsAll}
-          className="-ms-2.5"
-          onClick={() => setShowsAll((shown) => !shown)}
-          size="sm"
-          variant="ghost"
-        >
-          {showsAll
-            ? t("common.showLess")
-            : t("settings.organization.auditLogsShowAll", {
-                count: run.length,
-              })}
-        </Button>
-      )}
-    </div>
+        )}
+      </CappedItems>
+    </ul>
   );
 }
 

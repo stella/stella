@@ -21,6 +21,7 @@ import type {
 } from "@/components/ai-config-role-models.logic";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
+import { keysOf } from "@/lib/arrays";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import {
@@ -199,10 +200,13 @@ export const useAIConfigForm = ({
   });
   const isAIDirty =
     recoveryAction === "remove" || (readState.status === "ready" && hasAIEdits);
-  const dirtyAuxiliarySections = [
-    ...Object.values(keySections),
-    ...Object.values(toggleSections),
-  ].filter((section) => section.isDirty);
+  const auxiliarySections = { ...keySections, ...toggleSections };
+  const dirtyAuxiliaryNames = keysOf(auxiliarySections).filter(
+    (name) => auxiliarySections[name].isDirty,
+  );
+  const dirtyAuxiliarySections = dirtyAuxiliaryNames.map(
+    (name) => auxiliarySections[name],
+  );
   // A refused save keeps its reason beside the setting until that is edited.
   const saveRefused =
     feedback.status === "error" ||
@@ -328,6 +332,12 @@ export const useAIConfigForm = ({
     blocker,
     saving: saveState === "saving",
     hasChangesToSave,
+    /** What the page's one save would write; the page's other texts have
+     *  saves of their own. */
+    unsavedSections: [
+      ...(isAIDirty ? (["providers"] as const) : []),
+      ...dirtyAuxiliaryNames,
+    ],
     saveRefused,
     canClickSave: hasChangesToSave && canSaveSettings,
     saveSettings,

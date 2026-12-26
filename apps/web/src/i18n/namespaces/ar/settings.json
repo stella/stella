@@ -673,7 +673,8 @@
         "runs": "أين يعمل الذكاء الاصطناعي",
         "saveIncomplete": "لم تُحفظ بعض التغييرات.",
         "services": "خدمات أخرى",
-        "sharedKey": "المفتاح المشترك قيد الاستخدام"
+        "sharedKey": "المفتاح المشترك قيد الاستخدام",
+        "unsavedSections": "تغييرات غير محفوظة: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "مصطلح لإخفائه دائمًا (مثل اسم الفريق)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "تم الحظر حتى إعداد المصادقة الثنائية",
       "auditLogsSentenceTwoFactorReset": "تمت إعادة تعيين المصادقة الثنائية لأحد الأعضاء",
       "auditLogsSentenceUpdate": "تغيير: {resource}",
-      "auditLogsShowAll": "عرض الكل ({count, number})",
       "auditLogsTime": "الوقت",
       "auditLogsUnavailableResource": "{kind} (غير متاح)",
       "auditLogsUnknownResource": "عنصر غير معروف",

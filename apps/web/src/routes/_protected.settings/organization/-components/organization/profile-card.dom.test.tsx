@@ -6,6 +6,8 @@ import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/organization/general",
 });
@@ -55,7 +57,9 @@ afterAll(async () => {
 });
 
 type WriteReply =
-  { type: "lost"; failure: Error } | { type: "refused"; status: number };
+  | { type: "lost"; failure: Error }
+  | { type: "refused"; status: number }
+  | { type: "held"; until: Promise<undefined> };
 
 /** The organization the server holds: a lost reply follows a committed
  *  rename, a refusal leaves the saved name. */
@@ -100,6 +104,10 @@ const serveOrganization = (reply: WriteReply) => {
           v.object({ data: v.object({ name: v.string() }) }),
           body,
         ).data.name;
+        if (reply.type === "held") {
+          await reply.until;
+          return Response.json(organization);
+        }
         throw reply.failure;
       }
       return Response.json(null, { status: 404 });
@@ -241,4 +249,40 @@ test("a refused rename keeps the saved organization without reading it again", a
       expect((await reopen()).value).toBe(SAVED_NAME);
     },
   );
+});
+
+test("nothing can be typed over a name until its save has settled", async () => {
+  const held = Promise.withResolvers<undefined>();
+  serveOrganization({ type: "held", until: held.promise });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  client.setQueryData(roleOptions.queryKey, "owner");
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <AuthenticatedUserProvider user={user}>
+          <TooltipProvider>
+            <Suspense fallback={null}>
+              <OrganizationProfileCard />
+            </Suspense>
+          </TooltipProvider>
+        </AuthenticatedUserProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  const field = await nameField();
+  const locked = () => field.closest("fieldset")?.disabled ?? false;
+  fireEvent.change(field, { target: { value: NEW_NAME } });
+  expect(locked()).toBe(false);
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: messages.common.saveChanges }),
+  );
+  await waitFor(() => expect(client.isMutating()).toBe(1));
+  expect(locked()).toBe(true);
+  held.resolve(undefined);
+  await waitFor(() => expect(locked()).toBe(false));
+  expect(field.value).toBe(NEW_NAME);
+  client.clear();
 });

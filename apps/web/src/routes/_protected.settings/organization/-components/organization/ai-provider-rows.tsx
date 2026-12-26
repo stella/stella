@@ -125,7 +125,9 @@ export const AIProviderRows = ({
           }
           setupErrorCode={setupErrorCode}
           removalImpact={
-            storedProviders.filter(isStoredProviderDraft).length === 1
+            // Counted among the rows left, so one removed before the save no
+            // longer hides that the next is the last.
+            providers.filter(isStoredProviderDraft).length === 1
               ? "configuration"
               : "provider"
           }
@@ -147,6 +149,18 @@ export const AIProviderRows = ({
               ),
             )
           }
+          onCancelReplace={() => {
+            const stored = storedProviders.find(
+              (saved) => saved.provider === draft.provider,
+            );
+            onChange(
+              providers.map((candidate) =>
+                candidate.provider === draft.provider
+                  ? withStoredKey(candidate, stored)
+                  : candidate,
+              ),
+            );
+          }}
           onRemove={onRemove}
         />
       ))}
@@ -156,6 +170,24 @@ export const AIProviderRows = ({
 };
 
 const EMPTY_PROVIDERS = [] as const;
+
+/** The row back on its saved key, with its other unsaved edits kept. The
+ *  workspace is entered with the key only, so it goes back too. */
+const withStoredKey = (
+  draft: ProviderCredentialDraft,
+  stored: ProviderCredentialDraft | undefined,
+): ProviderCredentialDraft =>
+  draft.provider === "anthropic"
+    ? {
+        ...draft,
+        anthropicWorkspaceId:
+          stored?.provider === "anthropic"
+            ? stored.anthropicWorkspaceId
+            : undefined,
+        apiKey: "",
+        replacingKey: false,
+      }
+    : { ...draft, apiKey: "", replacingKey: false };
 
 /** Which modes a saved key serves, so each key's purpose is visible. */
 const ProviderModes = ({ modes }: { modes: readonly RoleValue[] }) => {
@@ -208,6 +240,7 @@ type AIProviderRowProps = {
   options: ProviderValue[];
   setupErrorCode?: string | undefined;
   onChange: (draft: ProviderCredentialDraft) => void;
+  onCancelReplace: () => void;
   onRemove: AIProviderRowsProps["onRemove"];
 };
 
@@ -220,6 +253,7 @@ function AIProviderRow({
   options,
   setupErrorCode,
   onChange,
+  onCancelReplace,
   onRemove,
 }: AIProviderRowProps) {
   const t = useTranslations("organization.aiConfig");
@@ -308,6 +342,18 @@ function AIProviderRow({
                 {t("replaceKey")}
               </Button>
             </>
+          )}
+          {editable && draft.apiKeyMasked && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              disabledReason={common("saving")}
+              onClick={onCancelReplace}
+            >
+              {common("cancel")}
+            </Button>
           )}
           <Button
             type="button"

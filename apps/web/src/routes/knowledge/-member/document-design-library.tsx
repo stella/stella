@@ -288,6 +288,35 @@ export const DocumentDesignLibrary = ({
       close={() => setAdding(false)}
     />
   );
+  // Letterheads can be removed while the saved designs are read again, so the
+  // question stands beside both views.
+  const removeDialog = catalog.canManage && target && (
+    <DestructiveConfirmDialog
+      cancelLabel={t("common.cancel")}
+      confirmation={target.name}
+      confirmLabel={t("common.remove")}
+      description={
+        target.type === "design"
+          ? t("styleSets.compose.removeDesign")
+          : t("styleSets.compose.removeLetterhead")
+      }
+      describeFailure={(error) =>
+        APIError.is(error) && error.status === 409
+          ? t("styleSets.compose.inUse")
+          : describeUserError(error, t("errors.actionFailed"))
+      }
+      inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
+      loading={writes.saving}
+      onConfirm={remove}
+      onOpenChange={(open) => {
+        if (!open) {
+          setTarget(null);
+        }
+      }}
+      open
+      title={t("common.confirmAction")}
+    />
+  );
   if (catalog.failed || catalog.pending) {
     return (
       <>
@@ -301,6 +330,7 @@ export const DocumentDesignLibrary = ({
         {styleSets}
         {letterheads}
         {uploadDialog}
+        {removeDialog}
       </>
     );
   }
@@ -350,33 +380,7 @@ export const DocumentDesignLibrary = ({
       {styleSets}
       {letterheads}
       {uploadDialog}
-      {catalog.canManage && target && (
-        <DestructiveConfirmDialog
-          cancelLabel={t("common.cancel")}
-          confirmation={target.name}
-          confirmLabel={t("common.remove")}
-          description={
-            target.type === "design"
-              ? t("styleSets.compose.removeDesign")
-              : t("styleSets.compose.removeLetterhead")
-          }
-          describeFailure={(error) =>
-            APIError.is(error) && error.status === 409
-              ? t("styleSets.compose.inUse")
-              : describeUserError(error, t("errors.actionFailed"))
-          }
-          inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
-          loading={writes.saving}
-          onConfirm={remove}
-          onOpenChange={(open) => {
-            if (!open) {
-              setTarget(null);
-            }
-          }}
-          open
-          title={t("common.confirmAction")}
-        />
-      )}
+      {removeDialog}
     </>
   );
 };

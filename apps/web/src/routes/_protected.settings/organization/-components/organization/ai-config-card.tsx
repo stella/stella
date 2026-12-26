@@ -4,15 +4,6 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { SettingsPanel } from "@stll/ui/settings";
 
@@ -23,6 +14,8 @@ import {
 } from "@/components/ai-config-role-models.logic";
 import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
+import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { providerSetupGuidance } from "@/lib/errors/provider-setup-guidance";
@@ -51,11 +44,17 @@ import {
 import type { AIConfigFeedback } from "./ai-config-form.logic";
 import { AIProviderRowsFrame } from "./ai-provider-rows.pending";
 import { AIProviderSettingsBoundary } from "./ai-provider-settings-boundary";
+import {
+  DOCUMENT_PROCESSING_CARD,
+  MEMORY_EXTRACTION_CARD,
+  PROMPT_CACHING_CARD,
+} from "./ai-toggle-card.pending";
 import { DocumentProcessingCard } from "./document-processing-card";
 import { LawSuggestionsCard } from "./law-suggestions-card";
 import { MemoryExtractionCard } from "./memory-extraction-card";
 import { OrganizationInstructionsCard } from "./organization-instructions-card";
 import { OtherServicesSection } from "./other-services-section";
+import { DEEPL_KEY, WEB_SEARCH_KEYS } from "./other-services-section.pending";
 import { PromptCachingCard } from "./prompt-caching-card";
 import { useAIConfigForm } from "./use-ai-config-form";
 import type { AIConfigReadState } from "./use-ai-config-form";
@@ -184,45 +183,23 @@ const SettingsError = ({ error }: SettingsErrorProps) => {
   );
 };
 
-type LeaveGuardProps = {
-  blocker: AIConfigFormState["blocker"];
-};
+type UnsavedSectionName = AIConfigFormState["unsavedSections"][number];
 
-const LeaveGuard = ({ blocker }: LeaveGuardProps) => {
-  const common = useTranslations("common");
-  return (
-    <AlertDialog
-      open={blocker.status === "blocked"}
-      onOpenChange={(open) => {
-        if (!open && blocker.status === "blocked") {
-          blocker.reset();
-        }
-      }}
-    >
-      <AlertDialogPopup>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{common("confirmAction")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {common("unsavedLeaveConfirm")}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {common("goBackToEditing")}
-          </AlertDialogClose>
-          <Button
-            onClick={() => {
-              if (blocker.status === "blocked") {
-                blocker.proceed();
-              }
-            }}
-          >
-            {common("confirm")}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogPopup>
-    </AlertDialog>
-  );
+/** Each section the page's one save covers, by the name it has on the page. */
+const useUnsavedSectionNames = () => {
+  const t = useTranslations();
+  const names = {
+    providers: t("organization.aiConfig.providersPanel"),
+    deepl: DEEPL_KEY.name,
+    search: WEB_SEARCH_KEYS.search.name,
+    fetch: WEB_SEARCH_KEYS.fetch.name,
+    promptCaching: t(PROMPT_CACHING_CARD.title),
+    documentProcessing: t(DOCUMENT_PROCESSING_CARD.title),
+    memoryExtraction: t(MEMORY_EXTRACTION_CARD.title),
+  } satisfies Record<UnsavedSectionName, string>;
+  const format = useFormatter();
+  return (sections: readonly UnsavedSectionName[]) =>
+    format.list(sections.map((section) => names[section]));
 };
 
 /** Shown only where Anchor Verification is offered to the organization. */
@@ -244,6 +221,7 @@ export const AIConfigForm = ({
   const form = useAIConfigForm({ readState, organizationId, userId });
   const t = useTranslations("organization.aiConfig");
   const pageT = useTranslations("settings.organization.aiPage");
+  const unsavedSectionNames = useUnsavedSectionNames();
   // A failed read leaves the providers without their line.
   const availabilityView = queryView(
     useQuery(aiAvailabilityOptions({ organizationId, userId })),
@@ -395,7 +373,9 @@ export const AIConfigForm = ({
           status={
             form.saveRefused && !form.saving
               ? pageT("saveIncomplete")
-              : common("unsavedChanges")
+              : pageT("unsavedSections", {
+                  sections: unsavedSectionNames(form.unsavedSections),
+                })
           }
         >
           <Button
@@ -411,7 +391,7 @@ export const AIConfigForm = ({
           </Button>
         </SettingsSaveBar>
       )}
-      <LeaveGuard blocker={form.blocker} />
+      <UnsavedWorkDialog blocker={form.blocker} />
     </AIConfigFormLayout>
   );
 };

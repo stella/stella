@@ -673,7 +673,8 @@
         "runs": "Wo die KI läuft",
         "saveIncomplete": "Einige Änderungen wurden nicht gespeichert.",
         "services": "Weitere Dienste",
-        "sharedKey": "Gemeinsamer Schlüssel in Verwendung"
+        "sharedKey": "Gemeinsamer Schlüssel in Verwendung",
+        "unsavedSections": "Ungespeicherte Änderungen: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Immer zu maskierender Begriff (z. B. Teamname)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Bis zur Einrichtung der Zwei-Faktor-Authentifizierung gesperrt",
       "auditLogsSentenceTwoFactorReset": "Zwei-Faktor-Authentifizierung eines Mitglieds zurückgesetzt",
       "auditLogsSentenceUpdate": "Geändert: {resource}",
-      "auditLogsShowAll": "Alle {count, number} anzeigen",
       "auditLogsTime": "Zeit",
       "auditLogsUnavailableResource": "{kind} (nicht verfügbar)",
       "auditLogsUnknownResource": "unbekanntes Element",

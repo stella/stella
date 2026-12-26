@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
@@ -35,6 +36,10 @@ import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
 import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
+
+/** The stored letterhead is no longer the one the change was about. */
+const isVersionConflict = (error: unknown): boolean =>
+  APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
 
 type ChangeLetterhead =
   | { type: "upload"; file: File; revision: string }
@@ -210,6 +215,12 @@ export const OrganizationLetterheadRow = () => {
         detached(retry(), "organization-letterhead.reread-after-refusal");
       }
       if (change.type === "remove") {
+        // The question was about a letterhead that is no longer the stored
+        // one, so it closes: a retry would only be refused again.
+        if (isVersionConflict(error)) {
+          setRemoveRevision(null);
+          notifyUserError(error, t("errors.actionFailed"));
+        }
         return;
       }
       notifyUserError(error, t("errors.actionFailed"), {
@@ -255,13 +266,16 @@ export const OrganizationLetterheadRow = () => {
         confirmation={title}
         confirmLabel={t("common.remove")}
         description={t("common.letterhead.remove")}
-        describeFailure={(error) =>
-          APIError.is(error) &&
-          error.status === 409 &&
-          error.code === "conflict"
+        describeFailure={(error) => {
+          if (isVersionConflict(error)) {
+            return null;
+          }
+          return APIError.is(error) &&
+            error.status === 409 &&
+            error.code === "conflict"
             ? t("styleSets.compose.inUse")
-            : describeUserError(error, t("errors.actionFailed"))
-        }
+            : describeUserError(error, t("errors.actionFailed"));
+        }}
         inputLabel={t("admin.deleteTypeToConfirm", { name: title })}
         loading={mutation.isPending}
         onConfirm={async () => {

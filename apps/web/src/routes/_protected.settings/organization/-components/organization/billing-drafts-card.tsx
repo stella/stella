@@ -679,9 +679,15 @@ const BillingKnowledgeEditor = ({
     onSuccess: onSaved,
     onError: () => setEditorRevision((revision) => revision + 1),
   });
-  const close = () => {
-    if (!flight.isPending()) {
+  const [leaving, setLeaving] = useState<"no" | "asked">("no");
+  const cancel = () => {
+    if (flight.isPending()) {
+      return;
+    }
+    if (content === snapshot.content) {
       onClose();
+    } else {
+      setLeaving("asked");
     }
   };
   const submit = () => {
@@ -708,16 +714,21 @@ const BillingKnowledgeEditor = ({
   return (
     <SettingsPanel>
       <BlockingFields pending={flight.pending}>
-        <UnsavedWorkDialog blocker={blocker} />
+        <UnsavedWorkDialog
+          blocker={
+            leaving === "asked"
+              ? {
+                  status: "blocked",
+                  proceed: onClose,
+                  reset: () => setLeaving("no"),
+                }
+              : blocker
+          }
+        />
         <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium">
-              <BidiText>{snapshot.path}</BidiText>
-            </span>
-            <Button type="button" variant="ghost" size="sm" onClick={close}>
-              {t("common.close")}
-            </Button>
-          </div>
+          <span className="text-sm font-medium">
+            <BidiText>{snapshot.path}</BidiText>
+          </span>
           <p className="text-muted-foreground text-xs">
             {t("knowledge.agentSkills.publishing.billingSaveNote")}{" "}
             <Link
@@ -743,7 +754,7 @@ const BillingKnowledgeEditor = ({
             onOpenLink={openIsolatedWindow}
           />
           <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={close}>
+            <Button type="button" variant="ghost" size="sm" onClick={cancel}>
               {t("common.cancel")}
             </Button>
             <Button

@@ -673,7 +673,8 @@
         "runs": "Kde AI běží",
         "saveIncomplete": "Některé změny se neuložily.",
         "services": "Další služby",
-        "sharedKey": "Používá se sdílený klíč"
+        "sharedKey": "Používá se sdílený klíč",
+        "unsavedSections": "Neuložené změny: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Jméno nebo slovo, které se má vždy anonymizovat",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Zablokováno do nastavení dvoufaktorového ověřování",
       "auditLogsSentenceTwoFactorReset": "Resetováno dvoufaktorové ověřování člena",
       "auditLogsSentenceUpdate": "Změněno: {resource}",
-      "auditLogsShowAll": "Zobrazit všech {count, number}",
       "auditLogsTime": "Čas",
       "auditLogsUnavailableResource": "{kind} (není k dispozici)",
       "auditLogsUnknownResource": "neznámá položka",

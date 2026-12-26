@@ -673,7 +673,8 @@
         "runs": "Gdzie działa AI",
         "saveIncomplete": "Niektóre zmiany nie zostały zapisane.",
         "services": "Inne usługi",
-        "sharedKey": "Używany jest wspólny klucz"
+        "sharedKey": "Używany jest wspólny klucz",
+        "unsavedSections": "Niezapisane zmiany: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Termin, który ma być zawsze maskowany (np. nazwa zespołu)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Zablokowano do czasu skonfigurowania uwierzytelniania dwuskładnikowego",
       "auditLogsSentenceTwoFactorReset": "Zresetowano uwierzytelnianie dwuskładnikowe członka",
       "auditLogsSentenceUpdate": "Zmieniono: {resource}",
-      "auditLogsShowAll": "Pokaż wszystkie ({count, number})",
       "auditLogsTime": "Czas",
       "auditLogsUnavailableResource": "{kind} (niedostępny)",
       "auditLogsUnknownResource": "nieznany element",

@@ -673,7 +673,8 @@
         "runs": "Où l’IA s’exécute",
         "saveIncomplete": "Certaines modifications n’ont pas été enregistrées.",
         "services": "Autres services",
-        "sharedKey": "Clé partagée utilisée"
+        "sharedKey": "Clé partagée utilisée",
+        "unsavedSections": "Modifications non enregistrées : {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Terme à toujours masquer (ex. nom de l’équipe)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Bloqué jusqu'à la configuration de l'authentification à deux facteurs",
       "auditLogsSentenceTwoFactorReset": "Authentification à deux facteurs d'un membre réinitialisée",
       "auditLogsSentenceUpdate": "Modification : {resource}",
-      "auditLogsShowAll": "Tout afficher ({count, number})",
       "auditLogsTime": "Heure",
       "auditLogsUnavailableResource": "{kind} (indisponible)",
       "auditLogsUnknownResource": "élément inconnu",

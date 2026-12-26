@@ -12,7 +12,7 @@ import messages from "@/i18n/langs/en.json" with { type: "json" };
 GlobalRegistrator.register({ url: "http://localhost:3000/knowledge/styles" });
 const originalFetch = globalThis.fetch;
 const router = await import("@tanstack/react-router");
-const { cleanup, fireEvent, render, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -335,5 +335,40 @@ test("the organization's letterhead refuses a file over the limit and stays in r
   fireEvent.change(picker, { target: { files: [file] } });
   await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
   expect(writes).toEqual([]);
+  client.clear();
+});
+
+test("a letterhead can be removed while the saved designs could not be read again", async () => {
+  const name = "Proceedings";
+  let readable = true;
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(new Request(input, init).url).pathname;
+      if (path === "/v1/organization-settings/letterhead") {
+        return Response.json({ configured: false, revision: "initial" });
+      }
+      return readable
+        ? Response.json({
+            configured: false,
+            designs: [],
+            letterheads: [{ name, id: "5512b419-8350-409d-aefa-d850cfbb9791" }],
+          })
+        : Response.json({ message: "Unavailable" }, { status: 503 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const client = await mount("owner");
+  await screen.findByText(name);
+  readable = false;
+  await act(async () => await client.refetchQueries());
+  await screen.findByText(name);
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.remove }),
+  );
+  const question = within(await screen.findByRole("alertdialog"));
+  expect(
+    question.getByText(messages.styleSets.compose.removeLetterhead),
+  ).toBeDefined();
+  cleanup();
   client.clear();
 });

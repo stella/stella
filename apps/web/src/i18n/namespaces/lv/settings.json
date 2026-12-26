@@ -673,7 +673,8 @@
         "runs": "Kur AI darbojas",
         "saveIncomplete": "Dažas izmaiņas netika saglabātas.",
         "services": "Citi pakalpojumi",
-        "sharedKey": "Tiek izmantota koplietota atslēga"
+        "sharedKey": "Tiek izmantota koplietota atslēga",
+        "unsavedSections": "Nesaglabātas izmaiņas: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Termins, kas vienmēr jāmaskē (piem., komandas nosaukums)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Bloķēts līdz divu faktoru autentifikācijas iestatīšanai",
       "auditLogsSentenceTwoFactorReset": "Dalībnieka divu faktoru autentifikācija atiestatīta",
       "auditLogsSentenceUpdate": "Mainīts: {resource}",
-      "auditLogsShowAll": "Rādīt visus ({count, number})",
       "auditLogsTime": "Laiks",
       "auditLogsUnavailableResource": "{kind} (nav pieejams)",
       "auditLogsUnknownResource": "nezināms vienums",

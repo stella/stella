@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -190,6 +191,62 @@ describe("BYOK provider rows", () => {
     );
     expect(removed.at(0)?.provider).toBe("openrouter");
     expect(removed).toHaveLength(1);
+  });
+  test("removing every provider before the save warns at the last one", async () => {
+    const saved = (provider: "openrouter" | "anthropic") => ({
+      ...createProviderCredentialDraft(provider),
+      apiKeyMasked: MASKED_KEY,
+      replacingKey: false,
+    });
+    mount({ initial: [saved("openrouter"), saved("anthropic")] });
+    const askToRemoveFirst = async () => {
+      fireEvent.click(
+        screen.getAllByRole("button", { name: labels.removeProvider })[0] ??
+          panic("Missing remove button"),
+      );
+      return await screen.findByRole("alertdialog");
+    };
+    const lastWarning = labels.removeLastProviderConfirm.slice(
+      labels.removeLastProviderConfirm.indexOf("?") + 2,
+    );
+    const first = await askToRemoveFirst();
+    expect(first.textContent).not.toContain(lastWarning);
+    fireEvent.click(
+      within(first).getByRole("button", { name: labels.removeProvider }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog") === null).toBe(true),
+    );
+    expect((await askToRemoveFirst()).textContent).toContain(lastWarning);
+  });
+  test("cancelling a key replacement brings the saved key back", () => {
+    const initial = [
+      {
+        ...createProviderCredentialDraft("anthropic"),
+        apiKeyMasked: "sk-ant-usr-****1234",
+        anthropicWorkspaceId: "wrkspc_old",
+        replacingKey: false,
+      },
+    ];
+    const { changes } = mount({ initial });
+    fireEvent.click(screen.getByRole("button", { name: labels.replaceKey }));
+    enterKey("sk-ant-usr-recordedfixture1234567890");
+    fireEvent.change(screen.getByLabelText(labels.anthropicWorkspaceId), {
+      target: { value: "wrkspc_new" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.cancel }),
+    );
+    expect(changes.at(-1)).toEqual(initial);
+    expect(screen.getByText("sk-ant-usr-****1234")).toBeDefined();
+    expect(screen.queryByText(messages.common.unsavedChanges)).toBeNull();
+  });
+  test("a provider that is not saved yet offers no key to go back to", () => {
+    mount();
+    enterKey();
+    expect(
+      screen.queryByRole("button", { name: messages.common.cancel }),
+    ).toBeNull();
   });
   test("typing reports unsaved changes and clearing removes that status", () => {
     mount();

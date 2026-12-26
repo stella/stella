@@ -15,6 +15,10 @@ import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import { stellaToast } from "@stll/ui/toast";
 
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -132,6 +136,11 @@ export const OrganizationProfileCard = () => {
   );
 
   const formErrors = useSelector(form.store, (s) => toFormErrors(s.fieldMeta));
+  const submission = useBlockingSubmission({
+    onSubmit: async () => await form.handleSubmit(),
+    // Enter on an unchanged name has nothing to save.
+    validate: () => form.state.isDirty,
+  });
 
   return (
     <>
@@ -187,67 +196,65 @@ export const OrganizationProfileCard = () => {
         <Form
           density="compact"
           errors={formErrors}
-          onSubmit={(e) => {
-            e.preventDefault();
-            // Enter on an unchanged name has nothing to save.
-            if (form.state.isDirty) {
-              detached(form.handleSubmit(), "profile-card.submit");
-            }
-          }}
+          onSubmit={submission.submit}
         >
-          <form.Field name="name">
-            {(field) => (
-              <Field name={field.name}>
-                <Input
-                  aria-labelledby={ORGANIZATION_NAME_LABEL_ID}
-                  disabled={!canChange}
-                  onBlur={field.handleBlur}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                  placeholder={t("auth.organizationNamePlaceholder")}
-                  required
-                  value={field.state.value}
-                />
-                <FieldError />
-              </Field>
-            )}
-          </form.Field>
-          <form.Subscribe
-            selector={(s) => ({
-              isSubmitting: s.isSubmitting,
-              isDirty: s.isDirty,
-              canSubmit: s.canSubmit,
-            })}
-          >
-            {({ isSubmitting, isDirty, canSubmit }) =>
-              isDirty && (
-                <div className="flex justify-end gap-2">
-                  <Button
-                    disabled={isSubmitting}
-                    disabledReason={t("common.saving")}
-                    onClick={() => form.reset()}
-                    size="sm"
-                    type="button"
-                    variant="ghost"
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                  <Button
-                    disabled={!canSubmit}
-                    disabledReason={
-                      isSubmitting
-                        ? t("common.saving")
-                        : t("templates.validationErrors")
-                    }
-                    loading={isSubmitting}
-                    size="sm"
-                    type="submit"
-                  >
-                    {t("common.saveChanges")}
-                  </Button>
-                </div>
-              )
-            }
-          </form.Subscribe>
+          {/* The saved name replaces what the field holds, so nothing can be
+              typed until then. */}
+          <BlockingFields pending={submission.pending}>
+            <form.Field name="name">
+              {(field) => (
+                <Field name={field.name}>
+                  <Input
+                    aria-labelledby={ORGANIZATION_NAME_LABEL_ID}
+                    disabled={!canChange}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    placeholder={t("auth.organizationNamePlaceholder")}
+                    required
+                    value={field.state.value}
+                  />
+                  <FieldError />
+                </Field>
+              )}
+            </form.Field>
+            <form.Subscribe
+              selector={(s) => ({
+                isSubmitting: s.isSubmitting,
+                isDirty: s.isDirty,
+                canSubmit: s.canSubmit,
+              })}
+            >
+              {({ isSubmitting, isDirty, canSubmit }) =>
+                isDirty && (
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      disabled={isSubmitting}
+                      disabledReason={t("common.saving")}
+                      onClick={() => form.reset()}
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      {t("common.cancel")}
+                    </Button>
+                    <Button
+                      disabled={!canSubmit}
+                      disabledReason={
+                        isSubmitting
+                          ? t("common.saving")
+                          : t("templates.validationErrors")
+                      }
+                      loading={isSubmitting}
+                      size="sm"
+                      type="submit"
+                    >
+                      {t("common.saveChanges")}
+                    </Button>
+                  </div>
+                )
+              }
+            </form.Subscribe>
+          </BlockingFields>
         </Form>
       </OrganizationNameRow>
     </>

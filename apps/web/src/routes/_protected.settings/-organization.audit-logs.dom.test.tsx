@@ -184,9 +184,13 @@ test("a long run lists five entries until all are asked for", () => {
   const shownIds = () => entryIds(view.container);
 
   expect(shownIds()).toHaveLength(5);
-  fireEvent.click(view.getByRole("button", { name: "Show all 7" }));
+  fireEvent.click(view.getByRole("button", { name: "Show 2 more" }));
   expect(shownIds()).toEqual(
     [7, 6, 5, 4, 3, 2, 1].map((n) => `0198c000-0000-7000-8000-00000000000${n}`),
+  );
+  // Reading goes on from the first entry that was hidden.
+  expect(document.activeElement?.textContent).toContain(
+    "0198c000-0000-7000-8000-000000000002",
   );
 });
 

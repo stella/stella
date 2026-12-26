@@ -512,3 +512,65 @@ test("preview examples never become document text and a saved design contains on
   cleanup();
   second.client.clear();
 });
+
+test("a removal another administrator beat closes, and the next one asks about the stored letterhead", async () => {
+  let revision = "shown";
+  const removed: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path === "/api/auth/get-session") {
+        return Response.json({
+          session: {
+            userId: user.id,
+            activeOrganizationId: user.activeOrganizationId,
+          },
+          user,
+        });
+      }
+      if (path !== "/v1/organization-settings/letterhead") {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+      if (request.method === "GET") {
+        return Response.json({
+          configured: revision !== "removed",
+          revision,
+        });
+      }
+      const body: unknown = await request.json();
+      removed.push(body);
+      if (!Bun.deepEquals(body, { revision })) {
+        return Response.json(
+          { code: "version_conflict", message: "Setting changed" },
+          { status: 409 },
+        );
+      }
+      revision = "removed";
+      return Response.json({ configured: false });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { client } = mount("owner");
+  await act(async () => await client.query(sessionOptions));
+  const { letterhead, remove } = messages.common;
+  const confirmRemoval = async () => {
+    await pressWhenEnabled(() => fileButton(remove));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    fireEvent.change(dialog.getByRole("textbox"), {
+      target: { value: letterhead.title },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: remove }));
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog") === null).toBe(true),
+    );
+  };
+  await screen.findByRole("button", { name: remove });
+  revision = "other-admin";
+  await confirmRemoval();
+  await confirmRemoval();
+  expect(removed).toEqual([{ revision: "shown" }, { revision: "other-admin" }]);
+  await screen.findByRole("button", { name: messages.common.chooseFile });
+  cleanup();
+  client.clear();
+});

@@ -673,7 +673,8 @@
         "runs": "Hol fut az AI",
         "saveIncomplete": "Néhány módosítás nem lett mentve.",
         "services": "További szolgáltatások",
-        "sharedKey": "Megosztott kulcs van használatban"
+        "sharedKey": "Megosztott kulcs van használatban",
+        "unsavedSections": "Nem mentett módosítások: {sections}"
       },
       "anonymization": {
         "addPlaceholder": "Mindig maszkolandó kifejezés (pl. csapat neve)",
@@ -752,7 +753,6 @@
       "auditLogsSentenceTwoFactorAccessRefused": "Letiltva a kétlépcsős hitelesítés beállításáig",
       "auditLogsSentenceTwoFactorReset": "Egy tag kétlépcsős hitelesítése visszaállítva",
       "auditLogsSentenceUpdate": "Módosítva: {resource}",
-      "auditLogsShowAll": "Mind a(z) {count, number} megjelenítése",
       "auditLogsTime": "Idő",
       "auditLogsUnavailableResource": "{kind} (nem érhető el)",
       "auditLogsUnknownResource": "ismeretlen elem",
