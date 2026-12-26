@@ -77,6 +77,30 @@ const cachedSessionCaller = (
     : undefined;
 };
 
+// The active organization's settings as the cache holds them for the
+// signed-in member; another organization's never count.
+const cachedOrganizationSettings = (
+  queryClient: QueryClient,
+): OrganizationSettings | undefined => {
+  const caller = cachedSessionCaller(queryClient);
+  return caller === undefined
+    ? undefined
+    : newestCachedData(
+        queryClient,
+        queryClient.getQueriesData<OrganizationSettings>({
+          exact: true,
+          queryKey: organizationSettingsKeys.byCaller(caller),
+        }),
+      );
+};
+
+/** The countries the active organization practises in, for a loading view;
+ *  `undefined` while the cache does not hold them. */
+export const cachedPracticeJurisdictions = (
+  queryClient: QueryClient,
+): OrganizationSettings["practiceJurisdictions"] | undefined =>
+  cachedOrganizationSettings(queryClient)?.practiceJurisdictions;
+
 /**
  * Whether the active organization's settings, as the cache already holds them
  * for the signed-in member, admit a caller feature (named as
@@ -89,19 +113,8 @@ const cachedSessionCaller = (
 export const cachedCallerFeatureEnabled = (
   queryClient: QueryClient,
   feature: keyof typeof CALLER_FEATURE,
-): boolean => {
-  const caller = cachedSessionCaller(queryClient);
-  if (caller === undefined) {
-    return false;
-  }
-  return callerFeatureEnabled(
-    newestCachedData(
-      queryClient,
-      queryClient.getQueriesData<OrganizationSettings>({
-        exact: true,
-        queryKey: organizationSettingsKeys.byCaller(caller),
-      }),
-    ),
+): boolean =>
+  callerFeatureEnabled(
+    cachedOrganizationSettings(queryClient),
     CALLER_FEATURE[feature],
   );
-};

@@ -130,6 +130,7 @@ describe("desktop runner fixtures", () => {
       runLimits: {
         maxMessagesPerRun: DESKTOP_RUNNER_LIMITS.maxMessagesPerRun,
         maxMessageBytesPerRun: DESKTOP_RUNNER_LIMITS.maxMessageBytesPerRun,
+        unacceptedRunMs: DESKTOP_RUNNER_LIMITS.unacceptedRunMs,
       },
       path: DESKTOP_RUNNER_PATH,
       desktopIdHeader: DESKTOP_RUNNER_DESKTOP_ID_HEADER,

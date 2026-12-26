@@ -1,5 +1,7 @@
 /**
- * The one place a chat's file becomes a document of a matter.
+ * The one place a chat's file becomes a document of a matter, whoever asks:
+ * a member from the file's card, or a run on their computer through
+ * `save_document`.
  *
  * The caller must be able to read the file, which is reading its chat, and to
  * add documents to the matter. The document gets the bytes a download of the
@@ -44,6 +46,7 @@ import {
 } from "@/api/lib/entities/create-from-buffer";
 import type { CreateEntityFromBufferInput } from "@/api/lib/entities/create-from-buffer";
 import { documentCreateHandlerError } from "@/api/lib/entities/document-create-handler-error";
+import { callerAbortRefusal } from "@/api/lib/errors/request-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { storedUserFileKey } from "@/api/lib/file-key";
 import { scanFilePartForSave } from "@/api/lib/file-scan/scan-file-for-save";
@@ -91,6 +94,8 @@ type SaveChatFileToMatterOptions = {
     /** The matter as the member may reach it now; null when they cannot. */
     workspace: AccessibleWorkspace | null;
     parentId: SafeId<"entity"> | null;
+    /** The document's name; the file's own when absent. */
+    name?: string | undefined;
     scopedDb: ScopedDb;
     safeDb: SafeDb;
     /** Bound to the destination matter. */
@@ -99,6 +104,7 @@ type SaveChatFileToMatterOptions = {
   /** Runs with the write of a new document, in its transaction. */
   afterCreate: CreateEntityFromBufferInput["afterCreate"];
   signal: AbortSignal;
+  createEntity?: typeof createEntityFromBufferOnce | undefined;
 };
 
 type LinkKey = {
@@ -270,9 +276,28 @@ const readStoredBytes = async (key: string, signal: AbortSignal) =>
       ),
   });
 
+type ReadChatFileOptions = Parameters<typeof findChatFile>[0] & {
+  signal: AbortSignal;
+};
+
+/** One file of a chat the member can read, with its stored bytes. */
+export const readChatFile = async ({
+  file,
+  member,
+  signal,
+}: ReadChatFileOptions) =>
+  await Result.gen(async function* () {
+    const { fileName, key, mimeType } = yield* Result.await(
+      findChatFile({ file, member }),
+    );
+    const bytes = yield* Result.await(readStoredBytes(key, signal));
+    return Result.ok({ bytes, fileName, mimeType });
+  });
+
 /** Saves one file of a chat to a matter: see the module's comment. */
 export const saveChatFileToMatter = async ({
   afterCreate,
+  createEntity = createEntityFromBufferOnce,
   destination,
   file,
   member,
@@ -370,10 +395,15 @@ export const saveChatFileToMatter = async ({
         }),
       );
     }
+    // The scan does not follow the signal: a caller that left, or a run that
+    // was stopped meanwhile, writes nothing.
+    if (signal.aborted) {
+      return Result.err(callerAbortRefusal(signal.reason));
+    }
 
     const written = await Result.tryPromise({
       try: async () =>
-        await createEntityFromBufferOnce({
+        await createEntity({
           authority: CALLER_AUTHORIZED,
           scopedDb: destination.scopedDb,
           organizationId: member.organizationId,
@@ -381,7 +411,7 @@ export const saveChatFileToMatter = async ({
           userId: member.userId,
           recordAuditEvent: destination.recordAuditEvent,
           buffer: scanned.bytes,
-          fileName,
+          fileName: destination.name ?? fileName,
           mimeType,
           encryption,
           parentId: destination.parentId,

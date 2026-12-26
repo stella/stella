@@ -71,7 +71,6 @@
   "write:lists.generation-candidates": "matters",
   "write:lists.generations": "matters",
   "write:lists.items": "matters",
-  "write:lists.items.comments": "matters",
   "write:matters.anonymization-allowlist": "matters",
   "write:matters.anonymization-terms": "matters",
   "write:matters.deadlines": "matters",

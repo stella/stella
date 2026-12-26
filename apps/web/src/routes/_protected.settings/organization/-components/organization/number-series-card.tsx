@@ -35,6 +35,8 @@ import type {
   NumberSeriesInput,
 } from "@/lib/organization/number-series";
 import { useOrganizationToday } from "@/lib/organization/organization-today";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   NUMBER_SERIES_COLUMNS,
@@ -46,8 +48,6 @@ import {
   NumberSeriesPreview,
   NumberSeriesRefusal,
 } from "@/routes/_protected.settings/organization/-components/organization/number-series-preview";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
   BillingSettingsRowCells,

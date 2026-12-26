@@ -461,6 +461,12 @@ docker compose --env-file deploy/selfhost/.env \
   bun /app/apps/api/src/db/migrate.js
 ```
 
+A database last migrated by a release before `v0.9.82` first needs `v0.9.141`:
+run the migration command with that image until it completes, then upgrade to
+the newest release. That release numbers the chat turns stored earlier; a newer
+one requires the numbers, and its migration stops without changing anything when
+one is missing.
+
 Before this chat content upgrade, stop and drain all API instances running the
 old release, including any workers that write chat history. Run the migration
 with the new release image, and restart the API only after migration succeeds.

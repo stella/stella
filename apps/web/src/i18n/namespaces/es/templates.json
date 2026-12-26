@@ -532,11 +532,9 @@
       "example": "Mostrar texto de ejemplo solo en la vista previa",
       "heading": "Encabezado de sección",
       "inUse": "Elimina primero el diseño guardado que utiliza este elemento.",
-      "letterhead": "Papel membretado",
       "letterheadName": "Nombre del papel membretado",
       "letterheads": "Papeles membretados",
       "library": "Diseño de documento",
-      "manageDefault": "Gestionar el papel membretado de la organización",
       "missing": "Un estilo o papel membretado ya no está disponible. Elige otra opción.",
       "none": "Sin papel membretado",
       "organizationDefault": "Usar como predeterminado para nuevos documentos de esta organización",
@@ -1034,13 +1032,10 @@
       "title": "Error de traducción"
     },
     "settings": {
-      "apiKeyLabel": "Clave de API",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Clave guardada",
-      "description": "Configura una clave de API de DeepL para habilitar la traducción de documentos. Se admiten claves Free y Pro.",
+      "description": "Traduce documentos. Sirven las claves Free y Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Traducción de DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Guardado como «{fileName}»",

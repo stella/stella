@@ -532,11 +532,9 @@
       "example": "Ukázkový text zobrazit jen v náhledu",
       "heading": "Nadpis oddílu",
       "inUse": "Nejprve odstraňte uložený návrh, který tuto položku používá.",
-      "letterhead": "Hlavičkový papír",
       "letterheadName": "Název hlavičkového papíru",
       "letterheads": "Hlavičkové papíry",
       "library": "Návrh dokumentu",
-      "manageDefault": "Spravovat hlavičkový papír organizace",
       "missing": "Styl nebo hlavičkový papír již není dostupný. Zvolte jinou možnost.",
       "none": "Bez hlavičkového papíru",
       "organizationDefault": "Použít jako výchozí pro nové dokumenty v organizaci",
@@ -1034,13 +1032,10 @@
       "title": "Překlad se nezdařil"
     },
     "settings": {
-      "apiKeyLabel": "API klíč",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Uložený klíč",
-      "description": "Nastavte API klíč DeepL pro povolení překladu dokumentů. Podporovány jsou klíče Free i Pro.",
+      "description": "Překládá dokumenty. Fungují klíče Free i Pro.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "Překlad DeepL"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Uloženo jako „{fileName}“",

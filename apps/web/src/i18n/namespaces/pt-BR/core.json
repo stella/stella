@@ -371,8 +371,11 @@
     "legislation": "Legislação",
     "letterhead": {
       "description": "Escolha um arquivo DOCX com cabeçalhos ou rodapés, incluindo os da primeira página. Os documentos existentes não serão alterados.",
+      "name": "Papel timbrado",
       "remove": "Remover o papel timbrado dos próximos documentos e modelos?",
+      "removeFailed": "Não foi possível remover o papel timbrado",
       "replace": "Substituir DOCX",
+      "saveFailed": "Não foi possível salvar o papel timbrado",
       "template": "Adicionar papel timbrado se o modelo não tiver cabeçalho nem rodapé",
       "title": "Papel timbrado da organização",
       "use": "Usar o papel timbrado da organização"
@@ -1086,7 +1089,6 @@
   },
   "validation": {
     "invalidEmail": "Insira um endereço de e-mail válido.",
-    "organizationNameRequired": "O nome da organização é obrigatório",
-    "slugFormat": "O slug deve conter letras minúsculas, números e hifens"
+    "organizationNameRequired": "O nome da organização é obrigatório"
   }
 }

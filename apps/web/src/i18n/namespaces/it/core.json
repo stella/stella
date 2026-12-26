@@ -371,8 +371,11 @@
     "legislation": "Normativa",
     "letterhead": {
       "description": "Scegli un file DOCX con intestazioni o piè di pagina, inclusi quelli della prima pagina. I documenti esistenti non cambieranno.",
+      "name": "Carta intestata",
       "remove": "Rimuovere la carta intestata per i nuovi documenti e modelli?",
+      "removeFailed": "Impossibile rimuovere la carta intestata",
       "replace": "Sostituisci DOCX",
+      "saveFailed": "Impossibile salvare la carta intestata",
       "template": "Aggiungi la carta intestata se il modello non ha intestazioni né piè di pagina",
       "title": "Carta intestata dell’organizzazione",
       "use": "Usa la carta intestata dell’organizzazione"
@@ -1086,7 +1089,6 @@
   },
   "validation": {
     "invalidEmail": "Inserisci un indirizzo email valido.",
-    "organizationNameRequired": "Il nome dell’organizzazione è obbligatorio",
-    "slugFormat": "Lo slug deve contenere solo lettere minuscole, numeri e trattini"
+    "organizationNameRequired": "Il nome dell’organizzazione è obbligatorio"
   }
 }

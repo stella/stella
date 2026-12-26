@@ -4,15 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
-import { Label } from "@stll/ui/label";
-import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
-
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { TimeZonePicker } from "@/lib/time-zone-picker";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -23,11 +20,9 @@ import {
   timeZoneToSave,
 } from "@/routes/_protected.settings/organization/-components/organization/time-zone-card.logic";
 import {
-  OrganizationTimeZoneCardFrame,
   OrganizationTimeZoneCardPending,
+  OrganizationTimeZoneRow,
 } from "@/routes/_protected.settings/organization/-components/organization/time-zone-card.pending";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 export const OrganizationTimeZoneCard = () => {
   const t = useTranslations();
@@ -69,24 +64,9 @@ export const OrganizationTimeZoneCard = () => {
     case "empty":
       return null;
     case "error":
-      return (
-        <SettingsSection>
-          <SettingsPanel>
-            <p className="text-muted-foreground text-sm">
-              {t("errors.actionFailed")}
-            </p>
-            <Button
-              className="mt-3"
-              onClick={() => {
-                detached(view.retry(), "organization-time-zone.refetch");
-              }}
-              variant="ghost"
-            >
-              {t("common.retry")}
-            </Button>
-          </SettingsPanel>
-        </SettingsSection>
-      );
+      // `OrganizationJurisdictionsCard` leads the section, reads the same
+      // query and carries its one failure line.
+      return null;
     case "items":
       break;
     default:
@@ -97,10 +77,7 @@ export const OrganizationTimeZoneCard = () => {
   const selected = timeZonePickerValue(settings);
 
   return (
-    <OrganizationTimeZoneCardFrame>
-      <Label className="sr-only" htmlFor={selectId}>
-        {t("settings.organization.timeZone.title")}
-      </Label>
+    <OrganizationTimeZoneRow>
       <TimeZonePicker
         id={selectId}
         label={t("settings.organization.timeZone.title")}
@@ -122,6 +99,6 @@ export const OrganizationTimeZoneCard = () => {
         }}
         value={selected}
       />
-    </OrganizationTimeZoneCardFrame>
+    </OrganizationTimeZoneRow>
   );
 };

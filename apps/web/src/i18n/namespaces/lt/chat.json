@@ -399,6 +399,8 @@
     "dictationDenied": "Diktavimui reikia mikrofono. Leiskite jį šiai svetainei savo naršyklėje.",
     "dictationFailed": "Įrašo nepavyko transkribuoti. Bandykite dar kartą.",
     "dictationFinish": "Baigti diktuoti",
+    "dictationMicrophoneEnded": "Mikrofonas nustojo veikti. Tai, kas jau įrašyta, transkribuojama.",
+    "dictationMicrophoneMuted": "Mikrofonas nutildytas. Įjunkite jį, kad galėtumėte diktuoti toliau.",
     "dictationNoMicrophone": "Mikrofonas nerastas. Prijunkite mikrofoną ir bandykite dar kartą.",
     "dictationSilent": "Kalbos negirdėti.",
     "dictationTranscribing": "Transkribuojama…",
@@ -1398,10 +1400,8 @@
   "webSearch": {
     "settings": {
       "description": "Naudokite savo žiniatinklio paieškos API raktus, kad pokalbis galėtų ieškoti žiniatinklyje ir skaityti puslapius naudodamas jūsų teikėjo paskyrą. Be jų pokalbis naudoja bendrus platformos raktus, kai jų yra. Puslapių skaitymas veikia ir be rakto; pridėkite raktą, kad padidintumėte užklausų ribas.",
-      "fetchTitle": "Puslapių skaitytuvo raktas (Jina)",
-      "platformFallback": "Naudojamas bendras platformos raktas. Pridėkite savo raktą, kad naudotumėte savo teikėjo paskyrą ir kvotą.",
-      "searchTitle": "Paieškos teikėjo raktas (Tavily)",
-      "title": "Žiniatinklio paieškos raktai"
+      "fetchDescription": "Pokalbiui skaito tinklalapius. Veikia ir be rakto; savas raktas padidina ribas.",
+      "searchDescription": "Pokalbiui ieško žiniatinklyje."
     }
   }
 }

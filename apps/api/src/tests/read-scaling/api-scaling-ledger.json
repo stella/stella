@@ -3815,12 +3815,6 @@
       }
     },
     {
-      "id": "POST /v1/lists/:workspaceId/item-comments",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
       "id": "POST /v1/lists/:workspaceId/item-reviews",
       "reason": {
         "type": "awaits-write-harness"

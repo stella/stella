@@ -62,6 +62,7 @@ pub(super) fn timing() -> RunnerTiming {
     silence_timeout: Duration::from_secs(30),
     backoff_base: Duration::from_millis(20),
     backoff_cap: Duration::from_millis(80),
+    refused_backoff_cap: Duration::from_millis(80),
     signed_out_retry: Duration::from_millis(50),
   }
 }

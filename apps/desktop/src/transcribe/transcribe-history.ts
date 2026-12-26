@@ -316,14 +316,17 @@ export const createHistoryWriter = ({
     }
     unresolved = null;
     writing = true;
-    set({ status: "saving" });
     const { kept: current } = state;
     const request: PutRequest = {
       ...transcript,
       id,
       revision: current?.revision ?? null,
     };
-    const result = await Result.tryPromise(async () => put(request));
+    // A listener that throws fails the write, which keeps the change.
+    const result = await Result.tryPromise(async () => {
+      set({ status: "saving" });
+      return await put(request);
+    });
     writing = false;
     const answer =
       Result.isOk(result) && isPutAnswer(result.value) ? result.value : null;

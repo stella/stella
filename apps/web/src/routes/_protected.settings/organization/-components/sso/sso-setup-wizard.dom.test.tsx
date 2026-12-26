@@ -4,6 +4,8 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import type { OrganizationSsoSettingsResponse } from "@stll/api-contract/sso";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/organization/sso",
 });
@@ -267,3 +269,75 @@ test("directory photos are opt-in and scoped to the selected Microsoft issuer", 
   edit("https://login.microsoftonline.com.example.test");
   expect(photo()).toBeNull();
 });
+
+test.each([{ kind: "entra" }, { kind: "oidc" }] as const)(
+  "a connection by the $kind guide cannot be changed while it is being saved, and keeps its text when refused",
+  async ({ kind }) => {
+    await mount({
+      kind,
+      connectionId: "sso_draft",
+      settings: {
+        ...settingsWith([]),
+        domains: [
+          {
+            id: "domain-row",
+            domain: "example.test",
+            status: "verified",
+            txtHost: "_stella.example.test",
+            txtValue: "stella-verification",
+            lastCheckedAt: null,
+            verifiedAt: "2026-11-30T10:00:00.000Z",
+            createdAt: "2026-11-30T10:00:00.000Z",
+          },
+        ],
+      },
+      step: SSO_GUIDE_STEPS[kind].indexOf("connect") + 1,
+    });
+    const labels = messages.settings.organization.sso.connect;
+    const write = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const issuer = "https://login.example.test/";
+    const issuerLabel =
+      kind === "entra" ? labels.idpEntityIdLabel : labels.issuerLabel;
+    await screen.findByRole("button", {
+      name: messages.settings.organization.sso.wizard.saveAndContinue,
+    });
+    if (kind === "entra") {
+      fireEvent.click(screen.getByRole("button", { name: labels.manual }));
+      write(issuerLabel, issuer);
+      write(labels.idpSignInUrlLabel, `${issuer}saml`);
+      write(labels.idpCertLabel, "certificate");
+    } else {
+      write(messages.common.displayName, "Example");
+      write(issuerLabel, issuer);
+      write(labels.clientIdLabel, "client");
+      write(labels.clientSecretLabel, "secret");
+    }
+    const held = Promise.withResolvers<undefined>();
+    let saves = 0;
+    globalThis.fetch = Object.assign(
+      async () => {
+        saves += 1;
+        await held.promise;
+        return Response.json(
+          { code: "refused", message: "Refused" },
+          { status: 400 },
+        );
+      },
+      { preconnect: () => undefined },
+    );
+    const locked = () =>
+      screen.getByLabelText(issuerLabel).closest("fieldset")?.disabled ?? false;
+    expect(locked()).toBe(false);
+    await pressWhenEnabled(() =>
+      screen.getByRole("button", {
+        name: messages.settings.organization.sso.wizard.saveAndContinue,
+      }),
+    );
+    await waitFor(() => expect(saves).toBe(1));
+    expect(locked()).toBe(true);
+    held.resolve(undefined);
+    await waitFor(() => expect(locked()).toBe(false));
+    expect(screen.getByLabelText(issuerLabel)).toHaveProperty("value", issuer);
+  },
+);

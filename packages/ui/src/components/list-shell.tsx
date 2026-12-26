@@ -226,6 +226,28 @@ const ListItemSkeleton = ({
   </li>
 );
 
+/**
+ * The strip that names the day over that day's rows, in a list that runs by
+ * day. It draws the rule under itself; the one above comes from the list that
+ * parts the days, so the first day needs no exception.
+ */
+const ListDayHeading = ({
+  children,
+  className,
+  ...props
+}: React.ComponentProps<"h2">) => (
+  <h2
+    className={cn(
+      "bg-muted/50 text-muted-foreground border-b px-4 py-2 text-xs font-normal tabular-nums",
+      className,
+    )}
+    data-slot="list-day-heading"
+    {...props}
+  >
+    {children}
+  </h2>
+);
+
 /** A group title whose text waits on data: a bar on the title's line. */
 const ListGroupTitlePending = () => (
   <span
@@ -239,6 +261,7 @@ const ListGroupTitlePending = () => (
 
 export {
   List,
+  ListDayHeading,
   ListGroup,
   ListGroupAction,
   ListGroupDescription,

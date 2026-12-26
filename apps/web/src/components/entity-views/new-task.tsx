@@ -5,6 +5,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { TaskStatus } from "@stll/api-contract";
+import { withCleanup } from "@stll/concurrency/with-cleanup";
 import { KanbanCellAction } from "@stll/ui/kanban";
 import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
@@ -61,61 +62,67 @@ export const NewEntityViewTask = ({
     }
     pendingRef.current = true;
     setPending(true);
-    const result = await Result.tryPromise(async () =>
-      unwrapApiResponse(
-        await idempotentSubmit.run({
-          operation: JSON.stringify([
-            'api.tasks({workspaceId:toSafeId<"workspace">(selectedWorkspaceId)})',
-            { workspaceId: toSafeId<"workspace">(selectedWorkspaceId) },
-          ]),
-          body: {
-            name: "",
-            status,
-            agendaKind,
-            ...(assigneeUserId === undefined
-              ? {}
-              : {
-                  assigneeIds:
-                    assigneeUserId === null
-                      ? []
-                      : [toSafeId<"user">(assigneeUserId)],
-                }),
-          },
-          send: async (body, request) =>
-            api
-              .tasks({
-                workspaceId: toSafeId<"workspace">(selectedWorkspaceId),
-              })
-              .put(body, request),
-        }),
-      ),
+    await withCleanup(
+      async () => {
+        const result = await Result.tryPromise(async () =>
+          unwrapApiResponse(
+            await idempotentSubmit.run({
+              operation: JSON.stringify([
+                'api.tasks({workspaceId:toSafeId<"workspace">(selectedWorkspaceId)})',
+                { workspaceId: toSafeId<"workspace">(selectedWorkspaceId) },
+              ]),
+              body: {
+                name: "",
+                status,
+                agendaKind,
+                ...(assigneeUserId === undefined
+                  ? {}
+                  : {
+                      assigneeIds:
+                        assigneeUserId === null
+                          ? []
+                          : [toSafeId<"user">(assigneeUserId)],
+                    }),
+              },
+              send: async (body, request) =>
+                api
+                  .tasks({
+                    workspaceId: toSafeId<"workspace">(selectedWorkspaceId),
+                  })
+                  .put(body, request),
+            }),
+          ),
+        );
+        if (result.isErr()) {
+          analytics.captureError(result.error, {
+            fingerprintKey: "NewEntityViewTask.create:failure",
+            scope: {
+              type: "handler",
+              handlerId: "NewEntityViewTask.create:failure",
+            },
+          });
+          notifyUserError(result.error, t("common.unexpectedError"));
+        } else {
+          await Promise.all([
+            onChanged(),
+            invalidateChangedEntities({
+              queryClient,
+              workspaceId: selectedWorkspaceId,
+              entityIds: [result.value.entityId],
+            }),
+          ]);
+          useInspectorTabsStore.getState().openTask({
+            taskId: result.value.entityId,
+            workspaceId: selectedWorkspaceId,
+            isNew: true,
+          });
+        }
+      },
+      () => {
+        pendingRef.current = false;
+        setPending(false);
+      },
     );
-    if (result.isErr()) {
-      analytics.captureError(result.error, {
-        fingerprintKey: "NewEntityViewTask.create:failure",
-        scope: {
-          type: "handler",
-          handlerId: "NewEntityViewTask.create:failure",
-        },
-      });
-      notifyUserError(result.error, t("common.unexpectedError"));
-    } else {
-      await Promise.all([
-        onChanged(),
-        invalidateChangedEntities({
-          queryClient,
-          workspaceId: selectedWorkspaceId,
-          entityIds: [result.value.entityId],
-        }),
-      ]);
-      useInspectorTabsStore.getState().openTask({
-        taskId: result.value.entityId,
-        workspaceId: selectedWorkspaceId,
-        isNew: true,
-      });
-    }
-    pendingRef.current = false;
-    setPending(false);
   };
   const label = t(
     agendaKind === "deadline" ? "tasks.newDeadline" : "tasks.newTask",

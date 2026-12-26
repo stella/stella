@@ -294,7 +294,6 @@
       "lists.graph.nodes.list": 2,
       "lists.graph.paths.list": 2,
       "lists.items.activity.list": 2,
-      "lists.items.comments.create": 1,
       "lists.items.fact-details.update": 1,
       "lists.items.list": 2,
       "lists.items.reviews.update": 1,
@@ -759,7 +758,9 @@
     }
   },
   "vocabulary": {
-    "awaitingFirstUse": {},
+    "awaitingFirstUse": {
+      "capabilityNonCalendarDateInputs.contacts.update.body.expectedUpdatedAt": "the contact update that refuses a stale write, which lands next"
+    },
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
@@ -769,6 +770,7 @@
       "contacts.create.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
       "contacts.import.body.rows.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
       "contacts.update.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "contacts.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "flows.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "organization-settings.billing-drafts.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "playbooks.approve.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
