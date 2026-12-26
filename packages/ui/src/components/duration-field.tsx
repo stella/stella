@@ -30,7 +30,7 @@ type DurationFieldProps = {
   maxMinutes?: number;
   /** Gets 0 while the text is empty or cannot be read, never an older value. */
   onChange: (minutes: number) => void;
-  size?: InputProps["size"];
+  size?: InputProps["size"] | undefined;
   /** Whole minutes; 0 while there is no duration. */
   value: number;
 };
@@ -107,7 +107,7 @@ export const DurationField = ({
             onChange(minutes);
           }
         }}
-        size={size}
+        {...(size !== undefined && { size })}
         spellCheck={false}
         value={draft.text}
       />
