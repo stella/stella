@@ -5,7 +5,10 @@
  * watch rings the due rows again every minute.
  */
 import { Result } from "better-result";
+import type { BackendFactory, RedisQueueBackend } from "bullmq";
 import { asc, min, sql } from "drizzle-orm";
+
+import { Temporal } from "@stll/time";
 
 import { agentSkillLawJobs as jobs } from "@/api/db/schema";
 import { runSkillLawDraft } from "@/api/lib/agent-skills/law-proposals";
@@ -19,11 +22,12 @@ import { BullMqWorker, createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { requeueDeterministicJob } from "@/api/lib/bullmq-requeue";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { connectionErrorFields } from "@/api/lib/errors/utils";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createBullMqConnection } from "@/api/lib/redis-client";
-import { isRedisAccessDeniedError } from "@/api/lib/redis-error-classification";
+import { isRedisGrantMissingError } from "@/api/lib/redis-error-classification";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 
 const LAW_SUGGESTION_QUEUE_NAME = "skill-law-suggestions";
@@ -34,6 +38,9 @@ const LAW_SUGGESTION_WORKER_CONCURRENCY = 4;
 
 /** Organizations one watch rings, the longest waiting first. */
 const RING_PAGE = 64;
+
+/** How long a worker whose queue is not granted waits to say so again. */
+const WORKER_REFUSAL_LOG_INTERVAL_MS = 24 * 60 * 60_000;
 
 const DRAFT_FAILED_SINK = failureSink({
   event: "skill_law_suggestion.failed",
@@ -109,7 +116,7 @@ export const ringDueLawSuggestions = async ({
     if (sent.isOk()) {
       continue;
     }
-    if (!isRedisAccessDeniedError(sent.error)) {
+    if (!isRedisGrantMissingError(sent.error)) {
       throw sent.error;
     }
     return { outcome: "waiting_for_queue_access", rung, error: sent.error };
@@ -117,7 +124,35 @@ export const ringDueLawSuggestions = async ({
   return { outcome: "rung", rung: due.length };
 };
 
-export const initLawSuggestionWorker = ({ db }: BullMqWorkerContext) => {
+/**
+ * Claims the worker's errors for a missing grant: only a new grant ends them,
+ * so they are logged once and again after a day. Every other error, a refused
+ * login included, stays with the shared worker log.
+ */
+const createMissingGrantClaim = () => {
+  let loggedAtMs: number | null = null;
+  return (error: Error): boolean => {
+    if (!isRedisGrantMissingError(error)) {
+      return false;
+    }
+    const nowMs = Temporal.Now.instant().epochMilliseconds;
+    if (
+      loggedAtMs === null ||
+      nowMs - loggedAtMs >= WORKER_REFUSAL_LOG_INTERVAL_MS
+    ) {
+      loggedAtMs = nowMs;
+      logger.error("skill_law_suggestion.worker_waiting_for_queue_access", {
+        ...connectionErrorFields(error),
+      });
+    }
+    return true;
+  };
+};
+
+export const initLawSuggestionWorker = (
+  { db }: BullMqWorkerContext,
+  backendFactory?: BackendFactory<RedisQueueBackend>,
+) => {
   const worker = new BullMqWorker<LawSuggestionJobData>(
     LAW_SUGGESTION_QUEUE_NAME,
     async ({ data: { signalId } }, _token, signal) => {
@@ -130,12 +165,16 @@ export const initLawSuggestionWorker = ({ db }: BullMqWorkerContext) => {
       logger.info("skill_law_suggestion.settled", { outcome });
     },
     {
-      errorLog: { event: "skill_law_suggestion.worker_error" },
+      errorLog: {
+        event: "skill_law_suggestion.worker_error",
+        claim: createMissingGrantClaim(),
+      },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
       concurrency: LAW_SUGGESTION_WORKER_CONCURRENCY,
     },
+    backendFactory,
   );
   // The job row owns the retry; a failed message is only observed.
   worker.on("failed", (_job, error) => {

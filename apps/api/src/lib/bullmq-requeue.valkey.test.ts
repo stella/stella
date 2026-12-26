@@ -8,7 +8,7 @@ import { settledWithin } from "@stll/test-kit";
 
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import { createBullMqConnection } from "@/api/lib/redis-client";
-import { isRedisAccessDeniedError } from "@/api/lib/redis-error-classification";
+import { isRedisGrantMissingError } from "@/api/lib/redis-error-classification";
 
 import {
   QUEUE_REQUEUE_OUTCOME,
@@ -255,7 +255,7 @@ if (!redisUrl || !runValkeyTests) {
       try {
         for (const generation of [1, 2]) {
           expect(
-            isRedisAccessDeniedError(
+            isRedisGrantMissingError(
               await rejectionOf(requeue(queue, generation)),
             ),
           ).toBe(true);

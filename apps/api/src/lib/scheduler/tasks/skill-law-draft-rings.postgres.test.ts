@@ -157,9 +157,17 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             Object.assign(new Error("Connection closed"), {
               code: "ERR_REDIS_CONNECTION_CLOSED",
             }),
-            Object.assign(new Error("OOM command not allowed"), {
-              code: "ERR_REDIS_SERVER_ERROR",
-            }),
+            ...[
+              "OOM command not allowed",
+              "NOAUTH Authentication required.",
+              "WRONGPASS invalid username-password pair or user is disabled.",
+              "ERR the script stopped on NOPERM",
+            ].map((message) =>
+              Object.assign(new Error(message), {
+                code: "ERR_REDIS_SERVER_ERROR",
+              }),
+            ),
+            new Error("NOPERM No permissions to access a key"),
           ]) {
             expect(
               await rejectionOf(
