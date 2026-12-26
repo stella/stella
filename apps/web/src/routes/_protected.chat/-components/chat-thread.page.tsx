@@ -27,6 +27,7 @@ import {
 } from "@stll/api-contract/chat-thread-seat";
 import { Button, buttonVariants } from "@stll/ui/button";
 import {
+  useExternalSyncEffect,
   useKeyedState,
   useLatestCallback,
   useMountEffect,
@@ -130,6 +131,7 @@ import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
+import { useChatDraftStore, useDraftMatters } from "@/lib/chat-draft-store";
 import {
   type ChatThreadRef,
   createChatThreadId,
@@ -264,8 +266,16 @@ export const ChatThreadPage = ({
   // send, and the server persists the new set on receipt — so we don't need
   // a dedicated PATCH round-trip just to widen scope.
   const [contextMatterIds, setContextMatterIds] = useKeyedState<
-    string[] | null
+    readonly string[] | null
   >(threadKey, null);
+  // The matters of a chat the server does not have yet. Another view of the
+  // chat may change them while this page is open.
+  const draftMatterIds = useDraftMatters(threadKey);
+  const chooseContextMatters = (matterIds: readonly string[]) => {
+    const chosen = resolveChatContextMatterIds(threadRef, matterIds);
+    setContextMatterIds(chosen);
+    useChatDraftStore.getState().changeDraftMatters(threadKey, chosen);
+  };
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
@@ -297,9 +307,19 @@ export const ChatThreadPage = ({
     composerPlaceholder,
   } = useChatThreadSeat({ access: data.access, authorship: data.authorship });
   const continueInOwnChat = useContinueInOwnChat(threadRef);
+  // Once the server has a message of this chat, its matters are the chat's own.
+  // Before that the chat may exist for its saved settings alone, with none.
+  const serverHasMatters = data.threadExists && data.lastActivityAt !== null;
+  useExternalSyncEffect(() => {
+    if (serverHasMatters) {
+      useChatDraftStore.getState().dropDraftMatters(threadKey);
+    }
+  }, [serverHasMatters, threadKey]);
   const selectedContextMatterIds = resolveChatContextMatterIds(
     threadRef,
-    contextMatterIds ?? data.contextMatterIds,
+    (serverHasMatters ? null : draftMatterIds) ??
+      contextMatterIds ??
+      data.contextMatterIds,
   );
   const getContextMatterIds = useLatestCallback(() => selectedContextMatterIds);
   const activeSkill = resolveThreadActiveSkill(data, cachedSkill);
@@ -415,6 +435,7 @@ export const ChatThreadPage = ({
     timingSurface: "chat-thread",
     conversationId: threadRef.threadId,
     getContextMatterIds,
+    holdsDraftMatters: true,
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "auto-open",
@@ -1134,14 +1155,7 @@ export const ChatThreadPage = ({
                               )}
                               <ChatMatterPicker
                                 matterIds={selectedContextMatterIds}
-                                onChange={(matterIds) =>
-                                  setContextMatterIds(
-                                    resolveChatContextMatterIds(
-                                      threadRef,
-                                      matterIds,
-                                    ),
-                                  )
-                                }
+                                onChange={chooseContextMatters}
                               />
                             </>
                           }
