@@ -6,6 +6,10 @@ import { useTranslations } from "use-intl";
 
 import { LIBRARY_PUBLICATION_PLACE_MAX_LENGTH } from "@stll/api-contract/library";
 import { contributorsOfAuthorNames } from "@stll/api-contract/library-contributors";
+import type {
+  LibraryImportPlan,
+  LibraryMetadataSource,
+} from "@stll/api-contract/library-import-plan";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import {
@@ -55,8 +59,6 @@ import { importFailureMessage } from "@/features/library/import-failure";
 import { libraryEditionNames } from "@/features/library/library-edition-name";
 import {
   formatStatuteEliChip,
-  type LibraryImportWarning,
-  type LibraryMetadataSource,
   METADATA_SOURCE_LABELS,
 } from "@/features/library/library-presentation";
 import {
@@ -84,53 +86,7 @@ export type StagedImportPreview = {
   skippedNames: string[];
   /** What becomes of the links to the law each file states. */
   statedLinks: StatedLinkFile[];
-  plan: {
-    recommendedMode: "one_book" | "separate_books" | "attach_existing_edition";
-    totalFiles: number;
-    groups: {
-      groupId: string;
-      suggestedTitle: string;
-      titleSource: LibraryMetadataSource;
-      authors: string[];
-      editionLabel: string | null;
-      publicationYear: number | null;
-      editorialCutoffDate: string | null;
-      publisher: string | null;
-      isbn: string | null;
-      language: string | null;
-      jurisdiction: string | null;
-      primaryActEli: string | null;
-      suggestedTarget:
-        | { kind: "new_work" }
-        | {
-            kind: "new_edition";
-            workId: string;
-            workTitle: string;
-            reason: string;
-            confidence: string;
-          }
-        | {
-            kind: "append_parts";
-            workId: string;
-            workTitle: string;
-            editionId: string;
-            editionLabel: string | null;
-            reason: string;
-            confidence: string;
-          };
-      parts: {
-        fileIndex: number;
-        logicalPartId: string;
-        ordinal: number;
-        filename: string;
-        partLabel: string;
-        volumeLabel: string | null;
-        sequenceNumber: number | null;
-        warnings: LibraryImportWarning[];
-      }[];
-      warnings: LibraryImportWarning[];
-    }[];
-  };
+  plan: LibraryImportPlan;
 };
 
 type LibraryImportStagingDialogProps = {
