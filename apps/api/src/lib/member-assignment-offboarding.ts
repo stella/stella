@@ -111,7 +111,10 @@ import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
-import { lockTaskAssignmentMembers } from "@/api/lib/tasks/assignment-membership";
+import {
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+  lockAssignablePeople,
+} from "@/api/lib/tasks/assignment-membership";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 
@@ -315,7 +318,7 @@ const clearMemberObligationOwners = async ({
           ...new Set(owned.map((row) => row.workspaceId)),
         ].toSorted()) {
           // db-await-in-loop: validate held replacement memberships in matter order.
-          const members = await lockTaskAssignmentMembers({
+          const members = await lockAssignablePeople({
             tx,
             workspaceId,
             userIds: [reassignTo],
@@ -324,7 +327,7 @@ const clearMemberObligationOwners = async ({
             abortTransaction(
               new HandlerError({
                 status: 400,
-                message: "User is not a member of this workspace",
+                message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
               }),
             );
           }
@@ -449,7 +452,7 @@ const clearMemberTaskAssignments = async ({
     if (reassignTo) {
       for (const workspaceId of [...byWorkspace.keys()].toSorted()) {
         // db-await-in-loop: one held membership per affected matter, in deterministic order.
-        const members = await lockTaskAssignmentMembers({
+        const members = await lockAssignablePeople({
           tx,
           workspaceId,
           userIds: [reassignTo],
@@ -458,7 +461,7 @@ const clearMemberTaskAssignments = async ({
           abortTransaction(
             new HandlerError({
               status: 400,
-              message: "User is not a member of this workspace",
+              message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
             }),
           );
         }
@@ -1005,7 +1008,7 @@ export const clearMemberAssignments = async (
     abortTransaction(
       new HandlerError({
         status: 400,
-        message: "User is not a member of this workspace",
+        message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
       }),
     );
   }

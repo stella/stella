@@ -5486,6 +5486,35 @@ export const lockMatterCreationMembers = async ({
     .limit(userIds.length)
     .for("update");
 
+type HoldOrganizationMembersOptions = {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  userIds: readonly string[];
+};
+
+/**
+ * Keep these memberships from ending until the transaction commits, without
+ * blocking other writes that refer to them. Taken after the matter, before
+ * its own memberships, in the order removal locks them.
+ */
+export const holdOrganizationMembers = async ({
+  tx,
+  organizationId,
+  userIds,
+}: HoldOrganizationMembersOptions) =>
+  await tx
+    .select({ userId: member.userId })
+    .from(member)
+    .where(
+      and(
+        eq(member.organizationId, organizationId),
+        inArray(member.userId, [...userIds]),
+      ),
+    )
+    .orderBy(member.userId)
+    .limit(userIds.length)
+    .for("key share");
+
 /** Capture the value the next settings change will replace, including after a wait. */
 export const lockChatThreadSettings = async (
   tx: Transaction,

@@ -51,7 +51,8 @@ import {
   validateAgendaFields,
 } from "@/api/lib/tasks/agenda-fields";
 import {
-  lockTaskAssignmentMembers,
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+  lockAssignablePeople,
   writeTaskAssignments,
 } from "@/api/lib/tasks/assignment-membership";
 import {
@@ -367,32 +368,32 @@ export const createTaskEntityHandler = async function* ({
 
       const requestedAssigneeIds =
         body.assigneeIds === undefined ? [] : [...new Set(body.assigneeIds)];
-      const memberIdsToValidate = body.ownerUserId ? [body.ownerUserId] : [];
-      pushEach(memberIdsToValidate, requestedAssigneeIds);
-      const memberIdsToLoad = [...memberIdsToValidate];
-      if (!memberIdsToLoad.includes(userId)) {
-        memberIdsToLoad.push(userId);
+      const idsToValidate = body.ownerUserId ? [body.ownerUserId] : [];
+      pushEach(idsToValidate, requestedAssigneeIds);
+      const idsToLoad = [...idsToValidate];
+      if (!idsToLoad.includes(userId)) {
+        idsToLoad.push(userId);
       }
-      const workspaceMemberIds = await lockTaskAssignmentMembers({
+      const assignableIds = await lockAssignablePeople({
         tx,
         workspaceId,
-        userIds: memberIdsToLoad,
+        userIds: idsToLoad,
       });
-      if (memberIdsToValidate.some((id) => !workspaceMemberIds.has(id))) {
+      if (idsToValidate.some((id) => !assignableIds.has(id))) {
         return {
           ok: false as const,
           status: 400 as const,
-          message: "The owner and assignees must be workspace members",
+          message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
         };
       }
       const validAssigneeIds =
         body.assigneeIds === undefined &&
         !features.governedWorkflow &&
-        workspaceMemberIds.has(userId)
+        assignableIds.has(userId)
           ? [userId]
           : requestedAssigneeIds;
       const ownerUserId =
-        body.ownerUserId ?? (workspaceMemberIds.has(userId) ? userId : null);
+        body.ownerUserId ?? (assignableIds.has(userId) ? userId : null);
 
       if (body.listId) {
         const list = await tx.query.legalLists.findFirst({
