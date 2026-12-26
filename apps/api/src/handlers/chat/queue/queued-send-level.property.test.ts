@@ -222,7 +222,7 @@ const expectedOf = (
 
 test("a queued message runs in its place, at the highest level offered there within what it was accepted at, its chat's and the limit", async () => {
   await assertProperty(
-    "queued-send-level: highest offered within accepted, chat and limit",
+    "a queued message runs in its place, at the highest level offered there within what it was accepted at, its chat's and the limit",
     fc.asyncProperty(
       queuedArb,
       fc.constantFrom("stored", "stored-without-level"),
@@ -289,7 +289,7 @@ test("a queued message runs in its place, at the highest level offered there wit
 
 test("a queued message names nothing for its chat to store", async () => {
   await assertProperty(
-    "queued-send-level: stores no target",
+    "a queued message names nothing for its chat to store",
     fc.asyncProperty(targetArb, async (named) => {
       const body = queuedSendBody(
         {
@@ -316,7 +316,7 @@ test("a queued message names nothing for its chat to store", async () => {
 
 test("an edited message keeps the place it does not name again, and never runs above the level it was accepted at or any it was edited with", async () => {
   await assertProperty(
-    "queued-send-level: an edit raises no level",
+    "an edited message keeps the place it does not name again, and never runs above the level it was accepted at or any it was edited with",
     fc.asyncProperty(
       queuedArb,
       fc.array(queuedArb, { maxLength: 4 }),

@@ -39,6 +39,7 @@ import {
   DESKTOP_RUNNER_TIMING,
   parseDesktopRunnerFrame,
 } from "@stll/api-contract/desktop-runner";
+import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner-stored";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestState } from "@stll/test-state";
 
@@ -514,6 +515,13 @@ const threadStartSchema = v.object({
   runTargetSource: v.string(),
 });
 
+/** What the read of a thread says of the turn that runs in it. */
+const turnLevelSchema = v.object({
+  activeTurnApprovals: v.nullable(v.picklist(DESKTOP_RUNNER_APPROVAL_MODES)),
+  activeTurnId: v.nullable(v.string()),
+  runTarget: chatRunTargetSchema,
+});
+
 /** A send its turn answers: read to the end, and any refusal named at once. */
 const sendAnswered = async (member: Member, message: Send) => {
   const response = await send(member, message);
@@ -980,39 +988,47 @@ describe.skipIf(!runPostgresTests)(
 
     test("says the level a running turn was placed at, whatever its chat stores since", async () => {
       const member = await signInMember();
-      const raised = chatCloudRunTarget("full_auto");
-      const threadId = await seedThread(member, raised);
-      const messageId = createSafeId<"chatMessage">();
-      const turnId = createSafeId<"chatTurn">();
-      await rootDb.insert(chatMessages).values({
-        id: messageId,
-        userId: member.userId,
-        threadId,
-        role: "user",
-        content: toPersistedChatMessageContentV3({
-          data: [{ type: "text", content: "When does the lease end?" }],
-        }),
-      });
-      await rootDb.insert(chatTurns).values({
-        id: turnId,
-        organizationId: member.organizationId,
-        userId: member.userId,
-        threadId,
-        userMessageId: messageId,
-        placedApprovals: "ask",
-        status: "accepted",
-        leaseExpiresAt: sql`now() + interval '1 minute'`,
-      });
+      const computer = await connectComputer(member);
+      const threadId = await seedThread(member, CODEX);
+      const raised: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+      const readStart = async () => {
+        const response = await server.fetch(
+          new Request(`http://localhost/chat/threads/${threadId}/messages`, {
+            headers: { cookie: member.cookie },
+          }),
+        );
+        expect(response.status, await response.clone().text()).toBe(200);
+        return v.parse(turnLevelSchema, await response.json());
+      };
 
-      const response = await server.fetch(
-        new Request(`http://localhost/chat/threads/${threadId}/messages`, {
-          headers: { cookie: member.cookie },
+      await Promise.all([
+        sendAnswered(member, {
+          threadId,
+          text: "When does the lease end?",
+          runTarget: CODEX,
         }),
-      );
-      expect(response.status, await response.clone().text()).toBe(200);
-      expect(await response.json()).toMatchObject({
-        activeTurnApprovals: "ask",
-        activeTurnId: turnId,
+        (async () => {
+          await waitForExternalState({
+            description: "the turn runs",
+            timeoutMs: 30_000,
+            read: async () => (await readStart()).activeTurnId !== null,
+          });
+          await rootDb
+            .update(chatThreads)
+            .set(storedChatRunTarget(raised))
+            .where(eq(chatThreads.id, threadId));
+          expect(await readStart()).toMatchObject({
+            activeTurnApprovals: "ask",
+            runTarget: raised,
+          });
+          // The turn ends: only then is its thread indexed as it stands.
+          await computer.answerNextRun("The lease ends on 30 April 2027.");
+        })(),
+      ]);
+
+      expect(await readStart()).toEqual({
+        activeTurnApprovals: null,
+        activeTurnId: null,
         runTarget: raised,
       });
     });

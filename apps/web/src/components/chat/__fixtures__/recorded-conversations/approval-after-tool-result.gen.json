@@ -1,6 +1,7 @@
 {
   "initialPage": {
     "activeTurnId": null,
+    "activeTurnApprovals": null,
     "messages": [],
     "olderCursor": null,
     "writers": "owner",
@@ -68,6 +69,7 @@
           },
           "page": {
             "activeTurnId": "00000000-0000-7000-8000-000000000006",
+            "activeTurnApprovals": "ask",
             "messages": [
               {
                 "createdAt": "2026-01-01T00:00:10.000Z",
@@ -727,6 +729,7 @@
           },
           "page": {
             "activeTurnId": "00000000-0000-7000-8000-000000000006",
+            "activeTurnApprovals": "ask",
             "messages": [
               {
                 "createdAt": "2026-01-01T00:00:23.000Z",
@@ -1536,6 +1539,7 @@
           },
           "page": {
             "activeTurnId": null,
+            "activeTurnApprovals": null,
             "messages": [
               {
                 "createdAt": "2026-01-01T00:00:30.000Z",
