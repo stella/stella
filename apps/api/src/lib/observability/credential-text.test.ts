@@ -201,7 +201,7 @@ describe("credentials in ordinary output", () => {
       "\n",
     );
     assertProperty(
-      "output credential redaction is idempotent",
+      "redacting redacted text changes nothing",
       fc.property(fc.array(pieces, { maxLength: 8 }), (parts) => {
         const once = sanitizeOutputCredentials(parts.join(""));
         expect(sanitizeOutputCredentials(once)).toBe(once);
@@ -219,7 +219,7 @@ describe("credentials in ordinary output", () => {
       "\n",
     );
     assertProperty(
-      "a settled start holds no part of a later credential",
+      "a text's settled start reads the same whatever follows it",
       fc.property(
         fc.array(pieces, { minLength: 1, maxLength: 5 }),
         fc.nat(),
@@ -245,7 +245,7 @@ describe("credentials in ordinary output", () => {
       "sk-",
       "sk-a",
       "://a:",
-      "eyJhbGciOiJ.",
+      "eyJhbG.",
       "[0;",
       PRIVATE_KEY_HEADER,
       "authorization: ",

@@ -58,7 +58,7 @@ describe("a run's text in pieces", () => {
       "https://justice.cz",
     );
     assertProperty(
-      "run text in pieces is masked as a whole",
+      "reads as the whole text masked, however it was cut",
       fc.property(
         fc.array(pieces, { minLength: 1, maxLength: 4 }),
         fc.array(fc.nat(), { maxLength: 6 }),

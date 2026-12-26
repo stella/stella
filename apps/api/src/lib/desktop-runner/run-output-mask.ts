@@ -173,7 +173,8 @@ export const maskRunMessage = (
 ): MaskedRunMessage => {
   if (
     message.type === DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent &&
-    message.chunk.type === EventType.TOOL_CALL_ARGS &&
+    (message.chunk.type === EventType.TOOL_CALL_ARGS ||
+      message.chunk.type === EventType.TOOL_CALL_CHUNK) &&
     typeof message.chunk["delta"] === "string"
   ) {
     const delta = maskWholeArguments(message.chunk["delta"]);
@@ -184,23 +185,49 @@ export const maskRunMessage = (
   return v.parse(maskedMessageSchema, maskRunValue(message));
 };
 
-/** The text `chunk` belongs to: the ids a chat joins its pieces by. */
+/** The chunks that carry or end a text, by what the text is. */
+const TEXT_CHUNKS = [
+  {
+    text: "answer",
+    idField: "messageId",
+    types: [
+      EventType.TEXT_MESSAGE_CONTENT,
+      EventType.TEXT_MESSAGE_CHUNK,
+      EventType.TEXT_MESSAGE_END,
+    ],
+  },
+  {
+    text: "reasoning",
+    idField: "messageId",
+    types: [
+      EventType.REASONING_MESSAGE_CONTENT,
+      EventType.REASONING_MESSAGE_CHUNK,
+      EventType.REASONING_MESSAGE_END,
+    ],
+  },
+  {
+    text: "arguments",
+    idField: "toolCallId",
+    types: [
+      EventType.TOOL_CALL_ARGS,
+      EventType.TOOL_CALL_CHUNK,
+      EventType.TOOL_CALL_END,
+    ],
+  },
+] as const satisfies readonly {
+  text: string;
+  idField: string;
+  types: readonly EventType[];
+}[];
+
+/** The text `chunk` belongs to: the id a chat joins its pieces by. */
 const textKeyOf = (chunk: DesktopRunnerChunk): string | null => {
-  switch (chunk.type) {
-    case EventType.TEXT_MESSAGE_CONTENT:
-    case EventType.TEXT_MESSAGE_CHUNK:
-    case EventType.TEXT_MESSAGE_END:
-      return `text:${String(chunk["messageId"])}`;
-    case EventType.REASONING_MESSAGE_CONTENT:
-    case EventType.REASONING_MESSAGE_CHUNK:
-    case EventType.REASONING_MESSAGE_END:
-      return `reasoning:${String(chunk["messageId"])}`;
-    case EventType.TOOL_CALL_ARGS:
-    case EventType.TOOL_CALL_END:
-      return `arguments:${String(chunk["toolCallId"])}`;
-    default:
-      return null;
-  }
+  const carried = TEXT_CHUNKS.find(({ types }) =>
+    types.some((type) => type === chunk.type),
+  );
+  return carried === undefined
+    ? null
+    : `${carried.text}:${String(chunk[carried.idField])}`;
 };
 
 type TextPiece = { event: RunEvent; key: string; delta: string };
@@ -215,8 +242,7 @@ const textPieceOf = (message: SequencedRunMessage): TextPiece | null => {
   if (
     key === null ||
     typeof delta !== "string" ||
-    (message.chunk.type === EventType.TOOL_CALL_ARGS &&
-      isRecord(parsedJson(delta)))
+    (key.startsWith("arguments:") && isRecord(parsedJson(delta)))
   ) {
     return null;
   }
