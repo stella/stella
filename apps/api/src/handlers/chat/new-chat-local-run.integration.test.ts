@@ -2091,8 +2091,10 @@ describe("a direct send bound for an offline computer", () => {
           async (tx) =>
             await readChatQueueOnTx({ threadId, tx: testTransaction(tx) }),
         )
-      ).items.at(0)?.runTarget;
+      ).items.at(-1)?.runTarget;
     const lower = await chatRunningOn(CODEX);
+    // A chat's first message would give the chat its level.
+    await queueMessage(lower, CODEX);
     await queueMessage(lower, FULL_AUTO);
     expect(await shownTarget(lower)).toEqual(CODEX);
 
