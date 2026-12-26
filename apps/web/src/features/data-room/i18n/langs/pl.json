@@ -1,0 +1,14 @@
+{
+  "dataRoomImport": {
+    "archiveLimit": "Limit archiwum ZIP przed rozpakowaniem i po nim to {size} MB i {entries} wpisów. Rozpakuj archiwum i wybierz folder.",
+    "description": "Wybierz archiwum ZIP lub folder. Struktura folderów zostanie zachowana. Przed przesłaniem możesz porównać ścieżki plików ze spisem.",
+    "failed": "Nie udało się odczytać wybranych danych. Wybierz inny plik lub folder.",
+    "index": "Sprawdź spis (CSV, XLSX)",
+    "indexLimit": "Wybierz spis o rozmiarze do {size} MB, zawierający maksymalnie 10 000 wierszy danych.",
+    "matches": "Wiersze spisu pasujące do dokładnie jednego pliku: {matched} z {total}",
+    "repeated": "Powtórne odwołania do tego samego pliku",
+    "title": "Importuj data room",
+    "unlisted": "Pliki, których brakuje w spisie",
+    "unmatched": "Wiersze bez jednoznacznego dopasowania"
+  }
+}

@@ -27,7 +27,6 @@
       "generate": "Genera massime con l’AI",
       "invitation": "Con un account gratuito, l’AI prepara note di lavoro su questa decisione.",
       "noCurrentSection": "Non c’è alcuna sezione corrente a cui spostarsi.",
-      "topics": "Argomenti",
       "treatment": "Orientamenti successivi"
     },
     "analyzing": "Analisi in corso…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Sintesi",
+      "abstractAndTopics": "Sintesi e argomenti",
+      "aiWordsDetail": "Non sono parole del giudice, che non le ha approvate. Fa fede il testo della decisione.",
+      "aiWordsTitle": "Scritto dall’AI sulla base di questa decisione",
       "appealReviews": {
         "conflict": "Le prove sull’esito del riesame sono incomplete o in conflitto. L’esito del riesame richiede una verifica.",
         "overturned": "Riformata",
@@ -418,6 +420,8 @@
       "judges": "Giudici",
       "legalArea": "Materia",
       "legalSentence": "Massima",
+      "legalSentenceAbstractAndTopics": "Massima, sintesi e argomenti",
+      "legalSentenceAndAbstract": "Massima e sintesi",
       "metadataOmitted": "Voci omesse o abbreviate: {count, number}",
       "paragraphReference": "Paragrafo {number}",
       "popularName": "Nome comune",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Riferimento con citazione",
       "quoteWithCitation": "Citazione con riferimento",
       "textOnly": "Solo testo"
-    }
+    },
+    "textSize": "Dimensione del testo"
   },
   "publicTools": {
     "addSkill": "Aggiungi una skill",

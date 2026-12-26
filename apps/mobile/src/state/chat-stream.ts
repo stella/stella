@@ -24,6 +24,7 @@ import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
   type ChatLocalRunNotice,
   chatLocalRunNoticesOf,
+  isChatLocalRunSilent,
 } from "@stll/api-contract/chat-local-run-notice";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
@@ -287,6 +288,8 @@ export type StreamedAnswer = {
    * its latest state, as the stream restates it on the answer's metadata.
    */
   readonly localRunNotices: readonly ChatLocalRunNotice[];
+  /** The run's agent has not been heard from for a while. */
+  readonly localRunSilent: boolean;
   /** Why the run failed, once its error event said. */
   readonly failure?: AIErrorKind;
 };
@@ -298,6 +301,7 @@ export const EMPTY_ANSWER: StreamedAnswer = {
   contextNotice: null,
   localRunRequests: [],
   localRunNotices: [],
+  localRunSilent: false,
 };
 
 /** An ask-user call as a continuation carries it once answered. */
@@ -409,6 +413,7 @@ export const applyChatEvent = (
         return {
           ...answer,
           localRunNotices: chatLocalRunNoticesOf(event.metadata),
+          localRunSilent: isChatLocalRunSilent(event.metadata),
         };
       }
       return {
@@ -576,6 +581,9 @@ export const answerEntry = (
   drafts: [],
   contextNotice: answer.contextNotice,
   ...shownLocalRunNotices(answer.localRunNotices),
+  ...(answer.localRunSilent && answer.status === "streaming"
+    ? { localRunSilent: true }
+    : {}),
 });
 
 /**

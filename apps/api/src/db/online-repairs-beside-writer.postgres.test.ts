@@ -2778,6 +2778,11 @@ const SEEDS = {
     "chat_turns_interaction_values_check",
     `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, ordinal, status, assistant_message_id, interaction_type, interaction_tool_call_id) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 1, 'awaiting-user', '${ENTITY_ID}', 'approval', 'call')`,
   ),
+  chat_queued_messages_accepted_approvals_check: noRowSeed(
+    "chat_queued_messages",
+    "chat_queued_messages_accepted_approvals_check",
+    WAITED_QUEUED_MESSAGE,
+  ),
   chat_queued_messages_computer_wait_check: noRowSeed(
     "chat_queued_messages",
     "chat_queued_messages_computer_wait_check",
@@ -2793,6 +2798,11 @@ const SEEDS = {
     "chat_message_rewrites",
     "chat_message_rewrites_kept_for_check",
     `INSERT INTO chat_message_rewrites (id, rewrite_id, thread_id, message_id, fate, kind, kept_for, role, content, message_created_at) VALUES ('${ID}', '${ID_2}', '${ID_3}', '${ENTITY_ID}', 'replaced', 'edit', 'legal_hold', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb, now())`,
+  ),
+  chat_turns_placed_approvals_check: noRowSeed(
+    "chat_turns",
+    "chat_turns_placed_approvals_check",
+    HANDED_OVER_CHAT_TURN,
   ),
   chat_turns_status_values_check: noRowSeed(
     "chat_turns",

@@ -15,6 +15,7 @@ import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
+import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -262,7 +263,10 @@ test("single write-off refuses a status changed after its initial read", async (
   const events: AuditEvent[] = [];
   expect(await runSingle(id, events, safeDb)).toEqual({
     code: 409,
-    response: { message: "Time entry changed; reload and try again" },
+    response: {
+      code: VERSION_CONFLICT_ERROR_CODE,
+      message: "Time entry changed; reload and try again",
+    },
   });
   expect(changed).toBe(true);
   expect(await readEntry(id)).toMatchObject({

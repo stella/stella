@@ -42,13 +42,6 @@ import {
 } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import {
-  preserveHostTopMatter,
-  resolveDecisionBodyPayload,
-  selectedDecisionBodyPayload,
-  withDecisionBodyFulltext,
-  withResolvedDecisionBody,
-} from "@/api/handlers/case-law/decisions/body-payload";
-import {
   isCaseFileCursor,
   listCaseFileDocuments,
 } from "@/api/handlers/case-law/decisions/case-file";
@@ -75,6 +68,13 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import {
+  preserveHostTopMatter,
+  resolveDecisionBodyPayload,
+  selectedDecisionBodyPayload,
+  withDecisionBodyFulltext,
+  withResolvedDecisionBody,
+} from "@/api/lib/case-law/decision-body-payload";
 import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
@@ -616,7 +616,6 @@ const readHostDecisionBody = async ({
   let corpusPayloadUnavailable = astRead.unavailable || textRead.unavailable;
   const body = await resolveDecisionBodyPayload({
     ast: readerAst,
-    caseNumberType: decision.caseNumberType,
     textFields,
     unavailable: corpusPayloadUnavailable,
     readFulltext: () => textRead,
@@ -739,7 +738,6 @@ const resolveDecisionBodyBaseline = async ({
           : null;
         const collectionBody = await resolveDecisionBodyPayload({
           ast: usableAst,
-          caseNumberType: decision.caseNumberType,
           textFields,
           readFulltext: () => ({
             payload: collection.fulltext,
@@ -780,7 +778,6 @@ const resolveDecisionBodyBaseline = async ({
     selected: selectedBody,
     cleared: readerAst === null && documentAst === null && fulltext === null,
     unavailable: corpusPayloadUnavailable,
-    caseNumberType: decision.caseNumberType,
     textFields,
   });
   return {
@@ -840,7 +837,6 @@ const supplementCollectionBody = async (
   }
   const fallback = await resolveDecisionBodyPayload({
     ast: hasUsableAst(collection.documentAst) ? collection.documentAst : null,
-    caseNumberType: decision.caseNumberType,
     textFields,
     readFulltext: () => ({ payload: collection.fulltext, unavailable: false }),
   });

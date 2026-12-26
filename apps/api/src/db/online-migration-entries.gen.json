@@ -135,6 +135,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-chat-turn-placed-approvals-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-chat-turns-handed-over-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3185,6 +3190,11 @@
   },
   {
     "id": "repairs-chat-turn-ordinal-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-turn-placed-approvals-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
   },

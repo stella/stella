@@ -21,6 +21,7 @@
       "approveAll": "{count, plural, one {Aprovar # lançamento} other {Aprovar os # lançamentos} many {Aprovar os # lançamentos}}",
       "approveSelected": "Aprovar {count, plural, one {# registro selecionado} other {# registros selecionados} many {# registros selecionados}}",
       "billedTotal": "{duration} faturado",
+      "choiceLeft": "Os registros selecionados não estão mais nesta lista.",
       "empty": "Nada aguarda aprovação neste caso.",
       "emptyWeek": "Nada aguarda aprovação nesta semana. O tempo enviado aparece aqui.",
       "everyone": "Todos",
@@ -28,6 +29,7 @@
       "myTime": "Meu tempo",
       "pending": "{count, plural, one {# lançamento para aprovar} other {# lançamentos para aprovar} many {# lançamentos para aprovar}}",
       "refusals": {
+        "changed": "Este registro mudou. Confira e aprove novamente.",
         "invalidEntry": "Adicione uma descrição e confira a data do trabalho; depois aprove o registro.",
         "notApprover": "Somente o aprovador designado ou um administrador pode aprovar este registro.",
         "notFound": "Este registro não existe mais. Atualize a lista.",
@@ -39,6 +41,7 @@
       "returnComment": "Motivo da devolução",
       "returnCommentRequired": "Informe o motivo da devolução do registro de tempo.",
       "returnRefusals": {
+        "changed": "Este registro mudou. Confira e devolva novamente.",
         "invalidEntry": "Confira a data do trabalho do registro e depois devolva-o.",
         "notApprover": "Somente o aprovador designado ou um administrador pode devolver este registro.",
         "notFound": "Este registro não existe mais, então não pode ser devolvido. Atualize a lista.",
@@ -431,15 +434,19 @@
       "title": "Séries de numeração"
     },
     "quickEntry": {
+      "changed": "Este registro mudou. Confira e tente novamente.",
       "editWindowLimit": "É possível registrar tempo de até {days, plural, one {# dia} many {# dias} other {# dias}} atrás, a partir de {date}. Para datas anteriores, fale com um administrador.",
       "entrySaved": "Registro de tempo salvo",
       "expenseSaved": "Despesa salva",
       "expenseTitle": "Adicionar despesa",
       "futureDate": "Escolha hoje ou uma data anterior.",
+      "gone": "Este registro foi excluído ou movido para outro lugar. O que você digitou continua aqui para copiar.",
       "invalidDate": "Escolha uma data de trabalho válida.",
       "lockedThroughLimit": "O tempo está bloqueado até {date}, inclusive. Escolha uma data posterior.",
       "minimumUnit": "O tempo é arredondado para cima conforme a unidade mínima de faturamento.",
       "narrativeRequired": "Adicione uma descrição antes de salvar o tempo.",
+      "noLongerDraft": "Este registro não pode mais ser alterado. O que você digitou continua aqui para copiar.",
+      "notReadAgain": "Não foi possível ler o registro alterado. O que você digitou continua aqui. Salve novamente.",
       "outsideEditWindow": "Esta data está fora do prazo de edição. Peça a um administrador para fazer a alteração.",
       "periodLocked": "Este mês está bloqueado.",
       "positiveDurationRequired": "Insira uma duração maior que zero.",
@@ -448,6 +455,9 @@
       "recordedOutsideWindow": "Este registro tem mais de {days, plural, one {# dia} many {# dias} other {# dias}}, por isso você não pode alterá-lo nem movê-lo para outro dia. Peça a um administrador para fazer isso.",
       "saveAndAddExpense": "Salvar e adicionar despesa",
       "saveAndNew": "Salvar e adicionar outra entrada",
+      "storedNow": "Alterado nesse meio-tempo para: <bdi>{value}</bdi>",
+      "unopenedItem": "um item que você não pode abrir",
+      "useStored": "Usar este valor",
       "viewDay": "Ver dia"
     },
     "rates": {

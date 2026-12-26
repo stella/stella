@@ -189,7 +189,10 @@ const CHANGED = {
 
 /** Everything an edit may set, and everything it derives from what it read. */
 type GuardedColumn =
-  | Exclude<keyof UpdateTimeEntryHandlerProps["body"], "id">
+  | Exclude<
+      keyof UpdateTimeEntryHandlerProps["body"],
+      "id" | "expectedUpdatedAt"
+    >
   | "billedMinutes"
   | "currency"
   | "rateAtEntry"
@@ -326,6 +329,25 @@ describe("editing a time entry", () => {
     for (const secret of [NARRATIVE, "Lease", "Private"]) {
       expect(text).not.toContain(secret);
     }
+  });
+
+  test("an edit that names only the entry changes nothing, once its version is checked", async () => {
+    const id = await seedEntry();
+    const before = await stored(id);
+
+    const stale = await update({
+      id,
+      expectedUpdatedAt: "2020-01-01T00:00:00.000Z",
+    });
+    const result = await update({
+      id,
+      expectedUpdatedAt: before.updatedAt?.toISOString() ?? null,
+    });
+
+    expect(refusalOf(stale)).toMatchObject({ status: 409 });
+    expect(refusalOf(result)).toBeNull();
+    expect(await stored(id)).toEqual(before);
+    expect(await auditOf(id)).toEqual([]);
   });
 
   test("another day takes the rate of that day", async () => {

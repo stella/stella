@@ -5,8 +5,6 @@ import type { DecisionAnalysis } from "@stll/legal-ast/analysis";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { READER_ASIDE_RESIZE_SLOT } from "../../src/features/case-law/components/case-viewer/reader-aside-slots";
-import ar from "../../src/i18n/langs/ar.json" with { type: "json" };
-import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { E2E_API_ORIGIN } from "../helpers/api";
 import {
   DECISION_READER_BOOT_PATH,
@@ -186,9 +184,9 @@ const openDecision = async (page: Page) => {
   });
 };
 
-/** The floating row that holds the heading trail and the zoom triad. */
-const controlsBar = (page: Page) =>
-  page.locator('[data-slot="reader-breadcrumb"]').locator("..");
+/** The decision's text, which the notes column stands beside. */
+const documentColumn = (page: Page) =>
+  page.locator('[data-slot="reader-document-column"]');
 
 const notesColumn = (page: Page) =>
   page.locator("aside[data-reader-notes-column]");
@@ -235,13 +233,13 @@ const visibleNoteBoxes = async (page: Page): Promise<Box[]> =>
     });
 
 const WIDE_CASES = [
-  { locale: "en-US", dir: "ltr", messages: en, profileLocale: undefined },
-  { locale: "ar", dir: "rtl", messages: ar, profileLocale: "ar" },
+  { locale: "en-US", dir: "ltr", profileLocale: undefined },
+  { locale: "ar", dir: "rtl", profileLocale: "ar" },
 ] as const;
 
 const VIEWPORT_HEIGHT = 900;
 
-for (const { locale, dir, messages, profileLocale } of WIDE_CASES) {
+for (const { locale, dir, profileLocale } of WIDE_CASES) {
   test.describe(`decision reader margin at lg (${dir})`, () => {
     test.use({ locale, viewport: { width: 1440, height: VIEWPORT_HEIGHT } });
 
@@ -264,38 +262,18 @@ for (const { locale, dir, messages, profileLocale } of WIDE_CASES) {
       });
     }
 
-    test("no floating reader chrome covers the notes column", async ({
+    test("the notes and the section being read stand beside the text", async ({
       page,
     }) => {
       await openDecision(page);
       await expect(page.locator("html")).toHaveAttribute("dir", dir);
       const aside = notesColumn(page);
-      const firstTopic = aside.getByText(TOPICS[0], { exact: true });
-      await expect(firstTopic).toBeVisible();
       await expect(aside.locator("[data-margin-note]").first()).toBeAttached();
-
-      // At the top of the scroll the topics sit at the top of the margin.
-      const bar = controlsBar(page);
-      const topics = firstTopic.locator("xpath=ancestor::section[1]");
-      expect(intersects(await box(bar), await box(topics))).toBe(false);
-      expect(intersects(await box(bar), await box(aside))).toBe(false);
-
-      // The outline opens over the text the bar belongs to.
-      const contents = bar.getByRole("button", {
-        name: messages.statutes.outline,
-        exact: true,
-      });
-      await contents.click();
-      const popup = page
-        .locator('[data-slot="popover-positioner"]')
-        .filter({ has: page.locator("[data-contents-anchor]") });
-      await expect(popup).toBeVisible();
-      expect(intersects(await box(popup), await box(aside))).toBe(false);
-      await page.keyboard.press("Escape");
-      await expect(popup).toHaveCount(0);
+      const text = documentColumn(page);
+      expect(intersects(await box(text), await box(aside))).toBe(false);
 
       // Scrolled into the text, the margin's own section header shows and the
-      // notes beside the text keep clear of the bar.
+      // notes keep clear of the text.
       const frame = await box(
         page.locator(".reader-scroll", {
           has: page.locator('[data-slot="reader-document-column"]'),
@@ -312,22 +290,21 @@ for (const { locale, dir, messages, profileLocale } of WIDE_CASES) {
       // The header stays mounted at zero opacity until a heading has passed
       // the top, so its own visibility flag is what says it shows.
       await expect(currentSection).toHaveAttribute("aria-hidden", "false");
-      const barBox = await box(bar);
-      expect(intersects(barBox, await box(currentSection))).toBe(false);
-      expect(intersects(barBox, await box(aside))).toBe(false);
+      const textBox = await box(text);
+      expect(intersects(textBox, await box(currentSection))).toBe(false);
       const notes = await visibleNoteBoxes(page);
       expect(notes.length).toBeGreaterThan(0);
       for (const note of notes) {
-        expect(intersects(barBox, note)).toBe(false);
+        expect(intersects(textBox, note)).toBe(false);
       }
     });
 
-    test("the bar follows the notes column as it is resized", async ({
+    test("the text follows the notes column as it is resized", async ({
       page,
     }) => {
       await openDecision(page);
       const aside = notesColumn(page);
-      await expect(aside.getByText(TOPICS[0], { exact: true })).toBeVisible();
+      await expect(aside.locator("[data-margin-note]").first()).toBeAttached();
       const before = await box(aside);
       const handle = await box(
         aside.locator(`[data-slot="${READER_ASIDE_RESIZE_SLOT}"]`),
@@ -349,9 +326,9 @@ for (const { locale, dir, messages, profileLocale } of WIDE_CASES) {
       await expect
         .poll(async () => (await box(aside)).width)
         .toBeGreaterThan(before.width + 30);
-      expect(intersects(await box(controlsBar(page)), await box(aside))).toBe(
-        false,
-      );
+      expect(
+        intersects(await box(documentColumn(page)), await box(aside)),
+      ).toBe(false);
     });
   });
 }
@@ -359,23 +336,19 @@ for (const { locale, dir, messages, profileLocale } of WIDE_CASES) {
 test.describe("decision reader margin below lg", () => {
   test.use({ locale: "en-US", viewport: { width: 900, height: 900 } });
 
-  test("the bar keeps its own inset when no notes column is drawn", async ({
+  test("the top row names the section when no notes column is drawn", async ({
     page,
   }) => {
     await openDecision(page);
     await expect(notesColumn(page)).toBeHidden();
-    const bar = controlsBar(page);
-    await expect(bar).toBeVisible();
-    const inset = await bar.evaluate((element) => {
-      const layout = element.parentElement;
-      if (layout === null) {
-        throw new Error("Reader layout not found");
-      }
-      return (
-        element.getBoundingClientRect().left -
-        layout.getBoundingClientRect().left
-      );
-    });
-    expect(inset).toBeCloseTo(8, 0);
+    const section = page
+      .locator("header")
+      .first()
+      .locator('[data-slot="header-current-section"]');
+    await expect(section).toHaveCount(0);
+    const text = await box(documentColumn(page));
+    await page.mouse.move(text.x + text.width / 2, 450);
+    await page.mouse.wheel(0, 1800);
+    await expect(section).toContainText("Podmínky řízení");
   });
 });

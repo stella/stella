@@ -36,6 +36,23 @@ export const ReaderAiLabel = ({
 };
 
 /**
+ * The mark on what a model wrote about the open decision, at the decision's
+ * head: its card first says what the words are worth, then carries the
+ * official disclosure.
+ */
+export const DecisionAiLabel = ({ label }: { label: ReactNode }) => {
+  const messages = useReaderMessages();
+  return (
+    <AiLabel
+      disclosure={messages[AI_DISCLOSURES.caseLaw.messageKey]}
+      explanation={messages["caseLaw.viewer.aiWordsDetail"]}
+      label={label}
+      title={messages["caseLaw.viewer.aiWordsTitle"]}
+    />
+  );
+};
+
+/**
  * The same mark on a host's own surface outside the shared reader (the
  * desktop app's billing drafts): the surface names its context and the
  * window's language, and the sentence comes from the shared host catalogue,

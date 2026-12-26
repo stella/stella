@@ -609,7 +609,7 @@
       "accountDeletionOtpExpired": "Platnosť overovacieho kódu vypršala. Vyžiadajte si nový kód.",
       "accountDeletionOtpInvalid": "Neplatný overovací kód.",
       "accountDeletionSoleOwner": "Pred odstránením účtu preveďte vlastníctvo organizácií, ktorých ste jediným vlastníkom, alebo ich odstráňte.",
-      "accountDeletionTaskReassignmentInvalid": "Skontrolujte každé preradenie aktívnej úlohy. Každý nový riešiteľ musí byť iným členom spisu, ktorý ešte nie je priradený k úlohe.",
+      "accountDeletionTaskReassignmentInvalid": "Skontrolujte preradenie každej aktívnej úlohy. Každý nový riešiteľ musí byť niekto iný, kto môže otvoriť spis úlohy a ešte nie je priradený k úlohe.",
       "accountDeletionTaskReassignmentLimitExceeded": "Je potrebné preradiť príliš veľa aktívnych úloh. Pred odstránením účtu niektoré úlohy dokončite alebo preraďte.",
       "agentRunAnonymizedRefusal": "Agent číta vaše dokumenty tak, ako sú, takže správu preň nemožno anonymizovať. Odošlite ju bez anonymizácie.",
       "aiConfigDecisionInvalid": "Konfigurácia rozhodovacieho modelu je neplatná. Skontrolujte poskytovateľa a model.",

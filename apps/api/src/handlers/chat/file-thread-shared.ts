@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
 import type { ChatContextEstimate } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner-stored";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -99,6 +100,8 @@ type ThreadMetadata = {
 export type FileThreadMessagePage = {
   /** See `ChatMessagePage.activeTurnId`. */
   activeTurnId: SafeId<"chatTurn"> | null;
+  /** See `ChatMessagePage.activeTurnApprovals`. */
+  activeTurnApprovals: DesktopRunnerApprovalMode | null;
   attachedFiles: ChatThreadAttachedFiles;
   messages: ClientMessage[];
   olderCursor: string | null;
@@ -118,6 +121,7 @@ export const emptyMessagePage = (
   webSearchAvailable: boolean,
 ): FileThreadMessagePage => ({
   activeTurnId: null,
+  activeTurnApprovals: null,
   attachedFiles: EMPTY_CHAT_THREAD_ATTACHED_FILES,
   messages: [],
   olderCursor: null,
@@ -282,6 +286,7 @@ export const loadResolvedThreadMessagePage = async ({
 
   return {
     activeTurnId: page.activeTurnId,
+    activeTurnApprovals: page.activeTurnApprovals,
     attachedFiles,
     messages: callerVisibleMessages({
       authorship,

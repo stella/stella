@@ -156,6 +156,7 @@ test("headnote citations are paragraph chips drawn by the owner", () => {
   } satisfies DecisionAnalysis;
   const { container } = mount(
     <AiHeadnotes
+      placement="lead"
       analysis={analysis}
       blocks={blocks}
       language="en"

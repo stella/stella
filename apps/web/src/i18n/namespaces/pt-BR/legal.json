@@ -27,7 +27,6 @@
       "generate": "Gerar ementas com IA",
       "invitation": "Com uma conta gratuita, a IA prepara notas de trabalho sobre esta decisão.",
       "noCurrentSection": "Não há uma seção atual para a qual ir.",
-      "topics": "Temas",
       "treatment": "Tratamento posterior"
     },
     "analyzing": "Analisando…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Resumo",
+      "abstractAndTopics": "Resumo e temas",
+      "aiWordsDetail": "Estas não são palavras do tribunal, e o tribunal não as aprovou. O que vale é o texto da decisão.",
+      "aiWordsTitle": "Escrito por IA com base nesta decisão",
       "appealReviews": {
         "conflict": "As informações sobre a revisão estão incompletas ou são contraditórias. O resultado precisa ser verificado.",
         "overturned": "Anulada ou reformada",
@@ -418,6 +420,8 @@
       "judges": "Juízes",
       "legalArea": "Área jurídica",
       "legalSentence": "Tese jurídica",
+      "legalSentenceAbstractAndTopics": "Tese jurídica, resumo e temas",
+      "legalSentenceAndAbstract": "Tese jurídica e resumo",
       "metadataOmitted": "Itens omitidos ou abreviados: {count, number}",
       "paragraphReference": "Parágrafo {number}",
       "popularName": "Nome popular",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Referência com citação",
       "quoteWithCitation": "Citação com referência",
       "textOnly": "Somente texto"
-    }
+    },
+    "textSize": "Tamanho do texto"
   },
   "publicTools": {
     "addSkill": "Adicionar uma habilidade",

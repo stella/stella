@@ -45,7 +45,6 @@ import {
 
 import { workspaces } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
-import { resolvedDecisionBodyOf } from "@/api/handlers/case-law/decisions/body-payload";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import {
   caseLawCompletenessReasonSentence,
@@ -81,6 +80,7 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
+import { resolvedDecisionBodyOf } from "@/api/lib/case-law/decision-body-payload";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import {
@@ -1166,8 +1166,8 @@ const readMatterDetail = async ({
       },
     ];
   });
-  // Workspace members are the users save_task can assign, so surface their ids
-  // and names here for discoverability. Bounded by readWorkspaceMembersHandler's
+  // The matter's team, the likeliest assignees for save_task, which also takes
+  // anyone else who can open the matter by ID or email. Bounded by readWorkspaceMembersHandler's
   // LIMITS.workspaceMembersCount cap.
   const memberCards = members.flatMap((member) =>
     member.user === null
@@ -2618,7 +2618,6 @@ const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
     resolved?.projection ??
     decisionBodyContent({
       ast,
-      caseNumberType: read.caseNumberType,
       fulltext: read.fulltext,
       textFields: read.textFields,
     });

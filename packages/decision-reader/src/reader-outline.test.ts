@@ -3,11 +3,13 @@ import { fileURLToPath } from "node:url";
 
 import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
 import { IMAGE_PLACEHOLDER, OBJECT_SIGN } from "@stll/legal-ast/inline";
+import type { Inline } from "@stll/legal-ast/inline";
 import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { READER_BREADCRUMB_CLEARANCE } from "./reader-landing";
 import type { AnchorScrollContainer } from "./reader-outline";
 import {
+  decisionOutlineFromBlocks,
   headingCase,
   jumpToAnchor,
   outlineFromHeadings,
@@ -566,4 +568,75 @@ test("outline marks only known gaps with an ellipsis and leaves other signs inta
   expect(
     outlineFromHeadings([gapHeading, imageHeading]).map(({ label }) => label),
   ).toEqual(["§ 1 […]", `§ 2 ${OBJECT_SIGN}`]);
+});
+
+describe("the titles a decision prints as paragraphs", () => {
+  const bold = (text: string): Inline => ({
+    type: "bold",
+    children: inlineText(text),
+  });
+  const italic = (text: string): Inline => ({
+    type: "italic",
+    children: inlineText(text),
+  });
+  const printed = (
+    anchorId: string,
+    inlines: Inline[],
+    number?: number,
+  ): Block => ({
+    type: "paragraph",
+    id: anchorId,
+    anchorId,
+    inlines,
+    plainText: "",
+    ...(number === undefined ? {} : { number }),
+  });
+  const reasons = heading({
+    anchorId: "reasons",
+    level: 2,
+    lines: ["Reasons"],
+  });
+  const labels = (printedBlocks: Block[]) =>
+    decisionOutlineFromBlocks(printedBlocks).map(({ label, level }) => [
+      label,
+      level,
+    ]);
+
+  test("an enumerated title nests under the heading it stands below", () => {
+    expect(
+      labels([
+        heading({ anchorId: "title", level: 1, lines: ["Judgment"] }),
+        reasons,
+        printed("one", [bold("I. Course of the proceedings")]),
+        printed("two", [
+          bold("II. Merits"),
+          ...inlineText(" "),
+          ...inlineText("a) "),
+          italic("Applicable law"),
+        ]),
+        printed("sub", [...inlineText("2.1"), italic(" The applicant")]),
+      ]),
+    ).toEqual([
+      ["Judgment", 0],
+      ["Reasons", 1],
+      ["I. Course of the proceedings", 2],
+      ["II. Merits", 2],
+      ["2.1 The applicant", 3],
+    ]);
+  });
+
+  test("a verdict, a numbered paragraph, a case number and a dated line are not titles", () => {
+    expect(
+      labels([
+        reasons,
+        printed("verdict", [bold("I. The judgment is set aside.")]),
+        printed("plain", inlineText("II. The appeal in its remaining part")),
+        printed("numbered", [bold("3. The applicant")], 3),
+        printed("case-number", [bold("99 Cdo 1/2025-10")]),
+        printed("dated", [bold("V Košiciach 23. apríla 2026")]),
+        printed("date", [bold("23. April 2026")]),
+        printed("long", [bold(`I. ${"Long title ".repeat(20)}end`)]),
+      ]),
+    ).toEqual([["Reasons", 0]]);
+  });
 });

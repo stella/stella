@@ -6,19 +6,19 @@ import {
   decisionSupplementDiagnostic,
   topMatterBlocks,
 } from "@stll/decision-reader/reader-text-pieces.logic";
-import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import type { TopMatterSource } from "@stll/decision-reader/reader-text-pieces.logic";
+import { printedCaseNumber } from "@stll/legal-ast/case-law-reader";
+import { withUniqueBlockIdentities } from "@stll/legal-ast/document-ast";
+import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 
 /** Stored, fetched and development payloads use the same rendered-body test. */
 export const resolveDecisionBodyPayload = async ({
   ast,
-  caseNumberType,
   textFields,
   readFulltext,
   unavailable = false,
 }: {
   ast: DocumentAst | null;
-  caseNumberType: DecisionPrimaryReferenceType;
   textFields: ReadDecisionTextFields;
   readFulltext: () =>
     | { payload: string | null; unavailable: boolean }
@@ -27,7 +27,6 @@ export const resolveDecisionBodyPayload = async ({
 }) => {
   const projection = decisionBodyContent({
     ast,
-    caseNumberType,
     textFields,
     fulltext: null,
   });
@@ -101,13 +100,11 @@ export const selectedDecisionBodyPayload = async ({
   selected,
   cleared,
   unavailable,
-  caseNumberType,
   textFields,
 }: {
   selected: ResolvedBody;
   cleared: boolean;
   unavailable: boolean;
-  caseNumberType: DecisionPrimaryReferenceType;
   textFields: ReadDecisionTextFields;
 }): Promise<ResolvedBody> => {
   if (!cleared) {
@@ -118,38 +115,76 @@ export const selectedDecisionBodyPayload = async ({
   }
   return await resolveDecisionBodyPayload({
     ast: null,
-    caseNumberType,
     textFields,
     readFulltext: () => ({ payload: null, unavailable }),
   });
 };
 
-/** A collection addition either keeps every identity or returns the exact host baseline. */
+/** Two case number lines with the same words under the same anchor. */
+const repeatsCaseNumberLine = (line: Block, block: Block): boolean =>
+  line.anchorId === block.anchorId &&
+  printedCaseNumber(line) !== null &&
+  printedCaseNumber(line) === printedCaseNumber(block);
+
+/**
+ * The host's document with the collection's judgment below it. The host keeps
+ * every identity; a collection block that shares one gets its own, so a shared
+ * anchor never costs the judgment.
+ */
 export const preserveHostTopMatter = (
   host: ResolvedBody,
   fallback: ResolvedBody,
 ): ResolvedBody => {
-  const topMatter = {
-    legalSentence:
-      host.projection.topMatter.legalSentence ??
-      fallback.projection.topMatter.legalSentence,
-    abstract:
-      host.projection.topMatter.abstract ??
-      fallback.projection.topMatter.abstract,
+  const { legalSentence, abstract } = host.projection.topMatter;
+  const hostBlocks = host.ast?.blocks ?? host.projection.visibleBlocks;
+  const chosen = {
+    legalSentence: legalSentence ?? fallback.projection.topMatter.legalSentence,
+    abstract: abstract ?? fallback.projection.topMatter.abstract,
     liftedBlockIds: new Set<string>(),
   };
-  const hostBlocks = host.ast?.blocks ?? host.projection.visibleBlocks;
-  const extraTopMatter = topMatterBlocks(topMatter).filter(
-    (block) => !hostBlocks.includes(block),
+  // The collection's copy of a case number line the host already prints goes;
+  // a line with other words or another anchor is the publisher's own text.
+  const added = {
+    topMatter: topMatterBlocks(chosen).filter(
+      (block) => !hostBlocks.includes(block),
+    ),
+    body: fallback.projection.bodyBlocks.filter(
+      (block) =>
+        !host.projection.visibleBlocks.some((line) =>
+          repeatsCaseNumberLine(line, block),
+        ),
+    ),
+  };
+  const addedBlocks = [...added.topMatter, ...added.body];
+  // The host comes first, so it is never the one to give up an identity.
+  const identities = withUniqueBlockIdentities(
+    [...hostBlocks, ...addedBlocks].map(({ anchorId, id }) => ({
+      anchorId,
+      id,
+    })),
+  ).slice(hostBlocks.length);
+  const identityOf = new Map<Block, (typeof identities)[number] | undefined>(
+    addedBlocks.map((block, index) => [block, identities.at(index)]),
   );
+  const keyed = <T extends Block>(block: T): T => ({
+    ...block,
+    ...identityOf.get(block),
+  });
+  const keyedSource = (source: TopMatterSource | null) =>
+    source?.type === "blocks"
+      ? { ...source, blocks: source.blocks.map(keyed) }
+      : source;
+  const topMatter = {
+    legalSentence: keyedSource(chosen.legalSentence),
+    abstract: keyedSource(chosen.abstract),
+    liftedBlockIds: new Set<string>(),
+  };
   topMatter.liftedBlockIds = new Set(
     topMatterBlocks(topMatter).map(({ id }) => id),
   );
-  const blocks = [
-    ...extraTopMatter,
-    ...hostBlocks,
-    ...fallback.projection.bodyBlocks,
-  ];
+  const extraTopMatter = added.topMatter.map(keyed);
+  const bodyBlocks = added.body.map(keyed);
+  const blocks = [...extraTopMatter, ...hostBlocks, ...bodyBlocks];
   const template = fallback.ast ?? host.ast;
   const ast = template === null ? null : { ...template, blocks };
   const projection = decisionBodyWithFulltext(
@@ -159,9 +194,9 @@ export const preserveHostTopMatter = (
       visibleBlocks: [
         ...extraTopMatter,
         ...host.projection.visibleBlocks,
-        ...fallback.projection.bodyBlocks,
+        ...bodyBlocks,
       ],
-      bodyBlocks: fallback.projection.bodyBlocks,
+      bodyBlocks: [...host.projection.bodyBlocks, ...bodyBlocks],
       reservedBlocks: blocks,
     },
     fallback.fulltext,

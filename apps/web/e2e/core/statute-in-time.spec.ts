@@ -101,12 +101,12 @@ test(
     await expect(page.getByText(SECTION_2_CURRENT)).toBeVisible(ready);
     await expect(page.getByText(SECTION_3_TEXT)).toBeVisible(ready);
 
-    // Open section 2 via the Contents outline.
+    // Open section 2 from its tick beside the text.
     await page
-      .getByRole("button", { name: /^Contents/u })
+      .getByRole("group", { name: "Contents" })
+      .getByRole("button", { name: /^§ 2(?!\d)/u })
       .first()
       .click(ready);
-    await page.locator('[data-contents-anchor="par_2"]').click(ready);
     await expect(page.locator('[data-anchor="par_2"]')).toBeInViewport(ready);
 
     // Switch to the 2021 consolidation through the version menu (not the date picker or Compare button).

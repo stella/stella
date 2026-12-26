@@ -8,8 +8,8 @@ const listTaskPeople = createSafeHandler(
     effect: "unverified",
     contract: "patch",
     description:
-      "List the people a task comment in this matter can name: everyone who " +
-      "can open the matter, each with user id, name, email and image, " +
+      "List the people a task in this matter can go to and its comments can " +
+      "name: everyone who can open the matter, each with user id, name, email and image, " +
       "ordered by name. An external collaborator gets only the matter's " +
       "assigned members.",
     permissions: { comment: ["create"] },

@@ -1,7 +1,9 @@
 import type { ExactRequestBody } from "@stll/api-client";
+import { BILLING_STATUS } from "@stll/api-contract";
 import {
   parsePolishedTimeEntryNarrativeResponse,
   parseTimeApprovalBatch,
+  parseTimeEntry,
   parseTimeEntryDeleteResponse,
   parseTimeEntryIdResponse,
   parseTimeEntryListPage,
@@ -28,6 +30,7 @@ const timeEntryResponseParsers = {
   decideSuggestion: parseTimeEntrySuggestionDecision,
   delete: parseTimeEntryDeleteResponse,
   list: parseTimeEntryListPage,
+  one: parseTimeEntry,
   polishNarrative: parsePolishedTimeEntryNarrativeResponse,
   return: parseTimeReturnBatch,
   suggestions: parseTimeEntrySuggestionsResponse,
@@ -100,6 +103,26 @@ export const fetchTimeEntries = async ({
       rateAtEntry: entry.rateAtEntry === null ? null : cents(entry.rateAtEntry),
     })),
   };
+};
+
+type FetchTimeEntryOptions = {
+  id: string;
+  signal: AbortSignal;
+  workspaceId: string;
+};
+
+/** One entry of a matter; null once the matter has no such entry to show. */
+export const fetchTimeEntry = async ({
+  id,
+  signal,
+  workspaceId,
+}: FetchTimeEntryOptions) => {
+  const response = await timeEntriesRoute(workspaceId)({ id }).get({
+    fetch: { signal },
+  });
+  return response.error?.status === 404
+    ? null
+    : parseTimeEntryResponse(response, timeEntryResponseParsers.one);
 };
 
 type FetchTimeEntrySummaryOptions = {
@@ -188,11 +211,24 @@ export const updateTimeEntry: TimeEntryWrite<
   );
 };
 
-/** Deletes an entry; one that is already gone counts as deleted. */
-export const deleteTimeEntry = async (workspaceId: string, id: string) =>
+/** An entry as the person saw it; a write on it is refused if it changed. */
+export type SeenTimeEntry = { id: string; updatedAt: string | null };
+
+/**
+ * Deletes a draft. One that is already gone counts as deleted; one submitted
+ * or approved meanwhile is refused, never written off.
+ */
+export const deleteTimeEntry = async (
+  workspaceId: string,
+  { id, updatedAt }: SeenTimeEntry,
+) =>
   await deletedOrGone("time_entry_not_found", async () =>
     parseTimeEntryResponse(
-      await timeEntriesRoute(workspaceId).delete({ id }),
+      await timeEntriesRoute(workspaceId).delete({
+        id,
+        expectedUpdatedAt: updatedAt,
+        expectedStatus: BILLING_STATUS.DRAFT,
+      }),
       timeEntryResponseParsers.delete,
     ),
   );
@@ -233,13 +269,18 @@ export const polishTimeEntryNarrative = async ({
     timeEntryResponseParsers.polishNarrative,
   );
 
+const reviewedEntries = (entries: readonly SeenTimeEntry[]) => ({
+  ids: entries.map(({ id }) => id),
+  expectedVersions: entries.map(({ id, updatedAt }) => ({ id, updatedAt })),
+});
+
 /** Approves entries across the organization's matters in one call. */
-export const approveTimeEntries = async (ids: readonly string[]) =>
+export const approveTimeEntries = async (entries: readonly SeenTimeEntry[]) =>
   await invokeCapability(
     "time-entries.approval-queue.approve",
     async (request) => {
       const response = await api["time-entries"].approve.post(
-        { ids: [...ids] },
+        reviewedEntries(entries),
         request,
       );
       if (response.error) {
@@ -252,16 +293,16 @@ export const approveTimeEntries = async (ids: readonly string[]) =>
 /** Returns entries to their owners with one comment in one call. */
 export const returnTimeEntries = async ({
   comment,
-  ids,
+  entries,
 }: {
   comment: string;
-  ids: readonly string[];
+  entries: readonly SeenTimeEntry[];
 }) =>
   await invokeCapability(
     "time-entries.approval-queue.return",
     async (request) => {
       const response = await api["time-entries"]["approval-queue"].return.post(
-        { comment, ids: [...ids] },
+        { comment, ...reviewedEntries(entries) },
         request,
       );
       if (response.error) {

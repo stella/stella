@@ -13,11 +13,11 @@ import {
 } from "@stll/legal-atlas/reference-blob";
 
 import { wrappedParagraphRuns } from "./decision-text.logic";
-import type { ReaderTextDecision } from "./reader-text-pieces.logic";
 import {
   projectDecisionReferenceCoordinates,
   REFERENCE_READER_COORDINATE_REVISION,
 } from "./reference-blob-coordinates.logic";
+import type { ReferenceReaderInput } from "./reference-blob-projection.logic";
 import { projectReferenceReaderPieces } from "./reference-blob-projection.logic";
 
 const ast = (): DocumentAst => ({
@@ -63,7 +63,7 @@ const ast = (): DocumentAst => ({
   ],
 });
 const absent = { type: "absent", reason: "not_published" } as const;
-const decision = (): ReaderTextDecision => ({
+const decision = (): ReferenceReaderInput => ({
   documentAst: ast(),
   caseNumberType: "case-number",
   fulltext: null,
@@ -75,7 +75,7 @@ const decision = (): ReaderTextDecision => ({
   },
 });
 const displayOf = (
-  value: ReaderTextDecision = decision(),
+  value: ReferenceReaderInput = decision(),
   decisionDate: string | null = "2026-01-01",
 ) => {
   const result = projectDecisionReferenceCoordinates({

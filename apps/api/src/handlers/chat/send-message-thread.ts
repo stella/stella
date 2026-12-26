@@ -39,7 +39,11 @@ import { shouldRefreshEmptyThreadTitle } from "@/api/lib/ai-generation/thread-ti
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { chatRunTargetOf, hasStoredRunTarget } from "@/api/lib/chat/run-target";
+import {
+  chatRunTargetOf,
+  type ContinuedTurn,
+  hasStoredRunTarget,
+} from "@/api/lib/chat/run-target";
 import {
   CHAT_THREAD_RUN_TARGETS,
   type ChatThreadWriteAccess,
@@ -51,6 +55,7 @@ import {
   EMPTY_CHAT_THREAD_NAMES_READ,
   readChatThreadNames,
 } from "@/api/lib/chat/thread-names";
+import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR, pgErrorFields } from "@/api/lib/pg-error";
@@ -80,6 +85,8 @@ type ReadThreadValidationStateProps = {
 };
 
 type ThreadValidationState = {
+  /** The turn of the send's message that has not ended, if there is one. */
+  activeTurn: ContinuedTurn | null;
   /**
    * The skill the send runs with, decided by `resolveSendThreadFields`: a
    * thread that holds a message keeps its stored skill (an ordinary-chat null
@@ -172,7 +179,26 @@ export const readThreadValidationState = async ({
           values: thread.messages,
           caseLawDb,
         });
+        // A turn's row commits with its message, so a new message has none.
+        const activeTurn =
+          thread.messages.length === 0
+            ? undefined
+            : await tx.query.chatTurns.findFirst({
+                where: {
+                  threadId: { eq: threadId },
+                  status: { in: [...ACTIVE_CHAT_TURN_STATUSES] },
+                  OR: [
+                    { userMessageId: { eq: messageId } },
+                    { assistantMessageId: { eq: messageId } },
+                  ],
+                },
+                columns: { placedApprovals: true },
+              });
         return {
+          activeTurn:
+            activeTurn === undefined
+              ? null
+              : { placed: activeTurn.placedApprovals },
           hasMessages: thread.hasMessages,
           thread: {
             ...thread,
@@ -189,6 +215,7 @@ export const readThreadValidationState = async ({
     // carries never changes.
     if (read === null) {
       return Result.ok({
+        activeTurn: null,
         activeSkill:
           resolveSendThreadSkill({
             activeSkill: initialActiveSkill,
@@ -203,7 +230,7 @@ export const readThreadValidationState = async ({
         writeAccess: OWN_PRIVATE_THREAD,
       });
     }
-    const { hasMessages, thread, threadNames } = read;
+    const { activeTurn, hasMessages, thread, threadNames } = read;
     const writeAccess = yield* chatThreadWriterOf(
       { ...thread, ownerUserId: thread.userId },
       userId,
@@ -231,6 +258,7 @@ export const readThreadValidationState = async ({
     });
     const runTarget = chatRunTargetOf(thread);
     return Result.ok({
+      activeTurn,
       activeSkill: activeSkill ?? undefined,
       modelSelection: {
         chatModel: thread.chatModel,

@@ -38,6 +38,7 @@ import type {
   ChatThreadAuthorship,
   ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
+import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner";
 import {
   knownUnscannedContentReasons,
   type UnscannedContentReason,
@@ -160,6 +161,11 @@ const messagesPageSchema = v.object({
     chatTurnSteeringSchema,
     CHAT_TURN_STEERING.notSteerable,
   ),
+  /** The level that turn runs at; unsaid, an answer goes by its thread. */
+  activeTurnApprovals: v.optional(
+    v.nullable(v.picklist(DESKTOP_RUNNER_APPROVAL_MODES)),
+    null,
+  ),
   usedAnonymization: v.optional(v.boolean(), false),
   /** Where the thread's turns run, read where a paused one is answered. */
   runTarget: v.optional(v.unknown()),
@@ -225,6 +231,8 @@ export type ChatEntry = {
    * to say, each notice in its latest state; absent when nothing.
    */
   readonly localRunNotices?: readonly ChatLocalRunNotice[];
+  /** The run's agent is silent; only on an answer still arriving. */
+  readonly localRunSilent?: true;
   /**
    * Who wrote the message, in a shared thread: its sender, or for an answer
    * whom it answered. Absent in a private thread, and on a message the page
@@ -537,6 +545,7 @@ const toPage = (
   pendingInput: pendingInputOf({
     message: page.messages.at(-1),
     runTarget: page.runTarget,
+    turnApprovals: page.activeTurnApprovals,
   }),
   retry: retryOf(page.messages),
 });

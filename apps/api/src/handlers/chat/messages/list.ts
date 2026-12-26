@@ -576,6 +576,7 @@ const getMessages = createSafeRootHandler(
           activeSkill: null,
           authorship: { type: "owner" } as const,
           activeTurnId: null,
+          activeTurnApprovals: null,
           activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
           attachedFiles: EMPTY_CHAT_THREAD_ATTACHED_FILES,
           forkProvenance: { type: "none" } as const,
@@ -705,6 +706,9 @@ const getMessages = createSafeRootHandler(
       access,
       activeSkill: thread.activeSkill,
       activeTurnId: page.activeTurnId,
+      /** The level the active turn runs at, whatever the thread stores since;
+       *  null when none is active. */
+      activeTurnApprovals: readerView ? null : page.activeTurnApprovals,
       /** Whether the active turn takes a message mid-turn (`ChatTurnSteering`). */
       activeTurnSteering,
       attachedFiles,

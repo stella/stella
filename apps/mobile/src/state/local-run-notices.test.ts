@@ -172,3 +172,36 @@ describe("what the run on the person's computer said about itself", () => {
     ).toEqual(["localRun.notices.configWarning"]);
   });
 });
+
+describe("an agent that went silent", () => {
+  const silence = (localRunSilence: "silent" | null) => {
+    const start = restated(warning);
+    return { ...start, metadata: { ...start.metadata, localRunSilence } };
+  };
+
+  test("reads as silent until the stream says otherwise, beside the notices and without touching the text", () => {
+    const silent = reduce([...answering, silence("silent")]);
+    expect(answerEntry(silent, CREATED_AT)).toMatchObject({
+      localRunSilent: true,
+      localRunNotices: [warning],
+      text: "Done.",
+    });
+    expect(silent.parts).toEqual(reduce(answering).parts);
+    const heard = reduce([...answering, silence("silent"), silence(null)]);
+    expect(answerEntry(heard, CREATED_AT).localRunSilent).toBeUndefined();
+  });
+
+  test("no answer that ended reads as silent, though nobody said it was over", () => {
+    const silent = reduce([...answering, silence("silent")]);
+    for (const status of [
+      "finished",
+      "stopped",
+      "failed",
+      "needs-input",
+    ] as const) {
+      expect(
+        answerEntry({ ...silent, status }, CREATED_AT).localRunSilent,
+      ).toBeUndefined();
+    }
+  });
+});
