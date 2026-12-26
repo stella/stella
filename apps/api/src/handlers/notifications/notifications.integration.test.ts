@@ -1,7 +1,9 @@
 import { panic, Result } from "better-result";
 import {
   afterAll,
+  afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   setDefaultTimeout,
@@ -156,7 +158,10 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
+});
 
+// Every test starts from these four rows alone, whatever ran before it.
+beforeEach(async () => {
   unreadA1 = await seedNotification({
     userId: ids.userA1,
     organizationId: ids.orgA,
@@ -185,16 +190,14 @@ beforeAll(async () => {
   });
 });
 
+afterEach(async () => {
+  await testDb
+    .delete(notifications)
+    .where(inArray(notifications.id, seeded.splice(0)));
+});
+
 afterAll(async () => {
-  try {
-    if (seeded.length > 0) {
-      await testDb
-        .delete(notifications)
-        .where(inArray(notifications.id, seeded));
-    }
-  } finally {
-    await releaseRlsFixture();
-  }
+  await releaseRlsFixture();
 });
 
 describe("notification list scoping", () => {

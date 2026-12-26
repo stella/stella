@@ -13,6 +13,7 @@ import {
 } from "@/api/lib/agent-skills/citations";
 import { encryptAIConfig } from "@/api/lib/ai-config-crypto";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { processSkillLawChange } from "@/api/lib/scheduler/tasks/skill-law-watch";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import {
@@ -76,6 +77,17 @@ export const LAW_REVISION = {
   replacements: ["Odvolání do 30 dnů podle § 204/1 o. s. ř."],
   summary: "Lhůta",
 };
+
+/** What a draft's model request comes to when the cloud answers it. */
+export const answeredInCloud = (object: unknown) => ({
+  object,
+  execution: {
+    target: "cloud",
+    actionKind: "skills.suggest-improvements",
+    model: "test-model",
+    fallbackReason: "no_acting_member",
+  } as const satisfies AIExecutionRecord,
+});
 
 /** An organization whose team skill cites a provision of an invented statute. */
 export const seedCitingSkill = async (

@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 import type { Root } from "react-dom/client";
 
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+
+import {
+  registerDomEnvironment,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
 import {
   captureStorm,
@@ -14,7 +18,7 @@ import {
 // returns the same instance.
 const guard = installDomTestStormGuard();
 
-GlobalRegistrator.register();
+registerDomEnvironment();
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const { act, useEffect, useState, useSyncExternalStore } =
@@ -35,7 +39,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const createTestRoot = () => {
@@ -69,6 +73,22 @@ const EffectLoop = () => {
   useEffect(() => {
     queueMicrotask(() => {
       setValue({});
+    });
+  }, [value]);
+  return <span>looping</span>;
+};
+
+/**
+ * Commits once a turn, outside act(). `flushSync` keeps each commit off
+ * React's scheduler, whose pace would decide whether the loop is a storm.
+ */
+const TurnLoop = () => {
+  const [value, setValue] = useState({});
+  useEffect(() => {
+    setImmediate(() => {
+      flushSync(() => {
+        setValue({});
+      });
     });
   }, [value]);
   return <span>looping</span>;
@@ -139,11 +159,13 @@ test("a loop outside act() is caught and ends", async () => {
   const { root, container } = createTestRoot();
 
   const report = await captureStorm(() => {
-    root.render(<EffectLoop />);
+    flushSync(() => {
+      root.render(<TurnLoop />);
+    });
   });
 
   expect(report.violations.length).toBeGreaterThan(0);
-  expect(report.violations.at(0)?.components.at(0)?.name).toBe("EffectLoop");
+  expect(report.violations.at(0)?.components.at(0)?.name).toBe("TurnLoop");
   expect(container.textContent).toBe("");
 });
 
@@ -214,4 +236,22 @@ test("the same commits with no stimulus drain the bucket", async () => {
 
   expect(report.violations.map(({ kind }) => kind)).toContain("unstimulated");
   expect(report.violations[0]?.components.at(0)?.name).toBe("StoreValue");
+});
+
+test("updates that land while the check waits need no act()", async () => {
+  const store = createStore();
+  const { container } = await mount(<StoreValue store={store} />);
+  const errors = spyOn(console, "error");
+  try {
+    setImmediate(() => {
+      store.set(1);
+    });
+    await guard.settle();
+
+    expect(container.textContent).toBe("1");
+    expect(errors.mock.calls).toEqual([]);
+    expect(Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT")).toBe(true);
+  } finally {
+    errors.mockRestore();
+  }
 });

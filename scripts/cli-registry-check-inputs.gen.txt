@@ -33,6 +33,7 @@ apps/api/src/lib/desktop-runner/feature-access.ts
 apps/api/src/lib/desktop-runner/folder-restores.ts
 apps/api/src/lib/desktop-runner/gateway.ts
 apps/api/src/lib/desktop-runner/run-access.ts
+apps/api/src/lib/desktop-runner/run-output-mask.ts
 apps/api/src/lib/desktop-runner/run-transitions.ts
 apps/api/src/lib/desktop-runner/runtime.ts
 apps/api/src/lib/desktop-runner/sealed-answers.ts

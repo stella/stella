@@ -33,6 +33,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/handlers/case-law/withdraw-document.postgres.test.ts",
     "src/handlers/entities/versions/list.postgres.test.ts",
     "src/lib/account-export/store.postgres.test.ts",
+    "src/lib/agent-skills/law-proposal-index.postgres.test.ts",
     "src/lib/business-registries/desktop/proof.postgres.test.ts",
     "src/lib/case-law/citation-host-reopen-visibility.postgres.test.ts",
     // A worker must see only its own enqueue when claiming the next due key.

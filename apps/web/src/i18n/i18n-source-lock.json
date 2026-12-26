@@ -3372,6 +3372,7 @@
   "contacts.billing.removeBankAccount": "Remove bank account",
   "contacts.billing.selectCurrencyForRate": "Select a currency to set an hourly rate.",
   "contacts.billing.title": "Billing details",
+  "contacts.changedMeanwhile": "This changed while you were editing, so your version was not saved. Check what the page shows now and try again.",
   "contacts.columns.phone": "Phone",
   "contacts.communication.addAddress": "Add address",
   "contacts.communication.addDataBox": "Add data box",

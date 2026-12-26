@@ -1,5 +1,5 @@
 Try each vetted DNS answer of a CIMD metadata host in turn in
-@better-auth/cimd 1.7.30, alternating address families, with a one-second
+@better-auth/cimd 1.7.31, alternating address families, with a one-second
 TCP/TLS setup timeout under the caller's abort signal, and stop retrying once
 TLS connects. Keeps resolve-once validation, per-attempt pinning, the original
 Host/SNI, redirect handling and the next-tick lookup answer.

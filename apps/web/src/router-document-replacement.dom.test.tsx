@@ -8,6 +8,9 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 const START = "http://localhost:3000/chat/example";
 
 GlobalRegistrator.register({ url: START });
+// These tests count the commits React schedules by itself, as in the browser;
+// act() would batch them.
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(async () => Response.json(null), {
   preconnect: () => undefined,

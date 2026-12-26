@@ -593,6 +593,19 @@
     ]
   },
   {
+    "id": "indexes-agent-skill-proposals-law-signal-uidx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skill_proposals_law_signal_uidx",
+        "tableName": "agent_skill_proposals",
+        "isUnique": true,
+        "definitionBody": "ON public.agent_skill_proposals USING btree (organization_id, law_signal_id) WHERE ((law_signal_id IS NOT NULL) AND (created_at >= to_timestamp((1799020800)::double precision)))"
+      }
+    ]
+  },
+  {
     "id": "indexes-agent-skill-resources-original-s3-key-idx",
     "lifecycle": "pending",
     "type": "indexes",
