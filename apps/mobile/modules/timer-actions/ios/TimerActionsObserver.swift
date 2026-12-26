@@ -13,9 +13,6 @@ final class TimerActionsObserver {
 
   /// The notification expo-widgets posts for a tap on a widget or activity.
   private static let interaction = Notification.Name("onExpoWidgetsUserInteraction")
-  /// `stella-timer:<action>:<timer id>`, as the activity's layout names its button.
-  private static let targetPrefix = "stella-timer"
-  private static let actions: Set<String> = ["pause", "resume"]
 
   private var observer: NSObjectProtocol?
 
@@ -37,20 +34,12 @@ final class TimerActionsObserver {
   private func handle(_ notification: Notification) {
     guard
       let event = notification.userInfo?["eventData"] as? [String: Any],
-      let target = event["target"] as? String
+      let target = event["target"] as? String,
+      let button = TimerActionTarget(target)
     else {
       return
     }
-    let parts = target.split(separator: ":", maxSplits: 2).map(String.init)
-    guard
-      parts.count == 3,
-      parts[0] == Self.targetPrefix,
-      Self.actions.contains(parts[1]),
-      UUID(uuidString: parts[2]) != nil
-    else {
-      return
-    }
-    send(action: parts[1], timerId: parts[2])
+    send(action: button.action.rawValue, timerId: button.timerId)
   }
 
   private func send(action: String, timerId: String) {

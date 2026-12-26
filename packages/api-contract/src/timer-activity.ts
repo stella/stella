@@ -17,6 +17,7 @@ import {
   MOBILE_APP_BUNDLE_IDS,
   pushDeviceTokenSchema,
 } from "./mobile-push";
+import { uuidSchema } from "./uuid";
 
 /** The activity's name: the app's widget extension draws it under this one. */
 export const TIMER_ACTIVITY_NAME = "TimerActivity";
@@ -60,8 +61,8 @@ export type TimerActivityProps = {
   readonly actions: boolean;
   /** The button's word: pause a running timer, resume a paused one. */
   readonly actionLabel: string;
-  /** What the button does, as the app's native side reads it. */
-  readonly actionTarget: string;
+  /** The native button target, empty when the timer lacks a usable UUID. */
+  readonly actionTarget: ReturnType<typeof timerActivityActionTarget>;
 };
 
 /** What a Lock Screen button does to the timer it shows. */
@@ -77,7 +78,10 @@ const ACTION_TARGET_PREFIX = "stella-timer";
 export const timerActivityActionTarget = (
   action: TimerActivityAction,
   timerId: string,
-): string => `${ACTION_TARGET_PREFIX}:${action}:${timerId}`;
+): `${typeof ACTION_TARGET_PREFIX}:${TimerActivityAction}:${string}` | "" =>
+  v.is(uuidSchema, timerId)
+    ? `${ACTION_TARGET_PREFIX}:${action}:${timerId}`
+    : "";
 
 /** The labels the activity needs, in the person's language. */
 export type TimerActivityLabels = {
@@ -196,13 +200,14 @@ export const timerActivityOf = ({
   const others = timers.length - 1;
   const isRunning = followed.state === "running";
   const state = isRunning ? labels.running : labels.paused;
+  const actionTarget = timerActivityActionTarget(
+    isRunning ? "pause" : "resume",
+    followed.id,
+  );
   const shared = {
     actionLabel: isRunning ? labels.pause : labels.resume,
-    actionTarget: timerActivityActionTarget(
-      isRunning ? "pause" : "resume",
-      followed.id,
-    ),
-    actions,
+    actionTarget,
+    actions: actions && actionTarget !== "",
     clock: clockOf(seconds),
     countingFromMs: now - seconds * 1000,
     link,
@@ -383,9 +388,7 @@ export const timerActionSchemaFor = <T extends v.GenericSchema<string, string>>(
     v.strictObject({ timerId, action: v.picklist(TIMER_ACTIVITY_ACTIONS) }),
   ]);
 
-export const timerActivityActionSchema = timerActionSchemaFor(
-  v.pipe(v.string(), v.uuid()),
-);
+export const timerActivityActionSchema = timerActionSchemaFor(uuidSchema);
 
 export type TimerActivityActionRequest = v.InferOutput<
   typeof timerActivityActionSchema
