@@ -53,7 +53,8 @@
     "rewriting": "Text sa preformulúva…"
   },
   "aiDisclosure": {
-    "caseLaw": "AI zhrnutia, poznámky a analýzy súdnych rozhodnutí vytvára stella. Súdy ich neschvaľujú a nejde o vlastné úvahy súdov; slúžia ako pomôcka pre právnikov a rozhodujúcim zdrojom zostáva text rozhodnutia."
+    "caseLaw": "AI zhrnutia, poznámky a analýzy súdnych rozhodnutí vytvára stella. Súdy ich neschvaľujú a nejde o vlastné úvahy súdov; slúžia ako pomôcka pre právnikov a rozhodujúcim zdrojom zostáva text rozhodnutia.",
+    "title": "Vytvorila AI"
   },
   "capabilityActions": {
     "aiMissing": "AI nie je nakonfigurovaná.",

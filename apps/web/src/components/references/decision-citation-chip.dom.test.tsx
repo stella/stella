@@ -335,8 +335,9 @@ test("inline presentation aligns on baseline and underlines only the docket, not
   const docketWrapper = Array.from(trigger.querySelectorAll("span")).find(
     (node) =>
       node.textContent === decision.caseNumber &&
-      node.className.includes("decoration-dotted"),
+      node.className.split(" ").includes("underline"),
   );
   expect(docketWrapper).not.toBeUndefined();
-  expect(docketWrapper?.className).toContain("underline");
+  // Solid: the words lead to the decision, they do not hide a detail.
+  expect(docketWrapper?.className).not.toContain("dotted");
 });

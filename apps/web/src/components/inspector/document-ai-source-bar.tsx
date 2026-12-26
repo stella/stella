@@ -9,7 +9,6 @@ import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
 import { ChevronLeftIcon, ChevronRightIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -20,6 +19,7 @@ import {
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
+import { UnverifiedCitationMark } from "@/components/unverified-citation-mark";
 import { useSyncJustifications } from "@/components/workspaces/hooks/use-sync-justifications";
 import { useFormatter } from "@/i18n/formatting-context";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
@@ -561,11 +561,6 @@ const useFolioBlockPage = (
 const SOURCE_CITATION_CHIP_CLASS =
   "border-border bg-muted/64 text-foreground-strong-muted hover:bg-muted hover:text-foreground hover:border-foreground/24 inline-flex items-center rounded-md border px-1.5 py-0.5 text-2xs font-medium tracking-tight";
 
-// Unverified: no border, no hover affordance, dashed underline so it
-// reads as plain text the reader must not trust as a source anchor.
-const UNVERIFIED_CITATION_CHIP_CLASS =
-  "text-muted-foreground inline-flex shrink-0 items-center gap-1 align-middle text-2xs font-medium tracking-tight italic underline decoration-dotted underline-offset-2";
-
 const SourceCitationChip = ({
   citation,
   entityId,
@@ -577,7 +572,6 @@ const SourceCitationChip = ({
   fieldId: string;
   onClick: () => void;
 }) => {
-  const t = useTranslations();
   if (citation.kind === "pdf-bates") {
     return (
       <Button
@@ -599,14 +593,9 @@ const SourceCitationChip = ({
 
   if (citation.citationStatus === "unverified") {
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={<span className={UNVERIFIED_CITATION_CHIP_CLASS} />}
-        >
-          {t("common.unverified")}
-        </TooltipTrigger>
-        <TooltipPopup>{t("common.unverifiedCitationHint")}</TooltipPopup>
-      </Tooltip>
+      <span className="text-2xs shrink-0 font-medium">
+        <UnverifiedCitationMark />
+      </span>
     );
   }
 
