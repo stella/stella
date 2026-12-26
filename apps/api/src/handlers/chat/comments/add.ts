@@ -2,14 +2,12 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx, abortTransaction } from "@/api/db/safe-db";
+import { abortTransaction } from "@/api/db/safe-db";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import { chatMessages, comments } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import {
-  announceSharedWith,
-  readNamedThreadReaders,
   requireReadableThreadOnTx,
-  shareWithNamedOnTx,
   threadCommentAuditEvent,
   type ThreadCommentContent,
   writeThreadCommentMentionsOnTx,
@@ -56,127 +54,113 @@ export const threadCommentReplay = {
   ),
 };
 
-type AddThreadCommentOptions = {
+type WriteThreadCommentOptions = {
   content: ThreadCommentContent;
   messageId: SafeId<"chatMessage">;
   organizationId: SafeId<"organization">;
+  /** Who reads the chat, those the same write shares it with included. */
+  readers: ReadonlySet<string>;
   recordAuditEvent: AuditRecorder;
-  safeDb: SafeDb;
-  /** Those named whom the same write shares the chat with; null shares nothing. */
-  shareWith: readonly string[] | null;
   threadId: SafeId<"chatThread">;
+  tx: Transaction;
   userId: SafeId<"user">;
+  /** The chat's own matter, if it is in one. */
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+type WrittenThreadComment = {
+  id: SafeId<"comment">;
+  mentionWriteId: string | null;
 };
 
 /**
- * Put a comment on one message of a chat the author reads, with whom it names
- * and shares the chat with: all of it lands, or none does.
+ * Put a comment on one message of a chat its author reads, with whom it names,
+ * in the caller's transaction: all of it lands, or none does.
  */
-export const addThreadComment = async ({
+export const writeThreadCommentOnTx = async ({
   content,
   messageId,
   organizationId,
+  readers,
   recordAuditEvent,
-  safeDb,
-  shareWith,
+  threadId,
+  tx,
+  userId,
+  workspaceId,
+}: WriteThreadCommentOptions): Promise<WrittenThreadComment> => {
+  const id = createSafeId<"comment">();
+  await tx.insert(comments).values({
+    id,
+    authorId: userId,
+    body: content.body,
+    messageId,
+    threadId,
+  });
+  // After the insert, whose reference to the thread locks its row: a retry or
+  // an edit locks it too before it removes messages, so the message found here
+  // stays until this commits.
+  const messages = await tx
+    .select({ id: chatMessages.id })
+    .from(chatMessages)
+    .where(
+      and(eq(chatMessages.id, messageId), eq(chatMessages.threadId, threadId)),
+    )
+    .limit(1);
+  if (messages.length === 0) {
+    abortTransaction(
+      new HandlerError({
+        status: 404,
+        code: "chat_message_not_found",
+        message: "This message is no longer in the chat",
+      }),
+    );
+  }
+  const mentionWriteId = await writeThreadCommentMentionsOnTx({
+    body: content.body,
+    commentId: id,
+    mentions: content.mentions,
+    organizationId,
+    readers,
+    tx,
+    userId,
+  });
+  await recordAuditEvent(
+    tx,
+    threadCommentAuditEvent({
+      change: "comment-added",
+      commentId: id,
+      threadId,
+      workspaceId,
+    }),
+  );
+  await oweWork(tx, {
+    kind: "chat_comment",
+    sourceId: id,
+    organizationId,
+    payload: { commentId: id },
+  });
+  return { id, mentionWriteId };
+};
+
+type TellOfThreadCommentOptions = {
+  organizationId: SafeId<"organization">;
+  threadId: SafeId<"chatThread">;
+  userId: SafeId<"user">;
+  written: WrittenThreadComment;
+};
+
+/** After the commit: the news of the comment to whom it concerns. */
+export const tellOfThreadComment = ({
+  organizationId,
   threadId,
   userId,
-}: AddThreadCommentOptions) =>
-  await Result.gen(async function* () {
-    const readers = yield* Result.await(
-      readNamedThreadReaders({
-        mentions: content.mentions,
-        organizationId,
-        threadId,
-        viewerId: userId,
-      }),
-    );
-    const written = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const thread = await requireReadableThreadOnTx(tx, threadId, {
-          organizationId,
-          userId,
-        });
-        if (thread.isErr()) {
-          abortTransaction(thread.error);
-        }
-        const sharedWith =
-          shareWith === null
-            ? []
-            : await shareWithNamedOnTx({
-                mentions: content.mentions,
-                organizationId,
-                readers,
-                recordAuditEvent,
-                shareWith,
-                threadId,
-                tx,
-                userId,
-              });
-        const id = createSafeId<"comment">();
-        await tx.insert(comments).values({
-          id,
-          authorId: userId,
-          body: content.body,
-          messageId,
-          threadId,
-        });
-        // After the insert, whose reference to the thread locks its row: a
-        // retry or an edit locks it too before it removes messages, so the
-        // message found here stays until this commits.
-        const messages = await tx
-          .select({ id: chatMessages.id })
-          .from(chatMessages)
-          .where(
-            and(
-              eq(chatMessages.id, messageId),
-              eq(chatMessages.threadId, threadId),
-            ),
-          )
-          .limit(1);
-        if (messages.length === 0) {
-          abortTransaction(
-            new HandlerError({
-              status: 404,
-              code: "chat_message_not_found",
-              message: "This message is no longer in the chat",
-            }),
-          );
-        }
-        const mentionWriteId = await writeThreadCommentMentionsOnTx({
-          body: content.body,
-          commentId: id,
-          mentions: content.mentions,
-          organizationId,
-          readers: new Set([...readers, ...sharedWith]),
-          tx,
-          userId,
-        });
-        await recordAuditEvent(
-          tx,
-          threadCommentAuditEvent({
-            change: "comment-added",
-            commentId: id,
-            threadId,
-            workspaceId: thread.value.workspaceId,
-          }),
-        );
-        await oweWork(tx, {
-          kind: "chat_comment",
-          sourceId: id,
-          organizationId,
-          payload: { commentId: id },
-        });
-        return { id, mentionWriteId, sharedWith };
-      }),
-    );
-    if (written.mentionWriteId !== null) {
-      startOwedWork(chatCommentMentionWork, {
-        sourceId: written.mentionWriteId,
-      });
-    }
-    startOwedWork(chatCommentWork, { sourceId: written.id });
-    announceSharedWith(written.sharedWith, organizationId);
-    announceChatCommentsChange({ organizationId, threadId, userId });
-    return Result.ok({ id: written.id });
-  });
+  written,
+}: TellOfThreadCommentOptions): void => {
+  if (written.mentionWriteId !== null) {
+    startOwedWork(chatCommentMentionWork, {
+      sourceId: written.mentionWriteId,
+    });
+  }
+  startOwedWork(chatCommentWork, { sourceId: written.id });
+  announceChatCommentsChange({ organizationId, threadId, userId });
+};

@@ -1,15 +1,22 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import {
-  addThreadComment,
   commentedMessageParams,
+  tellOfThreadComment,
   threadCommentReplay,
+  writeThreadCommentOnTx,
 } from "@/api/handlers/chat/comments/add";
 import {
+  announceSharedWith,
+  readNamedThreadReaders,
+  requireReadableThreadOnTx,
+  shareWithNamedOnTx,
   threadCommentBody,
   threadCommentRealtime,
 } from "@/api/handlers/chat/comments/shared";
+import { lockOwnedThreadOnTx } from "@/api/handlers/chat/thread-shares/shared";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { userIdSchema } from "@/api/lib/custom-schema";
@@ -52,19 +59,56 @@ const createThreadCommentSharing = createSafeRootHandler(
     session,
     user,
   }) {
-    const added = yield* Result.await(
-      addThreadComment({
-        content,
-        messageId,
-        organizationId: session.activeOrganizationId,
-        recordAuditEvent,
-        safeDb,
-        shareWith,
+    const author = {
+      organizationId: session.activeOrganizationId,
+      userId: user.id,
+    };
+    const readers = yield* Result.await(
+      readNamedThreadReaders({
+        mentions: content.mentions,
+        organizationId: author.organizationId,
         threadId,
-        userId: user.id,
+        viewerId: author.userId,
       }),
     );
-    return Result.ok(added);
+    const { sharedWith, written } = yield* Result.await(
+      abortableTx(safeDb, async (tx) => {
+        const thread = await requireReadableThreadOnTx(tx, threadId, author);
+        if (thread.isErr()) {
+          abortTransaction(thread.error);
+        }
+        // Before the comment is written: its own reference to the thread takes
+        // a weaker lock, and two writes that each held that one would wait for
+        // each other here.
+        const owned = await lockOwnedThreadOnTx({ ...author, threadId, tx });
+        const shared = await shareWithNamedOnTx({
+          ...author,
+          mentions: content.mentions,
+          owned,
+          readers,
+          recordAuditEvent,
+          shareWith,
+          threadId,
+          tx,
+        });
+        return {
+          sharedWith: shared,
+          written: await writeThreadCommentOnTx({
+            ...author,
+            content,
+            messageId,
+            readers: new Set([...readers, ...shared]),
+            recordAuditEvent,
+            threadId,
+            tx,
+            workspaceId: thread.value.workspaceId,
+          }),
+        };
+      }),
+    );
+    announceSharedWith(sharedWith, author.organizationId);
+    tellOfThreadComment({ ...author, threadId, written });
+    return Result.ok({ id: written.id });
   },
   threadCommentReplay,
 );

@@ -5,6 +5,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   ne,
   notInArray,
   sql,
@@ -147,7 +148,7 @@ export const chatCommentMentionWork = defineOwedWork(
  * there. Whoever it names is told of the mention instead, and its author
  * never.
  */
-export const readChatCommentAudience = async (
+const readChatCommentAudience = async (
   db: Pick<SchedulerDb, "select" | "selectDistinct">,
   { commentId, organizationId }: CommentScope,
 ) => {
@@ -172,8 +173,8 @@ export const readChatCommentAudience = async (
       and(
         eq(written.id, commentId),
         isNotNull(earlier.authorId),
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- column-to-column comparison evaluated in Postgres; no JS Date is bound
-        sql`(${earlier.createdAt}, ${earlier.id}) < (${written.createdAt}, ${written.id})`,
+        // Ids are in the order written, as the list shows them.
+        lt(earlier.id, written.id),
       ),
     );
   const named = db

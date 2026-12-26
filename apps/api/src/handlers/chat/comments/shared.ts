@@ -12,7 +12,7 @@ import type { Transaction } from "@/api/db/types";
 import { shareThreadWithMemberOnTx } from "@/api/handlers/chat/thread-shares/share-on-tx";
 import {
   chatThreadNotFoundError,
-  lockOwnedThreadOnTx,
+  type OwnedThread,
   refuseCoworkOnComputerOnTx,
   refuseFirstShareWhileTurnRunsOnTx,
 } from "@/api/handlers/chat/thread-shares/shared";
@@ -140,6 +140,8 @@ type ThreadWrite = {
 
 type ShareWithNamedOptions = ThreadWrite & {
   mentions: ThreadCommentContent["mentions"];
+  /** The thread as `lockOwnedThreadOnTx` returned it, its lock still held. */
+  owned: OwnedThread;
   readers: ReadonlySet<string>;
   recordAuditEvent: AuditRecorder;
   shareWith: readonly string[];
@@ -147,16 +149,15 @@ type ShareWithNamedOptions = ThreadWrite & {
 
 /**
  * Share the thread, to view, with the named people the author chose to share
- * it with, under the same rules and refusals as sharing it on its own: the
- * thread's owner alone, asked first, also when everyone named has it already.
- * Call it before the comment is written: the comment's own reference to the
- * thread takes a weaker lock, and two writes that each held that one would
- * wait for each other here. Aborts the whole write when one of them cannot
- * have it. Answers with whom it was shared.
+ * it with, under the same rules and refusals as sharing it on its own. The
+ * caller locks the thread as its owner first, also when everyone named has it
+ * already. Aborts the whole write when one of them cannot have it. Answers with
+ * whom it was shared.
  */
 export const shareWithNamedOnTx = async ({
   mentions,
   organizationId,
+  owned,
   readers,
   recordAuditEvent,
   shareWith,
@@ -164,12 +165,6 @@ export const shareWithNamedOnTx = async ({
   tx,
   userId,
 }: ShareWithNamedOptions): Promise<SafeId<"user">[]> => {
-  const owned = await lockOwnedThreadOnTx({
-    tx,
-    threadId,
-    organizationId,
-    userId,
-  });
   const named = new Set(mentions.map((mention) => mention.userId));
   if (shareWith.some((id) => !named.has(id))) {
     abortTransaction(

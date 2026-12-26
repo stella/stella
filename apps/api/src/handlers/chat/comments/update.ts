@@ -29,7 +29,11 @@ const config = {
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: threadCommentParams,
   body: threadCommentBody,
-  aggregateMutation: { type: "aggregate", aggregates: ["chatThread"] },
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Rewrites one of the caller's own comments and whom it names in one transaction, under the organization's legal hold fence and then the comment's row lock; no aggregate state spans comments.",
+  },
   realtime: threadCommentRealtime,
 } satisfies HandlerConfig;
 

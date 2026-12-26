@@ -1,11 +1,15 @@
 import { Result } from "better-result";
 
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import {
-  addThreadComment,
   commentedMessageParams,
+  tellOfThreadComment,
   threadCommentReplay,
+  writeThreadCommentOnTx,
 } from "@/api/handlers/chat/comments/add";
 import {
+  readNamedThreadReaders,
+  requireReadableThreadOnTx,
   threadCommentBody,
   threadCommentRealtime,
 } from "@/api/handlers/chat/comments/shared";
@@ -21,7 +25,11 @@ const config = {
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: commentedMessageParams,
   body: threadCommentBody,
-  aggregateMutation: { type: "aggregate", aggregates: ["chatThread"] },
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Adds one comment in one transaction. Its foreign key holds the thread's row while the message is looked up; no aggregate state spans comments.",
+  },
   realtime: threadCommentRealtime,
 } satisfies HandlerConfig;
 
@@ -39,19 +47,38 @@ const createThreadComment = createSafeRootHandler(
     session,
     user,
   }) {
-    const added = yield* Result.await(
-      addThreadComment({
-        content,
-        messageId,
-        organizationId: session.activeOrganizationId,
-        recordAuditEvent,
-        safeDb,
-        shareWith: null,
+    const author = {
+      organizationId: session.activeOrganizationId,
+      userId: user.id,
+    };
+    const readers = yield* Result.await(
+      readNamedThreadReaders({
+        mentions: content.mentions,
+        organizationId: author.organizationId,
         threadId,
-        userId: user.id,
+        viewerId: author.userId,
       }),
     );
-    return Result.ok(added);
+    const written = yield* Result.await(
+      abortableTx(safeDb, async (tx) => {
+        const thread = await requireReadableThreadOnTx(tx, threadId, author);
+        if (thread.isErr()) {
+          abortTransaction(thread.error);
+        }
+        return await writeThreadCommentOnTx({
+          ...author,
+          content,
+          messageId,
+          readers,
+          recordAuditEvent,
+          threadId,
+          tx,
+          workspaceId: thread.value.workspaceId,
+        });
+      }),
+    );
+    tellOfThreadComment({ ...author, threadId, written });
+    return Result.ok({ id: written.id });
   },
   threadCommentReplay,
 );
