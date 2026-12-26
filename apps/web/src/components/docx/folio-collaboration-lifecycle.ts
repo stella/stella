@@ -128,8 +128,11 @@ export type RoomLifecycle =
     }
   /** Terminal: another connection opens the room's current version. */
   | { phase: "replaced" }
-  /** Terminal: the last document stays readable, and nothing changes it. */
-  | { phase: "viewOnly"; room: FolioCollaborationRoom }
+  /**
+   * Terminal: the last document stays readable, and nothing changes it. An
+   * edit the room had not confirmed by then stays in it, and nowhere else.
+   */
+  | { phase: "viewOnly"; edits: LocalEdits; room: FolioCollaborationRoom }
   /** Terminal: the room failed and this connection never returns to it. */
   | { phase: "ended"; message: string }
   /** Terminal: the hook left the room. */
@@ -480,7 +483,11 @@ const transitionLive = (
 /** A room whose join is over keeps its document, if it ever showed one. */
 const endRejoin = (offline: OfflinePhase, message: string): RoomLifecycle =>
   offline.phase === "reconnecting"
-    ? { phase: "viewOnly", room: offline.session.room }
+    ? {
+        phase: "viewOnly",
+        edits: offline.session.edits,
+        room: offline.session.room,
+      }
     : { phase: "ended", message };
 
 const withOffline = (
@@ -629,9 +636,10 @@ export const holdsUnsentText = (state: RoomLifecycle): boolean => {
       return holdsUnconfirmedEdits(state.offline);
     case "kept":
       return true;
+    case "viewOnly":
+      return state.edits === "unconfirmed";
     case "preparing":
     case "replaced":
-    case "viewOnly":
     case "ended":
     case "disposed":
       return false;

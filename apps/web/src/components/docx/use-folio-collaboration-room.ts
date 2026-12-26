@@ -252,8 +252,12 @@ const httpFailureStatus = (error: unknown): number | null =>
     ? (error.status ?? null)
     : null;
 
-const fetchSeedDocumentBuffer = async (seedDownloadUrl: string) => {
+const fetchSeedDocumentBuffer = async (
+  seedDownloadUrl: string,
+  signal: AbortSignal,
+) => {
   const response = await fetchWithTimeout(seedDownloadUrl, {
+    signal,
     timeoutMs: SEED_DOCUMENT_DOWNLOAD_TIMEOUT_MS,
   });
   if (!response.ok) {
@@ -320,6 +324,13 @@ const createRoomConnection = (): {
   };
 };
 
+/** What a connection opens from when another one joined for it. */
+type HandedJoin = {
+  response: JoinedFolioCollaborationRoom;
+  /** Null when the bytes are still to be downloaded. */
+  seedDocumentBuffer: ArrayBuffer | null;
+};
+
 /** The document a connection is for, and who opens it. */
 type RoomTarget = {
   entityId: string;
@@ -361,12 +372,14 @@ export const useFolioCollaborationRoom = ({
     t("folio.collaborationEditRefused"),
   );
   const [connectionAttempt, setConnectionAttempt] = useState(0);
-  const pendingGenerationJoin = useRef<{
-    /** The new connection goes on with the rejoins that led to it. */
-    rejoinBackoff: RejoinBackoff;
-    targetKey: string;
-    response: JoinedFolioCollaborationRoom;
-  } | null>(null);
+  const pendingGenerationJoin = useRef<
+    | (HandedJoin & {
+        /** The new connection goes on with the rejoins that led to it. */
+        rejoinBackoff: RejoinBackoff;
+        targetKey: string;
+      })
+    | null
+  >(null);
   const [held, setHeld] = useState<RoomTarget | null>(null);
   const { entityId, propertyId, userId, workspaceId } = held ?? {
     ...asked,
@@ -412,10 +425,11 @@ export const useFolioCollaborationRoom = ({
     onSessionChange: {
       type: "save",
       save: async () => {
-        if (state.status === "kept") {
+        const edits = unconfirmedEditsRef.current;
+        if (edits?.isAbandoned() === true) {
           return false;
         }
-        await unconfirmedEditsRef.current?.confirmed();
+        await edits?.confirmed();
         return true;
       },
     },
@@ -476,7 +490,7 @@ export const useFolioCollaborationRoom = ({
           ? (current ?? { entityId, propertyId, userId, workspaceId })
           : null,
       );
-      if (next.phase === "kept") {
+      if (isRoomOver(next) && holdsUnsentText(next)) {
         unconfirmedEditsRef.current?.abandon();
       }
       // A finished rejoin is the one way to leave that phase alive.
@@ -520,9 +534,14 @@ export const useFolioCollaborationRoom = ({
         }),
       );
 
-    /** Has another connection take over, with the answer it opens from. */
-    const startOver = (response: JoinedFolioCollaborationRoom) => {
-      pendingGenerationJoin.current = { rejoinBackoff, targetKey, response };
+    /** Has another connection take over, with the join it opens from. */
+    const startOver = ({ response, seedDocumentBuffer }: HandedJoin) => {
+      pendingGenerationJoin.current = {
+        rejoinBackoff,
+        response,
+        seedDocumentBuffer,
+        targetKey,
+      };
       setConnectionAttempt((previousAttempt) => previousAttempt + 1);
     };
 
@@ -543,21 +562,47 @@ export const useFolioCollaborationRoom = ({
         : joined;
     };
 
+    /** All of the current version that the network may still refuse. */
+    const fetchCurrentVersion = async () => {
+      const joined = await joinCurrentVersion();
+      if (joined.isErr()) {
+        return joined;
+      }
+      const response = joined.value;
+      if (response.shouldSeed) {
+        claimedJoin = response;
+      }
+      return await Result.tryPromise({
+        try: async (): Promise<HandedJoin> => {
+          const [seedDocumentBuffer] = await Promise.all([
+            fetchSeedDocumentBuffer(
+              response.seedDownloadUrl,
+              currentVersionAbortController.signal,
+            ),
+            loadCollaborationRuntimeModules(),
+          ]);
+          return { response, seedDocumentBuffer };
+        },
+        catch: (cause) => cause,
+      });
+    };
+
     const isKept = () => lifecycle.phase === "kept";
     const openCurrentVersion = async () => {
       if (!isKept()) {
         return;
       }
-      const joined = await joinCurrentVersion();
+      const fetched = await fetchCurrentVersion();
       if (!isKept()) {
         return;
       }
-      if (joined.isErr()) {
-        notifyUserError(joined.error, getEditOpenFailedMessage());
+      if (fetched.isErr()) {
+        notifyUserError(fetched.error, getEditOpenFailedMessage());
         return;
       }
+      // The text is given up only for a version that is here to be shown.
       send({ type: "currentVersionOpened" });
-      startOver(joined.value);
+      startOver(fetched.value);
     };
     const releaseUnsentText = () => {
       setHeld(null);
@@ -587,9 +632,12 @@ export const useFolioCollaborationRoom = ({
           token: data.token,
           expiresAt: new Date(data.tokenExpiresAt).getTime(),
         };
-        const seedDocumentBuffer = await fetchSeedDocumentBuffer(
-          data.seedDownloadUrl,
-        );
+        const seedDocumentBuffer =
+          cachedJoin?.seedDocumentBuffer ??
+          (await fetchSeedDocumentBuffer(
+            data.seedDownloadUrl,
+            generationRejoinAbortController.signal,
+          ));
         if (isOver()) {
           return;
         }
@@ -746,7 +794,7 @@ export const useFolioCollaborationRoom = ({
                 ) {
                   seedReceiptAbortController.abort();
                   if (send({ type: "roomReplaced" }).phase === "replaced") {
-                    startOver(rejoined);
+                    startOver({ response: rejoined, seedDocumentBuffer: null });
                   } else if (rejoined.shouldSeed) {
                     claimedJoin = rejoined;
                   }
@@ -1002,7 +1050,7 @@ export const useFolioCollaborationRoom = ({
                 }
                 return;
               case "pending":
-                if (lifecycle.phase === "disposed" || isKept()) {
+                if (isOver()) {
                   return;
                 }
                 unconfirmedEdits.report(event.batches);

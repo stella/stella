@@ -115,7 +115,9 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     surface: "docx-edit-session",
     guard: "decide-navigation",
     // An edit on its way over an open connection arrives without the editor.
-    isDirty: hasUnsentText && collaborationState.status !== "synced",
+    isDirty:
+      unpublishableRoom !== null ||
+      (hasUnsentText && collaborationState.status !== "synced"),
     leavesWork: (move) => leavesAppFrame(router.routesById, move),
     onSessionChange: { type: "covered" },
     shouldBlockNavigation: async () =>

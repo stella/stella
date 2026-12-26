@@ -340,6 +340,7 @@ const unsentHistory = fc
           { type: "connectionLost" },
           { type: "rejoinRequired", socket: "closed" },
           { type: "rejoinRequired", socket: "open" },
+          { type: "rejoinFailed", message: "Access denied" },
           { type: "roomReplaced" },
           { type: "editsChanged", edits: "unconfirmed" },
         ),
@@ -364,7 +365,7 @@ test("unconfirmed text is never replaced without the click", () => {
         if (shown === null) {
           continue;
         }
-        if (event.type === "editsChanged") {
+        if (event.type === "editsChanged" && !isRoomOver(from)) {
           isUnconfirmed = event.edits === "unconfirmed";
         }
         const isAskedFor =
@@ -373,8 +374,7 @@ test("unconfirmed text is never replaced without the click", () => {
         if (isUnconfirmed && !isAskedFor) {
           expect(publicRoomState(to)?.room).toBe(shown);
         }
-        // Refused access leaves the document readable, and lets it be closed.
-        if (!isAskedFor && to.phase !== "viewOnly") {
+        if (!isAskedFor) {
           expect(holdsUnsentText(to)).toBe(
             isUnconfirmed || to.phase === "kept",
           );

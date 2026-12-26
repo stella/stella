@@ -212,7 +212,7 @@ const openSharedDocument = async (place: Place = "editor") => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
-      const answer = server.answer(request);
+      const answer = await server.answer(request);
       if (answer !== null) {
         return answer;
       }
@@ -571,6 +571,67 @@ test(
 
 // timeout: the provider waits a second or more before it connects again.
 test(
+  "a current version that cannot be downloaded leaves the text on screen",
+  async () => {
+    const shared = await openSharedDocument();
+    await editOffline(shared);
+    await returnToAnotherVersion();
+    await keptNotice(messages.folio.unsentNewerVersion);
+
+    server.state.seedStatus = 500;
+    // The join hands the seed out once; the next one is told to wait for it.
+    server.state.seed = "wanted";
+    openCurrentVersion();
+    await screen.findByText(messages.folio.editOpenFailed);
+    expectKept(shared);
+    screen.getByRole("button", { name: messages.common.downloadCopy });
+
+    server.state.seedStatus = 200;
+    const { seedReads } = server.state;
+    openCurrentVersion();
+    await waitFor(() => expect(shared.text()).toBe(CURRENT_TEXT));
+    expect(server.state.seedReads).toBe(seedReads + 1);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "a person who leaves while the current version is downloaded is left alone",
+  async () => {
+    const shared = await openSharedDocument();
+    await editOffline(shared);
+    await returnToAnotherVersion();
+    await keptNotice(messages.folio.unsentNewerVersion);
+
+    const download = Promise.withResolvers<undefined>();
+    server.state.seedGate = download.promise;
+    const { seedReads } = server.state;
+    openCurrentVersion();
+    await waitFor(() => expect(server.state.seedReads).toBe(seedReads + 1));
+    expectKept(shared);
+
+    const left = shared.leave();
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.common.confirm }),
+    );
+    expect(await left).toBe(true);
+    const { joins } = server.state;
+    await act(async () => {
+      download.resolve(undefined);
+      await download.promise;
+    });
+    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+    expect(server.state.joins).toBe(joins);
+    expect(server.state.seedReads).toBe(seedReads + 1);
+    expect(shared.timesClosed()).toBe(1);
+    expect(screen.queryByText(messages.folio.editOpenFailed)).toBeNull();
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
   "a current version this person was asked to seed opens without waiting for it",
   async () => {
     const shared = await openSharedDocument();
@@ -885,6 +946,77 @@ test(
     const left = shared.leave();
     await confirmLeaving();
     expect(await left).toBe(true);
+    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "an edit on its way over an open connection leaves with the page in silence",
+  async () => {
+    const shared = await openSharedDocument();
+    server.state.network = "silent";
+    shared.changeThirtyToSixty();
+    expect(hasUnsavedWork()).toBe(true);
+    detached(shared.router.navigate({ to: "/law" }), "test.navigation");
+    await screen.findByText(PUBLIC_PAGE);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "a person who may no longer edit is asked before the page takes an unconfirmed edit down",
+  async () => {
+    const shared = await openSharedDocument();
+    server.state.network = "silent";
+    shared.changeThirtyToSixty();
+    await show({ canUnlock: false });
+    expectKept(shared);
+
+    detached(shared.router.navigate({ to: "/law" }), "test.refused-navigation");
+    await goBackToEditing();
+    expect(shared.router.state.location.pathname).toBe("/");
+    expectKept(shared);
+
+    detached(shared.router.navigate({ to: "/law" }), "test.navigation");
+    await confirmLeaving();
+    await screen.findByText(PUBLIC_PAGE);
+    expect(hasUnsavedWork()).toBe(false);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "a refused person keeps reading an unconfirmed edit and is asked once before it goes",
+  async () => {
+    const shared = await openSharedDocument();
+    await editOffline(shared);
+    server.state.joinStatus = 403;
+    await returnToAnotherVersion();
+    // real-time: the provider connects again on its own delay
+    await waitFor(() => expect(server.state.joins).toBe(2), RECONNECT);
+    await waitFor(() => expect(shared.registration().editable).toBe(false));
+    expectKept(shared);
+    expect(shared.heldOpen.at(-1)).toBe(true);
+    for (const name of [
+      messages.common.downloadCopy,
+      messages.folio.openCurrentVersion,
+    ]) {
+      expect(screen.queryByRole("button", { name }) === null).toBe(true);
+    }
+
+    const stayed = shared.leave();
+    await goBackToEditing();
+    expect(await stayed).toBe(false);
+    expectKept(shared);
+
+    const left = shared.leave();
+    await confirmLeaving();
+    expect(await left).toBe(true);
+    expect(shared.timesClosed()).toBe(1);
     await waitFor(() => expect(hasUnsavedWork()).toBe(false));
   },
   TEST_TIMEOUT_MS,

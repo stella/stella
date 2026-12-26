@@ -49,6 +49,8 @@ export const createUnconfirmedEdits = () => {
     },
     /** Whether an edit may be missing from the room, for all this one knows. */
     isAny: (): boolean => answers.type === "over" || answers.batches > 0,
+    /** Whether the room is gone, and confirms nothing any more. */
+    isAbandoned: (): boolean => answers.type === "over",
     abandon: (): void => {
       answers = { type: "over" };
       for (const { reject, timer } of waiting.values()) {

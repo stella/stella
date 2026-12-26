@@ -51,12 +51,17 @@ type RoomServer = {
   generation: number;
   joinStatus: number;
   joins: number;
-  network: "online" | "offline";
+  /** `silent` takes what an editor sends and never answers it. */
+  network: "online" | "offline" | "silent";
   /**
    * Whether the room waits for its first state: the next join is asked for it,
    * and the ones after that have to wait.
    */
   seed: "stored" | "wanted" | "claimed";
+  /** Holds a download of the seed back until it resolves. */
+  seedGate: Promise<undefined> | null;
+  seedReads: number;
+  seedStatus: number;
 };
 const newServer = (): RoomServer => ({
   generation: 1,
@@ -64,6 +69,9 @@ const newServer = (): RoomServer => ({
   joins: 0,
   network: "online",
   seed: "stored",
+  seedGate: null,
+  seedReads: 0,
+  seedStatus: 200,
 });
 
 export const createRoomServer = () => {
@@ -149,7 +157,7 @@ export const createRoomServer = () => {
         this.reply([MESSAGE.sync, SYNC.contents, ...wireBytes(contents)]);
         const nothing = new Uint8Array([0]);
         this.reply([MESSAGE.sync, SYNC.request, ...wireBytes(nothing)]);
-      } else {
+      } else if (state.network !== "silent") {
         applyUpdate(document, readWireBytes(body.subarray(2)));
       }
     }
@@ -196,9 +204,13 @@ export const createRoomServer = () => {
       document.getArray(JOURNAL).push(["unreadable"]);
     },
     /** The API's side of the room; null for a request that is not about it. */
-    answer: ({ url }: Request): Response | null => {
+    answer: async ({ url }: Request): Promise<Response | null> => {
       if (url === SEED_URL) {
-        return new Response(seed.slice(0));
+        state.seedReads += 1;
+        await state.seedGate;
+        return state.seedStatus === 200
+          ? new Response(seed.slice(0))
+          : new Response(null, { status: state.seedStatus });
       }
       if (!new URL(url).pathname.endsWith("/folio-collab-rooms/join")) {
         return null;

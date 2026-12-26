@@ -354,6 +354,24 @@ test("a session change waiting for a room that stops is asked about at once", as
   screen.getByText("kept");
 });
 
+test("an edit of a person the room refused is asked about before the session changes", async () => {
+  const { provider, report } = await openRoom();
+  act(() => report(1));
+  server.joinStatus = 403;
+  act(() => provider.deliverClose(FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE));
+  await screen.findByText("readOnly");
+
+  const change = mock(async () => await Promise.resolve("changed"));
+  const outcome = settleBeforeSessionChange(change);
+  await screen.findByText(messages.session.unfinishedWork);
+  expect(screen.queryByText(messages.common.saving)).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.goBackToEditing }),
+  );
+  expect(await outcome).toEqual({ type: "stayed" });
+  expect(change).not.toHaveBeenCalled();
+});
+
 test("a stopped room that never confirmed an edit keeps its document", async () => {
   const { report, room } = await openRoom();
   act(() => report(1));
