@@ -1,7 +1,7 @@
 {
   "release": null,
   "sourceCommit": "abff79d848ec8e386886854cd8715102a59bb911",
-  "newestMigration": "20261226061000_chat_turn_placed_approvals",
+  "newestMigration": "20261226105700_chat_turn_placed_approvals",
   "shape": "Each turn row stores the permission level the turn was placed at (placed_approvals, null on a turn stored before the column).",
   "actors": {
     "organizationId": "Newr10zijFb4xRacDNHahdaGDUF66R6g",
