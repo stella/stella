@@ -323,6 +323,10 @@ describe.skipIf(!enabled)("scheduled export measurement (postgres)", () => {
               scaleViolations({
                 size: smaller.metrics.sharedBlocks,
                 double: measured.metrics.sharedBlocks,
+                indexSearches: {
+                  size: smaller.readIndexSearches,
+                  double: measured.readIndexSearches,
+                },
               }),
               JSON.stringify({
                 planCacheMode,

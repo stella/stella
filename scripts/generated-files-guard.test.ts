@@ -23,6 +23,7 @@ import {
   affectedCheckedGenerators,
   affectedGeneratorIds,
   changedSince,
+  comparisonBranch,
   DELEGATED_CHECKS_ENV,
   delegatedGeneratorIds,
   generatorInputCensus,
@@ -271,6 +272,17 @@ test("a renamed input reports both the removed and destination paths", async () 
   } finally {
     await rm(root, { force: true, recursive: true });
   }
+});
+
+test("only a run by hand falls back to comparing with main", () => {
+  expect(comparisonBranch({})).toBe("main");
+  expect(comparisonBranch({ GITHUB_BASE_REF: "release" })).toBe("release");
+  expect(comparisonBranch({ CI: "true" })).toBeUndefined();
+  expect(comparisonBranch({ CI: "true", GITHUB_BASE_REF: "main" })).toBe(
+    "main",
+  );
+  // The complete local check asks for every family with an empty base.
+  expect(comparisonBranch({ CI_COMPARISON_BASE: "" })).toBeUndefined();
 });
 
 test("the affected families include the ones another CI step checks", () => {

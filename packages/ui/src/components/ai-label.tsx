@@ -19,6 +19,12 @@ type AiLabelProps = {
    * (`@stll/api-contract/ai-disclosure`), never free text.
    */
   disclosure: string;
+  /**
+   * What the content is worth to its reader, already translated, in the
+   * reader's own terms. It opens the card and the disclosure follows it,
+   * smaller, never replaced by it.
+   */
+  explanation?: string | undefined;
 };
 
 /**
@@ -26,8 +32,26 @@ type AiLabelProps = {
  * stand in, whose card says what that means. Never inside another control (a
  * `<summary>`, a link, a button): it is a button itself.
  */
-export const AiLabel = ({ label, title, disclosure }: AiLabelProps) => (
-  <DottedDetail data-slot="ai-label" detail={disclosure} title={title}>
+export const AiLabel = ({
+  label,
+  title,
+  disclosure,
+  explanation,
+}: AiLabelProps) => (
+  <DottedDetail
+    data-slot="ai-label"
+    detail={
+      explanation === undefined ? (
+        disclosure
+      ) : (
+        <>
+          <p>{explanation}</p>
+          <p className="mt-2 text-xs">{disclosure}</p>
+        </>
+      )
+    }
+    title={title}
+  >
     {label}
   </DottedDetail>
 );

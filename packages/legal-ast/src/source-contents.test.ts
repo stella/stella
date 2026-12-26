@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { visibleDecisionBlocks } from "./case-law-reader.js";
-import { DECISION_IDENTIFIER_TYPES } from "./decision-identifier.js";
 import type { Block, DocumentAst } from "./document-ast.js";
 import {
   comparableHeadingTitle,
@@ -81,10 +80,7 @@ describe("a publisher's leading table of contents", () => {
       },
       blocks: JUDGMENT,
     };
-    const visible = visibleDecisionBlocks(
-      ast,
-      DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-    ).map(({ id }) => id);
+    const visible = visibleDecisionBlocks(ast).map(({ id }) => id);
     expect(visible).toEqual([
       "title",
       "parties",
@@ -194,10 +190,7 @@ describe("a contents list published as one block", () => {
         ]),
       ];
       expect([...leadingSourceContentsBlockIds(blocks)]).toEqual(["contents"]);
-      const visible = visibleDecisionBlocks(
-        { ...astOf(blocks) },
-        DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      );
+      const visible = visibleDecisionBlocks({ ...astOf(blocks) });
       expect(visible.map(({ id }) => id)).toEqual(
         blocks.slice(1).map(({ id }) => id),
       );

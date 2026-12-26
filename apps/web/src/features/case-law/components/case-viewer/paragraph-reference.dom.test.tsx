@@ -96,6 +96,7 @@ const renderHeadnotes = ({
         <FormattingProvider locale="en" timeZone="UTC">
           <WebReaderPresentationProvider>
             <AiHeadnotes
+              placement="lead"
               analysis={analysis}
               blocks={blocks}
               language="cs"

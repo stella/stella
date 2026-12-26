@@ -27,7 +27,6 @@
       "generate": "Sestavit právní věty pomocí AI",
       "invitation": "S bezplatným účtem vám AI k rozhodnutí připraví pracovní poznámky.",
       "noCurrentSection": "Není k dispozici žádný aktuální oddíl, na který lze přejít.",
-      "topics": "Témata",
       "treatment": "Pozdější judikatura"
     },
     "analyzing": "Analyzuje se…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Abstrakt",
+      "abstractAndTopics": "Abstrakt a témata",
+      "aiWordsDetail": "Nejsou to slova soudu a soud je neschválil. Rozhodující je text rozhodnutí.",
+      "aiWordsTitle": "Vytvořila AI z tohoto rozhodnutí",
       "appealReviews": {
         "conflict": "Podklady k přezkumu jsou neúplné nebo rozporné. Výsledek přezkumu je třeba ověřit.",
         "overturned": "Zrušeno nebo změněno",
@@ -418,6 +420,8 @@
       "judges": "Soudci",
       "legalArea": "Oblast práva",
       "legalSentence": "Právní věta",
+      "legalSentenceAbstractAndTopics": "Právní věta, abstrakt a témata",
+      "legalSentenceAndAbstract": "Právní věta a abstrakt",
       "metadataOmitted": "Počet vynechaných nebo zkrácených položek: {count, number}",
       "paragraphReference": "Odstavec {number}",
       "popularName": "Populární název",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Zdroj a text",
       "quoteWithCitation": "Text a zdroj",
       "textOnly": "Jen text"
-    }
+    },
+    "textSize": "Velikost textu"
   },
   "publicTools": {
     "addSkill": "Přidat dovednost",

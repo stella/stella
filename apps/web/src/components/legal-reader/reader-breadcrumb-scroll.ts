@@ -19,6 +19,8 @@ type ObserveReaderBreadcrumbOptions = {
   content: HTMLElement;
   anchors: readonly string[];
   onAnchorChange: (anchorId: string | null) => void;
+  /** Reports no heading while the document stands at its very start. */
+  silentAtStart?: boolean | undefined;
 };
 
 /** Throttle both visual and live-region changes; search only rendered headings. */
@@ -27,6 +29,7 @@ export const observeReaderBreadcrumb = ({
   content,
   anchors,
   onAnchorChange,
+  silentAtStart = false,
 }: ObserveReaderBreadcrumbOptions): (() => void) => {
   // The binary search below needs document order; heading sources such as an
   // analysis outline may list anchors in tree order instead.
@@ -69,7 +72,9 @@ export const observeReaderBreadcrumb = ({
       }
     }
     const next =
-      start === 0 ? null : (headings.at(start - 1)?.anchorId ?? null);
+      start === 0 || (silentAtStart && viewport.scrollTop <= 0)
+        ? null
+        : (headings.at(start - 1)?.anchorId ?? null);
     if (next === active) {
       return;
     }
