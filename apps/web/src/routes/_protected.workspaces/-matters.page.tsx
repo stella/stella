@@ -158,11 +158,6 @@ const MattersContent = ({
   const canOpenCreateMatter =
     canCreateMatter && data.creationCapacity.canCreate;
 
-  const importAction = canCreateMatter ? (
-    <matterImportCatalog.Provider fallback={null}>
-      <ImportButton onClick={() => setImportOpen(true)} />
-    </matterImportCatalog.Provider>
-  ) : null;
   const query = toSearchQuery(search);
   const searched = filterWorkspacesBySearch(workspaces, query);
 
@@ -193,6 +188,14 @@ const MattersContent = ({
     !otherStatusView.items.workspaces.some((matter) =>
       isMatterInStatusView(matter.status, otherStatus),
     );
+  const importAction = canCreateMatter ? (
+    <matterImportCatalog.Provider fallback={null}>
+      <ImportButton
+        compact={!noMattersYet}
+        onClick={() => setImportOpen(true)}
+      />
+    </matterImportCatalog.Provider>
+  ) : null;
   const otherStatusMatters =
     otherStatusView.type === "items"
       ? filterWorkspacesBySearch(
@@ -400,12 +403,25 @@ const MattersContent = ({
   );
 };
 
-const ImportButton = ({ onClick }: { onClick: () => void }) => {
+const ImportButton = ({
+  compact,
+  onClick,
+}: {
+  compact: boolean;
+  onClick: () => void;
+}) => {
   const t = matterImportCatalog.useTranslations();
+  const label = t("matterImport.trigger");
   return (
-    <Button size="xs" variant="outline" onClick={onClick}>
+    <Button
+      aria-label={label}
+      title={label}
+      size="xs"
+      variant="outline"
+      onClick={onClick}
+    >
       <FolderInputIcon />
-      {t("matterImport.trigger")}
+      {compact ? <span className="hidden sm:inline">{label}</span> : label}
     </Button>
   );
 };
