@@ -321,9 +321,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
     return observedStatus(
       { sink: FINALIZE_FAILED, cause: savedRooms.error },
       503,
-      {
-        message: "The document's shared edits could not be read. Try again.",
-      },
+      { message: "The document's shared edits could not be read. Try again." },
     );
   }
   const sourceFileId = allocateFileObject();

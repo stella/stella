@@ -68,9 +68,7 @@ export const notifications = p.pgTable(
      */
     workspaceId: safeWorkspaceId("workspace_id").references(
       () => workspaces.id,
-      {
-        onDelete: "set null",
-      },
+      { onDelete: "set null" },
     ),
     kind: p.text({ enum: NOTIFICATION_KINDS }).notNull(),
     /** Exactly the ICU parameters this kind's message renders. */

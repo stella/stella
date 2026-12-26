@@ -310,10 +310,7 @@ const run = async (
     // The process ended in each claim before this one.
     observeFailure(
       new OwedWorkAbandonedError({ message: "Every attempt ended unfinished" }),
-      {
-        sink: DROPPED,
-        ctx,
-      },
+      { sink: DROPPED, ctx },
     );
     return "dropped";
   }
@@ -471,10 +468,7 @@ const removeExpired = async (
   for (const { kind } of expired) {
     observeFailure(
       new OwedWorkAbandonedError({ message: "The row's time was up" }),
-      {
-        sink: DROPPED,
-        ctx: { source: "owed-work", phase: kind },
-      },
+      { sink: DROPPED, ctx: { source: "owed-work", phase: kind } },
     );
   }
   return expired.length;

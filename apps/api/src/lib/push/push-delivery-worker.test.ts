@@ -268,10 +268,7 @@ describe("push delivery", () => {
           { notificationId: NOTIFICATION_ID },
           deps,
         ),
-      ).toEqual({
-        status: "skipped",
-        reason,
-      });
+      ).toEqual({ status: "skipped", reason });
       expect(sent).toEqual([]);
     }
   });

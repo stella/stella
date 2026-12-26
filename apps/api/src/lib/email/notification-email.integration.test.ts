@@ -484,10 +484,7 @@ const tokenFromNewEmail = async () => {
 const postUnsubscribe = async (token: string, init: RequestInit) =>
   await server.fetch(
     `http://localhost/public/email-unsubscribe/${encodeURIComponent(token)}`,
-    {
-      method: "POST",
-      ...init,
-    },
+    { method: "POST", ...init },
   );
 
 const tokenOf = (email: NotificationEmail) =>

@@ -1019,9 +1019,7 @@ describe("a new version of a document edited together", () => {
 
     expect(
       await VERSION_WRITERS["a file replaced from the browser"](room),
-    ).toMatchObject({
-      error: { code: "edit_session_open", status: 409 },
-    });
+    ).toMatchObject({ error: { code: "edit_session_open", status: 409 } });
 
     expect((await readDocument(room)).versions).toHaveLength(2);
     expect((await readRoom(room)).generation).toBe(GENERATION);

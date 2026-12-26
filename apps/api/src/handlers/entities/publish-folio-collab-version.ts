@@ -244,10 +244,7 @@ const cleanupPublicationSource = async ({
           deleted.error,
           handlerErrorContext(
             "entities.cleanupPublicationSource.cleanup_error",
-            {
-              roomId,
-              storageKey: source.key,
-            },
+            { roomId, storageKey: source.key },
           ),
         );
       }
@@ -262,10 +259,7 @@ const cleanupPublicationSource = async ({
       cleanup.error,
       handlerErrorContext(
         "entities.cleanupPublicationSource.settlement_error",
-        {
-          roomId,
-          storageKey: source.key,
-        },
+        { roomId, storageKey: source.key },
       ),
     );
   }
