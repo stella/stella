@@ -216,34 +216,34 @@ SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $function$
 DECLARE
-  copy record;
+  kept record;
   pack text;
 BEGIN
-  FOR copy IN SELECT * FROM (VALUES
+  FOR kept IN SELECT * FROM (VALUES
     ('text', OLD.prior_text_s3_key),
     ('sections', OLD.prior_normalized_s3_key),
     ('ast', OLD.prior_ast_s3_key)
   ) AS copies(kind, address)
   LOOP
-    IF length(copy.address) > 512 THEN
+    IF length(kept.address) > 512 THEN
       CONTINUE;
     END IF;
-    pack := substring(copy.address from '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$');
+    pack := substring(kept.address from '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$');
     IF pack IS NOT NULL THEN
       INSERT INTO public.case_law_corpus_tombstones (location, pack_key, decision_id, reason)
-      VALUES (copy.address, pack, OLD.decision_id,
+      VALUES (kept.address, pack, OLD.decision_id,
               CASE NEW.prior_clear_reason WHEN 'erased' THEN 'redaction' ELSE 'withdrawal' END)
       ON CONFLICT DO NOTHING;
-    ELSIF copy.address LIKE 'legal-corpus/documents/%'
-      AND split_part(copy.address, '/', 4) = OLD.decision_id::text
+    ELSIF kept.address LIKE 'legal-corpus/documents/%'
+      AND split_part(kept.address, '/', 4) = OLD.decision_id::text
     THEN
       UPDATE public.case_law_dropped_copies
       SET owed_since = coalesce(owed_since, now()), next_attempt_at = now()
-      WHERE decision_id = OLD.decision_id AND address = copy.address;
+      WHERE decision_id = OLD.decision_id AND address = kept.address;
       IF NOT FOUND THEN
         INSERT INTO public.case_law_dropped_copies
           (decision_id, source_id, kind, address, owed_since, next_attempt_at)
-        SELECT OLD.decision_id, r.source_id, copy.kind, copy.address, now(), now()
+        SELECT OLD.decision_id, r.source_id, kept.kind, kept.address, now(), now()
         FROM public.case_law_reread_runs r WHERE r.id = OLD.run_id;
       END IF;
     END IF;

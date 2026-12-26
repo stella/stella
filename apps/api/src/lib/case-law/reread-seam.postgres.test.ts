@@ -35,10 +35,11 @@ import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-if (!runPostgresTests || !databaseUrl) {
-  describe("case-law reread prior key guards and 30-day holds (postgres)", () => {
-    // Runs in the Postgres service job when STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL are set.
-    test.skip("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {});
+if (!databaseUrl || !runPostgresTests) {
+  describe.skip("case-law reread prior key guards and 30-day holds (postgres)", () => {
+    test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {
+      expect(runPostgresTests && Boolean(databaseUrl)).toBe(false);
+    });
   });
 } else {
   describe("case-law reread prior key guards and 30-day holds (postgres)", () => {

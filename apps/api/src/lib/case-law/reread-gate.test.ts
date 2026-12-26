@@ -775,17 +775,17 @@ describe("source spacing", () => {
 });
 
 describe("stored subsequence and source gaps", () => {
-  for (const kind of [
-    "suffix",
-    "replacement",
-    "block join",
-    "inline split",
-    "decimal",
-    "punctuation",
-  ] as const) {
-    test(kind, () => {
+  test("case-law-reread-boundary-kinds", () => {
+    for (const kind of [
+      "suffix",
+      "replacement",
+      "block join",
+      "inline split",
+      "decimal",
+      "punctuation",
+    ] as const) {
       assertProperty(
-        `case-law-reread-${kind.replace(" ", "-")}`,
+        "case-law-reread-boundary-kinds",
         fc.property(
           fc.integer({ min: 12, max: 99 }),
           fc.integer({ min: 34, max: 99 }),
@@ -895,10 +895,10 @@ describe("stored subsequence and source gaps", () => {
         ),
         { numRuns: 6 },
       );
-    });
-  }
+    }
+  });
 
-  test("repairs preserve intervening evidence and both endpoints", () => {
+  test("case-law-reread-omissions", () => {
     assertProperty(
       "case-law-reread-omissions",
       fc.property(

@@ -42,8 +42,14 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
-if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
-  test.skip("replacement interleavings require the Postgres service", () => {});
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+if (!databaseUrl || !runPostgresTests) {
+  describe.skip("replacement interleavings", () => {
+    test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {
+      expect(runPostgresTests && Boolean(databaseUrl)).toBe(false);
+    });
+  });
 } else {
   describe("replacement interleavings", () => {
     const database = openGatedTestDatabase(databaseUrl);
