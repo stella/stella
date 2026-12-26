@@ -12,9 +12,7 @@ import {
 import type { CommentContent } from "@stll/api-contract/comments";
 import { peopleMatching } from "@stll/api-contract/list-search";
 import type { FolioUIComponents } from "@stll/folio-react";
-import { Button } from "@stll/ui/button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
-import { Textarea } from "@stll/ui/textarea";
 
 import type {
   CommentDrafts,
@@ -76,8 +74,8 @@ export const CommentInput = ({
 
   return (
     <div>
-      <Textarea
-        unstyled
+      {/* oxlint-disable-next-line no-native-ui/no-native-textarea -- a page folio draws in: the app's own field is React Native here */}
+      <textarea
         aria-label={label}
         onChange={({ currentTarget }) => {
           write(
@@ -142,7 +140,8 @@ const PeopleRows = ({
       return (
         <p role="alert" style={NOTE}>
           {words.failed}{" "}
-          <Button
+          {/* oxlint-disable-next-line no-native-ui/no-native-button -- a page folio draws in: the app's own button is React Native here */}
+          <button
             onClick={() => {
               setLoad({ type: "loading" });
               read();
@@ -151,7 +150,7 @@ const PeopleRows = ({
             type="button"
           >
             {words.retry}
-          </Button>
+          </button>
         </p>
       );
     case "people": {
@@ -161,7 +160,8 @@ const PeopleRows = ({
       ) : (
         <div style={LIST}>
           {shown.map((person) => (
-            <Button
+            // oxlint-disable-next-line no-native-ui/no-native-button -- a page folio draws in: the app's own button is React Native here
+            <button
               key={person.userId}
               onClick={() => {
                 onChoose(person);
@@ -183,7 +183,7 @@ const PeopleRows = ({
                   <span style={{ ...LINE, ...QUIET }}>{person.email}</span>
                 ) : null}
               </span>
-            </Button>
+            </button>
           ))}
         </div>
       );
