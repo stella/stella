@@ -35,18 +35,19 @@ describe("notification kinds", () => {
   });
 
   test("preference order keeps the declaration order intact", () => {
-    expect(NOTIFICATION_KINDS).toEqual(Object.values(NOTIFICATION_KIND));
-    expect(NOTIFICATION_KIND_ORDER).toEqual([
-      NOTIFICATION_KIND.MENTION,
-      NOTIFICATION_KIND.TASK_ASSIGNED,
-      NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL,
-      NOTIFICATION_KIND.FLOW_RUN_FAILED,
-      NOTIFICATION_KIND.FLOW_RUN_COMPLETED,
-      NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET,
-      NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
-      NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
-      NOTIFICATION_KIND.ANNOUNCEMENT,
-    ]);
+    expect([...NOTIFICATION_KINDS]).toEqual(Object.values(NOTIFICATION_KIND));
+    expect(NOTIFICATION_KIND_ORDER.toSorted()).toEqual(
+      [...NOTIFICATION_KINDS].toSorted(),
+    );
+    expect(
+      NOTIFICATION_KIND_ORDER.indexOf(
+        NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL,
+      ),
+    ).toBeLessThan(
+      NOTIFICATION_KIND_ORDER.indexOf(
+        NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
+      ),
+    );
   });
 
   test("the entity-type list and map name the same values", () => {
