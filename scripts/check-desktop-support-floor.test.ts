@@ -12,10 +12,10 @@ import path from "node:path";
 import {
   DESKTOP_SUPPORT_FLOOR_PATH,
   moveDesktopSupportFloor,
-  readDesktopRebuildPaths,
   readDesktopSupportFloor,
   resolveDesktopSupportFloor,
 } from "./check-desktop-support-floor";
+import { readDesktopRebuildPaths } from "./desktop-rebuild-paths";
 import { MAINTENANCE_CUT_GATES } from "./prepare-maintenance-release-gates";
 import { parseReleaseManifest } from "./promoted-release-policy";
 

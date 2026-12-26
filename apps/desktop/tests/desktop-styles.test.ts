@@ -4,6 +4,7 @@ import path from "node:path";
 import { createServer, mergeConfig } from "vite";
 import type { ViteDevServer } from "vite";
 
+import { filesOutsideRebuildPaths } from "../../../scripts/desktop-rebuild-paths";
 import desktopViteConfig from "../vite.config";
 import { DESKTOP_WINDOW_SIZES } from "./desktop-window-sizes";
 
@@ -57,6 +58,19 @@ test("every view file of every window is scanned for class names", () => {
   // need a line of its own before its classes exist.
   expect(folders.size).toBeGreaterThan(5);
   expect(views.filter((view) => !scanned.has(view))).toEqual([]);
+});
+
+test("a release rebuilds the desktop for every workspace file scanned for class names", () => {
+  // Tailwind also reports each scanned folder as a glob; its files are listed
+  // one by one as well.
+  const files = [...scanned].filter((file) => !file.includes("*"));
+  expect(files.length).toBeGreaterThan(0);
+  expect(
+    filesOutsideRebuildPaths({
+      files,
+      rootDir: path.join(SOURCE_ROOT, "../../.."),
+    }),
+  ).toEqual([]);
 });
 
 test("the design system's pointer sizes apply at every desktop window's width", () => {
