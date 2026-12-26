@@ -93,10 +93,11 @@ const createBlockScroll = (onCommentGone: () => void) => {
   };
 
   const ready = () => {
-    if (!pending || !editor) {
+    const target = pending;
+    if (!target || !editor) {
       return;
     }
-    if (!isCurrent(pending)) {
+    if (!isCurrent(target)) {
       pending = null;
       unsubscribe();
       return;
@@ -113,10 +114,14 @@ const createBlockScroll = (onCommentGone: () => void) => {
       editor.ensureEditorView({ focus: false });
       return;
     }
+    // `getView` can mount the view and report it ready before it returns, so
+    // this function may already have run again and served the request.
+    if (pending !== target) {
+      return;
+    }
 
     // Dispatching a selection can itself trigger layout. Consume the request
     // first so later paints cannot drag the reader back to the citation.
-    const target = pending;
     pending = null;
     unsubscribe();
     switch (target.type) {

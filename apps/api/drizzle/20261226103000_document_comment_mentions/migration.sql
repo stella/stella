@@ -108,4 +108,4 @@ ALTER TABLE "notifications" ADD COLUMN "document_comment" jsonb;--> statement-br
 -- squawk-ignore ban-drop-constraint
 ALTER TABLE "owed_work" DROP CONSTRAINT IF EXISTS "owed_work_kind_check";--> statement-breakpoint
 ALTER TABLE "owed_work" ADD CONSTRAINT "owed_work_kind_check"
-  CHECK ("kind" IN ('upload_flows', 'version_diff', 'list_comment_mention', 'mcp_token_revocation', 'task_assigned', 'task_comment_mention', 'document_comment_mention')) NOT VALID;
+  CHECK ("kind" IN ('upload_flows', 'version_diff', 'list_comment_mention', 'mcp_token_revocation', 'task_assigned', 'task_comment_mention', 'task_comment', 'document_comment_mention')) NOT VALID;

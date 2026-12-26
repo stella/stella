@@ -1,4 +1,5 @@
 import type { OwedWorkKind } from "@/api/db/schema";
+import { taskCommentWork } from "@/api/lib/entities/comments/audience";
 import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
 import { taskCommentMentionWork } from "@/api/lib/entities/comments/mention-work";
 import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
@@ -21,6 +22,7 @@ export const OWED_WORKS = {
   mcp_token_revocation: tokenRevocationWork,
   task_assigned: taskAssignedWork,
   task_comment_mention: taskCommentMentionWork,
+  task_comment: taskCommentWork,
   document_comment_mention: documentCommentMentionWork,
 } satisfies Record<OwedWorkKind, OwedWork>;
 

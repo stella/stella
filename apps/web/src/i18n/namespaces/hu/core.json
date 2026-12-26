@@ -53,6 +53,7 @@
       "passportNumber": "Útlevélszám",
       "person": "Személy",
       "phoneNumber": "Telefonszám",
+      "referenceNumber": "Hivatkozási szám",
       "registrationNumber": "Cégjegyzékszám",
       "socialSecurityNumber": "Társadalombiztosítási szám",
       "taxIdentificationNumber": "Adóazonosító"

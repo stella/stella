@@ -40,6 +40,7 @@ const drainTask = createOwedWorkTask({
   mcp_token_revocation: defineOwedWork("mcp_token_revocation", done),
   task_assigned: defineOwedWork("task_assigned", done),
   task_comment_mention: defineOwedWork("task_comment_mention", done),
+  task_comment: defineOwedWork("task_comment", done),
   document_comment_mention: defineOwedWork("document_comment_mention", done),
 });
 

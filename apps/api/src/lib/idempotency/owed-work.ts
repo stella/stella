@@ -91,6 +91,10 @@ const OWED_WORK_PAYLOADS = {
     workspaceId: resourceIdSchema("workspace"),
     userIds: v.array(resourceIdSchema("user")),
   }),
+  task_comment: v.strictObject({
+    commentId: resourceIdSchema("comment"),
+    workspaceId: resourceIdSchema("workspace"),
+  }),
   document_comment_mention: v.strictObject({
     entityId: resourceIdSchema("entity"),
     propertyId: resourceIdSchema("property"),

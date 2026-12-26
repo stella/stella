@@ -135,25 +135,25 @@ anonymization_allowlist_entries.{...entityFeatureWorkspaceGateColumns()}  spread
 anonymization_allowlist_entries.id                                        pUuid               pk,not null       workspace-admin.ts:725
 anonymization_allowlist_entries.organization_id                           safeOrganizationId  fk,not null       workspace-admin.ts:726
 anonymization_allowlist_entries.workspace_id                              safeWorkspaceId     fk,null           workspace-admin.ts:727
-anonymization_allowlist_entries.entity_id                                 safeUuid            fk,null           workspace-admin.ts:733
-anonymization_allowlist_entries.label                                     varchar             not null          workspace-admin.ts:736
-anonymization_allowlist_entries.canonical                                 varchar             not null          workspace-admin.ts:737
-anonymization_allowlist_entries.created_by                                text                fk,null           workspace-admin.ts:738
-anonymization_allowlist_entries.created_at                                timestamptz         default,not null  workspace-admin.ts:741
+anonymization_allowlist_entries.entity_id                                 safeUuid            fk,null           workspace-admin.ts:731
+anonymization_allowlist_entries.label                                     varchar             not null          workspace-admin.ts:734
+anonymization_allowlist_entries.canonical                                 varchar             not null          workspace-admin.ts:735
+anonymization_allowlist_entries.created_by                                text                fk,null           workspace-admin.ts:736
+anonymization_allowlist_entries.created_at                                timestamptz         default,not null  workspace-admin.ts:739
 ```
 
-## anonymization_blacklist_entries · `anonymizationBlacklistEntries` · workspace-admin.ts:797 · rls
+## anonymization_blacklist_entries · `anonymizationBlacklistEntries` · workspace-admin.ts:795 · rls
 
 ```text
-anonymization_blacklist_entries.id               pUuid               pk,not null       workspace-admin.ts:800
-anonymization_blacklist_entries.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:801
-anonymization_blacklist_entries.workspace_id     safeWorkspaceId     fk,null           workspace-admin.ts:808  When set, the entry is scoped to a single workspace and is only consulted by detection runs for that workspace.
-anonymization_blacklist_entries.label            varchar             not null          workspace-admin.ts:814
-anonymization_blacklist_entries.canonical        varchar             not null          workspace-admin.ts:815
-anonymization_blacklist_entries.variants         jsonb               default,not null  workspace-admin.ts:816
-anonymization_blacklist_entries.enabled          boolean             default,not null  workspace-admin.ts:817
-anonymization_blacklist_entries.created_by       text                fk,null           workspace-admin.ts:818
-anonymization_blacklist_entries.updated_by       text                fk,null           workspace-admin.ts:821
-anonymization_blacklist_entries.created_at       timestamptz         default,not null  workspace-admin.ts:824
-anonymization_blacklist_entries.updated_at       timestamptz         default,not null  workspace-admin.ts:825
+anonymization_blacklist_entries.id               pUuid               pk,not null       workspace-admin.ts:798
+anonymization_blacklist_entries.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:799
+anonymization_blacklist_entries.workspace_id     safeWorkspaceId     fk,null           workspace-admin.ts:806  When set, the entry is scoped to a single workspace and is only consulted by detection runs for that workspace.
+anonymization_blacklist_entries.label            varchar             not null          workspace-admin.ts:810
+anonymization_blacklist_entries.canonical        varchar             not null          workspace-admin.ts:811
+anonymization_blacklist_entries.variants         jsonb               default,not null  workspace-admin.ts:812
+anonymization_blacklist_entries.enabled          boolean             default,not null  workspace-admin.ts:813
+anonymization_blacklist_entries.created_by       text                fk,null           workspace-admin.ts:814
+anonymization_blacklist_entries.updated_by       text                fk,null           workspace-admin.ts:817
+anonymization_blacklist_entries.created_at       timestamptz         default,not null  workspace-admin.ts:820
+anonymization_blacklist_entries.updated_at       timestamptz         default,not null  workspace-admin.ts:821
 ```

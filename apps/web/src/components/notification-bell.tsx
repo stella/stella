@@ -22,6 +22,7 @@ import {
   FileCheckIcon,
   LaptopIcon,
   MegaphoneIcon,
+  MessageSquareIcon,
   SquareCheckIcon,
   TriangleAlertIcon,
   WorkflowIcon,
@@ -323,6 +324,7 @@ const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
  */
 const NOTIFICATION_MARK = {
   [NOTIFICATION_KIND.MENTION]: { icon: AtSignIcon, tone: null },
+  [NOTIFICATION_KIND.COMMENT]: { icon: MessageSquareIcon, tone: null },
   [NOTIFICATION_KIND.TASK_ASSIGNED]: { icon: SquareCheckIcon, tone: null },
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: {
     icon: FileCheckIcon,
@@ -352,6 +354,7 @@ const NOTIFICATION_MARK = {
 const notificationActor = ({ kind, metadata }: Notification): string | null => {
   if (
     kind !== NOTIFICATION_KIND.MENTION &&
+    kind !== NOTIFICATION_KIND.COMMENT &&
     kind !== NOTIFICATION_KIND.TASK_ASSIGNED
   ) {
     return null;
@@ -600,6 +603,7 @@ const NotificationLink = ({
  */
 const NOTIFICATION_MESSAGE_KEY = {
   [NOTIFICATION_KIND.MENTION]: "notifications.kind.mention",
+  [NOTIFICATION_KIND.COMMENT]: "notifications.kind.comment",
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "notifications.kind.taskAssigned",
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]:
     "notifications.kind.reportExportSucceeded",
@@ -659,6 +663,11 @@ const NotificationMessage = ({
   switch (kind) {
     case NOTIFICATION_KIND.MENTION:
       return t.rich("notifications.kind.mention", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.COMMENT:
+      return t.rich("notifications.kind.comment", {
         actorName: parameter(metadata, "actorName"),
         bdi,
       });

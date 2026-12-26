@@ -41,6 +41,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
 import { resolveWorkspaceMemberAuthority } from "@/api/lib/db/member-authority";
+import { endRunsWithoutMattersSoon } from "@/api/lib/desktop-runner/access-ended";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -360,6 +361,7 @@ export type UpdateWorkspaceHandlerProps = {
   recordAuditEvent: AuditRecorder;
   body: v.InferOutput<typeof updateWorkspaceBodySchema>;
   scheduleTimerActivityRefresh?: (workspace: TimerWorkspaceChange) => void;
+  endRunsAfterNarrowing?: typeof endRunsWithoutMattersSoon;
 };
 
 /** Repairs the matter's search projection after the response, off the request. */
@@ -492,6 +494,7 @@ export const updateWorkspaceHandler = async function* ({
   recordAuditEvent,
   body,
   scheduleTimerActivityRefresh = scheduleWorkspaceTimerActivityUpdates,
+  endRunsAfterNarrowing = endRunsWithoutMattersSoon,
 }: UpdateWorkspaceHandlerProps) {
   const txResult = await safeDb(async (tx) => {
     await withAggregateLock({
@@ -602,7 +605,11 @@ export const updateWorkspaceHandler = async function* ({
     };
     // A body that names no writable field leaves the matter as it is.
     if (Object.keys(values).length === 0) {
-      return { ok: true as const, nameChanged: false };
+      return {
+        ok: true as const,
+        nameChanged: false,
+        visibilityNarrowed: false,
+      };
     }
     const updated = await tx
       .update(workspaces)
@@ -631,6 +638,10 @@ export const updateWorkspaceHandler = async function* ({
       changes["visibility"] = visibilityChange;
     }
 
+    const visibilityNarrowed =
+      visibilityChange !== null &&
+      !widensMatterVisibility(visibilityChange.old, visibilityChange.new);
+
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
@@ -641,12 +652,7 @@ export const updateWorkspaceHandler = async function* ({
       ...(visibilityChange
         ? {
             metadata: {
-              visibilityChange: widensMatterVisibility(
-                visibilityChange.old,
-                visibilityChange.new,
-              )
-                ? "widened"
-                : "narrowed",
+              visibilityChange: visibilityNarrowed ? "narrowed" : "widened",
             },
           }
         : {}),
@@ -654,7 +660,7 @@ export const updateWorkspaceHandler = async function* ({
 
     await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
-    return { ok: true as const, nameChanged };
+    return { ok: true as const, nameChanged, visibilityNarrowed };
   });
 
   if (Result.isError(txResult)) {
@@ -686,6 +692,9 @@ export const updateWorkspaceHandler = async function* ({
   }
 
   flushUpdatedWorkspaceSearch(workspaceId);
+  if (failure.visibilityNarrowed) {
+    endRunsAfterNarrowing({ organizationId });
+  }
   if (failure.nameChanged) {
     refreshRenamedWorkspaceTimerActivities(
       { organizationId, workspaceId },

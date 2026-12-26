@@ -53,6 +53,7 @@
       "passportNumber": "Pases numurs",
       "person": "Persona",
       "phoneNumber": "Tālruņa numurs",
+      "referenceNumber": "Atsauces numurs",
       "registrationNumber": "Reģistrācijas numurs",
       "socialSecurityNumber": "Sociālās apdrošināšanas numurs",
       "taxIdentificationNumber": "Nodokļu maksātāja numurs"

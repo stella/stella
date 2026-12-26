@@ -15,6 +15,7 @@
 
 export const NOTIFICATION_KIND = {
   MENTION: "mention",
+  COMMENT: "comment",
   TASK_ASSIGNED: "task_assigned",
   REPORT_EXPORT_SUCCEEDED: "report_export_succeeded",
   REPORT_EXPORT_FAILED: "report_export_failed",
@@ -28,6 +29,7 @@ export type NotificationKind =
   (typeof NOTIFICATION_KIND)[keyof typeof NOTIFICATION_KIND];
 export const NOTIFICATION_KINDS = [
   NOTIFICATION_KIND.MENTION,
+  NOTIFICATION_KIND.COMMENT,
   NOTIFICATION_KIND.TASK_ASSIGNED,
   NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,
   NOTIFICATION_KIND.REPORT_EXPORT_FAILED,
@@ -43,14 +45,15 @@ export const NOTIFICATION_KINDS = [
 // kind added to the contract fails to compile here until it has a place.
 const NOTIFICATION_KIND_RANK = {
   [NOTIFICATION_KIND.MENTION]: 1,
-  [NOTIFICATION_KIND.TASK_ASSIGNED]: 2,
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: 3,
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: 4,
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: 5,
-  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: 6,
-  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: 7,
-  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: 8,
-  [NOTIFICATION_KIND.ANNOUNCEMENT]: 9,
+  [NOTIFICATION_KIND.COMMENT]: 2,
+  [NOTIFICATION_KIND.TASK_ASSIGNED]: 3,
+  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: 4,
+  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: 5,
+  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: 6,
+  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: 7,
+  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: 8,
+  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: 9,
+  [NOTIFICATION_KIND.ANNOUNCEMENT]: 10,
 } as const satisfies Record<NotificationKind, number>;
 
 /**
@@ -64,6 +67,7 @@ export type DocumentCommentRef = { paraId: string; propertyId: string };
  *  phone name a kind with the same words. */
 export const NOTIFICATION_KIND_MESSAGE_KEY = {
   [NOTIFICATION_KIND.MENTION]: "mention",
+  [NOTIFICATION_KIND.COMMENT]: "comment",
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "taskAssigned",
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: "reportExportSucceeded",
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: "reportExportFailed",
@@ -128,6 +132,8 @@ type TotalMetadataMap<
  */
 export type NotificationMetadataByKind = TotalMetadataMap<{
   [NOTIFICATION_KIND.MENTION]: { actorName: string };
+  // Who wrote it, never the words: the link opens the comment as it is now.
+  [NOTIFICATION_KIND.COMMENT]: { actorName: string };
   // Who assigned it, never the task's name: like a mention, the row is a
   // pointer, and the link opens the task as it is now rather than a title
   // frozen at the moment of assignment.

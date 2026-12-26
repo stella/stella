@@ -1045,6 +1045,7 @@ describe("correspondence offboarding", () => {
                   }),
                   dependencies: {
                     broadcastSessionEvent: () => undefined,
+                    endRunsWithoutAccessSoon: () => undefined,
                     broadcastWorkspaceResourceSetUpdated: (
                       workspaceId,
                       resourceType,

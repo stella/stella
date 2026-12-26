@@ -38,6 +38,7 @@ const REQUEST_PATH_ROOTS = [
   "apps/api/src/lib/legal-search/corpus-index-pagination.ts",
   "apps/api/src/lib/legal-search/document-fetch-budget.ts",
   "apps/api/src/lib/public-law-read-db.ts",
+  "apps/api/src/lib/templates/member-condition-preview.ts",
 ] as const;
 
 /** The public corpus route classes (`public-corpus-policy.ts`). */
@@ -445,12 +446,12 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Downloads the template file the host shared.",
   },
   {
-    site: "apps/api/src/mcp/template-tools.ts#PREVIEW_TEMPLATE_CONDITIONS_TIMEOUT_MS",
+    site: "apps/api/src/lib/templates/member-condition-preview.ts#PREVIEW_TIMEOUT_MS",
     path: "request",
     tools: ["preview_template_conditions"],
     bound: "own",
     onExpiry: "fails-fast",
-    why: "Asks a model to evaluate the template's conditions.",
+    why: "Asks a cloud model to evaluate the template's conditions.",
   },
   {
     site: "apps/api/src/mcp/server-core.ts#mcpToolLatencyBudgetMs(metricToolName)",

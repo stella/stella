@@ -127,17 +127,27 @@ export const runScheduledBackgroundWork = async <T>({
     Result.isError(outcome) ? Result.err(outcome.error) : outcome.value,
   );
 
+type DelayableJob = {
+  token?: string;
+  moveToDelayed: (timestamp: number, token?: string) => Promise<void>;
+};
+
+/** Put a job its worker holds back into the queue until then, no retry used. */
+const returnToQueueUntil = async (
+  job: DelayableJob,
+  timestamp: number,
+): Promise<never> => {
+  await job.moveToDelayed(timestamp, job.token);
+  throw new DelayedError();
+};
+
 type BackgroundJobOptions<T> = {
   actionKind: ConcurrencyOnlyActionKind;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   /** The organization's scope, read for the job's managed model tier. */
   organizationStateDb: ScopedDb;
-  job: {
-    token?: string;
-    attemptsStarted?: number;
-    moveToDelayed: (timestamp: number, token?: string) => Promise<void>;
-  };
+  job: DelayableJob & { attemptsStarted?: number };
   signal: AbortSignal;
   run: (
     signal: AbortSignal,
@@ -196,7 +206,8 @@ export const runBackgroundJob = async <T>({
   // A refusal that knows its reset waits for it (BullMQ has no delay ceiling),
   // spread over one initial backoff so deferred jobs do not resume at once.
   const { retryAtMs } = refusal;
-  await job.moveToDelayed(
+  return await returnToQueueUntil(
+    job,
     retryAtMs === undefined
       ? now() + admissionRetryDelayMs(job.attemptsStarted ?? 1, random)
       : Math.max(now(), retryAtMs) +
@@ -204,7 +215,14 @@ export const runBackgroundJob = async <T>({
             baseMs: INITIAL_ADMISSION_RETRY_MS,
             jitter: { type: "full", random: random(), rounding: "floor" },
           }),
-    job.token,
   );
-  throw new DelayedError();
 };
+
+/** How soon a job its process had no place for is taken again. */
+const NO_PLACE_RETRY_MS = 2000;
+
+/** Leave a job to whichever process has a place for it next. */
+export const returnUnplacedJob = async (
+  job: DelayableJob,
+  now: () => number = () => Temporal.Now.instant().epochMilliseconds,
+): Promise<never> => await returnToQueueUntil(job, now() + NO_PLACE_RETRY_MS);

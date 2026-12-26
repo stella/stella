@@ -323,14 +323,24 @@ const gotenbergAuth = (): string =>
     envConverter.GOTENBERG_PASSWORD,
   );
 
-const GOTENBERG_RETRY = {
-  times: 2,
-  delayMs: 2000,
-  backoff: "exponential",
+/** How long one converter call may take. */
+const GOTENBERG_CALL_MS = 30_000;
+
+/** The wait before the first and before the second retry. */
+const GOTENBERG_RETRY_DELAYS_MS = [2000, 4000] as const;
+
+const isTransientFailure = (error: GotenbergError): boolean =>
+  error.kind === "transport" ||
+  (error.kind === "http" && (error.statusCode ?? 0) >= 500);
+
+/** Retries a transient failure while the wait before it ends in time. */
+const gotenbergRetry = (timeLeft: () => number) => ({
+  times: GOTENBERG_RETRY_DELAYS_MS.length,
+  delayMs: GOTENBERG_RETRY_DELAYS_MS[0],
+  backoff: "exponential" as const,
   shouldRetry: (error: GotenbergError) =>
-    error.kind === "transport" ||
-    (error.kind === "http" && (error.statusCode ?? 0) >= 500),
-} as const;
+    isTransientFailure(error) && timeLeft() > GOTENBERG_RETRY_DELAYS_MS[1],
+});
 
 const tooLargeConverterResponse = () =>
   new GotenbergError({
@@ -347,6 +357,11 @@ type ConvertToPdfOptions = {
    * the two never multiply into repeated full-size conversions.
    */
   retry?: "in-call" | "caller";
+  /**
+   * The most the whole conversion may take, retries included, for a caller
+   * that answers a request. Without it only each converter call is limited.
+   */
+  limitMs?: number;
   /**
    * Whether HEIC/HEIF photos are decoded for their preview. Defaults to the
    * deployment's `HEIC_PREVIEW_DECODING_ENABLED`.
@@ -584,10 +599,13 @@ export const convertToPdf = async (
   file: ScannedFile,
   {
     retry = "in-call",
+    limitMs = Number.POSITIVE_INFINITY,
     heifDecoding = envConverter.HEIC_PREVIEW_DECODING_ENABLED,
   }: ConvertToPdfOptions = {},
 ): Promise<Result<ConvertToPdfResult, ConvertToPdfError>> => {
   const { fileName } = file;
+  const endsAt = performance.now() + limitMs;
+  const timeLeft = () => Math.max(0, Math.floor(endsAt - performance.now()));
   // Decided on the type alone: a declared parameter (a charset, a boundary)
   // changes nothing about which route the file takes.
   const mimeType = mediaTypeEssence(file.mimeType);
@@ -728,7 +746,7 @@ export const convertToPdf = async (
             "Content-Length": String(form.contentLength),
           },
           body: form.body,
-          timeoutMs: 30_000,
+          timeoutMs: Math.min(GOTENBERG_CALL_MS, timeLeft()),
         });
 
         if (!response.ok) {
@@ -780,7 +798,7 @@ export const convertToPdf = async (
         });
       },
     },
-    retry === "in-call" ? { retry: GOTENBERG_RETRY } : undefined,
+    retry === "in-call" ? { retry: gotenbergRetry(timeLeft) } : undefined,
   );
   if (Result.isError(converted)) {
     return converted;
