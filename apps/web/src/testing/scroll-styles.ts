@@ -11,10 +11,10 @@ const SCROLL_STYLES = ".overflow-auto { overflow-x: auto; overflow-y: auto; }";
  * replace its document or its head, so this runs before every test.
  */
 export const installScrollStyles = () => {
-  if (
-    typeof document === "undefined" ||
-    document.head.querySelector(`[${SCROLL_STYLE_ATTRIBUTE}]`) !== null
-  ) {
+  if (typeof document === "undefined") {
+    return;
+  }
+  if (document.head.querySelector(`[${SCROLL_STYLE_ATTRIBUTE}]`) !== null) {
     return;
   }
   const style = document.createElement("style");
