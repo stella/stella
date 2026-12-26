@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 import type { Root } from "react-dom/client";
 
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+
+import {
+  registerDomEnvironment,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
 import {
   captureStorm,
@@ -14,7 +18,7 @@ import {
 // returns the same instance.
 const guard = installDomTestStormGuard();
 
-GlobalRegistrator.register();
+registerDomEnvironment();
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const { act, useEffect, useState, useSyncExternalStore } =
@@ -35,7 +39,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const createTestRoot = () => {
