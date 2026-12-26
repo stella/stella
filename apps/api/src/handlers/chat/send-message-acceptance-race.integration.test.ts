@@ -495,6 +495,42 @@ describe("queued message acceptance follows the chat's current place", () => {
       expectedAccepted: true,
     },
     {
+      name: "a member's send at its chat's level is refused as changed once the chat is lowered",
+      initialThread: chatCloudRunTarget("full_auto"),
+      movedThread: chatCloudRunTarget("ask"),
+      sendRunTarget: undefined,
+      sendRunMode: undefined,
+      sourceKind: "member" as const,
+      expectedAccepted: false,
+    },
+    {
+      name: "a member's send within its chat's level is refused as changed once the chat is lowered",
+      initialThread: chatCloudRunTarget("full_auto"),
+      movedThread: chatCloudRunTarget("ask"),
+      sendRunTarget: undefined,
+      sendRunMode: CHAT_RUN_MODE.agent,
+      sourceKind: "member" as const,
+      expectedAccepted: false,
+    },
+    {
+      name: "a member's send at its chat's level is accepted once the chat is raised",
+      initialThread: chatCloudRunTarget("ask"),
+      movedThread: chatCloudRunTarget("full_auto"),
+      sendRunTarget: undefined,
+      sendRunMode: undefined,
+      sourceKind: "member" as const,
+      expectedAccepted: true,
+    },
+    {
+      name: "a member's send that names its level keeps it once the chat is lowered",
+      initialThread: chatCloudRunTarget("full_auto"),
+      movedThread: chatCloudRunTarget("ask"),
+      sendRunTarget: chatCloudRunTarget("full_auto"),
+      sendRunMode: undefined,
+      sourceKind: "member" as const,
+      expectedAccepted: true,
+    },
+    {
       name: "a limit lowered since the queue placed the message sends it back to be placed again",
       initialThread: LOCAL_CODEX_FULL_AUTO,
       movedThread: LOCAL_CODEX_FULL_AUTO,
@@ -634,7 +670,7 @@ describe("queued message acceptance follows the chat's current place", () => {
                 }
               : { type: "member" },
           organizationId: ids.orgA,
-          runTarget: placed.value.runTarget,
+          placement: placed.value,
           threadId,
           userId: ids.userA1,
           userMessageId: messageId,
@@ -1023,6 +1059,48 @@ describe("queued message acceptance follows the chat's current place", () => {
       );
       expect(memberSent).toEqual({ status: "streamed" });
       expect(placeChangedCalls).toBe(1);
+
+      // A send that names no level is not taken above the one its chat was
+      // lowered to meanwhile, and goes through when it is sent again.
+      const storeLevel = async (level: "ask" | "full_auto") => {
+        await testDb
+          .update(chatThreads)
+          .set(storedChatRunTarget(chatCloudRunTarget(level)))
+          .where(eq(chatThreads.id, threadId));
+      };
+      await setLimit("full_auto");
+      await storeLevel("full_auto");
+      const loweredId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+      const sendLowered = async () =>
+        await harness.send(
+          sendText({
+            harness,
+            messageId: loweredId,
+            text: "Question of a lowered chat",
+            threadId,
+          }),
+        );
+      const levelsOfTurn = async () =>
+        await testDb
+          .select({ level: chatTurns.placedApprovals })
+          .from(chatTurns)
+          .where(eq(chatTurns.userMessageId, loweredId));
+      harness.raceNextAcceptance(async () => {
+        await storeLevel("ask");
+      });
+      expect(await sendLowered()).toMatchObject({
+        status: "rejected",
+        rejection: {
+          code: 409,
+          response: { code: CHAT_HISTORY_CHANGED_ERROR_CODE },
+        },
+      });
+      expect(await levelsOfTurn()).toEqual([]);
+      harness.script(threadId, [
+        { finishReason: "stop", text: "Lowered answer.", type: "text" },
+      ]);
+      expect(await sendLowered()).toEqual({ status: "streamed" });
+      expect(await levelsOfTurn()).toEqual([{ level: "ask" }]);
     } finally {
       await harness.close();
     }

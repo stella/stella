@@ -75,6 +75,7 @@ import { closeChatRunLogOnTx } from "@/api/lib/chat/run-log";
 import {
   chatRunTargetOf,
   type ContinuedTurn,
+  type TurnPlacement,
   turnRunLevel,
 } from "@/api/lib/chat/run-target";
 import {
@@ -224,7 +225,7 @@ export type ChatTurnAcceptance = {
   workspaceId: SafeId<"workspace"> | null;
   /** Where the turn runs, at the level stored with it; left out, no page takes
    *  the level as known. */
-  runTarget?: ChatRunTarget | undefined;
+  placement?: TurnPlacement | undefined;
 };
 
 export type ChatTurnExecution = {
@@ -316,7 +317,7 @@ const nextChatTurnRunLeaseExpiry = () =>
 
 export const createChatTurnAcceptance = ({
   organizationId,
-  runTarget,
+  placement,
   source,
   threadId,
   userId,
@@ -324,7 +325,7 @@ export const createChatTurnAcceptance = ({
   workspaceId,
 }: Omit<ChatTurnAcceptance, "id">): ChatTurnAcceptance => ({
   id: createSafeId<"chatTurn">(),
-  runTarget,
+  placement,
   source,
   organizationId,
   threadId,
@@ -915,7 +916,7 @@ export const insertChatTurnAcceptanceOnTx = async ({
       id: acceptance.id,
       leaseExpiresAt: nextChatTurnLeaseExpiry(),
       organizationId: acceptance.organizationId,
-      placedApprovals: acceptance.runTarget?.approvals,
+      placedApprovals: acceptance.placement?.runTarget.approvals,
       status: "accepted",
       threadId: acceptance.threadId,
       userId: acceptance.userId,
@@ -1414,7 +1415,7 @@ type IsTurnLevelCurrentOnTxOptions = {
  * (`turnRunLevel`). Under the thread lock: its chat or the organization's limit
  * may have been lowered since the send was prepared.
  */
-export const isTurnLevelCurrentOnTx = async ({
+const isTurnLevelCurrentOnTx = async ({
   continued,
   organizationId,
   runTarget,

@@ -36,7 +36,10 @@ import {
   pendingLocalRunApprovalOf,
   pendingLocalRunQuestionOf,
 } from "@stll/api-contract/chat-local-run-request";
-import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import {
+  CHAT_RESPONSE_HEADER,
+  parseTurnLevelHeader,
+} from "@stll/api-contract/chat-response-headers";
 import {
   answerRunTarget,
   approvalModeWithin,
@@ -1095,7 +1098,13 @@ export const createChatRuntime = ({
   let postedRun: {
     requested: ChatRunTarget | undefined;
     runTarget: ChatRunTarget;
-  } = { requested: undefined, runTarget: loadedRunTarget };
+    /** The member's message of its turn; undefined before one is sent. */
+    turnMessageId: string | undefined;
+  } = {
+    requested: undefined,
+    runTarget: loadedRunTarget,
+    turnMessageId: undefined,
+  };
   /** The turn the user last stopped. Its continuations never leave the page:
    *  the server settles it, and a result for it would only be refused. */
   let stoppedTurnId: SafeId<"chatTurn"> | null = null;
@@ -1481,6 +1490,32 @@ export const createChatRuntime = ({
     };
   };
 
+  /**
+   * The level `response` says the server runs the turn of `posted` at bounds
+   * the turn's browser steps, which this page alone decides: another page may
+   * have lowered the chat since. It never raises the level it was sent with.
+   */
+  const keepToServedLevel = (
+    { runTarget, turnMessageId }: typeof postedRun,
+    response: Response,
+  ) => {
+    const served = parseTurnLevelHeader(
+      response.headers.get(CHAT_RESPONSE_HEADER.turnLevel),
+    );
+    if (served === null || turnMessageId === undefined) {
+      return;
+    }
+    recordBrowserTurnLevel(
+      key.threadId,
+      turnMessageId,
+      approvalModeWithin({
+        mode:
+          browserTurnLevel(key.threadId, turnMessageId) ?? runTarget.approvals,
+        ceiling: served,
+      }),
+    );
+  };
+
   const turnObservingFetchClient = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       // A send waiting to hear whether its turn was accepted hears it from
@@ -1492,6 +1527,7 @@ export const createChatRuntime = ({
       }
       const command = init?.method === "GET" ? undefined : postedCommand;
       postedCommand = undefined;
+      const posted = init?.method === "GET" ? undefined : postedRun;
       const heldByRequest = takeHeldAnswers(init?.method);
       const answer =
         command === undefined
@@ -1525,6 +1561,9 @@ export const createChatRuntime = ({
         reloadThread();
       } else {
         ({ response } = answer);
+        if (posted !== undefined) {
+          keepToServedLevel(posted, response);
+        }
       }
       const servedTurnId =
         answer.type === "replayed"
@@ -1748,6 +1787,7 @@ export const createChatRuntime = ({
               ceiling: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
             }),
           ),
+        turnMessageId,
       };
       if (turnMessageId !== undefined) {
         recordBrowserTurnLevel(

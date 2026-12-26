@@ -10,7 +10,9 @@ import {
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestions";
 import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "@stll/api-contract/chat-local-run-question";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  approvalModeWithin,
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_APPROVAL_CEILINGS,
   CHAT_LOCAL_RUN_REFUSAL,
@@ -21,7 +23,10 @@ import {
   isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
-import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_APPROVAL_MODES,
+  type DesktopRunnerApprovalMode,
+} from "@stll/api-contract/desktop-runner";
 
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
@@ -240,7 +245,13 @@ describe("the runtime a surface shows now", () => {
       const sent: DesktopRunnerApprovalMode[] = [];
       /** The file field each answer named. */
       const fields: (string | undefined)[] = [];
-      const server = { ceiling, fields, sent };
+      const server: {
+        ceiling: DesktopRunnerApprovalMode;
+        fields: typeof fields;
+        sent: typeof sent;
+        /** The level each turn is said to run at; null says none. */
+        turnLevel: DesktopRunnerApprovalMode | null;
+      } = { ceiling, fields, sent, turnLevel: null };
       globalThis.fetch = Object.assign(
         async (request: RequestInfo | URL, init?: RequestInit) => {
           const received = new Request(request, init);
@@ -277,7 +288,16 @@ describe("the runtime a surface shows now", () => {
                 ]
                   .map((event) => `data: ${JSON.stringify(event)}\n\n`)
                   .join(""),
-                { headers: { "Content-Type": "text/event-stream" } },
+                {
+                  headers: {
+                    "Content-Type": "text/event-stream",
+                    ...(server.turnLevel === null
+                      ? {}
+                      : {
+                          [CHAT_RESPONSE_HEADER.turnLevel]: server.turnLevel,
+                        }),
+                  },
+                },
               )
             : commandRefusal(
                 received,
@@ -373,6 +393,42 @@ describe("the runtime a surface shows now", () => {
         expect(await answer(rebuilt)).toBe("sent");
         expect(server.sent).toEqual([recorded]);
         expect(rebuilt.browserGate.levelFor(CALL_ID)).toBe(recorded);
+        queryClient.clear();
+      },
+    );
+
+    test.each(
+      DESKTOP_RUNNER_APPROVAL_MODES.flatMap((sentAt) =>
+        [...DESKTOP_RUNNER_APPROVAL_MODES, null].map((servedAt) => ({
+          sentAt,
+          servedAt,
+          level:
+            servedAt === null
+              ? sentAt
+              : approvalModeWithin({ mode: sentAt, ceiling: servedAt }),
+        })),
+      ),
+    )(
+      "sent at $sentAt to a server that runs its turn at $servedAt, keeps its browser steps to $level",
+      async ({ level, sentAt, servedAt }) => {
+        const questionId = toSafeId<"chatMessage">(
+          "22222222-2222-4222-8222-2222222222d1",
+        );
+        const queryClient = new QueryClient();
+        const server = serve("full_auto");
+        await readCeiling(queryClient);
+        const target = chatCloudRunTarget(sentAt);
+        const runtime = acquireFor(
+          queryClient,
+          waiting(target, `${sentAt} ${servedAt}`, questionId),
+          { ...context, getRunTarget: () => target },
+        );
+        recordBrowserTurnLevel(threadId, questionId, sentAt);
+        server.turnLevel = servedAt;
+        expect(await answer(runtime)).toBe("sent");
+        expect(server.sent).toEqual([sentAt]);
+        expect(browserTurnLevel(threadId, questionId)).toBe(level);
+        expect(runtime.browserGate.levelFor(CALL_ID)).toBe(level);
         queryClient.clear();
       },
     );

@@ -11,6 +11,7 @@ import { eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   chatCloudRunTarget,
   type ChatRunTarget,
@@ -364,7 +365,7 @@ const createContext = ({
   });
 };
 
-const answerSeededTurn = async ({
+const answerContext = ({
   assistantMessageId,
   runTarget,
   skillCallParts,
@@ -375,37 +376,37 @@ const answerSeededTurn = async ({
   skillCallParts: ChatPart[];
   threadId: SafeId<"chatThread">;
 }) =>
-  await sendMessage.handler(
-    createContext({
-      message: {
-        id: assistantMessageId,
-        parts: [
-          ...skillCallParts,
-          {
-            ...pendingAskUserCall,
-            output: {
-              answers: [
-                {
-                  answer: "Municipal Court in Prague",
-                  question: "Which court?",
-                },
-              ],
-            },
-            state: "complete",
+  createContext({
+    message: {
+      id: assistantMessageId,
+      parts: [
+        ...skillCallParts,
+        {
+          ...pendingAskUserCall,
+          output: {
+            answers: [
+              {
+                answer: "Municipal Court in Prague",
+                question: "Which court?",
+              },
+            ],
           },
-        ],
-        role: "assistant",
-      },
-      runTarget,
-      threadId,
-    }),
-  );
+          state: "complete",
+        },
+      ],
+      role: "assistant",
+    },
+    runTarget,
+    threadId,
+  });
 
 const answerAskUser = async (skillCallParts: ChatPart[]) => {
   const seeded = await seedAwaitingTurn(skillCallParts);
   streamChatMock.mockClear();
   skillLookups.length = 0;
-  return await answerSeededTurn({ ...seeded, skillCallParts });
+  return await sendMessage.handler(
+    answerContext({ ...seeded, skillCallParts }),
+  );
 };
 
 describe("the level a waiting turn goes on at", () => {
@@ -420,7 +421,7 @@ describe("the level a waiting turn goes on at", () => {
     { placed: "auto", named: chatCloudRunTarget("ask"), runs: "ask" },
     { placed: "auto", named: chatCloudRunTarget("full_auto"), runs: "auto" },
   ])(
-    "placed at $placed and answered at $named.approvals, it is prepared and stored at $runs",
+    "placed at $placed and answered at $named.approvals, it is prepared, stored and answered at $runs",
     async ({ named, placed, runs }) => {
       const seeded = await seedAwaitingTurn([]);
       await testDb
@@ -432,14 +433,14 @@ describe("the level a waiting turn goes on at", () => {
         .set(storedChatRunTarget(chatCloudRunTarget("full_auto")))
         .where(eq(chatThreads.id, seeded.threadId));
 
+      const ctx = answerContext({
+        ...seeded,
+        ...(named === undefined ? {} : { runTarget: named }),
+        skillCallParts: [],
+      });
       // The claim takes the turn only when the send was prepared at its level.
-      expect(
-        await answerSeededTurn({
-          ...seeded,
-          ...(named === undefined ? {} : { runTarget: named }),
-          skillCallParts: [],
-        }),
-      ).toBeInstanceOf(Response);
+      expect(await sendMessage.handler(ctx)).toBeInstanceOf(Response);
+      expect(ctx.set.headers[CHAT_RESPONSE_HEADER.turnLevel]).toBe(runs);
 
       expect(
         await testDb

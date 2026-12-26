@@ -588,6 +588,10 @@ describe("a new chat's first send bound for the member's computer", () => {
     const turnId = await storedTurnId(takenThread);
     expect(turnId).toBeDefined();
     expect(taken.set.headers[CHAT_RESPONSE_HEADER.turnId]).toBe(turnId ?? "");
+    expect(refused.set.headers[CHAT_RESPONSE_HEADER.turnLevel]).toBeUndefined();
+    expect(taken.set.headers[CHAT_RESPONSE_HEADER.turnLevel]).toBe(
+      CODEX.approvals,
+    );
   });
 });
 

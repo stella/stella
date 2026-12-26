@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
@@ -148,6 +148,30 @@ class TurnPlacement {
   }
 
   /**
+   * Whether a thread now running at `thread` still allows the level of this
+   * placement. A level the send names is the member's own choice; every other
+   * was taken from the thread and stays within the thread's.
+   */
+  isLevelWithin(thread: ChatRunTarget): boolean {
+    switch (this.#basis) {
+      case "named":
+        return true;
+      case "queued-in-place":
+      case "queued-off-place":
+        return isApprovalModeWithin(this.#target.approvals, thread.approvals);
+      case "thread":
+      case "cloud-within-thread":
+        return isApprovalModeWithin(
+          this.#target.approvals,
+          threadPlacementTarget(this.#basis, thread).approvals,
+        );
+      default:
+        this.#basis satisfies never;
+        return panic("Unhandled turn placement basis");
+    }
+  }
+
+  /**
    * Whether a turn prepared for this placement still matches a thread now
    * running at `thread`. A turn that named its own target is unaffected; one
    * that took its place from the thread must still land in the same place and
@@ -165,14 +189,13 @@ class TurnPlacement {
     ) {
       return (
         runsInPlace(thread, chatRunPlaceOf(this.#target)) ===
-          (this.#basis === "queued-in-place") &&
-        isApprovalModeWithin(this.#target.approvals, thread.approvals)
+          (this.#basis === "queued-in-place") && this.isLevelWithin(thread)
       );
     }
-    const current = threadPlacementTarget(this.#basis, thread);
-    if (!isApprovalModeWithin(this.#target.approvals, current.approvals)) {
+    if (!this.isLevelWithin(thread)) {
       return false;
     }
+    const current = threadPlacementTarget(this.#basis, thread);
     if (this.#target.kind === "local") {
       return (
         current.kind === "local" &&

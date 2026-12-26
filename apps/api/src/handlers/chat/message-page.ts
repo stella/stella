@@ -264,9 +264,9 @@ const loadChatMessagePageOnTx = async ({
   return {
     activeTurnId: activeTurn?.activeTurnId ?? null,
     activeTurnApprovals:
-      activeTurn === undefined || activeTurn.activeTurnId === null
-        ? null
-        : storedLevelOf(activeTurn.activeTurnApprovals),
+      typeof activeTurn?.activeTurnId === "string"
+        ? storedLevelOf(activeTurn.activeTurnApprovals)
+        : null,
     messages: await projectPageRowsOnTx({
       rows: pageAscending,
       tx,
