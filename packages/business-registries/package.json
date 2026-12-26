@@ -113,7 +113,7 @@
     "@stll/country-codes": "workspace:*",
     "@stll/fetch": "workspace:*",
     "@stll/html": "workspace:*",
-    "@stll/stdnum": "^2.3.4",
+    "@stll/stdnum": "^2.3.5",
     "@stll/text-normalize": "workspace:*",
     "better-result": "catalog:",
     "saxes": "catalog:",
