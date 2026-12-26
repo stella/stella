@@ -3,15 +3,20 @@
  * authority behind a socket and a join endpoint the test controls.
  */
 import { panic } from "better-result";
+import * as v from "valibot";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 
-import { FOLIO_COLLAB_SEED_PREPARING_CODE } from "@stll/api-contract/folio-collab";
+import {
+  FOLIO_COLLAB_FLUSH_REQUEST_TYPE,
+  FOLIO_COLLAB_FLUSH_RESPONSE_TYPE,
+  FOLIO_COLLAB_SEED_PREPARING_CODE,
+} from "@stll/api-contract/folio-collab";
 import { serveCanonicalYjsRoom } from "@stll/folio-core/controller/canonicalYjsRoom";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
 
 const ROOM_NAME = "room-1";
 const SEED_URL = "https://files.example.test/seed.docx";
-const MESSAGE = { sync: 0, auth: 2 } as const;
+const MESSAGE = { sync: 0, auth: 2, stateless: 5 } as const;
 const SYNC = { request: 0, contents: 1, update: 2 } as const;
 const AUTH = { denied: 1, accepted: 2 } as const;
 const CLOSED_ABNORMALLY = 1006;
@@ -42,6 +47,15 @@ const readWireBytes = (message: Uint8Array): Uint8Array => {
   }
   return panic("The message ended within a length");
 };
+
+const flushRequestSchema = v.pipe(
+  v.string(),
+  v.parseJson(),
+  v.object({
+    requestId: v.string(),
+    type: v.literal(FOLIO_COLLAB_FLUSH_REQUEST_TYPE),
+  }),
+);
 
 const tokenOf = (generation: number) => `generation-${generation}.`;
 
@@ -151,6 +165,25 @@ export const createRoomServer = () => {
         ]);
         return;
       }
+      if (
+        this.accepted &&
+        type === MESSAGE.stateless &&
+        state.network !== "silent"
+      ) {
+        const { requestId } = v.parse(
+          flushRequestSchema,
+          new TextDecoder("utf-8", { fatal: true }).decode(
+            readWireBytes(body.subarray(1)),
+          ),
+        );
+        const stored = {
+          requestId,
+          snapshotRevision: 1,
+          type: FOLIO_COLLAB_FLUSH_RESPONSE_TYPE,
+        };
+        this.reply([MESSAGE.stateless, ...wireString(JSON.stringify(stored))]);
+        return;
+      }
       if (!this.accepted || type !== MESSAGE.sync) {
         return;
       }
@@ -221,7 +254,12 @@ export const createRoomServer = () => {
           ? new Response(seed.slice(0))
           : new Response(null, { status: state.seedStatus });
       }
-      if (!new URL(url).pathname.endsWith("/folio-collab-rooms/join")) {
+      const { pathname } = new URL(url);
+      if (pathname.endsWith("/folio-collab-rooms/snapshot/seed")) {
+        state.seed = "stored";
+        return Response.json({});
+      }
+      if (!pathname.endsWith("/folio-collab-rooms/join")) {
         return null;
       }
       state.joins += 1;
