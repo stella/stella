@@ -74,6 +74,22 @@ const EffectLoop = () => {
   return <span>looping</span>;
 };
 
+/**
+ * Commits once a turn, outside act(). `flushSync` keeps each commit off
+ * React's scheduler, whose pace would decide whether the loop is a storm.
+ */
+const TurnLoop = () => {
+  const [value, setValue] = useState({});
+  useEffect(() => {
+    setImmediate(() => {
+      flushSync(() => {
+        setValue({});
+      });
+    });
+  }, [value]);
+  return <span>looping</span>;
+};
+
 const Counter = ({ count }: { count: number }) => <output>{count}</output>;
 
 const createStore = () => {
@@ -139,11 +155,13 @@ test("a loop outside act() is caught and ends", async () => {
   const { root, container } = createTestRoot();
 
   const report = await captureStorm(() => {
-    root.render(<EffectLoop />);
+    flushSync(() => {
+      root.render(<TurnLoop />);
+    });
   });
 
   expect(report.violations.length).toBeGreaterThan(0);
-  expect(report.violations.at(0)?.components.at(0)?.name).toBe("EffectLoop");
+  expect(report.violations.at(0)?.components.at(0)?.name).toBe("TurnLoop");
   expect(container.textContent).toBe("");
 });
 
