@@ -212,8 +212,10 @@ export const apiPatchStatus = async (
 export const apiDelete = async (
   request: APIRequestContext,
   path: string,
+  /** For a route that names the record in its body, not in its path. */
+  body?: Json,
 ): Promise<void> => {
-  const result = await apiDeleteStatus(request, path);
+  const result = await apiDeleteStatus(request, path, body);
   if (result.status >= 300 && result.status !== 404) {
     throw new Error(
       `DELETE ${path} -> ${String(result.status)}: ${result.body}`,
@@ -224,11 +226,15 @@ export const apiDelete = async (
 export const apiDeleteStatus = async (
   request: APIRequestContext,
   path: string,
+  body?: Json,
 ): Promise<{ status: number; body: string }> => {
   // A DELETE is idempotent here: a repeat answers 404, which callers accept.
   const response = await withStaleSocketRetry(
     async () =>
-      await request.delete(url(path), { timeout: API_REQUEST_TIMEOUT_MS }),
+      await request.delete(url(path), {
+        data: body,
+        timeout: API_REQUEST_TIMEOUT_MS,
+      }),
   );
   const result = { status: response.status(), body: await response.text() };
   await response.dispose();

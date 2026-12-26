@@ -958,5 +958,5 @@ mechanics, and similar), not gaps in coverage.
 | search_ui | 27 |
 | session_token_exchange | 27 |
 | ui_navigation_state | 15 |
-| upload_mechanics | 40 |
+| upload_mechanics | 41 |
 | url_preview | 2 |

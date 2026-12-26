@@ -76,6 +76,10 @@ export const _flagged = ({ id, label }: { id: string; label: string }) => (
     <textarea aria-label={label} />
     {/* oxlint-disable-next-line no-native-ui/no-native-tooltip */}
     <span title={label} />
+    {/* oxlint-disable-next-line no-native-ui/no-native-workspace-shell */}
+    <main />
+    {/* oxlint-disable-next-line no-native-ui/no-native-workspace-shell */}
+    <Box role="main" />
   </>
 );
 
@@ -118,5 +122,7 @@ export const _allowed = ({
     <abbr title={label}>{label}</abbr>
     {/* expect-clean: no-native-ui/no-native-loader, no-native-ui/no-native-sheet, no-native-ui/no-native-text */}
     <Text variant="caption">{label}</Text>
+    {/* expect-clean: no-native-ui/no-native-workspace-shell */}
+    <section aria-label={label} />
   </>
 );

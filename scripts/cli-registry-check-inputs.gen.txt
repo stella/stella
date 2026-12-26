@@ -85,6 +85,7 @@ apps/api/src/lib/json-schema/valibot-to-json-schema.ts
 apps/api/src/lib/kill-switches/admission.ts
 apps/api/src/lib/kill-switches/registry.ts
 apps/api/src/lib/lists/column-error-codes.ts
+apps/api/src/lib/lists/comment-mention-work.ts
 apps/api/src/lib/lists/fact-details.ts
 apps/api/src/lib/lists/fact-tiers.ts
 apps/api/src/lib/lists/lock-list-capacity.ts

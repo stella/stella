@@ -119,7 +119,7 @@ const TermSide = ({
  *  readable. */
 export const ColumnHeader = ({ label }: { label: string }) => (
   <TableHead align="end" scope="col">
-    <span className={cn(REVIEW_SECTION_LABEL_CLASS, "block font-medium")}>
+    <span className={cn(REVIEW_SECTION_LABEL_CLASS, "block")}>
       <TruncatedText>
         <BidiText as="span">{label}</BidiText>
       </TruncatedText>

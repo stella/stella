@@ -12,7 +12,7 @@ export const ReportExportRecoveryShell = ({
 }: {
   children: ReactNode;
 }) => (
-  <main className="flex h-full flex-col">
+  <div className="flex h-full flex-col">
     <header className="border-b px-4 py-3">
       <Heading level={1} variant="label">
         <PendingText id="workspaces.views.reportExport.title" />
@@ -28,7 +28,7 @@ export const ReportExportRecoveryShell = ({
         </section>
       </div>
     </ScrollArea>
-  </main>
+  </div>
 );
 
 export const ReportExportRecoveryPending = framePendingView(() => (

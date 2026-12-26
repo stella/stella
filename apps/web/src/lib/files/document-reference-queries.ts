@@ -9,6 +9,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import type { DocumentReferenceMatch } from "@stll/api-contract";
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import { api } from "@/lib/api";
@@ -18,6 +19,7 @@ import {
   couldCarryDocumentReference,
   readDocumentReference,
 } from "@/lib/files/document-reference";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const NOT_FOUND_STATUS = 404;
 
@@ -73,28 +75,38 @@ const documentReferenceOptions = ({
   organizationId,
   verificationCode,
 }: DocumentReferenceKey) =>
-  queryOptions({
-    queryKey: documentReferenceKeys.byCode({
-      organizationId,
-      verificationCode,
-    }),
-    staleTime: DOCUMENT_REFERENCE_STALE_MS,
-    retry: shouldRetryAPIRequest,
-    queryFn: async ({
-      signal,
-    }: {
-      signal: AbortSignal;
-    }): Promise<DocumentReferenceMatch | null> => {
-      const response = await api
-        .verify({ code: verificationCode })
-        .get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: documentReferenceKeys.byCode({
+        organizationId,
+        verificationCode,
+      }),
+      staleTime: DOCUMENT_REFERENCE_STALE_MS,
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({
+        signal,
+      }: {
+        signal: AbortSignal;
+      }): Promise<DocumentReferenceMatch | null> => {
+        const response = await api
+          .verify({ code: verificationCode })
+          .get({ fetch: { signal } });
 
-      if (response.error?.status === NOT_FOUND_STATUS) {
-        return null;
-      }
-      return unwrapApiResponse(response);
+        if (response.error?.status === NOT_FOUND_STATUS) {
+          return null;
+        }
+        return unwrapApiResponse(response);
+      },
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.WORKSPACE,
+      ],
+      scope: { type: "organization", organizationId },
     },
-  });
+  );
 
 /**
  * Read one file's reference and resolve it. Answers `null` for every file that

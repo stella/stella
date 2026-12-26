@@ -1,4 +1,5 @@
 import { apiGet, apiPut, apiStatus } from "../helpers/api";
+import { matterAgenda } from "../helpers/matter-page";
 import { seedSidebarState } from "../helpers/sidebar-state";
 import { expect, test } from "../helpers/test";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -128,9 +129,7 @@ test("context menus return focus to sidebar rows and matter cards", async ({
     await page.keyboard.press("Escape");
     await expect(sidebarOpener).toBeFocused();
 
-    const upcoming = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Upcoming agenda", exact: true }),
-    });
+    const upcoming = matterAgenda(page);
     const overviewOpener = upcoming.getByRole("button", {
       exact: true,
       name: taskName,

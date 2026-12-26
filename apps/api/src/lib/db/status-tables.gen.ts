@@ -666,6 +666,7 @@ export const ENUM_COLUMNS = {
   organization_sso_pending_member: ["reason"],
   organization_sso_policy: ["provisioning_mode", "requirement"],
   organization_two_factor_policy: ["requirement"],
+  owed_work: ["kind"],
   pdf_hidden_text_checks: [
     "entity_feature_gate",
     "not_checked_reason",

@@ -32,7 +32,6 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { openMcpOAuthWindow } from "@/lib/mcp-oauth-channel";
@@ -185,7 +184,7 @@ export const AddMcpServerSheet = ({
       return unwrapApiResponse(response);
     },
   });
-  const addServerMutation = useIdempotentMutation({
+  const addServerMutation = useMutation({
     mutationFn: addServerMutationFn,
     onSuccess: async (data, { url }) => {
       switch (data.type) {
@@ -220,7 +219,7 @@ export const AddMcpServerSheet = ({
       return unwrapApiResponse(response);
     },
   });
-  const saveTokenMutation = useIdempotentMutation({
+  const saveTokenMutation = useMutation({
     mutationFn: saveTokenMutationFn,
     onSuccess: () => {
       stellaToast.add({

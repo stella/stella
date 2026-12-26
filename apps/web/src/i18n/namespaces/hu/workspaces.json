@@ -252,6 +252,7 @@
     "showVersionList": "Verzióelőzmények megjelenítése",
     "uploadDate": "Feltöltés dátuma",
     "uploadNewVersion": "Új verzió feltöltése",
+    "uploadedAs": "Feltöltve ezen a néven: {name}",
     "uploadedBy": "Feltöltötte",
     "versionHistory": "Verzióelőzmények",
     "viewVersionHistory": "Részletek és előzmények megjelenítése",
@@ -343,7 +344,6 @@
         "assignedOnly": "Csak az ügyhöz hozzárendelt személyek nyithatják meg."
       },
       "description": "Mindenki, aki meg tudja nyitni ezt az ügyet, olvashatja majd az itteni fájlokat, azok is, akiknek a SharePoint nem engedi megnyitni őket.",
-      "more": "és {count, plural, one {még # személy} other {még # személy}}",
       "readers": "Önön kívül:",
       "title": "Ki olvashatja majd ezeket a fájlokat?"
     },
@@ -565,6 +565,7 @@
     "hardDeadlineOverdue": "Kötelező határidő lejárt",
     "linkEntity": "Elem kapcsolása",
     "linkedEntities": "Kapcsolt elemek",
+    "markDone": "Megjelölés készként",
     "myTasksTitle": "Feladataim",
     "myWorkTitle": "Saját munkám",
     "newDeadline": "Új határidő",
@@ -693,7 +694,9 @@
       "operation": "Művelet",
       "rootFolder": "(Gyökérmappa)",
       "sourceChanged": "Az elem áthelyezés közben megváltozott. Próbálja újra.",
+      "sourceFolderHoldsListItems": "Ez a mappa olyan elemeket tartalmaz, amelyek egy listához tartoznak. Vegye ki őket a mappából, majd helyezze át újra.",
       "sourceInUse": "Az elem jelenleg használatban van. Fejezze be a feldolgozást, szerkesztést, együttműködést vagy aláírást, majd próbálja újra.",
+      "sourceListItem": "Ez az elem egy listához tartozik, ezért nem másolható és nem helyezhető át. Hozza létre abban a listában, ahol szüksége van rá.",
       "sourceReferenced": "Ez az elem időbejegyzésekhez vagy költségekhez kapcsolódik, ezért nem helyezhető át.",
       "sourceVersionLimit": "Ennek az elemnek túl sok verziója vagy mezőértéke van, ezért nem helyezhető át.",
       "targetFolder": "Célmappa (opcionális)",
@@ -1105,6 +1108,7 @@
         "title": "Mit szeretne nyomon követni?"
       }
     },
+    "matterActions": "Ügy műveletei",
     "matterInfo": "Ügy adatai",
     "mattersCount": "{count, plural, one {# ügy} other {# ügy}}",
     "members": {
@@ -1181,9 +1185,7 @@
           "team": "Csapat"
         },
         "list": {
-          "actor": "Szereplő",
-          "dateTime": "Dátum és idő",
-          "provenance": "Eredet"
+          "actor": "Szereplő"
         },
         "loading": "Betöltés…",
         "provenance": {
@@ -1237,13 +1239,12 @@
       "askAboutMatter": "Kérdés az ügyről",
       "matterDetails": "Ügy részletei",
       "membersCount": "{count, plural, one {# tag} other {# tag}}",
-      "nextDeadline": "Következő határidő",
+      "noRecentDocuments": "Mostanában nem változott dokumentum",
       "noUpcomingTasks": "Nincsenek közelgő feladatok",
-      "openTasks": "Nyitott agenda",
       "recentActivity": "Legutóbbi tevékenység",
+      "runningWorkflows": "{count, plural, one {# futó munkafolyamat} other {# futó munkafolyamat}}",
       "timeAndTeam": "Idő és csapat",
       "timeThisWeek": "Idő ezen a héten",
-      "totalDocuments": "Összes dokumentum",
       "totalItems": "Elemek",
       "totalThisWeek": "Összesen ezen a héten",
       "upcomingTasks": "Közelgő agenda"

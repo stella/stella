@@ -97,10 +97,10 @@ export const FLOW_STEP_STATUS_LABEL_KEYS = {
 // (same palette as invoice-status-badge).
 export const FLOW_STATUS_STYLES = {
   pending: "bg-muted text-muted-foreground",
-  running: "bg-[var(--option-blue-bg)] text-[var(--option-blue-fg)]",
-  awaiting_review: "bg-[var(--option-amber-bg)] text-[var(--option-amber-fg)]",
-  completed: "bg-[var(--option-emerald-bg)] text-[var(--option-emerald-fg)]",
-  failed: "bg-[var(--option-red-bg)] text-[var(--option-red-fg)]",
+  running: "bg-info/12 text-info-foreground",
+  awaiting_review: "bg-warning/12 text-warning-foreground",
+  completed: "bg-success/12 text-success-foreground",
+  failed: "bg-destructive/12 text-destructive-foreground",
   cancelled: "bg-muted text-muted-foreground",
   skipped: "bg-muted text-muted-foreground",
 } as const satisfies Record<FlowRunStatus | FlowStepStatus, string>;

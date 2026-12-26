@@ -9,6 +9,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { parseTimeZoneId } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { SampleCaseLoad } from "@/features/avt/types";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -290,7 +291,7 @@ test("the real sample-case callback creates its sample and opens the list withou
   });
   fireEvent.click(loadButton);
   await waitFor(() => expect(requests).toHaveLength(2));
-  await waitFor(() => expect(loadButton.hasAttribute("disabled")).toBe(false));
+  await waitFor(() => expect(isDisabledControl(loadButton)).toBe(false));
   expect(requests).toHaveLength(2);
   expect(new URL(requests.at(0)?.url ?? "").pathname).toBe(
     `/v1/lists/${workspaceId}/sample-case`,

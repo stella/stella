@@ -155,8 +155,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   conflictCheck: { type: "non_resource", reason: "workflow" },
   conflictCheckMatter: { type: "non_resource", reason: "association" },
   contact: { type: "resource", resourceType: RESOURCE_TYPE.CONTACT },
-  // Correspondence is matter-scoped; it has no portable ResourceRef kind.
-  correspondence: { type: "non_resource", reason: "subresource" },
+  correspondence: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.CORRESPONDENCE,
+  },
   correspondenceFiler: { type: "non_resource", reason: "association" },
   correspondenceAttachment: { type: "non_resource", reason: "association" },
   matterInboundAddress: { type: "non_resource", reason: "credential" },
@@ -289,7 +291,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     reason: "subresource",
   },
   legalListSection: { type: "non_resource", reason: "subresource" },
-  legalReaderAnnotation: { type: "non_resource", reason: "subresource" },
+  legalReaderAnnotation: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.LEGAL_READER_ANNOTATION,
+  },
   // Passage-bound conversations and their messages have no portable ResourceRef.
   legalReaderAnswer: { type: "non_resource", reason: "subresource" },
   legalReaderAnswerMessage: { type: "non_resource", reason: "subresource" },

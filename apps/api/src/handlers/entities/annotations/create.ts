@@ -115,7 +115,7 @@ const config = {
       "Reads the file's extracted text to check quotes; returns the mark.",
   },
   realtime: noResourceSetUpdates(
-    "Document marks refresh through the document's own mark query; no listed resource set changes",
+    "The writers of marks announce a change to a shared one where the rows change",
   ),
   description:
     "Highlight or comment on a passage of a matter document's PDF, as the " +

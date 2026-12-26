@@ -93,7 +93,7 @@ export const ClaimHistory = ({
         onClick={() => setOpen(!open)}
         variant="plain"
       >
-        <span className="text-muted-foreground flex items-center gap-1.5 text-xs font-bold tracking-wide uppercase">
+        <span className="text-muted-foreground flex items-center gap-1.5 text-xs font-bold">
           <DirectionalIcon
             className={cn("size-3.5 transition-transform", open && "rotate-90")}
             flip={!open}

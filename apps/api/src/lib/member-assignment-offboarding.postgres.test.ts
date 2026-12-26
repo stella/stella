@@ -75,6 +75,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { signInHuman } from "@/api/tests/helpers/human-session";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { CREDENTIAL_AUTHENTICATION } from "@/api/tests/helpers/member-authorization";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
@@ -713,31 +714,35 @@ if (!databaseUrl || !runPostgresTests) {
                 );
               }
               if (kind === "add") {
-                return await Result.gen(() =>
-                  addAssigneeHandler({
-                    safeDb,
-                    workspaceId,
-                    actorUserId,
-                    recordAuditEvent,
-                    fileNotifications: () => {},
-                    body: { taskId, userId: leaverUserId },
-                  }),
+                return await withLostCommitEffects(
+                  async () =>
+                    await Result.gen(() =>
+                      addAssigneeHandler({
+                        safeDb,
+                        workspaceId,
+                        actorUserId,
+                        recordAuditEvent,
+                        body: { taskId, userId: leaverUserId },
+                      }),
+                    ),
                 );
               }
               if (kind === "move") {
-                return await Result.gen(() =>
-                  moveAssigneeHandler({
-                    safeDb,
-                    workspaceId,
-                    actorUserId,
-                    recordAuditEvent,
-                    fileNotifications: () => {},
-                    body: {
-                      taskId,
-                      fromUserId: actorUserId,
-                      toUserId: leaverUserId,
-                    },
-                  }),
+                return await withLostCommitEffects(
+                  async () =>
+                    await Result.gen(() =>
+                      moveAssigneeHandler({
+                        safeDb,
+                        workspaceId,
+                        actorUserId,
+                        recordAuditEvent,
+                        body: {
+                          taskId,
+                          fromUserId: actorUserId,
+                          toUserId: leaverUserId,
+                        },
+                      }),
+                    ),
                 );
               }
               if (kind === "contact-create") {

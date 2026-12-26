@@ -633,9 +633,11 @@ describe("account deletion FK coverage", () => {
   test("every exported deletion step is awaited by verifyAndDeleteUser", async () => {
     // The table constants above prove a step exists; this proves the account
     // deletion transaction actually runs it.
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by deleting an account that owns a row in every table a step clears
     const stepsSource = await Bun.file(
       nodePath.join(import.meta.dir, "account-deletion-steps.ts"),
     ).text();
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by deleting an account that owns a row in every table a step clears
     const deleteAccountSource = await Bun.file(
       nodePath.join(import.meta.dir, "delete-account.ts"),
     ).text();

@@ -9,6 +9,7 @@ import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_REFUSAL,
 } from "@stll/api-contract/chat-run-target";
+import { isOwnKey } from "@stll/api-contract/own-key";
 import { maxOf } from "@stll/collections";
 
 import {
@@ -27,6 +28,8 @@ import {
   matchesAnyChatThreadQueryKey,
   parseChatThreadQueryKey,
 } from "@/features/chat/chat-query-contract";
+import { CHAT_SURFACE_PRESENCE } from "@/features/chat/chat-surface-presence";
+import type { ChatSurfacePresence } from "@/features/chat/chat-surface-presence";
 import {
   chatThreadSharesOptions,
   isCoworkedChat,
@@ -44,12 +47,14 @@ import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 import { isClassifiedRunError } from "./chat-provider-diagnostic";
 import type { ChatSurfaceContext, ChatThreadKey } from "./chat-query-contract";
 import {
+  ACTIVE_DOCUMENT_SEND_FIELD,
   chatRuntimeMessageWriter,
   createChatRuntime,
   hasChatErrorCode,
   resetChatRequestStateForTests,
 } from "./chat-runtime";
 import type {
+  ChatContextUse,
   ChatRouteHandoff,
   ChatRuntime,
   ChatSendFailure,
@@ -126,11 +131,18 @@ type ChatRuntimeSeedSignal = {
   threadRevision: string | null;
 };
 
+type ChatRuntimeSurface = {
+  /** The surface on the page: what a new or queued message describes. */
+  shown: ChatSurfaceContext;
+  /** What the turn in flight or waiting goes on with (`showSurface`). */
+  turn: ChatSurfaceContext;
+};
+
 type ChatRuntimeRegistryEntry = {
   activeOrganizationId: string;
   threadId: ChatThreadId;
   runtime: ChatRuntime;
-  surface: { current: ChatSurfaceContext };
+  surface: ChatRuntimeSurface;
   seed: { current: ChatThreadFetched; queryClient: QueryClient };
   /**
    * Stringified query key of the pure-data query this entry belongs to.
@@ -670,8 +682,8 @@ const toChatRuntimeRegistryKey = (
  * runtimes from crossing capability sets because what matters there is
  * the NEXT send: it must be configured by the acquiring surface's own
  * getters. A busy runtime is different — its in-flight turn was already
- * configured by the surface that started it, so reattaching another
- * surface to it for display cannot mis-scope anything, while NOT
+ * configured by the surface that started it and goes on from there, while
+ * later messages describe the reattached one (`showSurface`), and NOT
  * reattaching would hide a live stream: moving a chat between surfaces
  * mid-stream (inspector "move to main"/"move to side") lands on a
  * surface whose fingerprint differs (the inspector always passes
@@ -804,6 +816,82 @@ const trackChatRuntimeRebuildChurn = (threadIdentity: string): void => {
   }
 };
 
+type DropSupersededEntriesArgs = {
+  data: ChatThreadFetched;
+  registryKey: string;
+  seed: ChatRuntimeSeedSignal;
+  threadIdentity: string;
+};
+
+/** Drop the thread's other entries, all idle, that `data` is newer than. */
+const dropSupersededEntries = ({
+  data,
+  registryKey,
+  seed,
+  threadIdentity,
+}: DropSupersededEntriesArgs): void => {
+  for (const [staleKey, entry] of chatRuntimeRegistry) {
+    if (
+      staleKey !== registryKey &&
+      entry.threadIdentity === threadIdentity &&
+      isNewerThreadRead({ data, entry, seed })
+    ) {
+      chatRuntimeRegistry.delete(staleKey);
+    }
+  }
+};
+
+/** Which active documents a surface describes, whatever else it can do. */
+const activeDocumentGetters = (context: ChatSurfaceContext): string =>
+  chatContextCapabilityFingerprint(context)
+    .split(",")
+    .filter((name) => isOwnKey(ACTIVE_DOCUMENT_SEND_FIELD, name))
+    .join(",");
+
+/**
+ * Put `context` on the page for the runtime's later requests, also while a
+ * turn is in flight or waits: what was sent is built already. A released
+ * surface leaves them to the one that took its place.
+ *
+ * The turn itself goes on from the new surface only when that describes the
+ * same kind of document. A file's chat follows it to its next version, so
+ * another file surface on the thread shows the version that replaced the
+ * turn's; an edit still waiting names the version it was made for, and the
+ * server refuses it on another. A surface without the turn's document (the
+ * chat moved to its own page) could not describe it at all.
+ */
+const showSurface = (
+  surface: ChatRuntimeSurface | undefined,
+  context: ChatSurfaceContext,
+  presence: ChatSurfacePresence,
+): void => {
+  if (surface === undefined || presence === CHAT_SURFACE_PRESENCE.released) {
+    return;
+  }
+  surface.shown = context;
+  if (activeDocumentGetters(surface.turn) === activeDocumentGetters(context)) {
+    surface.turn = context;
+  }
+};
+
+const readSurface = (
+  surface: ChatRuntimeSurface,
+  use: ChatContextUse,
+): ChatSurfaceContext => {
+  switch (use) {
+    case "continuation":
+      return surface.turn;
+    case "new-turn":
+      surface.turn = surface.shown;
+      return surface.shown;
+    case "queued":
+      return surface.shown;
+    default:
+      use satisfies never;
+      return panic("Unhandled chat context use");
+  }
+};
+
 export type AcquireChatRuntimeArgs = {
   activeOrganizationId: string;
   context: ChatSurfaceContext;
@@ -815,6 +903,8 @@ export type AcquireChatRuntimeArgs = {
    */
   data: ChatThreadFetched;
   key: ChatThreadKey;
+  /** A released surface shows the thread but never configures its next send. */
+  presence?: ChatSurfacePresence;
   queryClient: QueryClient;
 };
 
@@ -886,6 +976,7 @@ export const acquireChatRuntime = ({
   context,
   data: incoming,
   key,
+  presence = CHAT_SURFACE_PRESENCE.shown,
   queryClient,
 }: AcquireChatRuntimeArgs): ChatRuntime => {
   installChatRuntimeCleanup(queryClient);
@@ -900,6 +991,7 @@ export const acquireChatRuntime = ({
   const data = latestThreadRead(threadIdentity, queryClient, incoming);
   const seed = toChatRuntimeSeedSignal(data);
   const existing = chatRuntimeRegistry.get(registryKey);
+  showSurface(existing?.surface, context, presence);
   const existingRefreshed =
     existing !== undefined &&
     isNewerThreadRead({ data, entry: existing, seed });
@@ -939,6 +1031,7 @@ export const acquireChatRuntime = ({
     threadIdentity,
   });
   if (busyEntry !== undefined) {
+    showSurface(busyEntry.surface, context, presence);
     chatRuntimeRegistry.set(registryKey, {
       activeOrganizationId,
       threadId: key.threadId,
@@ -961,7 +1054,7 @@ export const acquireChatRuntime = ({
     // A handoff can keep the same runtime and transcript while the mounted
     // editor, file field and preferences change together for the next turn.
     advanceAcknowledgedSeed(existing, data);
-    existing.surface.current = context;
+    existing.surface.turn = existing.surface.shown;
     return existing.runtime;
   }
   // Priority 4: rebuild. Every entry for this thread is idle here (the
@@ -979,15 +1072,7 @@ export const acquireChatRuntime = ({
     0,
     ...threadRuntimes.map((replaced) => replaced.getSnapshot().turnsStarted),
   ]);
-  for (const [staleKey, entry] of chatRuntimeRegistry) {
-    if (
-      staleKey !== registryKey &&
-      entry.threadIdentity === threadIdentity &&
-      isNewerThreadRead({ data, entry, seed })
-    ) {
-      chatRuntimeRegistry.delete(staleKey);
-    }
-  }
+  dropSupersededEntries({ data, registryKey, seed, threadIdentity });
 
   const refreshPersistedThread = () => {
     detached(
@@ -1011,11 +1096,12 @@ export const acquireChatRuntime = ({
     activeOrganizationId,
     threadRef: key,
   });
-  const surface = { current: context };
+  const shown = existing?.surface.shown ?? context;
+  const surface = { shown, turn: shown };
   const runtime = createChatRuntime({
     activeTurnId: data.activeTurnId,
     activeTurnSteering: data.activeTurnSteering,
-    context: () => surface.current,
+    context: (use) => readSurface(surface, use),
     initialMessages: data.messages,
     key,
     onError: (error) => {
@@ -1201,6 +1287,7 @@ export const endSharedChatThreadOnDevice = ({
     ),
   ]);
   for (const draftKey of draftKeys) {
+    draftStore.dropDraftMatters(draftKey);
     const draft = draftStore.getDraft(draftKey);
     if (draft === null) {
       continue;

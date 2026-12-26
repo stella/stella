@@ -62,7 +62,10 @@ import {
 import type { NotificationPing } from "@/api/lib/notifications/notifications";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { writeTaskAssignments } from "@/api/lib/tasks/assignment-membership";
-import { taskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
+import {
+  oweTaskAssigned,
+  taskAssignedNotifications,
+} from "@/api/lib/tasks/assignment-notifications";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -364,12 +367,13 @@ const assign = async ({
         { entityId, userId: assignee, role: TASK_ASSIGNEE_ROLE.ASSIGNEE },
       ],
     });
+    const owed = await oweTaskAssigned(tx, {
+      actorUserId: actor,
+      workspaceId: ids.wsA2,
+      written,
+    });
     return await createNotificationsInTransaction(
-      await taskAssignedNotifications(tx, {
-        actorUserId: actor,
-        workspaceId: ids.wsA2,
-        written,
-      }),
+      owed === null ? [] : await taskAssignedNotifications(tx, owed),
       tx,
     );
   });

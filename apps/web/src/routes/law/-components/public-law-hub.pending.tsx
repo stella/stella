@@ -69,7 +69,7 @@ const PublicLawHubSectionPending = () => (
  * the scroll area's root and viewport boxes.
  */
 export const PublicLawHubPending = () => (
-  <main className="flex min-h-0 flex-1 flex-col">
+  <div className="flex min-h-0 flex-1 flex-col">
     {/* `ScrollArea`'s root and viewport boxes, without the scrolling. */}
     <div className="flex size-full min-h-0 flex-1 flex-col">
       <div className="relative min-h-0 flex-1 overflow-hidden rounded-[inherit]">
@@ -78,5 +78,5 @@ export const PublicLawHubPending = () => (
         </PublicLawHubLayout>
       </div>
     </div>
-  </main>
+  </div>
 );

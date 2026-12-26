@@ -1,6 +1,8 @@
 import {
   emptyColor,
+  optionColorOf,
   optionColors,
+  paletteColorAt,
   resolveOptionColor,
 } from "@stll/ui/option-color";
 
@@ -32,4 +34,10 @@ export const isPropertyComposerContentType = (
   t === "int";
 
 export type { ColorVariants } from "@stll/ui/option-color";
-export { emptyColor, optionColors, resolveOptionColor };
+export {
+  emptyColor,
+  optionColorOf,
+  optionColors,
+  paletteColorAt,
+  resolveOptionColor,
+};
