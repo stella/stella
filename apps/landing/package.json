@@ -30,7 +30,7 @@
   "dependencies": {
     "@astrojs/react": "^7.1.10",
     "@astrojs/sitemap": "^3.7.8",
-    "@astrojs/starlight": "^0.43.3",
+    "@astrojs/starlight": "^0.43.4",
     "@resvg/resvg-js": "^2.6.2",
     "@stll/aho-corasick": "catalog:",
     "@stll/aho-corasick-wasm": "catalog:",
