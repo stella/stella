@@ -664,7 +664,7 @@ const keepPastSeedClaim = async () => {
   return { shared, now: CLAIMED_AT + FOLIO_COLLAB_SEED_CLAIM_STALE_MS + 1 };
 };
 
-const CLOCK_STEPS = 100;
+const CLOCK_STEPS = 150;
 const passTimeUntil = async (isReached: () => boolean) => {
   for (let step = 0; step < CLOCK_STEPS; step += 1) {
     if (isReached()) {
@@ -678,6 +678,32 @@ const passTimeUntil = async (isReached: () => boolean) => {
   }
   panic("The clock ran out");
 };
+
+test("a current version this person was asked to seed a minute ago still opens", async () => {
+  setSystemTime(CLAIMED_AT);
+  const shared = await openSharedDocument();
+  await editOffline(shared);
+  server.state.seed = "wanted";
+  await returnToAnotherVersion();
+  await keptNotice(messages.folio.unsentNewerVersion);
+  const { joins } = server.state;
+
+  // Asked again, the server says "preparing" for longer than the clock runs.
+  jest.useFakeTimers({ now: CLAIMED_AT + 61_000 });
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.folio.openCurrentVersion }),
+  );
+  const failure = () => screen.queryByText(messages.folio.editOpenFailed);
+  await passTimeUntil(
+    () =>
+      failure() !== null ||
+      screen.queryByText(messages.folio.unsentNewerVersion) === null,
+  );
+  expect(failure()).toBeNull();
+  restoreRealTimers();
+  await waitFor(() => expect(shared.text()).toBe(CURRENT_TEXT));
+  expect(server.state.joins).toBe(joins + 1);
+});
 
 test("a current version another editor prepares opens once it is there", async () => {
   const { shared, now } = await keepPastSeedClaim();
