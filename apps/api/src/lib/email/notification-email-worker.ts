@@ -4,7 +4,10 @@ import * as v from "valibot";
 
 import { NOTIFICATION_CHANNEL } from "@stll/api-contract/notification-preferences";
 import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
-import type { NotificationKind } from "@stll/api-contract/notifications";
+import type {
+  DocumentCommentRef,
+  NotificationKind,
+} from "@stll/api-contract/notifications";
 import { Temporal } from "@stll/time";
 import { isNotificationEmailKind } from "@stll/transactional/emails/notification";
 import type { NotificationEmailKind } from "@stll/transactional/emails/notification";
@@ -200,7 +203,9 @@ export const deliverNotificationEmail = async (
 
 class NotificationEmailUnreadableError extends TaggedError(
   "NotificationEmailUnreadableError",
-)<{ message: string }> {}
+)<{
+  message: string;
+}> {}
 
 /** Where the links in an email point, how they are signed, and how it is sent. */
 export type NotificationEmailOptions = {
@@ -214,17 +219,19 @@ export type NotificationEmailOptions = {
 };
 
 type DocumentPointer = {
+  documentComment: DocumentCommentRef | null;
   workspaceId: SafeId<"workspace"> | null;
   entityId: string | null;
 };
 
 /**
- * The primary file of a document's current version, as `tx` may see it; null
- * when the document is gone, out of reach or holds no file.
+ * The file a notification points at in a document's current version, as `tx`
+ * may see it: the one the comment is in, else the primary one. Null when the
+ * document is gone, out of reach or holds no such file.
  */
 const currentDocumentFieldId = async (
   tx: Transaction,
-  { entityId, workspaceId }: DocumentPointer,
+  { documentComment, entityId, workspaceId }: DocumentPointer,
 ): Promise<SafeId<"field"> | null> => {
   if (entityId === null || workspaceId === null) {
     return null;
@@ -250,9 +257,16 @@ const currentDocumentFieldId = async (
     },
   });
   const version = document?.currentVersion;
-  return version
-    ? (findExtractionFileFieldRow(version.fields)?.id ?? null)
-    : null;
+  if (!version) {
+    return null;
+  }
+  const fields =
+    documentComment === null
+      ? version.fields
+      : version.fields.filter(
+          ({ propertyId }) => propertyId === documentComment.propertyId,
+        );
+  return findExtractionFileFieldRow(fields)?.id ?? null;
 };
 
 /** Delivery that reads the database as the worker does. */
@@ -297,6 +311,7 @@ export const createNotificationEmailDeps = (
           workspaceId: notifications.workspaceId,
           entityType: notifications.entityType,
           entityId: notifications.entityId,
+          documentComment: notifications.documentComment,
         })
         .from(notifications)
         .where(

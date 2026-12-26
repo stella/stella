@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { Result } from "better-result";
 
+import { Temporal } from "@stll/time";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { readWorkspaces } from "@/api";
@@ -11,10 +12,26 @@ import {
 } from "@/lib/outlook-api-error";
 import type { WorkspaceSummary } from "@/types";
 
+/** The matter last worked on first; one never worked on comes last. */
+export const byLastActivity = (
+  workspaces: readonly WorkspaceSummary[],
+): WorkspaceSummary[] =>
+  workspaces.toSorted(
+    (left, right) => activityTime(right) - activityTime(left),
+  );
+
+const activityTime = ({ lastActivityAt }: WorkspaceSummary): number =>
+  lastActivityAt === null
+    ? 0
+    : Result.try(
+        () => Temporal.Instant.from(lastActivityAt).epochMilliseconds,
+      ).unwrapOr(0);
+
 export type WorkspacesState =
   | { type: "loading" }
   /** `reason`: what stella says about it, when it says anything. */
   | { reason: string | null; type: "failed" }
+  /** The matter last worked on first. */
   | { type: "ready"; workspaces: WorkspaceSummary[] };
 
 type UseWorkspaces = {
@@ -47,7 +64,7 @@ export const useWorkspaces = (): UseWorkspaces => {
       });
       return;
     }
-    setState({ type: "ready", workspaces: result.value });
+    setState({ type: "ready", workspaces: byLastActivity(result.value) });
   }, []);
 
   useExternalSyncEffect(() => {

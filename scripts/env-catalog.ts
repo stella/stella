@@ -1487,6 +1487,8 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "DB_STATEMENT_TIMEOUT_MS",
   "DB_TRANSACTION_TIMEOUT_MS",
   "DISABLED_ADAPTERS",
+  // Loopback port for the iOS simulator share journey.
+  "EXPO_PUBLIC_STELLA_DRAFT_PORT",
   // Expo inlines it into the mobile bundle; apps/mobile/src/env.ts reads it.
   "EXPO_PUBLIC_STELLA_SERVER_URL",
   "HOME",
@@ -1647,6 +1649,10 @@ export const TOOLING_ENV_KEYS = new Set([
   "SOFTHSM2_MODULE",
   // The desktop transcribe-window browser test saves its screenshots here when set.
   "TRANSCRIBE_SCREENSHOTS",
+  "MAESTRO_DRAFT_CLIENT",
+  "MAESTRO_DRAFT_QUESTION",
+  "MAESTRO_DRAFT_SHARE",
+  "MAESTRO_DRAFT_THREAD",
   "MOBILE_BUILD_NUMBER",
   "MOBILE_PROFILE_UUID",
   "MOBILE_WIDGETS_PROFILE_UUID",

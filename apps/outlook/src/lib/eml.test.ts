@@ -10,6 +10,7 @@ const baseSnapshot: MailSnapshot = {
   bodyText: "Please review the attached draft before Friday.",
   cc: [{ email: "partner@firm.example", name: "Partner" }],
   conversationId: "conv-1",
+  draftKind: "reply",
   fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Jane Client" },
@@ -58,7 +59,12 @@ describe("buildEmlFile", () => {
       snapshot: baseSnapshot,
       attachments: [
         downloaded("invoice.pdf", "application/pdf"),
-        { attachmentId: "logo", reason: "inline skipped", type: "skipped" },
+        {
+          attachmentId: "logo",
+          name: "logo.png",
+          reason: "inline skipped",
+          type: "skipped",
+        },
       ],
     });
 

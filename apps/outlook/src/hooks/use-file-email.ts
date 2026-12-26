@@ -48,14 +48,13 @@ export type FileEmailState =
   /** Retrying the finalize of an upload stored in `workspace`. */
   | { type: "finalizing"; workspace: WorkspaceSummary }
   | (FiledMessage & { type: "complete" })
-  | { message: string; retry: RetryFinalize | null; type: "error" };
+  /** `reason`: what the person can do about it, when that is known. */
+  | { reason: string | null; retry: RetryFinalize | null; type: "error" };
 
 export type FileEmailMessages = {
   attachmentError: string;
   attachmentRequirement: string;
-  errorFallback: string;
   noFileColumn: string;
-  notFinalized: string;
   tooLarge: string;
 };
 
@@ -65,10 +64,10 @@ type SaveArgs = {
   workspace: WorkspaceSummary;
 };
 
-const errorMessage = (error: unknown, messages: FileEmailMessages): string => {
-  if (error instanceof FinalizePendingError) {
-    return messages.notFinalized;
-  }
+const failureReason = (
+  error: unknown,
+  messages: FileEmailMessages,
+): string | null => {
   if (error instanceof FileEmailError) {
     return error.failure === "too-large"
       ? messages.tooLarge
@@ -81,15 +80,15 @@ const errorMessage = (error: unknown, messages: FileEmailMessages): string => {
     return messages.attachmentRequirement;
   }
   if (error instanceof OutlookAPIError) {
-    return outlookUserErrorMessage(error, messages.errorFallback);
+    return outlookUserErrorMessage(error, null);
   }
   if (error instanceof OutlookError) {
     return error.message;
   }
-  return messages.errorFallback;
+  return null;
 };
 
-export const isFileEmailActive = (state: FileEmailState): boolean => {
+const isFileEmailActive = (state: FileEmailState): boolean => {
   switch (state.type) {
     case "finalizing":
     case "reading":
@@ -180,7 +179,7 @@ export const useFileEmail = (messages: FileEmailMessages) => {
     if (Result.isError(filed)) {
       const { error } = filed;
       setState({
-        message: errorMessage(error, messages),
+        reason: failureReason(error, messages),
         retry:
           error instanceof FinalizePendingError
             ? {
@@ -215,11 +214,7 @@ export const useFileEmail = (messages: FileEmailMessages) => {
         return;
       }
       save(args).catch(() => {
-        setState({
-          message: messages.errorFallback,
-          retry: null,
-          type: "error",
-        });
+        setState({ reason: null, retry: null, type: "error" });
       });
     },
     state,

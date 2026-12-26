@@ -43,6 +43,7 @@ import {
 import { chatConsultRequestSchema } from "@stll/api-contract/chat-consult";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import { createDocxEditSnapshotSchema } from "@stll/api-contract/chat-docx-suggestions";
+import { activeExternalFields } from "@stll/api-contract/chat-external";
 import {
   isApprovedClientCallAwaitingResult,
   memberWaitsOf,
@@ -228,15 +229,7 @@ export const activeLibraryEditionSchema = activeContextSchema({
   sectionId: v.exactOptional(resourceIdSchema("librarySection")),
 });
 
-export const activeExternalSchema = activeContextSchema({
-  connectorSlug: v.exactOptional(v.string()),
-  provider: v.exactOptional(v.string()),
-  snippet: v.exactOptional(v.string()),
-  sourceToolName: v.exactOptional(v.string()),
-  text: v.exactOptional(v.string()),
-  title: v.string(),
-  url: v.string(),
-});
+export const activeExternalSchema = activeContextSchema(activeExternalFields);
 
 // Accept version skew so chat can continue; the capability policy disables
 // browser tools and supplies recovery guidance. Unknown statuses stay invalid.

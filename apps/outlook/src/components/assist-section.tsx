@@ -1,29 +1,35 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { OUTLOOK_AI_INTENT_MAX_CHARS } from "@stll/api-contract/outlook-ai";
 import { Button } from "@stll/ui/components/button";
 import { Textarea } from "@stll/ui/components/textarea";
 import { ComposerFrame } from "@stll/ui/composer-frame";
-import { AiActionIcon, ArrowUpIcon, InfoIcon } from "@stll/ui/icons";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
-  Popover,
-  PopoverDescription,
-  PopoverPanel,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@stll/ui/popover";
+  AiActionIcon,
+  ArrowUpIcon,
+  PlusIcon,
+  TextQuoteIcon,
+} from "@stll/ui/icons";
+import { List, ListItem, ListItemTitle } from "@stll/ui/list";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
 import { AssistTurnView } from "@/components/assist-turn";
-import { Panel } from "@/components/panel";
+import { RowMark } from "@/components/panel";
 import type { Translate } from "@/components/panel";
 import type { AssistKind, AssistTurn } from "@/hooks/assist-turns.logic";
 import type { RunOnMessage } from "@/hooks/message-actions.logic";
-import type { MailSnapshot, WorkspaceSummary } from "@/types";
+import type { MailSnapshot } from "@/types";
 
 type AssistSectionProps = {
+  /** What stands above the conversation: the matter. */
+  children: ReactNode;
+  /** Whether questions also draw on a matter's documents. */
+  hasMatter: boolean;
   isBusy: boolean;
-  /** The matter whose documents answers draw on, when there is one. */
-  matter: WorkspaceSummary | null;
+  /** The pane still shows the former email: nothing here can be pressed. */
+  isCatchingUp: boolean;
   onAsk: (args: {
     instruction: string;
     kind: AssistKind;
@@ -31,6 +37,8 @@ type AssistSectionProps = {
     onAsked: () => void;
     prompt: string;
   }) => Promise<void>;
+  /** Says whether a draft's text, as it now reads, has been placed. */
+  onPlacedChange: (turnId: string, isPlaced: boolean) => void;
   /** Sends a failed turn's request again. */
   onRetry: (turn: AssistTurn) => Promise<void>;
   runOnMessage: RunOnMessage;
@@ -39,15 +47,26 @@ type AssistSectionProps = {
   turns: AssistTurn[];
 };
 
+/** What a screen reader hears when the newest request has been answered. */
+const readyMessage = (turn: AssistTurn | undefined, t: Translate): string => {
+  if (turn?.state.type !== "ready") {
+    return "";
+  }
+  return turn.kind === "draft" ? t("draftReady") : t("answerReady");
+};
+
 /**
- * One box for everything the assistant does with the email: ask a question,
- * or say what the reply should say and draft it. Quick actions cover the
- * common asks; results stack underneath, newest first.
+ * The pane's page and the box at its foot. Before the first question the page
+ * offers what to ask for; from then on it holds the conversation, the newest
+ * last, next to the box.
  */
 export const AssistSection = ({
+  children,
+  hasMatter,
   isBusy,
-  matter,
+  isCatchingUp,
   onAsk,
+  onPlacedChange,
   onRetry,
   runOnMessage,
   snapshot,
@@ -55,15 +74,29 @@ export const AssistSection = ({
   turns,
 }: AssistSectionProps) => {
   const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
   const typed = text.trim();
-  const hasBody = snapshot.bodyText.trim().length > 0;
+  const canSummarize = snapshot.bodyText.trim().length > 0;
+  const isReply = snapshot.draftKind === "reply";
+  const draftLabel = isReply ? t("draftReply") : t("draftEmail");
+
+  // The first request replaces the row that was pressed with the conversation;
+  // the box is where it goes on.
+  const takeKeyboard = () => {
+    if (turns.length === 0 && document.hasFocus()) {
+      box.current?.focus({ preventScroll: true });
+    }
+  };
 
   const submit = async (kind: AssistKind) => {
+    if (isCatchingUp) {
+      return;
+    }
     if (kind === "summary") {
       await onAsk({
         instruction: "",
         kind,
-        onAsked: () => undefined,
+        onAsked: takeKeyboard,
         prompt: t("summarize"),
       });
       return;
@@ -71,139 +104,188 @@ export const AssistSection = ({
     if (kind === "answer" && typed.length === 0) {
       return;
     }
-    const isDraft = kind === "draft";
+    const draftIntent = isReply ? t("draftReplyIntent") : t("draftEmailIntent");
     await onAsk({
-      instruction: typed || (isDraft ? t("draftDefaultIntent") : ""),
+      instruction: typed || (kind === "draft" ? draftIntent : ""),
       kind,
       // What was not asked stays in the box, and so does what was typed since.
-      onAsked: () => setText((current) => (current === text ? "" : current)),
-      prompt: typed || (isDraft ? t("draftReply") : ""),
+      onAsked: () => {
+        setText((current) => (current === text ? "" : current));
+        takeKeyboard();
+      },
+      prompt: typed || (kind === "draft" ? draftLabel : ""),
     });
   };
 
+  const draftStarter = {
+    icon: AiActionIcon,
+    kind: "draft",
+    label: draftLabel,
+  } as const;
+  const starters = canSummarize
+    ? ([
+        { icon: TextQuoteIcon, kind: "summary", label: t("summarize") },
+        draftStarter,
+      ] as const)
+    : ([draftStarter] as const);
+
   return (
-    <Panel
-      action={
-        <Popover>
-          <PopoverTrigger
-            openOnHover
-            render={
-              <Button
-                aria-label={t("aiDataNoticeLabel")}
-                size="icon-xs"
-                // The card carries the name as its title.
-                tooltip=""
-                variant="ghost"
+    <>
+      <section
+        aria-label={snapshot.subject || t("subjectFallback")}
+        className="flex flex-1 flex-col gap-5 px-3 pt-4 pb-6"
+      >
+        {children}
+        <p className="sr-only" role="status">
+          {readyMessage(turns.at(-1), t)}
+        </p>
+        {turns.length === 0 ? (
+          <List>
+            {starters.map(({ icon: Icon, kind, label }) => (
+              <ListItem
+                className="px-3"
+                key={kind}
+                render={
+                  <Button
+                    disabled={isCatchingUp}
+                    disabledReason={t("loading")}
+                    onClick={() => {
+                      void submit(kind);
+                    }}
+                    variant="plain"
+                  />
+                }
+              >
+                <RowMark>
+                  <Icon className="size-4" />
+                </RowMark>
+                <ListItemTitle>{label}</ListItemTitle>
+              </ListItem>
+            ))}
+          </List>
+        ) : (
+          <div aria-busy={isBusy} className="flex flex-col gap-6">
+            {turns.map((turn) => (
+              <AssistTurnView
+                isCatchingUp={isCatchingUp}
+                isNewest={turn === turns.at(-1)}
+                key={turn.id}
+                onPlacedChange={(isPlaced) => onPlacedChange(turn.id, isPlaced)}
+                onRetry={() => {
+                  void onRetry(turn);
+                }}
+                runOnMessage={runOnMessage}
+                snapshot={snapshot}
+                t={t}
+                turn={turn}
               />
-            }
-          >
-            <InfoIcon />
-          </PopoverTrigger>
-          <PopoverPanel
-            align="end"
-            className="w-72 max-w-(--available-width)"
-            contentClassName="gap-1"
-            padding="md"
-          >
-            <PopoverTitle size="sm">{t("aiDataNoticeLabel")}</PopoverTitle>
-            <PopoverDescription className="text-pretty">
-              {t("aiDataNotice")}
-            </PopoverDescription>
-          </PopoverPanel>
-        </Popover>
-      }
-      title={t("assistTitle")}
-    >
-      <ComposerFrame
-        leading={
-          <>
-            <Button
-              disabled={!hasBody}
-              disabledReason={t("noBodyToSummarize")}
-              onClick={() => {
-                void submit("summary");
+            ))}
+          </div>
+        )}
+      </section>
+      <footer className="bg-background sticky bottom-0 z-10 flex flex-col gap-2 border-t p-3">
+        <ComposerFrame
+          empty={text === ""}
+          leading={
+            turns.length === 0 ? undefined : (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      aria-label={t("addToQuestion")}
+                      disabled={isCatchingUp}
+                      disabledReason={t("loading")}
+                      size="icon-round"
+                      variant="ghost"
+                    />
+                  }
+                >
+                  <PlusIcon />
+                </MenuTrigger>
+                <MenuPopup align="start" side="top">
+                  {starters.map(({ icon: Icon, kind, label }) => (
+                    <MenuItem
+                      key={kind}
+                      onClick={() => {
+                        void submit(kind);
+                      }}
+                    >
+                      <Icon />
+                      {label}
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
+            )
+          }
+          ring="focus"
+          stature="compact"
+          text={
+            <Textarea
+              appearance="composer"
+              aria-label={t("askLabel")}
+              maxLength={OUTLOOK_AI_INTENT_MAX_CHARS}
+              onChange={(event) => setText(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  void submit("answer");
+                }
               }}
-              size="xs"
-              variant="ghost"
-            >
-              {t("summarize")}
-            </Button>
-            <Button
-              onClick={() => {
-                void submit("draft");
-              }}
-              size="xs"
-              variant="ghost"
-            >
-              <AiActionIcon />
-              {t("draftReply")}
-            </Button>
-          </>
-        }
-        ring="focus"
-        stature="large"
-        text={
-          <Textarea
-            appearance="composer"
-            aria-label={t("askLabel")}
-            maxLength={OUTLOOK_AI_INTENT_MAX_CHARS}
-            onChange={(event) => setText(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault();
-                void submit("answer");
-              }
-            }}
-            placeholder={t("askPlaceholder")}
-            rows={1}
-            value={text}
-          />
-        }
-        trailing={
-          <Button
-            aria-label={t("ask")}
-            disabled={typed.length === 0}
-            disabledReason={t("enterQuestion")}
-            onClick={() => {
-              void submit("answer");
-            }}
-            size="icon-round"
-            variant="composer"
-          >
-            <ArrowUpIcon />
-          </Button>
-        }
-      />
-      <p className="text-muted-foreground text-2xs truncate px-1">
-        {matter
-          ? t.rich("groundedIn", {
-              matter: (chunks) => (
-                <bdi className="text-foreground">{chunks}</bdi>
-              ),
-              matterName: matter.name,
-            })
-          : t("groundedInEmailOnly")}
-      </p>
-      {turns.length > 0 ? (
-        <div aria-busy={isBusy} className="flex flex-col gap-5 pt-2">
-          {turns.map((turn) => (
-            <AssistTurnView
-              key={turn.id}
-              onRetry={() => {
-                void onRetry(turn);
-              }}
-              runOnMessage={runOnMessage}
-              snapshot={snapshot}
-              t={t}
-              turn={turn}
+              placeholder={t("askLabel")}
+              // What is typed now would go with the former email.
+              readOnly={isCatchingUp}
+              ref={box}
+              rows={1}
+              value={text}
             />
-          ))}
-        </div>
-      ) : null}
-    </Panel>
+          }
+          trailing={
+            <>
+              {typed === "" ? null : (
+                <Button
+                  disabled={isCatchingUp}
+                  disabledReason={t("loading")}
+                  onClick={() => {
+                    void submit("draft");
+                  }}
+                  size="xs"
+                  variant="ghost"
+                >
+                  <AiActionIcon />
+                  {draftLabel}
+                </Button>
+              )}
+              <Button
+                aria-label={t("ask")}
+                disabled={isCatchingUp || typed === ""}
+                disabledReason={
+                  isCatchingUp ? t("loading") : t("enterQuestion")
+                }
+                onClick={() => {
+                  void submit("answer");
+                }}
+                size="icon-round"
+                variant="composer"
+              >
+                <ArrowUpIcon />
+              </Button>
+            </>
+          }
+        />
+        <p className="text-muted-foreground px-1 text-xs">
+          <DottedDetail
+            detail={hasMatter ? t("answersNotice") : t("answersNoticeEmail")}
+            title={t("answersNoticeTitle")}
+          >
+            {hasMatter ? t("answersUse") : t("answersUseEmail")}
+          </DottedDetail>
+        </p>
+      </footer>
+    </>
   );
 };

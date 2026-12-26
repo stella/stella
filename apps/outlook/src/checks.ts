@@ -1,4 +1,3 @@
-import type { Translate } from "@/components/panel";
 import { listedAttachments } from "@/lib/mail-snapshot";
 import type { DraftCheck, MailAddress, MailSnapshot } from "@/types";
 
@@ -178,11 +177,9 @@ export const extractPotentialDates = (snapshot: MailSnapshot): string[] =>
 export const runReplyChecks = ({
   draft,
   snapshot,
-  t,
 }: {
   draft: string;
   snapshot: MailSnapshot;
-  t: Translate;
 }): DraftCheck[] => {
   const checks: DraftCheck[] = [];
 
@@ -193,11 +190,8 @@ export const runReplyChecks = ({
     });
     if (externalRecipients.length > 0) {
       checks.push({
-        description: externalRecipients
-          .map((recipient) => recipient.email)
-          .join(", "),
-        title: t("externalRecipients"),
-        type: "warning",
+        emails: externalRecipients.map((recipient) => recipient.email),
+        type: "external",
       });
     }
   }
@@ -209,20 +203,12 @@ export const runReplyChecks = ({
     snapshot.mode === "compose" &&
     listedAttachments(snapshot).some((attachment) => !attachment.isInline);
   if (mentionsAttachment(draft) && !replyHasAttachments) {
-    checks.push({
-      description: t("draftMentionsAttachmentDescription"),
-      title: t("draftMentionsAttachment"),
-      type: "warning",
-    });
+    checks.push({ type: "attachment" });
   }
 
   const dates = extractDates(draft);
   if (dates.length > 0) {
-    checks.push({
-      description: dates.join(", "),
-      title: t("draftDates"),
-      type: "info",
-    });
+    checks.push({ dates, type: "dates" });
   }
 
   return checks;
