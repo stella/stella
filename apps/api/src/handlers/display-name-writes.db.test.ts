@@ -118,7 +118,12 @@ describe("names saved with directional controls", () => {
   });
 
   test("a contact update stores every name part without the controls", async () => {
+    const [stored] = await testDb
+      .select({ updatedAt: contacts.updatedAt })
+      .from(contacts)
+      .where(eq(contacts.id, ids.contactA));
     const body = parseRouteBody("POST", "/v1/contacts/:contactId", {
+      expectedUpdatedAt: stored?.updatedAt.toISOString(),
       displayName: `Jana ${OVERRIDE}kcab`,
       firstName: `${ISOLATE}Jana${POP_ISOLATE}`,
       lastName: `${OVERRIDE}kcab`,

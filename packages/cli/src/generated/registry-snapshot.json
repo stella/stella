@@ -1941,6 +1941,9 @@
         "contactId": {
           "type": "string"
         },
+        "updatedAt": {
+          "type": "string"
+        },
         "external": {
           "type": ["object", "null"],
           "properties": {
@@ -2038,6 +2041,7 @@
       },
       "required": [
         "contactId",
+        "updatedAt",
         "external",
         "type",
         "displayName",
@@ -10905,6 +10909,10 @@
           "format": "uuid",
           "description": "Update ID; omit to create"
         },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from read_contact or save_contact"
+        },
         "type": {
           "enum": ["person", "organization"],
           "type": "string",
@@ -11082,9 +11090,12 @@
           "properties": {
             "contactId": {
               "type": "string"
+            },
+            "updatedAt": {
+              "type": "string"
             }
           },
-          "required": ["contactId"]
+          "required": ["contactId", "updatedAt"]
         },
         {
           "type": "object",

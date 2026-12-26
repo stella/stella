@@ -246,6 +246,7 @@ export const OWED_WORK_KINDS = [
   "mcp_token_revocation",
   "task_assigned",
   "task_comment_mention",
+  "task_comment",
 ] as const;
 export type OwedWorkKind = (typeof OWED_WORK_KINDS)[number];
 

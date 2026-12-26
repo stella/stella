@@ -1064,6 +1064,10 @@
           "description": "Gdy Twoja organizacja opublikuje ogłoszenie.",
           "title": "Ogłoszenia"
         },
+        "comment": {
+          "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",
+          "title": "Komentarze do zadań"
+        },
         "flowRunAwaitingApproval": {
           "description": "Gdy przepływ pracy czeka na Twoje zatwierdzenie.",
           "title": "Zatwierdzenia"

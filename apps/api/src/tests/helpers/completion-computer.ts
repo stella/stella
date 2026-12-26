@@ -20,6 +20,7 @@ import {
 } from "@/api/db/schema";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
+import { maskRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
 import {
   type DesktopRunnerDb,
   persistRunMessage,
@@ -279,7 +280,7 @@ export const serveCompletions = (
           if (message.type === "run.event" || message.type === "run.finished") {
             await persistRunMessage(store, {
               binding,
-              message,
+              message: maskRunMessage(message),
               now,
               leaseMs: DESKTOP_RUNNER_TIMING.leaseMs,
               limits: DESKTOP_RUNNER_LIMITS,

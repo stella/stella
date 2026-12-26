@@ -1112,7 +1112,7 @@
   {
     "access": "write",
     "command": ["capability", "contacts", "update"],
-    "description": "Change a contact in the organization address book, writing only the fields you pass and clearing a nullable one when you pass null. metadata is merged into the stored object rather than replacing it. An attorney id that is not a member of the organization is refused, and an unknown contact is a 404.",
+    "description": "Change a contact in the organization address book, writing only the fields you pass and clearing a nullable one when you pass null. metadata is merged into the stored object rather than replacing it. Send the updatedAt read with the contact as expectedUpdatedAt; a contact changed since then is a 409 and nothing is written. An attorney id that is not a member of the organization is refused, and an unknown contact is a 404.",
     "name": "capability:contacts.update",
     "title": "contacts.update"
   },
@@ -4026,7 +4026,7 @@
   {
     "access": "write",
     "command": ["capability", "tasks", "comments-create"],
-    "description": "Comment on a task, for everyone who can open its matter. The body is plain text; each entry of mentions names a person by user id and the range of their written @name in the body (UTF-16 offsets), and tells them. Pick people from tasks.people.list.",
+    "description": "Comment on a task, for everyone who can open its matter. The body is plain text; each entry of mentions names a person by user id and the range of their written @name in the body (UTF-16 offsets), and tells them. Pick people from tasks.people.list. The people on the task and earlier commenters are told of the comment too.",
     "name": "capability:tasks.comments.create",
     "title": "tasks.comments.create"
   },

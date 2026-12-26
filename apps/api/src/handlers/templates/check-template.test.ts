@@ -236,6 +236,44 @@ describe("template check: markers vs manifest", () => {
     });
   });
 
+  test.each([
+    [
+      "a condition",
+      "includeDamages",
+      ["{% if includeDamages %}", "Damages.", "{% endif %}"],
+    ],
+    [
+      "a later branch",
+      "includeDamages",
+      [
+        "{% if seat == 'Prague' %}",
+        "A",
+        "{% elif includeDamages %}",
+        "B",
+        "{% endif %}",
+      ],
+    ],
+    [
+      "a dotted condition",
+      "company.isVat",
+      ["{% if company.isVat %}", "VAT.", "{% endif %}"],
+    ],
+    [
+      "a repeat",
+      "sellers",
+      ["{% for seller in sellers %}", "Seller.", "{% endfor %}"],
+    ],
+  ])("a field only %s reads is not unplaced", async (_, path, paragraphs) => {
+    const file = await makeDocx(WRAP(paragraphs.map(P).join("")));
+    const discovered = await discoverTemplate(file);
+    const manifest = deriveManifest(discovered);
+    expect(manifest.fields.map((entry) => entry.path)).toContain(path);
+
+    const findings = await checkDocument({ paragraphs, manifest });
+
+    expect(codesOf(findings)).not.toContain("unplacedField");
+  });
+
   test("a field placed via a dotted marker is not unplaced", async () => {
     const findings = await checkDocument({
       paragraphs: ["Seat: {{company.seat}}"],

@@ -1064,6 +1064,10 @@
           "description": "Quando sua organização publica um comunicado.",
           "title": "Comunicados"
         },
+        "comment": {
+          "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
+          "title": "Comentários em tarefas"
+        },
         "flowRunAwaitingApproval": {
           "description": "Quando um fluxo de trabalho aguarda sua aprovação.",
           "title": "Aprovações"

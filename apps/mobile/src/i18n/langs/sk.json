@@ -1064,6 +1064,10 @@
           "description": "Keď vaša organizácia zverejní oznámenie.",
           "title": "Oznámenia organizácie"
         },
+        "comment": {
+          "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",
+          "title": "Komentáre k úlohám"
+        },
         "flowRunAwaitingApproval": {
           "description": "Keď workflow čaká na vaše schválenie.",
           "title": "Schvaľovanie"

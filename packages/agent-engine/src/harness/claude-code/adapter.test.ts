@@ -26,6 +26,7 @@ import * as v from "valibot";
 
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
 
+import { backgroundTasksReach } from "../../../scripts/background-count";
 import {
   FAKE_APPROVAL_REASON,
   FAKE_CLAUDE_CONTEXT_WINDOW,
@@ -4109,10 +4110,8 @@ describe("Claude Code background commands after a turn", () => {
       { subtype: "stop_task", task_id: "task-agent" },
     ]);
     expect(live.backgroundTasks).toBe(2);
-    const { promise: oneLeft, resolve } = Promise.withResolvers<number>();
-    live.watch(resolve);
     // The CLI lists one command fewer only once it was interrupted.
-    expect(await oneLeft).toBe(1);
+    await backgroundTasksReach(live, 1);
     expect(controlRequests("interrupt")).toHaveLength(1);
     await live.end();
     expect(controlRequests("stop_task").map(({ request }) => request)).toEqual([
@@ -4129,10 +4128,8 @@ describe("Claude Code background commands after a turn", () => {
     if (live === null) {
       throw new Error("The turn did not keep its process.");
     }
-    const { promise: interrupted, resolve } = Promise.withResolvers<number>();
-    live.watch(resolve);
     // The own turn was interrupted and has not ended yet.
-    expect(await interrupted).toBe(1);
+    await backgroundTasksReach(live, 1);
     const next = await adapter.startTurn(
       turnInput(workspaceDir, {
         continuation: { type: "live", session: live },

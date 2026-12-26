@@ -35,6 +35,17 @@ type Probe = { file: string; source: string };
 const probe = (file: string, source: string): Probe => ({ file, source });
 
 const REFUSED: Record<string, Probe> = {
+  ...Object.fromEntries(
+    [
+      "apps/web/src/routes/law/route.tsx",
+      "apps/web/src/routes/law/-components/public-law-shell.tsx",
+      "apps/web/src/features/case-law/components/case-viewer/decision-workspace.tsx",
+    ].flatMap((file) =>
+      ["@/lib/auth", "@/lib/auth-queries", "@/routes/-auth-context"].map(
+        (source) => [`${file}, ${source}`, probe(file, importOf(source))],
+      ),
+    ),
+  ),
   "a public law route, protected code": probe(
     "apps/web/src/routes/law/probe.tsx",
     PROTECTED,

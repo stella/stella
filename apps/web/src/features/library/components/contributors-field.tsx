@@ -115,17 +115,7 @@ const RoleMenu = ({
         <ChevronDownIcon className="size-3" />
       </MenuTrigger>
       <MenuPopup align="start">
-        <MenuRadioGroup
-          onValueChange={(next) => {
-            const chosen = LIBRARY_CONTRIBUTOR_ROLES.find(
-              (known) => known === next,
-            );
-            if (chosen !== undefined) {
-              onChange(chosen);
-            }
-          }}
-          value={role}
-        >
+        <MenuRadioGroup onValueChange={onChange} value={role}>
           {LIBRARY_CONTRIBUTOR_ROLES.map((known) => (
             <MenuRadioItem key={known} value={known}>
               {t(CONTRIBUTOR_ROLE_NAMES[known])}

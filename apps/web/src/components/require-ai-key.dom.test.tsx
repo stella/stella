@@ -292,6 +292,11 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+/** Clicks, and lets the popup the click opens or closes take its place. */
+const pressControl = async (control: Element) => {
+  await act(async () => fireEvent.click(control));
+};
+
 const settle = async () => {
   for (let tick = 0; tick < 5; tick += 1) {
     await act(async () => {
@@ -346,7 +351,7 @@ test.each([
       );
     };
     expect(isOpen()).toBe(false);
-    fireEvent.click(
+    await pressControl(
       await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
     );
     const heading = await screen.findByRole("heading", {
@@ -379,7 +384,7 @@ test.each([
       ).toBeNull();
     }
     if (dismissal === "cancel") {
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await pressControl(screen.getByRole("button", { name: "Cancel" }));
     } else {
       fireEvent.keyDown(document.activeElement ?? document.body, {
         key: "Escape",
@@ -719,7 +724,7 @@ test.each([
       return null;
     };
     const { queryClient } = renderSurface(surfaceBoundaries.chat, <Probe />);
-    fireEvent.click(
+    await pressControl(
       await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
     );
     const dialog = within(await screen.findByRole("dialog"));
@@ -741,7 +746,7 @@ test.each([
       expect(dialog.queryByText(message) === null).toBe(true),
     );
     expect(suggestions.get("template")).toBeNull();
-    fireEvent.click(save());
+    await pressControl(save());
     await waitFor(() =>
       expect(screen.queryByRole("dialog") === null).toBe(true),
     );
@@ -876,7 +881,7 @@ test.each(unavailableSurfaceCases)(
     unavailableReason = "provider_not_configured";
     availabilityStatus = 200;
     instanceProvisioned = true;
-    fireEvent.click(
+    await pressControl(
       screen.getByRole("button", { name: messages.common.retry }),
     );
     await waitFor(() => {
@@ -900,7 +905,7 @@ test("a chat asks for a provider once when it opens, and again only after it cou
   };
   const { queryClient } = renderSurface(OpenChat);
   const dialog = await screen.findByRole("dialog");
-  fireEvent.click(
+  await pressControl(
     within(dialog).getByRole("button", { name: messages.common.cancel }),
   );
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
@@ -1375,7 +1380,7 @@ test("Retry after a failed first read stays in place while it reads", async () =
   const read = Promise.withResolvers<undefined>();
   availabilityHold = read.promise;
   const retry = screen.getByRole("button", { name: messages.common.retry });
-  fireEvent.click(retry);
+  await pressControl(retry);
   await waitFor(() => expect(retry.getAttribute("aria-busy")).toBe("true"));
   expect(retry.isConnected).toBe(true);
   expect(
@@ -1452,7 +1457,7 @@ test.each(settingsReadFailures)(
     expect(aiConfigRequests).toBe(0);
     availabilityStatus = 200;
     providerConfiguration = capability;
-    fireEvent.click(
+    await pressControl(
       screen.getByRole("button", { name: messages.common.retry }),
     );
     await waitFor(() => {
@@ -1481,7 +1486,9 @@ test("settings admission reports failed refreshes instead of retaining cached ma
   ).toBeNull();
   availabilityStatus = 200;
   providerConfiguration = "permission_required";
-  fireEvent.click(screen.getByRole("button", { name: messages.common.retry }));
+  await pressControl(
+    screen.getByRole("button", { name: messages.common.retry }),
+  );
   await waitFor(() => {
     expect(screen.queryByRole("alert") === null).toBe(true);
   });
@@ -1507,7 +1514,9 @@ test("settings admission keeps unsaved edits through a failed refresh", async ()
   expect(await screen.findByRole("alert")).toBeDefined();
   expect(screen.queryByRole("textbox")).toBeNull();
   availabilityStatus = 200;
-  fireEvent.click(screen.getByRole("button", { name: messages.common.retry }));
+  await pressControl(
+    screen.getByRole("button", { name: messages.common.retry }),
+  );
   await waitFor(() => {
     expect(screen.queryByRole("alert") === null).toBe(true);
   });
@@ -1690,7 +1699,7 @@ test.each(composerAvailabilityCases)(
       unavailableReason = "provider_not_configured";
       availabilityStatus = 200;
       instanceProvisioned = true;
-      fireEvent.click(
+      await pressControl(
         screen.getByRole("button", { name: messages.common.retry }),
       );
       await waitFor(() => {
@@ -1700,7 +1709,7 @@ test.each(composerAvailabilityCases)(
         screen.getByRole("textbox", { name: messages.chat.placeholder }),
       ).toBe(textbox);
       expect(textbox.textContent).toContain("Which clauses need revision?");
-      fireEvent.click(send);
+      await pressControl(send);
       await waitFor(() => {
         expect(sends.length).toBe(1);
       });
@@ -1780,7 +1789,7 @@ test.each(composerAvailabilityCases)(
     await settle();
     expect(isDisabledControl(send)).toBe(false);
     expect(screen.queryByRole("status")).toBeNull();
-    fireEvent.click(send);
+    await pressControl(send);
     await waitFor(() => {
       expect(composer.sends.length).toBe(1);
     });
@@ -1795,7 +1804,7 @@ test("a chat on the member's computer does not wait for the cloud's answer", asy
   const composer = renderCanaryComposer("computer");
   const send = await writePrompt(composer);
   expect(isDisabledControl(send)).toBe(false);
-  fireEvent.click(send);
+  await pressControl(send);
   await waitFor(() => {
     expect(composer.sends.length).toBe(1);
   });
@@ -1833,7 +1842,7 @@ test.each([
       ),
     );
     expect(isDisabledControl(send)).toBe(!sends);
-    fireEvent.click(send);
+    await pressControl(send);
     await settle();
     expect(composer.sends).toHaveLength(sends ? 1 : 0);
     composer.queryClient.clear();
@@ -1849,7 +1858,7 @@ test("a member who may start no AI work is told so on their computer too", async
     expect(isDisabledControl(send)).toBe(true);
   });
   expect(await screen.findByRole("status")).toBeDefined();
-  fireEvent.click(send);
+  await pressControl(send);
   await settle();
   expect(composer.sends).toEqual([]);
   composer.queryClient.clear();

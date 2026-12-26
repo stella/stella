@@ -145,6 +145,7 @@ const HARMLESS: Readonly<
     [FIXED_SENTENCE]: ["nextStep"],
   },
   read_contact: {
+    [MOMENT]: ["updatedAt"],
     [CLOSED_SET]: ["type", "emails[].type", "phones[].type"],
   },
   list_templates: {
