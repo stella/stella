@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -106,8 +106,8 @@ describe("toOpenDataUrn", () => {
     }
   });
 
-  test("normattiva.normalize-urn: toOpenDataUrn is idempotent", () => {
-    assertProperty(
+  test("normattiva.normalize-urn: toOpenDataUrn is idempotent", async () => {
+    await assertProperty(
       "normattiva.normalize-urn: toOpenDataUrn is idempotent",
       fc.property(urnArb, (urn) => {
         const once = toOpenDataUrn(urn);
@@ -117,8 +117,8 @@ describe("toOpenDataUrn", () => {
     );
   });
 
-  test("normattiva.normalize-urn: a rewritten URN has no sub-article selector and a stato authority", () => {
-    assertProperty(
+  test("normattiva.normalize-urn: a rewritten URN has no sub-article selector and a stato authority", async () => {
+    await assertProperty(
       "normattiva.normalize-urn: a rewritten URN has no sub-article selector and a stato authority",
       fc.property(rewritableUrnArb, (urn) => {
         const parts = parseUrn(toOpenDataUrn(urn));

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -42,8 +42,8 @@ const adversarialText = fc
 describe("statute query parser properties", () => {
   test(
     "canonical Czech and Slovak act values parse back to the same act",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "canonical Czech and Slovak act values parse back to the same act",
         fc.property(
           number,
@@ -85,8 +85,8 @@ describe("statute query parser properties", () => {
 
   test(
     "operator shaped unrecognized entries remain intact title text",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "operator shaped unrecognized entries remain intact title text",
         fc.property(adversarialText, (text) => {
           expect(parseStatuteQuery("cze", text)).toEqual({
@@ -106,8 +106,8 @@ describe("statute query parser properties", () => {
 
 test(
   "provisions retain their designation while paragraph and letter do not change the act",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "provisions retain their designation while paragraph and letter do not change the act",
       fc.property(
         number,
@@ -151,8 +151,8 @@ test(
 
 test(
   "collections from the other jurisdiction stay verbatim title searches",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "collections from the other jurisdiction stay verbatim title searches",
       fc.property(number, year, (n, y) => {
         for (const [country, suffixes] of [
@@ -177,8 +177,8 @@ test(
 
 test(
   "act number widths reject near misses and normalize permitted zero padding",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "act number widths reject near misses and normalize permitted zero padding",
       fc.property(fc.integer({ min: 1, max: 999 }), year, (n, y) => {
         for (const country of ["cze", "svk"] as const) {
@@ -208,8 +208,8 @@ test(
 
 test(
   "folding is a fixed point across decomposed diacritics and compatibility characters",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "folding is a fixed point across decomposed diacritics and compatibility characters",
       fc.property(
         fc.constantFrom(

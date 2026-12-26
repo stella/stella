@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -99,7 +99,7 @@ test("sk-document.remaining-scan.database-equivalence-and-crash-replay", async (
 
   await assertProperty(
     "sk-document.remaining-scan.database-equivalence-and-crash-replay",
-    fc.asyncProperty(
+    fc.property(
       fixtureArbitrary,
       async ({ extra, pageSize, completedClaim }) => {
         const seeds = [

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -102,7 +102,7 @@ const step = fc.oneof(
 test("a keyed submission keeps one id per body until its answer or its visitor's leave", async () => {
   await assertProperty(
     "a keyed submission keeps one id per body until its answer or its visitor's leave",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.record({
           event: step,
@@ -176,7 +176,7 @@ const day = fc
 test("a keyed dated submission keeps its id and its first day until its answer or its visitor's leave", async () => {
   await assertProperty(
     "a keyed dated submission keeps its id and its first day until its answer or its visitor's leave",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.record({
           event: step,

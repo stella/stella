@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -350,8 +350,8 @@ describe("preview literal selection", () => {
   });
 });
 
-test("headline fragments agree with a monotonic exact-substring oracle", () => {
-  assertProperty(
+test("headline fragments agree with a monotonic exact-substring oracle", async () => {
+  await assertProperty(
     "headline fragments agree with a monotonic exact-substring oracle",
     fc.property(
       fc.array(fc.constantFrom("a", "b", "ě", "😀", "a.b"), { maxLength: 30 }),
@@ -419,8 +419,8 @@ test("preview matching uses scalar boundaries and normalized UTF-16 source offse
   ).toBe("😀");
 });
 
-test("preview lexical prefixes agree with the ordered token-prefix oracle", () => {
-  assertProperty(
+test("preview lexical prefixes agree with the ordered token-prefix oracle", async () => {
+  await assertProperty(
     "preview lexical prefixes agree with the ordered token-prefix oracle",
     fc.property(
       fc.array(fc.constantFrom("aa", "ab", "bb", "ba", "catapult", "memo"), {

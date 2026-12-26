@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
@@ -185,8 +185,8 @@ describe("windowDocumentAst", () => {
       blockCount: 3,
     });
   });
-  test("a head and its later headings never serialize past the budget", () => {
-    assertProperty(
+  test("a head and its later headings never serialize past the budget", async () => {
+    await assertProperty(
       "a head and its later headings never serialize past the budget",
       fc.property(documentAst, budget, (ast, limits) => {
         const { ast: windowed, window } = windowAst(ast, limits);
@@ -217,8 +217,8 @@ describe("windowDocumentAst", () => {
     );
   });
 
-  test("a head is the document's opening, and the later headings follow it in order", () => {
-    assertProperty(
+  test("a head is the document's opening, and the later headings follow it in order", async () => {
+    await assertProperty(
       "a head is the document's opening, and the later headings follow it in order",
       fc.property(documentAst, budget, (ast, limits) => {
         const { ast: windowed, window } = windowAst(ast, limits);
@@ -256,8 +256,8 @@ describe("windowDocumentAst", () => {
 });
 
 describe("windowDocumentText", () => {
-  test("blocks and text together stay within the head budget", () => {
-    assertProperty(
+  test("blocks and text together stay within the head budget", async () => {
+    await assertProperty(
       "blocks and text together stay within the head budget",
       fc.property(
         fc.option(documentAst, { nil: null }),
@@ -292,8 +292,8 @@ describe("windowDocumentText", () => {
     );
   });
 
-  test("a text without line breaks keeps every code point that fits", () => {
-    assertProperty(
+  test("a text without line breaks keeps every code point that fits", async () => {
+    await assertProperty(
       "a text without line breaks keeps every code point that fits",
       fc.property(
         text(30_000).map((value) => value.replaceAll("\n", " ")),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -67,8 +67,8 @@ test("all persisted citation key columns share the schema-derived width", () => 
   );
 });
 
-test("citation keys preserve exact fitting identities and null oversized identities", () => {
-  assertProperty(
+test("citation keys preserve exact fitting identities and null oversized identities", async () => {
+  await assertProperty(
     "citation keys preserve exact fitting identities and null oversized identities",
     fc.property(text(700), (value) => {
       const bare = bareCitationKey(value);
@@ -138,9 +138,9 @@ test("each varchar boundary counts Postgres characters without truncation", () =
   }
 });
 
-test("citation row projection either fits every column or refuses before SQL", () => {
+test("citation row projection either fits every column or refuses before SQL", async () => {
   const decisionId = createSafeId<"caseLawDecision">();
-  assertProperty(
+  await assertProperty(
     "citation row projection either fits every column or refuses before SQL",
     fc.property(
       fc.record({

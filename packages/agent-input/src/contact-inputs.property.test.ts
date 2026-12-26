@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -15,8 +15,8 @@ const word = fc
   .map((parts) => parts.join(""));
 const padding = fc.constantFrom(" ", "\t", "\n", " \t ");
 
-test("contact identifiers normalize padding and remain fixed points", () => {
-  assertProperty(
+test("contact identifiers normalize padding and remain fixed points", async () => {
+  await assertProperty(
     "contact identifiers normalize padding and remain fixed points",
     fc.property(word, word, padding, (local, domain, pad) => {
       const address = `${local.toUpperCase()}@${domain}.example`;
@@ -30,8 +30,8 @@ test("contact identifiers normalize padding and remain fixed points", () => {
   );
 });
 
-test("data box IDs retain case and currency codes fold case", () => {
-  assertProperty(
+test("data box IDs retain case and currency codes fold case", async () => {
+  await assertProperty(
     "data box IDs retain case and currency codes fold case",
     fc.property(
       fc.array(letters, { minLength: 7, maxLength: 7 }),

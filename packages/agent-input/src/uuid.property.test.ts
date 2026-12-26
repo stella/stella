@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -29,8 +29,8 @@ const sentinelArb = fc.oneof(
 );
 
 describe("record ids", () => {
-  test("a real id round-trips unchanged, with nothing to report", () => {
-    assertProperty(
+  test("a real id round-trips unchanged, with nothing to report", async () => {
+    await assertProperty(
       "a real id round-trips unchanged, with nothing to report",
       fc.property(fc.uuid(), (id) => {
         fc.pre(!isSentinelUuid(id));
@@ -40,8 +40,8 @@ describe("record ids", () => {
     );
   });
 
-  test("every spelling of a real id reads back to the canonical id", () => {
-    assertProperty(
+  test("every spelling of a real id reads back to the canonical id", async () => {
+    await assertProperty(
       "every spelling of a real id reads back to the canonical id",
       fc.property(fc.uuid(), fc.constantFrom(...SPELLINGS), (id, spell) => {
         fc.pre(!isSentinelUuid(id));
@@ -58,8 +58,8 @@ describe("record ids", () => {
     );
   });
 
-  test("an invented id is no value in every spelling", () => {
-    assertProperty(
+  test("an invented id is no value in every spelling", async () => {
+    await assertProperty(
       "an invented id is no value in every spelling",
       fc.property(sentinelArb, fc.constantFrom(...SPELLINGS), (id, spell) => {
         expect(normalizeUuid(spell(id)).ok).toBe("absent");
@@ -69,8 +69,8 @@ describe("record ids", () => {
     );
   });
 
-  test("a string that is not a uuid asks", () => {
-    assertProperty(
+  test("a string that is not a uuid asks", async () => {
+    await assertProperty(
       "a string that is not a uuid asks",
       fc.property(fc.string({ minLength: 1, maxLength: 40 }), (text) => {
         fc.pre(

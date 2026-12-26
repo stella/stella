@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   SHAREPOINT_FILE_LINK_STATUS,
@@ -212,8 +212,8 @@ describe("the ways a check of a link ends", () => {
 });
 
 describe("observing a linked item", () => {
-  test("checking again while SharePoint is unchanged changes nothing", () => {
-    assertProperty(
+  test("checking again while SharePoint is unchanged changes nothing", async () => {
+    await assertProperty(
       "checking again while SharePoint is unchanged changes nothing",
       fc.property(linkArbitrary, remoteItemArbitrary, (link, item) => {
         const once = applyLinkChange(
@@ -227,9 +227,9 @@ describe("observing a linked item", () => {
     );
   });
 
-  test("every recorded change is an edge of the link's lifecycle", () => {
+  test("every recorded change is an edge of the link's lifecycle", async () => {
     const { edges } = TRANSITIONS.sharepointFileLinks;
-    assertProperty(
+    await assertProperty(
       "every recorded change is an edge of the link's lifecycle",
       fc.property(linkArbitrary, remoteItemArbitrary, (link, item) => {
         const change = observeLink(link, readItem(item, link));
@@ -240,8 +240,8 @@ describe("observing a linked item", () => {
     );
   });
 
-  test("a link put in sync at an item's tags takes its address with them", () => {
-    assertProperty(
+  test("a link put in sync at an item's tags takes its address with them", async () => {
+    await assertProperty(
       "a link put in sync at an item's tags takes its address with them",
       fc.property(linkArbitrary, remoteItemArbitrary, (link, item) => {
         const observation = readItem(item, link);
@@ -270,8 +270,8 @@ describe("observing a linked item", () => {
     );
   });
 
-  test("the link ends in the state SharePoint's item calls for", () => {
-    assertProperty(
+  test("the link ends in the state SharePoint's item calls for", async () => {
+    await assertProperty(
       "the link ends in the state SharePoint's item calls for",
       fc.property(linkArbitrary, remoteItemArbitrary, (link, item) => {
         const { status } = applyLinkChange(

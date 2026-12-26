@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -160,7 +160,7 @@ test("refreshing the same confidence keeps the citation row without a write", as
 test("citation comparison keys are stable across evidence-window write-read round trips", async () => {
   await assertProperty(
     "citation comparison keys are stable across evidence-window write-read round trips",
-    fc.asyncProperty(
+    fc.property(
       fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: true }),
       fc.integer({ min: 0, max: 1000 }),
       fc.array(

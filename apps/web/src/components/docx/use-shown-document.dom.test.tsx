@@ -1,7 +1,7 @@
 import { useLayoutEffect } from "react";
 
 import { afterAll, afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import {
@@ -30,8 +30,8 @@ const shownIn = (editorBuffer: ArrayBuffer, roomId?: string) => ({
   previewFile: { fileId: "preview" },
 });
 
-test("the document given last is on screen once its own load ended", () => {
-  assertProperty(
+test("the document given last is on screen once its own load ended", async () => {
+  await assertProperty(
     "the document given last is on screen once its own load ended",
     fc.property(
       fc.array(

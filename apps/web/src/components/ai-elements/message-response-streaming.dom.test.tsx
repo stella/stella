@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { PluggableList } from "unified";
 
 import { assertProperty } from "@stll/property-testing";
@@ -433,48 +433,45 @@ const brokenFragments = (root: Element): string[] => {
 };
 
 const settlesToWholeAnswer = (options: RenderOptions) =>
-  fc.asyncProperty(
-    streamedChatAnswerArbitrary,
-    async ({ answer, prefixes }) => {
-      // While the turn runs the chat marks the answer as animating.
-      const streaming = { ...options, isAnimating: true };
-      const view = await mountAnswer(prefixes.at(0) ?? "", streaming);
-      for (const prefix of prefixes) {
-        await view.update(prefix);
-        expect({
-          prefix,
-          active: activeContent(view.root),
-        }).toEqual({ prefix, active: [] });
-        expect(duplicateIds(view.root, prefix)).toEqual([]);
-        expect({ prefix, names: unscopedNames(view.root) }).toEqual({
-          prefix,
-          names: [],
-        });
-      }
-      // DOM equality ignores the order React added attributes in earlier frames.
-      expect(view.root.isEqualNode(await renderedTree(answer, streaming))).toBe(
-        true,
-      );
-      // The chat settles a finished turn by switching to source offsets;
-      // the settled frame is the one a reload of the thread shows.
-      const settled = { ...options, sourceOffsets: true };
-      await view.update(answer, settled);
-      expect(view.root.isEqualNode(await renderedTree(answer, settled))).toBe(
-        true,
-      );
-      expect(activeContent(view.root)).toEqual([]);
-      expect(unscopedNames(view.root)).toEqual([]);
-      expect(brokenFragments(view.root)).toEqual([]);
-      // Restorations can arrive after the text (server metadata): the
-      // mounted answer must pick up the new plugin set, not keep the old.
-      const restored = { ...settled, rehypePlugins: LATE_RESTORATION };
-      await view.update(answer, restored);
-      expect(view.root.isEqualNode(await renderedTree(answer, restored))).toBe(
-        true,
-      );
-      await view.unmount();
-    },
-  );
+  fc.property(streamedChatAnswerArbitrary, async ({ answer, prefixes }) => {
+    // While the turn runs the chat marks the answer as animating.
+    const streaming = { ...options, isAnimating: true };
+    const view = await mountAnswer(prefixes.at(0) ?? "", streaming);
+    for (const prefix of prefixes) {
+      await view.update(prefix);
+      expect({
+        prefix,
+        active: activeContent(view.root),
+      }).toEqual({ prefix, active: [] });
+      expect(duplicateIds(view.root, prefix)).toEqual([]);
+      expect({ prefix, names: unscopedNames(view.root) }).toEqual({
+        prefix,
+        names: [],
+      });
+    }
+    // DOM equality ignores the order React added attributes in earlier frames.
+    expect(view.root.isEqualNode(await renderedTree(answer, streaming))).toBe(
+      true,
+    );
+    // The chat settles a finished turn by switching to source offsets;
+    // the settled frame is the one a reload of the thread shows.
+    const settled = { ...options, sourceOffsets: true };
+    await view.update(answer, settled);
+    expect(view.root.isEqualNode(await renderedTree(answer, settled))).toBe(
+      true,
+    );
+    expect(activeContent(view.root)).toEqual([]);
+    expect(unscopedNames(view.root)).toEqual([]);
+    expect(brokenFragments(view.root)).toEqual([]);
+    // Restorations can arrive after the text (server metadata): the
+    // mounted answer must pick up the new plugin set, not keep the old.
+    const restored = { ...settled, rehypePlugins: LATE_RESTORATION };
+    await view.update(answer, restored);
+    expect(view.root.isEqualNode(await renderedTree(answer, restored))).toBe(
+      true,
+    );
+    await view.unmount();
+  });
 
 describe("streamed chat answers", () => {
   test("streamed answers settle to the render of the whole answer", async () => {
@@ -496,7 +493,7 @@ describe("streamed chat answers", () => {
   test("an unmatched restoration leaves the whole answer unchanged", async () => {
     await assertProperty(
       "an unmatched restoration leaves the whole answer unchanged",
-      fc.asyncProperty(chatAnswerArbitrary, async (answer) => {
+      fc.property(chatAnswerArbitrary, async (answer) => {
         const anonymized = await renderedTree(answer, {
           rehypePlugins: ANON_PLUGINS,
         });
@@ -729,7 +726,7 @@ describe("answer link ids", () => {
   test("a streamed answer and its reload give every link the same ids", async () => {
     await assertProperty(
       "a streamed answer and its reload give every link the same ids",
-      fc.asyncProperty(
+      fc.property(
         withStreamCuts(linkedAnswerArbitrary),
         linkedAnswerArbitrary,
         async ({ answer, prefixes }, other) => {
@@ -791,7 +788,7 @@ describe("block spacing while an answer streams", () => {
   test("every streamed block takes the gap a settled block takes", async () => {
     await assertProperty(
       "every streamed block takes the gap a settled block takes",
-      fc.asyncProperty(streamedChatAnswerArbitrary, async ({ prefixes }) => {
+      fc.property(streamedChatAnswerArbitrary, async ({ prefixes }) => {
         const view = await mountAnswer(prefixes.at(0) ?? "", {
           isAnimating: true,
         });

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -95,8 +95,8 @@ describe("outbound email header fields", () => {
   const parses = (value: unknown) =>
     v.safeParse(outboundActionPreviewSchema, value).success;
 
-  test("a line break in any header field is rejected; the same text without one is kept", () => {
-    assertProperty(
+  test("a line break in any header field is rejected; the same text without one is kept", async () => {
+    await assertProperty(
       "a line break in any header field is rejected; the same text without one is kept",
       fc.property(
         fc.constantFrom(...Object.values(withHeaderText)),

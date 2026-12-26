@@ -2,7 +2,7 @@ import { convertMessagesToModelMessages, EventType } from "@tanstack/ai";
 import type { AnyTextAdapter, ModelMessage, StreamChunk } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
@@ -1949,7 +1949,7 @@ describe("historyWithoutSummary", () => {
     expect(trimmed.messages.length).toBeLessThan(messages.length);
   });
 
-  test("chat.history-without-summary.folder-path-fits", () => {
+  test("chat.history-without-summary.folder-path-fits", async () => {
     const fileTypeArb = fc.constantFrom(
       { ext: "pdf", mimeType: "application/pdf" },
       { ext: "png", mimeType: "image/png" },
@@ -1982,7 +1982,7 @@ describe("historyWithoutSummary", () => {
       assistantText: fc.string({ minLength: 1, maxLength: 160 }),
     });
 
-    assertProperty(
+    await assertProperty(
       "chat.history-without-summary.folder-path-fits",
       fc.property(
         fc.array(turnArb, { minLength: 1, maxLength: 16 }),

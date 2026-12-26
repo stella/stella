@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { AGENT_INPUT_NORMALIZATION_KEY } from "@stll/agent-input";
@@ -270,8 +270,8 @@ describe("toJsonSchema", () => {
     });
   });
 
-  test("emits only JSON Schema keywords, whatever metadata a schema carries", () => {
-    assertProperty(
+  test("emits only JSON Schema keywords, whatever metadata a schema carries", async () => {
+    await assertProperty(
       "emits only JSON Schema keywords, whatever metadata a schema carries",
       fc.property(schemaArbitrary, (schema) => {
         expect(findNonKeywordKeys(toJsonSchema(schema))).toEqual([]);
@@ -280,8 +280,8 @@ describe("toJsonSchema", () => {
     );
   });
 
-  test("keeps the JSON Schema annotations metadata carries", () => {
-    assertProperty(
+  test("keeps the JSON Schema annotations metadata carries", async () => {
+    await assertProperty(
       "keeps the JSON Schema annotations metadata carries",
       fc.property(leafArbitrary, metadataArbitrary, (make, metadata) => {
         const emitted = toJsonSchema(annotate(make(), metadata));

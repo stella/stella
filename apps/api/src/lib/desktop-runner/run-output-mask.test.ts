@@ -1,7 +1,7 @@
 import { EventType } from "@tanstack/ai";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -58,7 +58,7 @@ const seqsOf = (messages: readonly MaskedRunMessage[]) =>
   messages.map(({ seq }) => seq);
 
 describe("a run's text in pieces", () => {
-  test("reads as the whole text masked, however it was cut", () => {
+  test("reads as the whole text masked, however it was cut", async () => {
     const pieces = fc.constantFrom(
       ...Object.values(CREDENTIALS),
       `Authorization: Bearer ${OPAQUE_TOKEN}`,
@@ -68,7 +68,7 @@ describe("a run's text in pieces", () => {
       "sk-SK",
       "https://justice.cz",
     );
-    assertProperty(
+    await assertProperty(
       "reads as the whole text masked, however it was cut",
       fc.property(
         fc.array(pieces, { minLength: 1, maxLength: 4 }),

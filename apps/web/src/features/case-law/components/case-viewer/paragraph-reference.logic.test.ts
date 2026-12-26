@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -123,8 +123,8 @@ const paragraphArbitrary = fc.record({
 });
 
 describe("previewing cited paragraphs", () => {
-  test("a preview shows whole paragraphs, then a prefix, within its budget", () => {
-    assertProperty(
+  test("a preview shows whole paragraphs, then a prefix, within its budget", async () => {
+    await assertProperty(
       "a preview shows whole paragraphs, then a prefix, within its budget",
       fc.property(
         fc.array(paragraphArbitrary),

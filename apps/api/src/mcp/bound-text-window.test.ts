@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { sha256Base64Url } from "@stll/sha256/bun";
@@ -41,12 +41,12 @@ describe("bound text windows", () => {
     },
   );
 
-  test("positive budgets reconstruct bounded Unicode text with forward progress", () => {
+  test("positive budgets reconstruct bounded Unicode text with forward progress", async () => {
     const point = fc.oneof(
       fc.integer({ min: 0, max: 0xd7_ff }),
       fc.integer({ min: 0x1_00_00, max: 0x10_ff_ff }),
     );
-    assertProperty(
+    await assertProperty(
       "positive budgets reconstruct bounded Unicode text with forward progress",
       fc.property(
         fc.array(point, { maxLength: 12 }),
@@ -84,11 +84,11 @@ describe("bound text windows", () => {
     ).toMatchObject({ text: "📚", truncated: false });
   });
 
-  test("rechecksummed cursors accept exactly Unicode character boundaries", () => {
+  test("rechecksummed cursors accept exactly Unicode character boundaries", async () => {
     const bmpText = fc
       .array(fc.integer({ min: 0, max: 0xd7_ff }), { maxLength: 8 })
       .map((points) => String.fromCodePoint(...points));
-    assertProperty(
+    await assertProperty(
       "rechecksummed cursors accept exactly Unicode character boundaries",
       fc.property(
         bmpText,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -85,8 +85,8 @@ describe("property mention search", () => {
   });
 });
 
-it("property mention filtering keeps exactly the options whose label matches", () => {
-  assertProperty(
+it("property mention filtering keeps exactly the options whose label matches", async () => {
+  await assertProperty(
     "property mention filtering keeps exactly the options whose label matches",
     fc.property(
       fc.array(fc.record({ id: fc.string(), label: searchText }), {

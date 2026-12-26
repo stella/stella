@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/node";
@@ -16,8 +16,8 @@ import {
 } from "./chat-local-run-step-output";
 
 describe("a local run step's output reference", () => {
-  test("every call id of a run names that run, however long the harness id", () => {
-    assertProperty(
+  test("every call id of a run names that run, however long the harness id", async () => {
+    await assertProperty(
       "every call id of a run names that run, however long the harness id",
       fc.property(
         fc.uuid({ version: 7 }),
@@ -53,8 +53,8 @@ describe("a subagent's conversation as the computer keeps it", () => {
     { maxLength: 8 },
   );
 
-  test("reads back as written, and cut anywhere it reads back as the entries before the cut", () => {
-    assertProperty(
+  test("reads back as written, and cut anywhere it reads back as the entries before the cut", async () => {
+    await assertProperty(
       "reads back as written, and cut anywhere it reads back as the entries before the cut",
       fc.property(entries, fc.nat(), (written, at) => {
         const text = chatLocalRunConversationText(written);
@@ -121,8 +121,8 @@ describe("an image's kind, read from its bytes", () => {
     }
   });
 
-  test("names only a kind it shows, whatever the bytes", () => {
-    assertProperty(
+  test("names only a kind it shows, whatever the bytes", async () => {
+    await assertProperty(
       "names only a kind it shows, whatever the bytes",
       fc.property(fc.uint8Array({ maxLength: 32 }), (any) => {
         const type = chatLocalRunImageType(any);

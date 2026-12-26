@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -54,8 +54,8 @@ const glyph = fc
 const EPSILON = 1e-6;
 
 describe("readPdfPageGlyphText", () => {
-  test("an upright glyph box reaches below the baseline; no box shrinks", () => {
-    assertProperty(
+  test("an upright glyph box reaches below the baseline; no box shrinks", async () => {
+    await assertProperty(
       "an upright glyph box reaches below the baseline; no box shrinks",
       fc.property(glyph, (char) => {
         const [box] = readPdfPageGlyphText({

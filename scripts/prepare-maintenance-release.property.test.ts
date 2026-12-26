@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   existsSync,
   mkdirSync,
@@ -206,8 +206,8 @@ describe("the token the GitHub reads are made with", () => {
     ).toEqual({ GITHUB_TOKEN: "cli-token", PATH: "/usr/bin" });
   });
 
-  test("changes GITHUB_TOKEN alone, whatever the parent environment holds", () => {
-    assertProperty(
+  test("changes GITHUB_TOKEN alone, whatever the parent environment holds", async () => {
+    await assertProperty(
       "changes GITHUB_TOKEN alone, whatever the parent environment holds",
       fc.property(
         fc.dictionary(fc.stringMatching(/^[A-Z][A-Z_]{0,7}$/u), fc.string()),
@@ -681,8 +681,8 @@ describe("pending changesets folded into the release", () => {
 });
 
 describe("maintenance release preparation", () => {
-  test("increments every safe stable patch version without changing its series", () => {
-    assertProperty(
+  test("increments every safe stable patch version without changing its series", async () => {
+    await assertProperty(
       "increments every safe stable patch version without changing its series",
       fc.property(
         fc.nat({ max: 1_000_000 }),
@@ -1415,8 +1415,8 @@ describe("a superseded version's notes folded into the release", () => {
   // but the newest. Whatever GitHub reports for each previous version, a run
   // of cuts leaves no undated page behind the newest, and a bullet of a
   // superseded version stays on exactly one page.
-  test("leaves every page but the newest dated after any run of cuts", () => {
-    assertProperty(
+  test("leaves every page but the newest dated after any run of cuts", async () => {
+    await assertProperty(
       "leaves every page but the newest dated after any run of cuts",
       fc.property(
         fc.array(fc.constantFrom("published", "superseded", "unpromoted"), {

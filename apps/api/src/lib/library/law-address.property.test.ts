@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { createStatutePath } from "@stll/api-contract/statute-route";
 import { EU_CITATION_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
@@ -109,8 +109,8 @@ const euEliOf = (celex: string) =>
   (parseEuWorkIdentifier(celex) ?? panic("The act must be readable")).eli;
 
 describe("an act keeps its meaning in every form its publisher prints", () => {
-  test("library.law-address.czech", () => {
-    assertProperty(
+  test("library.law-address.czech", async () => {
+    await assertProperty(
       "library.law-address.czech",
       fc.property(act, day, section, paragraph, (cited, on, par, odst) => {
         const work = `${String(cited.year)}/${String(cited.number)}`;
@@ -139,8 +139,8 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
     );
   });
 
-  test("library.law-address.slovak", () => {
-    assertProperty(
+  test("library.law-address.slovak", async () => {
+    await assertProperty(
       "library.law-address.slovak",
       fc.property(act, day, section, paragraph, (cited, on, par, odst) => {
         const work = `${String(cited.year)}/${String(cited.number)}`;
@@ -165,8 +165,8 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
     );
   });
 
-  test("library.law-address.eu", () => {
-    assertProperty(
+  test("library.law-address.eu", async () => {
+    await assertProperty(
       "library.law-address.eu",
       fc.property(
         act,
@@ -232,8 +232,8 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
 });
 
 // A page of the reader names its act, wording and provision.
-test("library.law-address.reader", () => {
-  assertProperty(
+test("library.law-address.reader", async () => {
+  await assertProperty(
     "library.law-address.reader",
     fc.property(act, day, section, ({ number, year }, version, par) => {
       const route = {
@@ -254,8 +254,8 @@ test("library.law-address.reader", () => {
 });
 
 // Any text is read without failing, and only law addresses as law.
-test("library.law-address.total", () => {
-  assertProperty(
+test("library.law-address.total", async () => {
+  await assertProperty(
     "library.law-address.total",
     fc.property(
       fc.oneof(

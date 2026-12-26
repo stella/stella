@@ -1855,7 +1855,7 @@ if (!databaseUrl || !enabled) {
       });
       await assertProperty(
         "computer-away drain sends exactly when routing does not wait across generated runner states",
-        fc.asyncProperty(
+        fc.property(
           fc.record({
             pinFolder: fc.boolean(),
             targetHarness: fc.constantFrom<"codex" | "claude-code">(

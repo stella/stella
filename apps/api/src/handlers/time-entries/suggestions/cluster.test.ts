@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -81,8 +81,8 @@ const signalAt = (
 });
 
 describe("clusterActivitySignals", () => {
-  test("INVARIANT: clusters are ordered, disjoint, and separated by more than the merge gap", () => {
-    assertProperty(
+  test("INVARIANT: clusters are ordered, disjoint, and separated by more than the merge gap", async () => {
+    await assertProperty(
       "INVARIANT: clusters are ordered, disjoint, and separated by more than the merge gap",
       fc.property(signalsArbitrary, optionsArbitrary, (signals, options) => {
         const clusters = clusterActivitySignals({
@@ -108,8 +108,8 @@ describe("clusterActivitySignals", () => {
     );
   });
 
-  test("INVARIANT: every signal lands in exactly one cluster and durations cover the span plus the tail", () => {
-    assertProperty(
+  test("INVARIANT: every signal lands in exactly one cluster and durations cover the span plus the tail", async () => {
+    await assertProperty(
       "INVARIANT: every signal lands in exactly one cluster and durations cover the span plus the tail",
       fc.property(signalsArbitrary, optionsArbitrary, (signals, options) => {
         const clusters = clusterActivitySignals({
@@ -142,8 +142,8 @@ describe("clusterActivitySignals", () => {
     );
   });
 
-  test("INVARIANT: fingerprints are unique per day and independent of input order", () => {
-    assertProperty(
+  test("INVARIANT: fingerprints are unique per day and independent of input order", async () => {
+    await assertProperty(
       "INVARIANT: fingerprints are unique per day and independent of input order",
       fc.property(signalsArbitrary, optionsArbitrary, (signals, options) => {
         const forward = clusterActivitySignals({
@@ -167,8 +167,8 @@ describe("clusterActivitySignals", () => {
     );
   });
 
-  test("INVARIANT: a later signal that extends a cluster keeps its fingerprint", () => {
-    assertProperty(
+  test("INVARIANT: a later signal that extends a cluster keeps its fingerprint", async () => {
+    await assertProperty(
       "INVARIANT: a later signal that extends a cluster keeps its fingerprint",
       fc.property(
         signalsArbitrary.filter((signals) => signals.length > 0),

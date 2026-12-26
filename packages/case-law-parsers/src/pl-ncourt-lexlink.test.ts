@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { readPlNcourtContent } from "@stll/case-law-parsers/pl-ncourt";
 import {
@@ -215,8 +215,8 @@ const anchorOf = (value: Chain): string =>
 
 test(
   "a claim built from the anchor's own provisions is kept",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a claim built from the anchor's own provisions is kept",
       fc.property(chain, (value) => {
         const verdict = judgeLexLink({
@@ -233,8 +233,8 @@ test(
 
 test(
   "a claim naming a provision the anchor does not print is never kept",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a claim naming a provision the anchor does not print is never kept",
       fc.property(chain, level, (value, other) => {
         fc.pre(other !== value.article);
@@ -252,8 +252,8 @@ test(
 
 test(
   "an anchor naming another act never points at the tagged act",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "an anchor naming another act never points at the tagged act",
       fc.property(
         chain,
@@ -280,8 +280,8 @@ test(
 
 test(
   "an anchor with a paragraph but no article never points at an act",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "an anchor with a paragraph but no article never points at an act",
       fc.property(
         level,

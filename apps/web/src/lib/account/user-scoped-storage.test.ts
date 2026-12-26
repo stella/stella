@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -498,8 +498,8 @@ describe("signing in and out over time", () => {
   const ownerName = (owner: ReturnType<typeof storageOwner>) =>
     owner.kind === "user" ? owner.userId : "visitor";
 
-  test("nobody reads another owner's entries, and nobody loses their own history", () => {
-    assertProperty(
+  test("nobody reads another owner's entries, and nobody loses their own history", async () => {
+    await assertProperty(
       "nobody reads another owner's entries, and nobody loses their own history",
       fc.property(fc.array(step), (steps) => {
         local = new MemoryStorage();

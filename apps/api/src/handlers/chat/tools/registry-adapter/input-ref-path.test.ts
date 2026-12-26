@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -58,8 +58,8 @@ const shapeArbitrary: fc.Arbitrary<Shape> = fc
   });
 
 describe("input ref path", () => {
-  test("visits exactly the addressed leaves, each under its own location", () => {
-    assertProperty(
+  test("visits exactly the addressed leaves, each under its own location", async () => {
+    await assertProperty(
       "visits exactly the addressed leaves, each under its own location",
       fc.property(shapeArbitrary, ({ path, input, locations }) => {
         const visited: string[] = [];
@@ -79,8 +79,8 @@ describe("input ref path", () => {
     );
   });
 
-  test("mapping there and back is the identity, and nothing off the path changes", () => {
-    assertProperty(
+  test("mapping there and back is the identity, and nothing off the path changes", async () => {
+    await assertProperty(
       "mapping there and back is the identity, and nothing off the path changes",
       fc.property(shapeArbitrary, ({ path, input }) => {
         const snapshot = structuredClone(input);

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -209,8 +209,8 @@ const expectSpans = (text: string, citations: readonly Span[]) => {
 describe("provision citation grammar properties", () => {
   test(
     "embedded provisions retain their printed spans and normalized references",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "embedded provisions retain their printed spans and normalized references",
         fc.property(
           provision,
@@ -246,8 +246,8 @@ describe("provision citation grammar properties", () => {
 
   test(
     "coordinated provisions keep each span and inherit their section",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "coordinated provisions keep each span and inherit their section",
         fc.property(
           sectionArbitrary,
@@ -282,8 +282,8 @@ describe("provision citation grammar properties", () => {
 
   test(
     "gazette spans locate the printed work inside surrounding text",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "gazette spans locate the printed work inside surrounding text",
         fc.property(
           fc.integer({ min: 1, max: 99_999 }),
@@ -313,8 +313,8 @@ describe("provision citation grammar properties", () => {
 
   test(
     "provision list before an act number gives each printed item that act",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "provision list before an act number gives each printed item that act",
         fc.property(
           numberedList,
@@ -347,8 +347,8 @@ describe("provision citation grammar properties", () => {
 
   test(
     "provision list gives its act nothing printed past a break",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "provision list gives its act nothing printed past a break",
         fc.property(
           numberedList,
@@ -383,8 +383,8 @@ describe("provision citation grammar properties", () => {
 
   test(
     "adversarial text preserves bounded spans and prefix offset shifts within a runtime bound",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "adversarial text preserves bounded spans and prefix offset shifts within a runtime bound",
         fc.property(hostileText, safePrefix, (text, prefix) => {
           const provisions = czech.locateAbbreviatedProvisions(text);

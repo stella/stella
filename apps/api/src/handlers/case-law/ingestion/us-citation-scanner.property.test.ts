@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   canonicalUsReporterCitation,
@@ -47,7 +47,7 @@ const FIRST_PAGE_RE = new RegExp(
   "u",
 );
 
-test("every unambiguous reporter spelling scans to its parsed identity", () => {
+test("every unambiguous reporter spelling scans to its parsed identity", async () => {
   const spellings = Object.keys(US_REPORTER_SPELLINGS).filter(
     (spelling) => canonicalUsReporterCitation(`9137 ${spelling} 9246`) !== null,
   );
@@ -117,7 +117,7 @@ test("every unambiguous reporter spelling scans to its parsed identity", () => {
     assertIdentity(`9137 ${spelling},9246`);
     assertIdentity(`9137 ${spelling}, 9246`);
   }
-  assertProperty(
+  await assertProperty(
     "every unambiguous reporter spelling scans to its parsed identity",
     fc.property(
       fc.constantFrom(...spellings),
@@ -134,7 +134,7 @@ test("every unambiguous reporter spelling scans to its parsed identity", () => {
   );
 });
 
-test("every exact table spelling proves a next-volume boundary", () => {
+test("every exact table spelling proves a next-volume boundary", async () => {
   const spellings = Object.keys(US_REPORTER_SPELLINGS);
   type ReporterBoundaryArgs = {
     spelling: string;
@@ -197,7 +197,7 @@ test("every exact table spelling proves a next-volume boundary", () => {
   for (const spelling of spellings) {
     assertBoundary({ spelling, volume: 9137, page: 9246 });
   }
-  assertProperty(
+  await assertProperty(
     "every exact table spelling proves a next-volume boundary",
     fc.property(
       fc.record({
@@ -212,8 +212,8 @@ test("every exact table spelling proves a next-volume boundary", () => {
 
 test(
   "reporter tokens retain their source spans under a prefix",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "reporter tokens retain their source spans under a prefix",
       fc.property(
         noise,
@@ -272,8 +272,8 @@ test(
 
 test(
   "candidate production stops immediately past its work allowance",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "candidate production stops immediately past its work allowance",
       fc.property(
         fc.integer({ min: 0, max: 100 }),
@@ -301,8 +301,8 @@ test(
 
 test(
   "long separator and digit runs stay bounded",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "long separator and digit runs stay bounded",
       fc.property(
         fc.constantFrom(

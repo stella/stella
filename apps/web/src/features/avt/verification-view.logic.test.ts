@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { plainTextOf } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -102,8 +102,8 @@ describe("spanPresentation", () => {
 });
 
 describe("stored statement text", () => {
-  test("claim presentation preserves every claim exactly once across anchors and overlaps", () => {
-    assertProperty(
+  test("claim presentation preserves every claim exactly once across anchors and overlaps", async () => {
+    await assertProperty(
       "claim presentation preserves every claim exactly once across anchors and overlaps",
       fc.property(
         fc.array(

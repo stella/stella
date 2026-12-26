@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -99,8 +99,8 @@ const stored = fc.oneof(
 
 test(
   "accepted stored forms have a stable canonical JSON representation",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "accepted stored forms have a stable canonical JSON representation",
       fc.property(stored, nonemptyText, (value, propertyId) => {
         const parsed = parseStoredCondition(value, propertyId);
@@ -125,8 +125,8 @@ test(
 
 test(
   "canonical stored trees retain every field",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "canonical stored trees retain every field",
       fc.property(nodeAtDepth(3), nonemptyText, (condition, propertyId) => {
         expect(parseStoredCondition(condition, propertyId)).toEqual({
@@ -142,8 +142,8 @@ test(
 
 test(
   "legacy stored forms preserve their operands and payloads",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "legacy stored forms preserve their operands and payloads",
       fc.property(
         nonemptyText,
@@ -205,8 +205,8 @@ const nestedStored = (depth: number): ConditionNode => {
 
 test(
   "stored input limits preserve the boundary representation",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "stored input limits preserve the boundary representation",
       fc.property(
         fc.integer({ min: MAX_CONDITION_NESTING + 1, max: 20_000 }),

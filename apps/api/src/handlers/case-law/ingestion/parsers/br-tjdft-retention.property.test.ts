@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseBrTjdftDocument as uncheckedParseBrTjdftDocument } from "@stll/case-law-parsers/br-tjdft";
 import {
@@ -38,8 +38,8 @@ const shapes = fc.array(
 
 test(
   "TJDFT full-text markers retain their source order",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "TJDFT full-text markers retain their source order",
       fc.property(markerPlan, shapes, (plan, fragments) => {
         const injected = injectMarkupMarkers({

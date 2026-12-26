@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareByLocale } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
@@ -199,8 +199,8 @@ describe("knowledge tool catalogue filtering", () => {
     expect(filterEntries(astralEntries, "\ude00")).toEqual([]);
   });
 
-  test("knowledge tool filtering keeps exactly the folded matches for generated Unicode inputs", () => {
-    assertProperty(
+  test("knowledge tool filtering keeps exactly the folded matches for generated Unicode inputs", async () => {
+    await assertProperty(
       "knowledge tool filtering keeps exactly the folded matches for generated Unicode inputs",
       fc.property(
         fc.array(

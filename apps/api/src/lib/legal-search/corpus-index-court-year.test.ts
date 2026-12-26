@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -98,8 +98,8 @@ test("the published matrix has at most 400 buckets and deterministic ties", () =
   expect(result).toEqual(parse(answer(aggregation.buckets.toReversed())));
 });
 
-test("court/year partitions preserve nonnegative counts and their court identities", () => {
-  assertProperty(
+test("court/year partitions preserve nonnegative counts and their court identities", async () => {
+  await assertProperty(
     "court/year partitions preserve nonnegative counts and their court identities",
     fc.property(
       fc.uniqueArray(

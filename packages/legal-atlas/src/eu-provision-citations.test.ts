@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { formatProvisionKey } from "@stll/api-contract/provision-key";
 import { assertProperty } from "@stll/property-testing";
@@ -148,8 +148,8 @@ describe("EU provision citations", () => {
     }
   });
 
-  test("eu-citation-spans-resolve-one-celex", () => {
-    assertProperty(
+  test("eu-citation-spans-resolve-one-celex", async () => {
+    await assertProperty(
       "eu-citation-spans-resolve-one-celex",
       fc.property(
         fc.constantFrom(...fixtures),
@@ -223,8 +223,8 @@ describe("EU primary-law work identity", () => {
     ).toEqual({ type: "not_stated" });
   });
 
-  test("eu-provision-celex-key-roundtrip", () => {
-    assertProperty(
+  test("eu-provision-celex-key-roundtrip", async () => {
+    await assertProperty(
       "eu-provision-celex-key-roundtrip",
       fc.property(
         fc.constantFrom(
@@ -313,8 +313,8 @@ describe("EU act numbering with a citing date", () => {
     });
   }
 
-  test("eu-secondary-law-year-never-follows-citing-date", () => {
-    assertProperty(
+  test("eu-secondary-law-year-never-follows-citing-date", async () => {
+    await assertProperty(
       "eu-secondary-law-year-never-follows-citing-date",
       fc.property(
         fc.integer({ min: 1, max: 9999 }),
@@ -417,8 +417,8 @@ describe("EU act numbering with a citing date", () => {
   });
 });
 
-test("eu-number-labels-preserve-the-unlabelled-interpretation", () => {
-  assertProperty(
+test("eu-number-labels-preserve-the-unlabelled-interpretation", async () => {
+  await assertProperty(
     "eu-number-labels-preserve-the-unlabelled-interpretation",
     fc.property(
       fc.integer({ min: 1, max: 9999 }),
@@ -638,8 +638,8 @@ describe("shared numbered EU instrument grammar", () => {
     }
   });
 
-  test("eu-instrument-and-provision-spans-are-prefix-invariant", () => {
-    assertProperty(
+  test("eu-instrument-and-provision-spans-are-prefix-invariant", async () => {
+    await assertProperty(
       "eu-instrument-and-provision-spans-are-prefix-invariant",
       fc.property(
         fc.constantFrom(...numberedForms),

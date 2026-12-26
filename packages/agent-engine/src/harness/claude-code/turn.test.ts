@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { createDetached } from "@stll/errors";
@@ -198,7 +198,7 @@ describe("a Claude Code subagent's messages", () => {
   test("a subagent's message of any shape adds steps of the subagent or unsupported ones, never its text, and the turn completes", async () => {
     await assertProperty(
       "a subagent's message of any shape adds steps of the subagent or unsupported ones, never its text, and the turn completes",
-      fc.asyncProperty(
+      fc.property(
         fc.array(subagentMessage, { maxLength: 6 }),
         async (messages) => {
           const events = await eventsOf(messages);
@@ -446,7 +446,7 @@ describe("the text of a Claude Code response", () => {
   test("a response's text is one message for each passage", async () => {
     await assertProperty(
       "a response's text is one message for each passage",
-      fc.asyncProperty(
+      fc.property(
         fc.array(responseArb, { minLength: 1, maxLength: 4 }),
         async (responses) => {
           const frames: CliMessage[] = [];

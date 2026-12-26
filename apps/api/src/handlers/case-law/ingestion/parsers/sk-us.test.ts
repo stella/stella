@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { parseSkUsDocumentXhtml as uncheckedParseSkUsDocumentXhtml } from "@stll/case-law-parsers/sk-us";
@@ -67,11 +67,11 @@ test("layout gaps collapse in prose and survive in tables and preformatted marku
   }
 });
 
-test("runs spanning formatting collapse only in prose", () => {
+test("runs spanning formatting collapse only in prose", async () => {
   const spaces = fc
     .integer({ min: 1, max: 8 })
     .map((length) => " ".repeat(length));
-  assertProperty(
+  await assertProperty(
     "runs spanning formatting collapse only in prose",
     fc.property(spaces, spaces, (before, after) => {
       const gap = before + after;

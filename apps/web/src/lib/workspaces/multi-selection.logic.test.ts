@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -143,8 +143,8 @@ describe("multi-selection gestures", () => {
     ).toBe(SELECTION_GESTURE.exclusiveToggle);
   });
 
-  test("multi-selection range is the contiguous run between anchor and target", () => {
-    assertProperty(
+  test("multi-selection range is the contiguous run between anchor and target", async () => {
+    await assertProperty(
       "multi-selection range is the contiguous run between anchor and target",
       fc.property(
         fc.uniqueArray(

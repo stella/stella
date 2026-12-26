@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -211,7 +211,7 @@ describe("a consolidation read through the AST cache", () => {
 test("the cache never holds more than its budget, whatever the read sequence", async () => {
   await assertProperty(
     "the cache never holds more than its budget, whatever the read sequence",
-    fc.asyncProperty(
+    fc.property(
       fc.integer({ min: 1, max: 50_000 }),
       fc.array(
         fc.record({

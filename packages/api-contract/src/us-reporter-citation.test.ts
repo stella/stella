@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -250,7 +250,7 @@ describe("what is not a reporter citation", () => {
   });
 });
 
-test("any spacing of a canonical citation reads to the same identity", () => {
+test("any spacing of a canonical citation reads to the same identity", async () => {
   const citations = [
     "347 U.S. 483",
     "98 L. Ed. 873",
@@ -282,7 +282,7 @@ test("any spacing of a canonical citation reads to the same identity", () => {
       const typed = `${volume ?? ""} ${edition} ${page}`;
       return { citation, typed: lower ? typed.toLowerCase() : typed };
     });
-  assertProperty(
+  await assertProperty(
     "any spacing of a canonical citation reads to the same identity",
     fc.property(respaced, ({ citation, typed }) => {
       expect(canonicalUsReporterCitation(typed)).toBe(citation);

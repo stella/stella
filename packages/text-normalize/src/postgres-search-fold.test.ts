@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
@@ -73,8 +73,8 @@ describe("foldLikePostgresSearchWithOffsets", () => {
     expect(folded.originalRanges.at(0)).toEqual({ start: 0, end: 2 });
   });
 
-  test("folds exactly as the plain fold does", () => {
-    assertProperty(
+  test("folds exactly as the plain fold does", async () => {
+    await assertProperty(
       "folds exactly as the plain fold does",
       fc.property(fc.string({ unit: "binary" }), (content) => {
         expect(foldLikePostgresSearchWithOffsets(content).text).toBe(
@@ -131,8 +131,8 @@ describe("findPostgresSearchFoldRanges", () => {
     expect(marked("Straße", "rass")).toEqual(["raß"]);
   });
 
-  test("marked runs fold to text containing the term, never overlapping", () => {
-    assertProperty(
+  test("marked runs fold to text containing the term, never overlapping", async () => {
+    await assertProperty(
       "marked runs fold to text containing the term, never overlapping",
       fc.property(findText, findText, (content, term) => {
         const needle = foldLikePostgresSearch(term);
@@ -153,8 +153,8 @@ describe("findPostgresSearchFoldRanges", () => {
     );
   });
 
-  test("marks something exactly when the folded text contains the term", () => {
-    assertProperty(
+  test("marks something exactly when the folded text contains the term", async () => {
+    await assertProperty(
       "marks something exactly when the folded text contains the term",
       fc.property(findText, findText, (content, term) => {
         const needle = foldLikePostgresSearch(term);

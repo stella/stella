@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   type ItemBuildFailure,
@@ -48,8 +48,8 @@ const UNKEYABLE: ItemBuildFailure = { kind: "unkeyable", reference: "row-1" };
 const SOURCE = caseLawSourceRow({ name: "Held page source" });
 
 describe("the hold on a page with unbuilt items is bounded", () => {
-  test("the same page advances within the bound, whatever hold it starts from", () => {
-    assertProperty(
+  test("the same page advances within the bound, whatever hold it starts from", async () => {
+    await assertProperty(
       "the same page advances within the bound, whatever hold it starts from",
       fc.property(
         fc.option(
@@ -128,8 +128,8 @@ describe("the hold on a page with unbuilt items is bounded", () => {
     });
   });
 
-  test("the count never passes the bound, however long one cursor holds", () => {
-    assertProperty(
+  test("the count never passes the bound, however long one cursor holds", async () => {
+    await assertProperty(
       "the count never passes the bound, however long one cursor holds",
       fc.property(
         fc.integer({ min: 1, max: 20 }),
@@ -177,8 +177,8 @@ describe("the hold on a page with unbuilt items is bounded", () => {
 });
 
 describe("which failures a page leaves unsettled", () => {
-  test("a typed refusal is settled by the row it returns, nothing else is", () => {
-    assertProperty(
+  test("a typed refusal is settled by the row it returns, nothing else is", async () => {
+    await assertProperty(
       "a typed refusal is settled by the row it returns, nothing else is",
       fc.property(
         fc.array(failureArbitrary, { maxLength: 8 }),

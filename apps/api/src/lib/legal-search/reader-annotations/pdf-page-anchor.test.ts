@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   READER_PDF_PAGE_NUMBER_MAX,
@@ -9,8 +9,8 @@ import { assertProperty } from "@stll/property-testing";
 
 import { pdfPageNumberOfAnchor } from "@/api/lib/legal-search/reader-annotations/pdf-page-anchor";
 
-test("a PDF page anchor names back the page it was made for", () => {
-  assertProperty(
+test("a PDF page anchor names back the page it was made for", async () => {
+  await assertProperty(
     "a PDF page anchor names back the page it was made for",
     fc.property(
       fc.integer({ min: 1, max: READER_PDF_PAGE_NUMBER_MAX }),
@@ -23,8 +23,8 @@ test("a PDF page anchor names back the page it was made for", () => {
   );
 });
 
-test("an anchor that is not a page's names no page", () => {
-  assertProperty(
+test("an anchor that is not a page's names no page", async () => {
+  await assertProperty(
     "an anchor that is not a page's names no page",
     fc.property(fc.string(), (anchorId) => {
       fc.pre(!/^page-[1-9][0-9]{0,5}$/u.test(anchorId));

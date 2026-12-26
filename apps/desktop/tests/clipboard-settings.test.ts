@@ -236,8 +236,8 @@ describe("group order", () => {
     }
   });
 
-  test("a drop index moves the group exactly where the native move puts it", () => {
-    assertProperty(
+  test("a drop index moves the group exactly where the native move puts it", async () => {
+    await assertProperty(
       "a drop index moves the group exactly where the native move puts it",
       fc.property(
         fc.uniqueArray(fc.string({ maxLength: 4, minLength: 1 }), {

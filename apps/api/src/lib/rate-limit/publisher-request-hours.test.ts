@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   isExclusivePublisherGate,
@@ -97,8 +97,8 @@ const instantMs = fc.oneof(
 );
 
 describe("a gate's request hours", () => {
-  test("the state matches an independent calculation and ends exactly at its boundary", () => {
-    assertProperty(
+  test("the state matches an independent calculation and ends exactly at its boundary", async () => {
+    await assertProperty(
       "the state matches an independent calculation and ends exactly at its boundary",
       fc.property(instantMs, (epochMs) => {
         const state = publisherHoursAt(
@@ -120,8 +120,8 @@ describe("a gate's request hours", () => {
     );
   });
 
-  test("a request that may leave also finishes inside the hours", () => {
-    assertProperty(
+  test("a request that may leave also finishes inside the hours", async () => {
+    await assertProperty(
       "a request that may leave also finishes inside the hours",
       fc.property(
         instantMs,

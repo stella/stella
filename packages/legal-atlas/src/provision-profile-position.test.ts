@@ -6,7 +6,7 @@
  * byte-identical (the frozen reader tests).
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MAGYAR_KOZLONY_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import { assertProperty } from "@stll/property-testing";
@@ -496,10 +496,10 @@ const REVIEWED: JurisdictionProfile = {
  * (`provision-profile-round-trip.test.ts`).
  */
 describe("every profile that loads", () => {
-  test("prints every path it can spell as a citation that reads back to the same path", () => {
+  test("prints every path it can spell as a citation that reads back to the same path", async () => {
     let loaded = 0;
     let readBack = 0;
-    assertProperty(
+    await assertProperty(
       "prints every path it can spell as a citation that reads back to the same path",
       fc.property(declarationArbitrary, pathArbitrary, (declaration, path) => {
         if (provisionProfileProblems(declaration).length > 0) {

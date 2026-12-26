@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -53,9 +53,9 @@ test("an empty publisher observation is unavailable rather than audited clean", 
   });
 });
 
-test("publisher-field-retention: prototype names count only when explicitly mapped", () => {
+test("publisher-field-retention: prototype names count only when explicitly mapped", async () => {
   const prototypeNames = Object.getOwnPropertyNames(Object.prototype);
-  assertProperty(
+  await assertProperty(
     "publisher-field-retention: prototype names count only when explicitly mapped",
     fc.property(
       fc.subarray(prototypeNames),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareByLocale } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
@@ -89,7 +89,7 @@ describe("jurisdiction search", () => {
   });
 });
 
-test("jurisdiction filtering keeps the folded matches in selection order", () => {
+test("jurisdiction filtering keeps the folded matches in selection order", async () => {
   const text = fc
     .array(
       fc.constantFrom(
@@ -113,7 +113,7 @@ test("jurisdiction filtering keeps the folded matches in selection order", () =>
     )
     .map((parts) => parts.join(""));
 
-  assertProperty(
+  await assertProperty(
     "jurisdiction filtering keeps the folded matches in selection order",
     fc.property(
       fc.array(fc.record({ code: text, name: text }), {

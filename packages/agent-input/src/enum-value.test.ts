@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -175,7 +175,7 @@ describe("closed enum values", () => {
     });
   });
 
-  test("ASCII enum normalization matches the previous edit-distance behavior", () => {
+  test("ASCII enum normalization matches the previous edit-distance behavior", async () => {
     const asciiCharacters = [
       ...Array.from(
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
@@ -191,7 +191,7 @@ describe("closed enum values", () => {
       .array(fc.constantFrom(...asciiCharacters), { maxLength: 12 })
       .map((characters) => characters.join(""));
 
-    assertProperty(
+    await assertProperty(
       "ASCII enum normalization matches the previous edit-distance behavior",
       fc.property(
         asciiText,

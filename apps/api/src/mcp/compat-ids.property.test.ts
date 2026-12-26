@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -44,8 +44,8 @@ const idSchema = compatIdInputSchema("id");
 const corpusIdSchema = compatCorpusIdInputSchema("id");
 
 describe("compat id vocabulary", () => {
-  test("every minted id decodes back to what minted it", () => {
-    assertProperty(
+  test("every minted id decodes back to what minted it", async () => {
+    await assertProperty(
       "every minted id decodes back to what minted it",
       fc.property(compatIdArbitrary, (id) => {
         expect(decodeCompatId(encodeCompatId(id))).toEqual(id);
@@ -54,8 +54,8 @@ describe("compat id vocabulary", () => {
     );
   });
 
-  test("the declared schema admits exactly the ids the reader admits", () => {
-    assertProperty(
+  test("the declared schema admits exactly the ids the reader admits", async () => {
+    await assertProperty(
       "the declared schema admits exactly the ids the reader admits",
       fc.property(compatIdArbitrary, (id) => {
         const wire = encodeCompatId(id);
@@ -72,8 +72,8 @@ describe("compat id vocabulary", () => {
     );
   });
 
-  test("a value outside the vocabulary is refused by the schema and the reader", () => {
-    assertProperty(
+  test("a value outside the vocabulary is refused by the schema and the reader", async () => {
+    await assertProperty(
       "a value outside the vocabulary is refused by the schema and the reader",
       fc.property(
         fc

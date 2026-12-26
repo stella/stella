@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PropertyTestConfigError } from "./property-test-config-error";
 
@@ -41,7 +41,7 @@ export const responseOrderProperty = <Scenario>({
   run,
   act,
 }: ResponseOrderPropertyOptions<Scenario>) =>
-  fc.asyncProperty(
+  fc.property(
     fc.scheduler(act === undefined ? undefined : { act }),
     scenario,
     async (scheduler, input) => {

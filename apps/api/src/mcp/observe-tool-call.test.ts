@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { assertProperty } from "@stll/property-testing";
@@ -536,7 +536,7 @@ describe("MCP tool refusal logs", () => {
     const reasons = Object.values(AGENT_INPUT_REFUSAL_REASON);
     await assertProperty(
       "no caller value reaches a refusal log line",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...tools).chain((tool) => {
           const names = declared[tool];
           const path = fc.oneof(

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
 import { assertProperty } from "@stll/property-testing";
@@ -40,8 +40,8 @@ test("shared RTF evidence keeps diagnostic priority, count and source offsets", 
   ]);
 });
 
-test("residue warning counts and locations survive repeated scans", () => {
-  assertProperty(
+test("residue warning counts and locations survive repeated scans", async () => {
+  await assertProperty(
     "residue warning counts and locations survive repeated scans",
     fc.property(
       fc.integer({ min: 1, max: 100 }),

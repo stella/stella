@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -128,7 +128,7 @@ test("a daily BOE issue reproduces the same decision offline, including the fina
 test("mixed BOE citations preserve order after assembly, replay and read with linear metadata", async () => {
   await assertProperty(
     "mixed BOE citations preserve order after assembly, replay and read with linear metadata",
-    fc.asyncProperty(
+    fc.property(
       fc.oneof(fc.constantFrom(1, 2), fc.integer({ min: 3, max: 80 })),
       fc.constantFrom("🔎", "N\u0303", "prue\u001fba"),
       fc.constantFrom("; sigue", "</p><p>sigue"),

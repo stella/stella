@@ -9,7 +9,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type EditorMessages from "@stll/folio-core/i18n/messages/messages";
@@ -1261,7 +1261,7 @@ const STEPS = {
 /** Any run of edits, from `startMode` on, keeps what it does not delete. */
 const editsKeepComments = async (startMode: Mode) => {
   const source = await commentedDocument();
-  return fc.asyncProperty(
+  return fc.property(
     fc.array(
       fc.record({
         mode: fc.constantFrom("editing" as const, "suggesting" as const),

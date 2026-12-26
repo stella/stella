@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -21,8 +21,8 @@ const optionalCapNumberArb = fc.option(
 );
 
 describe("billing arrangements cap properties", () => {
-  test("cap above implies threshold above whenever alertThresholdBps <= 10000", () => {
-    assertProperty(
+  test("cap above implies threshold above whenever alertThresholdBps <= 10000", async () => {
+    await assertProperty(
       "cap above implies threshold above whenever alertThresholdBps <= 10000",
       fc.property(
         amountArb,
@@ -45,8 +45,8 @@ describe("billing arrangements cap properties", () => {
     );
   });
 
-  test("evaluateBillingCap is monotonic with respect to totalAmount", () => {
-    assertProperty(
+  test("evaluateBillingCap is monotonic with respect to totalAmount", async () => {
+    await assertProperty(
       "evaluateBillingCap is monotonic with respect to totalAmount",
       fc.property(
         amountArb,
@@ -75,12 +75,12 @@ describe("billing arrangements cap properties", () => {
     );
   });
 
-  test("newBillingCapCrossings only reports below-to-above transitions", () => {
+  test("newBillingCapCrossings only reports below-to-above transitions", async () => {
     const stateArb = fc.record({
       thresholdState: fc.constantFrom<"below" | "above">("below", "above"),
       capState: fc.constantFrom<"below" | "above">("below", "above"),
     });
-    assertProperty(
+    await assertProperty(
       "newBillingCapCrossings only reports below-to-above transitions",
       fc.property(stateArb, stateArb, (previous, current) => {
         const crossings = newBillingCapCrossings({ previous, current });
@@ -98,8 +98,8 @@ describe("billing arrangements cap properties", () => {
     );
   });
 
-  test("null caps never trigger threshold/cap states or exceedsBillingCaps", () => {
-    assertProperty(
+  test("null caps never trigger threshold/cap states or exceedsBillingCaps", async () => {
+    await assertProperty(
       "null caps never trigger threshold/cap states or exceedsBillingCaps",
       fc.property(
         amountArb,

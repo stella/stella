@@ -1,7 +1,7 @@
 import { Ajv } from "ajv";
 import { deepEquals } from "bun";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   withModelPlaceholdersOmitted,
@@ -189,7 +189,9 @@ const caseArbitrary = schemaArbitrary
     fc.record({
       schema: fc.constant(schema),
       value: valueOf(schema),
-      spellings: fc.infiniteStream(fc.boolean()),
+      spellings: fc.iterator(fc.boolean(), {
+        minLength: Number.POSITIVE_INFINITY,
+      }),
     }),
   );
 
@@ -346,8 +348,8 @@ const hasUnion = (schema: Schema): boolean =>
 
 test(
   "widening optional fields to null and reading them back is the identity on declared inputs",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "widening optional fields to null and reading them back is the identity on declared inputs",
       fc.property(caseArbitrary, ({ schema, spellings, value }) => {
         expect(ajv.validate(schema, value)).toBe(true);
@@ -424,8 +426,8 @@ const placeholderFreeValue = fc.oneof(
   ownKeyJsonObject({ nulls: false }),
 );
 
-test("withModelPlaceholdersOmitted keeps every own key as data", () => {
-  assertProperty(
+test("withModelPlaceholdersOmitted keeps every own key as data", async () => {
+  await assertProperty(
     "withModelPlaceholdersOmitted keeps every own key as data",
     fc.property(
       ownKeySchema,
@@ -439,8 +441,8 @@ test("withModelPlaceholdersOmitted keeps every own key as data", () => {
   );
 });
 
-test("withModelPlaceholdersOmitted separates values that differ in one own key", () => {
-  assertProperty(
+test("withModelPlaceholdersOmitted separates values that differ in one own key", async () => {
+  await assertProperty(
     "withModelPlaceholdersOmitted separates values that differ in one own key",
     fc.property(
       ownKeySchema,

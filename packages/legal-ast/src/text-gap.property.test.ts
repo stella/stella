@@ -8,7 +8,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -194,8 +194,8 @@ const servedDocument = ({ blocks }: DocumentAst) =>
   );
 
 describe("gaps in a document's text", () => {
-  test("without its signs a text is the text of the document without gaps", () => {
-    assertProperty(
+  test("without its signs a text is the text of the document without gaps", async () => {
+    await assertProperty(
       "without its signs a text is the text of the document without gaps",
       fc.property(documentArb, ({ blocks }) => {
         for (const run of blocks.flatMap(runsOf)) {
@@ -215,8 +215,8 @@ describe("gaps in a document's text", () => {
     );
   });
 
-  test("a served document carries one marker for each gap", () => {
-    assertProperty(
+  test("a served document carries one marker for each gap", async () => {
+    await assertProperty(
       "a served document carries one marker for each gap",
       fc.property(documentArb, (ast) => {
         const gaps = ast.blocks
@@ -233,8 +233,8 @@ describe("gaps in a document's text", () => {
     );
   });
 
-  test("each gap keeps what is known about it and its block, in reading order", () => {
-    assertProperty(
+  test("each gap keeps what is known about it and its block, in reading order", async () => {
+    await assertProperty(
       "each gap keeps what is known about it and its block, in reading order",
       fc.property(documentArb, (ast) => {
         const known = ast.blocks.flatMap((block) =>
@@ -249,8 +249,8 @@ describe("gaps in a document's text", () => {
     );
   });
 
-  test("a text sent without its structure draws the same gaps", () => {
-    assertProperty(
+  test("a text sent without its structure draws the same gaps", async () => {
+    await assertProperty(
       "a text sent without its structure draws the same gaps",
       fc.property(documentArb, ({ blocks }) => {
         for (const block of blocks) {
@@ -264,8 +264,8 @@ describe("gaps in a document's text", () => {
     );
   });
 
-  test("storage keeps every gap, and the hyphen reader takes a text without one", () => {
-    assertProperty(
+  test("storage keeps every gap, and the hyphen reader takes a text without one", async () => {
+    await assertProperty(
       "storage keeps every gap, and the hyphen reader takes a text without one",
       fc.property(documentArb, (ast) => {
         const written = JSON.stringify(ast);
@@ -283,8 +283,8 @@ describe("gaps in a document's text", () => {
     );
   });
 
-  test("only a stored document holds a gap, no other block contract", () => {
-    assertProperty(
+  test("only a stored document holds a gap, no other block contract", async () => {
+    await assertProperty(
       "only a stored document holds a gap, no other block contract",
       fc.property(documentArb, (ast) => {
         expect(isDocumentAst(ast)).toBe(true);

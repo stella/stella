@@ -18,7 +18,7 @@ import { panic, Result } from "better-result";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -801,7 +801,7 @@ test("the reservation gate holds back exactly what the contract says, for any mi
   };
   await assertProperty(
     "the reservation gate holds back exactly what the contract says, for any mix of other revisions and the copy the state names",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom(...CORPUS_INDEX_INTENT_STATUSES), {
         maxLength: 7,
       }),

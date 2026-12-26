@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
  * `fold(word)`, so the query has to reach `fold(stem(word))` from there. Each
  * check below runs the real stemmers on both sides; nothing is mocked.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -399,8 +399,8 @@ const term = fc.oneof(
   fc.string({ minLength: 1, maxLength: 30 }),
 );
 
-test("query stems begin with the stems, stay bounded, and never repeat a leaf", () => {
-  assertProperty(
+test("query stems begin with the stems, stay bounded, and never repeat a leaf", async () => {
+  await assertProperty(
     "query stems begin with the stems, stay bounded, and never repeat a leaf",
     fc.property(
       term,

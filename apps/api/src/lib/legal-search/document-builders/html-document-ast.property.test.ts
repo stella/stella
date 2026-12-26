@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { GuidanceMetadata } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -25,8 +25,8 @@ const kinds = [
   "missingLink",
 ] as const;
 
-test("HTML document building preserves every non-marker text run", () => {
-  assertProperty(
+test("HTML document building preserves every non-marker text run", async () => {
+  await assertProperty(
     "HTML document building preserves every non-marker text run",
     fc.property(
       fc.array(fc.constantFrom(...kinds), { minLength: 1, maxLength: 30 }),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseUsDecisionHtml as uncheckedParseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -45,8 +45,8 @@ const wrappers = fc.array(fc.constantFrom("div", "section", "blockquote"), {
 
 test(
   "Czech constitutional HTML body markers retain their source order",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Czech constitutional HTML body markers retain their source order",
       fc.property(
         markerPlan,
@@ -107,8 +107,8 @@ const runs = fc.array(
 
 test(
   "Czech constitutional RTF body markers retain their source order",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Czech constitutional RTF body markers retain their source order",
       fc.property(markerPlan, runs, (plan, paragraphs) => {
         const injected = injectMarkupMarkers({

@@ -2,7 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1836,7 +1836,7 @@ describe("offline route build", () => {
       const reached = tally();
       await assertProperty(
         "an offline route build converges under a crash at any step with no cleanup",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.oneof(
               { weight: 3, arbitrary: runCommand(crashDelivery, false) },
@@ -1892,7 +1892,7 @@ describe("offline route build", () => {
       const reached = tally();
       await assertProperty(
         "every revision an offline route build started ends decided, and none it gave up holds a document",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.oneof(
               { weight: 3, arbitrary: runCommand(anyDelivery, true) },
@@ -1932,7 +1932,7 @@ describe("offline route build", () => {
     async () => {
       await assertProperty(
         "one offline route build accounts for every revision it reserved",
-        fc.asyncProperty(
+        fc.property(
           fc.array(survivedDelivery, { maxLength: 4 }),
           fc.constantFrom(1 as const, 2 as const),
           async (deliveries, slots) => {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -88,8 +88,8 @@ const version = (text: string) =>
     amendedBy: AMENDMENTS_NOT_TRACKED,
   }) as const;
 
-test("reader metadata is byte bounded while complete official text survives", () => {
-  assertProperty(
+test("reader metadata is byte bounded while complete official text survives", async () => {
+  await assertProperty(
     "reader metadata is byte bounded while complete official text survives",
     fc.property(hostileText, (fragment) => {
       const text = fragment.repeat(8000);
@@ -150,8 +150,8 @@ test("reader metadata is byte bounded while complete official text survives", ()
   );
 });
 
-test("version pages serialize within the bound derived from every metadata field", () => {
-  assertProperty(
+test("version pages serialize within the bound derived from every metadata field", async () => {
+  await assertProperty(
     "version pages serialize within the bound derived from every metadata field",
     fc.property(hostileText, (fragment) => {
       const text = fragment.repeat(8000);
@@ -187,8 +187,8 @@ test("a version list row states its kind and never a tested date", () => {
   }
 });
 
-test("provision history pages keep each preview wording inside its byte budget", () => {
-  assertProperty(
+test("provision history pages keep each preview wording inside its byte budget", async () => {
+  await assertProperty(
     "provision history pages keep each preview wording inside its byte budget",
     fc.property(hostileText, (fragment) => {
       const text = fragment.repeat(8000);
@@ -226,8 +226,8 @@ test("provision history pages keep each preview wording inside its byte budget",
   );
 });
 
-test("citation previews cap block count and serialize within their derived byte budget", () => {
-  assertProperty(
+test("citation previews cap block count and serialize within their derived byte budget", async () => {
+  await assertProperty(
     "citation previews cap block count and serialize within their derived byte budget",
     fc.property(hostileText, (fragment) => {
       const text = fragment.repeat(8000);
@@ -298,8 +298,8 @@ test("citation previews preserve their metadata through response encoding", asyn
   expect(await response.json()).toEqual(preview);
 });
 
-test("reader plain text keeps literal markup and entities as text", () => {
-  assertProperty(
+test("reader plain text keeps literal markup and entities as text", async () => {
+  await assertProperty(
     "reader plain text keeps literal markup and entities as text",
     fc.property(
       fc.array(fc.constantFrom("<mark>", "</mark>", "&amp;", "x", "ř"), {

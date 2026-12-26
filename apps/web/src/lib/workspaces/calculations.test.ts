@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CALCULATION_KINDS,
@@ -183,8 +183,8 @@ describe("a column's calculation reads exactly the column's cards", () => {
   const intField = (value: number) =>
     field({ version: 1, type: "int", value, currency: null });
 
-  test("summing the cards in each column equals summing the board", () => {
-    assertProperty(
+  test("summing the cards in each column equals summing the board", async () => {
+    await assertProperty(
       "summing the cards in each column equals summing the board",
       fc.property(
         fc.array(

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -454,7 +454,7 @@ describe("a subagent a coding agent started on the member's computer", () => {
     ).toEqual({ stepsOf: {}, rowIn: {} });
   });
 
-  test("no step is ever hidden: a row shows on the turn or inside a group that shows on the turn", () => {
+  test("no step is ever hidden: a row shows on the turn or inside a group that shows on the turn", async () => {
     const id = fc.constantFrom("a", "b", "c", "d", "e");
     const calls = fc.uniqueArray(
       fc.record({
@@ -467,7 +467,7 @@ describe("a subagent a coding agent started on the member's computer", () => {
       }),
       { selector: (call) => call.id },
     );
-    assertProperty(
+    await assertProperty(
       "no step is ever hidden: a row shows on the turn or inside a group that shows on the turn",
       fc.property(calls, (generated) => {
         const turn = generated.map((call) => {

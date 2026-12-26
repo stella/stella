@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -112,8 +112,8 @@ const unicode = fc
   })
   .map((parts) => parts.join(""));
 
-test("every public case-law response family bounds serialized multibyte responses", () => {
-  assertProperty(
+test("every public case-law response family bounds serialized multibyte responses", async () => {
+  await assertProperty(
     "every public case-law response family bounds serialized multibyte responses",
     fc.property(
       fc.constantFrom(...Object.values(responseContracts)),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -52,8 +52,8 @@ const invalidIsoDate = fc
   );
 
 describe("formatDate (properties)", () => {
-  test("the 'iso' style returns a valid date unchanged", () => {
-    assertProperty(
+  test("the 'iso' style returns a valid date unchanged", async () => {
+    await assertProperty(
       "the 'iso' style returns a valid date unchanged",
       fc.property(
         validIsoDate,
@@ -66,9 +66,9 @@ describe("formatDate (properties)", () => {
     );
   });
 
-  test("a localized style renders a valid date to a non-empty string", () => {
+  test("a localized style renders a valid date to a non-empty string", async () => {
     const localizedStyle = fc.constantFrom("long", "medium", "short" as const);
-    assertProperty(
+    await assertProperty(
       "a localized style renders a valid date to a non-empty string",
       fc.property(
         validIsoDate,
@@ -84,8 +84,8 @@ describe("formatDate (properties)", () => {
     );
   });
 
-  test("a non-existent calendar date is rejected for every style", () => {
-    assertProperty(
+  test("a non-existent calendar date is rejected for every style", async () => {
+    await assertProperty(
       "a non-existent calendar date is rejected for every style",
       fc.property(
         invalidIsoDate,

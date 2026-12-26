@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Buffer } from "node:buffer";
 
 import { getCollator } from "@stll/collation";
@@ -947,55 +947,52 @@ describe.skipIf(!runEngineTests)(
         expect(universe.hits.at(0)?.score).toBeGreaterThan(0);
         await assertProperty(
           "all-tied scores past the cutoff fall back and visit every document once",
-          fc.asyncProperty(
-            fc.integer({ min: 200, max: 500 }),
-            async (limit) => {
-              let cursor: SearchCursor | null = null;
-              const seen: string[] = [];
-              for (
-                let page = 0;
-                page < TIED_DOCUMENT_COUNT / limit + 20;
-                page += 1
-              ) {
-                const read = await readScanPage({
-                  query,
-                  indexId: TIED_INDEX_ID,
-                  limit,
-                  parsedCursor: cursor,
-                  rankingMode: "bm25-ratio",
-                  scanTransport: {
-                    type: "scored",
-                  },
-                });
-                seen.push(...read.pageRanked.map(({ id }) => id));
-                if (read.nextCursor === null) {
-                  cursor = null;
-                  break;
-                }
-                expect(read.nextCursor.rankingMode).toBe("off");
-                const decoded = decodeCorpusSearchCursor(
-                  encodeCorpusSearchCursor({
-                    ...read.nextCursor,
-                    target: null,
-                    dictionary: NO_EXPANSION_DICTIONARY_IDENTITY,
-                  }),
-                );
-                if (decoded === null) {
-                  panic("Expected an encoded mode cursor");
-                }
-                cursor = decoded;
+          fc.property(fc.integer({ min: 200, max: 500 }), async (limit) => {
+            let cursor: SearchCursor | null = null;
+            const seen: string[] = [];
+            for (
+              let page = 0;
+              page < TIED_DOCUMENT_COUNT / limit + 20;
+              page += 1
+            ) {
+              const read = await readScanPage({
+                query,
+                indexId: TIED_INDEX_ID,
+                limit,
+                parsedCursor: cursor,
+                rankingMode: "bm25-ratio",
+                scanTransport: {
+                  type: "scored",
+                },
+              });
+              seen.push(...read.pageRanked.map(({ id }) => id));
+              if (read.nextCursor === null) {
+                cursor = null;
+                break;
               }
-              expect(cursor).toBeNull();
-              expect(new Set(seen)).toEqual(
-                new Set(
-                  Array.from({ length: TIED_DOCUMENT_COUNT }, (_, serial) =>
-                    tiedDocumentId(serial),
-                  ),
-                ),
+              expect(read.nextCursor.rankingMode).toBe("off");
+              const decoded = decodeCorpusSearchCursor(
+                encodeCorpusSearchCursor({
+                  ...read.nextCursor,
+                  target: null,
+                  dictionary: NO_EXPANSION_DICTIONARY_IDENTITY,
+                }),
               );
-              expect(seen).toHaveLength(TIED_DOCUMENT_COUNT);
-            },
-          ),
+              if (decoded === null) {
+                panic("Expected an encoded mode cursor");
+              }
+              cursor = decoded;
+            }
+            expect(cursor).toBeNull();
+            expect(new Set(seen)).toEqual(
+              new Set(
+                Array.from({ length: TIED_DOCUMENT_COUNT }, (_, serial) =>
+                  tiedDocumentId(serial),
+                ),
+              ),
+            );
+            expect(seen).toHaveLength(TIED_DOCUMENT_COUNT);
+          }),
           { numRuns: 3 },
         );
       },
@@ -1021,7 +1018,7 @@ describe.skipIf(!runEngineTests)(
         expect(universe.hits.at(0)?.score).toBeGreaterThan(0);
         await assertProperty(
           "ties below the cutoff preserve every document and the cursor mode",
-          fc.asyncProperty(fc.integer({ min: 7, max: 25 }), async (limit) => {
+          fc.property(fc.integer({ min: 7, max: 25 }), async (limit) => {
             let cursor: SearchCursor | null = null;
             const seen: string[] = [];
             for (

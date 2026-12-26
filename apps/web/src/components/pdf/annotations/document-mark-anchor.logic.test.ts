@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { READER_ANNOTATION_QUOTE_MAX_LENGTH } from "@stll/api-contract/legal-reader-annotations";
 import {
@@ -128,8 +128,8 @@ describe("a mark on the page the viewer shows", () => {
 });
 
 describe("words found on a page", () => {
-  test("match whatever whitespace either extractor put between them", () => {
-    assertProperty(
+  test("match whatever whitespace either extractor put between them", async () => {
+    await assertProperty(
       "match whatever whitespace either extractor put between them",
       fc.property(
         fc
@@ -159,10 +159,10 @@ describe("words found on a page", () => {
     );
   });
 
-  test("quote whole ligature glyphs that read as the selected letters", () => {
+  test("quote whole ligature glyphs that read as the selected letters", async () => {
     // LibPDF keeps the glyph's own character; pdf.js gives its letters.
     const LIGATURES = ["\uFB00", "\uFB01", "\uFB02", "\uFB03", "\uFB04"];
-    assertProperty(
+    await assertProperty(
       "quote whole ligature glyphs that read as the selected letters",
       fc.property(
         fc

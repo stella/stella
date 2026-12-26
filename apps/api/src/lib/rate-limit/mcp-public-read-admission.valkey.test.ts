@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -368,7 +368,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       await withStore(async (client) => {
         await assertProperty(
           "the slot scripts answer as the fake the unit suites run on",
-          fc.asyncProperty(
+          fc.property(
             fc.array(
               fc.record({
                 script: fc.constantFrom(

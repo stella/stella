@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -127,8 +127,8 @@ describe("clause link filtering", () => {
     ).toEqual([]);
   });
 
-  test("clause filtering keeps exactly the folded title matches for generated Unicode inputs", () => {
-    assertProperty(
+  test("clause filtering keeps exactly the folded title matches for generated Unicode inputs", async () => {
+    await assertProperty(
       "clause filtering keeps exactly the folded title matches for generated Unicode inputs",
       fc.property(
         fc.array(

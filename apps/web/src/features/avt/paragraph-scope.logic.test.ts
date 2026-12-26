@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MAX_DECISION_PARAGRAPH_RANGE_SPAN } from "@stll/api-contract/decision-paragraph-range";
 import { assertProperty } from "@stll/property-testing";
@@ -16,8 +16,8 @@ import type { ParagraphScope } from "@/features/avt/paragraph-scope.logic";
 const space = fc.constantFrom("", " ", "  ", "\t", " ", "  ");
 
 describe("readParagraphRangeInput", () => {
-  test("any range a reviewer can type reads as the range the API takes", () => {
-    assertProperty(
+  test("any range a reviewer can type reads as the range the API takes", async () => {
+    await assertProperty(
       "any range a reviewer can type reads as the range the API takes",
       fc.property(
         fc.nat(),

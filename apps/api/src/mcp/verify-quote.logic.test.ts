@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -151,8 +151,8 @@ describe("quotation verification", () => {
     expect(quoteInputWithinBudget("[…] ...")).toBe(false);
     expect(quoteInputWithinBudget("word ".repeat(129))).toBe(false);
   });
-  test("quotation-substrings-preserve-paragraph-position", () => {
-    assertProperty(
+  test("quotation-substrings-preserve-paragraph-position", async () => {
+    await assertProperty(
       "quotation-substrings-preserve-paragraph-position",
       fc.property(
         fc
@@ -238,8 +238,8 @@ describe("quotation verification", () => {
       ),
     );
   });
-  test("quotation-word-changes-never-verify", () => {
-    assertProperty(
+  test("quotation-word-changes-never-verify", async () => {
+    await assertProperty(
       "quotation-word-changes-never-verify",
       fc.property(
         fc.array(

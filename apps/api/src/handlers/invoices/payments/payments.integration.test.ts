@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -709,7 +709,7 @@ describe("invoice payments", () => {
   test("invoice repairs are a fixed point after new-flow sequences", async () => {
     await assertProperty(
       "invoice repairs are a fixed point after new-flow sequences",
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.array(fc.constantFrom("send", "pay", "void"), {
           minLength: 1,

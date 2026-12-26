@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -24,8 +24,8 @@ const MODEL = {
 } as const;
 
 describe("an OpenAI-compatible base URL", () => {
-  test("normalizing is a fixed point: a stored URL reads back as itself", () => {
-    assertProperty(
+  test("normalizing is a fixed point: a stored URL reads back as itself", async () => {
+    await assertProperty(
       "normalizing is a fixed point: a stored URL reads back as itself",
       fc.property(
         fc.constantFrom(

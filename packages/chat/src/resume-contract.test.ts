@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -106,8 +106,8 @@ const sentByNewerServer = (
 };
 
 describe("the chat resume contract across releases", () => {
-  test("a probe from a newer server with fields the page does not know reads as the probe without them", () => {
-    assertProperty(
+  test("a probe from a newer server with fields the page does not know reads as the probe without them", async () => {
+    await assertProperty(
       "a probe from a newer server with fields the page does not know reads as the probe without them",
       fc.property(resumeProbe, futureFields, (probe, additions) => {
         const { added, sent } = sentByNewerServer(probe, additions);
@@ -122,8 +122,8 @@ describe("the chat resume contract across releases", () => {
     );
   });
 
-  test("a resume snapshot stored by any release, with or without newer fields, still reads", () => {
-    assertProperty(
+  test("a resume snapshot stored by any release, with or without newer fields, still reads", async () => {
+    await assertProperty(
       "a resume snapshot stored by any release, with or without newer fields, still reads",
       fc.property(resumeSnapshot, futureFields, (snapshot, additions) => {
         const stored = overTheWire(snapshot);

@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import type { TableSchema } from "@stll/ui/data-table";
@@ -49,8 +49,8 @@ const columnsArb = fc
   );
 
 describe("table schema invariants", () => {
-  test("the visible columns are a subsequence of the schema's, and hiding is idempotent", () => {
-    assertProperty(
+  test("the visible columns are a subsequence of the schema's, and hiding is idempotent", async () => {
+    await assertProperty(
       "the visible columns are a subsequence of the schema's, and hiding is idempotent",
       fc.property(
         columnsArb,
@@ -74,8 +74,8 @@ describe("table schema invariants", () => {
     );
   });
 
-  test("hiding nothing shows everything", () => {
-    assertProperty(
+  test("hiding nothing shows everything", async () => {
+    await assertProperty(
       "hiding nothing shows everything",
       fc.property(columnsArb, (columns) => {
         const example = schema([...columns]);
@@ -86,8 +86,8 @@ describe("table schema invariants", () => {
     );
   });
 
-  test("every hideable column can be hidden, and no other column can", () => {
-    assertProperty(
+  test("every hideable column can be hidden, and no other column can", async () => {
+    await assertProperty(
       "every hideable column can be hidden, and no other column can",
       fc.property(columnsArb, (columns) => {
         const example = schema([...columns]);

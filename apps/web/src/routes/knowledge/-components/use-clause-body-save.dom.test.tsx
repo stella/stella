@@ -8,7 +8,7 @@ import {
   jest,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -232,7 +232,7 @@ describe("clause body publication", () => {
   test("clause publication preserves the captured revision and the latest later edit", async () => {
     await assertProperty(
       "clause publication preserves the captured revision and the latest later edit",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.string({ maxLength: 40 }), { minLength: 1, maxLength: 4 }),
         fc.array(fc.string({ maxLength: 40 }), { maxLength: 4 }),
         async (before, after) => {

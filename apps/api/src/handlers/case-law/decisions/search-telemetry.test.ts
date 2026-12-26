@@ -8,7 +8,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
 import { observeRegistryRequest } from "@stll/business-registries/shared/request-observer";
@@ -1526,8 +1526,8 @@ describe("incomplete search-answer counters", () => {
 });
 
 describe("the time a search spent queued for the engine", () => {
-  test("waits that overlap count once in the queued time and each in the sum", () => {
-    assertProperty(
+  test("waits that overlap count once in the queued time and each in the sum", async () => {
+    await assertProperty(
       "waits that overlap count once in the queued time and each in the sum",
       fc.property(
         fc.array(

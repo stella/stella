@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { createSha256, sha256Hex as hashContent } from "@stll/sha256/node";
@@ -22,8 +22,8 @@ const flipped = (bytes: Uint8Array, at: number, delta: number): Uint8Array => {
   return copy;
 };
 
-test("changing one byte of the envelope or of any stored object changes the fingerprint", () => {
-  assertProperty(
+test("changing one byte of the envelope or of any stored object changes the fingerprint", async () => {
+  await assertProperty(
     "changing one byte of the envelope or of any stored object changes the fingerprint",
     fc.property(
       fc.string({ minLength: 1 }),
@@ -72,8 +72,8 @@ test("changing one byte of the envelope or of any stored object changes the fing
   );
 });
 
-test("an envelope with no objects keeps the digest adapters already store", () => {
-  assertProperty(
+test("an envelope with no objects keeps the digest adapters already store", async () => {
+  await assertProperty(
     "an envelope with no objects keeps the digest adapters already store",
     fc.property(fc.string(), (sourceRaw) => {
       expect<string>(sourceFingerprint({ sourceRaw })).toBe(

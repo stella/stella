@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { foldLikePostgresSearch } from "@stll/text-normalize/postgres-search-fold";
@@ -141,8 +141,8 @@ describe("splitting rendered text on a find term", () => {
     ]);
   });
 
-  test("a segment starts where the input says it does", () => {
-    assertProperty(
+  test("a segment starts where the input says it does", async () => {
+    await assertProperty(
       "a segment starts where the input says it does",
       fc.property(fc.string(), fc.string(), (text, term) => {
         for (const segment of splitByMatch(text, term)) {
@@ -155,8 +155,8 @@ describe("splitting rendered text on a find term", () => {
     );
   });
 
-  test("segments always reassemble into the input", () => {
-    assertProperty(
+  test("segments always reassemble into the input", async () => {
+    await assertProperty(
       "segments always reassemble into the input",
       fc.property(
         fc.oneof(fc.string(), unicodeText),
@@ -169,8 +169,8 @@ describe("splitting rendered text on a find term", () => {
     );
   });
 
-  test("an empty term never marks anything", () => {
-    assertProperty(
+  test("an empty term never marks anything", async () => {
+    await assertProperty(
       "an empty term never marks anything",
       fc.property(fc.string(), (text) => {
         expect(splitByMatch(text, "").some((segment) => segment.matched)).toBe(
@@ -181,8 +181,8 @@ describe("splitting rendered text on a find term", () => {
     );
   });
 
-  test("text is marked exactly when the server's fold of it contains the term", () => {
-    assertProperty(
+  test("text is marked exactly when the server's fold of it contains the term", async () => {
+    await assertProperty(
       "text is marked exactly when the server's fold of it contains the term",
       fc.property(unicodeText, unicodeText, (text, term) => {
         const needle = foldLikePostgresSearch(term);

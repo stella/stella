@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -484,7 +484,7 @@ describe("every subject the ARES search lists resolves on lookup", () => {
     async () => {
       await assertProperty(
         "search hit implies lookup hit for any combination of source registers",
-        fc.asyncProperty(
+        fc.property(
           fc.uniqueArray(fc.constantFrom(...ARES_SOURCES), { maxLength: 6 }),
           fc.constantFrom(...ARES_SOURCES),
           async (sources, primary) => {

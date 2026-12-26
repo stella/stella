@@ -1,6 +1,6 @@
 import { convertMessagesToModelMessages, EventType } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import {
@@ -508,8 +508,8 @@ describe("stored chat content across releases", () => {
     }
   });
 
-  test("a row from a newer release loads, keeps the model to what this release knows, and every save writes it back unchanged", () => {
-    assertProperty(
+  test("a row from a newer release loads, keeps the model to what this release knows, and every save writes it back unchanged", async () => {
+    await assertProperty(
       "a row from a newer release loads, keeps the model to what this release knows, and every save writes it back unchanged",
       fc.property(newerRow, (row) => {
         const { stored, undecodable } = storedByNewerRelease(row);

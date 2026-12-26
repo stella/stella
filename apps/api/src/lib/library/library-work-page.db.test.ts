@@ -6,7 +6,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -389,7 +389,7 @@ describe("library list", () => {
     async () => {
       await assertProperty(
         "library list pages hold every asked book once in order",
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...LIBRARY_WORK_SORTS),
           filters,
           async (sort, asked) => {
@@ -457,7 +457,7 @@ describe("library list", () => {
   test("library title cursor fits a request in any script", async () => {
     await assertProperty(
       "library title cursor fits a request in any script",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom("a", "Ž", "ж", "法", "𠮷", "𝔸", " ", "-", '"', "\\"),
           { minLength: 1, maxLength: 250 },

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { FEEDBACK_AREAS, FEEDBACK_KINDS } from "@stll/api-contract/feedback";
 import type { FeedbackReportInput } from "@stll/api-contract/feedback";
@@ -104,8 +104,8 @@ const present = (value: string | undefined): value is string =>
   value !== undefined && value.length > 0;
 
 describe("issue body", () => {
-  test("reporter text renders only as code, verbatim and in order", () => {
-    assertProperty(
+  test("reporter text renders only as code, verbatim and in order", async () => {
+    await assertProperty(
       "reporter text renders only as code, verbatim and in order",
       fc.property(report, (input: FeedbackReportInput) => {
         const body = composeGithubIssueBody({

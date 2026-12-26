@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   US_CODE_CONCURRENT_SECTIONS,
@@ -62,8 +62,8 @@ const filterKeyOf = (text: string): string => {
 };
 
 describe("readUsProvisionFilter", () => {
-  test("a filter matches the decisions citing its section and path, and no others", () => {
-    assertProperty(
+  test("a filter matches the decisions citing its section and path, and no others", async () => {
+    await assertProperty(
       "a filter matches the decisions citing its section and path, and no others",
       fc.property(
         fc.array(fc.array(provision, { minLength: 1, maxLength: 4 }), {

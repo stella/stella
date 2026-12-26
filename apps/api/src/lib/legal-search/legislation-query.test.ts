@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
@@ -80,8 +80,8 @@ test("section, paragraph and letter designations remain searchable", () => {
   ).toBe('("2051" OR "52" OR "2" OR "f" OR "náhrada" OR "výpověď" OR "Kč")');
 });
 
-test("diacritic words after section markers remain whole words", () => {
-  assertProperty(
+test("diacritic words after section markers remain whole words", async () => {
+  await assertProperty(
     "diacritic words after section markers remain whole words",
     fc.property(
       fc.constantFrom("§", "odst.", "písm."),
@@ -101,8 +101,8 @@ test("diacritic words after section markers remain whole words", () => {
   );
 });
 
-test("letter designations survive function-word filtering", () => {
-  assertProperty(
+test("letter designations survive function-word filtering", async () => {
+  await assertProperty(
     "letter designations survive function-word filtering",
     fc.property(
       fc.constantFrom("CZE", "SVK"),
@@ -141,8 +141,8 @@ test("designation suffixes inside another word do not preserve bare numbers", ()
   ).toBe('("neodst" OR "náhrada")');
 });
 
-test("only numbers belonging to section designations survive noisy numeric queries", () => {
-  assertProperty(
+test("only numbers belonging to section designations survive noisy numeric queries", async () => {
+  await assertProperty(
     "only numbers belonging to section designations survive noisy numeric queries",
     fc.property(
       fc.integer({ min: 1, max: 9999 }),
@@ -180,8 +180,8 @@ test("quoted phrases retain adjacency while syntax attempts stay literal", () =>
   ).toBe('("smlouva" OR "OR" OR "court" OR "X" OR "AND" OR "text")');
 });
 
-test("arbitrary relaxed input emits only quoted literal leaves within the budget", () => {
-  assertProperty(
+test("arbitrary relaxed input emits only quoted literal leaves within the budget", async () => {
+  await assertProperty(
     "arbitrary relaxed input emits only quoted literal leaves within the budget",
     fc.property(fc.string(), (query) => {
       const clause = relaxedLegislationClause({ query, jurisdiction: "CZE" });
@@ -215,8 +215,8 @@ test("long relaxed queries spend no more than the shared leaf budget", () => {
   );
 });
 
-test("a section at the end of a long relaxed query cannot be budgeted away", () => {
-  assertProperty(
+test("a section at the end of a long relaxed query cannot be budgeted away", async () => {
+  await assertProperty(
     "a section at the end of a long relaxed query cannot be budgeted away",
     fc.property(
       fc.array(fc.constantFrom("náhrada", "škody", "smlouva"), {
@@ -238,8 +238,8 @@ test("a section at the end of a long relaxed query cannot be budgeted away", () 
   );
 });
 
-test("relaxed coverage excludes function-word-only queries in every supported language", () => {
-  assertProperty(
+test("relaxed coverage excludes function-word-only queries in every supported language", async () => {
+  await assertProperty(
     "relaxed coverage excludes function-word-only queries in every supported language",
     fc.property(
       fc.constantFrom(...FUNCTION_WORD_LANGUAGES).chain((language) =>
@@ -352,7 +352,7 @@ const stemsAskedOf = (word: string, scope: Partial<QueryRequest>) =>
     ),
   ].map(({ groups }) => groups?.["stem"]);
 
-test("a search asks for a word's stem in every language its countries' texts are stemmed in", () => {
+test("a search asks for a word's stem in every language its countries' texts are stemmed in", async () => {
   // Every document a search reaches holds the stems of its own language, so
   // the stem that wrote them has to be among those asked for.
   const scopes = [
@@ -367,7 +367,7 @@ test("a search asks for a word's stem in every language its countries' texts are
     "conditions",
     "contracting",
   );
-  assertProperty(
+  await assertProperty(
     "a search asks for a word's stem in every language its countries' texts are stemmed in",
     fc.property(words, fc.constantFrom(...scopes), (word, countries) => {
       const asked = stemsAskedOf(word, {
@@ -434,13 +434,13 @@ test("the dates of a search are bounded as the generation holds them", () => {
   );
 });
 
-test("a statute query names only fields the generation it is sent to maps", () => {
+test("a statute query names only fields the generation it is sent to maps", async () => {
   const optional = <T>(value: fc.Arbitrary<T>) =>
     fc.option(value, { nil: undefined });
   const date = optional(
     fc.constantFrom("0500-01-01", "1993-01-01", "2026-12-13", "9999-12-31"),
   );
-  assertProperty(
+  await assertProperty(
     "a statute query names only fields the generation it is sent to maps",
     fc.property(
       fc.record({

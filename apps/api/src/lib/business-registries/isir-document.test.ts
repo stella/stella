@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { deflateSync } from "node:zlib";
 
 import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";
@@ -244,7 +244,7 @@ describe("readIsirDocument", () => {
   test("answers carry the whole text once, in order, for one request", async () => {
     await assertProperty(
       "answers carry the whole text once, in order, for one request",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             word: fc.constantFrom(

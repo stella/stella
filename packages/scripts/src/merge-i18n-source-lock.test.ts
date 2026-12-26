@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -129,13 +129,13 @@ test("git merge driver writes merged output on clean merge and leaves ours untou
   }
 });
 
-test("scripts.merge-i18n-source-lock.symmetry", () => {
+test("scripts.merge-i18n-source-lock.symmetry", async () => {
   const dictArb = fc.dictionary(
     fc.stringMatching(/^[a-z]{1,6}\.[a-z]{1,6}$/u),
     fc.string({ maxLength: 20 }),
     { maxKeys: 12 },
   );
-  assertProperty(
+  await assertProperty(
     "scripts.merge-i18n-source-lock.symmetry",
     fc.property(dictArb, dictArb, dictArb, (baseObj, oursObj, theirsObj) => {
       const forward = mergeSourceLock({

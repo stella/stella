@@ -15,7 +15,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -2622,7 +2622,7 @@ describe("a failed generation is recorded once per callbacks family", () => {
     });
     await assertProperty(
       "every interleaving of run failures and catch-path reports records each request once",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { minLength: 1, maxLength: 12 }),
         async (steps) => {
           const { recorded, root } = await createFamilyRoot();

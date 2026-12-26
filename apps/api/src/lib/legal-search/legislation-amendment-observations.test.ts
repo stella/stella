@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -81,8 +81,8 @@ test("incompatible publisher claims stay explicitly conflicting", () => {
   ).toEqual({ type: "conflicting" });
 });
 
-test("effect resolution is invariant under observation permutations and duplicate evidence", () => {
-  assertProperty(
+test("effect resolution is invariant under observation permutations and duplicate evidence", async () => {
+  await assertProperty(
     "effect resolution is invariant under observation permutations and duplicate evidence",
     fc.property(
       fc.array(

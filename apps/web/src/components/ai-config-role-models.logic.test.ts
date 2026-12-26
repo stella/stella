@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_MODEL_PROVIDERS } from "@stll/ai-catalog";
 import { assertProperty } from "@stll/property-testing";
@@ -1663,7 +1663,7 @@ describe("rebaseAIConfigDrafts", () => {
     });
   });
 
-  test("a rebased role keeps the member's offered pick and loses no stored one", () => {
+  test("a rebased role keeps the member's offered pick and loses no stored one", async () => {
     const edited = fc.record({
       providers: fc.uniqueArray(fc.constantFrom(...PROVIDER_KEYS), {
         minLength: 1,
@@ -1698,7 +1698,7 @@ describe("rebaseAIConfigDrafts", () => {
       providers: CatalogProviderValue[];
       picks: RoleModelOverrides;
     };
-    assertProperty(
+    await assertProperty(
       "a rebased role keeps the member's offered pick and loses no stored one",
       fc.property(edited, edited, edited, (first, mine, theirs) => {
         const base = configured(first);
@@ -2170,8 +2170,8 @@ describe("two admins editing one provider", () => {
     return undefined;
   });
 
-  test("a rebased AI configuration save changes only the member's own fields", () => {
-    assertProperty(
+  test("a rebased AI configuration save changes only the member's own fields", async () => {
+    await assertProperty(
       "a rebased AI configuration save changes only the member's own fields",
       fc.property(serverRow, rowEdit, rowEdit, (first, mine, theirs) => {
         const now = storeEdit(first, theirs);
@@ -2353,7 +2353,7 @@ describe("an OpenAI-compatible server's key across edits and saves", () => {
     return { key, address };
   };
 
-  test("a server's row shows what a save does with its key, and none blocks a save for good", () => {
+  test("a server's row shows what a save does with its key, and none blocks a save for good", async () => {
     const step = fc.oneof(
       fc.record({ type: fc.constantFrom(...keysOf(edits)) }),
       fc.record({
@@ -2362,7 +2362,7 @@ describe("an OpenAI-compatible server's key across edits and saves", () => {
       }),
       fc.constant({ type: "save" as const }),
     );
-    assertProperty(
+    await assertProperty(
       "a server's row shows what a save does with its key, and none blocks a save for good",
       fc.property(fc.array(step, { maxLength: 14 }), (steps) => {
         let stored: StoredServer | undefined;
@@ -2546,7 +2546,7 @@ describe("two admins editing the decision model", () => {
     expect(turnToShared(separate)).toMatchObject({ apiKey: null });
   });
 
-  test("a rebased decision model changes only the member's own fields", () => {
+  test("a rebased decision model changes only the member's own fields", async () => {
     const edit = fc.record({
       model: fc.boolean(),
       region: fc.boolean(),
@@ -2557,7 +2557,7 @@ describe("two admins editing the decision model", () => {
       modelId: "first-model",
       region: "eu",
     } as const satisfies OpenAIDecision;
-    assertProperty(
+    await assertProperty(
       "a rebased decision model changes only the member's own fields",
       fc.property(
         fc.constantFrom<OpenAIDecision>(separate, shared, withoutId),

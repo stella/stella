@@ -1,6 +1,6 @@
 /** Every book and act here is invented. */
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   LIBRARY_EDITION_LABEL_MAX_LENGTH,
@@ -147,8 +147,8 @@ const NOTHING_STATED = {
 const fileWith = (lines: readonly string[]) =>
   `---\n${lines.join("\n")}\n---\n\nText.\n`;
 
-test("library.front-matter.used-or-reported", () => {
-  assertProperty(
+test("library.front-matter.used-or-reported", async () => {
+  await assertProperty(
     "library.front-matter.used-or-reported",
     fc.property(
       fc
@@ -213,8 +213,8 @@ const isUsableText = (value: unknown): boolean =>
   value === undefined ||
   (typeof value === "string" && value !== "" && value.length < 1000);
 
-test("library.front-matter.references-used-or-reported", () => {
-  assertProperty(
+test("library.front-matter.references-used-or-reported", async () => {
+  await assertProperty(
     "library.front-matter.references-used-or-reported",
     fc.property(
       fc.array(fc.oneof(listedSource, fc.constantFrom("text", null)), {

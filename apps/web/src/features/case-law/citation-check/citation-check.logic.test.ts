@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   checkedDocumentOf,
@@ -434,8 +434,8 @@ describe("holding what the checks answered", () => {
     { weight: 1, arbitrary: fc.record({ type: fc.constant("dismiss") }) },
   );
 
-  test("citation checks are held in the order they started, whatever order they end in", () => {
-    assertProperty(
+  test("citation checks are held in the order they started, whatever order they end in", async () => {
+    await assertProperty(
       "citation checks are held in the order they started, whatever order they end in",
       fc.property(fc.array(step, { maxLength: 60 }), (steps) => {
         let runs: CitationCheckRuns<Result> = {

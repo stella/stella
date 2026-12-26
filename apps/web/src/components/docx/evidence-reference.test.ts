@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -44,8 +44,8 @@ const documentWith = (ids: number[]) =>
   ]);
 
 describe("evidence references", () => {
-  test("numbering follows first appearance, deduplicates sources and reaches a fixed point", () => {
-    assertProperty(
+  test("numbering follows first appearance, deduplicates sources and reaches a fixed point", async () => {
+    await assertProperty(
       "numbering follows first appearance, deduplicates sources and reaches a fixed point",
       fc.property(
         fc.array(fc.integer({ min: 1, max: 20 }), {

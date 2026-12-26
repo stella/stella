@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -106,8 +106,8 @@ const sequences = (count: number, length: number) => {
 };
 
 describe("foldClaimReview", () => {
-  test("notes and decisions preserve each other's independent fields", () => {
-    assertProperty(
+  test("notes and decisions preserve each other's independent fields", async () => {
+    await assertProperty(
       "notes and decisions preserve each other's independent fields",
       fc.property(
         fc.array(fc.constantFrom(...PAYLOADS), { maxLength: 40 }),
@@ -353,7 +353,11 @@ describe("foldClaimReview", () => {
     const claim = { state: "nocover", recordConflict: null } as const;
     const linked = { ...EMPTY_CLAIM_REVIEW, linkedFactIds: [FACT_A] };
     const link = (change: "link" | "unlink") =>
-      ({ kind: "fact-link", factEntityId: FACT_A, change }) as const;
+      ({
+        kind: "fact-link",
+        factEntityId: FACT_A,
+        change,
+      }) as const;
     expect(rejectReviewEvent(claim, linked, link("link"))).toBe(
       "fact-already-linked",
     );
@@ -470,8 +474,8 @@ describe("claimReviewSteps", () => {
     },
   ] as const;
 
-  test("every step's before and after agree with the fold over the events up to it", () => {
-    assertProperty(
+  test("every step's before and after agree with the fold over the events up to it", async () => {
+    await assertProperty(
       "every step's before and after agree with the fold over the events up to it",
       fc.property(
         fc.array(
@@ -676,7 +680,7 @@ describe("needsAttention over the reviewed view", () => {
 
   // Run summaries fold only these kinds for the claims they count, so any
   // other kind that changed the view would leave a summary behind it.
-  test("the reviewed view reads only the view event kinds", () => {
+  test("the reviewed view reads only the view event kinds", async () => {
     expect(new Set(PAYLOADS.map((payload) => payload.kind))).toEqual(
       new Set(CLAIM_REVIEW_EVENT_KINDS),
     );
@@ -690,7 +694,7 @@ describe("needsAttention over the reviewed view", () => {
       },
       { state: "contradicted", refs: refsTo(FACT_B), recordConflict: null },
     ] as const;
-    assertProperty(
+    await assertProperty(
       "the reviewed view reads only the view event kinds",
       fc.property(
         fc.array(fc.constantFrom(...PAYLOADS), { maxLength: 40 }),

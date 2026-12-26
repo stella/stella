@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BoeAPIError,
@@ -13,8 +13,8 @@ import { mapBoeError } from "@/api/handlers/legislation/boe-error";
 import { isRetryLaterStatus } from "@/api/lib/errors/upstream-status";
 
 describe("mapBoeError", () => {
-  it("BOE 5xx failures preserve their status as retryable upstream evidence", () => {
-    assertProperty(
+  it("BOE 5xx failures preserve their status as retryable upstream evidence", async () => {
+    await assertProperty(
       "BOE 5xx failures preserve their status as retryable upstream evidence",
       fc.property(fc.integer({ min: 500, max: 599 }), (httpStatus) => {
         const cause = new BoeAPIError({ message: "Unavailable", httpStatus });
@@ -38,8 +38,8 @@ describe("mapBoeError", () => {
     },
   );
 
-  it("BOE 4xx failures that do not mean retry later ask the caller to correct the request", () => {
-    assertProperty(
+  it("BOE 4xx failures that do not mean retry later ask the caller to correct the request", async () => {
+    await assertProperty(
       "BOE 4xx failures that do not mean retry later ask the caller to correct the request",
       fc.property(
         fc

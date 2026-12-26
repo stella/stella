@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -206,8 +206,8 @@ describe("the cited opinion belongs to the target reference", () => {
     ).toBe("not-stated");
   });
 
-  test("inserting an unrelated reference with its own cue preserves the target cited part", () => {
-    assertProperty(
+  test("inserting an unrelated reference with its own cue preserves the target cited part", async () => {
+    await assertProperty(
       "inserting an unrelated reference with its own cue preserves the target cited part",
       fc.property(
         fc.constantFrom(

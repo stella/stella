@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -34,8 +34,8 @@ const body = fc
   .map((parts) => parts.join(""))
   .filter((text) => /\p{L}/u.test(text));
 
-test("the shared text boundary leaves every reference a reader kept as printed", () => {
-  assertProperty(
+test("the shared text boundary leaves every reference a reader kept as printed", async () => {
+  await assertProperty(
     "the shared text boundary leaves every reference a reader kept as printed",
     fc.property(body, (fulltext) => {
       const read = toPlainTextIngestionResult({

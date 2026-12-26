@@ -9,7 +9,7 @@
  * - older Java tools and macOS `ditto` in UTF-8, without setting the flag.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -159,7 +159,7 @@ describe("file names that declare no charset", () => {
       ).names,
     ).toEqual(["Důkazy.pdf", "Předávací_protokol.docx"]);
   });
-  test("Czech, Slovak and Polish names in code page 852 read back, whichever words they hold", () => {
+  test("Czech, Slovak and Polish names in code page 852 read back, whichever words they hold", async () => {
     // Letters whose 852 byte no scored language writes in 437 (ř is "²",
     // š "τ", ż "╛"); one of them in any name tells the code pages apart.
     const telling = /[řěčšťďňężńŘĚČŠŤĎŇĘŻŃ]/u;
@@ -169,7 +169,7 @@ describe("file names that declare no charset", () => {
         .filter((word) => /[^\p{ASCII}]/u.test(word))
         .map((word) => ({ language, word })),
     );
-    assertProperty(
+    await assertProperty(
       "Czech, Slovak and Polish names in code page 852 read back, whichever words they hold",
       fc.property(
         fc.constantFrom("cs", "sk", "pl").chain((language) =>
@@ -246,7 +246,7 @@ describe("the code page a tie goes to", () => {
     }
   });
 
-  test("a tie-break moves a reading only to itself", () => {
+  test("a tie-break moves a reading only to itself", async () => {
     // Bytes an archiver could write: ASCII letters, digits and separators
     // around bytes above 0x7F.
     const nameByte = fc.oneof(
@@ -255,7 +255,7 @@ describe("the code page a tie goes to", () => {
         ...new TextEncoder().encode("abcdeklmnorstuyzABKMPS_-. 0123"),
       ),
     );
-    assertProperty(
+    await assertProperty(
       "a tie-break moves a reading only to itself",
       fc.property(
         fc.array(

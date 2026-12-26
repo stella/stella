@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   absentDecisionTextFields,
@@ -30,8 +30,8 @@ const text = fc
   )
   .map((units) => String.fromCodePoint(...units));
 
-test("fallback decision keys round-trip arbitrary court docket and evidence strings", () => {
-  assertProperty(
+test("fallback decision keys round-trip arbitrary court docket and evidence strings", async () => {
+  await assertProperty(
     "fallback decision keys round-trip arbitrary court docket and evidence strings",
     fc.property(text, text, text, (court, caseNumber, ecli) => {
       const identity = {
@@ -51,8 +51,8 @@ test("fallback decision keys round-trip arbitrary court docket and evidence stri
   );
 });
 
-test("fallback decisions differing only in court or decision evidence never share a key", () => {
-  assertProperty(
+test("fallback decisions differing only in court or decision evidence never share a key", async () => {
+  await assertProperty(
     "fallback decisions differing only in court or decision evidence never share a key",
     fc.property(text, text, text, (court, suffix, caseNumber) => {
       const first = {

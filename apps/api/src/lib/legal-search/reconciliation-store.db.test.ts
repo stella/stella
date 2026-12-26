@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   LISTING_EXCLUSION_EVIDENCE,
@@ -1871,10 +1871,10 @@ test("held-item batch resolution uses stored revisions despite lossy JSON number
   }
 });
 
-test("owed batches keep listing order and close at the byte bound first, then the row bound", () => {
+test("owed batches keep listing order and close at the byte bound first, then the row bound", async () => {
   const sizeOf = (payload: unknown) =>
     Buffer.byteLength(JSON.stringify(payload));
-  assertProperty(
+  await assertProperty(
     "owed batches keep listing order and close at the byte bound first, then the row bound",
     fc.property(
       fc.array(fc.string({ maxLength: 40 }), { maxLength: 60 }),

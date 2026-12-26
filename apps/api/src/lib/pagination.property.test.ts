@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -23,8 +23,8 @@ const cursorPrimitive = fc.oneof(
 );
 
 describe("pagination cursor codec (properties)", () => {
-  test("decode ∘ encode is the identity on cursor-part arrays", () => {
-    assertProperty(
+  test("decode ∘ encode is the identity on cursor-part arrays", async () => {
+    await assertProperty(
       "decode ∘ encode is the identity on cursor-part arrays",
       fc.property(fc.array(cursorPrimitive), (parts) => {
         expect(decodePaginationCursor(encodePaginationCursor(parts))).toEqual(
@@ -35,8 +35,8 @@ describe("pagination cursor codec (properties)", () => {
     );
   });
 
-  test("decode never throws and yields an array or null for any string", () => {
-    assertProperty(
+  test("decode never throws and yields an array or null for any string", async () => {
+    await assertProperty(
       "decode never throws and yields an array or null for any string",
       fc.property(fc.string(), (raw) => {
         const decoded = decodePaginationCursor(raw);
@@ -46,7 +46,7 @@ describe("pagination cursor codec (properties)", () => {
     );
   });
 
-  test("a well-formed but non-array payload decodes to null", () => {
+  test("a well-formed but non-array payload decodes to null", async () => {
     const nonArray = fc.oneof(
       fc.string(),
       fc.integer(),
@@ -54,7 +54,7 @@ describe("pagination cursor codec (properties)", () => {
       fc.constant(null),
       fc.dictionary(fc.string(), fc.string()),
     );
-    assertProperty(
+    await assertProperty(
       "a well-formed but non-array payload decodes to null",
       fc.property(nonArray, (value) => {
         const encoded = Buffer.from(JSON.stringify(value)).toBase64({

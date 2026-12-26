@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -116,8 +116,8 @@ describe("compareStableVersions", () => {
     );
   });
 
-  test("is antisymmetric and consistent with segment-wise numeric order", () => {
-    assertProperty(
+  test("is antisymmetric and consistent with segment-wise numeric order", async () => {
+    await assertProperty(
       "is antisymmetric and consistent with segment-wise numeric order",
       fc.property(stableVersion, stableVersion, (a, b) => {
         const forward = Math.sign(compareStableVersions(a, b));
@@ -182,8 +182,8 @@ describe("classifyCliRelease", () => {
     });
   });
 
-  test("a pending changeset dominates every version relation", () => {
-    assertProperty(
+  test("a pending changeset dominates every version relation", async () => {
+    await assertProperty(
       "a pending changeset dominates every version relation",
       fc.property(
         stableVersion,
@@ -198,8 +198,8 @@ describe("classifyCliRelease", () => {
     );
   });
 
-  test("without pending changesets, coupled means strictly newer than npm", () => {
-    assertProperty(
+  test("without pending changesets, coupled means strictly newer than npm", async () => {
+    await assertProperty(
       "without pending changesets, coupled means strictly newer than npm",
       fc.property(stableVersion, (cliVersion) => {
         const status = classify(cliVersion).status;
@@ -381,13 +381,13 @@ describe("canonicalJson", () => {
     );
   });
 
-  test("is invariant under key reordering", () => {
+  test("is invariant under key reordering", async () => {
     const record = fc.dictionary(
       fc.string({ minLength: 1, maxLength: 6 }),
       fc.oneof(fc.integer(), fc.string(), fc.array(fc.integer())),
       { maxKeys: 6 },
     );
-    assertProperty(
+    await assertProperty(
       "is invariant under key reordering",
       fc.property(record, (value) => {
         const reversed = Object.fromEntries(Object.entries(value).toReversed());
@@ -1015,7 +1015,7 @@ for (const failure of [
   });
 }
 
-test("finalized release PRs cannot deadlock the next cut with pending CLI changesets", () => {
+test("finalized release PRs cannot deadlock the next cut with pending CLI changesets", async () => {
   const root = releasedTagFixture("release");
   const git = (...args: string[]) => {
     const result = spawnSync("git", args, {
@@ -1062,7 +1062,7 @@ test("finalized release PRs cannot deadlock the next cut with pending CLI change
     // The cut's verdict depends on the checkout, not on the listing, so one
     // run covers every sample.
     expect(runBase(root, env).exitCode).toBe(0);
-    assertProperty(
+    await assertProperty(
       "finalized release PRs cannot deadlock the next cut with pending CLI changesets",
       fc.property(fc.integer({ min: 1, max: 1_000_000 }), (number) => {
         const open = [{ number, title: "chore: release v0.9.48", headRefOid }];

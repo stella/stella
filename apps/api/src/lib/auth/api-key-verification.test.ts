@@ -2,7 +2,7 @@ import { defaultKeyHasher } from "@better-auth/api-key";
 import { panic } from "better-result";
 import { afterEach, expect, mock, test } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -426,7 +426,7 @@ test("arbitrary thrown errors or unexpected answers carrying key or hash never l
   const capturedSteps = new Set<"verify" | "confirm" | "answer">();
   await assertProperty(
     "arbitrary thrown errors or unexpected answers carrying key or hash never leak into undecided causes",
-    fc.asyncProperty(arbitrarySpecArb, async (spec) => {
+    fc.property(arbitrarySpecArb, async (spec) => {
       const inner = Object.assign(
         new Error(
           `${spec.nestedMessage} ${PRESENTED_KEY} ${keyHash} ${PRESENTED_START}`,

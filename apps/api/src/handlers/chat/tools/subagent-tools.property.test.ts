@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -18,7 +18,7 @@ import { ownJsonKey, ownKeyJsonObject } from "@/api/tests/helpers/own-key-json";
 test("subagent tool projection retains every eligible own entry and its input", async () => {
   await assertProperty(
     "subagent tool projection retains every eligible own entry and its input",
-    fc.asyncProperty(
+    fc.property(
       fc.uniqueArray(ownJsonKey, { maxLength: 8 }),
       ownKeyJsonObject({ nulls: true }),
       fc.constantFrom(

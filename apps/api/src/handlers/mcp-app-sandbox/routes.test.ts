@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { runInNewContext } from "node:vm";
 
 import { assertProperty } from "@stll/property-testing";
@@ -233,7 +233,7 @@ describe("MCP App sandbox", () => {
   test("never reflects query-controlled CSP or markup", async () => {
     await assertProperty(
       "never reflects query-controlled CSP or markup",
-      fc.asyncProperty(fc.string(), async (query) => {
+      fc.property(fc.string(), async (query) => {
         const injectedOrigin = `https://attacker.invalid/${query}`;
         const response = await api.fetch(
           new Request(

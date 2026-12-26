@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -221,7 +221,7 @@ describe("docxReviewMarkupToSearchText", () => {
     expect(docxReviewMarkupToSearchText(markup)).toBe(searchText);
   });
 
-  test("search text of any mix of marks and spacing reads as one character at a time does", () => {
+  test("search text of any mix of marks and spacing reads as one character at a time does", async () => {
     const pieceArb = fc.constantFrom(
       ...REVIEW_TAGS.flatMap((tag) => [
         `<${tag}>`,
@@ -238,7 +238,7 @@ describe("docxReviewMarkupToSearchText", () => {
       ...[",", ".", ";", ":", "!", "?"],
       ...["word", "Žaloba", "📄", "\uD83D", "\u0000", "<", ">", "&"],
     );
-    assertProperty(
+    await assertProperty(
       "search text of any mix of marks and spacing reads as one character at a time does",
       fc.property(fc.array(pieceArb, { maxLength: 30 }), (pieces) => {
         const text = pieces.join("");

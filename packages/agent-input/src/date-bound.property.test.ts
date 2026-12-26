@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { parsePlainDate } from "@stll/time";
@@ -17,8 +17,8 @@ const valueOf = (
 ): string | null => (result.ok === true ? result.value : null);
 
 describe("date range bounds", () => {
-  test("a bare year reads as its first day from, and its last day to", () => {
-    assertProperty(
+  test("a bare year reads as its first day from, and its last day to", async () => {
+    await assertProperty(
       "a bare year reads as its first day from, and its last day to",
       fc.property(yearArb, boundArb, (year, bound) => {
         expect(valueOf(normalizeDateBound(String(year), { bound }))).toBe(
@@ -29,8 +29,8 @@ describe("date range bounds", () => {
     );
   });
 
-  test("a year and month read as the month's first or last real day", () => {
-    assertProperty(
+  test("a year and month read as the month's first or last real day", async () => {
+    await assertProperty(
       "a year and month read as the month's first or last real day",
       fc.property(
         yearArb,
@@ -59,8 +59,8 @@ describe("date range bounds", () => {
     );
   });
 
-  test("a date in a sentinel year is no bound", () => {
-    assertProperty(
+  test("a date in a sentinel year is no bound", async () => {
+    await assertProperty(
       "a date in a sentinel year is no bound",
       fc.property(
         fc.oneof(
@@ -79,8 +79,8 @@ describe("date range bounds", () => {
     );
   });
 
-  test("an ISO date passes through unchanged with nothing to report", () => {
-    assertProperty(
+  test("an ISO date passes through unchanged with nothing to report", async () => {
+    await assertProperty(
       "an ISO date passes through unchanged with nothing to report",
       fc.property(
         fc.date({

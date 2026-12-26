@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -17,8 +17,8 @@ const mimeType = fc.constantFrom(
 const payload = fc.uint8Array({ maxLength: 4096 });
 
 describe("data URL codec (properties)", () => {
-  test("parseDataUrl recovers the exact bytes and mime toDataUrl emitted", () => {
-    assertProperty(
+  test("parseDataUrl recovers the exact bytes and mime toDataUrl emitted", async () => {
+    await assertProperty(
       "parseDataUrl recovers the exact bytes and mime toDataUrl emitted",
       fc.property(payload, mimeType, (bytes, mime) => {
         const result = parseDataUrl({
@@ -35,8 +35,8 @@ describe("data URL codec (properties)", () => {
     );
   });
 
-  test("a payload larger than maxBytes is always rejected", () => {
-    assertProperty(
+  test("a payload larger than maxBytes is always rejected", async () => {
+    await assertProperty(
       "a payload larger than maxBytes is always rejected",
       fc.property(
         fc.uint8Array({ minLength: 1, maxLength: 4096 }),
@@ -53,8 +53,8 @@ describe("data URL codec (properties)", () => {
     );
   });
 
-  test("a mime type other than expected is always rejected", () => {
-    assertProperty(
+  test("a mime type other than expected is always rejected", async () => {
+    await assertProperty(
       "a mime type other than expected is always rejected",
       fc.property(payload, mimeType, mimeType, (bytes, actual, expected) => {
         fc.pre(actual !== expected);

@@ -12,7 +12,7 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -1291,7 +1291,7 @@ describe("global timer lifecycle", () => {
 
     await assertProperty(
       "random timer lifecycle sequences preserve single-running, elapsed-time, and idempotent-confirm invariants",
-      fc.asyncProperty(
+      fc.property(
         fc.array(stepArb, { minLength: 4, maxLength: 14 }),
         async (steps) => {
           await db

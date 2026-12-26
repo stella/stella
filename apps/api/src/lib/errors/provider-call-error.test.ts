@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -137,13 +137,13 @@ describe("provider call error structural contract", () => {
 });
 
 describe("provider call error codes", () => {
-  test("keep the application's own codes and name every other value provider_error", () => {
+  test("keep the application's own codes and name every other value provider_error", async () => {
     const ownCodes = [
       MANAGED_PROVIDER_UNAVAILABLE_CODE,
       INCOMPLETE_STREAM_CODE,
       "max_tokens",
     ] as const;
-    assertProperty(
+    await assertProperty(
       "keep the application's own codes and name every other value provider_error",
       fc.property(
         fc.oneof(fc.string(), fc.constantFrom(...ownCodes)),

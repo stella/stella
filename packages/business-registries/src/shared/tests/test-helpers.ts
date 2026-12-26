@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { RegistryError } from "../errors.js";
 import { isRecord } from "../guards.js";

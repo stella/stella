@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { stripDiacriticsForSlug } from "@stll/text-normalize";
@@ -92,7 +92,7 @@ describe("createCaseLawDecisionSlug", () => {
     expect(legacyCaseLawSlug(value)).toBe(legacySegment);
   });
 
-  test("the legacy fold reproduces the pre-transliteration fold", () => {
+  test("the legacy fold reproduces the pre-transliteration fold", async () => {
     // An independent spelling of the fold published URLs were minted with:
     // every character outside [a-z0-9] after the NFKD strip separates.
     const preTransliterationFold = (value: string) => {
@@ -104,7 +104,7 @@ describe("createCaseLawDecisionSlug", () => {
         baseSlug: separated.split("-").filter(Boolean).join("-"),
       });
     };
-    assertProperty(
+    await assertProperty(
       "the legacy fold reproduces the pre-transliteration fold",
       fc.property(
         fc.string({ unit: "grapheme", maxLength: 40 }),
@@ -117,8 +117,8 @@ describe("createCaseLawDecisionSlug", () => {
     );
   });
 
-  test("the folds agree on every value whose letters decompose", () => {
-    assertProperty(
+  test("the folds agree on every value whose letters decompose", async () => {
+    await assertProperty(
       "the folds agree on every value whose letters decompose",
       fc.property(
         fc.string({ unit: fc.constantFrom(...DECOMPOSING_CHARACTERS) }),
@@ -150,8 +150,8 @@ describe("createCaseLawDecisionSlug", () => {
     expect(fitted).toMatch(/-0123456789abcdef$/u);
   });
 
-  test("is idempotent, so a stored slug normalizes to itself", () => {
-    assertProperty(
+  test("is idempotent, so a stored slug normalizes to itself", async () => {
+    await assertProperty(
       "is idempotent, so a stored slug normalizes to itself",
       fc.property(fc.string({ maxLength: 400 }), (value) => {
         const slug = createCaseLawDecisionSlug(value);
@@ -360,13 +360,13 @@ describe("createCaseLawDecisionRouteParams", () => {
     ).toBeNull();
   });
 
-  test("a slug-less decision's param carries its id; a stored slug is the param", () => {
+  test("a slug-less decision's param carries its id; a stored slug is the param", async () => {
     const blankSlug = fc.constantFrom(null, "", "   ", "\t\n");
     const storedSlug = fc
       .string({ minLength: 1, maxLength: 300 })
       .filter((slug) => slug.trim() !== "");
 
-    assertProperty(
+    await assertProperty(
       "a slug-less decision's param carries its id; a stored slug is the param",
       fc.property(
         fc.string({ maxLength: 300 }),

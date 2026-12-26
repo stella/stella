@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { VISUAL_SANDBOX_LIMITS } from "@stll/api-contract/visual-sandbox";
 import { VISUAL_THEME_VARIABLES } from "@stll/api-contract/visual-theme";
@@ -109,8 +109,8 @@ describe("visual presentation markup", () => {
     }
   });
 
-  test("visual presentation normalization reaches a fixed point", () => {
-    assertProperty(
+  test("visual presentation normalization reaches a fixed point", async () => {
+    await assertProperty(
       "visual presentation normalization reaches a fixed point",
       fc.property(
         fc.array(

@@ -388,8 +388,8 @@ describe("transcription response boundary", () => {
     });
   });
 
-  test("transcription timings remain ordered and bounded after millisecond conversion", () => {
-    assertProperty(
+  test("transcription timings remain ordered and bounded after millisecond conversion", async () => {
+    await assertProperty(
       "transcription timings remain ordered and bounded after millisecond conversion",
       fc.property(
         fc.tuple(

@@ -1,6 +1,6 @@
 import { UnhandledException } from "better-result";
 import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   classifyFailure,
@@ -447,8 +447,8 @@ describe("captureError issue grouping", () => {
     },
   );
 
-  test("captured properties never carry arbitrary message text", () => {
-    assertProperty(
+  test("captured properties never carry arbitrary message text", async () => {
+    await assertProperty(
       "captured properties never carry arbitrary message text",
       fc.property(fc.string(), (message) => {
         captured.length = 0;
@@ -739,8 +739,8 @@ test("capture preserves finite dimensions when fingerprint metadata is unreadabl
   );
 });
 
-test("conversion refusal fingerprints depend on kind rather than variable details", () => {
-  assertProperty(
+test("conversion refusal fingerprints depend on kind rather than variable details", async () => {
+  await assertProperty(
     "conversion refusal fingerprints depend on kind rather than variable details",
     fc.property(fc.string(), (detail) => {
       captured.length = 0;
@@ -791,8 +791,8 @@ test("conversion refusal fingerprints depend on kind rather than variable detail
   );
 });
 
-test("request values cannot change declared or unmatched exception fingerprints", () => {
-  assertProperty(
+test("request values cannot change declared or unmatched exception fingerprints", async () => {
+  await assertProperty(
     "request values cannot change declared or unmatched exception fingerprints",
     fc.property(fc.uuid(), fc.uuid(), (beforeId, afterId) => {
       const scopes = [

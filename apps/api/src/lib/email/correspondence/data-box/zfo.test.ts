@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -414,8 +414,8 @@ describe("parseDataBoxMessage refusals", () => {
     expect(failureReason(await sealContent(encode(xml)))).toBe("invalid_file");
   });
 
-  test("data-box message parse refuses arbitrary bytes", () => {
-    assertProperty(
+  test("data-box message parse refuses arbitrary bytes", async () => {
+    await assertProperty(
       "data-box message parse refuses arbitrary bytes",
       fc.property(fc.uint8Array({ maxLength: 2048 }), (bytes) => {
         expect(parseDataBoxMessage(bytes).isErr()).toBe(true);
@@ -425,7 +425,7 @@ describe("parseDataBoxMessage refusals", () => {
 
   test("data-box message parse survives a corrupted byte", async () => {
     const valid = await zfoFile();
-    assertProperty(
+    await assertProperty(
       "data-box message parse survives a corrupted byte",
       fc.property(
         fc.nat({ max: valid.length - 1 }),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
@@ -92,9 +92,14 @@ const bookArb: fc.Arbitrary<BookDetails> = fc.record({
 });
 
 const literatureArb = fc.oneof(
-  fc
-    .record({ book: bookArb, authors: namesArb })
-    .map(({ book, authors }) => ({ ...book, authors, type: "book" }) as const),
+  fc.record({ book: bookArb, authors: namesArb }).map(
+    ({ book, authors }) =>
+      ({
+        ...book,
+        authors,
+        type: "book",
+      }) as const,
+  ),
   fc.record({
     type: fc.constant("chapter"),
     authors: namesArb,
@@ -377,8 +382,8 @@ const DOUBLED_RE =
   /\.\.|,,|;;|::|[?!…]\.|,\s*,|,\s*\.|\(\s*\)|\s{2}|\s[,.;)]|\(\s/u;
 
 describe("every source, style and form", () => {
-  test("gives a citation or a named gap", () => {
-    assertProperty(
+  test("gives a citation or a named gap", async () => {
+    await assertProperty(
       "gives a citation or a named gap",
       fc.property(requestArb, (request) => {
         const result = formatCitation(request);
@@ -401,8 +406,8 @@ describe("every source, style and form", () => {
     );
   });
 
-  test("a detail taken away leaves a gap or a form its rule allows", () => {
-    assertProperty(
+  test("a detail taken away leaves a gap or a form its rule allows", async () => {
+    await assertProperty(
       "a detail taken away leaves a gap or a form its rule allows",
       fc.property(
         citedArb,
@@ -434,8 +439,8 @@ describe("every source, style and form", () => {
     );
   });
 
-  test("says the same in plain text and in HTML", () => {
-    assertProperty(
+  test("says the same in plain text and in HTML", async () => {
+    await assertProperty(
       "says the same in plain text and in HTML",
       fc.property(requestArb, (request) => {
         const citation = citationOf(formatCitation(request));
@@ -446,8 +451,8 @@ describe("every source, style and form", () => {
     );
   });
 
-  test("doubles no punctuation, closed or open", () => {
-    assertProperty(
+  test("doubles no punctuation, closed or open", async () => {
+    await assertProperty(
       "doubles no punctuation, closed or open",
       fc.property(requestArb, (request) => {
         const citation = citationOf(formatCitation(request));
@@ -460,8 +465,8 @@ describe("every source, style and form", () => {
     );
   });
 
-  test("never names a page of a PDF file as a printed page", () => {
-    assertProperty(
+  test("never names a page of a PDF file as a printed page", async () => {
+    await assertProperty(
       "never names a page of a PDF file as a printed page",
       fc.property(requestArb, (request) => {
         fc.pre(request.pinpoint?.type === "pdf-page");

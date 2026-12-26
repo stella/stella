@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -91,7 +91,7 @@ describe("the choice a list acts on", () => {
     expect(withoutSettled(refused, [B.id])).toEqual(EVERY_ENTRY);
   });
 
-  test("over any refresh, a press acts only on what was checked or on an all the person saw", () => {
+  test("over any refresh, a press acts only on what was checked or on an all the person saw", async () => {
     const row = fc
       .record({
         id: fc.constantFrom("a", "b", "c", "d"),
@@ -108,7 +108,7 @@ describe("the choice a list acts on", () => {
       }),
       fc.record({ type: fc.constant("clear" as const) }),
     );
-    assertProperty(
+    await assertProperty(
       "over any refresh, a press acts only on what was checked or on an all the person saw",
       fc.property(
         rows,

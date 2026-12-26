@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { readPdfPageAnchorText } from "@stll/api-contract/pdf-mark-placement";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
@@ -147,8 +147,8 @@ const pageOne = (extracted: ReturnType<typeof historicalPage>) => {
 };
 
 describe("historical PDF anchor coordinates", () => {
-  test("columns read in order whatever order the PDF draws its text in", () => {
-    assertProperty(
+  test("columns read in order whatever order the PDF draws its text in", async () => {
+    await assertProperty(
       "columns read in order whatever order the PDF draws its text in",
       fc.property(
         columnPageArb.chain(({ draws, expected }) =>

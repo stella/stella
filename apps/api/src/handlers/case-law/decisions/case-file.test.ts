@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -27,8 +27,8 @@ test("only a file key and a document key make a case file cursor", () => {
   }
 });
 
-test("case file cursors round-trip only within their file", () => {
-  assertProperty(
+test("case file cursors round-trip only within their file", async () => {
+  await assertProperty(
     "case file cursors round-trip only within their file",
     fc.property(fc.string(), fc.string(), (fileKey, documentKey) => {
       const cursor = encodePaginationCursor([fileKey, documentKey]);

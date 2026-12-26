@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { stableStringify } from "@stll/stable-stringify";
@@ -46,7 +46,7 @@ describe("Following the server's newer version", () => {
     ).toBe("current");
   });
 
-  test("the form never moves to the same or an older version", () => {
+  test("the form never moves to the same or an older version", async () => {
     const instant = fc
       .date({
         min: new Date("2000-01-01T00:00:00.000Z"),
@@ -54,7 +54,7 @@ describe("Following the server's newer version", () => {
         noInvalidDate: true,
       })
       .map((date) => date.toISOString());
-    assertProperty(
+    await assertProperty(
       "the form never moves to the same or an older version",
       fc.property(instant, instant, fc.boolean(), (form, server, isDirty) => {
         const follow = resolveServerFollow({
@@ -145,8 +145,8 @@ describe("Rebasing the user's edits on a newer server version", () => {
       };
     });
 
-  test("without edits the result is the server's version", () => {
-    assertProperty(
+  test("without edits the result is the server's version", async () => {
+    await assertProperty(
       "without edits the result is the server's version",
       fc.property(
         scenario,
@@ -158,8 +158,8 @@ describe("Rebasing the user's edits on a newer server version", () => {
     );
   });
 
-  test("without a server change the result is the user's draft", () => {
-    assertProperty(
+  test("without a server change the result is the user's draft", async () => {
+    await assertProperty(
       "without a server change the result is the user's draft",
       fc.property(
         scenario,
@@ -171,8 +171,8 @@ describe("Rebasing the user's edits on a newer server version", () => {
     );
   });
 
-  test("every position the user added or changed survives as they left it", () => {
-    assertProperty(
+  test("every position the user added or changed survives as they left it", async () => {
+    await assertProperty(
       "every position the user added or changed survives as they left it",
       fc.property(scenario, ({ baseline, local, server }) => {
         const result = rebasePlaybookDraft({ baseline, local, server });

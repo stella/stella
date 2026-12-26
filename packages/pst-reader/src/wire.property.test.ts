@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -48,8 +48,8 @@ describe("PST wire decoder adversarial invariants", () => {
         .map(([count, tail]) => concatBytes(header, u32(count), tail)),
     );
 
-  test("decodePstListing never throws on arbitrary or header-forged bytes", () => {
-    assertProperty(
+  test("decodePstListing never throws on arbitrary or header-forged bytes", async () => {
+    await assertProperty(
       "decodePstListing never throws on arbitrary or header-forged bytes",
       fc.property(hostileWireBytes(LISTING_HEADER), (bytes) => {
         const result = decodePstListing(bytes);
@@ -69,8 +69,8 @@ describe("PST wire decoder adversarial invariants", () => {
     );
   });
 
-  test("decodePstMessage never throws on arbitrary or header-forged bytes", () => {
-    assertProperty(
+  test("decodePstMessage never throws on arbitrary or header-forged bytes", async () => {
+    await assertProperty(
       "decodePstMessage never throws on arbitrary or header-forged bytes",
       fc.property(hostileWireBytes(MESSAGE_HEADER), (bytes) => {
         const result = decodePstMessage(bytes);
@@ -157,8 +157,8 @@ describe("PST wire decoder adversarial invariants", () => {
 });
 
 describe("PST scalar property decoders", () => {
-  test("pstInteger round-trips every 32-bit signed integer including non-zero byteOffset subarrays", () => {
-    assertProperty(
+  test("pstInteger round-trips every 32-bit signed integer including non-zero byteOffset subarrays", async () => {
+    await assertProperty(
       "pstInteger round-trips every 32-bit signed integer including non-zero byteOffset subarrays",
       fc.property(
         fc.integer({ min: -2_147_483_648, max: 2_147_483_647 }),
@@ -178,9 +178,9 @@ describe("PST scalar property decoders", () => {
     );
   });
 
-  test("pstTime round-trips millisecond timestamps through Windows FILETIME ticks", () => {
+  test("pstTime round-trips millisecond timestamps through Windows FILETIME ticks", async () => {
     const FILETIME_UNIX_EPOCH_TICKS = 116_444_736_000_000_000n;
-    assertProperty(
+    await assertProperty(
       "pstTime round-trips millisecond timestamps through Windows FILETIME ticks",
       fc.property(fc.integer({ min: 0, max: 4_102_444_800_000 }), (epochMs) => {
         const ticks = FILETIME_UNIX_EPOCH_TICKS + BigInt(epochMs) * 10_000n;

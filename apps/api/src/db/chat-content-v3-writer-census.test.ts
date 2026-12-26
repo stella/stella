@@ -1,7 +1,7 @@
 import type { MessagePart } from "@tanstack/ai/client";
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -503,8 +503,8 @@ const writerPart = fc
     })),
   );
 
-test("writer optional fields are preserved or cause typed whole-message refusal", () => {
-  assertProperty(
+test("writer optional fields are preserved or cause typed whole-message refusal", async () => {
+  await assertProperty(
     "writer optional fields are preserved or cause typed whole-message refusal",
     fc.property(writerPart, (input) => {
       expect(checkCensus(input)).toBe(input.disposition);
@@ -512,8 +512,8 @@ test("writer optional fields are preserved or cause typed whole-message refusal"
   );
 });
 
-test("unknown fields on every writer kind cause whole-message refusal", () => {
-  assertProperty(
+test("unknown fields on every writer kind cause whole-message refusal", async () => {
+  await assertProperty(
     "unknown fields on every writer kind cause whole-message refusal",
     fc.property(writerPart, fc.jsonValue(), ({ version, part }, value) => {
       expect(
@@ -720,8 +720,8 @@ const v1StatePart = fc
     },
   );
 
-test("writer tool states and nested optional fields follow their dispositions", () => {
-  assertProperty(
+test("writer tool states and nested optional fields follow their dispositions", async () => {
+  await assertProperty(
     "writer tool states and nested optional fields follow their dispositions",
     fc.property(v1StatePart, ({ part, disposition }) => {
       expect(checkCensus({ version: 1, part })).toBe(disposition);

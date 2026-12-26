@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -23,7 +23,7 @@ const detail = (body: string) => `
   <div id="textoxslt">${body}</div>
   <div id="analisis"><ul><li>Fecha de publicación: 18/03/2024</li></ul></div>`;
 
-test("BOE retains every printed paragraph through the final separate opinion in source order", () => {
+test("BOE retains every printed paragraph through the final separate opinion in source order", async () => {
   const block = fc.record({
     tag: fc.constantFrom("p", "h5", "div", "blockquote", "pre"),
     padding: fc.constantFrom("   ", "\t", "\n  \n\n ", "\r\n \t\r\n"),
@@ -40,7 +40,7 @@ test("BOE retains every printed paragraph through the final separate opinion in 
       "🔎",
     ),
   });
-  assertProperty(
+  await assertProperty(
     "BOE retains every printed paragraph through the final separate opinion in source order",
     fc.property(fc.array(block, { minLength: 1, maxLength: 25 }), (blocks) => {
       const printed = blocks.map(
@@ -159,7 +159,7 @@ test("only explicit correction targets in the body establish direction", () => {
   expect(parsed?.text).toContain("Corrige la sentencia. Véase otra.");
 });
 
-test("body-only correction clauses direct identified decisions and retain bare references", () => {
+test("body-only correction clauses direct identified decisions and retain bare references", async () => {
   const targets = fc.uniqueArray(
     fc.record({
       id: fc.integer({ min: 1, max: 999 }).map((n) => `BOE-A-2024-${n}`),
@@ -175,7 +175,7 @@ test("body-only correction clauses direct identified decisions and retain bare r
     }),
     { minLength: 1, maxLength: 3, selector: ({ id }) => id },
   );
-  assertProperty(
+  await assertProperty(
     "body-only correction clauses direct identified decisions and retain bare references",
     fc.property(
       fc.constantFrom("Corrige", "Corrección de", "Corrección de errores de"),
@@ -381,7 +381,7 @@ test("a notice keeps law and bare BOE-A ids generic even beside confirmed target
   }
 });
 
-test("correction lists end before relative clauses even when another decision follows", () => {
+test("correction lists end before relative clauses even when another decision follows", async () => {
   const item = fc.record({
     caption: fc.constantFrom(
       "las Sentencias",
@@ -402,7 +402,7 @@ test("correction lists end before relative clauses even when another decision fo
     ref: fc.constantFrom("", "Ref. "),
     parentheses: fc.boolean(),
   });
-  assertProperty(
+  await assertProperty(
     "correction lists end before relative clauses even when another decision follows",
     fc.property(
       fc.constantFrom("de", "del", "en", "a", "al"),
@@ -982,7 +982,7 @@ test("initials alone cannot corroborate a printed name", () => {
   }
 });
 
-test("wrapped bylines retain every printed character and only corroborated names", () => {
+test("wrapped bylines retain every printed character and only corroborated names", async () => {
   const vote = fc.record({
     honorific: fc.constantFrom(
       "",
@@ -1016,7 +1016,7 @@ test("wrapped bylines retain every printed character and only corroborated names
     confirmed: fc.boolean(),
     style: fc.constantFrom("centro_cursiva", "otra centro_cursiva"),
   });
-  assertProperty(
+  await assertProperty(
     "wrapped bylines retain every printed character and only corroborated names",
     fc.property(
       vote,

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import * as browser from "@stll/sha256/browser";
 import * as bun from "@stll/sha256/bun";
@@ -13,7 +13,7 @@ const PROPERTY_ID =
 test(PROPERTY_ID, async () => {
   await assertProperty(
     PROPERTY_ID,
-    fc.asyncProperty(
+    fc.property(
       fc.uint8Array({ maxLength: 8192 }),
       fc.integer({ min: 1, max: 1024 }),
       fc.integer({ min: 1, max: 32 }),
@@ -55,7 +55,7 @@ const utf16Text = fc
 test(TEXT_PROPERTY_ID, async () => {
   await assertProperty(
     TEXT_PROPERTY_ID,
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         text: utf16Text,
         chunkSize: fc.integer({ min: 1, max: 64 }),

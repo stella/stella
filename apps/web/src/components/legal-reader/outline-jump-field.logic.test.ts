@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -275,8 +275,8 @@ const searchText = fc.string({
   size: "medium",
 });
 
-test("outline literal engine agrees with folded substring oracle", () => {
-  assertProperty(
+test("outline literal engine agrees with folded substring oracle", async () => {
+  await assertProperty(
     "outline literal engine agrees with folded substring oracle",
     fc.property(fc.array(searchText), searchText, (texts, query) => {
       const entries = texts.map((title, index) => ({

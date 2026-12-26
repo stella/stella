@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -47,8 +47,8 @@ const optionalField = fc.oneof(
 describe("registry response shapes", () => {
   test(
     "only object records pass the structural boundary",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "only object records pass the structural boundary",
         fc.property(recordShape, ({ value, accepted }) => {
           expect(isRecord(value)).toBe(accepted);
@@ -61,8 +61,8 @@ describe("registry response shapes", () => {
 
   test(
     "optional fields accept absent values and their declared primitive type",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "optional fields accept absent values and their declared primitive type",
         fc.property(registryString, optionalField, (key, field) => {
           const record = { [key]: field.value };

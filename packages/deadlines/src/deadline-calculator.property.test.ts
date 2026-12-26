@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -57,8 +57,8 @@ const triggers = fc
   .integer({ min: 0, max: 730 })
   .map((days) => Temporal.PlainDate.from("2024-01-01").add({ days }));
 
-test("configured adjustments stop at the first working day in their direction", () => {
-  assertProperty(
+test("configured adjustments stop at the first working day in their direction", async () => {
+  await assertProperty(
     "configured adjustments stop at the first working day in their direction",
     fc.property(
       triggers,
@@ -106,8 +106,8 @@ test("configured adjustments stop at the first working day in their direction", 
   );
 });
 
-test("working-day periods contain exactly the requested eligible dates", () => {
-  assertProperty(
+test("working-day periods contain exactly the requested eligible dates", async () => {
+  await assertProperty(
     "working-day periods contain exactly the requested eligible dates",
     fc.property(
       triggers,

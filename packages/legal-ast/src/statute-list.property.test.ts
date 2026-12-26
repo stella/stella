@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -178,12 +178,12 @@ const words = fc.constantFrom(
 );
 
 describe("anchor paths a publisher mints", () => {
-  test("a path is drawn as deep as it nests, and only its own designator hangs", () => {
+  test("a path is drawn as deep as it nests, and only its own designator hangs", async () => {
     // Every publisher's grammar in one property, so its id is the title.
     const minted = fc
       .constantFrom(...GRAMMARS)
       .chain((grammar) => pathIn(grammar).map((path) => ({ grammar, path })));
-    assertProperty(
+    await assertProperty(
       "a path is drawn as deep as it nests, and only its own designator hangs",
       fc.property(
         minted,
@@ -232,8 +232,8 @@ describe("anchor paths a publisher mints", () => {
       .map((paths) => ({ grammar, paths })),
   );
 
-  test("a path sits under each of its proper prefixes and under no other path", () => {
-    assertProperty(
+  test("a path sits under each of its proper prefixes and under no other path", async () => {
+    await assertProperty(
       "a path sits under each of its proper prefixes and under no other path",
       fc.property(pathPairs, ({ grammar, other, path }) => {
         const segments = path.anchorId.split(grammar.separator);
@@ -262,8 +262,8 @@ describe("anchor paths a publisher mints", () => {
     );
   });
 
-  test("a cited block's preview is itself and the run of blocks its path owns", () => {
-    assertProperty(
+  test("a cited block's preview is itself and the run of blocks its path owns", async () => {
+    await assertProperty(
       "a cited block's preview is itself and the run of blocks its path owns",
       fc.property(pathSets, fc.nat(), ({ grammar, paths }, pick) => {
         const blocks: Block[] = paths
@@ -291,13 +291,13 @@ describe("anchor paths a publisher mints", () => {
     );
   });
 
-  test("no publisher's paths state a list in another publisher's grammar", () => {
+  test("no publisher's paths state a list in another publisher's grammar", async () => {
     const minted = fc
       .constantFrom(...GRAMMARS)
       .chain((minter) =>
         pathIn(minter).map(({ anchorId }) => ({ anchorId, minter })),
       );
-    assertProperty(
+    await assertProperty(
       "no publisher's paths state a list in another publisher's grammar",
       fc.property(minted, ({ anchorId, minter }) => {
         const block = paragraphFromPreview({

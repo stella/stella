@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -24,14 +24,14 @@ const summaryWithText = (text: string) => ({
   publication: text,
 });
 
-test("stored decision summaries satisfy their wire bounds and projection is idempotent", () => {
+test("stored decision summaries satisfy their wire bounds and projection is idempotent", async () => {
   const text = fc
     .array(fc.constantFrom("a", "Ž", "😀", "\ud800"), {
       minLength: 1025,
       maxLength: 2049,
     })
     .map((characters) => characters.join(""));
-  assertProperty(
+  await assertProperty(
     "stored decision summaries satisfy their wire bounds and projection is idempotent",
     fc.property(text, (raw) => {
       const input = summaryWithText(raw);

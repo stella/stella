@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createStore } from "zustand";
 
 import { assertProperty } from "@stll/property-testing";
@@ -7,8 +7,8 @@ import { assertProperty } from "@stll/property-testing";
 import type { InspectorTabsStore } from "./inspector-store-types";
 import { createInspectorTabsSlice } from "./inspector-tabs-slice";
 
-test("file metadata updates are atomic and preserve field identity", () => {
-  assertProperty(
+test("file metadata updates are atomic and preserve field identity", async () => {
+  await assertProperty(
     "file metadata updates are atomic and preserve field identity",
     fc.property(fc.string(), fc.string(), (label, fileName) => {
       const store = createStore<InspectorTabsStore>()((set, get) =>
@@ -49,8 +49,8 @@ test("file metadata updates are atomic and preserve field identity", () => {
   );
 });
 
-test("renamed file metadata keeps only supported attachment facets", () => {
-  assertProperty(
+test("renamed file metadata keeps only supported attachment facets", async () => {
+  await assertProperty(
     "renamed file metadata keeps only supported attachment facets",
     fc.property(
       fc.constantFrom("eml", "msg", "md", "pdf"),

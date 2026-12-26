@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -85,8 +85,8 @@ describe("playbook picker search", () => {
   });
 });
 
-it("playbook filtering keeps exactly the playbooks whose name matches", () => {
-  assertProperty(
+it("playbook filtering keeps exactly the playbooks whose name matches", async () => {
+  await assertProperty(
     "playbook filtering keeps exactly the playbooks whose name matches",
     fc.property(
       fc.array(fc.record({ id: fc.string(), name: searchText }), {

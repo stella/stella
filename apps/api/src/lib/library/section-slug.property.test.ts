@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { CountedMap } from "@stll/property-testing/counted-map";
@@ -18,8 +18,8 @@ const countedIndex = () => {
   return { cursor, index };
 };
 
-test("library section slug allocation", () => {
-  assertProperty(
+test("library section slug allocation", async () => {
+  await assertProperty(
     "library section slug allocation",
     fc.property(
       fc.array(fc.constantFrom("a", "a-2", "a-3", "a-2-2", "b", "b-2"), {

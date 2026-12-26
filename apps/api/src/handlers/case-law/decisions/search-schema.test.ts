@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
@@ -398,7 +398,7 @@ describe("case-law search response schema", () => {
     });
     await assertProperty(
       "HTTP court/year validation agrees with the canonical contract for generated values",
-      fc.asyncProperty(fc.oneof(matrix, fc.jsonValue()), async (courtYear) => {
+      fc.property(fc.oneof(matrix, fc.jsonValue()), async (courtYear) => {
         const response = {
           ...validResponse,
           facets: { ...firstPageFacets, courtYear },

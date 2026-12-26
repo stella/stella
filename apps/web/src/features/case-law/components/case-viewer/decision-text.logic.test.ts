@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   annotationsOverlappingTextSpan,
@@ -56,8 +56,8 @@ test("overlap accounting distinguishes discarded spans even when their source ke
   });
 });
 
-test("final link disposition accounts for every nested provision across generated offsets", () => {
-  assertProperty(
+test("final link disposition accounts for every nested provision across generated offsets", async () => {
+  await assertProperty(
     "final link disposition accounts for every nested provision across generated offsets",
     fc.property(fc.nat(), fc.integer({ min: 3 }), (start, length) => {
       for (const kind of ["decision", "statute", "external"]) {

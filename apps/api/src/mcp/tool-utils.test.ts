@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -801,9 +801,9 @@ const legacyAsciiDistance = (left: string, right: string): number => {
   return previous[right.length] ?? 0;
 };
 
-test("ASCII tool distances retain the legacy minimum across name variants", () => {
+test("ASCII tool distances retain the legacy minimum across name variants", async () => {
   const spelling = fc.stringMatching(/^[a-zA-Z._-]{0,14}$/u);
-  assertProperty(
+  await assertProperty(
     "ASCII tool distances retain the legacy minimum across name variants",
     fc.property(spelling, spelling, (target, name) => {
       const sortWords = (value: string) =>

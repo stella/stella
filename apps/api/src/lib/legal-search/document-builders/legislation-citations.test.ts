@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { plainTextOf } from "@stll/legal-ast/document-ast";
 import type { Inline, InlineLegislationTarget } from "@stll/legal-ast/inline";
@@ -152,8 +152,8 @@ describe("citations in an inline run", () => {
     { maxLength: 6 },
   );
 
-  test("keeps the character axis and is a fixed point", () => {
-    assertProperty(
+  test("keeps the character axis and is a fixed point", async () => {
+    await assertProperty(
       "keeps the character axis and is a fixed point",
       fc.property(run, (inlines) => {
         const cited = withLegislationCitations(inlines);

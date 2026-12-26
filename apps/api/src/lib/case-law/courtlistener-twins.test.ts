@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type {
   ParagraphNote,
@@ -716,8 +716,8 @@ describe("compareTwinCandidates", () => {
     ),
   );
 
-  test("a caption of sovereigns, offices, agencies and unnamed parties never proves its case", () => {
-    assertProperty(
+  test("a caption of sovereigns, offices, agencies and unnamed parties never proves its case", async () => {
+    await assertProperty(
       "a caption of sovereigns, offices, agencies and unnamed parties never proves its case",
       fc.property(genericCaption, (caseName) => {
         // Even a body printing every caption word twice names no case.
@@ -730,8 +730,8 @@ describe("compareTwinCandidates", () => {
     );
   });
 
-  test("a private party beside a generic one is evidence only where the other body names it", () => {
-    assertProperty(
+  test("a private party beside a generic one is evidence only where the other body names it", async () => {
+    await assertProperty(
       "a private party beside a generic one is evidence only where the other body names it",
       fc.property(
         // "Jackson v. City of Jackson": the two sides may share the name.
@@ -981,7 +981,7 @@ describe("compareTwinCandidates", () => {
     }
   });
 
-  test("no evidence merges companion cases that print different numbers", () => {
+  test("no evidence merges companion cases that print different numbers", async () => {
     // One opinion naming its party, and one order, each under two dockets.
     const order =
       "Metropolitan Haulage. Petition for writ of certiorari denied.";
@@ -1055,7 +1055,7 @@ describe("compareTwinCandidates", () => {
       (s) => [`Journal ${s}, No. 12`, `Journal ${s}, No. 12`],
       (s) => [`Slip Opinion 2020, No. ${s}`, `Slip Opinion 2020, No. ${s}`],
     );
-    assertProperty(
+    await assertProperty(
       "no evidence merges companion cases that print different numbers",
       fc.property(companions, numbers, (print, [shared, one, other]) => {
         const [left, right] = print(shared, one, other);
@@ -1153,9 +1153,9 @@ describe("compareTwinCandidates", () => {
       });
     }
 
-    test("equal dockets never merge two texts", () => {
+    test("equal dockets never merge two texts", async () => {
       const size = fc.integer({ max: 900, min: 10 });
-      assertProperty(
+      await assertProperty(
         "equal dockets never merge two texts",
         fc.property(
           fc.record({
@@ -1431,17 +1431,17 @@ describe("compareTwinCandidates", () => {
     return { left, right, verdict };
   };
 
-  test("generated copy pairs mostly reach the shingle count", () => {
+  test("generated copy pairs mostly reach the shingle count", async () => {
     // Guards the property below against a domain that the screen refuses outright.
-    const reached = fc
-      .sample(copyPair, { numRuns: 60, seed: 20_261_209 })
-      .filter(
-        (pair) => compareCopy(pair).verdict.evidence.containmentExact !== null,
-      );
+    const reached = (
+      await fc.sample(copyPair, { numRuns: 60, seed: 20_261_209 })
+    ).filter(
+      (pair) => compareCopy(pair).verdict.evidence.containmentExact !== null,
+    );
     expect(reached.length).toBeGreaterThanOrEqual(15);
   });
 
-  test("the counted containment is the share of the smaller copy's shingles in the larger", () => {
+  test("the counted containment is the share of the smaller copy's shingles in the larger", async () => {
     const words = (text: string) =>
       Array.from(
         foldSearchMatchText(text).matchAll(/[\p{L}\p{N}]+/gu),
@@ -1455,7 +1455,7 @@ describe("compareTwinCandidates", () => {
         ),
       );
     };
-    assertProperty(
+    await assertProperty(
       "the counted containment is the share of the smaller copy's shingles in the larger",
       fc.property(copyPair, (pair) => {
         const { left, right, verdict } = compareCopy(pair);
@@ -1908,8 +1908,8 @@ describe("twinCandidatesOf", () => {
     return !areDocketCandidates(one ?? null, other ?? null);
   };
 
-  test("no pair of a block leaves it without a line, a group or a count", () => {
-    assertProperty(
+  test("no pair of a block leaves it without a line, a group or a count", async () => {
+    await assertProperty(
       "no pair of a block leaves it without a line, a group or a count",
       fc.property(blockClusters, (inputs) => {
         const detection = detectWith(inputs, () => sharedShingles);
@@ -1948,7 +1948,7 @@ describe("twinCandidatesOf", () => {
     );
   });
 
-  test("no chain of copies joins two dockets that differ", () => {
+  test("no chain of copies joins two dockets that differ", async () => {
     // Printings of number `n`, inside the docket grammar and outside it.
     const printing = fc.constantFrom<(n: number) => string>(
       (n) => `No. 96-${n}`,
@@ -2007,7 +2007,7 @@ describe("twinCandidatesOf", () => {
         minLength: 5,
       }),
     });
-    assertProperty(
+    await assertProperty(
       "no chain of copies joins two dockets that differ",
       fc.property(
         chain,
@@ -2082,8 +2082,8 @@ describe("twinCandidatesOf", () => {
     );
   });
 
-  test("the split count is every pair of a block whose dockets keep it apart", () => {
-    assertProperty(
+  test("the split count is every pair of a block whose dockets keep it apart", async () => {
+    await assertProperty(
       "the split count is every pair of a block whose dockets keep it apart",
       fc.property(blockClusters, (inputs) => {
         const expected = new Map<string, number>();
@@ -2109,7 +2109,7 @@ describe("twinCandidatesOf", () => {
     );
   });
 
-  test("a block's dockets are compared in linear work", () => {
+  test("a block's dockets are compared in linear work", async () => {
     const limit = TWIN_THRESHOLDS.maxBlockSize;
     const shape = fc.constantFrom<(at: number) => string | null>(
       (at) => `No. 03-${at}`,
@@ -2123,7 +2123,7 @@ describe("twinCandidatesOf", () => {
       // One number beside another word each time.
       (at) => `No. 12 (Port ${at})`,
     );
-    assertProperty(
+    await assertProperty(
       "a block's dockets are compared in linear work",
       fc.property(
         fc.array(shape, { minLength: 1, maxLength: 3 }),
@@ -2217,7 +2217,7 @@ describe("twinCandidatesOf", () => {
     });
   });
 
-  test("equal dockets are candidates however many others their block holds", () => {
+  test("equal dockets are candidates however many others their block holds", async () => {
     const limit = TWIN_THRESHOLDS.maxBlockSize;
     const series = fc.constantFrom<(at: number) => string | null>(
       (at) => `No. 12 (Port ${at})`,
@@ -2234,7 +2234,7 @@ describe("twinCandidatesOf", () => {
       sets.some(({ clusterIds }) =>
         pair.every((id) => clusterIds.includes(id)),
       );
-    assertProperty(
+    await assertProperty(
       "equal dockets are candidates however many others their block holds",
       fc.property(
         series,
@@ -2286,7 +2286,7 @@ describe("twinCandidatesOf", () => {
     );
   });
 
-  test("a component's candidate sets are the edition's sets inside it", () => {
+  test("a component's candidate sets are the edition's sets inside it", async () => {
     const row = fc.record({
       citationKeys: fc.subarray(["k1", "k2", "k3", "k4"], { minLength: 1 }),
       courtFamily: fc.constantFrom("scotus", "ca5"),
@@ -2300,7 +2300,7 @@ describe("twinCandidatesOf", () => {
         "October Term, 1997",
       ),
     });
-    assertProperty(
+    await assertProperty(
       "a component's candidate sets are the edition's sets inside it",
       fc.property(fc.array(row, { minLength: 2, maxLength: 14 }), (rows) => {
         const inputs = rows.map((fields, index) => ({

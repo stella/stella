@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -112,8 +112,8 @@ test("waiting out the gate's own hold keeps its deadline and counts no refusal",
   });
 });
 
-test("a refusal never shortens an open hold, never counts twice in one, and always ends", () => {
-  assertProperty(
+test("a refusal never shortens an open hold, never counts twice in one, and always ends", async () => {
+  await assertProperty(
     "a refusal never shortens an open hold, never counts twice in one, and always ends",
     fc.property(
       fc.record({
@@ -160,8 +160,8 @@ test("a refusal never shortens an open hold, never counts twice in one, and alwa
   );
 });
 
-test("only the database's clock sets a deadline: the hold moves with it", () => {
-  assertProperty(
+test("only the database's clock sets a deadline: the hold moves with it", async () => {
+  await assertProperty(
     "only the database's clock sets a deadline: the hold moves with it",
     fc.property(
       fc.record({

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -85,8 +85,8 @@ afterEach(() => {
 });
 
 describe("chat refs across the requests of a thread", () => {
-  test("a ref keeps its target in every later request, and no spelling names two targets", () => {
-    assertProperty(
+  test("a ref keeps its target in every later request, and no spelling names two targets", async () => {
+    await assertProperty(
       "a ref keeps its target in every later request, and no spelling names two targets",
       fc.property(
         fc.array(fc.array(fc.nat({ max: 12 }), { maxLength: 6 }), {

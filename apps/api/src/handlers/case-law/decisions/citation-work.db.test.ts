@@ -14,7 +14,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -980,7 +980,7 @@ describe("one rule says which rows of a group are one work", () => {
   test("the citation reads, a page's versions and a decision's versions agree on every group", async () => {
     await assertProperty(
       "the citation reads, a page's versions and a decision's versions agree on every group",
-      fc.asyncProperty(
+      fc.property(
         // One language repeated up to past the ceiling, in two spellings of
         // one language, beside others that may occur once or twice.
         // The size is drawn on its own, small or around the ceiling: an

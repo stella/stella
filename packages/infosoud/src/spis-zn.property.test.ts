@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -27,8 +27,8 @@ const spacing = fc.constantFrom(" ", "  ", "\t", "\n", "\u00a0", "\u202f");
 
 test(
   "case-number spellings retain their canonical identity",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "case-number spellings retain their canonical identity",
       fc.property(
         caseNumber,
@@ -58,8 +58,8 @@ test(
 
 test(
   "explicit courts override register inference and route all case fields",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "explicit courts override register inference and route all case fields",
       fc.property(caseNumber, (parts) => {
         const fields = {
@@ -100,8 +100,8 @@ test(
 
 test(
   "every declared supreme register infers the court without overriding an explicit one",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "every declared supreme register infers the court without overriding an explicit one",
       fc.property(caseNumber, (parts) => {
         for (const registry of NS_CASE_TYPES) {
@@ -125,8 +125,8 @@ test(
 
 test(
   "court queries preserve the entire trailing name and leave the docket parseable",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "court queries preserve the entire trailing name and leave the docket parseable",
       fc.property(
         caseNumber,
@@ -153,8 +153,8 @@ test(
 
 test(
   "malformed year widths and surrounding words are rejected as case numbers",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "malformed year widths and surrounding words are rejected as case numbers",
       fc.property(caseNumber, (parts) => {
         const head = `${parts.cisloSenatu} ${parts.druhVeci} ${parts.bcVec}/`;

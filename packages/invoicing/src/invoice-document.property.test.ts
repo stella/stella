@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -18,8 +18,8 @@ const lineArbitrary = fc.record({
   ),
 });
 
-test("line sums, rate breakdowns, and credit note reversals agree", () => {
-  assertProperty(
+test("line sums, rate breakdowns, and credit note reversals agree", async () => {
+  await assertProperty(
     "line sums, rate breakdowns, and credit note reversals agree",
     fc.property(
       fc.array(lineArbitrary, { minLength: 1, maxLength: 20 }),

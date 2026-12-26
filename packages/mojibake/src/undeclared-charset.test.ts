@@ -9,7 +9,7 @@
  */
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -187,8 +187,8 @@ describe("a text file that declares no charset", () => {
 });
 
 describe("properties", () => {
-  test("valid UTF-8 reads back unchanged", () => {
-    assertProperty(
+  test("valid UTF-8 reads back unchanged", async () => {
+    await assertProperty(
       "valid UTF-8 reads back unchanged",
       fc.property(
         fc
@@ -211,9 +211,9 @@ describe("properties", () => {
     );
   });
 
-  test("legacy text reads back whatever its words' order and frequency", () => {
+  test("legacy text reads back whatever its words' order and frequency", async () => {
     const separators = fc.constantFrom(" ", "\r\n", ";", "\t", ", ");
-    assertProperty(
+    await assertProperty(
       "legacy text reads back whatever its words' order and frequency",
       fc.property(
         fc.constantFrom(...SAVED).chain(({ language, charset }) => {

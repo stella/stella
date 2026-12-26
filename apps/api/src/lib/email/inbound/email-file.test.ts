@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -233,7 +233,7 @@ describe("email file normalization invariants", () => {
   test("both formats normalize the same stated fields to the same values", async () => {
     await assertProperty(
       "both formats normalize the same stated fields to the same values",
-      fc.asyncProperty(statedMessage, async (message) => {
+      fc.property(statedMessage, async (message) => {
         const { eml, msg } = await parseBoth(message);
         if (eml.isErr() || msg.isErr()) {
           throw new Error("expected both renderings to parse");
@@ -254,7 +254,7 @@ describe("email file normalization invariants", () => {
   test("only delivery counts attachments against the storage limit", async () => {
     await assertProperty(
       "only delivery counts attachments against the storage limit",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: INBOUND_MAIL_LIMITS.attachmentCount + 3 }),
         fc.constantFrom(...EMAIL_FILE_FORMATS),
         async (count, format) => {
@@ -286,7 +286,7 @@ describe("email file normalization invariants", () => {
   test("both formats enforce the recipient limit", async () => {
     await assertProperty(
       "both formats enforce the recipient limit",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({
           min: INBOUND_MAIL_LIMITS.recipients - 2,
           max: INBOUND_MAIL_LIMITS.recipients + 3,

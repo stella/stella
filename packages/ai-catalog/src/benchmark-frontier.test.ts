@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -58,8 +58,8 @@ describe("Pareto model frontier", () => {
     ]);
   });
 
-  test("partitions every point into frontier, near frontier, or dominated", () => {
-    assertProperty(
+  test("partitions every point into frontier, near frontier, or dominated", async () => {
+    await assertProperty(
       "partitions every point into frontier, near frontier, or dominated",
       fc.property(
         fc.uniqueArray(

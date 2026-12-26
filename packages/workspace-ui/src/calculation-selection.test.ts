@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { CalculationKind } from "@stll/calculations";
 import { CALCULATION_KINDS } from "@stll/calculations";
@@ -66,8 +66,8 @@ const selectionsArb: fc.Arbitrary<CalculationSelection[]> = fc
   .map((entries) => entries.slice());
 
 describe("selection order invariants", () => {
-  test("changing a reduction never reorders the row", () => {
-    assertProperty(
+  test("changing a reduction never reorders the row", async () => {
+    await assertProperty(
       "changing a reduction never reorders the row",
       fc.property(
         selectionsArb,
@@ -99,8 +99,8 @@ describe("selection order invariants", () => {
     );
   });
 
-  test("a property appears at most once, whatever is chosen", () => {
-    assertProperty(
+  test("a property appears at most once, whatever is chosen", async () => {
+    await assertProperty(
       "a property appears at most once, whatever is chosen",
       fc.property(
         selectionsArb,

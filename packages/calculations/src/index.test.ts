@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -378,8 +378,8 @@ const numberArb: fc.Arbitrary<CalculationValue> = fc.oneof(
 );
 
 describe("invariants", () => {
-  test("a reduction reads exactly the rows it is given: order never changes the answer", () => {
-    assertProperty(
+  test("a reduction reads exactly the rows it is given: order never changes the answer", async () => {
+    await assertProperty(
       "a reduction reads exactly the rows it is given: order never changes the answer",
       fc.property(
         fc.array(valueArb, { maxLength: 20 }),
@@ -398,8 +398,8 @@ describe("invariants", () => {
     );
   });
 
-  test("counting a column and counting its halves agree", () => {
-    assertProperty(
+  test("counting a column and counting its halves agree", async () => {
+    await assertProperty(
       "counting a column and counting its halves agree",
       fc.property(
         fc.array(valueArb, { maxLength: 20 }),
@@ -420,8 +420,8 @@ describe("invariants", () => {
     );
   });
 
-  test("a sum over the columns of a board equals the sum over the board", () => {
-    assertProperty(
+  test("a sum over the columns of a board equals the sum over the board", async () => {
+    await assertProperty(
       "a sum over the columns of a board equals the sum over the board",
       fc.property(
         fc.array(fc.array(numberArb, { maxLength: 10 }), { maxLength: 5 }),
@@ -445,8 +445,8 @@ describe("invariants", () => {
     );
   });
 
-  test("every column's share of the board adds up to the whole", () => {
-    assertProperty(
+  test("every column's share of the board adds up to the whole", async () => {
+    await assertProperty(
       "every column's share of the board adds up to the whole",
       fc.property(
         fc.array(
@@ -477,8 +477,8 @@ describe("invariants", () => {
     );
   });
 
-  test("only numeric kinds can come back unsupported", () => {
-    assertProperty(
+  test("only numeric kinds can come back unsupported", async () => {
+    await assertProperty(
       "only numeric kinds can come back unsupported",
       fc.property(
         fc.array(valueArb, { maxLength: 10 }),
@@ -494,8 +494,8 @@ describe("invariants", () => {
     );
   });
 
-  test("sum and count agree with finite filled values, and extrema bound average", () => {
-    assertProperty(
+  test("sum and count agree with finite filled values, and extrema bound average", async () => {
+    await assertProperty(
       "sum and count agree with finite filled values, and extrema bound average",
       fc.property(
         fc.array(fc.integer({ min: -1_000_000, max: 1_000_000 }), {
@@ -532,8 +532,8 @@ describe("invariants", () => {
     );
   });
 
-  test("median and range obey extrema bounds and translation equivariance", () => {
-    assertProperty(
+  test("median and range obey extrema bounds and translation equivariance", async () => {
+    await assertProperty(
       "median and range obey extrema bounds and translation equivariance",
       fc.property(
         fc.array(fc.integer({ min: -100_000, max: 100_000 }), {
@@ -585,8 +585,8 @@ describe("invariants", () => {
     );
   });
 
-  test("money reductions isolate currencies and preserve per-currency bounds", () => {
-    assertProperty(
+  test("money reductions isolate currencies and preserve per-currency bounds", async () => {
+    await assertProperty(
       "money reductions isolate currencies and preserve per-currency bounds",
       fc.property(
         fc.array(
@@ -653,8 +653,8 @@ describe("invariants", () => {
     );
   });
 
-  test("percent-empty and percent-filled sum to 1 on non-empty columns", () => {
-    assertProperty(
+  test("percent-empty and percent-filled sum to 1 on non-empty columns", async () => {
+    await assertProperty(
       "percent-empty and percent-filled sum to 1 on non-empty columns",
       fc.property(
         fc.array(valueArb, { minLength: 1, maxLength: 30 }),

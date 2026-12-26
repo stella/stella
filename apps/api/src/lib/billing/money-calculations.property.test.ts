@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   calculateDocumentTotals,
@@ -26,8 +26,8 @@ const lineArb: fc.Arbitrary<InvoiceLineInput> = fc.record({
 });
 
 describe("money and invoice line calculation properties", () => {
-  test("applyMarkupCents with 0 percent is identity and positive markup is non-decreasing", () => {
-    assertProperty(
+  test("applyMarkupCents with 0 percent is identity and positive markup is non-decreasing", async () => {
+    await assertProperty(
       "applyMarkupCents with 0 percent is identity and positive markup is non-decreasing",
       fc.property(
         fc.integer({ min: 0, max: 100_000_000 }),
@@ -47,8 +47,8 @@ describe("money and invoice line calculation properties", () => {
     );
   });
 
-  test("timeEntryAmount is 0 when noCharge, duration, or rate is 0 and monotonic in duration", () => {
-    assertProperty(
+  test("timeEntryAmount is 0 when noCharge, duration, or rate is 0 and monotonic in duration", async () => {
+    await assertProperty(
       "timeEntryAmount is 0 when noCharge, duration, or rate is 0 and monotonic in duration",
       fc.property(
         fc.integer({ min: 0, max: 10_000 }),
@@ -92,8 +92,8 @@ describe("money and invoice line calculation properties", () => {
     );
   });
 
-  test("calculateDocumentTotals satisfies gross = net + vat and breakdown conservation", () => {
-    assertProperty(
+  test("calculateDocumentTotals satisfies gross = net + vat and breakdown conservation", async () => {
+    await assertProperty(
       "calculateDocumentTotals satisfies gross = net + vat and breakdown conservation",
       fc.property(
         fc.array(lineArb, { minLength: 0, maxLength: 15 }),

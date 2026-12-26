@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { encodeHTML } from "entities";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   decodeSourceRawEnvelope,
@@ -412,8 +412,8 @@ describe("Slovak court display text decodes publisher entities to stable text", 
     });
   });
 
-  test("Slovak court entity round trips preserve Unicode without residue", () => {
-    assertProperty(
+  test("Slovak court entity round trips preserve Unicode without residue", async () => {
+    await assertProperty(
       "Slovak court entity round trips preserve Unicode without residue",
       fc.property(judicialText, (text) => {
         const encodings = [

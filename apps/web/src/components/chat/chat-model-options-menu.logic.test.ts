@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BYOK_MODEL_OPTIONS,
@@ -425,7 +425,7 @@ describe("the real catalogue", () => {
   });
 });
 
-test("model picker filtering keeps exactly the folded display-name matches", () => {
+test("model picker filtering keeps exactly the folded display-name matches", async () => {
   const text = fc
     .array(
       fc.constantFrom(
@@ -449,7 +449,7 @@ test("model picker filtering keeps exactly the folded display-name matches", () 
     )
     .map((parts) => parts.join(""));
 
-  assertProperty(
+  await assertProperty(
     "model picker filtering keeps exactly the folded display-name matches",
     fc.property(
       fc.array(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -448,8 +448,8 @@ const selectorFor = ({ before, joiner, mark }: ReparseCase) => {
 };
 
 describe("reader marks over any re-segmentation", () => {
-  test("a mark lands on the words it was made on, or is orphaned", () => {
-    assertProperty(
+  test("a mark lands on the words it was made on, or is orphaned", async () => {
+    await assertProperty(
       "a mark lands on the words it was made on, or is orphaned",
       fc.property(reparseCase, (reparse) => {
         const { after, joiner } = reparse;
@@ -485,8 +485,8 @@ describe("reader marks over any re-segmentation", () => {
     );
   });
 
-  test("a re-segmented mark whose words occur once is placed", () => {
-    assertProperty(
+  test("a re-segmented mark whose words occur once is placed", async () => {
+    await assertProperty(
       "a re-segmented mark whose words occur once is placed",
       fc.property(reparseCase, (reparse) => {
         const { marked, quote, selector } = selectorFor(reparse);

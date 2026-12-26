@@ -3,7 +3,7 @@ import type { TransactionSQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { getColumns, getTableName } from "drizzle-orm";
 import type { Column } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { metadataUrlAddresses } from "@stll/case-law-ingestion-core/metadata-urls";
 import {
@@ -638,7 +638,7 @@ if (!runPostgresTests || !databaseUrl) {
           );
           await assertProperty(
             "SQL predicate and sanitizer agree on generated text, HTML whitespace, and long legal text",
-            fc.asyncProperty(
+            fc.property(
               fc.array(text, { minLength: 1, maxLength: 40 }),
               assertParity,
             ),

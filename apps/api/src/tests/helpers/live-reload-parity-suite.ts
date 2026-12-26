@@ -9,7 +9,7 @@ import {
   test as bunTest,
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 
 import { getOutputTokenLimit } from "@stll/ai-catalog";
@@ -1541,7 +1541,7 @@ const closeConversation = async ({ real }: { real: Real }) => {
 export const conversationsProperty = (
   commands: fc.Arbitrary<Iterable<fc.AsyncCommand<Model, Real>>>,
 ) =>
-  fc.asyncProperty(commands, async (sequence) => {
+  fc.property(commands, async (sequence) => {
     const conversation = await openConversation();
     try {
       await fc.asyncModelRun(() => conversation, sequence);

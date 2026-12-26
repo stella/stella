@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -174,8 +174,8 @@ const isCodePointBoundary = (text: string, index: number): boolean =>
   index <= 0 || (text.codePointAt(index - 1) ?? 0) <= 0xff_ff;
 
 describe("the folded text's map back to the original", () => {
-  test("folded words map to disjoint, ordered ranges on character boundaries", () => {
-    assertProperty(
+  test("folded words map to disjoint, ordered ranges on character boundaries", async () => {
+    await assertProperty(
       "folded words map to disjoint, ordered ranges on character boundaries",
       fc.property(foldText, (text) => {
         const folded = foldMarkText(text);
@@ -201,8 +201,8 @@ describe("the folded text's map back to the original", () => {
    * map points at exactly the characters the word was folded from, however
    * much longer or shorter their fold is.
    */
-  test("the run a folded word maps to folds back to that word", () => {
-    assertProperty(
+  test("the run a folded word maps to folds back to that word", async () => {
+    await assertProperty(
       "the run a folded word maps to folds back to that word",
       fc.property(foldText, (text) => {
         const folded = foldMarkText(text);
@@ -221,8 +221,8 @@ describe("the folded text's map back to the original", () => {
    * The words are the shared search key's letters and digits, nothing added
    * or lost: what a list filter matches on, the reader marks on.
    */
-  test("the folded words are the shared search key's letters and digits", () => {
-    assertProperty(
+  test("the folded words are the shared search key's letters and digits", async () => {
+    await assertProperty(
       "the folded words are the shared search key's letters and digits",
       fc.property(foldText, (text) => {
         expect(foldMarkText(text).text.replaceAll(" ", "")).toBe(
@@ -232,8 +232,8 @@ describe("the folded text's map back to the original", () => {
     );
   });
 
-  test("every word of a text is marked when the query is that text", () => {
-    assertProperty(
+  test("every word of a text is marked when the query is that text", async () => {
+    await assertProperty(
       "every word of a text is marked when the query is that text",
       fc.property(foldText, (text) => {
         const folded = foldMarkText(text);

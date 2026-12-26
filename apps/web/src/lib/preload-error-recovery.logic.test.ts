@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -94,8 +94,8 @@ describe("stale deployment load error classification", () => {
     expect(isStaleDeploymentLoadError({})).toBe(false);
   });
 
-  test("stale deployment classification matches the previous prefix check for generated errors", () => {
-    assertProperty(
+  test("stale deployment classification matches the previous prefix check for generated errors", async () => {
+    await assertProperty(
       "stale deployment classification matches the previous prefix check for generated errors",
       fc.property(loadErrorArbitrary, (error) => {
         const message =

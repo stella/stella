@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MAX_EXCEPTION_CAUSE_DEPTH } from "@stll/errors/exception-cause-chain";
 import type { ExceptionScope } from "@stll/errors/exception-scope";
@@ -77,8 +77,8 @@ test("grouping regression matrix retains SandboxError reasons at every causal po
   expect(fingerprints.size).toBe(MAX_EXCEPTION_CAUSE_DEPTH * 2);
 });
 
-test("exception identity survives line insertion and bundle renaming", () => {
-  assertProperty(
+test("exception identity survives line insertion and bundle renaming", async () => {
+  await assertProperty(
     "exception identity survives line insertion and bundle renaming",
     fc.property(fc.nat({ max: 1_000_000 }), fc.uuid(), (offset, chunk) => {
       const before = readEvidence(locatedError(766, "chat-client"));
@@ -99,8 +99,8 @@ test("exception identity survives line insertion and bundle renaming", () => {
   );
 });
 
-test("distinct frameless paths retain distinct identities", () => {
-  assertProperty(
+test("distinct frameless paths retain distinct identities", async () => {
+  await assertProperty(
     "distinct frameless paths retain distinct identities",
     fc.property(fc.uuid(), fc.uuid(), (left, right) => {
       fc.pre(left !== right);
@@ -227,8 +227,8 @@ const locatedChain = (
   return cause;
 };
 
-test("scope or cause-class differences survive line shifts and rebuilds", () => {
-  assertProperty(
+test("scope or cause-class differences survive line shifts and rebuilds", async () => {
+  await assertProperty(
     "scope or cause-class differences survive line shifts and rebuilds",
     fc.property(
       scopeArbitrary,
