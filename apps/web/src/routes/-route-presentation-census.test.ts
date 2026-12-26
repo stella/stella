@@ -191,7 +191,8 @@ const ROUTE_PRESENTATION_EXEMPTIONS: Readonly<Record<string, RouteExemption>> =
         "The matter view shell owns this legacy nested screen's presentation.",
     },
     "/knowledge/company-formats/$registry/$companyId": {
-      reason: "The embedded company-format preview does not render app chrome.",
+      reason: "The company's register supplies its name, once it answers.",
+      fields: ["title"],
     },
     "/knowledge/": {
       reason: "The Knowledge layout owns the landing title.",
@@ -339,7 +340,9 @@ function findMissingRoutePresentation({
     if (
       !exemptsAll &&
       !exemptFields?.includes("breadcrumb") &&
-      !/presentation: routePresentation(?:WithSearchView)?\(/u.test(source)
+      !/presentation: routePresentation(?:WithSearch(?:Origin|View))?\(/u.test(
+        source,
+      )
     ) {
       absent.push("breadcrumb");
     }

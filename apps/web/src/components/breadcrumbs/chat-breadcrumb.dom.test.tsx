@@ -48,6 +48,7 @@ const thread = (id: string, title: string, updatedAt: string): ThreadSlice => ({
   createdAt: updatedAt,
   decision: null,
   id,
+  hasSentMessages: true,
   origin: "original",
   pinState: "unpinned",
   readState: "read",
@@ -367,7 +368,16 @@ const threadRead = (threadExists: boolean): ChatThreadFetched => ({
   activeTurnId: null,
   attachedFiles: { fileCount: 0, files: [] },
   forkProvenance: { type: "none" },
-  messages: [],
+  // A stored chat holds the message that began it.
+  messages: threadExists
+    ? [
+        {
+          id: "00000000-0000-7000-8000-0000000000c1",
+          role: "user",
+          parts: [{ type: "text", content: "When does the lease end?" }],
+        },
+      ]
+    : [],
   olderCursor: null,
   contextMatterIds: [],
   lastActivityAt: null,
@@ -479,6 +489,26 @@ const typeDraft = async (ui: CrumbUi, shownTitle: string) => {
     },
   };
 };
+
+for (const hasSentMessages of [true, false]) {
+  test(`a listed chat is renamed, and a title suggested only once a message was sent (sent: ${String(hasSentMessages)})`, async () => {
+    const client = createClient();
+    seedList(client, [{ ...CURRENT, hasSentMessages }]);
+    const { ui } = await renderCrumb(client, CURRENT.id);
+    await testing.act(async () => {
+      testing.fireEvent.click(ui.getByRole("button", { name: CURRENT.title }));
+    });
+    expect(ui.getByRole("textbox")).toBeDefined();
+    expect(
+      ui.queryByRole("button", { name: messages.chat.suggestTitle }) !== null,
+    ).toBe(hasSentMessages);
+    expect(
+      ui.queryByRole("button", {
+        name: messages.chat.renameUnavailableEmptyThread,
+      }) !== null,
+    ).toBe(!hasSentMessages);
+  });
+}
 
 test("a new chat's rename draft stays open while its first title loads and after it arrives", async () => {
   const { answer } = holdRequests();

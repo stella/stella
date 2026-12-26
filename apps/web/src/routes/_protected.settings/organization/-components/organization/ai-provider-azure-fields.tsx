@@ -26,9 +26,7 @@ import type {
   AzureDeploymentNameIssue,
   AzureFoundryProviderDraft,
 } from "@/components/ai-config-role-models.logic";
-
-/** The endpoint shape the Azure portal shows for a Foundry resource. */
-const AZURE_ENDPOINT_PLACEHOLDER = "https://<resource>.services.ai.azure.com";
+import { AzureEndpointField } from "@/components/ai-provider-azure-endpoint-field";
 
 /** The model families a deployment can serve, by their own brand. */
 const FAMILY_BRAND = {
@@ -139,24 +137,11 @@ export const AzureFoundryFields = ({
           <span className="min-w-0 flex-1">{t("azure.needsValidation")}</span>
         </p>
       )}
-      <Field className="min-w-0">
-        <FieldLabel>{t("endpoint")}</FieldLabel>
-        <Input
-          dir="ltr"
-          type="url"
-          inputMode="url"
-          autoComplete="off"
-          spellCheck={false}
-          disabled={disabled}
-          aria-invalid={draft.endpoint.trim().length === 0}
-          placeholder={AZURE_ENDPOINT_PLACEHOLDER}
-          value={draft.endpoint}
-          onChange={(event) =>
-            onChange({ ...draft, endpoint: event.target.value })
-          }
-        />
-        <FieldDescription>{t("azure.endpointHint")}</FieldDescription>
-      </Field>
+      <AzureEndpointField
+        draft={draft}
+        disabled={disabled}
+        onChange={onChange}
+      />
       <AzureDeployments
         deployments={draft.deployments}
         disabled={disabled}

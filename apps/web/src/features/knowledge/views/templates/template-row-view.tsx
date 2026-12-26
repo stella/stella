@@ -1,5 +1,5 @@
 import { useId, useRef } from "react";
-import type { CSSProperties, ReactNode, Ref } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -94,49 +94,6 @@ const DropdownActionItem = ({ action }: { action: ContextMenuAction }) => {
   );
 };
 
-/** Stable hue (0–359) from a category id, so each category gets a consistent
- *  low-chroma tint and otherwise-identical rows become scannable. */
-const categoryHue = (categoryId: string): number => {
-  let hue = 0;
-  for (const char of categoryId) {
-    hue = (hue * 31 + (char.codePointAt(0) ?? 0)) % 360;
-  }
-  return hue;
-};
-
-/** The template's initial in a rounded square, tinted by its category (the one
- *  accent per row). The hue rides in a CSS variable so the oklch classes can
- *  pick theme-appropriate lightness; uncategorized templates stay neutral. */
-const TemplateMonogram = ({
-  name,
-  categoryId,
-}: {
-  name: string;
-  categoryId: string | null;
-}) => {
-  const initial = (name.trim().at(0) ?? "?").toUpperCase();
-  if (categoryId === null) {
-    return (
-      <div className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-semibold">
-        {initial}
-      </div>
-    );
-  }
-  // CSSProperties has no index signature for CSS custom properties, so widen
-  // the binding rather than cast; --cat-hue feeds the `category-tile` utility.
-  const style: CSSProperties & { "--cat-hue": string } = {
-    "--cat-hue": String(categoryHue(categoryId)),
-  };
-  return (
-    <div
-      className="category-tile flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-semibold"
-      style={style}
-    >
-      {initial}
-    </div>
-  );
-};
-
 export const TemplateRowView = ({
   template,
   categoryName,
@@ -177,7 +134,9 @@ export const TemplateRowView = ({
     <div className="relative z-10 flex shrink-0 items-center gap-2">
       {actions.use && (
         <Button
-          className="max-sm:hidden"
+          // The menu always has it; the row offers it where it is pointed at or
+          // focused, and to a finger, which cannot point.
+          className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:hidden pointer-coarse:opacity-100"
           onClick={actions.use}
           size="xs"
           variant="outline"
@@ -217,7 +176,7 @@ export const TemplateRowView = ({
       <ContextMenu actions={actions.menu}>
         <div
           className={cn(
-            "hover:bg-muted/50 relative flex cursor-pointer gap-3 px-4",
+            "hover:bg-muted/50 relative flex cursor-pointer gap-3 px-2 md:px-4",
             TEMPLATE_ROW_SPACING[density],
           )}
           draggable={actions.dragStart !== undefined}
@@ -245,11 +204,6 @@ export const TemplateRowView = ({
               </TooltipPopup>
             )}
           </TooltipRoot>
-          <TemplateMonogram
-            categoryId={template.categoryId}
-            name={template.name}
-          />
-
           {density === "compact" ? (
             <>
               <div className="flex min-w-0 flex-1 items-baseline gap-2 text-start">

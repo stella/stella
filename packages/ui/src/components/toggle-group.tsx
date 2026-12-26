@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type * as React from "react";
 
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
@@ -9,11 +9,19 @@ import { cn } from "../lib/utils";
 import type { ButtonSize } from "./button";
 import { Toggle, type ToggleProps } from "./toggle";
 import {
+  TOGGLE_GROUP_APPEARANCE_CLASS_NAMES,
   TOGGLE_GROUP_CLASS_NAME,
+  TOGGLE_GROUP_ITEM_APPEARANCE_CLASS_NAMES,
   TOGGLE_GROUP_ITEM_CLASS_NAME,
 } from "./toggle-group-classes";
+import type { ToggleGroupAppearance } from "./toggle-group-classes";
 
-const ToggleGroupSizeContext = createContext<ButtonSize>("xs");
+type ToggleGroupLook = { appearance: ToggleGroupAppearance; size: ButtonSize };
+
+const ToggleGroupLookContext = createContext<ToggleGroupLook>({
+  appearance: "tray",
+  size: "xs",
+});
 
 /**
  * A segmented control: a row of toggles in one tray, of which one (or, with
@@ -28,18 +36,26 @@ const ToggleGroupSizeContext = createContext<ButtonSize>("xs");
  * that must always hold one ignores an empty change in `onValueChange`.
  */
 const ToggleGroup = <Value extends string>({
+  appearance = "tray",
   className,
   size = "xs",
   ...props
-}: ToggleGroupProps<Value>) => (
-  <ToggleGroupSizeContext value={size}>
-    <ToggleGroupPrimitive<Value>
-      className={cn(TOGGLE_GROUP_CLASS_NAME, className)}
-      data-slot="toggle-group"
-      {...props}
-    />
-  </ToggleGroupSizeContext>
-);
+}: ToggleGroupProps<Value>) => {
+  const look = useMemo(() => ({ appearance, size }), [appearance, size]);
+  return (
+    <ToggleGroupLookContext value={look}>
+      <ToggleGroupPrimitive<Value>
+        className={cn(
+          TOGGLE_GROUP_CLASS_NAME,
+          TOGGLE_GROUP_APPEARANCE_CLASS_NAMES[appearance],
+          className,
+        )}
+        data-slot="toggle-group"
+        {...props}
+      />
+    </ToggleGroupLookContext>
+  );
+};
 
 /**
  * One choice in a `ToggleGroup`. It takes the group's size unless it names
@@ -52,12 +68,16 @@ const ToggleGroupItem = <Value extends string>({
   variant = "muted",
   ...props
 }: ToggleProps<Value>) => {
-  const groupSize = useContext(ToggleGroupSizeContext);
+  const look = useContext(ToggleGroupLookContext);
   return (
     <Toggle<Value>
-      className={cn(TOGGLE_GROUP_ITEM_CLASS_NAME, className)}
+      className={cn(
+        TOGGLE_GROUP_ITEM_CLASS_NAME,
+        TOGGLE_GROUP_ITEM_APPEARANCE_CLASS_NAMES[look.appearance],
+        className,
+      )}
       data-slot="toggle-group-item"
-      size={size ?? groupSize}
+      size={size ?? look.size}
       variant={variant}
       {...props}
     />
@@ -66,6 +86,7 @@ const ToggleGroupItem = <Value extends string>({
 
 type ToggleGroupProps<Value extends string> =
   ToggleGroupPrimitive.Props<Value> & {
+    appearance?: ToggleGroupAppearance | undefined;
     /** The size every item takes unless it names its own. */
     size?: ButtonSize | undefined;
     children?: React.ReactNode;

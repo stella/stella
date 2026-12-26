@@ -316,6 +316,7 @@
       "edit": "Modifier",
       "held": {
         "computer-away": "En attente de votre ordinateur : les messages en file d’attente partent dès qu’il se connecte.",
+        "computer_away_expired": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Reprenez la file pour réessayer.",
         "member": "File d’attente en pause.",
         "send-refused": "File d’attente en pause : le premier message n’a pas pu être envoyé. Modifiez-le ou retirez-le, puis reprenez.",
         "turn-failed": "File d’attente en pause : la dernière réponse a échoué. Reprenez pour envoyer le message suivant.",
@@ -326,6 +327,7 @@
       "moveUp": "Monter",
       "noLongerQueued": "Ce message n’est plus dans la file d’attente.",
       "notSent": "Envoi impossible",
+      "notSentComputerAway": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Choisissez « Envoyer maintenant » pour réessayer.",
       "notice": "En file d’attente : envoi à la fin de la réponse en cours",
       "pause": "Mettre la file en pause",
       "prompt": "Envoyer quand l’agent aura terminé",
@@ -392,7 +394,6 @@
       "coworkPlaceholder": "Saisissez votre message ici",
       "description": "Choisissez ce que chaque personne peut faire : lire la conversation, ou y collaborer et envoyer des messages en son propre nom. Vous seul pouvez modifier ses paramètres ou la partager à votre tour.",
       "everyoneInMatter": "Toutes les personnes de ce dossier",
-      "formerMember": "Ancien membre",
       "leave": "Quitter",
       "leaveDescription": "Vous ne verrez plus cette conversation, sauf si elle est de nouveau partagée avec vous.",
       "leaveFailed": "Impossible de quitter la conversation. Réessayez.",
@@ -593,7 +594,9 @@
     "uploadFailed": "Échec du traitement du fichier"
   },
   "common": {
-    "previewTruncated": "Le texte intégral n’est pas disponible dans cet aperçu."
+    "formerMember": "Ancien membre",
+    "previewTruncated": "Le texte intégral n’est pas disponible dans cet aperçu.",
+    "save": "Enregistrer"
   },
   "devicePrivacy": {
     "appLock": "Verrouiller par biométrie ou code",
@@ -1170,7 +1173,6 @@
     "pdfFailed": "Le PDF n’a pas pu être créé. Réessayez.",
     "removePage": "Retirer la page {number}",
     "rotatePage": "Faire pivoter la page {number}",
-    "save": "Enregistrer",
     "saveTitle": "Enregistrer dans un dossier",
     "share": "Partager",
     "shareFailed": "Le PDF n’a pas pu être partagé. Réessayez.",
@@ -1335,6 +1337,21 @@
     "assignFailed": "La tâche n’a pas pu être attribuée. Réessayez.",
     "assignedTo": "Attribuée à",
     "cancel": "Annuler",
+    "comments": {
+      "add": "Ajouter un commentaire…",
+      "cannotBeUndone": "Cette action est irréversible.",
+      "comment": "Commenter",
+      "delete": "Supprimer le commentaire",
+      "deleteFailed": "Le commentaire n’a pas été supprimé. Réessayez.",
+      "deleteTitle": "Supprimer ce commentaire ?",
+      "edit": "Modifier le commentaire",
+      "edited": "Modifié",
+      "loadFailed": "Les commentaires n’ont pas été chargés.",
+      "noPerson": "Personne de ce nom",
+      "peopleFailed": "La liste des personnes n’a pas été chargée.",
+      "saveFailed": "Le commentaire n’a pas été enregistré. Votre texte est toujours là. Réessayez.",
+      "title": "Commentaires"
+    },
     "delete": "Supprimer la tâche",
     "deleteMessage": "Voulez-vous vraiment supprimer « {name} » ? Cette action est irréversible.",
     "deleteTitle": "Supprimer la tâche ?",
@@ -1422,7 +1439,6 @@
     "matterTitle": "Dossier",
     "newTimer": "Nouveau minuteur",
     "retry": "Réessayer",
-    "save": "Enregistrer",
     "start": "Démarrer",
     "startFailed": "Le minuteur n’a pas pu être démarré. Réessayez.",
     "startTimer": "Démarrer un minuteur",

@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A chat's search document whose text is still the same only takes over the chat's new time. The document is derived data, and the edit that moved the chat's time is audited where it is made. A separate statement leaves the stored text and its vector unwritten, which an upsert would write again."
+}

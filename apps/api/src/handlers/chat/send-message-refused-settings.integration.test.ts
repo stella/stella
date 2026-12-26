@@ -817,12 +817,30 @@ describe("a refused message leaves its chat's settings as they were", () => {
       code: 409,
       response: await scopeLockedOn(ids.wsA1),
     });
-    expect(
-      fakeS3.requests
-        .slice(uploadsBefore)
-        .some(({ method }) => method === "PUT"),
-    ).toBe(true);
+    const uploadedKeys = fakeS3.requests
+      .slice(uploadsBefore)
+      .flatMap(({ key, method }) => (method === "PUT" ? [key] : []));
+    expect(uploadedKeys).not.toEqual([]);
     expect(await fileCountOf(threadId)).toBe(0);
+    const removals = await testDb
+      .select({ s3Keys: entityDeletionCleanupRequests.s3Keys })
+      .from(entityDeletionCleanupRequests);
+    expect(removals.flatMap(({ s3Keys }) => s3Keys)).toEqual(
+      expect.arrayContaining(uploadedKeys),
+    );
+    // The chat stays, so its log says what became of the file.
+    expect(
+      await testDb
+        .select({ id: auditLogs.id })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.action, AUDIT_ACTION.DELETE),
+            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.CHAT_FILE),
+            sql`${auditLogs.metadata} ->> 'threadId' = ${threadId}`,
+          ),
+        ),
+    ).toHaveLength(1);
     expect(await messageIdsOf(threadId)).toEqual(messagesBefore);
     expect(await settingsOf(threadId)).toEqual(storedSettings([]));
     expect(

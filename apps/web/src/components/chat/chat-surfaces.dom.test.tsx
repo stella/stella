@@ -11,11 +11,15 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import type { DocxEditorRef } from "@stll/folio-react";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import {
+  aiAvailableResponse,
+  aiUnavailableResponse,
+} from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
 import {
@@ -135,7 +139,10 @@ const threadRef = { scope: "global", threadId: THREAD_ID } as const;
 
 /** A thread the server stores, or a new chat it holds no row for. */
 type ServedThread =
-  { type: "stored"; usedAnonymization: boolean } | { type: "new" };
+  | { type: "stored"; usedAnonymization: boolean }
+  | { type: "new" }
+  // Stored, with its first message still in the queue.
+  | { type: "queued" };
 
 const storedThread = (usedAnonymization: boolean) =>
   ({
@@ -195,9 +202,42 @@ const newThread = () =>
     threadRevision: null,
   }) satisfies ThreadResponse;
 
+const queuedThread = () =>
+  ({ ...storedThread(false), messages: [] }) satisfies ThreadResponse;
+
+const waitingMessage = () =>
+  ({
+    attachmentCount: 0,
+    createdAt: "2026-01-01T00:00:20.000Z",
+    id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c8"),
+    position: 1,
+    preview: "Run later",
+    refusalCode: null,
+    revision: 0,
+    runTarget: null,
+    senderUserId: user.id,
+    sendMode: CHAT_SEND_MODE.rawOverride,
+  }) satisfies ChatQueueItem;
+
+const servedThread = (thread: ServedThread) => {
+  switch (thread.type) {
+    case "new":
+      return newThread();
+    case "queued":
+      return queuedThread();
+    case "stored":
+      return storedThread(thread.usedAnonymization);
+    default:
+      thread satisfies never;
+      return panic("Unhandled served thread");
+  }
+};
+
 const clients: InstanceType<typeof QueryClient>[] = [];
 /** Every check requested, as the endpoint would receive it. */
 const checks: unknown[] = [];
+/** Every chat whose messages were read, by its path. */
+const threadReads: string[] = [];
 /** Every turn posted, as the endpoint would receive it. */
 const turns: unknown[] = [];
 /** Every message the page queued behind the chat's turn. */
@@ -227,6 +267,8 @@ type ServeOptions = {
   thread: ServedThread;
   /** Whether the read that says if AI can run succeeds, at each read. */
   availability?: () => "read" | "failed" | Promise<"read" | "failed">;
+  /** What that read answers. */
+  ai?: OrganizationAIAvailability;
   /** A new thread's read, which stays open until it is answered. */
   newThreadRead?: Promise<ThreadResponse>;
   /** How the server answers a posted turn; it takes none unless told to. */
@@ -236,6 +278,7 @@ type ServeOptions = {
 const serve = ({
   thread,
   availability = () => "read",
+  ai = aiAvailableResponse(),
   newThreadRead,
   answerTurn = () => undefined,
 }: ServeOptions) => {
@@ -244,15 +287,19 @@ const serve = ({
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
       if (/\/chat\/threads\/[^/]+\/messages$/u.test(pathname)) {
+        threadReads.push(pathname);
         return Response.json(
           thread.type === "new"
             ? await (newThreadRead ?? newThread())
-            : storedThread(thread.usedAnonymization),
+            : servedThread(thread),
         );
       }
       if (/\/chat\/threads\/[^/]+\/queue$/u.test(pathname)) {
         if (request.method === "GET") {
-          return Response.json({ hold: null, items: [] });
+          return Response.json({
+            hold: null,
+            items: thread.type === "queued" ? [waitingMessage()] : [],
+          });
         }
         queuedMessages.push(await request.json());
         return Response.json({
@@ -262,6 +309,7 @@ const serve = ({
             id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c9"),
             position: 1,
             preview: "",
+            refusalCode: null,
             revision: 0,
             runTarget: null,
             senderUserId: user.id,
@@ -273,7 +321,10 @@ const serve = ({
         pathname.endsWith("/organization-settings/ai-availability") &&
         (await availability()) === "read"
       ) {
-        return Response.json(aiAvailableResponse());
+        return Response.json(ai);
+      }
+      if (pathname.endsWith("/chat/template-thread/rotate")) {
+        return Response.json({ threadId: NEXT_THREAD_ID });
       }
       if (pathname.endsWith("/v1/chat") && request.method === "POST") {
         turns.push(await request.json());
@@ -311,6 +362,7 @@ afterEach(() => {
   clients.length = 0;
   checks.length = 0;
   turns.length = 0;
+  threadReads.length = 0;
   queuedMessages.length = 0;
   __resetChatRequestStateForTests();
   useChatDraftStore.setState({ draftsByThreadKey: {} });
@@ -603,6 +655,42 @@ test.each(STORED_CHAT_SURFACES)(
   },
 );
 
+/** The surfaces whose composer takes the reserved commands. */
+const COMMAND_SURFACES = STORED_CHAT_SURFACES.filter(
+  ({ surface }) =>
+    surface === "the chat page" ||
+    surface === "the inspector's chat tab" ||
+    surface === "the chat over a document",
+);
+
+test.each(COMMAND_SURFACES)(
+  "a chat whose only message is queued, on $surface, offers a new chat but no skill to make",
+  async ({ element }) => {
+    serve({ thread: { type: "queued" } });
+    await openSurface(element);
+    await testing.waitFor(() => {
+      const name = messages.chat.newChat;
+      // The chat page offers it as a link, the docked chats as a button.
+      const offered = [
+        ...testing.screen.queryAllByRole("link", { name }),
+        ...testing.screen.queryAllByRole("button", { name }),
+      ].filter((control) => !isDisabledControl(control));
+      expect(offered.length).toBeGreaterThan(0);
+    });
+    await write("/make-skill");
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+    await testing.waitFor(() =>
+      expect(
+        testing.screen.queryAllByText(messages.chat.makeSkill.emptyThread)
+          .length,
+      ).toBeGreaterThan(0),
+    );
+    expect(turns).toEqual([]);
+  },
+);
+
 test.each(COMPOSER_SURFACES)(
   "$surface says that AI cannot be reached, and sends once a retry reaches it",
   async ({ element }) => {
@@ -861,3 +949,51 @@ test.each(PANELS)(
     expect(JSON.stringify(turns.at(1))).toContain(NEXT_QUESTION);
   },
 );
+
+test("a new chat in the template studio does not ask for a provider again", async () => {
+  // The studio's turns need a cloud model; a computer still lets a chat start.
+  serve({
+    thread: { type: "stored", usedAnonymization: false },
+    ai: aiUnavailableResponse({ computer: { status: "ready" } }),
+  });
+  await openSurface(() => <StudioChat />);
+  const providerDialog = { name: messages.ai.keyRequired.title };
+  const isAsking = () =>
+    testing.screen.queryByRole("dialog", providerDialog) !== null;
+  const dialog = await testing.screen.findByRole("dialog", providerDialog);
+  testing.fireEvent.click(
+    testing
+      .within(dialog)
+      .getByRole("button", { name: messages.common.cancel }),
+  );
+  await testing.waitFor(() => expect(isAsking()).toBe(false));
+  const notice = () =>
+    testing.screen
+      .queryAllByRole("status", { hidden: true })
+      .find(({ textContent }) =>
+        textContent.includes(messages.ai.keyRequired.description),
+      );
+  const before = notice();
+  expect(before !== undefined).toBe(true);
+
+  testing.fireEvent.click(
+    await testing.screen.findByRole("button", { name: messages.chat.newChat }),
+  );
+  await testing.waitFor(() =>
+    expect(threadReads.some((path) => path.includes(NEXT_THREAD_ID))).toBe(
+      true,
+    ),
+  );
+  // The new chat draws its own notice, so it knows that it cannot send.
+  await testing.waitFor(() => {
+    const drawn = notice();
+    expect(drawn !== undefined && drawn !== before).toBe(true);
+  });
+  // What the notice's own commit would open has been drawn by then.
+  for (let task = 0; task < 20; task += 1) {
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+  expect(isAsking()).toBe(false);
+});

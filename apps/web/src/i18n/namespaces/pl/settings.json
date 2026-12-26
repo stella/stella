@@ -179,6 +179,7 @@
       "azureModelNotEnabled": "Sprawdź, czy wdrożenie modelu istnieje w wybranym zasobie i regionie Azure oraz czy ten klucz ma do niego dostęp.",
       "baseUrl": "Bazowy URL",
       "bedrockModelNotEnabled": "Sprawdź dostępność modelu w wybranym regionie AWS, dostęp do modelu i swoje uprawnienia IAM. Włącz model lub wybierz dostępny model i spróbuj ponownie.",
+      "changedMeanwhile": "Ustawienia AI zmieniły się w międzyczasie. Sprawdź je i zapisz ponownie.",
       "chooseModelsSubtitle": "Wybierz model dla każdej roli. Ceny aktualizują się po prawej.",
       "chooseModelsTitle": "Wybierz modele",
       "configure": "Skonfiguruj",

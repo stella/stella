@@ -59,6 +59,9 @@ export const statements = {
   // Private by default, shareable with colleagues, so the mark is
   // organization content rather than a view preference.
   legalReaderAnnotation: ["create", "update", "delete"],
+  // Comments on a task, for everyone who can open it. Held by every role, an
+  // external collaborator included: a comment is how they answer.
+  comment: ["create", "update", "delete"],
   // A reader's own stored search: their criteria, their matters, capped per
   // user, and audited like any other stored query.
   savedSearch: ["create", "update", "delete"],
@@ -128,6 +131,7 @@ const externalStellaGrants = {
   firmMemory: [],
   caseLawResearch: [],
   legalReaderAnnotation: [],
+  comment: ["create", "update", "delete"],
   savedSearch: [],
   searchHistory: ["read", "create", "delete"],
   dictationLearnedFix: ["read", "update", "delete"],
@@ -183,6 +187,7 @@ const memberStellaGrants = {
   // deleting a peer's work.
   caseLawResearch: ["create", "update", "delete", "run"],
   legalReaderAnnotation: ["create", "update", "delete"],
+  comment: ["create", "update", "delete"],
   savedSearch: ["create", "update", "delete"],
   searchHistory: ["read", "create", "delete"],
   dictationLearnedFix: ["read", "update", "delete"],

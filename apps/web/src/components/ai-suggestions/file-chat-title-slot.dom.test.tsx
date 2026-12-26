@@ -79,7 +79,7 @@ const openSlot = (threadExists: boolean) => {
         <AuthenticatedUserProvider user={signedIn}>
           <FileChatTitleSlot
             activeOrganizationId={signedIn.activeOrganizationId}
-            hasMessages
+            hasSentMessages
             persistedThread={persistedThread}
             threadRef={{ scope: "global", threadId: THREAD_ID }}
             usedAnonymization={false}

@@ -1,4 +1,5 @@
 import type { OwedWorkKind } from "@/api/db/schema";
+import { taskCommentMentionWork } from "@/api/lib/entities/comments/mention-work";
 import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import { uploadFlowsWork } from "@/api/lib/flows/upload-flows-work";
 import { drainOwedWork, type OwedWork } from "@/api/lib/idempotency/owed-work";
@@ -18,6 +19,7 @@ export const OWED_WORKS = {
   list_comment_mention: commentMentionWork,
   mcp_token_revocation: tokenRevocationWork,
   task_assigned: taskAssignedWork,
+  task_comment_mention: taskCommentMentionWork,
 } satisfies Record<OwedWorkKind, OwedWork>;
 
 export const createOwedWorkTask =

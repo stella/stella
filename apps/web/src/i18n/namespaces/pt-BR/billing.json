@@ -661,6 +661,8 @@
     "writeOff": "Dar baixa"
   },
   "contacts": {
+    "addDetails": "Adicionar dados",
+    "addNote": "Adicionar uma nota",
     "alsoPartyIn": "Também aparece como parte em {count, plural, one {# outro caso} many {# outros casos} other {# outros casos}}",
     "attorneys": {
       "none": "Não atribuído",
@@ -671,6 +673,7 @@
     "billing": {
       "addBankAccount": "Adicionar conta bancária",
       "noBillingData": "Nenhum detalhe de faturamento definido.",
+      "ratePerHour": "{amount} por hora",
       "removeBankAccount": "Remover conta bancária",
       "selectCurrencyForRate": "Selecione uma moeda para definir o valor por hora.",
       "title": "Dados de faturamento"
@@ -686,13 +689,10 @@
       "addresses": "Endereços",
       "alreadyExists": "Este método de contato já existe.",
       "dataBoxPlaceholder": "ID da caixa de dados",
-      "dataBoxes": "Caixas de dados",
       "emailPlaceholder": "nome@exemplo.com",
-      "emails": "E-mails",
       "invalidDataBox": "O ID da caixa de dados deve ter 7 letras ou dígitos.",
       "invalidEmail": "Insira um endereço de e-mail válido.",
       "phonePlaceholder": "+420…",
-      "phones": "Telefones",
       "title": "Comunicação"
     },
     "create": {
@@ -712,7 +712,6 @@
     "createPerson": "Crie \"{name}\" como pessoa",
     "customFields": {
       "addField": "Adicionar campo",
-      "empty": "Ainda não há campos personalizados.",
       "label": "Nome do campo",
       "labelPlaceholder": "Nome do campo",
       "labelRequired": "O nome do campo é obrigatório.",
@@ -802,7 +801,6 @@
         "semicolon": "Separado por ponto e vírgula",
         "tab": "Separado por tabulação"
       },
-      "description": "Associe as colunas aos campos do stella, revise cada linha e depois importe todos os contatos válidos.",
       "dropFile": "Solte aqui o arquivo de contatos",
       "fields": {
         "address_line_1": "Linha de endereço 1",
@@ -874,10 +872,9 @@
     },
     "invalidDateOfBirth": "Insira uma data de nascimento válida.",
     "invalidNationalityCodes": "Insira códigos de nacionalidade válidos.",
-    "mattersAsClient": "Casos como cliente",
     "newContact": "Novo contato",
+    "noActiveMatters": "Nenhum caso ativo",
     "noContactsFound": "Nenhum contato encontrado",
-    "noMattersAsClient": "Este contato não é cliente em nenhum caso.",
     "personalDetails": "Dados pessoais",
     "phoneTypes": {
       "fax": "Fax",

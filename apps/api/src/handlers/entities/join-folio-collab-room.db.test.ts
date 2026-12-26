@@ -10,6 +10,7 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import * as yjs from "yjs";
 
+import { FOLIO_COLLAB_SEED_PREPARING_CODE } from "@stll/api-contract/folio-collab";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { serveCanonicalYjsRoom } from "@stll/folio-core/controller/canonicalYjsRoom";
 import {
@@ -1213,6 +1214,114 @@ test("edits in the first durable snapshot remain unsaved after the pristine seed
       .from(folioCollabRooms)
       .where(eq(folioCollabRooms.id, roomId));
     expect(recovered.at(0)?.snapshotRecoveredAt).toBeInstanceOf(Date);
+  } finally {
+    fake.stop();
+  }
+});
+
+test("a seed is handed out again only at a new generation, and its receipt never replaces a stored one", async () => {
+  const roomId = await insertRoom({ generation: 4, seedState: "empty" });
+  const scopedDb = driverScopedDb(
+    async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
+      await scopedQuery([ids.wsA1], ids.orgA, run, ids.userA1),
+  );
+  const noAudit = async () => undefined;
+  const join = async () =>
+    await joinFolioCollabRoom.handler(
+      asTestRaw<Parameters<typeof joinFolioCollabRoom.handler>[0]>({
+        body: { entityId: ids.entityA1, propertyId: ids.filePropertyA1 },
+        safeDb: safeDbFromScoped(scopedDb),
+        session: { id: "fixture-session", activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1, email: "ada@example.test" },
+        workspaceId: ids.wsA1,
+        memberRole: sessionMemberRole("owner"),
+        request: new Request("https://example.test/join"),
+        route:
+          "/v1/entities/:workspaceId/folio-collab-rooms/join" satisfies ApiRoutePath,
+        recordAuditEvent: noAudit,
+        createAuditRecorder: () => noAudit,
+      }),
+    );
+  const storedRoom = async () => {
+    const rows = await testDb
+      .select({
+        generation: folioCollabRooms.generation,
+        savedSnapshotCut: folioCollabRooms.savedSnapshotCut,
+        seedState: folioCollabRooms.seedState,
+      })
+      .from(folioCollabRooms)
+      .where(eq(folioCollabRooms.id, roomId));
+    return rows.at(0);
+  };
+  const acknowledge = async (generation: number, snapshotSha256Hex: string) =>
+    (
+      await acknowledgeFolioCollabSeed({
+        value: {
+          canEdit: true,
+          entityId: ids.entityA1,
+          fileName: "contract.docx",
+          generation,
+          organizationId: ids.orgA,
+          propertyId: ids.filePropertyA1,
+          roomId,
+          scopedDb,
+          sourceSessionExpiresAt: null,
+          tokenExpiresAt: new Date(testClock.now() + 60_000),
+          tokenId: createSafeId<"folioCollabRoomToken">(),
+          userId: ids.userA1,
+          userName: "Editor",
+          workspaceId: ids.wsA1,
+        },
+        snapshotSha256Hex,
+      })
+    ).unwrap();
+
+  expect(await join()).toMatchObject({ generation: 5, shouldSeed: true });
+  // The claimant itself waits while its claim is fresh.
+  expect(await join()).toMatchObject({
+    code: 409,
+    response: { code: FOLIO_COLLAB_SEED_PREPARING_CODE },
+  });
+  expect(await storedRoom()).toMatchObject({
+    generation: 5,
+    seedState: "claimed",
+  });
+
+  await testDb
+    .update(folioCollabRooms)
+    .set({ seedClaimedAt: new Date(0) })
+    .where(eq(folioCollabRooms.id, roomId));
+  expect(await join()).toMatchObject({ generation: 6, shouldSeed: true });
+
+  const stored = "a".repeat(64);
+  expect(await acknowledge(5, stored)).toEqual({ status: "seed-changed" });
+  expect((await storedRoom())?.savedSnapshotCut).toBeNull();
+  expect(await acknowledge(6, stored)).toEqual({ status: "acknowledged" });
+  expect(await acknowledge(6, stored)).toEqual({ status: "acknowledged" });
+  expect(await acknowledge(6, "b".repeat(64))).toEqual({
+    status: "seed-changed",
+  });
+  expect((await storedRoom())?.savedSnapshotCut).toMatchObject({
+    sha256Hex: stored,
+  });
+
+  const fake = startFakeS3();
+  try {
+    const snapshot = await storeFolioCollabSnapshot({
+      authority: { type: "collab-service" },
+      expectedGeneration: 6,
+      expectedSnapshotRevision: 0,
+      snapshotBytes: deployedSnapshot("clean"),
+      value: {
+        organizationId: ids.orgA,
+        roomId,
+        scopedDb,
+        workspaceId: ids.wsA1,
+      },
+    });
+    expect(snapshot.unwrap()).toMatchObject({ status: "stored" });
+    expect(await storedRoom()).toMatchObject({ seedState: "seeded" });
+    expect(await join()).toMatchObject({ generation: 6, shouldSeed: false });
   } finally {
     fake.stop();
   }

@@ -661,6 +661,8 @@
     "writeOff": "Write off"
   },
   "contacts": {
+    "addDetails": "Add details",
+    "addNote": "Add a note",
     "alsoPartyIn": "Also appears as party in {count, plural, one {# other matter} other {# other matters}}",
     "attorneys": {
       "none": "Not assigned",
@@ -671,6 +673,7 @@
     "billing": {
       "addBankAccount": "Add bank account",
       "noBillingData": "No billing details set.",
+      "ratePerHour": "{amount} per hour",
       "removeBankAccount": "Remove bank account",
       "selectCurrencyForRate": "Select a currency to set an hourly rate.",
       "title": "Billing details"
@@ -686,13 +689,10 @@
       "addresses": "Addresses",
       "alreadyExists": "This contact method already exists.",
       "dataBoxPlaceholder": "Data box ID",
-      "dataBoxes": "Data boxes",
       "emailPlaceholder": "name@example.com",
-      "emails": "Emails",
       "invalidDataBox": "Data box ID must be 7 letters or digits.",
       "invalidEmail": "Enter a valid e-mail address.",
       "phonePlaceholder": "+420…",
-      "phones": "Phones",
       "title": "Communication"
     },
     "create": {
@@ -712,7 +712,6 @@
     "createPerson": "Create \"{name}\" as person",
     "customFields": {
       "addField": "Add field",
-      "empty": "No custom fields yet.",
       "label": "Field name",
       "labelPlaceholder": "Field name",
       "labelRequired": "Field name is required.",
@@ -802,7 +801,6 @@
         "semicolon": "Semicolon-separated",
         "tab": "Tab-separated"
       },
-      "description": "Match columns to stella fields, review every row, then import all valid contacts.",
       "dropFile": "Drop your contacts file here",
       "fields": {
         "address_line_1": "Address line 1",
@@ -874,10 +872,9 @@
     },
     "invalidDateOfBirth": "Enter a valid date of birth.",
     "invalidNationalityCodes": "Enter valid nationality codes.",
-    "mattersAsClient": "Matters as client",
     "newContact": "New contact",
+    "noActiveMatters": "No active matters",
     "noContactsFound": "No contacts found",
-    "noMattersAsClient": "This contact is not a client on any matter.",
     "personalDetails": "Personal details",
     "phoneTypes": {
       "fax": "Fax",

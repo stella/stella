@@ -5394,6 +5394,42 @@ export const lockMonitoredContacts = async ({
     .limit(contactIds.length)
     .for("no key update");
 
+const contactRowsSchema = v.array(v.object({ id: v.string() }));
+
+type ContactsForSearchLockOptions = {
+  /** Distinct, and bounded by the caller's batch. */
+  contactIds: readonly SafeId<"contact">[];
+  organizationId: SafeId<"organization">;
+  /** Runs inside `withOwnerOrganizationScope` with `organizationId`. */
+  tx: Pick<Transaction, "execute">;
+};
+
+/**
+ * Keep the contacts of a batch while their search documents are written, in
+ * the ID order a bulk deletion takes them. A deletion holds the contact before
+ * its cascade reaches those documents, so a writer that starts here meets it
+ * at the contact and never at a document. Answers the contacts that remain.
+ */
+export const lockContactsForSearchOnTx = async ({
+  contactIds,
+  organizationId,
+  tx,
+}: ContactsForSearchLockOptions): Promise<ReadonlySet<string>> => {
+  const rows = v.parse(
+    contactRowsSchema,
+    executedRows(
+      await tx.execute(sql`
+        SELECT id FROM ${contacts}
+        WHERE ${contacts.organizationId} = ${organizationId}
+          AND ${inArray(contacts.id, [...contactIds])}
+        ORDER BY ${contacts.id}
+        FOR KEY SHARE
+      `),
+    ),
+  );
+  return new Set(rows.map(({ id }) => id));
+};
+
 type MatterCreationClientLockOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
@@ -5554,6 +5590,29 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   for (const { id } of locked) {
     chatRows.add(id);
   }
+};
+
+/**
+ * Keep a chat while its search documents are written. A deletion holds the
+ * chat's row before its cascade reaches those documents, and an edit that
+ * removes messages holds it too, so a writer that starts here meets them at
+ * the row and never at a document. `FOR KEY SHARE` lets a plain update of the
+ * chat through. False when the chat is gone.
+ */
+export const lockChatThreadForSearchOnTx = async ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Pick<Transaction, "select">;
+}): Promise<boolean> => {
+  assertChatRowBeforeMatterRows(tx, threadId);
+  const rows = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, threadId))
+    .for("key share");
+  return rows.length === 1;
 };
 
 /** Lock the member within the caller's lifecycle or access-hold sequence. */

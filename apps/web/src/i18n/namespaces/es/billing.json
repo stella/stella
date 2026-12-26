@@ -661,6 +661,8 @@
     "writeOff": "Cancelar"
   },
   "contacts": {
+    "addDetails": "Añadir datos",
+    "addNote": "Añadir una nota",
     "alsoPartyIn": "También aparece como parte en {count, plural, one {# asunto más} other {# asuntos más} many {# asuntos más}}",
     "attorneys": {
       "none": "No asignado",
@@ -671,6 +673,7 @@
     "billing": {
       "addBankAccount": "Añadir cuenta bancaria",
       "noBillingData": "Sin datos de facturación.",
+      "ratePerHour": "{amount} por hora",
       "removeBankAccount": "Eliminar cuenta bancaria",
       "selectCurrencyForRate": "Seleccione una moneda para establecer la tarifa por hora.",
       "title": "Datos de facturación"
@@ -686,13 +689,10 @@
       "addresses": "Direcciones",
       "alreadyExists": "Este dato de contacto ya existe.",
       "dataBoxPlaceholder": "ID del buzón de datos",
-      "dataBoxes": "Buzones de datos",
       "emailPlaceholder": "nombre@example.com",
-      "emails": "Correos electrónicos",
       "invalidDataBox": "El ID del buzón de datos debe tener 7 letras o dígitos.",
       "invalidEmail": "Introduzca una dirección de correo electrónico válida.",
       "phonePlaceholder": "+34…",
-      "phones": "Teléfonos",
       "title": "Comunicación"
     },
     "create": {
@@ -712,7 +712,6 @@
     "createPerson": "Crear \"{name}\" como persona",
     "customFields": {
       "addField": "Añadir campo",
-      "empty": "Todavía no hay campos personalizados.",
       "label": "Nombre del campo",
       "labelPlaceholder": "Nombre del campo",
       "labelRequired": "El nombre del campo es obligatorio.",
@@ -802,7 +801,6 @@
         "semicolon": "Separado por punto y coma",
         "tab": "Separado por tabulaciones"
       },
-      "description": "Asocia las columnas con los campos de stella, revisa cada fila y, después, importa todos los contactos válidos.",
       "dropFile": "Suelta aquí el archivo de contactos",
       "fields": {
         "address_line_1": "Línea de dirección 1",
@@ -874,10 +872,9 @@
     },
     "invalidDateOfBirth": "Introduce una fecha de nacimiento válida.",
     "invalidNationalityCodes": "Introduce códigos de nacionalidad válidos.",
-    "mattersAsClient": "Asuntos como cliente",
     "newContact": "Nuevo cliente",
+    "noActiveMatters": "No hay asuntos activos",
     "noContactsFound": "No se encontraron clientes",
-    "noMattersAsClient": "Este contacto no es cliente en ningún asunto.",
     "personalDetails": "Datos personales",
     "phoneTypes": {
       "fax": "Fax",
