@@ -61,6 +61,7 @@ apps/api/src/lib/email/correspondence/offboarding.ts
 apps/api/src/lib/email/correspondence/provenance.ts
 apps/api/src/lib/email/correspondence/realtime.ts
 apps/api/src/lib/email/correspondence/uploaded-content.ts
+apps/api/src/lib/entities/comments/mention-work.ts
 apps/api/src/lib/entities/comments/mentions.ts
 apps/api/src/lib/entities/comments/people.ts
 apps/api/src/lib/extraction-runs/extraction-source-owner.ts
