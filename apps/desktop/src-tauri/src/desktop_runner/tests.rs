@@ -1561,7 +1561,7 @@ async fn a_stop_the_host_did_not_take_holds_back_nothing_of_the_runs_the_api_kee
 async fn a_background_stop_is_answered_only_once_the_work_ended() {
   let gateway = Gateway::bind().await;
   let host = Arc::new(RecordingHost::default());
-  let mut setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
+  let setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
   let runner = setup.start(&gateway);
   let mut connection = gateway.accept().await;
   let hello = connection.hello().await;
