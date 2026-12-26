@@ -2,19 +2,19 @@
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
--- A comment may also belong to a chat thread and sit on one of its messages. It
--- goes with the thread, but outlives the message: a retry or an edit replaces
--- messages, and what people wrote about them stays. Such a row names no matter,
--- so the matter policies never admit it; its own policies follow who may read
--- the thread. Every existing row keeps its matter and item.
+-- A comment may also belong to a chat thread and name one of its messages. It
+-- goes with the thread. The message is an id without a foreign key: a retry or
+-- an edit replaces messages, and what people wrote about them stays, still
+-- naming the message it was about. Such a row names no matter, so the matter
+-- policies never admit it; its own policies follow who may read the thread.
+-- Every existing row keeps its matter and item.
 ALTER TABLE "comments" ALTER COLUMN "workspace_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "comments" ALTER COLUMN "entity_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "comments" ADD COLUMN "thread_id" uuid;--> statement-breakpoint
 ALTER TABLE "comments" ADD COLUMN "message_id" uuid;--> statement-breakpoint
 ALTER TABLE "comments" ADD CONSTRAINT "comments_thread_fk" FOREIGN KEY ("thread_id") REFERENCES "chat_threads"("id") ON DELETE CASCADE NOT VALID;--> statement-breakpoint
-ALTER TABLE "comments" ADD CONSTRAINT "comments_message_fk" FOREIGN KEY ("message_id","thread_id") REFERENCES "chat_messages"("id","thread_id") ON DELETE SET NULL ("message_id") NOT VALID;--> statement-breakpoint
 ALTER TABLE "comments" ADD CONSTRAINT "comments_parent_check"
-  CHECK (("workspace_id" IS NOT NULL AND "entity_id" IS NOT NULL AND "thread_id" IS NULL AND "message_id" IS NULL) OR ("workspace_id" IS NULL AND "entity_id" IS NULL AND "thread_id" IS NOT NULL)) NOT VALID;--> statement-breakpoint
+  CHECK (("workspace_id" IS NOT NULL AND "entity_id" IS NOT NULL AND "thread_id" IS NULL AND "message_id" IS NULL) OR ("workspace_id" IS NULL AND "entity_id" IS NULL AND "thread_id" IS NOT NULL AND "message_id" IS NOT NULL)) NOT VALID;--> statement-breakpoint
 ALTER TABLE "comment_mentions" ALTER COLUMN "workspace_id" DROP NOT NULL;--> statement-breakpoint
 -- The existing pair with the matter is not checked for a row without one.
 ALTER TABLE "comment_mentions" ADD CONSTRAINT "comment_mentions_comment_id_fk" FOREIGN KEY ("comment_id") REFERENCES "comments"("id") ON DELETE CASCADE NOT VALID;--> statement-breakpoint
@@ -121,7 +121,7 @@ END)
   )
 )
 ));--> statement-breakpoint
-CREATE POLICY "comments_thread_insert" ON "comments" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK (((
+CREATE POLICY "comments_thread_insert" ON "comments" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK ((
   workspace_id IS NULL AND (
   EXISTS (
     SELECT 1 FROM chat_threads ct
@@ -223,7 +223,7 @@ END)
       )
   )
 )
-) AND message_id IS NOT NULL));--> statement-breakpoint
+));--> statement-breakpoint
 CREATE POLICY "comments_thread_update" ON "comments" AS PERMISSIVE FOR UPDATE TO "stella" USING ((
   workspace_id IS NULL AND (
   EXISTS (

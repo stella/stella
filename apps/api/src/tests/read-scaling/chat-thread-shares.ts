@@ -166,7 +166,7 @@ export const seedChatThreadSharesScaling = async (
     {
       id: createSafeId<"comment">(),
       threadId,
-      messageId: null,
+      messageId: createSafeId<"chatMessage">(),
       authorId: people.owner,
       body: "Too short.",
     },

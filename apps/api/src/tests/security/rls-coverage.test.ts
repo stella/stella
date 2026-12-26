@@ -1139,9 +1139,6 @@ describe("policy coverage", () => {
         expect(inChat).toHaveLength(1);
         expect(others.length).toBeGreaterThan(0);
         expect(others.every(isWorkspacePolicyExpression)).toBe(true);
-        if (table === "comments" && command === "a") {
-          expect(inChat.at(0)).toContain("message_id IS NOT NULL");
-        }
       }
     }
   });

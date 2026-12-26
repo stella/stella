@@ -7,7 +7,6 @@ export default {
   type: "constraints",
   values: [
     { tableName: "comments", constraintName: "comments_thread_fk" },
-    { tableName: "comments", constraintName: "comments_message_fk" },
     { tableName: "comments", constraintName: "comments_parent_check" },
     {
       tableName: "comment_mentions",

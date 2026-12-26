@@ -2282,12 +2282,6 @@ const SEEDS = {
     FIXTURE_THREAD_COMMENT,
     { parents: withFixtureMessage },
   ),
-  comments_message_fk: noRowSeed(
-    "comments",
-    "comments_message_fk",
-    FIXTURE_THREAD_COMMENT,
-    { parents: withFixtureMessage },
-  ),
   comments_parent_check: noRowSeed(
     "comments",
     "comments_parent_check",

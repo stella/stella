@@ -25,8 +25,8 @@ const config = {
 /**
  * People's comments in a chat the caller can open, oldest first, each with
  * the message it is on, or where its conversation was cut once that message is
- * gone. A read of its own, so no reader of the chat's messages
- * ever carries one.
+ * gone. A read of its own, so no reader of the chat's messages ever carries
+ * one.
  */
 const listThreadComments = createSafeRootHandler(
   config,

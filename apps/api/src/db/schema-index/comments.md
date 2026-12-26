@@ -14,23 +14,23 @@ comments.id                               pUuid            pk,not null       com
 comments.workspace_id                     safeWorkspaceId  fk,null           comments.ts:49  Matter of the commented item.
 comments.entity_id                        safeUuid         fk,null           comments.ts:51  The task or list item the comment is on; deleted with it.
 comments.thread_id                        safeUuid         fk,null           comments.ts:53  The chat thread the comment is in; deleted with it.
-comments.message_id                       safeUuid         fk,null           comments.ts:58  The chat message the comment is on, named when it is written; null once a retry or an edit has removed that message.
-comments.body                             varchar          not null          comments.ts:60  What the author wrote, as plain text.
-comments.author_id                        text             fk,null           comments.ts:62  Who wrote it; null once their account is deleted.
-comments.created_at                       timestamptz      default,not null  comments.ts:65
-comments.edited_at                        timestamptz      null              comments.ts:67  When the author last changed the body; null if they never did.
+comments.message_id                       safeUuid         null              comments.ts:59  The chat message the comment is on; it may no longer be in the thread.
+comments.body                             varchar          not null          comments.ts:61  What the author wrote, as plain text.
+comments.author_id                        text             fk,null           comments.ts:63  Who wrote it; null once their account is deleted.
+comments.created_at                       timestamptz      default,not null  comments.ts:66
+comments.edited_at                        timestamptz      null              comments.ts:68  When the author last changed the body; null if they never did.
 ```
 
-## comment_mentions · `commentMentions` · comments.ts:128 · rls
+## comment_mentions · `commentMentions` · comments.ts:119 · rls
 
 One person named in a comment, and where: `body` from `start` to `end` (UTF-16 offsets) is the written `@Name`.
 
 ```text
-comment_mentions.{...entityFeatureGateColumns()}  spread                        comments.ts:131
-comment_mentions.id                               pUuid            pk,not null  comments.ts:132
-comment_mentions.workspace_id                     safeWorkspaceId  fk,null      comments.ts:137  Matter of the comment, so tenant filters need no join; null for a comment in a chat thread, as on the comment itself.
-comment_mentions.comment_id                       safeUuid         fk,not null  comments.ts:139  The comment that names the person; deleted with it.
-comment_mentions.user_id                          text             fk,not null  comments.ts:141  The person named.
-comment_mentions.start                            integer          not null     comments.ts:145
-comment_mentions.end                              integer          not null     comments.ts:146
+comment_mentions.{...entityFeatureGateColumns()}  spread                        comments.ts:122
+comment_mentions.id                               pUuid            pk,not null  comments.ts:123
+comment_mentions.workspace_id                     safeWorkspaceId  fk,null      comments.ts:128  Matter of the comment, so tenant filters need no join; null for a comment in a chat thread, as on the comment itself.
+comment_mentions.comment_id                       safeUuid         fk,not null  comments.ts:130  The comment that names the person; deleted with it.
+comment_mentions.user_id                          text             fk,not null  comments.ts:132  The person named.
+comment_mentions.start                            integer          not null     comments.ts:136
+comment_mentions.end                              integer          not null     comments.ts:137
 ```

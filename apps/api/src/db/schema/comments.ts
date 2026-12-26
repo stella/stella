@@ -7,7 +7,7 @@ import {
   entityFeatureGateChecks,
   entityFeatureGateColumns,
 } from "../entity-feature-gate-columns";
-import { chatMessages, chatThreads } from "./chat";
+import { chatThreads } from "./chat";
 import {
   commentAuthorPolicies,
   commentMentionAuthorPolicies,
@@ -30,8 +30,8 @@ import { entities } from "./entities";
  * written out as `@Name`, so it reads the same in an export or an API answer;
  * `comment_mentions` says whom each one names.
  *
- * A comment in a chat belongs to the thread and points at the message it is
- * on: when a retry or an edit removes that message, the comment stays.
+ * A comment in a chat belongs to the thread and names the message it is on:
+ * when a retry or an edit removes that message, the comment stays.
  *
  * A comment on a chat message is for people: it is no part of the message, and
  * nothing that builds model context reads this table.
@@ -52,8 +52,9 @@ export const comments = p.pgTable(
     /** The chat thread the comment is in; deleted with it. */
     threadId: safeUuid<"chatThread">("thread_id"),
     /**
-     * The chat message the comment is on, named when it is written; null once
-     * a retry or an edit has removed that message.
+     * The chat message the comment is on; it may no longer be in the thread.
+     * No foreign key: a retry or an edit removes messages, and the comment
+     * still names the one it was about, as the thread's kept rewrites do.
      */
     messageId: safeUuid<"chatMessage">("message_id"),
     /** What the author wrote, as plain text. */
@@ -89,24 +90,14 @@ export const comments = p.pgTable(
         foreignColumns: [chatThreads.id],
       })
       .onDelete("cascade"),
-    // The migration clears `message_id` alone, `ON DELETE SET NULL
-    // ("message_id")`: a column list drizzle cannot declare.
-    p
-      .foreignKey({
-        name: "comments_message_fk",
-        columns: [table.messageId, table.threadId],
-        foreignColumns: [chatMessages.id, chatMessages.threadId],
-      })
-      .onDelete("set null"),
     p.check(
       "comments_parent_check",
-      sql`(${table.workspaceId} IS NOT NULL AND ${table.entityId} IS NOT NULL AND ${table.threadId} IS NULL AND ${table.messageId} IS NULL) OR (${table.workspaceId} IS NULL AND ${table.entityId} IS NULL AND ${table.threadId} IS NOT NULL)`,
+      sql`(${table.workspaceId} IS NOT NULL AND ${table.entityId} IS NOT NULL AND ${table.threadId} IS NULL AND ${table.messageId} IS NULL) OR (${table.workspaceId} IS NULL AND ${table.entityId} IS NULL AND ${table.threadId} IS NOT NULL AND ${table.messageId} IS NOT NULL)`,
     ),
     p
       .index("comments_entity_id_idx")
       .on(table.workspaceId, table.entityId, table.id),
     p.index("comments_thread_id_idx").on(table.threadId, table.id),
-    p.index("comments_message_idx").on(table.messageId, table.threadId),
     p.index("comments_author_idx").on(table.authorId),
     p.unique("comments_id_ws_unq").on(table.id, table.workspaceId),
     ...wsPolicies({

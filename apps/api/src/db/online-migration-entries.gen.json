@@ -2870,12 +2870,6 @@
         "tableName": "comments",
         "isUnique": false,
         "definitionBody": "ON public.comments USING btree (thread_id, id)"
-      },
-      {
-        "name": "comments_message_idx",
-        "tableName": "comments",
-        "isUnique": false,
-        "definitionBody": "ON public.comments USING btree (message_id, thread_id)"
       }
     ]
   },

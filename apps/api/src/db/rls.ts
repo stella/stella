@@ -759,11 +759,7 @@ const threadCommentMentionCheck = sql`(
 )`;
 
 /** The rows of no matter, for whoever `check` lets read their thread. */
-const threadRowPolicies = (
-  tableName: string,
-  check: SQL,
-  insertCheck: SQL = check,
-) => [
+const threadRowPolicies = (tableName: string, check: SQL) => [
   p.pgPolicy(`${tableName}_thread_select`, {
     for: "select",
     to: stella,
@@ -772,7 +768,7 @@ const threadRowPolicies = (
   p.pgPolicy(`${tableName}_thread_insert`, {
     for: "insert",
     to: stella,
-    withCheck: insertCheck,
+    withCheck: check,
   }),
   p.pgPolicy(`${tableName}_thread_update`, {
     for: "update",
@@ -787,13 +783,8 @@ const threadRowPolicies = (
   }),
 ];
 
-/** A comment is written on a message, which it may later outlive. */
 export const threadCommentPolicies = () =>
-  threadRowPolicies(
-    "comments",
-    threadCommentCheck,
-    sql`(${threadCommentCheck} AND message_id IS NOT NULL)`,
-  );
+  threadRowPolicies("comments", threadCommentCheck);
 
 export const threadCommentMentionPolicies = () =>
   threadRowPolicies("comment_mentions", threadCommentMentionCheck);
