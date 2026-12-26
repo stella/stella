@@ -685,6 +685,12 @@
       }
     },
     {
+      "id": "moonshotai/kimi-k3.2-flash",
+      "reasoning": {
+        "default_effort": "max"
+      }
+    },
+    {
       "id": "moonshotai/kimi-k3:batch",
       "reasoning": {
         "default_effort": "max"
@@ -1352,12 +1358,6 @@
     },
     {
       "id": "thinkingmachines/inkling-2-small:tee",
-      "reasoning": {
-        "default_effort": "high"
-      }
-    },
-    {
-      "id": "thinkingmachines/inkling-small",
       "reasoning": {
         "default_effort": "high"
       }
