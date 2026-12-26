@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import * as v from "valibot";
 
 import { chatThreadOptions } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -23,7 +24,7 @@ import { chatThreadSearchSchema } from "@/routes/_protected.chat/-thread-search"
 
 export const Route = createFileRoute("/_protected/chat/$threadId")({
   validateSearch: chatThreadSearchSchema,
-  loader: async ({ context, params }) => {
+  loader: async ({ context, location, params }) => {
     const { queryClient } = context;
     const organizationId = context.user.activeOrganizationId;
     const onPrefetchError = (error: unknown) => {
@@ -109,7 +110,11 @@ export const Route = createFileRoute("/_protected/chat/$threadId")({
         await loadThreadOrRedirect(
           async () =>
             await ensureRouteQueryData(context.queryClient, threadQueryOptions),
-          params.threadId,
+          {
+            // Not a loader dependency: another comment is the same chat.
+            commentId: v.parse(chatThreadSearchSchema, location.search).comment,
+            threadId: params.threadId,
+          },
         );
       },
     });
