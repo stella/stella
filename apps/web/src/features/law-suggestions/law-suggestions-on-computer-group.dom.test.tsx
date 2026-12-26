@@ -36,6 +36,8 @@ const { captureSessionQueryOwner } =
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-query-options");
+const { aiConfigOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { organizationResourceQueryActions } =
   await import("@/lib/workspace-realtime");
 const { LawSuggestionsOnComputerGroup } =
@@ -206,6 +208,21 @@ test("the organization's switch reaches a page that is already open", async () =
     );
   });
   await screen.findByText(ORGANIZATION_OFF);
+});
+
+test("the organization's settings read earlier are read again after an answer", async () => {
+  const { client, server } = mount();
+  const settings = aiConfigOptions({
+    organizationId: MEMBER.activeOrganizationId,
+  });
+  await client.query(settings);
+  expect(client.getQueryState(settings.queryKey)?.isInvalidated).toBe(false);
+
+  await press();
+  await waitFor(() => expect(server.state.answer).toBe("agreed"));
+  await waitFor(() =>
+    expect(client.getQueryState(settings.queryKey)?.isInvalidated).toBe(true),
+  );
 });
 
 test("an API without the routes shows nothing, and no error", async () => {
