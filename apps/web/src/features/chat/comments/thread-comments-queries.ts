@@ -149,19 +149,20 @@ export const useCreateThreadComment = (threadId: string) => {
       { content, messageId, shareWith }: NewThreadComment,
       replay: IdempotentRequest,
     ) =>
-      await invokeAppOnlyWrite("chat.threads.comments.create", async () => {
-        const message = { messageId: toSafeId<"chatMessage">(messageId) };
-        return unwrapApiResponse(
+      await invokeAppOnlyWrite("chat.threads.comments.create", async () =>
+        unwrapApiResponse(
           shareWith.length === 0
             ? await threadRoutes(threadId)
-                .messages(message)
+                .messages({ messageId: toSafeId<"chatMessage">(messageId) })
                 .comments.post(written(content), {
                   headers: {
                     "Idempotency-Key": replay.headers["Idempotency-Key"],
                   },
                 })
             : await threadRoutes(threadId)
-                .shares.messages(message)
+                .shares.messages({
+                  messageId: toSafeId<"chatMessage">(messageId),
+                })
                 .comments.post(
                   {
                     ...written(content),
@@ -173,8 +174,8 @@ export const useCreateThreadComment = (threadId: string) => {
                     },
                   },
                 ),
-        );
-      }),
+        ),
+      ),
   });
   return useIdempotentMutation({
     mutationFn: async (comment: NewThreadComment, replay) =>
