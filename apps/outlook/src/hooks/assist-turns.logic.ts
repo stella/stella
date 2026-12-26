@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import type { AIRanOn } from "@stll/api-contract/ai-execution";
 
 import type { AskEmailSource } from "@/lib/api-schemas";
@@ -44,16 +46,18 @@ type CreateAssistTurnsOptions = {
   send: (request: AssistRequest) => Promise<AssistTurnState>;
 };
 
-const requestKey = ({
+/** Names a request: asked again while it runs, it is the same one. */
+export const assistRequestName = ({
   instruction,
   kind,
   workspaceId,
-}: AssistRequest): string => JSON.stringify([kind, workspaceId, instruction]);
+}: Pick<AssistRequest, "instruction" | "kind" | "workspaceId">): string =>
+  JSON.stringify([kind, workspaceId, instruction]);
 
 /**
- * The assistant's turns for one email, newest first. A request identical to
- * one still running (a second click on Summarize) joins it instead of
- * starting another generation; a failed turn can be sent again in place.
+ * The assistant's turns for one email, newest first; a failed turn can be
+ * sent again in place. Both calls resolve once the answer is in, which holds
+ * the request's name for as long as it runs.
  */
 export const createAssistTurns = ({
   errorFallback,
@@ -63,7 +67,6 @@ export const createAssistTurns = ({
   send,
 }: CreateAssistTurnsOptions) => {
   let turns: AssistTurn[] = [];
-  const inFlight = new Set<string>();
 
   const commit = (next: AssistTurn[]) => {
     turns = next;
@@ -73,23 +76,18 @@ export const createAssistTurns = ({
   const setState = (id: string, state: AssistTurnState) =>
     commit(turns.map((turn) => (turn.id === id ? { ...turn, state } : turn)));
 
-  const start = (id: string, request: AssistRequest) => {
-    const key = requestKey(request);
-    inFlight.add(key);
-    const settle = (state: AssistTurnState) => {
-      inFlight.delete(key);
-      setState(id, state);
-    };
-    send(request)
-      .then(settle)
-      .catch(() => settle({ message: errorFallback, type: "error" }));
+  const start = async (id: string, request: AssistRequest) => {
+    const answered = await Result.tryPromise(async () => await send(request));
+    setState(
+      id,
+      Result.isOk(answered)
+        ? answered.value
+        : { message: errorFallback, type: "error" },
+    );
   };
 
   return {
-    ask: (request: AssistRequest) => {
-      if (inFlight.has(requestKey(request))) {
-        return;
-      }
+    ask: async (request: AssistRequest) => {
       const turn: AssistTurn = {
         id: newId(),
         instruction: request.instruction,
@@ -98,10 +96,10 @@ export const createAssistTurns = ({
         state: { type: "loading" },
       };
       commit([turn, ...turns].slice(0, maxTurns));
-      start(turn.id, request);
+      await start(turn.id, request);
     },
     /** Sends a failed turn's request again, against the current email. */
-    retry: (id: string, context: AssistContext) => {
+    retry: async (id: string, context: AssistContext) => {
       const turn = turns.find((candidate) => candidate.id === id);
       if (turn?.state.type !== "error") {
         return;
@@ -113,11 +111,8 @@ export const createAssistTurns = ({
         snapshot: context.snapshot,
         workspaceId: context.workspaceId,
       };
-      if (inFlight.has(requestKey(request))) {
-        return;
-      }
       setState(id, { type: "loading" });
-      start(id, request);
+      await start(id, request);
     },
   };
 };

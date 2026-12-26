@@ -35,6 +35,10 @@ import { Notice } from "@/components/notice";
 import type { Translate } from "@/components/panel";
 import { env } from "@/env";
 import type { AssistKind, AssistTurn } from "@/hooks/assist-turns.logic";
+import type {
+  MessageActionResult,
+  RunOnMessage,
+} from "@/hooks/message-actions.logic";
 import type { AskEmailSource } from "@/lib/api-schemas";
 import { buildSavedEmailUrl } from "@/lib/saved-email-url";
 import { type DraftPlacement, placeDraft } from "@/outlook";
@@ -60,11 +64,13 @@ const paragraphs = (text: string): { offset: number; text: string }[] =>
 
 /** One thing the assistant was asked, and what came back. */
 export const AssistTurnView = ({
+  runOnMessage,
   onRetry,
   snapshot,
   t,
   turn,
 }: {
+  runOnMessage: RunOnMessage;
   onRetry: () => void;
   snapshot: MailSnapshot;
   t: Translate;
@@ -82,17 +88,25 @@ export const AssistTurnView = ({
         <Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         <span className="line-clamp-2 text-pretty">{turn.prompt}</span>
       </Heading>
-      <TurnBody onRetry={onRetry} snapshot={snapshot} t={t} turn={turn} />
+      <TurnBody
+        runOnMessage={runOnMessage}
+        onRetry={onRetry}
+        snapshot={snapshot}
+        t={t}
+        turn={turn}
+      />
     </article>
   );
 };
 
 const TurnBody = ({
+  runOnMessage,
   onRetry,
   snapshot,
   t,
   turn,
 }: {
+  runOnMessage: RunOnMessage;
   onRetry: () => void;
   snapshot: MailSnapshot;
   t: Translate;
@@ -125,6 +139,7 @@ const TurnBody = ({
   if (turn.kind === "draft") {
     return (
       <DraftBody
+        runOnMessage={runOnMessage}
         draft={state.text}
         ranOn={state.ranOn}
         snapshot={snapshot}
@@ -224,17 +239,22 @@ const AnswerBody = ({
   </div>
 );
 
+type ConfirmedPlacement = Exclude<DraftPlacement, "unconfirmed">;
+
 type Placement =
   | { draft: string; type: "placing" }
-  | { draft: string; type: "placed"; value: DraftPlacement }
+  | { draft: string; type: "placed"; value: ConfirmedPlacement }
+  | { draft: string; type: "unconfirmed" }
   | { draft: string; message: string; type: "error" };
 
 const DraftBody = ({
+  runOnMessage,
   draft: initialDraft,
   ranOn,
   snapshot,
   t,
 }: {
+  runOnMessage: RunOnMessage;
   draft: string;
   ranOn: AIRanOn;
   snapshot: MailSnapshot;
@@ -267,14 +287,23 @@ const DraftBody = ({
       return;
     }
     setPlacement({ draft, type: "placing" });
-    const placed = (value: DraftPlacement) => {
+    const settled = (result: MessageActionResult<DraftPlacement>) => {
+      if (result.type !== "done") {
+        setPlacement(null);
+        return;
+      }
+      const { value } = result;
+      if (value === "unconfirmed") {
+        setPlacement({ draft, type: "unconfirmed" });
+        return;
+      }
       if (value === "composeBody") {
         setInBody(draft);
       }
       setPlacement({ draft, type: "placed", value });
     };
-    placeDraft(draft)
-      .then((value) => placed(value))
+    runOnMessage("place", async (selected) => await placeDraft(draft, selected))
+      .then(settled)
       .catch((error: unknown) =>
         setPlacement({
           draft,
@@ -329,6 +358,13 @@ const DraftBody = ({
           {t("earlierDraftInserted")}
         </p>
       ) : null}
+      {current?.type === "unconfirmed" ? (
+        <Notice
+          role="alert"
+          title={t("draftPlacementUnconfirmed")}
+          tone="warning"
+        />
+      ) : null}
       {current?.type === "error" ? (
         <Notice role="alert" title={t("draftPlacementError")} tone="risk">
           {current.message}
@@ -338,7 +374,7 @@ const DraftBody = ({
   );
 };
 
-const placementLabel = (value: DraftPlacement, t: Translate): string => {
+const placementLabel = (value: ConfirmedPlacement, t: Translate): string => {
   if (value === "composeBody") {
     return t("insertedIntoDraft");
   }
