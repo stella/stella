@@ -3361,7 +3361,7 @@ const CASE_LAW_REREAD_RUNS_MIGRATION_PATH = nodePath.join(
 
 const CASE_LAW_REREAD_PRIOR_KEYS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261226153000_case_law_reread_prior_keys",
+  "20261226223220_case_law_reread_prior_keys",
   "migration.sql",
 );
 
