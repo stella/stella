@@ -246,6 +246,13 @@
         "withdrawn": "Nicht mehr nötig: Der Agent hat ohne diesen Schritt weitergearbeitet."
       },
       "sessionNotResumed": "Der Coding-Agent auf Ihrem Computer konnte nicht dort weitermachen, wo er aufgehört hatte. Er hat daher anhand der Nachrichten in diesem Chat weitergearbeitet.",
+      "stateLimitUntil": "Limit erreicht bis {time}",
+      "stateNeedsLogin": "Anmeldung erforderlich",
+      "stateNotInstalled": "Nicht installiert",
+      "stateOffline": "Computer nicht verbunden",
+      "stateOrganizationOff": "Von Ihrer Organisation deaktiviert",
+      "stateUnavailable": "Derzeit nicht verfügbar",
+      "stateUnsupported": "Diese Version wird nicht unterstützt",
       "status": {
         "failed": "Fehlgeschlagen",
         "interrupted": "Gestoppt",
@@ -345,6 +352,14 @@
       "finished": "Abgeschlossen",
       "needsYou": "Wartet auf Sie",
       "openHint": "Öffnet die Unterhaltung"
+    },
+    "runOn": {
+      "checkFailed": "Ihr Computer konnte nicht geprüft werden",
+      "chipLabel": "Läuft auf: {place}",
+      "cloud": "Cloud",
+      "localPlace": "Ihr Computer, {harness}",
+      "startedInCloud": "Dieser neue Chat wurde in der Cloud gestartet, weil {harness} auf Ihrem Computer nicht verfügbar ist ({state})",
+      "startedInCloudCheckFailed": "Dieser neue Chat wurde in der Cloud gestartet, weil Ihr Computer nicht geprüft werden konnte"
     },
     "runsLoadFailed": "Es konnte nicht geprüft werden, welche Unterhaltungen auf Sie warten.",
     "scanDocument": "Dokument scannen",
@@ -468,6 +483,7 @@
       "compare_versions": "Versionen vergleichen",
       "configure_template_fields": "Vorlagenfelder konfigurieren",
       "connect_connector": "Bitte um Verbindung eines Connectors",
+      "copy_documents_to_folder": "Originaldateien kopieren",
       "counterparty_check": "Gegenpartei prüfen",
       "create-document": "Dokument vorbereiten",
       "create_matter_document": "Dokument erstellen",

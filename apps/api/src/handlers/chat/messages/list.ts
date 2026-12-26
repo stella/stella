@@ -3,9 +3,12 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  CHAT_PLACE_CHOICE,
   CHAT_RUN_TARGET_KIND,
+  CHAT_RUN_TARGET_SOURCE,
   type ChatContextEstimate,
   type ChatContextUsage,
+  type ChatLastRunOn,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -56,10 +59,16 @@ import {
 } from "@/api/lib/chat-model-selection";
 import { THREAD_ARTEFACT_PROVENANCE_SELECTION } from "@/api/lib/chat/artefact-provenance";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
+import { readChatLastRunOn } from "@/api/lib/chat/last-run-on";
+import {
+  type ChatPlacement,
+  type NewChatStart,
+  readNewChatStart,
+} from "@/api/lib/chat/new-chat-start";
 import {
   chatRunTargetOf,
+  hasStoredRunTarget,
   localRunContextUsage,
-  NO_STORED_CHAT_RUN_TARGET,
 } from "@/api/lib/chat/run-target";
 import {
   chatThreadAccessColumns,
@@ -180,7 +189,12 @@ const config = {
     "matterId for a matter-scoped thread and omit it for a global one; a " +
     "scope that contradicts the stored thread is rejected. With " +
     "allowMissingThread, a thread that does not exist yet returns an empty " +
-    "draft instead of a 404. Page further back with chat.older-messages.list.",
+    "draft instead of a 404. runTarget is where the next turn runs; while " +
+    "runTargetSource is not chat, the thread stores no place and would start " +
+    "there now, and lastRunOn is the member's last choice (null: never " +
+    "chose). placeChoice offered lets it start on a ready computer nobody " +
+    "chose although a cloud model can answer. Page further back with " +
+    "chat.older-messages.list.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -194,6 +208,8 @@ const config = {
   query: v.object({
     allowMissingThread: v.optional(booleanFromString()),
     workspaceId: v.optional(resourceIdSchema("workspace")),
+    /** Whether the client lets the member change where the chat runs. */
+    placeChoice: v.optional(v.picklist(Object.values(CHAT_PLACE_CHOICE))),
   }),
 } satisfies HandlerConfig;
 
@@ -243,7 +259,12 @@ const getMessages = createSafeRootHandler(
     memberRole,
     scopedDb,
     params: { threadId },
-    query: { allowMissingThread, workspaceId },
+    query: {
+      allowMissingThread,
+      placeChoice = CHAT_PLACE_CHOICE.none,
+      workspaceId,
+    },
+    featureAccessSnapshot,
     safeDb,
     session,
     user,
@@ -259,7 +280,17 @@ const getMessages = createSafeRootHandler(
       userId: user.id,
     };
 
-    const { orgAIConfig } = await getOrgAISettings();
+    const settings = await getOrgAISettings();
+    const { orgAIConfig } = settings;
+    const readStart = async (lastRunOn: ChatLastRunOn | null) =>
+      await readNewChatStart({
+        safeDb,
+        owner: reader,
+        lastRunOn,
+        settings,
+        featureAccessSnapshot,
+        placeChoice,
+      });
     // The next-send context estimate the meter renders, built for every
     // response — an existing thread, a brand-new empty one, or a draft that
     // has no row yet. With no messages and no summary the estimate collapses
@@ -394,6 +425,10 @@ const getMessages = createSafeRootHandler(
         if (!thread) {
           return {
             kind: "not-found" as const,
+            draftLastRunOn:
+              allowMissingThread === true
+                ? await readChatLastRunOn(tx, reader)
+                : null,
             webSearchAvailable,
             modelTier,
           };
@@ -438,6 +473,15 @@ const getMessages = createSafeRootHandler(
           threadId,
           tx,
         });
+        const access = chatThreadAccessOf(thread, user.id);
+        // Nothing decided yet where the chat runs, and it is its owner's alone.
+        const unplaced =
+          page.messages.length === 0 &&
+          !hasStoredRunTarget(thread) &&
+          access.type === CHAT_THREAD_ACCESS_TYPE.owner &&
+          access.sharing === CHAT_THREAD_SHARING.private
+            ? { lastRunOn: await readChatLastRunOn(tx, reader) }
+            : null;
 
         // Estimate the model context the next send would carry, mirroring the
         // send path: the active compaction summary plus the same windowed
@@ -505,6 +549,8 @@ const getMessages = createSafeRootHandler(
               };
         return {
           kind: "ok" as const,
+          access,
+          unplaced,
           attachedFiles,
           authorship,
           webSearchAvailable,
@@ -544,7 +590,7 @@ const getMessages = createSafeRootHandler(
           webSearchEnabled: false,
           model: null,
           reasoningEffort: null,
-          runTarget: chatRunTargetOf(NO_STORED_CHAT_RUN_TARGET),
+          ...(await readStart(reads.draftLastRunOn)),
           // A not-yet-created draft still carries the cache-stable floor its
           // first send will pay. Web search is off (`webSearchEnabled: false`)
           // and the model defaults (`threadChatModel: null`) until the draft
@@ -582,6 +628,8 @@ const getMessages = createSafeRootHandler(
     }
 
     const {
+      access,
+      unplaced,
       attachedFiles,
       authorship,
       thread,
@@ -634,8 +682,11 @@ const getMessages = createSafeRootHandler(
         modelTier,
       });
 
-    const access = chatThreadAccessOf(thread, user.id);
     const runTarget = chatRunTargetOf(thread);
+    const placement: ChatPlacement & Partial<NewChatStart> =
+      unplaced === null
+        ? { runTarget, runTargetSource: CHAT_RUN_TARGET_SOURCE.chat }
+        : await readStart(unplaced.lastRunOn);
     // A reader only follows the thread: no turn of it is theirs to steer, and
     // which folder of the owner's computer it runs in stays the owner's.
     const readerView = access.type === CHAT_THREAD_ACCESS_TYPE.participant;
@@ -685,7 +736,13 @@ const getMessages = createSafeRootHandler(
         chatModel: thread.chatModel,
         chatReasoningEffort: thread.chatReasoningEffort,
       }),
-      runTarget: readerView ? withoutOwnerFolder(runTarget) : runTarget,
+      runTarget: readerView
+        ? withoutOwnerFolder(runTarget)
+        : placement.runTarget,
+      runTargetSource: placement.runTargetSource,
+      ...(placement.lastRunOn === undefined
+        ? {}
+        : { lastRunOn: placement.lastRunOn }),
       context,
     });
   },

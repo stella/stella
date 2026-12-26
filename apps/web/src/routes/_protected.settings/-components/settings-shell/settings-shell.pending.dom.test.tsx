@@ -18,6 +18,7 @@ const { PendingTextIntlScope } = await import("@/components/pending-text");
 const {
   ACCOUNT_SECTION,
   ORGANIZATION_SECTIONS,
+  SETTINGS_NAV_SECTION_LABEL_CLASS,
   SettingsChromeScope,
   SettingsPagePending,
 } =
@@ -121,9 +122,9 @@ describe("a settings page's pending view", () => {
     expect(navRowCount(view.container)).toBe(
       UNGATED_ACCOUNT_ROWS + 1 + UNGATED_ORGANIZATION_ROWS,
     );
-    const captions = [
-      ...view.container.querySelectorAll(".bg-muted\\/30 .uppercase"),
-    ].map((caption) => caption.textContent);
+    const captions = [...view.container.querySelectorAll("div")]
+      .filter(({ className }) => className === SETTINGS_NAV_SECTION_LABEL_CLASS)
+      .map((caption) => caption.textContent);
     expect(captions).toEqual([
       messages.settings.account.title,
       messages.common.organization,

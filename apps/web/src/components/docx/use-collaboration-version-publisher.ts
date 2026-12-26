@@ -110,7 +110,7 @@ type UseCollaborationVersionPublisherOptions = {
   entityId: string;
   hasSessionChangesRef: RefObject<boolean>;
   /** Runs once a published version is the document's current version. */
-  onPublished: () => void;
+  onPublished: (versionId: string) => void;
   workspaceId: string;
 };
 
@@ -290,7 +290,7 @@ export const useCollaborationVersionPublisher = ({
       notifyUserProblem("docx-collaboration", t("folio.syncing"));
       return false;
     }
-    onPublished();
+    onPublished(publishResult.value.data.versionId);
     return true;
   };
 

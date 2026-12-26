@@ -64,8 +64,8 @@ pub(crate) use protocol::{
   DictationFailure, DictationOutcome, DictationWarm, DiffOutcome,
   FolderDiff as SidecarFolderDiff, FolderDiffed as SidecarFolderDiffed,
   FolderRestore as SidecarFolderRestore, HarnessLaunchSettings, HarnessProbe,
-  HarnessProcess, HeldRun, ProbeOutcome, RestoreOutcome, SidecarCompletionStart,
-  SidecarRunSession, SidecarRunStart, SkillFolderRef,
+  HarnessProcess, HeldRun, ProbeOutcome, RestoreOutcome, STAGED_FILE_PREFIX,
+  SidecarCompletionStart, SidecarRunSession, SidecarRunStart, SkillFolderRef,
 };
 use protocol::{
   DictationRef, HolderSecret, HostHello, HostMessage, MAX_HELD_RUNS, MAX_LINE_BYTES,

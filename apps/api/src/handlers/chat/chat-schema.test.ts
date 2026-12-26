@@ -59,6 +59,7 @@ import {
   agUiSendMessageBodySchema,
   hasAgUiEnvelopeCorrelationMismatch,
   parseMessage,
+  queuedChatSendSchema,
   requireUserMessageContent,
   resolveBrowserExtensionCapability,
   resolveEditedUserMessageId,
@@ -4131,6 +4132,59 @@ describe("validateStoredFileRefs", () => {
     expect(result.error.status).toBe(403);
     expect(result.error.message).toBe(
       "Chat attachment does not belong to this thread",
+    );
+  });
+});
+
+type SendField = keyof (typeof sendMessageBodySchema.options)[0]["entries"];
+
+/**
+ * What becomes of each field of a send that is queued instead of run: the
+ * queued message keeps it, it is left out before `queuedChatSendSchema` reads
+ * the send, or it makes the send one the queue does not take. The queued
+ * schema is strict, so whoever queues a send leaves out exactly the `left_out`
+ * ones; a new field does not compile until it is decided here.
+ */
+const SEND_FIELD_WHEN_QUEUED = {
+  activeDecision: "kept",
+  activeDraft: "kept",
+  activeExternal: "kept",
+  activeFile: "kept",
+  activeLibraryEdition: "kept",
+  activeSkill: "kept",
+  activeStatute: "kept",
+  activeTemplate: "kept",
+  answerAgain: "not_queued",
+  browserExtension: "kept",
+  consult: "kept",
+  contextMatterIds: "kept",
+  devModelId: "kept",
+  docxEditRepresentation: "kept",
+  editApplyMode: "kept",
+  message: "kept",
+  runId: "left_out",
+  runMode: "kept",
+  runTarget: "kept",
+  sendMode: "kept",
+  shownPlace: "kept",
+  threadId: "left_out",
+  toolScope: "kept",
+  truncateAfterMessageId: "not_queued",
+  turnIntent: "not_queued",
+  userContext: "kept",
+  workspaceId: "kept",
+} as const satisfies Record<SendField, "kept" | "left_out" | "not_queued">;
+
+describe("a send that is queued", () => {
+  test("every field a send carries is decided for the queue, and its schema agrees", () => {
+    const [send] = sendMessageBodySchema.options;
+    expect(Object.keys(SEND_FIELD_WHEN_QUEUED).toSorted()).toEqual(
+      Object.keys(send.entries).toSorted(),
+    );
+    expect(Object.keys(queuedChatSendSchema.entries).toSorted()).toEqual(
+      Object.entries(SEND_FIELD_WHEN_QUEUED)
+        .flatMap(([field, use]) => (use === "kept" ? [field] : []))
+        .toSorted(),
     );
   });
 });

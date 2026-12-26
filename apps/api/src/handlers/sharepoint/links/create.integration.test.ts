@@ -31,6 +31,7 @@ import {
   SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE,
   type SharepointAccessPolicy,
 } from "@stll/api-contract/sharepoint-access";
+import { pushEach } from "@stll/collections";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -48,8 +49,9 @@ import {
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import createSharepointLink from "@/api/handlers/sharepoint/links/create";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
-import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
@@ -73,6 +75,14 @@ import {
   importSharepointDocument,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
+import {
+  finishSharepointWrite,
+  holdSharepointWriteHandoff,
+  replayedWrite,
+  startedWrite,
+  type WriteRunAuditEvent,
+  writeRunIdsOf,
+} from "@/api/tests/helpers/sharepoint-write-run";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -98,13 +108,29 @@ const SOURCE_TAGS = { eTag: '"{5D1E},1"', cTag: '"c:{5D1E},1"' } as const;
 const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
 
 let graph: FakeGraph;
-let events: AuditEvent[];
+let events: WriteRunAuditEvent[];
 const documents: SafeId<"entity">[] = [];
 
 const recordAuditEvent: AuditRecorder = async (_tx, event) => {
   events.push(...(Array.isArray(event) ? event : [event]));
   await Promise.resolve();
 };
+
+const heldHandoff = holdSharepointWriteHandoff();
+
+/** Ends a started write as member A1's worker does. */
+const finish = async (started: Parameters<typeof finishSharepointWrite>[0]) =>
+  await finishSharepointWrite(started, {
+    owner: {
+      testDb,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+    },
+    onAudit: (recorded) => {
+      pushEach(events, recorded);
+    },
+  });
 
 const operations = () =>
   events.map(({ metadata }) => metadata?.operation).filter(Boolean);
@@ -214,6 +240,28 @@ const INTO_FOLDER_AS_FILE_NAME: CreateBody = {
   fileName: FILE_NAME,
 };
 
+/** A save by member A1. */
+const callAsA1 = (entityId: SafeId<"entity">, body: CreateBody) => ({
+  workspaceId: ids.wsA1,
+  session: { activeOrganizationId: ids.orgA },
+  user: { id: ids.userA1 },
+  safeDb: executeRowsSafeDb(
+    createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+  ),
+  scopedDb: executeRowsScopedDb(
+    createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+  ),
+  audit: recordAuditEvent,
+  getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
+    await Promise.resolve(
+      workspaceId === ids.wsA1
+        ? { id: workspaceId, status: "active" as const }
+        : null,
+    ),
+  params: { workspaceId: ids.wsA1, entityId },
+  body,
+});
+
 const create = async (
   entityId: SafeId<"entity">,
   body = INTO_FOLDER_AS_FILE_NAME,
@@ -222,29 +270,12 @@ const create = async (
   await withOutboundTestFetch(
     fetch,
     async () =>
-      await createSharepointLink.handler(
-        createTestHandlerContext<
-          Parameters<typeof createSharepointLink.handler>[0]
-        >({
-          workspaceId: ids.wsA1,
-          session: { activeOrganizationId: ids.orgA },
-          user: { id: ids.userA1 },
-          safeDb: executeRowsSafeDb(
-            createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-          ),
-          scopedDb: executeRowsScopedDb(
-            createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-          ),
-          audit: recordAuditEvent,
-          getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
-            await Promise.resolve(
-              workspaceId === ids.wsA1
-                ? { id: workspaceId, status: "active" as const }
-                : null,
-            ),
-          params: { workspaceId: ids.wsA1, entityId },
-          body,
-        }),
+      await finish(
+        await createSharepointLink.handler(
+          createTestHandlerContext<
+            Parameters<typeof createSharepointLink.handler>[0]
+          >(callAsA1(entityId, body)),
+        ),
       ),
   );
 
@@ -318,6 +349,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  heldHandoff.mockRestore();
   await testDb
     .delete(sharepointFileLinks)
     .where(eq(sharepointFileLinks.organizationId, ids.orgA));
@@ -337,7 +369,38 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+/** Starts a save as one submission; its worker is not run. */
+const startCreate = async (
+  entityId: SafeId<"entity">,
+  idempotencyKey: string,
+) =>
+  await createSharepointLink.handler(
+    createTestHandlerContext<
+      Parameters<typeof createSharepointLink.handler>[0]
+    >({
+      ...callAsA1(entityId, INTO_FOLDER_AS_FILE_NAME),
+      request: new Request("https://example.test/links", {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+      }),
+      route:
+        "/v1/sharepoint/links/:workspaceId/:entityId" satisfies ApiRoutePath,
+    }),
+  );
+
 describe("saving a document as a new SharePoint file", () => {
+  test("one submission sent twice starts one run", async () => {
+    const entityId = await seedUnlinkedDocument();
+    await grantWrite();
+    const key = Bun.randomUUIDv7();
+
+    const first = startedWrite(await startCreate(entityId, key));
+    expect(await replayedWrite(await startCreate(entityId, key))).toEqual(
+      first,
+    );
+    expect(await writeRunIdsOf({ testDb }, entityId)).toEqual([first.run.id]);
+  });
+
   test("the current version becomes a new file in the folder, and the document is kept up to date with it by the caller", async () => {
     const entityId = await seedUnlinkedDocument();
     await grantWrite();

@@ -29,6 +29,7 @@ export const NON_PLUGIN_MODULES: ReadonlySet<string> = new Set([
   "budget-ledger.ts",
   "case-law-replay-imports.ts",
   "case-law-replay-writer-registry.ts",
+  "css-capitals.ts",
   "database-access.ts",
   "disabled-control-needs-reason.logic.ts",
   "api-client-chain.ts",

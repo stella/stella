@@ -430,13 +430,15 @@ test("a member's own computer summarizes the results without a cloud model", asy
   );
   const title = await testing.screen.findByText("What the letters say");
   expect(summaryRequestBodies).toHaveLength(1);
-  // A chat about them runs on the computer too; Ask AI offers no such choice.
+  // A chat about them runs on the computer too, and so does Ask AI.
   expect(
     title
       .closest('[data-slot="search-summary"]')
       ?.textContent.includes(messages.search.continueInChat),
   ).toBe(true);
-  expect(testing.screen.queryByText(messages.common.askAI)).toBeNull();
+  expect(
+    testing.screen.queryAllByText(messages.common.askAI).length,
+  ).toBeGreaterThan(0);
 });
 
 test("a member whose AI nothing can run is offered no summary", async () => {

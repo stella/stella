@@ -25,9 +25,12 @@ type Line = { bold?: string | undefined; plain?: string | undefined };
 const parse = async (pages: readonly (readonly Line[])[]) => {
   const pdf = new PdfFixture();
   for (const lines of pages) {
-    const page = pdf.addPage({ size: "a4" });
+    // The parser draws the whole page to read what it shows: as wide as A4,
+    // and only as high as its lines.
+    const height = 90 + lines.length * 14;
+    const page = pdf.addPage({ width: 595, height });
     for (const [index, { bold, plain }] of lines.entries()) {
-      const y = 780 - index * 14;
+      const y = height - 62 - index * 14;
       if (bold !== undefined) {
         page.drawText(bold, { x: 72, y, size: 10, font: "Helvetica-Bold" });
       }
@@ -118,6 +121,23 @@ describe("a page's running header", () => {
           );
         },
       ),
+      {
+        // Every run draws each of its pages twice to read what they show, so
+        // the turns that matter are named and fewer are drawn at random.
+        numRuns: 40,
+        examples: [
+          // Lines 0 to 1, 2 to 5 and 6 to 8 are the three paragraphs.
+          [[0, 2, 1], [0], " "],
+          [[0, 2, 1], [1], " "],
+          [[0, 2, 1], [2], "   "],
+          [[0, 2, 1], [3], "   "],
+          [[0, 2, 1], [5], " "],
+          [[0, 2, 1], [8], " "],
+          // Pages of one line, and a turn in every paragraph.
+          [[0, 2, 1], [3, 4, 5, 6], " "],
+          [[0, 2, 1], [1, 4, 7], "   "],
+        ],
+      },
     );
   });
 

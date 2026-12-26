@@ -246,6 +246,13 @@
         "withdrawn": "Non più necessario: l’agente è andato avanti senza questo passaggio."
       },
       "sessionNotResumed": "L’agente di programmazione sul tuo computer non è riuscito a riprendere da dove si era fermato, quindi è ripartito dai messaggi di questa chat.",
+      "stateLimitUntil": "Limite raggiunto fino alle {time}",
+      "stateNeedsLogin": "Accesso necessario",
+      "stateNotInstalled": "Non installato",
+      "stateOffline": "Computer non connesso",
+      "stateOrganizationOff": "Disattivato dalla tua organizzazione",
+      "stateUnavailable": "Non disponibile al momento",
+      "stateUnsupported": "Questa versione non è supportata",
       "status": {
         "failed": "Non riuscito",
         "interrupted": "Interrotto",
@@ -345,6 +352,14 @@
       "finished": "Completato",
       "needsYou": "In attesa di te",
       "openHint": "Apre la conversazione"
+    },
+    "runOn": {
+      "checkFailed": "Non è stato possibile controllare il tuo computer",
+      "chipLabel": "Esegui su: {place}",
+      "cloud": "Cloud",
+      "localPlace": "Il tuo computer, {harness}",
+      "startedInCloud": "Questa nuova chat è stata avviata nel cloud perché {harness} sul tuo computer non è disponibile ({state})",
+      "startedInCloudCheckFailed": "Questa nuova chat è stata avviata nel cloud perché non è stato possibile controllare il tuo computer"
     },
     "runsLoadFailed": "Non è stato possibile verificare quali conversazioni sono in attesa di te.",
     "scanDocument": "Scansiona un documento",
@@ -468,6 +483,7 @@
       "compare_versions": "Confronto delle versioni",
       "configure_template_fields": "Configura i campi del modello",
       "connect_connector": "Richiesta di connessione di un connettore",
+      "copy_documents_to_folder": "Copia dei file originali",
       "counterparty_check": "Verifica della controparte",
       "create-document": "Preparazione del documento",
       "create_matter_document": "Creazione del documento",

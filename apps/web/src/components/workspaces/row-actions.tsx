@@ -1033,7 +1033,13 @@ export const RowActions = ({
       stellaToast.update(toastId, {
         title: t("common.duplicated"),
         ...(failedCount > 0
-          ? { description: t("errors.actionFailed"), type: "warning" }
+          ? {
+              description: userErrorFromThrown(
+                firstFailure,
+                t("errors.actionFailed"),
+              ),
+              type: "warning",
+            }
           : { type: "success" }),
       });
 

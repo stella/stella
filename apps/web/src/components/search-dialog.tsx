@@ -60,7 +60,6 @@ import { contentDir } from "@stll/ui/use-content-dir";
 import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
-import { pinnedToCloud } from "@/components/chat/chat-send-gate";
 import { CompanyRegistryPreview } from "@/components/company-registry-preview";
 import {
   isLegalCitationSearch,
@@ -155,6 +154,7 @@ import {
 } from "@/components/use-open-search-hit";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
+import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { startNewThreadCommandHandoff } from "@/features/chat/lib/start-new-thread-command-handoff";
 import { invalidateGroupedChatThreads } from "@/features/chat/queries";
 import { useCommandActions } from "@/features/command-palette/hooks/use-command-actions";
@@ -174,7 +174,10 @@ import { api } from "@/lib/api";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { defaultCaseLawCountryForLocale } from "@/lib/case-law-route";
-import { getChatSendMode } from "@/lib/chat-anonymized-store";
+import {
+  getChatSendMode,
+  getDefaultChatSendMode,
+} from "@/lib/chat-anonymized-store";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
@@ -891,7 +894,9 @@ export const SearchDialog = ({
   const [caseLawExpansion, setCaseLawExpansion] =
     useState<CaseLawExpansion | null>(null);
   const [supplementalPreview, setSupplementalPreview] =
-    useState<SupplementalPreview>({ type: "internal" });
+    useState<SupplementalPreview>({
+      type: "internal",
+    });
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
   const [highlightedHitId, setHighlightedHitId] = useState<string | null>(null);
   const [previewEnabled, setPreviewEnabled] = useState(true);
@@ -1281,10 +1286,11 @@ export const SearchDialog = ({
   // "Ask about these results" chat (POST /search/summary/chat) both
   // require chat:create; hide the AI summary control for roles that
   // lack it instead of surfacing a 403 on click.
-  // Ask AI sends at once and offers no Run on choice; a chat opened about the
-  // summary is a thread whose composer does.
-  const { chat: chatCapability, cloudChat: askCapability } =
-    useActionCapabilities({ capability: "cloudChat" }).capabilities;
+  // Ask AI, like a chat opened about the summary, runs where the server starts
+  // a new chat: on the member's computer when no cloud model can answer.
+  const { chat: chatCapability } = useActionCapabilities({
+    capability: "chat",
+  }).capabilities;
   const canSummarizeSearch = usePermissions({ chat: ["create"] });
   const showSearchSummary = canShowSearchSummary({
     canSummarizeSearch,
@@ -1293,7 +1299,7 @@ export const SearchDialog = ({
 
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const canAskAI = canSummarizeSearch && askCapability.type === "available";
+  const canAskAI = canSummarizeSearch && chatCapability.type === "available";
 
   const { resolvedActions, executeAction, uploadRequest, closeUpload } =
     useCommandActions(open);
@@ -1351,6 +1357,7 @@ export const SearchDialog = ({
 
   const createSummaryChatMutation = useMutation({
     mutationFn: async (vars: CreateSearchSummaryChatVars) => {
+      await unsettledLastRunOn(searchRecentsScope.organizationId)?.();
       const response = await api.search.summary.chat.post({
         query: vars.query,
         title: vars.title,
@@ -1368,6 +1375,7 @@ export const SearchDialog = ({
         ...(vars.updatedFrom ? { updatedFrom: vars.updatedFrom } : {}),
         ...(vars.updatedTo ? { updatedTo: vars.updatedTo } : {}),
         ...(vars.limit !== undefined ? { limit: vars.limit } : {}),
+        sendMode: getDefaultChatSendMode(),
       });
 
       return unwrapApiResponse(response);
@@ -1396,14 +1404,14 @@ export const SearchDialog = ({
             allowMissingThread: true,
             getUserContext,
             getContextMatterIds: () => [],
-            // No composer here offers a Run on choice; the question runs on
-            // stella.
-            getRunTarget: pinnedToCloud().getRunTarget,
             getSendMode: () => getChatSendMode(threadRef),
           },
           files: [],
           html: toAskAIMessageHtml(queryText),
           queryClient,
+          // No composer here offers a Run on choice; the question runs
+          // where the server starts a new chat.
+          runTarget: undefined,
           threadRef,
         }),
       );
@@ -2710,10 +2718,7 @@ const SearchDialogFooter = ({
           <SearchFooterHint translationKey="search.hintOpen" />
         )}
         {canAskAI && mode === "browse" && scope !== "registries" && (
-          <CapabilityAction
-            action={{ capability: "cloudChat" }}
-            surface="control"
-          >
+          <CapabilityAction action={{ capability: "chat" }} surface="control">
             {(capabilityProps) => (
               <Button
                 aria-busy={isAskingAI || undefined}

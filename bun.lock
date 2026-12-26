@@ -70,7 +70,7 @@
         "@gdp-ts/core": "0.1.0",
         "@google/genai": "^3.12.0",
         "@jitl/quickjs-wasmfile-release-asyncify": "0.32.0",
-        "@modelcontextprotocol/server": "2.5.0",
+        "@modelcontextprotocol/server": "2.6.0",
         "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
         "@openrouter/sdk": "1.5.245",
         "@resvg/resvg-wasm": "2.6.2",
@@ -150,7 +150,7 @@
         "@stll/template-packs": "workspace:*",
         "@stll/text-normalize": "workspace:*",
         "@stll/text-search": "catalog:",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "@stll/transactional": "workspace:*",
         "@stll/transcript": "workspace:*",
         "@stll/user-agent": "workspace:*",
@@ -214,9 +214,9 @@
         "@anthropic-ai/sdk": "1.23.0",
         "@aws-sdk/client-bedrock-runtime": "^3.1194.0",
         "@electric-sql/pglite": "^0.6.3",
-        "@modelcontextprotocol/client": "2.5.0",
-        "@modelcontextprotocol/ext-apps": "^2.1.0",
-        "@playwright/test": "^1.66.0",
+        "@modelcontextprotocol/client": "2.6.0",
+        "@modelcontextprotocol/ext-apps": "^2.2.0",
+        "@playwright/test": "^1.66.1",
         "@standard-schema/spec": "^1.1.0",
         "@stll/api-client": "workspace:*",
         "@stll/playwright-tools": "workspace:*",
@@ -248,7 +248,7 @@
         "@stll/folio-core": "catalog:",
         "@stll/redis-config": "workspace:*",
         "@stll/runtime-mode": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
         "crossws": "^0.4.17",
         "ioredis": "~6.2.0",
@@ -290,7 +290,7 @@
         "@stll/locales": "workspace:*",
         "@stll/markdown-editor": "workspace:*",
         "@stll/text-normalize": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "@stll/transcript": "workspace:*",
         "@stll/ui": "workspace:*",
         "@tauri-apps/api": "~2.13.0",
@@ -301,7 +301,7 @@
       },
       "devDependencies": {
         "@happy-dom/global-registrator": "21.0.4",
-        "@playwright/test": "^1.66.0",
+        "@playwright/test": "^1.66.1",
         "@stll/agent-engine": "workspace:*",
         "@stll/property-testing": "workspace:*",
         "@stll/scripts": "workspace:*",
@@ -332,7 +332,7 @@
         "valibot": "catalog:",
       },
       "devDependencies": {
-        "@playwright/test": "^1.66.0",
+        "@playwright/test": "^1.66.1",
         "@stll/property-testing": "workspace:*",
         "@stll/typescript-config": "workspace:*",
         "@types/chrome": "0.3.10",
@@ -358,7 +358,7 @@
         "@stll/folio-react": "catalog:",
         "@stll/locales": "workspace:*",
         "@stll/portable-path": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "@stll/ui": "workspace:*",
         "@stll/workspace-ui": "workspace:*",
         "@tailwindcss/vite": "catalog:",
@@ -381,7 +381,7 @@
       },
       "devDependencies": {
         "@astrojs/check": "^0.9.12",
-        "@playwright/test": "^1.66.0",
+        "@playwright/test": "^1.66.1",
         "@stll/playwright-tools": "workspace:*",
         "@stll/property-testing": "workspace:*",
         "@stll/text-normalize": "workspace:*",
@@ -406,7 +406,7 @@
         "@stll/legal-ast": "workspace:*",
         "@stll/legal-atlas": "workspace:*",
         "@stll/scripts": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
         "drizzle-orm": "catalog:",
       },
@@ -516,7 +516,7 @@
         "@stll/fetch": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "@stll/ui": "workspace:*",
         "better-result": "catalog:",
         "mimetext": "^3.0.28",
@@ -526,7 +526,7 @@
         "valibot": "catalog:",
       },
       "devDependencies": {
-        "@playwright/test": "^1.66.0",
+        "@playwright/test": "^1.66.1",
         "@stll/typescript-config": "workspace:*",
         "@tailwindcss/cli": "4.3.5",
         "@types/office-js": "^1.0.618",
@@ -590,7 +590,7 @@
         "@sparticuz/chromium-min": "158.0.1",
         "@stll/api-contract": "workspace:*",
         "better-result": "catalog:",
-        "playwright-core": "1.66.0",
+        "playwright-core": "1.66.1",
         "valibot": "catalog:",
       },
       "devDependencies": {
@@ -609,8 +609,8 @@
         "@base-ui/react": "catalog:",
         "@better-auth/oauth-provider": "catalog:",
         "@hocuspocus/provider": "^4.11.0",
-        "@modelcontextprotocol/client": "2.5.0",
-        "@modelcontextprotocol/ext-apps": "^2.1.0",
+        "@modelcontextprotocol/client": "2.6.0",
+        "@modelcontextprotocol/ext-apps": "^2.2.0",
         "@silurus/ooxml": "catalog:",
         "@standard-schema/spec": "^1.1.0",
         "@stll/agent-input": "workspace:^",
@@ -667,7 +667,7 @@
         "@stll/start-runtime": "workspace:^",
         "@stll/template-conditions": "workspace:*",
         "@stll/text-normalize": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "@stll/transcript": "workspace:*",
         "@stll/ui": "workspace:*",
         "@stll/user-agent": "workspace:*",
@@ -741,7 +741,7 @@
         "@formatjs/icu-messageformat-parser": "3.5.23",
         "@happy-dom/global-registrator": "21.0.4",
         "@mdn/browser-compat-data": "8.1.14",
-        "@playwright/test": "^1.66.0",
+        "@playwright/test": "^1.66.1",
         "@stll/playwright-tools": "workspace:*",
         "@stll/property-testing": "workspace:*",
         "@stll/render-probe": "workspace:*",
@@ -781,12 +781,13 @@
         "@stll/api-contract": "workspace:*",
         "@stll/browser-page": "workspace:*",
         "@stll/collections": "workspace:*",
+        "@stll/concurrency": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",
         "@stll/portable-path": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/skills": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "@tanstack/ai": "catalog:",
         "@tanstack/ai-codex": "catalog:",
         "@tanstack/ai-persistence": "catalog:",
@@ -805,13 +806,13 @@
     },
     "packages/agent-input": {
       "name": "@stll/agent-input",
-      "version": "0.7.4",
+      "version": "0.8.0",
       "dependencies": {
         "@stll/country-codes": "workspace:^",
         "@stll/fuzzy-search": "catalog:",
         "@stll/template-conditions": "workspace:^",
         "@stll/text-normalize": "workspace:^",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
       },
       "devDependencies": {
@@ -893,7 +894,7 @@
         "@stll/money": "workspace:*",
         "@stll/template-conditions": "workspace:*",
         "@stll/text-normalize": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "@stll/uuid-codec": "workspace:*",
         "@tanstack/ai": "catalog:",
         "@valibot/to-json-schema": "^1.8.1",
@@ -910,7 +911,7 @@
     },
     "packages/auth-model": {
       "name": "@stll/auth-model",
-      "version": "0.14.1",
+      "version": "0.14.2",
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
         "better-auth": "catalog:",
@@ -954,13 +955,13 @@
     },
     "packages/business-registries": {
       "name": "@stll/business-registries",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/country-codes": "workspace:*",
         "@stll/fetch": "workspace:*",
         "@stll/html": "workspace:*",
-        "@stll/stdnum": "^2.3.2",
+        "@stll/stdnum": "^2.3.5",
         "@stll/text-normalize": "workspace:*",
         "better-result": "catalog:",
         "saxes": "catalog:",
@@ -976,7 +977,7 @@
     },
     "packages/calculations": {
       "name": "@stll/calculations",
-      "version": "0.1.8",
+      "version": "0.1.9",
       "dependencies": {
         "@stll/money": "workspace:^",
         "better-result": "catalog:",
@@ -1005,7 +1006,7 @@
         "@stll/sha256": "workspace:*",
         "@stll/skills": "workspace:*",
         "@stll/text-normalize": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
         "hyparquet": "^1.35.2",
         "valibot": "catalog:",
@@ -1032,7 +1033,7 @@
         "@stll/legal-atlas": "workspace:*",
         "@stll/mojibake": "workspace:*",
         "@stll/sha256": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
         "entities": "^9.0.0",
         "slimdom": "^4.3.5",
@@ -1060,7 +1061,7 @@
         "@stll/pdf-engine": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
         "entities": "^9.0.0",
         "slimdom": "^4.3.5",
@@ -1094,7 +1095,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.73",
+      "version": "0.7.0",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1106,7 +1107,7 @@
         "linkify-it": "6.1.2",
         "tldts": "7.6.10",
         "valibot": "catalog:",
-        "zod": "^4.6.6",
+        "zod": "^4.6.7",
       },
       "devDependencies": {
         "@anomaly/tear": "catalog:",
@@ -1148,7 +1149,7 @@
         "@stll/collections": "workspace:*",
         "@stll/legal-ast": "workspace:*",
         "@stll/locales": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
       },
       "devDependencies": {
@@ -1160,12 +1161,12 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.21.0",
+      "version": "9.22.0",
       "bin": {
         "stella": "./dist/cli.js",
       },
       "dependencies": {
-        "@modelcontextprotocol/client": "2.5.0",
+        "@modelcontextprotocol/client": "2.6.0",
         "@stll/agent-input": "workspace:^",
         "@stll/stable-stringify": "workspace:^",
         "@stricli/core": "^1.3.0",
@@ -1250,7 +1251,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/concurrency": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
       },
       "devDependencies": {
@@ -1264,7 +1265,7 @@
       "name": "@stll/deadlines",
       "version": "0.0.0",
       "dependencies": {
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
       },
       "devDependencies": {
@@ -1536,7 +1537,7 @@
         "@stll/locales": "workspace:*",
         "@stll/sha256": "workspace:^",
         "@stll/text-normalize": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
         "valibot": "catalog:",
       },
@@ -1600,7 +1601,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@base-ui/react": "catalog:",
-        "@modelcontextprotocol/ext-apps": "^2.1.0",
+        "@modelcontextprotocol/ext-apps": "^2.2.0",
         "@stll/agent-input": "workspace:*",
         "@stll/api-contract": "workspace:*",
         "@stll/collation": "workspace:*",
@@ -1612,7 +1613,7 @@
         "@stll/locales": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "@stll/ui": "workspace:*",
         "@tanstack/charts": "catalog:",
         "better-result": "catalog:",
@@ -1645,7 +1646,7 @@
     },
     "packages/mcp-kit": {
       "name": "@stll/mcp-kit",
-      "version": "0.2.10",
+      "version": "0.2.11",
       "dependencies": {
         "@stll/agent-input": "workspace:^",
         "better-result": "catalog:",
@@ -1674,7 +1675,7 @@
     },
     "packages/money": {
       "name": "@stll/money",
-      "version": "0.5.2",
+      "version": "0.6.0",
       "dependencies": {
         "better-result": "catalog:",
       },
@@ -1744,7 +1745,7 @@
       "name": "@stll/playwright-tools",
       "version": "0.0.0",
       "devDependencies": {
-        "@playwright/test": "^1.66.0",
+        "@playwright/test": "^1.66.1",
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
       },
@@ -1809,7 +1810,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/errors": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
         "valibot": "catalog:",
       },
@@ -1823,7 +1824,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
-        "@stll/stdnum": "^2.3.2",
+        "@stll/stdnum": "^2.3.5",
         "better-result": "catalog:",
       },
       "devDependencies": {
@@ -1868,7 +1869,7 @@
         "@stll/fuzzy-search": "catalog:",
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
         "saxes": "catalog:",
       },
@@ -1911,7 +1912,7 @@
         "@stll/portable-path": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
         "oxc-parser": "catalog:",
         "oxc-transform-react": "catalog:",
@@ -1957,7 +1958,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/docx-core": "catalog:",
-        "@stll/time": "0.5.2",
+        "@stll/time": "0.5.3",
         "better-result": "catalog:",
       },
       "devDependencies": {
@@ -2121,7 +2122,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.133.0",
+      "version": "0.134.0",
       "dependencies": {
         "better-result": "catalog:",
         "lucide-react": "catalog:",
@@ -2134,7 +2135,7 @@
         "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "^3.2.3",
         "@base-ui/react": "catalog:",
         "@happy-dom/global-registrator": "21.0.4",
-        "@playwright/test": "^1.66.0",
+        "@playwright/test": "^1.66.1",
         "@stll/playwright-tools": "workspace:*",
         "@stll/property-testing": "workspace:*",
         "@stll/typescript-config": "workspace:*",
@@ -2215,7 +2216,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.28.1",
+      "version": "0.29.0",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",
@@ -2377,8 +2378,8 @@
     "@oxlint/plugins": "1.98.0",
     "@shadcn/lint": "0.2.5",
     "@silurus/ooxml": "0.91.2",
-    "@stll/aho-corasick": "2.0.4",
-    "@stll/aho-corasick-wasm": "2.0.4",
+    "@stll/aho-corasick": "2.1.1",
+    "@stll/aho-corasick-wasm": "2.1.1",
     "@stll/anonymize": "4.1.0",
     "@stll/anonymize-data": "0.0.10",
     "@stll/anonymize-wasm": "4.1.0",
@@ -2387,10 +2388,10 @@
     "@stll/folio-core": "0.101.0",
     "@stll/folio-fonts": "0.3.1",
     "@stll/folio-react": "0.51.0",
-    "@stll/fuzzy-search": "1.4.4",
-    "@stll/regex-set": "1.1.3",
-    "@stll/regex-set-wasm": "1.1.3",
-    "@stll/text-search": "2.0.2",
+    "@stll/fuzzy-search": "1.4.5",
+    "@stll/regex-set": "1.1.4",
+    "@stll/regex-set-wasm": "1.1.4",
+    "@stll/text-search": "2.0.3",
     "@tailwindcss/postcss": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/ai": "1.15.0",
@@ -3227,13 +3228,13 @@
 
     "@mistralai/mistralai": ["@mistralai/mistralai@2.2.0", "", { "dependencies": { "ws": "^8.18.0", "zod": "^3.25.0 || ^4.0.0", "zod-to-json-schema": "^3.25.0" } }, "sha512-JQUGIXjFWnw/J9LpTSf/ZXwVW3Sh8FBAcfTo5QvAHqkl4CfSiIwnjRJhMoAFcP6ncCe84YPU1ncDGX+p3OXnfg=="],
 
-    "@modelcontextprotocol/client": ["@modelcontextprotocol/client@2.5.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.5.0", "@opentelemetry/api": "~1.9.0", "cross-spawn": "^7.0.5", "eventsource": "^3.0.2", "eventsource-parser": "^3.0.8", "jose": "^6.1.3", "pkce-challenge": "^5.0.0", "zod": "^4.2.0" } }, "sha512-timRBD/kfCcYsLoo8IVonaNJmMx5HHBe74gpdCqShZwykkW9XyhUXbvO6M6Fq1KYrs3bOnJ8VKw36hji8lSscQ=="],
+    "@modelcontextprotocol/client": ["@modelcontextprotocol/client@2.6.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.6.0", "@opentelemetry/api": "~1.9.0", "cross-spawn": "^7.0.5", "eventsource": "^3.0.2", "eventsource-parser": "^3.0.8", "jose": "^6.1.3", "pkce-challenge": "^5.0.0", "zod": "^4.2.0" } }, "sha512-I7lOxh0EitQQ8NkzuA7uQ5iF2adnJerxi0TVoLm5ARl7SnlrzpxeO6oH5QjedITWgndGT/j1gJJeUDLbqPOY3A=="],
 
-    "@modelcontextprotocol/core": ["@modelcontextprotocol/core@2.5.0", "", { "dependencies": { "zod": "^4.2.0" } }, "sha512-rnEcZtyZm/TLb0jmeeHpq4vRGFqUWjwx/6Jrlp3Bd41xAIDD6V27h8E+551bI6NjRIBybN74dUA5rWdKlKeD4A=="],
+    "@modelcontextprotocol/core": ["@modelcontextprotocol/core@2.6.0", "", { "dependencies": { "zod": "^4.2.0" } }, "sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA=="],
 
-    "@modelcontextprotocol/ext-apps": ["@modelcontextprotocol/ext-apps@2.1.0", "", { "dependencies": { "@standard-schema/spec": "^1.1.0" }, "peerDependencies": { "@modelcontextprotocol/client": "^2.0.0", "@modelcontextprotocol/core": "^2.0.0", "@modelcontextprotocol/server": "^2.0.0", "react": "^17.0.0 || ^18.0.0 || ^19.0.0", "react-dom": "^17.0.0 || ^18.0.0 || ^19.0.0", "zod": "^4.2.0" }, "optionalPeers": ["@modelcontextprotocol/server", "react", "react-dom"] }, "sha512-clOFd1i/9GfSacMDrmLZDWcFnQpIgUutCqwOx14j5dWq/UpaeIPrctHfG3rDBpSsuB6+1X0oszMG1/0Sc0GccA=="],
+    "@modelcontextprotocol/ext-apps": ["@modelcontextprotocol/ext-apps@2.2.0", "", { "dependencies": { "@standard-schema/spec": "^1.1.0" }, "peerDependencies": { "@modelcontextprotocol/client": "^2.0.0", "@modelcontextprotocol/core": "^2.0.0", "@modelcontextprotocol/server": "^2.0.0", "react": "^17.0.0 || ^18.0.0 || ^19.0.0", "react-dom": "^17.0.0 || ^18.0.0 || ^19.0.0", "zod": "^4.2.0" }, "optionalPeers": ["@modelcontextprotocol/server", "react", "react-dom"] }, "sha512-7xYXgH9Zwk0pvHevUeeR6d7lOp4Ni3zE5HkyGLEA4dIQU9rVsscKlQQ3+qWSPx9rt2kH+xNJ64KllRUMf0epjQ=="],
 
-    "@modelcontextprotocol/server": ["@modelcontextprotocol/server@2.5.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.5.0", "@opentelemetry/api": "~1.9.0", "zod": "^4.2.0" } }, "sha512-+dFfxiExDbgLF9rvHgEHbgXUwtl2aGjHNcnPZpnlakm8CSqGj6a47tOJhHAvyk2dwiwZurvtszEtmfrfn3iI5g=="],
+    "@modelcontextprotocol/server": ["@modelcontextprotocol/server@2.6.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.6.0", "@opentelemetry/api": "~1.9.0", "zod": "^4.2.0" } }, "sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg=="],
 
     "@msgpackr-extract/msgpackr-extract-darwin-arm64": ["@msgpackr-extract/msgpackr-extract-darwin-arm64@3.0.6", "", { "os": "darwin", "cpu": "arm64" }, "sha512-ugMD1XQPQ0usC3F1frfZzZsNs9uf9Xyxe86GO078Mg0dVY+FQA8TlPL8P5EQwavZs0dUe2LjWJnt4TyQl3pUvw=="],
 
@@ -3461,7 +3462,7 @@
 
     "@peculiar/utils": ["@peculiar/utils@4.1.0", "", {}, "sha512-y2oDqAwp+VPZMUYFGFFMYlXM8xinwb7ehb69+2EhbEL+n7KsykCQX5F0u3/B+BFHxCkwTyft3T1id0ugyzNHVQ=="],
 
-    "@playwright/test": ["@playwright/test@1.66.0", "", { "dependencies": { "playwright": "1.66.0" }, "bin": { "playwright": "cli.js" } }, "sha512-P+EWb/ZNUIcVi5ohPAEZaNk1udV7Q+aW+AuQ4P2QKKOrU90AGjBL4TV0zZKNTON7KkEX6i7OQJisgwIqfozbAw=="],
+    "@playwright/test": ["@playwright/test@1.66.1", "", { "dependencies": { "playwright": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA=="],
 
     "@pnpm/deps.graph-sequencer": ["@pnpm/deps.graph-sequencer@1100.0.1", "", {}, "sha512-pOr5+q1fLYKwFN3LAJuGZEnfXDcQ73zqgDHMtGy+K+uIoUqyY+6MeDCWFwfu+4EFuq76I5EPFofoNAI+Bmmq4A=="],
 
@@ -3701,21 +3702,21 @@
 
     "@stll/agent-input": ["@stll/agent-input@workspace:packages/agent-input"],
 
-    "@stll/aho-corasick": ["@stll/aho-corasick@2.0.4", "", { "optionalDependencies": { "@stll/aho-corasick-darwin-arm64": "2.0.4", "@stll/aho-corasick-darwin-x64": "2.0.4", "@stll/aho-corasick-linux-arm64-gnu": "2.0.4", "@stll/aho-corasick-linux-x64-gnu": "2.0.4", "@stll/aho-corasick-wasm32-wasi": "2.0.4", "@stll/aho-corasick-win32-x64-msvc": "2.0.4" } }, "sha512-l19gYmcbd78Eu453kdWis3f6AoCscUhMUmloDPYulC20Y7htgrZnLtc78TC84yHMxi8YR66EE5YcTAyZtghv/A=="],
+    "@stll/aho-corasick": ["@stll/aho-corasick@2.1.1", "", { "optionalDependencies": { "@stll/aho-corasick-darwin-arm64": "2.1.1", "@stll/aho-corasick-darwin-x64": "2.1.1", "@stll/aho-corasick-linux-arm64-gnu": "2.1.1", "@stll/aho-corasick-linux-x64-gnu": "2.1.1", "@stll/aho-corasick-wasm32-wasi": "2.1.1", "@stll/aho-corasick-win32-x64-msvc": "2.1.1" } }, "sha512-M1Dk6kzNuhT6U/aoKCgee7o+3Tq7f3+L6uu9PejfcBYQ1jrjInHr/3aOzejl875MJoQtkco2WfbzvIFjSAuphg=="],
 
-    "@stll/aho-corasick-darwin-arm64": ["@stll/aho-corasick-darwin-arm64@2.0.4", "", { "os": "darwin", "cpu": "arm64" }, "sha512-wACswy1hf3aN6waSH/6iy1kVwx0tpshMvTo/kVl5V0ffwtpDnZEXh2EQj7ejs/Va2e5USZJo6PDlNLDw/uo9PA=="],
+    "@stll/aho-corasick-darwin-arm64": ["@stll/aho-corasick-darwin-arm64@2.1.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-VEZOc41NCwQSA7w2CY69EFQTaIhgrXNvuLGFOY8rIWkeOpRyPalPYy72z6ulsAAxFGz6gq5sqEZ+eHMnXoPM9A=="],
 
-    "@stll/aho-corasick-darwin-x64": ["@stll/aho-corasick-darwin-x64@2.0.4", "", { "os": "darwin", "cpu": "x64" }, "sha512-2oIkbXxs/sKFTvM9IlXPOFwL2VtZb+kY1/fD8XiHwR3wrqB56ryIqHcmIxZCU3mZiLvs/1OEBtsCFIB+03RJgA=="],
+    "@stll/aho-corasick-darwin-x64": ["@stll/aho-corasick-darwin-x64@2.1.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-Z6octanthOYM3C00hdtSTU1dKNJd4tp/Fr+z5YIReB/Jb7lZmRWr03iz0vLV+dA1FNCsWTjIxBz1Pba1D/X6UA=="],
 
-    "@stll/aho-corasick-linux-arm64-gnu": ["@stll/aho-corasick-linux-arm64-gnu@2.0.4", "", { "os": "linux", "cpu": "arm64" }, "sha512-AFPCpthhvY4yA7pCWaDgsbXYl8WxPIcnlwj9M4a/sOvBM3Uk4/eENKzoUpK0TQ3Mp1g8Q7r/fao6ZLu1M4dWzw=="],
+    "@stll/aho-corasick-linux-arm64-gnu": ["@stll/aho-corasick-linux-arm64-gnu@2.1.1", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-ind777J36bLOp2GMbugOjBhiCJUsd4yatZVWb0lVhjqTujbABoNsZXyIyuTdxnR80tUt65DuqUaaO47ay661qg=="],
 
-    "@stll/aho-corasick-linux-x64-gnu": ["@stll/aho-corasick-linux-x64-gnu@2.0.4", "", { "os": "linux", "cpu": "x64" }, "sha512-tw/KIw5QbD+KRXtE5Qlf7fwQwhVsjcTm51KBa7nCOd3bwPKt1d1lpkMx+bJzIFKwMUDnuN+lY5eKtro6oumj7Q=="],
+    "@stll/aho-corasick-linux-x64-gnu": ["@stll/aho-corasick-linux-x64-gnu@2.1.1", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-JskB7Oojv3s4N36Y3qHZhOPFbbO/TYHGEXEMM6euMvxeyg/mT5K4F2l/aNZpS6l1hLsumPiCqArlpmVv3CV9MQ=="],
 
-    "@stll/aho-corasick-wasm": ["@stll/aho-corasick-wasm@2.0.4", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.6", "@emnapi/runtime": "2.0.0-beta.6", "@napi-rs/wasm-runtime": "1.3.0" }, "peerDependencies": { "vite": ">=5 <10" }, "optionalPeers": ["vite"] }, "sha512-qRR1q2CrG3DiTEALy/9QKoXi7KYbRaal0rio8mFiPod5ADyHP+RF3E9uj1doP1074NtkMVkZjtcFrUyFh4J5Vg=="],
+    "@stll/aho-corasick-wasm": ["@stll/aho-corasick-wasm@2.1.1", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.6", "@emnapi/runtime": "2.0.0-beta.6", "@napi-rs/wasm-runtime": "1.3.0" }, "peerDependencies": { "vite": ">=5 <10" }, "optionalPeers": ["vite"] }, "sha512-2ZcJG2jkRke8YbJPDh297mzrj3bzHIDlfGpFwVAkKWDXeWfIPMYVaBks3dTFyFV9oxjzJfKYfk7pQTqCfImovQ=="],
 
-    "@stll/aho-corasick-wasm32-wasi": ["@stll/aho-corasick-wasm32-wasi@2.0.4", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.6", "@emnapi/runtime": "2.0.0-beta.6", "@napi-rs/wasm-runtime": "1.3.0" }, "cpu": "none" }, "sha512-VXcz3HjXppg+YVDGgi4z/JSrhmTKeOkmOmNSFGUk5gQG3zFuF6Qfe5CjfkGX3K4hfnFgLOP0RI+6W/r7Mvhh0A=="],
+    "@stll/aho-corasick-wasm32-wasi": ["@stll/aho-corasick-wasm32-wasi@2.1.1", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.6", "@emnapi/runtime": "2.0.0-beta.6", "@napi-rs/wasm-runtime": "1.3.0" }, "cpu": "none" }, "sha512-0jDFg/z1VYA3gTgxmlrf2Bg1LJz651NseZHddiAmLqcZb3EP8q1hKM1VjBGGc7MTxM+Cmcqo3FVQrGzfH/mdYQ=="],
 
-    "@stll/aho-corasick-win32-x64-msvc": ["@stll/aho-corasick-win32-x64-msvc@2.0.4", "", { "os": "win32", "cpu": "x64" }, "sha512-CMxH66WeUeOEebEltJLtWTwKIR7Snvl/AwjCHW132fzjGmbSeaM+sCFzdZC4n1s01oPcORs5UhvCtFhPDdF0OQ=="],
+    "@stll/aho-corasick-win32-x64-msvc": ["@stll/aho-corasick-win32-x64-msvc@2.1.1", "", { "os": "win32", "cpu": "x64" }, "sha512-ChSme/V5lduXf5n+b39WYyaYYbvPQMXmkjHCQK/FV+0Lbz1ywjwZrN2x5h8Exa0VBdaucn6zxHI6UYEY1zJYfw=="],
 
     "@stll/ai-catalog": ["@stll/ai-catalog@workspace:packages/ai-catalog"],
 
@@ -3821,19 +3822,19 @@
 
     "@stll/folio-react": ["@stll/folio-react@0.51.0", "", { "dependencies": { "@base-ui/react": "1.9.0", "@stll/folio-core": "^0.101.0", "@stll/folio-fonts": "^0.3.1", "@types/react": "^19.3.3", "@types/react-dom": "^19.3.0", "better-result": "3.0.1" }, "peerDependencies": { "prosemirror-commands": "^1.7.1", "prosemirror-dropcursor": "^1.8.2", "prosemirror-gapcursor": "^1.4.1", "prosemirror-history": "^1.5.3", "prosemirror-keymap": "^1.2.3", "prosemirror-model": "^1.25.9", "prosemirror-state": "^1.4.4", "prosemirror-tables": "^1.8.5", "prosemirror-transform": "^1.12.0", "prosemirror-view": "^1.42.6", "react": "^19.2.0", "react-dom": "^19.2.0", "use-intl": ">=4.0.0" } }, "sha512-BvyLZNZ+MsgUDWAn9KIX7H56FTrh33Tzr27A9RUAM0h3CJyB2qRXlpS+tIoz+1ouCyWSMBKq8S9AfI8Wv5jX4w=="],
 
-    "@stll/fuzzy-search": ["@stll/fuzzy-search@1.4.4", "", { "optionalDependencies": { "@stll/fuzzy-search-darwin-arm64": "1.4.4", "@stll/fuzzy-search-darwin-x64": "1.4.4", "@stll/fuzzy-search-linux-arm64-gnu": "1.4.4", "@stll/fuzzy-search-linux-x64-gnu": "1.4.4", "@stll/fuzzy-search-wasm32-wasi": "1.4.4", "@stll/fuzzy-search-win32-x64-msvc": "1.4.4" } }, "sha512-BIY+YPxO0jvH3FVKzgpJsEhXhC6tPRP1Yrpf5FwrySDqGda3uBS2f0Bt2Veyr1IuURNSffMTKraXIRngjDonPw=="],
+    "@stll/fuzzy-search": ["@stll/fuzzy-search@1.4.5", "", { "optionalDependencies": { "@stll/fuzzy-search-darwin-arm64": "1.4.5", "@stll/fuzzy-search-darwin-x64": "1.4.5", "@stll/fuzzy-search-linux-arm64-gnu": "1.4.5", "@stll/fuzzy-search-linux-x64-gnu": "1.4.5", "@stll/fuzzy-search-wasm32-wasi": "1.4.5", "@stll/fuzzy-search-win32-x64-msvc": "1.4.5" } }, "sha512-8l2CBYlZ5sGUz8eRgOHZLBMTIwmngPuKR9NQjbGvHEmweUqWYTbZIZDI0NkkPYwAEorGjsknflniRoLiZY/UlA=="],
 
-    "@stll/fuzzy-search-darwin-arm64": ["@stll/fuzzy-search-darwin-arm64@1.4.4", "", { "os": "darwin", "cpu": "arm64" }, "sha512-OE4xbfwrBA1p0rjQO2bJVMAW9iPsFHhCgrFid0lGlPoea08GmpYoDh0uQFE/E6PIZBMeh4BQnvQXB+xOzwKfPA=="],
+    "@stll/fuzzy-search-darwin-arm64": ["@stll/fuzzy-search-darwin-arm64@1.4.5", "", { "os": "darwin", "cpu": "arm64" }, "sha512-nGZZkkqdR5qb2k9/pNzsWnT9D/5gcVKiX47b9SwFXEoBVZmfbvEGMk+yCfpahncqh4kkSkTIf6ogJUdVVH2hFQ=="],
 
-    "@stll/fuzzy-search-darwin-x64": ["@stll/fuzzy-search-darwin-x64@1.4.4", "", { "os": "darwin", "cpu": "x64" }, "sha512-z9bYXQJyshuXVVcllRRHc/s/qzqz0xQnW8/3QwXmrT5dUcSK1rpM04qImsfMAOZxCwmUzFhhkDTfdWJyQcJIVg=="],
+    "@stll/fuzzy-search-darwin-x64": ["@stll/fuzzy-search-darwin-x64@1.4.5", "", { "os": "darwin", "cpu": "x64" }, "sha512-zeJG6314R3Qm5gvJtP4Ec7k382+6DsWiTvekREZV4nvswImm1nguhheGok5of+WeM2JQndd57jjaBGqu0EQypQ=="],
 
-    "@stll/fuzzy-search-linux-arm64-gnu": ["@stll/fuzzy-search-linux-arm64-gnu@1.4.4", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-5N6ElBiBpKsXZRcbUK1PUvPsFy6vrqvT+pkAgNd142ytlga7uIMu6BYyca2Nd054yeyqLltmPkVTI4QNW7deMg=="],
+    "@stll/fuzzy-search-linux-arm64-gnu": ["@stll/fuzzy-search-linux-arm64-gnu@1.4.5", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-Shvuw6ElGwihgrjy1h6rM8t7PebNu8BIJ9gW2+rzcGicUGs5T3Z74t1gQAUZB9lM21MadqOFeqiZjIz8c2UOcA=="],
 
-    "@stll/fuzzy-search-linux-x64-gnu": ["@stll/fuzzy-search-linux-x64-gnu@1.4.4", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-dKVFXZQmhMmVp3MOQkNzpcKb4kwrc+PcWHzlhLLi9AUtkPhs/uAIYJBRbFGhOl7eyIbmMzNhihXKyI69dPM6yA=="],
+    "@stll/fuzzy-search-linux-x64-gnu": ["@stll/fuzzy-search-linux-x64-gnu@1.4.5", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-ccyrdUNhi7YwGJ59cETZMG56Aa1JI3KlOuaVg6Iv3lFCY3ImaEmY4VFvOtGP6XH/Z4UCqy/R6PZF5baAuxp4BQ=="],
 
-    "@stll/fuzzy-search-wasm32-wasi": ["@stll/fuzzy-search-wasm32-wasi@1.4.4", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.6", "@emnapi/runtime": "2.0.0-beta.6", "@napi-rs/wasm-runtime": "1.3.0" }, "cpu": "none" }, "sha512-0jBwJHw6DjMZlYTi+Jar/xv9WlaRXw65QeOn4Zfqux5+ps+5J5m9rCAF7x4rvpQNmIwFnOpwdLe7pEiWh1cUdg=="],
+    "@stll/fuzzy-search-wasm32-wasi": ["@stll/fuzzy-search-wasm32-wasi@1.4.5", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.6", "@emnapi/runtime": "2.0.0-beta.6", "@napi-rs/wasm-runtime": "1.3.0" }, "cpu": "none" }, "sha512-AUMaPF18PhazIwi4DQZqZybhXoWQNKQbXPmob5HINpsUmLC/h/T+IJ2SH25xn/Hg77hR3Vcxid5QUuU5XgmqEg=="],
 
-    "@stll/fuzzy-search-win32-x64-msvc": ["@stll/fuzzy-search-win32-x64-msvc@1.4.4", "", { "os": "win32", "cpu": "x64" }, "sha512-lNPCy0FnX9sYx7+7GT5rVKvln2Bv2xNhnw0W4uDn+PijbnbOQAVyPCUBhIV9vY/GcZB53QakwFZIZHSud7ZAng=="],
+    "@stll/fuzzy-search-win32-x64-msvc": ["@stll/fuzzy-search-win32-x64-msvc@1.4.5", "", { "os": "win32", "cpu": "x64" }, "sha512-lcnCIC/1YAli1s9rvs6w375v5dKzB17Xt4Mec8fPAwXOhKGclrS15lfxHeE8TGw1g+hHML1eh8pB7eZ7+nk49A=="],
 
     "@stll/heic-decoder": ["@stll/heic-decoder@workspace:packages/heic-decoder"],
 
@@ -3897,21 +3898,21 @@
 
     "@stll/redis-config": ["@stll/redis-config@workspace:packages/redis-config"],
 
-    "@stll/regex-set": ["@stll/regex-set@1.1.3", "", { "optionalDependencies": { "@stll/regex-set-darwin-arm64": "1.1.3", "@stll/regex-set-darwin-x64": "1.1.3", "@stll/regex-set-linux-arm64-gnu": "1.1.3", "@stll/regex-set-linux-x64-gnu": "1.1.3", "@stll/regex-set-wasm32-wasi": "1.1.3", "@stll/regex-set-win32-x64-msvc": "1.1.3" } }, "sha512-vk+slPYc1JJnfDFd+KtGMJwC9CdzFx2HdLTRiwn0AlCTavySAiGdw6vrcq4xhNbOL0JDJp1F9u6h8BV2FuHuww=="],
+    "@stll/regex-set": ["@stll/regex-set@1.1.4", "", { "optionalDependencies": { "@stll/regex-set-darwin-arm64": "1.1.4", "@stll/regex-set-darwin-x64": "1.1.4", "@stll/regex-set-linux-arm64-gnu": "1.1.4", "@stll/regex-set-linux-x64-gnu": "1.1.4", "@stll/regex-set-wasm32-wasi": "1.1.4", "@stll/regex-set-win32-x64-msvc": "1.1.4" } }, "sha512-JbtiqPE9XZRHfAC6dAcFdKixUmLKNkP1wvsIg0nblBrozsyHezzZFtotQsht0k0Ari0QtmMjXYyUyVdA8CpITw=="],
 
-    "@stll/regex-set-darwin-arm64": ["@stll/regex-set-darwin-arm64@1.1.3", "", { "os": "darwin", "cpu": "arm64" }, "sha512-0gDgReLe3ezc113NyipDaCpCcrYmb/k1YB7HHK61iElk+fhJRPyrzNADxDEfVCX6Z4ZGQBligw+50gQbVHwO1Q=="],
+    "@stll/regex-set-darwin-arm64": ["@stll/regex-set-darwin-arm64@1.1.4", "", { "os": "darwin", "cpu": "arm64" }, "sha512-bZDyxak+KadRXQN7nDonNP2xcRYiPgV8YRmfvbP8XluFr6XmHgUY7WYjVE4pPFvm0qeX0Cq8jqBkUUE5Ub82dA=="],
 
-    "@stll/regex-set-darwin-x64": ["@stll/regex-set-darwin-x64@1.1.3", "", { "os": "darwin", "cpu": "x64" }, "sha512-dXmTqMgLYolJD/VhLpROc7JK46onrLEiywjeGfp8S0AeehHJYHr5Lf4C7GieOQotMJZ+6+Y85CcTTwO2FvJ1qQ=="],
+    "@stll/regex-set-darwin-x64": ["@stll/regex-set-darwin-x64@1.1.4", "", { "os": "darwin", "cpu": "x64" }, "sha512-DpE0rW3AgHqoX+x12SlCWlats3wdCw4Azg/pXDV+iHr6KRRCfc3bjttZB+0jHz0YKZN7TYdF4AzmiTK3KVj8dQ=="],
 
-    "@stll/regex-set-linux-arm64-gnu": ["@stll/regex-set-linux-arm64-gnu@1.1.3", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-91Q/tGFvLYHNJA4ELKXMRWz/SH5+GMjzVxsfzXASj96kb2TnWQuvxErTT7B6nTHIrYpaemL6oY1POZws1Nq1YQ=="],
+    "@stll/regex-set-linux-arm64-gnu": ["@stll/regex-set-linux-arm64-gnu@1.1.4", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-vBas26ZJcwTw7pGlNy6OGv7bWfiitLe5YLR3BHNQWc5pl+X17kl5UXzFp8gl9+MZgxxYEZWiXBu9OLlJtIlfnA=="],
 
-    "@stll/regex-set-linux-x64-gnu": ["@stll/regex-set-linux-x64-gnu@1.1.3", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-D2zsD8hKzjvfcp66rxeM9V3jVQQ+jtTx2R2OIN4jj/VJlEY0BJ+fFkTvefaq6OQOy/WnrzSFqfyNUIUM4LRAXw=="],
+    "@stll/regex-set-linux-x64-gnu": ["@stll/regex-set-linux-x64-gnu@1.1.4", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-MpYISF1kRuSbZibas6PzFGTjwVDGtLGjtgFb0OosT0fiJoJjtN3L9dAnc/3y+ixPuEQfS+am4BeL/v80ololiA=="],
 
-    "@stll/regex-set-wasm": ["@stll/regex-set-wasm@1.1.3", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.6", "@emnapi/runtime": "2.0.0-beta.6", "@napi-rs/wasm-runtime": "1.3.0" }, "peerDependencies": { "vite": ">=5 <10" }, "optionalPeers": ["vite"] }, "sha512-VytWw+CY0hPNS9Nji9/kqP4j8s6stxBrcgMTKoGrBIauFRtzD/zcOl16rLQmoabXvXiSFOc5h4HzG8wy8wFHig=="],
+    "@stll/regex-set-wasm": ["@stll/regex-set-wasm@1.1.4", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.6", "@emnapi/runtime": "2.0.0-beta.6", "@napi-rs/wasm-runtime": "1.3.0" }, "peerDependencies": { "vite": ">=5 <10" }, "optionalPeers": ["vite"] }, "sha512-+fHmJxkAjzd3h84/0u6VyeBoL+D0FYwhkEiWrTdkr7loX2se1pTZHw+MAMHOTEUgBPHYNvX0I1nEbNcOa0d5lg=="],
 
-    "@stll/regex-set-wasm32-wasi": ["@stll/regex-set-wasm32-wasi@1.1.3", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.6", "@emnapi/runtime": "2.0.0-beta.6", "@napi-rs/wasm-runtime": "1.3.0" }, "cpu": "none" }, "sha512-xy/c9eMr6UU77gfnK60HBGOkLdixrLJ1NKmLZ3OHgfPczZLuSTQbJ2poJlxMhUNODRSX7fXNbxhrBm4ie/ID5w=="],
+    "@stll/regex-set-wasm32-wasi": ["@stll/regex-set-wasm32-wasi@1.1.4", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.6", "@emnapi/runtime": "2.0.0-beta.6", "@napi-rs/wasm-runtime": "1.3.0" }, "cpu": "none" }, "sha512-A1NBhbAs7UFLGc+XCfydctu/na3ImzMzTsU3SwB/2XKUUf7cYXWrN2oWhgt4o5PB6+xVuT7nLqX71dIcKcwKnw=="],
 
-    "@stll/regex-set-win32-x64-msvc": ["@stll/regex-set-win32-x64-msvc@1.1.3", "", { "os": "win32", "cpu": "x64" }, "sha512-EmhnCUVHnC48rtvHVZDxtMUn9vQ5bCAY6HJZKOtul73OFcuoJZHm+tbqWh6QwgdAUxR0+tgKYGY6b1Hft4sMBA=="],
+    "@stll/regex-set-win32-x64-msvc": ["@stll/regex-set-win32-x64-msvc@1.1.4", "", { "os": "win32", "cpu": "x64" }, "sha512-kRJZNPO6lYbhxfv6Uwh8i/QZtNsZaVCV2qwmlyqZCeQ1dyEVZ96Zuo426GldD1sFNFgB55wObquLklVfHm9jlQ=="],
 
     "@stll/registry-protocols": ["@stll/registry-protocols@workspace:packages/registry-protocols"],
 
@@ -3941,19 +3942,19 @@
 
     "@stll/start-runtime": ["@stll/start-runtime@workspace:packages/start-runtime"],
 
-    "@stll/stdnum": ["@stll/stdnum@2.3.2", "", { "optionalDependencies": { "@stll/stdnum-darwin-arm64": "2.3.2", "@stll/stdnum-darwin-x64": "2.3.2", "@stll/stdnum-linux-arm64-gnu": "2.3.2", "@stll/stdnum-linux-x64-gnu": "2.3.2", "@stll/stdnum-wasm": "2.3.2", "@stll/stdnum-win32-x64-msvc": "2.3.2" } }, "sha512-HnICsbwqTwbttzvEBwOPJQ2RCi9MzWrNwq7aZLDhRtt+Wo7EfTtStpnyJ3ZVY7Z2AyhA2ebnPQCo1hFQdVyftQ=="],
+    "@stll/stdnum": ["@stll/stdnum@2.3.5", "", { "optionalDependencies": { "@stll/stdnum-darwin-arm64": "2.3.5", "@stll/stdnum-darwin-x64": "2.3.5", "@stll/stdnum-linux-arm64-gnu": "2.3.5", "@stll/stdnum-linux-x64-gnu": "2.3.5", "@stll/stdnum-wasm": "2.3.5", "@stll/stdnum-win32-x64-msvc": "2.3.5" } }, "sha512-iCn+cwpkn36AAZhIcPG9RhpgaTNI7OTcckUG3dby72YbiKbAOngL5xywLSH/yDqHTp9Kq2LLGoW1mimNEAUF+g=="],
 
-    "@stll/stdnum-darwin-arm64": ["@stll/stdnum-darwin-arm64@2.3.2", "", { "os": "darwin", "cpu": "arm64" }, "sha512-28xqzzrFAHGcBPTArkU+sWWijWCt3o4R50qsSHA+cuoX/JXamBIGArRbGtAjuqDvRuWGBvtKZFPxC5YN2V+I/w=="],
+    "@stll/stdnum-darwin-arm64": ["@stll/stdnum-darwin-arm64@2.3.5", "", { "os": "darwin", "cpu": "arm64" }, "sha512-v2gb+74soGT+2DVDElOLw3zidKEHKobWlR9wGyMXCgxT6yRCgaUBBQluNVrJL9P/BHtw5GrLRU5OB8qK3NlM/Q=="],
 
-    "@stll/stdnum-darwin-x64": ["@stll/stdnum-darwin-x64@2.3.2", "", { "os": "darwin", "cpu": "x64" }, "sha512-zTzzQ0070M9wANXxSCTWp11XCRHurFUB+6zrcZ8G3VzYFiee+1wCYOR/NkZwrtXRZK5gxcOE51J4JM0mQtN74g=="],
+    "@stll/stdnum-darwin-x64": ["@stll/stdnum-darwin-x64@2.3.5", "", { "os": "darwin", "cpu": "x64" }, "sha512-GuKAgut6kB1feDhObEAuit95Ira9s0M91+3Z2IvzS+ivMNK5Fy5hFK5G+Laqyv47PGA5VbEeqUqb8ILGB6lByg=="],
 
-    "@stll/stdnum-linux-arm64-gnu": ["@stll/stdnum-linux-arm64-gnu@2.3.2", "", { "os": "linux", "cpu": "arm64" }, "sha512-XG0rEcLmu46+t6vXnJGYThVk6zJCSlH2GzYb9IpJl+xsquIdrFvztGcYZInmzMODMysUh9Bh110JL+1nb5ePig=="],
+    "@stll/stdnum-linux-arm64-gnu": ["@stll/stdnum-linux-arm64-gnu@2.3.5", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-WOc2D7uNBSf+FDTGLN47CIJ7nzejHdwXSfs1xqY0EI432h4PsGKCuvUbulMGZZ9pFPGP6JSMrkkIv9Xz4misbg=="],
 
-    "@stll/stdnum-linux-x64-gnu": ["@stll/stdnum-linux-x64-gnu@2.3.2", "", { "os": "linux", "cpu": "x64" }, "sha512-dkCX/iNaMGo9n6/9jd/yWSjEcRobPW3vx6/g5S22hIZV8BCrAHtKmbVff/11vIC/yif4c3OVOldLLMlalt7jiw=="],
+    "@stll/stdnum-linux-x64-gnu": ["@stll/stdnum-linux-x64-gnu@2.3.5", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-fzQJ4wKlNaykQUNoPLgFmEdN5Z1VgUn8qYJdNm9nHD+39g8e4nF9lcDo4gzX5GYxGiqzmvgnOpwCOUqUG5SC0w=="],
 
-    "@stll/stdnum-wasm": ["@stll/stdnum-wasm@2.3.2", "", {}, "sha512-qFS64tB1bL9Furpwfu/YvV+UsznVvQJVuAHaqA/WSJUeCXCaqI6A2jNk/ISQD3pwPsRh5gCq8H/bBoKuWkARnw=="],
+    "@stll/stdnum-wasm": ["@stll/stdnum-wasm@2.3.5", "", {}, "sha512-ZySrHya+1BeofMxeI+5BDCtQ8pF8XBPDDrXcx4XxpBCxJmc3qOSTx/PUUS5aQS1E8Vnx2Yck2AVgPhweXfNU1g=="],
 
-    "@stll/stdnum-win32-x64-msvc": ["@stll/stdnum-win32-x64-msvc@2.3.2", "", { "os": "win32", "cpu": "x64" }, "sha512-E3+wlj8nHOmdY6MnAwi9CZ3FxENhg/08bTNjYetRme7KBt2l8OsjxeYXJbjF/Y3esG0aDzZIJFSGV7aKKhu+Kg=="],
+    "@stll/stdnum-win32-x64-msvc": ["@stll/stdnum-win32-x64-msvc@2.3.5", "", { "os": "win32", "cpu": "x64" }, "sha512-IkVp8rNiGpTbHUB06MiXxo2pQlUE+hbxZ/v9PYflqUAeWOHRR8ztrxY6/Z5zzgKCv2W0FCs8dQHgMaF321yb7g=="],
 
     "@stll/template-conditions": ["@stll/template-conditions@workspace:packages/template-conditions"],
 
@@ -3967,9 +3968,9 @@
 
     "@stll/text-normalize": ["@stll/text-normalize@workspace:packages/text-normalize"],
 
-    "@stll/text-search": ["@stll/text-search@2.0.2", "", { "dependencies": { "@stll/aho-corasick": "^2.0.4", "@stll/fuzzy-search": "^1.4.4", "@stll/regex-set": "^1.1.2" } }, "sha512-IE3/QowscqLEOpTiN9Al7NUwEei1JAvzp240DU9HhmFIuBUl1RLFiQlM6m1wAbyLLnYwEVlbfuutxTrv1UE7/A=="],
+    "@stll/text-search": ["@stll/text-search@2.0.3", "", { "dependencies": { "@stll/aho-corasick": "^2.1.0", "@stll/fuzzy-search": "^1.4.4", "@stll/regex-set": "^1.1.3" } }, "sha512-eCzhEVNii3LLFx2I79h5id5NPoVxA63tBtdomRF4SPGRw77NpRB883cJ/vzO8FEjqNfB55ongszptQVlJeLgzw=="],
 
-    "@stll/time": ["@stll/time@0.5.2", "", { "dependencies": { "better-result": "3.0.1", "temporal-polyfill": "1.0.9" } }, "sha512-BGR4LuaC6bgFHEZpCYKdXAaXsOgBJ9UALFb2ogb6k9kvmNJdz0kHcrsswAgpc5teg/iQPvsQv3VHjTZ2aHeZgQ=="],
+    "@stll/time": ["@stll/time@0.5.3", "", { "dependencies": { "better-result": "3.0.1", "temporal-polyfill": "1.0.9" } }, "sha512-r8aNC67F5M6LZ9fpItCkbUm9XhXVh+GQw6MMkk5MRryAVbCQP+PcHjby2Ujas4VyWdCe0PZYx0KvA0Rz0tOqjQ=="],
 
     "@stll/transactional": ["@stll/transactional@workspace:packages/transactional"],
 
@@ -5685,9 +5686,9 @@
 
     "pkijs": ["pkijs@4.0.1", "", { "dependencies": { "@noble/hashes": "^2.4.0", "@peculiar/utils": "^4.1.0", "bytestreamjs": "^3.0.0" }, "peerDependencies": { "asn1js": "^4.0.0" } }, "sha512-hs6jHBg+Y9ZZ9r5w2CHnKXkGPOr3qWfkLfnZGlbNkP2hceGZ6EgjnTS7tqwbugHXx5mCqoSf4TUH2nu1diirnA=="],
 
-    "playwright": ["playwright@1.66.0", "", { "dependencies": { "playwright-core": "1.66.0" }, "bin": { "playwright": "cli.js" } }, "sha512-GG19jftmeefQi14e+ovv4xQP+ZSZubqV7ZMcszvP27vE9Ke2SX/RlwmToHvq+IWCTZnidHuEWgdG3j8tqgwTfg=="],
+    "playwright": ["playwright@1.66.1", "", { "dependencies": { "playwright-core": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw=="],
 
-    "playwright-core": ["playwright-core@1.66.0", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA=="],
+    "playwright-core": ["playwright-core@1.66.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=="],
 
     "plist": ["plist@5.2.2", "", { "dependencies": { "@xmldom/xmldom": "^0.9.10", "xmlbuilder": "^15.1.1" } }, "sha512-RbXXDtOw7DlOUi2yDP0b9TBF67AV1LHDp6uR6hCLxJ08WI4TKCt7PqcFNKtOWNG9t3la1CEZ6cn0GMcnYXFBaA=="],
 
@@ -6480,6 +6481,8 @@
     "@stll/regex-set-wasm32-wasi/@emnapi/core": ["@emnapi/core@2.0.0-beta.6", "", { "dependencies": { "@emnapi/wasi-threads": "2.3.0", "tslib": "^2.4.0" } }, "sha512-gy6sVz/5Zd8ng/46NqnYvef/vGK36Xl4u42VikNBXC2w+T2ISp8x2yRG7yhSEMKTAlAcih3wv4CttlRV8Mg3LA=="],
 
     "@stll/regex-set-wasm32-wasi/@emnapi/runtime": ["@emnapi/runtime@2.0.0-beta.6", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-V2j0kebemt51/qkCE7vG9O+XERr8PGKExGEV1JiaCyF/l03+8hAD22gxZkb1YfOQmfcJnrg2WresbRIx3M+TiA=="],
+
+    "@stll/test-kit/@stll/time": ["@stll/time@0.5.2", "", { "dependencies": { "better-result": "3.0.1", "temporal-polyfill": "1.0.9" } }, "sha512-BGR4LuaC6bgFHEZpCYKdXAaXsOgBJ9UALFb2ogb6k9kvmNJdz0kHcrsswAgpc5teg/iQPvsQv3VHjTZ2aHeZgQ=="],
 
     "@tailwindcss/oxide-wasm32-wasi/@emnapi/core": ["@emnapi/core@1.11.3", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.3", "tslib": "^2.4.0" }, "bundled": true }, "sha512-zLpS5asjEb7lq8jYLq37N6XKaE41DIexlY1rF/z4/tIl3wo13Sqm28fRyfIsKZD+NZ8mM5RoKkpW/rBcuoSZSg=="],
 

@@ -291,7 +291,7 @@ export const CaseDecisionInspectorView = ({
           className="h-full"
           viewportRef={attachViewport}
         >
-          <main
+          <div
             className={cn(
               "reader-paper min-h-full px-4 pb-6",
               LEGAL_READER_CONTENT_CLEARANCE_CLASS_NAME,
@@ -359,7 +359,7 @@ export const CaseDecisionInspectorView = ({
                 />
               </>
             )}
-          </main>
+          </div>
         </ScrollArea>
         {/* The same bar the PDF floats over its page, over the text. */}
         <LegalReaderControls

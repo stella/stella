@@ -59,9 +59,7 @@ export const AnonymizationEntriesHeading = ({
 }: {
   children: ReactNode;
 }) => (
-  <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-    {children}
-  </div>
+  <div className="text-muted-foreground text-xs font-medium">{children}</div>
 );
 
 /** One team-wide term: the term and its label, then its delete button. */

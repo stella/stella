@@ -327,6 +327,10 @@ import {
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
 import {
+  RECONCILE_SHAREPOINT_WRITE_RUNS_TASK,
+  reconcileSharepointWriteRuns,
+} from "@/api/lib/scheduler/tasks/sharepoint-write-run-reconcile";
+import {
   RECONCILE_SKILL_BLIND_TESTS_TASK,
   reconcileSkillBlindTests,
 } from "@/api/lib/scheduler/tasks/skill-blind-test-reconcile";
@@ -463,6 +467,7 @@ const SCHEDULER_TASKS = {
   [MEMORY_CURATOR_TASK]: curateAiMemories,
   [MEMORY_EXTRACTOR_TASK]: extractMemoriesFromCompactions,
   [SHAREPOINT_SYNC_POLL_TASK]: pollSharepointLinks,
+  [RECONCILE_SHAREPOINT_WRITE_RUNS_TASK]: reconcileSharepointWriteRuns,
   [RECORD_MISSING_ORGANIZATION_ACCESS_STATES_TASK]:
     recordMissingOrganizationAccessStatesTask,
   [RECONCILE_ORGANIZATION_FILE_RESERVATIONS_TASK]:
