@@ -246,16 +246,18 @@ const stopRun = async (): Promise<number> => {
   return 0;
 };
 
-const main = async (): Promise<number> => {
+export const runSimulator = async (
+  args: readonly string[],
+  journey?: { server: string; port: string },
+): Promise<number> => {
   if (process.platform !== "darwin") {
     return fail("The iOS simulator runs only on macOS.");
   }
-  const args = process.argv.slice(2);
   if (args[0] === "stop") {
     return await stopRun();
   }
   const server = serverUrl(
-    process.env["STELLA_SERVER_URL"],
+    journey?.server ?? process.env["STELLA_SERVER_URL"],
     readDevRuntime(REPO_ROOT)?.apiUrl ?? null,
   );
   if (Result.isError(server)) {
@@ -285,6 +287,9 @@ const main = async (): Promise<number> => {
     return fail(
       `No ${named ?? "iPhone"} simulator is installed. Add an iOS runtime in Xcode (Settings > Components).`,
     );
+  }
+  if (journey && simulator.booted) {
+    return fail("Use a fresh CI simulator for the share journey.");
   }
   mkdirSync(path.dirname(RUN_PATH), { recursive: true });
   writeFileSync(RUN_PATH, `${JSON.stringify({ pid: process.pid })}\n`);
@@ -338,6 +343,7 @@ const main = async (): Promise<number> => {
         // Keeps Expo from prompting; Metro's log still streams here.
         CI: "1",
         EXPO_PUBLIC_STELLA_SERVER_URL: server.value,
+        ...(journey ? { EXPO_PUBLIC_STELLA_DRAFT_PORT: journey.port } : {}),
       },
       stderr: "inherit",
       stdout: "inherit",
@@ -379,8 +385,36 @@ const main = async (): Promise<number> => {
     "simctl",
     "openurl",
     simulator.udid,
-    developmentClientUrl(port),
+    journey
+      ? `${developmentClientUrl(port)}&__expo_disable_onboarding=1&__expo_disable_auto_launch=1&__expo_disable_fab=1`
+      : developmentClientUrl(port),
   ]);
+  if (journey) {
+    try {
+      if (opened.exitCode !== 0) {
+        return fail(opened.stderr);
+      }
+      const signedIn = await runVisibly([
+        "maestro",
+        "--device",
+        simulator.udid,
+        "test",
+        "scripts/share-journey/ios/sign-in.yaml",
+      ]);
+      if (signedIn !== 0) {
+        return signedIn;
+      }
+      return await runVisibly([
+        "bun",
+        "scripts/share-journey/run.ts",
+        simulator.udid,
+        String(port),
+        journey.port,
+      ]);
+    } finally {
+      await stop();
+    }
+  }
   if (opened.exitCode === 0) {
     process.stdout.write(
       "The app is open on the simulator. Sign in as test@stella.dev; the sign-in page fills in the emailed code. Press Ctrl-C to stop.\n",
@@ -398,5 +432,5 @@ const main = async (): Promise<number> => {
 };
 
 if (import.meta.main) {
-  process.exit(await main());
+  process.exit(await runSimulator(process.argv.slice(2)));
 }

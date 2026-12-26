@@ -121,5 +121,14 @@ export const startSimulatorServer = (port: number) => {
 };
 
 if (import.meta.main) {
-  startSimulatorServer(49_632);
+  const { runSimulator } = await import("../../scripts/sim");
+  const account = startSimulatorServer(0);
+  try {
+    process.exitCode = await runSimulator([], {
+      server: account.url.origin,
+      port: "49631",
+    });
+  } finally {
+    await account.stop(true);
+  }
 }

@@ -1,6 +1,12 @@
 appId: app.stll.mobile.dev
 name: Send the Safari fixture through the iOS share extension
 ---
+- tapOn:
+    text: "Continue"
+    optional: true
+- tapOn:
+    text: "Not Now"
+    optional: true
 - tapOn: "Share draft"
 - runFlow:
     when:

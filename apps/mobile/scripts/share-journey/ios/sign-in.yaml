@@ -1,0 +1,13 @@
+appId: app.stll.mobile.dev
+name: Sign in to the local simulator fixture in the system browser
+---
+- extendedWaitUntil:
+    visible: "Continue with email"
+    timeout: 120000
+- tapOn: "Continue with email"
+- tapOn:
+    text: "Continue"
+    optional: true
+- extendedWaitUntil:
+    visible: "Chat"
+    timeout: 30000
