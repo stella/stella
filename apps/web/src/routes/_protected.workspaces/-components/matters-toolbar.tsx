@@ -49,6 +49,7 @@ import { useConfigStore } from "@/stores/config-store";
 const routeApi = getRouteApi("/_protected");
 
 type MattersToolbarProps = {
+  importAction?: React.ReactNode;
   status: MatterListStatus;
   onStatusChange: (status: MatterListStatus) => void;
   search: string;
@@ -57,6 +58,7 @@ type MattersToolbarProps = {
 };
 
 export const MattersToolbar = ({
+  importAction,
   status,
   onStatusChange,
   search,
@@ -70,7 +72,12 @@ export const MattersToolbar = ({
 
   return (
     <MattersToolbarShell
-      create={<CreateMatterPopover />}
+      create={
+        <>
+          {importAction}
+          <CreateMatterPopover />
+        </>
+      }
       layout={
         <Button
           onClick={() =>

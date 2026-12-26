@@ -9,7 +9,7 @@ import {
   WORK_OBLIGATION_TYPE,
   workObligationEvents,
   workObligations,
-  workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import type {
   WorkObligationSource,
@@ -27,6 +27,7 @@ import type { AgendaItemSource } from "@/api/lib/entity-constants";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { includes } from "@/api/lib/type-guards";
 import { isWorkObligationEligible } from "@/api/lib/work-obligations/eligibility";
+import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 /**
  * How a pre-governance task's `agenda_source` reads as governed provenance.
@@ -163,21 +164,21 @@ export const ensureLegacyWorkObligation = async ({
   const assignments = await tx
     .select({ userId: taskAssignees.userId })
     .from(taskAssignees)
-    .innerJoin(
-      workspaceMembers,
-      and(
-        eq(workspaceMembers.workspaceId, taskAssignees.workspaceId),
-        eq(workspaceMembers.userId, taskAssignees.userId),
-      ),
-    )
+    .innerJoin(workspaces, eq(workspaces.id, taskAssignees.workspaceId))
     .where(
       and(
         eq(taskAssignees.entityId, entityId),
         eq(taskAssignees.workspaceId, workspaceId),
+        memberReachesMatterSql(
+          {
+            organizationId: workspaces.organizationId,
+            userId: taskAssignees.userId,
+          },
+          taskAssignees.workspaceId,
+        ),
       ),
     )
-    .limit(2)
-    .for("update", { of: workspaceMembers });
+    .limit(2);
 
   const inserted = await tx
     .insert(workObligations)

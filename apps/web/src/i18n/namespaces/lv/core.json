@@ -610,7 +610,7 @@
       "accountDeletionOtpExpired": "Verifikācijas koda derīguma termiņš ir beidzies. Pieprasiet jaunu kodu.",
       "accountDeletionOtpInvalid": "Nederīgs verifikācijas kods.",
       "accountDeletionSoleOwner": "Pirms konta dzēšanas nododiet īpašumtiesības vai dzēsiet organizācijas, kuru vienīgais īpašnieks esat.",
-      "accountDeletionTaskReassignmentInvalid": "Pārbaudiet katra aktīvā uzdevuma pārdali. Katram saņēmējam jābūt citam lietas dalībniekam, kurš vēl nav piešķirts uzdevumam.",
+      "accountDeletionTaskReassignmentInvalid": "Pārbaudiet katra aktīvā uzdevuma pārdali. Katram saņēmējam jābūt citai personai, kura var atvērt uzdevuma lietu un vēl nav piešķirta uzdevumam.",
       "accountDeletionTaskReassignmentLimitExceeded": "Jāpārdala pārāk daudz aktīvu uzdevumu. Pirms konta dzēšanas pabeidziet vai pārdaliet dažus uzdevumus.",
       "agentRunAnonymizedRefusal": "Aģents lasa jūsu dokumentus tādus, kādi tie ir, tāpēc tam adresētu ziņu nevar anonimizēt. Nosūtiet to bez anonimizācijas.",
       "aiConfigDecisionInvalid": "Lēmumu modeļa konfigurācija nav derīga. Pārbaudiet pakalpojuma sniedzēju un modeli.",

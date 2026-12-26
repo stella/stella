@@ -461,6 +461,7 @@ export const DEFAULT_INVOICE_DUE_DAYS = 14;
 export const INVOICE_LINE_INPUT_LIMITS = {
   descriptionMinChars: 1,
   descriptionMaxChars: 10_000,
+  exemptionReasonMaxChars: 500,
   quantityPrecision: 18,
   quantityScale: 4,
   unitMaxChars: 32,

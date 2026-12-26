@@ -225,6 +225,8 @@ export type ChatEntry = {
    * to say, each notice in its latest state; absent when nothing.
    */
   readonly localRunNotices?: readonly ChatLocalRunNotice[];
+  /** The run's agent is silent; only on an answer still arriving. */
+  readonly localRunSilent?: true;
   /**
    * Who wrote the message, in a shared thread: its sender, or for an answer
    * whom it answered. Absent in a private thread, and on a message the page

@@ -317,6 +317,7 @@ const OWNER_ONLY_METADATA = [
   "localRunFilesNotShared",
   "localRunNotices",
   "localRunRequests",
+  "localRunSilence",
   "pendingLawSkillIds",
   "resumeSnapshot",
   "turnSpend",

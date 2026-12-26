@@ -93,9 +93,30 @@ export const chatLocalRunNoticeSchema = v.variant("kind", [
 export type ChatLocalRunNotice = v.InferOutput<typeof chatLocalRunNoticeSchema>;
 
 /**
+ * How a computer says its agent went quiet: `silent` once nothing came from
+ * it for a while though nothing is known to hold it up (no tool runs, no
+ * request waits on the member), `over` when it is heard again. The turn goes
+ * on either way.
+ */
+const desktopRunnerSilenceSchema = v.strictObject({
+  kind: v.literal("silent"),
+  status: v.picklist(["silent", "over"]),
+});
+
+/** What a computer's sidecar may report: a notice, or its agent's silence. */
+export const desktopRunnerNoticeSchema = v.variant("kind", [
+  ...chatLocalRunNoticeSchema.options,
+  desktopRunnerSilenceSchema,
+]);
+export type DesktopRunnerNotice = v.InferOutput<
+  typeof desktopRunnerNoticeSchema
+>;
+
+/**
  * The CUSTOM stream event a computer's sidecar reports a notice with, its
- * value one `ChatLocalRunNotice`. The server keeps it on the answer
- * (`CHAT_LOCAL_RUN_NOTICES_METADATA_KEY`); the event itself goes no further.
+ * value one `DesktopRunnerNotice`. The server keeps a notice on the answer
+ * (`CHAT_LOCAL_RUN_NOTICES_METADATA_KEY`) and a silence only while it lasts
+ * (`CHAT_LOCAL_RUN_SILENCE_METADATA_KEY`); the event itself goes no further.
  */
 export const DESKTOP_RUNNER_NOTICE_EVENT = "desktop-runner.notice";
 
@@ -181,24 +202,64 @@ export const endedChatLocalRunNotices = (
  */
 export const CHAT_LOCAL_RUN_NOTICES_METADATA_KEY = "localRunNotices";
 
-export const chatLocalRunNoticesSchema = v.pipe(
-  v.array(chatLocalRunNoticeSchema),
-  v.maxLength(CHAT_LOCAL_RUN_MAX_NOTICES),
-);
+/**
+ * Message metadata of a live answer: `CHAT_LOCAL_RUN_SILENT` while the
+ * run's agent is silent, `null` once it is not. Never stored.
+ *
+ * A key of its own, not a kind of notice: a client from before the list was
+ * read entry by entry shows none of a list that holds a kind it does not
+ * know, which would hide what the member has to act on (a sign-in that
+ * ends). Such a client also takes an update without the list for the start of
+ * a text, so the two keys are always sent together.
+ */
+export const CHAT_LOCAL_RUN_SILENCE_METADATA_KEY = "localRunSilence";
+export const CHAT_LOCAL_RUN_SILENT = "silent";
+export type ChatLocalRunSilence = typeof CHAT_LOCAL_RUN_SILENT | null;
 
-/** The notices a message's metadata names; none when it names none or they do not read. */
+const metadataValue = (metadata: unknown, key: string): unknown =>
+  typeof metadata === "object" && metadata !== null
+    ? Reflect.get(metadata, key)
+    : undefined;
+
+/** Whether a live answer's metadata says its run's agent is silent. */
+export const isChatLocalRunSilent = (metadata: unknown): boolean =>
+  metadataValue(metadata, CHAT_LOCAL_RUN_SILENCE_METADATA_KEY) ===
+  CHAT_LOCAL_RUN_SILENT;
+
+type ChatLocalRunNoticesRead = {
+  notices: readonly ChatLocalRunNotice[];
+  /** Entries this reader does not know: a newer server wrote them. */
+  unread: number;
+};
+
+/**
+ * The notices a message's metadata names, and how many of its entries do not
+ * read: each is skipped by itself, so it hides none of the others.
+ */
+export const readChatLocalRunNotices = (
+  metadata: unknown,
+): ChatLocalRunNoticesRead => {
+  const listed = metadataValue(metadata, CHAT_LOCAL_RUN_NOTICES_METADATA_KEY);
+  if (listed === undefined) {
+    return { notices: [], unread: 0 };
+  }
+  if (!Array.isArray(listed)) {
+    return { notices: [], unread: 1 };
+  }
+  const notices = listed.flatMap((entry: unknown) => {
+    const parsed = v.safeParse(chatLocalRunNoticeSchema, entry);
+    return parsed.success ? [parsed.output] : [];
+  });
+  return {
+    notices: notices.slice(0, CHAT_LOCAL_RUN_MAX_NOTICES),
+    unread: listed.length - notices.length,
+  };
+};
+
+/** The notices of `readChatLocalRunNotices`, for a reader with no telemetry. */
 export const chatLocalRunNoticesOf = (
   metadata: unknown,
-): readonly ChatLocalRunNotice[] => {
-  if (typeof metadata !== "object" || metadata === null) {
-    return [];
-  }
-  const parsed = v.safeParse(
-    chatLocalRunNoticesSchema,
-    Reflect.get(metadata, CHAT_LOCAL_RUN_NOTICES_METADATA_KEY),
-  );
-  return parsed.success ? parsed.output : [];
-};
+): readonly ChatLocalRunNotice[] => readChatLocalRunNotices(metadata).notices;
 
 /**
  * Whether a notice still has something to say: a retry that ended with its

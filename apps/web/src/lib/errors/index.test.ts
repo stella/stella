@@ -324,7 +324,7 @@ describe("toAPIError", () => {
   test.each([
     [
       "account_deletion_task_reassignment_invalid",
-      "Review every active task reassignment. Each target must be another member of the task's matter who is not already assigned.",
+      "Review every active task reassignment. Each target must be another person who can open the task's matter and is not already assigned.",
     ],
     [
       "account_deletion_task_reassignment_limit_exceeded",

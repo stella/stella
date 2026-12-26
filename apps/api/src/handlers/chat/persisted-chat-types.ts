@@ -12,7 +12,10 @@ import type { ActionAdmissionRefusal } from "@stll/api-contract/action-admission
 import type { ChatTurnTiming } from "@stll/api-contract/chat";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import type { ChatLocalFilesUndone } from "@stll/api-contract/chat-local-files-undo";
-import type { ChatLocalRunNotice } from "@stll/api-contract/chat-local-run-notice";
+import type {
+  ChatLocalRunNotice,
+  ChatLocalRunSilence,
+} from "@stll/api-contract/chat-local-run-notice";
 import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import type {
   ChatLocalRunContext,
@@ -187,6 +190,11 @@ export type ChatMessageMetadata = {
    * without), each in its latest state (`chat-local-run-notice.ts`).
    * Incoming client metadata deliberately does not accept this field. */
   localRunNotices?: ChatLocalRunNotice[] | undefined;
+  /** Server-owned: the agent of the answer's local run is silent, or, as
+   * `null`, no longer (`chat-local-run-notice.ts`). Only on the live stream;
+   * never stored. Incoming client metadata deliberately does not accept this
+   * field. */
+  localRunSilence?: ChatLocalRunSilence | undefined;
   docxEditPreferences?:
     | {
         docxEditRepresentation?: "tracked-changes" | "direct" | undefined;

@@ -124,9 +124,12 @@ type Connection = {
   readonly controller: AbortController;
   turnId: string | undefined;
   readonly recovery: ReturnType<typeof createTurnRecovery>;
-  /** Stop was pressed before the server named the turn: it stops the turn
-   *  once named, as the web does. */
-  stopRequested: boolean;
+  /**
+   * A Stop pressed: `deferred` before the server named the turn, which it
+   * stops once named, as the web does, or `sent`. One the server did not take
+   * is `none` again.
+   */
+  stop: "none" | "deferred" | "sent";
 };
 
 type AnswerCallbacks = {
@@ -177,7 +180,7 @@ const newConnection = (turnId: string | undefined): Connection => {
     controller,
     turnId,
     recovery: createTurnRecovery(controller.signal),
-    stopRequested: false,
+    stop: "none",
   };
 };
 
@@ -462,7 +465,12 @@ export const useChatTurn = ({
   const answerRequest = requestAnswerOf({ signedOut, thread, turn });
 
   const stop = () => {
-    stopTurn({ signedOut, thread, turn });
+    const opened = turn.beginStop();
+    // The connection knows the turn's name before the screen renders it.
+    const turnId = opened?.turnId ?? turn.turnId;
+    if (turnId !== undefined) {
+      stopTurn({ opened, signedOut, thread, turnId });
+    }
   };
 
   useOpenThread({ activeTurnId, rejoin, turn });
@@ -583,29 +591,23 @@ function regenerateOf({
 
 /** Asks the server to stop the turn; its stream then ends with the answer stopped. */
 function stopTurn({
+  opened,
   signedOut,
   thread,
-  turn,
+  turnId,
 }: {
+  opened: Connection | null;
   signedOut: (error: ApiError) => boolean;
   thread: { source: AccessTokenSource; threadId: string };
-  turn: {
-    readonly turnId: string | undefined;
-    /** Keeps a stop pressed before the server named the turn for it. */
-    readonly deferStop?: (() => void) | undefined;
-  };
+  turnId: string;
 }) {
-  const { turnId } = turn;
-  if (turnId === undefined) {
-    // Not named yet: the request, or its retry after a lost response, is
-    // still on its way. The stop reaches the turn once it is named.
-    turn.deferStop?.();
-    return;
-  }
   void (async () => {
     const stopped = await cancelChatTurn({ ...thread, fetch, turnId });
     // Any other failure leaves the answer streaming, so Stop stays offered.
     if (Result.isError(stopped)) {
+      if (opened !== null) {
+        opened.stop = "none";
+      }
       signedOut(stopped.error);
     }
   })();
@@ -995,6 +997,7 @@ function turnStreams({
       turnId: opened.turnId,
       lastEventId,
       onEvent: turn.applyEvent,
+      onUnheard: turn.unheard,
       active: () => AppState.currentState === "active",
       streaming: () => turn.answer.current.status === "streaming",
     });
@@ -1014,8 +1017,9 @@ function turnStreams({
    *  it did reaches that turn now. */
   const accept = (opened: Connection, accepted: string) => {
     turn.accept(opened, accepted);
-    if (opened.stopRequested) {
-      stopTurn({ signedOut, thread, turn: { turnId: accepted } });
+    if (opened.stop === "deferred") {
+      opened.stop = "sent";
+      stopTurn({ opened, signedOut, thread, turnId: accepted });
     }
   };
 
@@ -1114,7 +1118,14 @@ function useLiveTurn(
         );
         return;
       }
-      showAnswer(applyChatEvent(answer.current, event));
+      const next = applyChatEvent(answer.current, event);
+      const stopping = (connection.current?.stop ?? "none") !== "none";
+      // A silence already on its way when Stop was pressed does not come back.
+      showAnswer(
+        stopping && next.localRunSilent
+          ? { ...next, localRunSilent: false }
+          : next,
+      );
     },
     /**
      * The thread's page was read again: a turn whose start the server
@@ -1204,10 +1215,23 @@ function useLiveTurn(
       opened.turnId = accepted;
       setTurnId(accepted);
     },
-    deferStop: () => {
+    /** Stop was pressed: the connection whose turn it stops, once the server
+     *  has named the turn. */
+    beginStop: () => {
+      if (answer.current.localRunSilent) {
+        showAnswer({ ...answer.current, localRunSilent: false });
+      }
       const opened = connection.current;
-      if (opened !== null && opened.turnId === undefined) {
-        opened.stopRequested = true;
+      if (opened !== null) {
+        opened.stop = opened.turnId === undefined ? "deferred" : "sent";
+      }
+      return opened;
+    },
+    /** Nothing is heard of the run while the phone rejoins it:
+     *  the word that its silence is over may never come. */
+    unheard: () => {
+      if (answer.current.localRunSilent) {
+        showAnswer({ ...answer.current, localRunSilent: false });
       }
     },
     /** The turn is over, ending as `status` when the stream did not say. */

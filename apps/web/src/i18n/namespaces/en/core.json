@@ -610,7 +610,7 @@
       "accountDeletionOtpExpired": "The verification code has expired. Request a new code.",
       "accountDeletionOtpInvalid": "Invalid verification code.",
       "accountDeletionSoleOwner": "Transfer ownership or delete organizations you solely own before deleting your account.",
-      "accountDeletionTaskReassignmentInvalid": "Review every active task reassignment. Each target must be another member of the task's matter who is not already assigned.",
+      "accountDeletionTaskReassignmentInvalid": "Review every active task reassignment. Each target must be another person who can open the task's matter and is not already assigned.",
       "accountDeletionTaskReassignmentLimitExceeded": "Too many active task assignments must be reassigned. Complete or reassign some tasks before deleting your account.",
       "agentRunAnonymizedRefusal": "The agent reads your documents as they are, so a message to it cannot be anonymized. Send it without anonymization.",
       "aiConfigDecisionInvalid": "The decision model configuration is invalid. Check the provider and model.",

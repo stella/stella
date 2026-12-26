@@ -610,7 +610,7 @@
       "accountDeletionOtpExpired": "O código de verificação expirou. Solicite um novo código.",
       "accountDeletionOtpInvalid": "Código de verificação inválido.",
       "accountDeletionSoleOwner": "Transfira a propriedade ou exclua as organizações das quais você é o único proprietário antes de excluir sua conta.",
-      "accountDeletionTaskReassignmentInvalid": "Revise cada reatribuição de tarefa ativa. Cada destinatário deve ser outro membro do caso que ainda não esteja atribuído à tarefa.",
+      "accountDeletionTaskReassignmentInvalid": "Revise cada reatribuição de tarefa ativa. Cada destinatário deve ser outra pessoa que possa abrir o caso da tarefa e que ainda não esteja atribuída a ela.",
       "accountDeletionTaskReassignmentLimitExceeded": "Há tarefas ativas demais que precisam ser reatribuídas. Conclua ou reatribua algumas tarefas antes de excluir sua conta.",
       "agentRunAnonymizedRefusal": "O agente lê seus documentos como estão, então uma mensagem para ele não pode ser anonimizada. Envie-a sem anonimização.",
       "aiConfigDecisionInvalid": "A configuração do modelo de decisão é inválida. Verifique o provedor e o modelo.",
