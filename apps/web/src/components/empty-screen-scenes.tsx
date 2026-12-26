@@ -47,6 +47,7 @@ const GLASS_PLACEMENT = {
   documents: 3,
   expenses: 8,
   invoices: 4,
+  mail: 10,
   matters: 1,
   templates: 2,
   time: 9,
@@ -827,6 +828,56 @@ export const ContactsPreview = () => {
                 </span>
               </span>
             ),
+            id,
+          }))}
+        />
+      </SetupSurface>
+    </Stage>
+  );
+};
+
+const SAMPLE_MAIL = [
+  { id: "court", date: "2027-02-03" },
+  { id: "client", date: "2027-02-01" },
+] as const;
+type MailId = (typeof SAMPLE_MAIL)[number]["id"];
+
+/** Two messages of one matter, and the text of the one picked. */
+export const MailPreview = () => {
+  const t = useSceneText();
+  const { date } = useSampleFormat();
+  const [open, setOpen] = useState<MailId>("court");
+  const sender = {
+    client: "Eva Svobodová",
+    court: t("mail.court.name"),
+  } as const satisfies Record<MailId, string>;
+  return (
+    <Stage answer={SAMPLE_MAIL.findIndex(({ id }) => id === open)} name="mail">
+      <SetupSurface className="absolute inset-x-4 top-14 flex flex-col overflow-hidden sm:inset-x-20">
+        {SAMPLE_MAIL.map(({ date: day, id }) => (
+          <Button
+            aria-pressed={id === open}
+            className="block w-full"
+            key={id}
+            onClick={() => setOpen(id)}
+            variant="plain"
+          >
+            <span className="relative flex w-full items-center gap-4 border-b px-5 py-4 text-start text-sm">
+              <PictureText className="flex-1 font-medium">
+                <bdi>{sender[id]}</bdi>
+              </PictureText>
+              <span className="text-muted-foreground tabular-nums">
+                {date(day)}
+              </span>
+              <PickedOutline picked={id === open} />
+            </span>
+          </Button>
+        ))}
+        <Swap
+          chosen={open}
+          className="p-6"
+          versions={SAMPLE_MAIL.map(({ id }) => ({
+            content: <span className={BIG_CLASS}>{t(`mail.${id}.text`)}</span>,
             id,
           }))}
         />

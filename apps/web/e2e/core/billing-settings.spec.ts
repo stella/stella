@@ -286,10 +286,11 @@ test(
       .click(ready);
     await page.getByRole("button", { name: "Continue to issue" }).click(ready);
     await expect(
-      page.getByText(
-        /^Excl\. VAT \D*1,800\.00\D* · VAT \D*378\.00\D* · Total \D*2,178\.00/u,
-      ),
+      page.getByRole("heading", { name: /^\D*2,178\.00\D*$/u }),
       "the policy's unit, the hourly rate and the VAT rate make the total",
+    ).toBeVisible(ready);
+    await expect(
+      page.getByText(/^Excl\. VAT \D*1,800\.00\D* · VAT \D*378\.00\D*$/u),
     ).toBeVisible(ready);
     await page
       .getByRole("button", { name: "Issue invoice", exact: true })

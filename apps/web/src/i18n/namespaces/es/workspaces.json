@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Configure la correspondencia entrante antes de crear una dirección.",
     "addressTitle": "Dirección de correo del asunto",
-    "assertedOriginal": "Cabeceras originales (según quien reenvía)",
     "attachmentCountMismatch": "Adjuntos en el mensaje original: {expected, number}. Archivados aquí: {linked, number}. Revisa el mensaje original.",
     "authResults": {
       "fail": "Fallida",
+      "none": "Ninguna comprobación disponible",
       "pass": "Correcta",
       "unknown": "Sin determinar"
     },
     "backToList": "Volver a correspondencia",
+    "copyAddress": "Copiar dirección de correo del asunto",
     "courtPortal": {
       "details": "Pega los datos de una notificación. Se guardarán en un archivo de texto junto con el acuse EPOK y los adjuntos que elijas.",
       "invalid": "Incluye un solo Identyfikator y una sola Sygnatura en líneas separadas, con un máximo de {limit, number} caracteres en total.",
@@ -56,7 +57,7 @@
       },
       "title": "Entregas rechazadas"
     },
-    "empty": "Todavía no hay correspondencia.",
+    "emptyDescription": "Los correos enviados a este asunto se guardan aquí con sus adjuntos, para que nadie tenga que buscar en un buzón.",
     "filers": "Remitentes",
     "forwardedBy": "Reenviado por <address>{sender}</address>",
     "forwardedByAuthenticated": "Reenviado por <address>{sender}</address> · autenticado",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Elige un ZIP legible de e-Doręczenia con un mensaje PPSA-E en PDF, de hasta {size, number} MB y {entries, number} elementos.",
     "markHandled": "Marcar como tramitado",
     "markNew": "Marcar como nuevo",
+    "newMessages": "{count, plural, one {{shown} mensaje nuevo} many {{shown} mensajes nuevos} other {{shown} mensajes nuevos}}",
     "noAddress": "No hay ninguna dirección de correo activa.",
     "openSourceFile": "Abrir archivo de correo",
     "originalSender": "Remitente original",
@@ -76,9 +78,11 @@
     "rotateAddress": "Cambiar dirección",
     "rotateConsequence": "El asunto recibe una dirección nueva. Los correos enviados a la dirección anterior dejarán de llegar al asunto. Esta acción no se puede deshacer.",
     "rotateTitle": "¿Cambiar {address}?",
+    "senderUnconfirmed": "Puede que este mensaje no provenga realmente de <address>{sender}</address>.",
     "sentAt": "Enviado el",
+    "sentTo": "Para <name>{recipients}</name>",
+    "sentToWithCopies": "Para <name>{recipients}</name>, con copia a <name>{copies}</name>",
     "sharedMailboxFiler": "Buzón compartido {address}, aprobado por {approver}",
-    "statedInFile": "Cabeceras (según el archivo)",
     "states": {
       "handled": "Tramitado"
     },
@@ -1641,6 +1645,14 @@
         "loadingTemplates": "Cargando plantillas…",
         "noTemplates": "No hay plantillas de informe disponibles.",
         "openReport": "Abrir informe",
+        "page": {
+          "exportAgain": "Vuelva a exportarlo desde el asunto.",
+          "failed": "No se pudo generar el informe",
+          "gone": "Este informe ya no está disponible",
+          "preparing": "Preparando su informe",
+          "preparingDetail": "Puede salir de esta página. El informe se genera en segundo plano.",
+          "title": "Exportación del informe"
+        },
         "submit": "Exportar informe",
         "templateLabel": "Plantilla de informe",
         "title": "Exportar informe",

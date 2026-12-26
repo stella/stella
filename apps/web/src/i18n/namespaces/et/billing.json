@@ -102,7 +102,6 @@
       "teamCodes": "Meeskonna arvelduskoodid",
       "teamCodesDescription": "Pakutakse igas toimikus toimiku enda koodide kõrval."
     },
-    "decimalHours": "({hours} h)",
     "deleteSelected": "Kustuta valitud",
     "duration": "Kestus",
     "editEntry": "Muuda kannet",
@@ -172,11 +171,9 @@
       "issuedTitle": "Arve {number} väljastatud",
       "issuedWithoutNumberTitle": "Arve väljastatud",
       "lines": "Arve read",
-      "loggedHours": "{hours} h kirjendatud",
+      "loggedHours": "{hours} kirjendatud",
       "noCharge": "Tasuta",
       "noClient": "Sellel toimikul pole klienti, seega pole arvel veel ostjat.",
-      "noExpenses": "Selles toimikus pole kinnitatud ja arveldamata kulusid.",
-      "noTime": "Selles toimikus pole kinnitatud ja arveldamata aega.",
       "noVat": "Käibemaksuta",
       "notReadyDescription": "Saate mustandi kohe salvestada ja selle väljastada, kui see on seadistatud.",
       "notReadyTitle": "Pole veel väljastamiseks valmis",
@@ -184,7 +181,7 @@
       "openInvoice": "Ava arve",
       "otherCurrency": "{count, plural, one {# rida on} other {# rida on}} kirjendatud muus valuutas kui {currency} ja jääb eraldi arve jaoks.",
       "outsideScope": "Ei kuulu käibemaksu kohaldamisalasse, 0 %",
-      "pendingApprovals": "{count, plural, one {# kirje ootab} other {# kirjet ootab}} kinnitamist. Vaata kinnitamisi.",
+      "pendingApprovals": "Vaata üle {count, plural, one {# ootel kirje} other {# ootel kirjet}}",
       "rate": "Tunnihind",
       "readyDescription": "Väljastamisel saab arve teie numbriseeria järgmise numbri ja lukustatakse. Mustandit saab edasi muuta.",
       "readyTitle": "Valmis väljastamiseks",
@@ -205,9 +202,8 @@
       "tax": "Maks ja valuuta",
       "taxableSupplyDate": "Teenuse osutamise kuupäev",
       "timeEntries": "Ajakanded",
-      "timeSummary": "{count, plural, one {# kanne} other {# kannet}} · {hours} h",
+      "timeSummary": "{count, plural, one {# kanne} other {# kannet}} · {hours}",
       "title": "Uus arve",
-      "totalsSummary": "Käibemaksuta {net} · Käibemaks {vat} · Kokku {total}",
       "vat": "Käibemaksu käsitlus",
       "vatRate": "Käibemaks {rate} %",
       "vatReasons": {
@@ -219,7 +215,8 @@
         "outsideScope": "Kliendi KMKR number on registreeritud väljaspool ELi, seega on teenuse osutamise koht välismaal",
         "reverseCharge": "Kliendi käibemaksukohustuslase number on registreeritud teises riigis",
         "sellerNotVatPayer": "Müüja ei ole käibemaksukohustuslane"
-      }
+      },
+      "vatSummary": "Käibemaksuta {net} · Käibemaks {vat}"
     },
     "invoiceNarrative": "Arve selgitus",
     "invoiceNarrativePlaceholder": "Kliendile nähtav kirjeldus (vabatahtlik)",
@@ -231,6 +228,7 @@
         "fillIn": "Sisestage kirjeldus ja summa"
       },
       "allDocuments": "Kõik dokumendiliigid",
+      "amountInclVat": "Summa koos käibemaksuga",
       "confirmDelete": "See kustutab selle arvemustandiga jäädavalt ja tühistab kõigi kirjete sidumise. Toimingut ei saa tagasi võtta.",
       "confirmVoid": "Arve tühistamine eemaldab kõik seotud ajakirjed ja kulud ning taastab nende eelmise oleku.",
       "createInvoice": "Loo arve",
@@ -281,8 +279,8 @@
         "xlsxLines": "Arveread (XLSX)"
       },
       "finalize": "Lõpeta",
+      "finalizedHere": "Arve {number} on lõpetatud. Kui tagastate selle mustandiks, jääb number samaks.",
       "invoiceDate": "Arve kuupäev",
-      "invoiceDetail": "Arve detailid",
       "invoiceNumber": "Arve number",
       "issueCreditNote": "Koosta kreeditarve",
       "lineOverrides": {
@@ -293,6 +291,8 @@
       "linkedExpenses": "Seotud kulud",
       "linkedTimeEntries": "Seotud ajakirjed",
       "markSent": "Märgi saadetuks",
+      "markSentConsequence": "stella ei saada midagi. Pärast seda ei saa arvet enam mustandiks tagastada.",
+      "markSentTitle": "Kas märkida see arve saadetuks?",
       "newAdvance": "Uus ettemaksuarve",
       "noEntries": "Selle arvega pole kirjeid seotud",
       "noNumberYet": "Number veel puudub",
@@ -304,7 +304,6 @@
         "amountTooHigh": "Summa ületab tasumata jäägi {amount}.",
         "confirmVoid": "Makse jääb arvele tühistatuna ega lähe enam selle arve tasumise arvestusse.",
         "credited": "Krediteeritud",
-        "empty": "Makseid pole veel registreeritud",
         "method": "Makseviis",
         "methods": {
           "bank_transfer": "Pangaülekanne",
@@ -313,12 +312,13 @@
           "other": "Muu viis"
         },
         "outstandingAmount": "Tasumata {amount}",
+        "outstandingOf": "Tasumata {amount} summast {total}",
+        "paidAmount": "Makstud {amount}",
         "paidOn": "Makse kuupäev",
         "partiallyPaid": "Osaliselt makstud",
         "record": "Registreeri makse",
         "refundAmount": "Tagastamisele {amount}",
         "refundDue": "Tagastamisele",
-        "summary": "Makstud {paid}, tasumata {outstanding}",
         "title": "Maksed",
         "unconfirmed": "Makse võib olla juba registreeritud. Enne uuesti proovimist kontrollige selle arve makseid.",
         "void": "Tühista makse",
@@ -354,7 +354,6 @@
       "sendByEmail": "Saada e-postiga",
       "sending": {
         "failed": "Arvet ei õnnestunud saata",
-        "historyEmpty": "Seda arvet pole veel e-postiga saadetud.",
         "historyTitle": "Saadetud e-postiga",
         "linkInfo": "Saajad saavad turvalise lingi arve vaatamiseks ja allalaadimiseks. E-kirjale ei lisata midagi.",
         "linkStatus": {
@@ -534,7 +533,6 @@
     "refunds": {
       "confirmVoid": "Summa märgitakse taas tagastamata summaks.",
       "date": "Tagasimakse kuupäev",
-      "empty": "Tagasimakseid pole registreeritud",
       "record": "Registreeri tagasimakse",
       "summary": "Tagastatud {amount}",
       "title": "Tagasimaksed",

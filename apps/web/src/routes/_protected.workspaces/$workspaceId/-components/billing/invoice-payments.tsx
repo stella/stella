@@ -13,7 +13,6 @@ import {
 } from "@stll/api-contract";
 import { localeInputText, parseLocaleMinorUnits } from "@stll/money";
 import { Button } from "@stll/ui/button";
-import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
   DialogFooter,
@@ -23,10 +22,8 @@ import {
 import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
-import { Heading } from "@stll/ui/heading";
 import { PlusIcon, XCircleIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
-import { ScrollArea } from "@stll/ui/scroll-area";
 import {
   Select,
   SelectItem,
@@ -34,16 +31,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@stll/ui/table";
+import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { majorUnitInput } from "@/components/billing/amount-input.logic";
+import { BillingCard } from "@/components/billing/billing-card.pending";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
   MEDIUM_DATE,
@@ -55,7 +47,12 @@ import {
 } from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { OrganizationTodayGate } from "@/components/organization-today-gate";
-import { InvoiceActionButton } from "@/features/billing/invoice-transition";
+import {
+  InvoiceActionButton,
+  InvoiceBlockNotice,
+  InvoiceConfirm,
+  useInvoiceBlock,
+} from "@/features/billing/invoice-transition";
 import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
@@ -71,8 +68,8 @@ import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import type { invoiceByIdOptions } from "@/lib/workspaces/queries/invoices";
 import {
+  canRecordInvoicePayment,
   checkPaymentAmount,
-  invoiceTakesPayments,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.logic";
 
 type InvoiceDetail = Awaited<
@@ -80,18 +77,6 @@ type InvoiceDetail = Awaited<
 >;
 
 const DEFAULT_PAYMENT_METHOD: InvoicePaymentMethod = "bank_transfer";
-
-/** Payments are recorded on a finalized or sent invoice that still owes. */
-const canRecordInvoicePayment = (invoice: {
-  status: InvoiceDetail["status"];
-  outstandingAmount: number;
-  refundLimit: number | null;
-  documentType: InvoiceDetail["documentType"];
-}) =>
-  invoiceTakesPayments(invoice.status) &&
-  (invoice.documentType === "credit_note"
-    ? (invoice.refundLimit ?? 0) > 0
-    : invoice.outstandingAmount > 0);
 
 const useInvalidateInvoices = () => {
   const queryClient = useQueryClient();
@@ -116,7 +101,8 @@ type InvoicePaymentsSectionProps = {
     | "refundLimit"
   >;
   canUpdate: boolean;
-  onRecord: () => void;
+  /** Null while the page's main button already records one. */
+  onRecord: (() => void) | null;
 };
 
 /** The invoice's payments, newest last, with void and record actions. */
@@ -148,172 +134,135 @@ export const InvoicePaymentsSection = ({
   });
 
   return (
-    <section className="rounded-lg border">
-      <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
-        <Heading level={3} variant="label">
-          {t(
-            refund
-              ? "billing.refunds.title"
-              : "billing.invoices.payments.title",
-          )}
-        </Heading>
-        <div className="flex items-center gap-3">
-          <span className="text-muted-foreground text-xs tabular-nums">
-            {refund
-              ? t("billing.refunds.summary", {
+    <BillingCard
+      aside={
+        <>
+          {invoice.paidAmount > 0 && (
+            <span>
+              {t(
+                refund
+                  ? "billing.refunds.summary"
+                  : "billing.invoices.payments.paidAmount",
+                {
                   amount: formatCurrencyAmount(
                     invoice.paidAmount,
                     invoice.currency,
                   ),
-                })
-              : t("billing.invoices.payments.summary", {
-                  paid: formatCurrencyAmount(
-                    invoice.paidAmount,
-                    invoice.currency,
-                  ),
-                  outstanding: formatCurrencyAmount(
-                    invoice.outstandingAmount,
-                    invoice.currency,
-                  ),
-                })}
-          </span>
-          {canUpdate && canRecordInvoicePayment(invoice) && (
-            <InvoiceActionButton onClick={onRecord} size="sm" variant="outline">
-              <PlusIcon className="size-3.5" />
-              {t(
-                refund
-                  ? "billing.refunds.record"
-                  : "billing.invoices.payments.record",
+                },
               )}
-            </InvoiceActionButton>
+            </span>
           )}
-        </div>
-      </div>
-      {invoice.payments.length === 0 ? (
-        <p className="text-muted-foreground py-6 text-center text-sm">
-          {t(
-            refund
-              ? "billing.refunds.empty"
-              : "billing.invoices.payments.empty",
-          )}
-        </p>
-      ) : (
-        <ScrollArea>
-          <Table inset="card" scroll="parent">
-            <TableHeader>
-              <TableRow>
-                <TableHead>
-                  {t(
-                    refund
-                      ? "billing.refunds.date"
-                      : "billing.invoices.payments.paidOn",
-                  )}
-                </TableHead>
-                <TableHead>{t("billing.invoices.payments.method")}</TableHead>
-                <TableHead>{t("common.reference")}</TableHead>
-                <TableHead align="end">{t("billing.amount")}</TableHead>
-                {canUpdate && <TableHead className="w-10" />}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {invoice.payments.map((payment) => {
-                const voided = payment.voidedAt !== null;
-                return (
-                  <TableRow
-                    key={payment.id}
-                    tone={voided ? "muted" : "default"}
-                  >
-                    <TableCell align="start" numeric>
-                      {format.dateTime(
-                        plainDateEpoch(payment.paidOn),
-                        MEDIUM_DATE,
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {t(`billing.invoices.payments.methods.${payment.method}`)}
-                      {voided && (
-                        <span className="ms-2 text-xs">
-                          {t("billing.invoices.payments.voided")}
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="max-w-xs" dir="auto" truncate>
-                      {payment.reference ?? ""}
-                    </TableCell>
-                    <TableCell align="end" numeric>
-                      {voided ? (
-                        <s>
-                          {formatCurrencyAmount(
-                            payment.amount,
-                            invoice.currency,
-                          )}
-                        </s>
-                      ) : (
-                        formatCurrencyAmount(payment.amount, invoice.currency)
-                      )}
-                    </TableCell>
-                    {canUpdate && (
-                      <TableCell>
-                        {!voided && (
-                          <DestructiveConfirm
-                            cancelLabel={t("common.cancel")}
-                            confirmLabel={t(
-                              refund
-                                ? "billing.refunds.void"
-                                : "billing.invoices.payments.void",
-                            )}
-                            description={t(
-                              refund
-                                ? "billing.refunds.confirmVoid"
-                                : "billing.invoices.payments.confirmVoid",
-                            )}
-                            describeFailure={(error) =>
-                              describeUserError(
-                                error,
-                                t("common.somethingWentWrong"),
-                              )
-                            }
-                            onConfirm={async () => {
-                              await voidMutation.mutateAsync(payment.id);
-                              return "done";
-                            }}
-                            title={t(
-                              refund
-                                ? "billing.refunds.voidTitle"
-                                : "billing.invoices.payments.voidTitle",
-                              {
-                                amount: formatCurrencyAmount(
-                                  payment.amount,
-                                  invoice.currency,
-                                ),
-                              },
-                            )}
-                            trigger={
-                              <InvoiceActionButton
-                                aria-label={t(
-                                  refund
-                                    ? "billing.refunds.void"
-                                    : "billing.invoices.payments.void",
-                                )}
-                                className="size-6"
-                                size="icon"
-                                variant="ghost"
-                              >
-                                <XCircleIcon className="text-muted-foreground size-3.5" />
-                              </InvoiceActionButton>
-                            }
-                          />
-                        )}
-                      </TableCell>
-                    )}
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </ScrollArea>
+          {onRecord !== null &&
+            canUpdate &&
+            canRecordInvoicePayment(invoice) && (
+              <InvoiceActionButton
+                onClick={onRecord}
+                size="sm"
+                variant="outline"
+              >
+                <PlusIcon className="size-3.5" />
+                {t(
+                  refund
+                    ? "billing.refunds.record"
+                    : "billing.invoices.payments.record",
+                )}
+              </InvoiceActionButton>
+            )}
+        </>
+      }
+      title={t(
+        refund ? "billing.refunds.title" : "billing.invoices.payments.title",
       )}
-    </section>
+    >
+      <ul className="divide-y">
+        {invoice.payments.map((payment) => {
+          const voided = payment.voidedAt !== null;
+          const paid = formatCurrencyAmount(payment.amount, invoice.currency);
+          return (
+            <li
+              className={cn(
+                "flex items-center gap-3 px-4 py-3 text-sm",
+                voided && "text-muted-foreground",
+              )}
+              key={payment.id}
+            >
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="tabular-nums">
+                  {[
+                    format.dateTime(
+                      plainDateEpoch(payment.paidOn),
+                      MEDIUM_DATE,
+                    ),
+                    t(`billing.invoices.payments.methods.${payment.method}`),
+                    voided ? t("billing.invoices.payments.voided") : null,
+                  ]
+                    .filter((fact) => fact !== null)
+                    .join(" · ")}
+                </span>
+                {payment.reference !== null && (
+                  <TruncatedText
+                    className="text-muted-foreground text-xs"
+                    dir="auto"
+                  >
+                    {payment.reference}
+                  </TruncatedText>
+                )}
+              </div>
+              <span className="shrink-0 font-medium tabular-nums">
+                {voided ? <s>{paid}</s> : paid}
+              </span>
+              {canUpdate && !voided && (
+                <InvoiceConfirm
+                  cancelLabel={t("common.cancel")}
+                  confirmLabel={t(
+                    refund
+                      ? "billing.refunds.void"
+                      : "billing.invoices.payments.void",
+                  )}
+                  description={t(
+                    refund
+                      ? "billing.refunds.confirmVoid"
+                      : "billing.invoices.payments.confirmVoid",
+                  )}
+                  describeFailure={(error) =>
+                    describeUserError(error, t("common.somethingWentWrong"))
+                  }
+                  onConfirm={async () => {
+                    await voidMutation.mutateAsync(payment.id);
+                    return "done";
+                  }}
+                  title={t(
+                    refund
+                      ? "billing.refunds.voidTitle"
+                      : "billing.invoices.payments.voidTitle",
+                    {
+                      amount: formatCurrencyAmount(
+                        payment.amount,
+                        invoice.currency,
+                      ),
+                    },
+                  )}
+                  trigger={
+                    <InvoiceActionButton
+                      aria-label={t(
+                        refund
+                          ? "billing.refunds.void"
+                          : "billing.invoices.payments.void",
+                      )}
+                      className="size-6"
+                      size="icon"
+                      variant="ghost"
+                    >
+                      <XCircleIcon className="text-muted-foreground size-3.5" />
+                    </InvoiceActionButton>
+                  }
+                />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </BillingCard>
   );
 };
 
@@ -535,7 +484,11 @@ const RecordPaymentForm = ({
     dirty: !s.isDefaultValue,
   }));
 
+  const block = useInvoiceBlock();
   const submitPayment = async () => {
+    if (block !== undefined) {
+      return;
+    }
     const result = await Result.tryPromise({
       try: async () => await form.handleSubmit(),
       catch: (cause) => cause,
@@ -661,6 +614,7 @@ const RecordPaymentForm = ({
             )}
           </form.Field>
         </BlockingFields>
+        <InvoiceBlockNotice />
         <DialogFooter>
           <Button
             disabled={submission.pending}
@@ -671,13 +625,13 @@ const RecordPaymentForm = ({
           >
             {t("common.cancel")}
           </Button>
-          <Button loading={submission.pending} type="submit">
+          <InvoiceActionButton loading={submission.pending} type="submit">
             {t(
               refund
                 ? "billing.refunds.record"
                 : "billing.invoices.payments.record",
             )}
-          </Button>
+          </InvoiceActionButton>
         </DialogFooter>
       </Form>
     </div>

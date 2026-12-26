@@ -242,6 +242,15 @@
           "number": "Fattura {number}",
           "review": "Esame del contratto"
         },
+        "mail": {
+          "client": {
+            "text": "Ecco il contratto firmato."
+          },
+          "court": {
+            "name": "Tribunale regionale",
+            "text": "L’udienza è spostata al 14 marzo alle 9:00."
+          }
+        },
         "matters": {
           "deadline": "Depositare l’appello",
           "deadlineWhen": "Scade il {date}",

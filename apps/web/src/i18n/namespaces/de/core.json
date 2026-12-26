@@ -242,6 +242,15 @@
           "number": "Rechnung {number}",
           "review": "Vertragsprüfung"
         },
+        "mail": {
+          "client": {
+            "text": "Anbei der unterzeichnete Vertrag."
+          },
+          "court": {
+            "name": "Landgericht",
+            "text": "Der Termin wird auf den 14. März um 9:00 Uhr verlegt."
+          }
+        },
         "matters": {
           "deadline": "Berufung einlegen",
           "deadlineWhen": "Frist bis {date}",

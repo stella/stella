@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Przed utworzeniem adresu skonfiguruj korespondencję przychodzącą.",
     "addressTitle": "Adres e-mail sprawy",
-    "assertedOriginal": "Pierwotne nagłówki (według przekazującego)",
     "attachmentCountMismatch": "Załączniki w oryginalnej wiadomości: {expected, number}. Zapisane tutaj: {linked, number}. Sprawdź oryginalną wiadomość.",
     "authResults": {
       "fail": "Niepowodzenie",
+      "none": "Brak dostępnej kontroli",
       "pass": "Zaliczono",
       "unknown": "Nieustalone"
     },
     "backToList": "Wróć do korespondencji",
+    "copyAddress": "Kopiuj adres e-mail sprawy",
     "courtPortal": {
       "details": "Wklej szczegóły jednego doręczenia. Zapiszemy je w pliku tekstowym razem z wybranym potwierdzeniem EPOK i załącznikami.",
       "invalid": "Podaj jeden identyfikator i jedną sygnaturę w osobnych wierszach, łącznie do {limit, number} znaków.",
@@ -56,7 +57,7 @@
       },
       "title": "Odrzucone wiadomości"
     },
-    "empty": "Brak korespondencji.",
+    "emptyDescription": "E-maile wysłane do tej sprawy są przechowywane tutaj wraz z załącznikami, więc nikt nie musi szukać w skrzynce.",
     "filers": "Nadawcy",
     "forwardedBy": "Przekazane przez <address>{sender}</address>",
     "forwardedByAuthenticated": "Przekazane przez <address>{sender}</address> · uwierzytelniono",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Wybierz poprawne archiwum ZIP z e-Doręczeń z jednym plikiem PDF wiadomości PPSA-E, do {size, number} MB i {entries, number} pozycji.",
     "markHandled": "Oznacz jako obsłużone",
     "markNew": "Oznacz jako nowe",
+    "newMessages": "{count, plural, one {{shown} nowa wiadomość} few {{shown} nowe wiadomości} many {{shown} nowych wiadomości} other {{shown} nowej wiadomości}}",
     "noAddress": "Brak aktywnego adresu e-mail.",
     "openSourceFile": "Otwórz plik wiadomości",
     "originalSender": "Pierwotny nadawca",
@@ -76,9 +78,11 @@
     "rotateAddress": "Zmień adres",
     "rotateConsequence": "Sprawa otrzyma nowy adres. Wiadomości wysłane na stary adres nie będą już trafiać do sprawy. Tej operacji nie można cofnąć.",
     "rotateTitle": "Zmienić adres {address}?",
+    "senderUnconfirmed": "Ta wiadomość może w rzeczywistości nie pochodzić od <address>{sender}</address>.",
     "sentAt": "Wysłano",
+    "sentTo": "Do: <name>{recipients}</name>",
+    "sentToWithCopies": "Do: <name>{recipients}</name>, kopia: <name>{copies}</name>",
     "sharedMailboxFiler": "Wspólna skrzynka {address}, zatwierdzona przez {approver}",
-    "statedInFile": "Nagłówki (według pliku)",
     "states": {
       "handled": "Obsłużone"
     },
@@ -1641,6 +1645,14 @@
         "loadingTemplates": "Ładowanie szablonów…",
         "noTemplates": "Brak dostępnych szablonów raportów.",
         "openReport": "Otwórz raport",
+        "page": {
+          "exportAgain": "Wyeksportuj go ponownie ze sprawy.",
+          "failed": "Nie udało się utworzyć raportu",
+          "gone": "Ten raport nie jest już dostępny",
+          "preparing": "Przygotowujemy raport",
+          "preparingDetail": "Możesz opuścić tę stronę. Raport powstaje w tle.",
+          "title": "Eksport raportu"
+        },
         "submit": "Eksportuj raport",
         "templateLabel": "Szablon raportu",
         "title": "Eksportuj raport",

@@ -32,6 +32,11 @@ export const CORRESPONDENCE_HANDLING_STATES = ["new", "handled"] as const;
 export type CorrespondenceHandlingState =
   (typeof CORRESPONDENCE_HANDLING_STATES)[number];
 
+/** The checks a delivered message carries, in the order they read. */
+export const CORRESPONDENCE_AUTH_CHECKS = ["spf", "dkim", "dmarc"] as const;
+export type CorrespondenceAuthCheck =
+  (typeof CORRESPONDENCE_AUTH_CHECKS)[number];
+
 export const CORRESPONDENCE_AUTH_RESULTS = [
   "pass",
   "fail",
@@ -92,10 +97,10 @@ export type CorrespondenceAddress = {
   name: string | null;
 };
 
-export type CorrespondenceAuthentication = {
-  spf: CorrespondenceAuthResult;
-  dkim: CorrespondenceAuthResult;
-  dmarc: CorrespondenceAuthResult;
+export type CorrespondenceAuthentication = Record<
+  CorrespondenceAuthCheck,
+  CorrespondenceAuthResult
+> & {
   alignedIdentifier: string | null;
 };
 

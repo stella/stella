@@ -63,6 +63,7 @@
     "@/components/pending-text",
     "@/components/workspaces/table/workspace-grid",
     "@/components/workspaces/table/workspace-table/skeleton-rows",
+    "@/features/correspondence/envelope-field",
     "@/features/knowledge/views/playbooks/playbooks-page-shape",
     "@/features/knowledge/views/templates/template-list-shape",
     "@/lib/consts",

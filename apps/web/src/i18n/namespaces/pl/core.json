@@ -242,6 +242,15 @@
           "number": "Faktura {number}",
           "review": "Weryfikacja umowy"
         },
+        "mail": {
+          "client": {
+            "text": "Przesyłam podpisaną umowę."
+          },
+          "court": {
+            "name": "Sąd okręgowy",
+            "text": "Rozprawa zostaje przeniesiona na 14 marca na godz. 9:00."
+          }
+        },
         "matters": {
           "deadline": "Wnieść apelację",
           "deadlineWhen": "Termin: {date}",

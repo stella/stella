@@ -17,18 +17,10 @@ import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import {
-  Frame,
-  FrameDescription,
-  FrameHeader,
-  FramePanel,
-  FrameTitle,
-} from "@stll/ui/frame";
 import { Heading } from "@stll/ui/heading";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  CheckIcon,
   CircleCheckIcon,
   InfoIcon,
 } from "@stll/ui/icons";
@@ -43,18 +35,27 @@ import {
 } from "@stll/ui/select";
 import { Switch } from "@stll/ui/switch";
 import { Table, TableBody, TableCell, TableRow } from "@stll/ui/table";
+import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
+import {
+  BillingCard,
+  BillingCardBody,
+} from "@/components/billing/billing-card.pending";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
   MEDIUM_DATE,
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
+import { onSingleClick } from "@/components/billing/single-click";
 import { useListDate } from "@/components/billing/use-list-date";
 import { ContactReadError } from "@/components/contact-read-error";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { EmptyScreenShell } from "@/components/empty-screen";
+import { InvoicesPreview } from "@/components/empty-screen-scenes";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { InvoiceTransitionButton } from "@/features/billing/invoice-transition";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
@@ -75,6 +76,7 @@ import type { BillingReadGrant } from "@/lib/organization/permissions/permission
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { formatHours } from "@/lib/workspaces/format-duration";
 import {
   invoiceLastReadAt,
   readCurrentInvoice,
@@ -123,12 +125,13 @@ import type {
 } from "./invoice-composer.logic";
 import {
   COMPOSER_STEPS,
+  ComposerEntryStack,
   ComposerFooterFrame,
   ComposerFrame,
-  ComposerStepList,
+  ComposerLead,
+  ComposerStackedEntry,
+  ComposerSteps,
   ComposerTimeEntriesTable,
-  InvoiceExpensesSection,
-  InvoiceTimeSection,
 } from "./invoice-composer.pending";
 import type { ComposerStep } from "./invoice-composer.pending";
 
@@ -271,7 +274,14 @@ const RowText = ({
   className?: string;
   children: ReactNode;
 }) => (
-  <span className={cn(excluded && "text-muted-foreground", className)}>
+  <span
+    className={cn(
+      // A table cell sets its lines tight, which cuts the letters below them.
+      "leading-5",
+      excluded && "text-muted-foreground",
+      className,
+    )}
+  >
     {children}
   </span>
 );
@@ -426,7 +436,6 @@ export const InvoiceComposer = ({
   onSaveProgress,
   pendingApprovalCount,
 }: InvoiceComposerProps) => {
-  const t = useTranslations();
   const flatFee = prefill.billingMode === "flat_fee";
   const [openedCurrency] = useState(prefill.currency);
   const currency = flatFee
@@ -518,42 +527,10 @@ export const InvoiceComposer = ({
       expenses.length === 0)
   ) {
     return (
-      <div className="text-muted-foreground flex flex-col items-start gap-3 p-6 text-sm">
-        <p className="text-pretty">
-          {t("billing.invoiceComposer.nothingToBill")}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          {pendingApprovalCount > 0 && (
-            <Button
-              render={
-                <Link
-                  params={{ workspaceId }}
-                  search={{ view: "approvals" }}
-                  to="/workspaces/$workspaceId/timesheets"
-                />
-              }
-              size="sm"
-              variant="default"
-            >
-              {t("billing.invoiceComposer.pendingApprovals", {
-                count: pendingApprovalCount,
-              })}
-            </Button>
-          )}
-          <Button
-            render={
-              <Link
-                params={{ workspaceId }}
-                to="/workspaces/$workspaceId/timesheets"
-              />
-            }
-            size="sm"
-            variant={pendingApprovalCount > 0 ? "outline" : "default"}
-          >
-            {t("billing.timeAndExpenses")}
-          </Button>
-        </div>
-      </div>
+      <NothingToBill
+        pendingApprovalCount={pendingApprovalCount}
+        workspaceId={workspaceId}
+      />
     );
   }
 
@@ -589,6 +566,7 @@ export const InvoiceComposer = ({
 
   return (
     <ComposerFrame
+      lead={<TotalSoFar currency={currency} totals={totals} />}
       navigation={
         <StepNav
           hasItems={hasItems}
@@ -599,7 +577,6 @@ export const InvoiceComposer = ({
       }
       footer={
         <ComposerFooter
-          currency={currency}
           canSave={hasItems && vat.reason !== "no_vat_rate"}
           issueBlocker={prefill.issueBlockers.at(0)}
           hasItems={hasItems}
@@ -607,7 +584,6 @@ export const InvoiceComposer = ({
           onStep={setStep}
           pending={submit.isPending}
           step={step}
-          totals={totals}
         />
       }
     >
@@ -677,13 +653,80 @@ export const InvoiceComposer = ({
           clientId={prefill.clientId}
           onDetails={() => setStep("details")}
           buyerName={prefill.buyer.buyerName}
-          currency={currency}
           dueDate={dueDate}
           lineCount={includedEntryIds.length + includedExpenses.length}
-          totals={totals}
         />
       )}
     </ComposerFrame>
+  );
+};
+
+/** What stands here before the matter has work to bill. */
+const NothingToBill = ({
+  pendingApprovalCount,
+  workspaceId,
+}: Pick<InvoiceComposerProps, "pendingApprovalCount" | "workspaceId">) => {
+  const t = useTranslations();
+  const approvals = pendingApprovalCount > 0;
+  return (
+    <EmptyScreenShell
+      description={t("billing.invoiceComposer.nothingToBill")}
+      preview={<InvoicesPreview />}
+    >
+      <Button
+        render={
+          <Link
+            params={{ workspaceId }}
+            to="/workspaces/$workspaceId/timesheets"
+          />
+        }
+        variant={approvals ? "ghost" : "default"}
+      >
+        {t("billing.timeAndExpenses")}
+      </Button>
+      {approvals && (
+        <Button
+          render={
+            <Link
+              params={{ workspaceId }}
+              search={{ view: "approvals" }}
+              to="/workspaces/$workspaceId/timesheets"
+            />
+          }
+        >
+          {t("billing.invoiceComposer.pendingApprovals", {
+            count: pendingApprovalCount,
+          })}
+        </Button>
+      )}
+    </EmptyScreenShell>
+  );
+};
+
+type TotalSoFarProps = {
+  /** Null while no total can be given. */
+  totals: InvoiceTotals | null;
+  currency: string;
+};
+
+const TotalSoFar = ({ totals, currency }: TotalSoFarProps) => {
+  const t = useTranslations("billing.invoiceComposer");
+  if (totals === null) {
+    return <ComposerLead>—</ComposerLead>;
+  }
+  const detail =
+    totals.vatAmountMinor === 0
+      ? {}
+      : {
+          detail: t("vatSummary", {
+            net: formatCurrencyAmount(totals.netAmountMinor, currency),
+            vat: formatCurrencyAmount(totals.vatAmountMinor, currency),
+          }),
+        };
+  return (
+    <ComposerLead {...detail}>
+      {formatCurrencyAmount(totals.grossAmountMinor, currency)}
+    </ComposerLead>
   );
 };
 
@@ -894,36 +937,22 @@ type StepNavProps = {
 
 const StepNav = ({ step, hasItems, onStep, pending }: StepNavProps) => {
   const t = useTranslations();
-  const format = useFormatter();
-  const current = COMPOSER_STEPS.findIndex(({ id }) => id === step);
+  const reasonFor = (position: "before" | "after") => {
+    if (pending) {
+      return t("common.saving");
+    }
+    return position === "after" && !hasItems
+      ? t("billing.invoiceComposer.addItemsFirst")
+      : undefined;
+  };
   return (
-    <ComposerStepList>
-      {COMPOSER_STEPS.map(({ id: candidate, label }, index) => (
-        <li key={candidate}>
-          <Button
-            aria-current={candidate === step ? "step" : undefined}
-            disabled={pending || (index > current && !hasItems)}
-            disabledReason={
-              pending
-                ? t("common.saving")
-                : t("billing.invoiceComposer.addItemsFirst")
-            }
-            onClick={() => onStep(candidate)}
-            size="chip"
-            variant={candidate === step ? "default" : "secondary"}
-          >
-            {index < current ? (
-              <CheckIcon aria-hidden />
-            ) : (
-              <span aria-hidden className="tabular-nums">
-                {format.number(index + 1)}
-              </span>
-            )}
-            {t(label)}
-          </Button>
-        </li>
-      ))}
-    </ComposerStepList>
+    <ComposerSteps
+      current={step}
+      openStep={(id, position) => ({
+        onOpen: () => onStep(id),
+        disabledReason: reasonFor(position),
+      })}
+    />
   );
 };
 
@@ -1084,22 +1113,16 @@ const ItemsStep = ({
   return (
     <div className="flex flex-col gap-4">
       {flatFee && prefill.flatFeeAmount !== null && (
-        <Frame>
-          <FrameHeader>
-            <FrameTitle>{t("billing.invoiceComposer.flatFeeLine")}</FrameTitle>
-            <FrameDescription>
+        <BillingCard
+          note={
+            <p className="text-muted-foreground text-sm">
               {t("billing.invoiceComposer.flatFee", {
                 amount: formatCurrencyAmount(prefill.flatFeeAmount, currency),
               })}
-            </FrameDescription>
-          </FrameHeader>
-          <FramePanel className="flex items-center justify-between gap-4">
-            <span>{t("billing.invoiceComposer.flatFeeLine")}</span>
-            <span className="font-medium tabular-nums">
-              {formatCurrencyAmount(prefill.flatFeeAmount, currency)}
-            </span>
-          </FramePanel>
-        </Frame>
+            </p>
+          }
+          title={t("billing.invoiceComposer.flatFeeLine")}
+        />
       )}
       {otherCurrencyCount > 0 && (
         <Callout>
@@ -1109,26 +1132,14 @@ const ItemsStep = ({
           })}
         </Callout>
       )}
-      <InvoiceTimeSection
-        title={t("billing.invoiceComposer.timeEntries")}
-        description={
-          <span className="tabular-nums">
-            {t("billing.invoiceComposer.timeSummary", {
-              count: includedCount,
-              hours: format.number(includedMinutes(entries, choices) / 60, {
-                maximumFractionDigits: 2,
-              }),
-            })}
-          </span>
-        }
-      >
-        {entries.length === 0 ? (
-          <FramePanel>
-            <p className="text-muted-foreground text-sm">
-              {t("billing.invoiceComposer.noTime")}
-            </p>
-          </FramePanel>
-        ) : (
+      {entries.length > 0 && (
+        <BillingCard
+          aside={t("billing.invoiceComposer.timeSummary", {
+            count: includedCount,
+            hours: formatHours(includedMinutes(entries, choices) / 60),
+          })}
+          title={t("billing.invoiceComposer.timeEntries")}
+        >
           <TimeEntriesTable
             choices={choices}
             currency={currency}
@@ -1136,28 +1147,28 @@ const ItemsStep = ({
             locked={flatFee || adjustmentMode === "recorded"}
             onChoice={onChoice}
           />
-        )}
-      </InvoiceTimeSection>
-      {!flatFee && (
-        <InvoiceExpensesSection title={t("common.expenses")}>
-          {expenses.length === 0 ? (
-            <FramePanel>
-              <p className="text-muted-foreground text-sm">
-                {t("billing.invoiceComposer.noExpenses")}
-              </p>
-            </FramePanel>
-          ) : (
-            <ExpensesTable
-              currency={currency}
-              expenses={expenses}
-              includedExpenseIds={includedExpenseIds}
-              onExpense={onExpense}
-            />
-          )}
-        </InvoiceExpensesSection>
+        </BillingCard>
+      )}
+      {!flatFee && expenses.length > 0 && (
+        <BillingCard title={t("common.expenses")}>
+          <ExpensesTable
+            currency={currency}
+            expenses={expenses}
+            includedExpenseIds={includedExpenseIds}
+            onExpense={onExpense}
+          />
+        </BillingCard>
       )}
     </div>
   );
+};
+
+/** Hours being typed, until the person leaves the field. */
+type TypedHours = {
+  entryId: PrefillEntry["id"];
+  text: string;
+  /** Which layout it was typed in. */
+  phone: boolean;
 };
 
 type TimeEntriesTableProps = {
@@ -1177,87 +1188,149 @@ const TimeEntriesTable = ({
 }: TimeEntriesTableProps) => {
   const t = useTranslations();
   const listDate = useListDate();
+  const isPhone = useIsMobile();
+  // Held above both layouts: a window crossing their width while someone types
+  // builds the field again, and must not lose what is in it.
+  const [typed, setTyped] = useState<TypedHours | null>(null);
+  const partsOf = (entry: PrefillEntry) => {
+    const choice = entryChoice(choices, entry);
+    const excluded = !choice.included;
+    return {
+      include: (
+        <Checkbox
+          aria-label={t("billing.invoiceComposer.include")}
+          checked={choice.included}
+          onCheckedChange={(checked) => onChoice(entry, { included: checked })}
+        />
+      ),
+      date: listDate(entry.dateWorked),
+      narrative: (
+        <RowText excluded={excluded}>
+          <TruncatedText lines={2}>
+            {entry.invoiceNarrative ?? entry.narrative}
+          </TruncatedText>
+        </RowText>
+      ),
+      billedTime: (
+        <BilledHoursInput
+          disabled={locked || excluded}
+          loggedMinutes={entry.durationMinutes}
+          minutes={choice.billedMinutes}
+          recordedMinutes={entry.billedMinutes}
+          onCommit={(billedMinutes) => onChoice(entry, { billedMinutes })}
+          onType={(text) =>
+            setTyped(
+              text === null
+                ? null
+                : { entryId: entry.id, phone: isPhone, text },
+            )
+          }
+          carried={
+            typed?.entryId === entry.id && typed.phone !== isPhone
+              ? typed.text
+              : null
+          }
+        />
+      ),
+      rate: formatCurrencyAmount(entry.rateAtEntry, currency),
+      worth: (
+        <RowText
+          className={cn(
+            "font-medium",
+            choice.noCharge && "text-muted-foreground line-through",
+          )}
+          excluded={excluded}
+        >
+          {formatCurrencyAmount(
+            entryAmount(entry, { ...choice, noCharge: false }),
+            currency,
+          )}
+        </RowText>
+      ),
+      noCharge: choice.noCharge && (
+        <RowText excluded={excluded}>
+          {t("billing.invoiceComposer.noCharge")}
+        </RowText>
+      ),
+      noChargeSwitch: (
+        <Switch
+          aria-label={t("billing.invoiceComposer.noCharge")}
+          checked={choice.noCharge}
+          disabled={excluded}
+          disabledReason={t("billing.invoiceComposer.include")}
+          onCheckedChange={(noCharge) => onChoice(entry, { noCharge })}
+        />
+      ),
+    };
+  };
+  if (isPhone) {
+    return (
+      <ComposerEntryStack>
+        {entries.map((entry) => {
+          const parts = partsOf(entry);
+          return (
+            <ComposerStackedEntry
+              worth={parts.worth}
+              controls={
+                <>
+                  {parts.billedTime}
+                  <span className="text-muted-foreground">
+                    {parts.rate}
+                    {t("billing.rates.perHour")}
+                  </span>
+                  <span className="ms-auto flex items-center gap-2">
+                    {locked ? (
+                      parts.noCharge
+                    ) : (
+                      <>
+                        <span aria-hidden="true">
+                          {t("billing.invoiceComposer.noCharge")}
+                        </span>
+                        {parts.noChargeSwitch}
+                      </>
+                    )}
+                  </span>
+                </>
+              }
+              detail={[parts.date, entry.timekeeperName]
+                .filter((fact) => fact !== null)
+                .join(" · ")}
+              include={parts.include}
+              key={entry.id}
+              title={parts.narrative}
+            />
+          );
+        })}
+      </ComposerEntryStack>
+    );
+  }
   return (
     <ComposerTimeEntriesTable renderLabel={t}>
       {entries.map((entry) => {
-        const choice = entryChoice(choices, entry);
-        const excluded = !choice.included;
+        const parts = partsOf(entry);
         return (
           <TableRow key={entry.id}>
-            <TableCell>
-              <Checkbox
-                aria-label={t("billing.invoiceComposer.include")}
-                checked={choice.included}
-                onCheckedChange={(checked) =>
-                  onChoice(entry, { included: checked })
-                }
-              />
-            </TableCell>
+            <TableCell>{parts.include}</TableCell>
             <TableCell className="whitespace-nowrap">
-              <RowText
-                className="text-muted-foreground tabular-nums"
-                excluded={excluded}
-              >
-                {listDate(entry.dateWorked)}
-              </RowText>
+              <span className="text-muted-foreground tabular-nums">
+                {parts.date}
+              </span>
             </TableCell>
-            <TableCell className="min-w-0">
-              <RowText excluded={excluded}>
-                <TruncatedText lines={2}>
-                  {entry.invoiceNarrative ?? entry.narrative}
-                </TruncatedText>
-              </RowText>
+            <TableCell className="min-w-56 whitespace-normal">
+              {parts.narrative}
               {entry.timekeeperName !== null && (
                 <span className="text-muted-foreground block text-xs">
                   {entry.timekeeperName}
                 </span>
               )}
             </TableCell>
-            <TableCell numeric>
-              <BilledHoursInput
-                disabled={locked || excluded}
-                key={`${entry.id}:${choice.billedMinutes}`}
-                loggedMinutes={entry.durationMinutes}
-                minutes={choice.billedMinutes}
-                recordedMinutes={entry.billedMinutes}
-                onCommit={(billedMinutes) => onChoice(entry, { billedMinutes })}
-              />
-            </TableCell>
+            <TableCell numeric>{parts.billedTime}</TableCell>
             <TableCell numeric tone="muted">
-              <RowText excluded={excluded}>
-                {formatCurrencyAmount(entry.rateAtEntry, currency)}
-              </RowText>
+              {parts.rate}
             </TableCell>
-            <TableCell numeric>
-              <RowText
-                className={cn(
-                  "font-medium",
-                  choice.noCharge && "text-muted-foreground line-through",
-                )}
-                excluded={excluded}
-              >
-                {formatCurrencyAmount(
-                  entryAmount(entry, { ...choice, noCharge: false }),
-                  currency,
-                )}
-              </RowText>
-            </TableCell>
+            <TableCell numeric>{parts.worth}</TableCell>
             <TableCell>
-              {locked ? (
-                choice.noCharge && (
-                  <RowText excluded={excluded}>
-                    {t("billing.invoiceComposer.noCharge")}
-                  </RowText>
-                )
-              ) : (
-                <Switch
-                  aria-label={t("billing.invoiceComposer.noCharge")}
-                  checked={choice.noCharge}
-                  disabled={excluded}
-                  disabledReason={t("billing.invoiceComposer.include")}
-                  onCheckedChange={(noCharge) => onChoice(entry, { noCharge })}
-                />
-              )}
+              {locked ? parts.noCharge : parts.noChargeSwitch}
             </TableCell>
           </TableRow>
         );
@@ -1281,8 +1354,43 @@ const ExpensesTable = ({
 }: ExpensesTableProps) => {
   const t = useTranslations();
   const listDate = useListDate();
+  const isPhone = useIsMobile();
+  if (isPhone) {
+    return (
+      <ComposerEntryStack>
+        {expenses.map((expense) => {
+          const included = includedExpenseIds.has(expense.id);
+          return (
+            <ComposerStackedEntry
+              worth={
+                <RowText className="font-medium" excluded={!included}>
+                  {formatCurrencyAmount(expenseAmount(expense), currency)}
+                </RowText>
+              }
+              detail={listDate(expense.dateIncurred)}
+              include={
+                <Checkbox
+                  aria-label={t("billing.invoiceComposer.include")}
+                  checked={included}
+                  onCheckedChange={(checked) => onExpense(expense, checked)}
+                />
+              }
+              key={expense.id}
+              title={
+                <RowText excluded={!included}>
+                  <TruncatedText lines={2}>
+                    {expense.invoiceDescription ?? expense.description}
+                  </TruncatedText>
+                </RowText>
+              }
+            />
+          );
+        })}
+      </ComposerEntryStack>
+    );
+  }
   return (
-    <Table>
+    <Table inset="card">
       <TableBody>
         {expenses.map((expense) => {
           const included = includedExpenseIds.has(expense.id);
@@ -1303,7 +1411,7 @@ const ExpensesTable = ({
                   {listDate(expense.dateIncurred)}
                 </RowText>
               </TableCell>
-              <TableCell className="min-w-0">
+              <TableCell className="min-w-56 whitespace-normal">
                 <RowText excluded={!included}>
                   <TruncatedText lines={2}>
                     {expense.invoiceDescription ?? expense.description}
@@ -1366,12 +1474,9 @@ const DetailsStep = ({
   ].filter((line): line is string => line !== null && line !== "");
   return (
     <div className="flex flex-col gap-4">
-      <Frame>
-        <FrameHeader>
-          <FrameTitle>{t("workspaces.sections.parties")}</FrameTitle>
-        </FrameHeader>
-        <FramePanel>
-          <DetailsGrid>
+      <BillingCard title={t("workspaces.sections.parties")}>
+        <BillingCardBody>
+          <DetailsGrid variant="list">
             <DetailsItem label={t("billing.invoiceComposer.seller")}>
               {seller === null ? (
                 <Link
@@ -1421,16 +1526,11 @@ const DetailsStep = ({
               </span>
             </DetailsItem>
           </DetailsGrid>
-        </FramePanel>
-      </Frame>
+        </BillingCardBody>
+      </BillingCard>
 
-      <Frame>
-        <FrameHeader>
-          <FrameTitle>
-            {t("billing.invoiceComposer.datesAndPayment")}
-          </FrameTitle>
-        </FrameHeader>
-        <FramePanel className="flex flex-col gap-4">
+      <BillingCard title={t("billing.invoiceComposer.datesAndPayment")}>
+        <BillingCardBody>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">
@@ -1467,22 +1567,26 @@ const DetailsStep = ({
             <span className="text-sm font-medium" id="invoice-due-in">
               {t("billing.invoiceComposer.dueIn")}
             </span>
-            <div
-              aria-labelledby="invoice-due-in"
-              className="flex flex-wrap items-center gap-2"
-              role="group"
-            >
-              {dueChoices.map((days) => (
-                <Button
-                  aria-pressed={days === dueDays}
-                  key={days}
-                  onClick={() => onDueDays(days)}
-                  size="chip"
-                  variant={days === dueDays ? "default" : "outline"}
-                >
-                  {t("billing.invoiceComposer.days", { days })}
-                </Button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <ToggleGroup
+                aria-labelledby="invoice-due-in"
+                onValueChange={([chosen]) => {
+                  const days = dueChoices.find(
+                    (choice) => String(choice) === chosen,
+                  );
+                  if (days !== undefined) {
+                    onDueDays(days);
+                  }
+                }}
+                size="sm"
+                value={[String(dueDays)]}
+              >
+                {dueChoices.map((days) => (
+                  <ToggleGroupItem key={days} value={String(days)}>
+                    {t("billing.invoiceComposer.days", { days })}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
               {dueDate !== null && (
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {format.dateTime(plainDateEpoch(dueDate), MEDIUM_DATE)}
@@ -1521,15 +1625,12 @@ const DetailsStep = ({
               </SelectPopup>
             </Select>
           </div>
-        </FramePanel>
-      </Frame>
+        </BillingCardBody>
+      </BillingCard>
 
-      <Frame>
-        <FrameHeader>
-          <FrameTitle>{t("billing.invoiceComposer.tax")}</FrameTitle>
-        </FrameHeader>
-        <FramePanel>
-          <DetailsGrid>
+      <BillingCard title={t("billing.invoiceComposer.tax")}>
+        <BillingCardBody>
+          <DetailsGrid variant="list">
             <DetailsItem label={t("billing.invoiceComposer.vat")}>
               <span className="flex flex-col">
                 <span>
@@ -1553,8 +1654,8 @@ const DetailsStep = ({
             </DetailsItem>
             <DetailsItem label={t("common.currency")}>{currency}</DetailsItem>
           </DetailsGrid>
-        </FramePanel>
-      </Frame>
+        </BillingCardBody>
+      </BillingCard>
     </div>
   );
 };
@@ -1646,10 +1747,8 @@ type IssueStepProps = {
   clientId: string | null;
   onDetails: () => void;
   buyerName: string | null;
-  currency: string;
   dueDate: string | null;
   lineCount: number;
-  totals: InvoiceTotals | null;
 };
 
 const IssueStep = ({
@@ -1657,37 +1756,38 @@ const IssueStep = ({
   clientId,
   onDetails,
   buyerName,
-  currency,
   dueDate,
   lineCount,
-  totals,
 }: IssueStepProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const ready = blockers.length === 0;
   return (
-    <Frame>
-      {blockers.length === 0 ? (
-        <FrameHeader>
-          <FrameTitle>{t("billing.invoiceComposer.readyTitle")}</FrameTitle>
-          <FrameDescription>
-            {t("billing.invoiceComposer.readyDescription")}
-          </FrameDescription>
-        </FrameHeader>
-      ) : (
-        <FrameHeader>
-          <FrameTitle>{t("billing.invoiceComposer.notReadyTitle")}</FrameTitle>
-          <FrameDescription>
-            {t("billing.invoiceComposer.notReadyDescription")}
-          </FrameDescription>
+    <BillingCard
+      note={
+        <>
+          <p className="text-muted-foreground text-sm">
+            {t(
+              ready
+                ? "billing.invoiceComposer.readyDescription"
+                : "billing.invoiceComposer.notReadyDescription",
+            )}
+          </p>
           <IssueBlockerNotes
             blockers={blockers}
             clientId={clientId}
             onDetails={onDetails}
           />
-        </FrameHeader>
+        </>
+      }
+      title={t(
+        ready
+          ? "billing.invoiceComposer.readyTitle"
+          : "billing.invoiceComposer.notReadyTitle",
       )}
-      <FramePanel>
-        <DetailsGrid>
+    >
+      <BillingCardBody>
+        <DetailsGrid variant="list">
           <DetailsItem label={t("billing.invoiceComposer.buyer")}>
             {buyerName ?? "—"}
           </DetailsItem>
@@ -1699,23 +1799,14 @@ const IssueStep = ({
               ? "—"
               : format.dateTime(plainDateEpoch(dueDate), MEDIUM_DATE)}
           </DetailsItem>
-          <DetailsItem label={t("billing.invoices.totalAmount")}>
-            <span className="font-medium tabular-nums">
-              {totals === null
-                ? "—"
-                : formatCurrencyAmount(totals.grossAmountMinor, currency)}
-            </span>
-          </DetailsItem>
         </DetailsGrid>
-      </FramePanel>
-    </Frame>
+      </BillingCardBody>
+    </BillingCard>
   );
 };
 
 type ComposerFooterProps = {
   step: ComposerStep;
-  totals: InvoiceTotals | null;
-  currency: string;
   hasItems: boolean;
   /** False while nothing is billable or no VAT rate is in force. */
   canSave: boolean;
@@ -1757,8 +1848,6 @@ const invoiceDraftDisabledReason = ({
 
 const ComposerFooter = ({
   step,
-  totals,
-  currency,
   hasItems,
   canSave,
   issueBlocker,
@@ -1782,16 +1871,7 @@ const ComposerFooter = ({
       ? undefined
       : t(INVOICE_ISSUE_ERROR_KEYS[issueBlocker.code]));
   return (
-    <ComposerFooterFrame
-      summary={
-        totals !== null &&
-        t("billing.invoiceComposer.totalsSummary", {
-          net: formatCurrencyAmount(totals.netAmountMinor, currency),
-          vat: formatCurrencyAmount(totals.vatAmountMinor, currency),
-          total: formatCurrencyAmount(totals.grossAmountMinor, currency),
-        })
-      }
-    >
+    <ComposerFooterFrame>
       {previous !== undefined && (
         <Button
           disabled={pending}
@@ -1808,7 +1888,7 @@ const ComposerFooter = ({
           <Button
             disabled={!canSave || pending}
             disabledReason={draftDisabledReason}
-            onClick={() => onSave(false)}
+            onClick={onSingleClick(() => onSave(false))}
             variant="outline"
           >
             {t("billing.invoiceComposer.saveDraft")}
@@ -1816,7 +1896,7 @@ const ComposerFooter = ({
           <Button
             disabled={issueDisabledReason !== undefined}
             disabledReason={issueDisabledReason}
-            onClick={() => onSave(true)}
+            onClick={onSingleClick(() => onSave(true))}
           >
             {t("billing.invoiceComposer.issueInvoice")}
           </Button>
@@ -1825,7 +1905,7 @@ const ComposerFooter = ({
         <Button
           disabled={!hasItems}
           disabledReason={t("billing.invoiceComposer.addItemsFirst")}
-          onClick={() => onStep(next)}
+          onClick={onSingleClick(() => onStep(next))}
         >
           {t(
             next === "details"
@@ -1845,6 +1925,10 @@ type BilledHoursInputProps = {
   recordedMinutes: number;
   loggedMinutes: number;
   disabled: boolean;
+  /** What was being typed when the other layout gave way to this one. */
+  carried: string | null;
+  /** Hears what stands in the field unfinished; null once it is left. */
+  onType: (text: string | null) => void;
   onCommit: (minutes: number) => void;
 };
 
@@ -1857,40 +1941,52 @@ const BilledHoursInput = ({
   recordedMinutes,
   loggedMinutes,
   disabled,
+  carried,
+  onType,
   onCommit,
 }: BilledHoursInputProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   const shown = editableHoursText(minutes, useFormattingLocale());
-  const [text, setText] = useState(shown);
+  // Only what this field took over or was given itself: an entry that left
+  // the list and came back starts from its billed time.
+  const [typed, setTyped] = useState(carried);
   return (
     <span className="flex flex-col items-end gap-0.5">
       <Input
         aria-label={t("billing.invoiceComposer.billedHours")}
+        // Built again mid-edit, it takes the focus back, so leaving it commits.
+        autoFocus={carried !== null}
         className="w-20"
         dir="ltr"
         disabled={disabled}
         inputMode="decimal"
         onBlur={() => {
-          const parsed = parseHoursInput(text);
+          const parsed = parseHoursInput(typed ?? shown);
+          setTyped(null);
+          onType(null);
           // Leaving the field without a change decides nothing, so the entry
           // goes on following its recorded time.
-          if (parsed === null || parsed === minutes) {
-            setText(shown);
-            return;
+          if (parsed !== null && parsed !== minutes) {
+            onCommit(parsed);
           }
-          onCommit(parsed);
         }}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setTyped(event.target.value);
+          onType(event.target.value);
+        }}
+        onFocus={() => {
+          // Taken over, it is typed here from now on.
+          if (typed !== null) {
+            onType(typed);
+          }
+        }}
         size="sm"
-        value={text}
+        value={typed ?? shown}
       />
       {minutes !== recordedMinutes && (
         <span className="text-muted-foreground text-xs tabular-nums">
           {t("billing.invoiceComposer.loggedHours", {
-            hours: format.number(loggedMinutes / 60, {
-              maximumFractionDigits: 2,
-            }),
+            hours: formatHours(loggedMinutes / 60),
           })}
         </span>
       )}
@@ -1983,6 +2079,7 @@ export const IssuedState = ({
   const needsRefresh =
     unconfirmed ||
     transition.state.type === "applied_unread" ||
+    transition.state.type === "read_failed" ||
     (invoice.status === "issued" && invoice.invoiceNumber === null);
   const composedTitle = useComposedTitle(invoice);
   const title = unconfirmed

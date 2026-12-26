@@ -242,6 +242,15 @@
           "number": "Sąskaita {number}",
           "review": "Sutarties peržiūra"
         },
+        "mail": {
+          "client": {
+            "text": "Siunčiu pasirašytą sutartį."
+          },
+          "court": {
+            "name": "Apygardos teismas",
+            "text": "Posėdis perkeliamas į kovo 14 d. 9.00 val."
+          }
+        },
         "matters": {
           "deadline": "Pateikti apeliacinį skundą",
           "deadlineWhen": "Terminas: {date}",

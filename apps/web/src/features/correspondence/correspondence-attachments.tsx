@@ -2,6 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { formatFileSize } from "@stll/ui/file-size";
 import { Heading } from "@stll/ui/heading";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -80,11 +81,7 @@ export const CorrespondenceAttachments = ({
             )}
             {byteSize !== undefined && (
               <span className="text-muted-foreground ms-auto shrink-0 text-xs tabular-nums">
-                {format.number(byteSize, {
-                  style: "unit",
-                  unit: "byte",
-                  unitDisplay: "short",
-                })}
+                {formatFileSize(byteSize, format)}
               </span>
             )}
           </li>

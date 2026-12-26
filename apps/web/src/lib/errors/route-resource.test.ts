@@ -5,7 +5,10 @@ import { readdir, readFile } from "node:fs/promises";
 import nodePath from "node:path";
 
 import { APIError } from "@/lib/errors/api";
-import { routeResourceResult } from "@/lib/errors/route-resource";
+import {
+  preloadRouteResource,
+  routeResourceResult,
+} from "@/lib/errors/route-resource";
 import {
   assertRouteNotFoundCensus,
   filesRenderingShell,
@@ -50,6 +53,25 @@ for (const status of [403, 404]) {
     }
   });
 }
+
+test("a preload stops only for a missing resource, and leaves another failure to the page", async () => {
+  const preload = async (status: number) =>
+    await Result.tryPromise({
+      try: async () =>
+        await preloadRouteResource({
+          fingerprintKey: "test.loader:failure",
+          ids: [ID],
+          load: async () => {
+            throw new APIError({ status, message: "refused" });
+          },
+          routeTemplate: "/test",
+        }),
+      catch: (error: unknown) => error,
+    });
+  const missing = await preload(404);
+  expect(Result.isError(missing) && isNotFound(missing.error)).toBe(true);
+  expect(Result.isOk(await preload(503))).toBe(true);
+});
 
 test("a successful response that names no resource becomes not found", async () => {
   const result = routeResourceResult({

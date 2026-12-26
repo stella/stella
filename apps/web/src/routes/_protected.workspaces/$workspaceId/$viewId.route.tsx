@@ -19,7 +19,9 @@ import { loadRouteResource } from "@/lib/errors/route-resource";
 import {
   ensureRouteInfiniteQueryData,
   ensureRouteQueryData,
+  prefetchNonCriticalInfiniteQuery,
   prefetchRouteQuery,
+  routeQueryOptions,
 } from "@/lib/react-query";
 import type { EntityKind } from "@/lib/types";
 import { overviewOptions } from "@/lib/workspaces/queries";
@@ -236,27 +238,34 @@ export const Route = createFileRoute(
       if (isDocumentRoute) {
         return;
       }
-      // The list suspends on its first page; the address card reads its
-      // query without suspending, so a failed prefetch only reports.
+      // The view reads both without suspending and says itself what could
+      // not be read, so a failed prefetch only reports.
+      const report = (error: unknown) => {
+        getAnalytics().captureError(error, {
+          fingerprintKey:
+            "workspaces.workspaceId.viewId.route.loader:failure-4",
+          scope: {
+            type: "request",
+            method: "GET",
+            routeTemplate: "/_protected/workspaces/$workspaceId/$viewId",
+          },
+        });
+      };
       await Promise.all([
-        ensureRouteInfiniteQueryData(
+        prefetchNonCriticalInfiniteQuery(
           queryClient,
-          correspondenceInfiniteOptions(workspaceId, CORRESPONDENCE_PAGE_SIZE),
+          routeQueryOptions(
+            correspondenceInfiniteOptions(
+              workspaceId,
+              CORRESPONDENCE_PAGE_SIZE,
+            ),
+          ),
+          report,
         ),
         prefetchRouteQuery(
           queryClient,
           correspondenceAddressOptions(workspaceId),
-          (error: unknown) => {
-            getAnalytics().captureError(error, {
-              fingerprintKey:
-                "workspaces.workspaceId.viewId.route.loader:failure-4",
-              scope: {
-                type: "request",
-                method: "GET",
-                routeTemplate: "/_protected/workspaces/$workspaceId/$viewId",
-              },
-            });
-          },
+          report,
         ),
       ]);
       return;

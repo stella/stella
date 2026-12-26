@@ -9,7 +9,9 @@ import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import {
   ensureRouteInfiniteQueryData,
   ensureRouteQueryData,
+  prefetchNonCriticalInfiniteQuery,
   prefetchRouteQuery,
+  routeQueryOptions,
 } from "@/lib/react-query";
 import type { ViewLayoutType } from "@/lib/types";
 import {
@@ -182,29 +184,33 @@ export const Route = createFileRoute(
         }
       },
       correspondence: async () => {
-        // The list suspends on its first page; the address card reads its
-        // query without suspending, so a failed prefetch only reports.
+        // The view reads both without suspending and says itself what could
+        // not be read, so a failed prefetch only reports.
+        const report = (error: unknown) => {
+          getAnalytics().captureError(error, {
+            fingerprintKey: "loader.correspondence:failure",
+            scope: {
+              type: "request",
+              method: "GET",
+              routeTemplate: "/_protected/workspaces/$workspaceId/$viewId/",
+            },
+          });
+        };
         await Promise.all([
-          ensureRouteInfiniteQueryData(
+          prefetchNonCriticalInfiniteQuery(
             queryClient,
-            correspondenceInfiniteOptions(
-              workspaceId,
-              CORRESPONDENCE_PAGE_SIZE,
+            routeQueryOptions(
+              correspondenceInfiniteOptions(
+                workspaceId,
+                CORRESPONDENCE_PAGE_SIZE,
+              ),
             ),
+            report,
           ),
           prefetchRouteQuery(
             queryClient,
             correspondenceAddressOptions(workspaceId),
-            (error: unknown) => {
-              getAnalytics().captureError(error, {
-                fingerprintKey: "loader.correspondence:failure",
-                scope: {
-                  type: "request",
-                  method: "GET",
-                  routeTemplate: "/_protected/workspaces/$workspaceId/$viewId/",
-                },
-              });
-            },
+            report,
           ),
         ]);
       },

@@ -242,6 +242,15 @@
           "number": "Számla: {number}",
           "review": "Szerződés ellenőrzése"
         },
+        "mail": {
+          "client": {
+            "text": "Küldöm az aláírt szerződést."
+          },
+          "court": {
+            "name": "Törvényszék",
+            "text": "A tárgyalás új időpontja március 14., 9:00."
+          }
+        },
         "matters": {
           "deadline": "Fellebbezés benyújtása",
           "deadlineWhen": "Határidő: {date}",

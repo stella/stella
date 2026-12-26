@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import { createStore, useStore } from "zustand";
 
@@ -39,7 +39,12 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import { InvoiceActionButton } from "@/features/billing/invoice-transition";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  InvoiceActionButton,
+  InvoiceBlockNotice,
+  useInvoiceBlock,
+} from "@/features/billing/invoice-transition";
 import { type SharedFlight, useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { clientKeyedState } from "@/lib/account/query-client-state";
@@ -52,7 +57,6 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { FeatureAdmission } from "@/lib/organization/feature-access/access";
 import { queryView } from "@/lib/query-view.logic";
-import type { QueryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
@@ -292,6 +296,7 @@ const SendInvoiceFields = ({
 }: SendInvoiceFieldsProps) => {
   const t = useTranslations("billing.invoices.sending");
   const rootT = useTranslations();
+  const block = useInvoiceBlock();
   const schema = sendInvoiceFormSchema({
     required: t("recipientsRequired"),
     tooMany: t("recipientsTooMany", { max: INVOICE_SEND_LIMITS.maxRecipients }),
@@ -327,6 +332,9 @@ const SendInvoiceFields = ({
         onDiscard={() => form.reset()}
         onSubmit={(event) => {
           event.preventDefault();
+          if (block !== undefined) {
+            return;
+          }
           detached(
             flight.run(async () => await form.handleSubmit()),
             "invoice-send.submit",
@@ -389,14 +397,15 @@ const SendInvoiceFields = ({
             <InvoiceSendSummary send={recordedSend} />
           </div>
         )}
+        <InvoiceBlockNotice />
         <div className="flex justify-end gap-2">
           <Button onClick={onClose} type="button" variant="ghost">
             {rootT("common.cancel")}
           </Button>
-          <Button loading={flight.pending} type="submit">
+          <InvoiceActionButton loading={flight.pending} type="submit">
             <SendIcon className="size-3.5" />
             {rootT("billing.invoices.send")}
-          </Button>
+          </InvoiceActionButton>
         </div>
       </Form>
     </div>
@@ -430,6 +439,10 @@ export const InvoiceSendsSection = ({
   );
   const view = queryView(sends);
   useQueryViewError(view, "InvoiceSendsSection:query");
+  // An invoice nobody emailed has no history to show.
+  if (view.type === "pending" || view.type === "empty") {
+    return null;
+  }
 
   return (
     <section className="rounded-lg border">
@@ -439,12 +452,23 @@ export const InvoiceSendsSection = ({
           {t("historyTitle")}
         </Heading>
       </div>
-      <InvoiceSendsBody
-        sendControl={sendControl}
-        invoiceId={invoiceId}
-        view={view}
-        workspaceId={workspaceId}
-      />
+      {view.type === "error" ? (
+        <div className="p-4">
+          <QueryViewFeedback message={t("loadFailed")} view={view} />
+        </div>
+      ) : (
+        <ul className="divide-y">
+          {view.items.map((send) => (
+            <InvoiceSendRow
+              invoiceId={invoiceId}
+              key={send.id}
+              send={send}
+              sendControl={sendControl}
+              workspaceId={workspaceId}
+            />
+          ))}
+        </ul>
+      )}
       {sends.hasNextPage && (
         <div className="border-t px-4 py-2">
           <Button
@@ -462,43 +486,6 @@ export const InvoiceSendsSection = ({
       )}
     </section>
   );
-};
-
-const InvoiceSendsBody = ({
-  view,
-  ...row
-}: InvoiceSendsSectionProps & {
-  view: QueryView<InvoiceSend[], Error>;
-}) => {
-  const t = useTranslations("billing.invoices.sending");
-  switch (view.type) {
-    case "pending":
-      return (
-        <div className="flex flex-col gap-2 p-4">
-          <Skeleton className="h-4 w-2/3" />
-          <Skeleton className="h-4 w-1/2" />
-        </div>
-      );
-    case "error":
-      return (
-        <p className="text-muted-foreground p-4 text-sm">{t("loadFailed")}</p>
-      );
-    case "empty":
-      return (
-        <p className="text-muted-foreground p-4 text-sm">{t("historyEmpty")}</p>
-      );
-    case "items":
-      return (
-        <ul className="divide-y">
-          {view.items.map((send) => (
-            <InvoiceSendRow key={send.id} send={send} {...row} />
-          ))}
-        </ul>
-      );
-    default:
-      view satisfies never;
-      return panic("Unhandled invoice sends view");
-  }
 };
 
 /** Who one send went to, when, and what became of its link. */

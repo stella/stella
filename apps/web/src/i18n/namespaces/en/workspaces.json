@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Set up incoming correspondence before creating an address.",
     "addressTitle": "Matter email address",
-    "assertedOriginal": "Original headers (as stated by the forwarder)",
     "attachmentCountMismatch": "Attachments in the original message: {expected, number}. Filed here: {linked, number}. Check the original message.",
     "authResults": {
       "fail": "Fail",
+      "none": "No check available",
       "pass": "Pass",
       "unknown": "Not determined"
     },
     "backToList": "Back to correspondence",
+    "copyAddress": "Copy matter email address",
     "courtPortal": {
       "details": "Paste one delivery’s details. They will be saved as a text file alongside the EPOK receipt and attachments you select.",
       "invalid": "Include one Identyfikator and one Sygnatura on separate lines, up to {limit, number} characters in total.",
@@ -56,7 +57,7 @@
       },
       "title": "Rejected deliveries"
     },
-    "empty": "No correspondence yet.",
+    "emptyDescription": "Emails sent to this matter are kept here with their attachments, so nobody has to search a mailbox.",
     "filers": "Filers",
     "forwardedBy": "Forwarded by <address>{sender}</address>",
     "forwardedByAuthenticated": "Forwarded by <address>{sender}</address> · authenticated",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Choose a readable e-Doręczenia ZIP containing one PPSA-E message PDF, up to {size, number} MB and {entries, number} entries.",
     "markHandled": "Mark handled",
     "markNew": "Mark new",
+    "newMessages": "{count, plural, one {{shown} new message} other {{shown} new messages}}",
     "noAddress": "No email address is active.",
     "openSourceFile": "Open email file",
     "originalSender": "Original sender",
@@ -76,9 +78,11 @@
     "rotateAddress": "Rotate address",
     "rotateConsequence": "The matter gets a new address. Email sent to the old address will no longer reach the matter. This cannot be undone.",
     "rotateTitle": "Rotate {address}?",
+    "senderUnconfirmed": "This message may not really come from <address>{sender}</address>.",
     "sentAt": "Sent on",
+    "sentTo": "To <name>{recipients}</name>",
+    "sentToWithCopies": "To <name>{recipients}</name>, cc <name>{copies}</name>",
     "sharedMailboxFiler": "Shared mailbox {address}, approved by {approver}",
-    "statedInFile": "Headers (as stated in the file)",
     "states": {
       "handled": "Handled"
     },
@@ -1641,6 +1645,14 @@
         "loadingTemplates": "Loading templates…",
         "noTemplates": "No report templates available.",
         "openReport": "Open report",
+        "page": {
+          "exportAgain": "Export it again from the matter.",
+          "failed": "The report could not be made",
+          "gone": "This report is no longer available",
+          "preparing": "Preparing your report",
+          "preparingDetail": "You can leave this page. The report is made in the background.",
+          "title": "Report export"
+        },
         "submit": "Export report",
         "templateLabel": "Report template",
         "title": "Export report",

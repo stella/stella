@@ -242,6 +242,15 @@
           "number": "Invoice {number}",
           "review": "Contract review"
         },
+        "mail": {
+          "client": {
+            "text": "Here is the signed agreement."
+          },
+          "court": {
+            "name": "Regional court",
+            "text": "The hearing moves to 14 March at 9:00."
+          }
+        },
         "matters": {
           "deadline": "File the appeal",
           "deadlineWhen": "Due {date}",

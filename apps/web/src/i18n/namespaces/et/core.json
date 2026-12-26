@@ -242,6 +242,15 @@
           "number": "Arve {number}",
           "review": "Lepingu ülevaatus"
         },
+        "mail": {
+          "client": {
+            "text": "Siin on allkirjastatud leping."
+          },
+          "court": {
+            "name": "Ringkonnakohus",
+            "text": "Istung viiakse üle 14. märtsile kell 9.00."
+          }
+        },
         "matters": {
           "deadline": "Apellatsiooni esitamine",
           "deadlineWhen": "Tähtaeg {date}",

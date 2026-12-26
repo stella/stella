@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Prieš sukurdami adresą nustatykite gaunamą korespondenciją.",
     "addressTitle": "Bylos el. pašto adresas",
-    "assertedOriginal": "Pradinės antraštės (pagal persiuntėją)",
     "attachmentCountMismatch": "Priedai pradiniame pranešime: {expected, number}. Čia išsaugota: {linked, number}. Patikrinkite pradinį pranešimą.",
     "authResults": {
       "fail": "Nepavyko",
+      "none": "Patikros nėra",
       "pass": "Pavyko",
       "unknown": "Nenustatyta"
     },
     "backToList": "Grįžti į korespondenciją",
+    "copyAddress": "Kopijuoti bylos el. pašto adresą",
     "courtPortal": {
       "details": "Įklijuokite vieno įteikimo duomenis. Jie bus įrašyti kaip teksto failas kartu su pasirinktu EPOK patvirtinimu ir priedais.",
       "invalid": "Atskirose eilutėse pateikite po vieną Identyfikator ir Sygnatura, iš viso iki {limit, number} ženklų.",
@@ -56,7 +57,7 @@
       },
       "title": "Atmesti laiškai"
     },
-    "empty": "Korespondencijos dar nėra.",
+    "emptyDescription": "Į šią bylą siųsti el. laiškai su priedais laikomi čia, todėl niekam nereikia ieškoti pašto dėžutėje.",
     "filers": "Pateikėjai",
     "forwardedBy": "Persiuntė <address>{sender}</address>",
     "forwardedByAuthenticated": "Persiuntė <address>{sender}</address> · autentiškumas patvirtintas",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Pasirinkite įskaitomą „e-Doręczenia“ ZIP archyvą su vienu PPSA-E pranešimu PDF formatu, iki {size, number} MB ir {entries, number} įrašų.",
     "markHandled": "Pažymėti kaip sutvarkytą",
     "markNew": "Pažymėti kaip naują",
+    "newMessages": "{count, plural, one {{shown} naujas laiškas} few {{shown} nauji laiškai} many {{shown} naujo laiško} other {{shown} naujų laiškų}}",
     "noAddress": "Aktyvaus el. pašto adreso nėra.",
     "openSourceFile": "Atidaryti el. laiško failą",
     "originalSender": "Pradinis siuntėjas",
@@ -76,9 +78,11 @@
     "rotateAddress": "Pakeisti adresą",
     "rotateConsequence": "Byla gauna naują adresą. Senuoju adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
     "rotateTitle": "Pakeisti {address}?",
+    "senderUnconfirmed": "Šis laiškas iš tikrųjų gali būti ne iš <address>{sender}</address>.",
     "sentAt": "Išsiųsta",
+    "sentTo": "Kam: <name>{recipients}</name>",
+    "sentToWithCopies": "Kam: <name>{recipients}</name>, kopija: <name>{copies}</name>",
     "sharedMailboxFiler": "Bendra pašto dėžutė {address}, patvirtino {approver}",
-    "statedInFile": "Antraštės (pagal failą)",
     "states": {
       "handled": "Sutvarkyta"
     },
@@ -1641,6 +1645,14 @@
         "loadingTemplates": "Įkeliami šablonai…",
         "noTemplates": "Nėra ataskaitų šablonų.",
         "openReport": "Atverti ataskaitą",
+        "page": {
+          "exportAgain": "Eksportuokite ją iš bylos dar kartą.",
+          "failed": "Ataskaitos sukurti nepavyko",
+          "gone": "Ši ataskaita nebepasiekiama",
+          "preparing": "Ruošiama jūsų ataskaita",
+          "preparingDetail": "Galite palikti šį puslapį. Ataskaita kuriama fone.",
+          "title": "Ataskaitos eksportas"
+        },
         "submit": "Eksportuoti ataskaitą",
         "templateLabel": "Ataskaitos šablonas",
         "title": "Eksportuoti ataskaitą",

@@ -102,7 +102,6 @@
       "teamCodes": "Códigos de facturación del equipo",
       "teamCodesDescription": "Disponibles en cada asunto junto a sus propios códigos."
     },
-    "decimalHours": "({hours} h)",
     "deleteSelected": "Eliminar seleccionados",
     "duration": "Duración",
     "editEntry": "Editar entrada",
@@ -172,11 +171,9 @@
       "issuedTitle": "Factura {number} emitida",
       "issuedWithoutNumberTitle": "Factura emitida",
       "lines": "Líneas de la factura",
-      "loggedHours": "{hours} h registradas",
+      "loggedHours": "{hours} registradas",
       "noCharge": "Sin cargo",
       "noClient": "Este asunto no tiene cliente, por lo que la factura aún no tiene comprador.",
-      "noExpenses": "No hay gastos aprobados sin facturar en este asunto.",
-      "noTime": "No hay tiempo aprobado sin facturar en este asunto.",
       "noVat": "Sin IVA",
       "notReadyDescription": "Puede guardar un borrador ahora y emitirlo cuando esto esté configurado.",
       "notReadyTitle": "Aún no se puede emitir",
@@ -184,7 +181,7 @@
       "openInvoice": "Abrir factura",
       "otherCurrency": "{count, plural, one {# concepto está registrado} other {# conceptos están registrados} many {# conceptos están registrados}} en una moneda distinta de {currency} y quedan pendientes para otra factura.",
       "outsideScope": "Fuera del ámbito del IVA, 0 %",
-      "pendingApprovals": "{count, plural, one {Hay # elemento pendiente} other {Hay # elementos pendientes} many {Hay # elementos pendientes}} de aprobación. Revisar aprobaciones.",
+      "pendingApprovals": "Revisar {count, plural, one {# elemento pendiente} other {# elementos pendientes} many {# elementos pendientes}}",
       "rate": "Tarifa",
       "readyDescription": "Al emitirla, la factura recibe el siguiente número de su serie y queda bloqueada. Un borrador se puede seguir editando.",
       "readyTitle": "Lista para emitir",
@@ -205,9 +202,8 @@
       "tax": "Impuestos y moneda",
       "taxableSupplyDate": "Fecha de devengo",
       "timeEntries": "Registros de tiempo",
-      "timeSummary": "{count, plural, one {# registro} other {# registros} many {# registros}} · {hours} h",
+      "timeSummary": "{count, plural, one {# registro} other {# registros} many {# registros}} · {hours}",
       "title": "Nueva factura",
-      "totalsSummary": "Base {net} · IVA {vat} · Total {total}",
       "vat": "Tratamiento del IVA",
       "vatRate": "IVA {rate} %",
       "vatReasons": {
@@ -219,7 +215,8 @@
         "outsideScope": "El NIF-IVA del cliente está registrado fuera de la UE, por lo que el lugar de prestación está en el extranjero",
         "reverseCharge": "El número de IVA del cliente está registrado en otro país",
         "sellerNotVatPayer": "El vendedor no es sujeto pasivo de IVA"
-      }
+      },
+      "vatSummary": "Base {net} · IVA {vat}"
     },
     "invoiceNarrative": "Descripción de factura",
     "invoiceNarrativePlaceholder": "Descripción para el cliente (opcional)",
@@ -231,6 +228,7 @@
         "fillIn": "Introduzca una descripción y un importe"
       },
       "allDocuments": "Todos los tipos de documento",
+      "amountInclVat": "Importe con IVA",
       "confirmDelete": "Esta acción eliminará definitivamente este borrador de factura y desvinculará todos los registros. No se puede deshacer.",
       "confirmVoid": "Anular esta factura desvinculará todos los registros de tiempo y gastos, devolviendo a su estado anterior.",
       "createInvoice": "Crear factura",
@@ -281,8 +279,8 @@
         "xlsxLines": "Líneas de factura (XLSX)"
       },
       "finalize": "Finalizar",
+      "finalizedHere": "La factura {number} está finalizada. Si la vuelves a borrador, conserva este número.",
       "invoiceDate": "Fecha de factura",
-      "invoiceDetail": "Detalle de factura",
       "invoiceNumber": "Número de factura",
       "issueCreditNote": "Emitir nota de crédito",
       "lineOverrides": {
@@ -293,6 +291,8 @@
       "linkedExpenses": "Gastos vinculados",
       "linkedTimeEntries": "Registros de tiempo vinculados",
       "markSent": "Marcar como enviada",
+      "markSentConsequence": "stella no envía nada. Después, la factura ya no podrá volver a borrador.",
+      "markSentTitle": "¿Marcar esta factura como enviada?",
       "newAdvance": "Nueva factura de anticipo",
       "noEntries": "No hay registros vinculados a esta factura",
       "noNumberYet": "Aún sin número",
@@ -304,7 +304,6 @@
         "amountTooHigh": "El importe supera el pendiente de {amount}.",
         "confirmVoid": "El pago queda registrado como anulado y deja de computarse en esta factura.",
         "credited": "Abonada",
-        "empty": "Aún no hay pagos registrados",
         "method": "Forma de pago",
         "methods": {
           "bank_transfer": "Transferencia bancaria",
@@ -313,12 +312,13 @@
           "other": "Otra forma"
         },
         "outstandingAmount": "Pendiente {amount}",
+        "outstandingOf": "Pendiente {amount} de {total}",
+        "paidAmount": "Pagado {amount}",
         "paidOn": "Fecha de pago",
         "partiallyPaid": "Pagada parcialmente",
         "record": "Registrar pago",
         "refundAmount": "Reembolso pendiente {amount}",
         "refundDue": "Reembolso pendiente",
-        "summary": "Pagado {paid}, pendiente {outstanding}",
         "title": "Pagos",
         "unconfirmed": "Es posible que el pago ya se haya registrado. Revisa los pagos de esta factura antes de volver a intentarlo.",
         "void": "Anular pago",
@@ -354,7 +354,6 @@
       "sendByEmail": "Enviar por correo",
       "sending": {
         "failed": "No se pudo enviar la factura",
-        "historyEmpty": "Esta factura aún no se ha enviado por correo.",
         "historyTitle": "Enviada por correo",
         "linkInfo": "Los destinatarios reciben un enlace seguro para ver y descargar la factura. No se adjunta nada al correo.",
         "linkStatus": {
@@ -534,7 +533,6 @@
     "refunds": {
       "confirmVoid": "El importe volverá a estar pendiente.",
       "date": "Fecha del reembolso",
-      "empty": "No hay reembolsos registrados",
       "record": "Registrar reembolso",
       "summary": "Reembolsado {amount}",
       "title": "Reembolsos",

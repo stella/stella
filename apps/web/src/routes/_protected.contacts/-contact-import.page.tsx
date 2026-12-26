@@ -52,11 +52,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
-import {
-  useFormatter,
-  useFormattingLocale,
-  useStepsMarkerStyle,
-} from "@/i18n/formatting-context";
+import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -189,8 +185,6 @@ const currentStep = (state: StudioState, hasResults: boolean): number => {
  *  imported. */
 export function ContactImportStudio() {
   const t = useTranslations();
-  const formattingLocale = useFormattingLocale();
-  const markerStyle = useStepsMarkerStyle();
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (context) => context.user.activeOrganizationId,
   });
@@ -382,12 +376,7 @@ export function ContactImportStudio() {
         )
       }
       steps={
-        <ImportSteps
-          current={step}
-          label={t("contacts.importStudio.title")}
-          lang={formattingLocale}
-          markerStyle={markerStyle}
-        />
+        <ImportSteps current={step} label={t("contacts.importStudio.title")} />
       }
       upload={state.status === "upload"}
     >
