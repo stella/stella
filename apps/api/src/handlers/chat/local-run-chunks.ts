@@ -143,11 +143,11 @@ import {
   type StartLocalRunOutcome,
 } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
+import type { SequencedRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
 import { announcedAwaitedSteps } from "@/api/lib/desktop-runner/step-contents";
 import type {
   DesktopRunnerRunView,
   RunOwner,
-  SequencedRunMessage,
 } from "@/api/lib/desktop-runner/store";
 import type { ShownCall } from "@/api/lib/desktop-runner/tool-grants";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";

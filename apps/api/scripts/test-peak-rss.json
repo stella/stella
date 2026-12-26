@@ -38629,14 +38629,6 @@
         "job": "measure-1"
       }
     },
-    "src/tests/workflows/lists.items.comments.create.postgres.test.ts": {
-      "peakMb": 335,
-      "baselineMb": 217,
-      "source": {
-        "runId": "51597768751",
-        "job": "measure-2"
-      }
-    },
     "src/tests/workflows/lists.items.fact-details.update.postgres.test.ts": {
       "peakMb": 335,
       "baselineMb": 204,

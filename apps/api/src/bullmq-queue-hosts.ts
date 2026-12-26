@@ -29,6 +29,7 @@ export const BULLMQ_QUEUE_HOSTS = {
   "report-exports": "api",
   "sharepoint-write-runs": "api",
   "skill-blind-tests": "api",
+  "skill-law-suggestions": "api",
   "style-set-package-cleanup": "api",
   "timer-activity-updates": "api",
   "uploaded-mail-correspondence": "api",

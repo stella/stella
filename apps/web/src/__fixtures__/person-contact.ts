@@ -1,0 +1,55 @@
+import type { ContactDetail } from "@/lib/contacts/queries";
+
+type PersonContactOptions = Pick<
+  ContactDetail,
+  "id" | "organizationId" | "displayName"
+> &
+  Partial<ContactDetail>;
+
+/** A person in the address book with nothing filled in but what is given. */
+export const personContact = (given: PersonContactOptions): ContactDetail => ({
+  type: "person",
+  prefix: null,
+  firstName: null,
+  middleName: null,
+  lastName: null,
+  suffix: null,
+  organizationName: null,
+  notes: null,
+  emails: [],
+  phones: [],
+  addresses: null,
+  tags: null,
+  metadata: { version: 1, dataBoxes: [], customFields: [] },
+  color: null,
+  registrationNumber: null,
+  taxId: null,
+  vatId: null,
+  vatPayer: null,
+  invoiceLanguage: null,
+  timeBillingFormat: "categories",
+  bankAccounts: null,
+  billingAddress: null,
+  defaultHourlyRate: null,
+  currency: null,
+  paymentTermDays: null,
+  originatingAttorneyId: null,
+  responsibleAttorneyId: null,
+  originatingAttorney: null,
+  responsibleAttorney: null,
+  dateOfBirth: null,
+  nationalityCodes: [],
+  sanctionsMonitoringMode: "included",
+  externalSource: null,
+  externalId: null,
+  externalChangeKey: null,
+  importedAt: null,
+  createdBy: null,
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+  clientMatterCount: 0,
+  clientMatters: [],
+  partyCount: 0,
+  partyMatters: [],
+  ...given,
+});

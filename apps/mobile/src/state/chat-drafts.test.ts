@@ -1,6 +1,9 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import { ValiError } from "valibot";
+
+import { assertProperty } from "@stll/property-testing";
 
 import { createChatDrafts, type DraftStorage } from "./chat-drafts";
 import { DRAFT_TAKEN, type ReturnDraft } from "./composer-drafts";
@@ -238,6 +241,175 @@ test("a fresh conversation moves the next draft to its named thread only on acce
   expect((await mount(reopened, target)).drafts.read().pending).toEqual([
     { text: "second", attachments: [] },
   ]);
+});
+
+const SHARE_OWNERSHIP =
+  "a reply to an earlier send leaves every later share recoverable";
+
+describe("a share opened in a new conversation over one still being sent", () => {
+  const scratch = { ...target, threadId: undefined };
+  const SHARED = "https://eur-lex.europa.eu/eli/reg/2016/679/oj";
+  const send = (editor: Awaited<ReturnType<typeof mount>>) =>
+    editor.drafts.submit(
+      editor.drafts.read().active,
+      () => DRAFT_TAKEN,
+      "as-thread",
+    );
+  /** Everything a new conversation finds after a restart. */
+  const restored = async (storage: DraftStorage) => {
+    const { active, pending } = (
+      await mount(createChatDrafts(storage), scratch)
+    ).drafts.read();
+    return [active, ...pending].map(({ text }) => text);
+  };
+  const openShare = async (drafts: Drafts) => {
+    const shared = await mount(drafts, {
+      ...target,
+      threadId: "shared",
+      fresh: true,
+    });
+    shared.drafts.receiveShare({ text: SHARED, attachments: [] });
+    return shared;
+  };
+
+  test(SHARE_OWNERSHIP, async () => {
+    await assertProperty(
+      SHARE_OWNERSHIP,
+      fc.asyncProperty(
+        fc.array(
+          fc.constantFrom(
+            "accept",
+            "share",
+            "edit earlier",
+            "close share",
+            "flush",
+            "refuse",
+          ),
+          { maxLength: 16 },
+        ),
+        async (steps) => {
+          const { storage } = device();
+          const drafts = createChatDrafts(storage);
+          const first = await mount(drafts, { ...target, fresh: true });
+          first.drafts.setText("sent");
+          expect(send(first)).toBe(true);
+          const shared = await openShare(drafts);
+          const expected = [SHARED];
+          let open = true;
+          let reply: "accept" | "refuse" | undefined;
+          let next = "";
+          for (const [index, step] of steps.entries()) {
+            if (step === "share" && open) {
+              const text = `link ${index}`;
+              shared.drafts.receiveShare({ text, attachments: [] });
+              expected.push(text);
+            } else if (step === "close share" && open) {
+              shared.close();
+              open = false;
+            } else if (step === "edit earlier") {
+              next = `follow-up ${index}`;
+              first.drafts.setText(next);
+            } else if (step === "flush") {
+              await drafts.settled();
+            } else if (!reply && (step === "accept" || step === "refuse")) {
+              reply = step;
+              if (step === "accept") {
+                first.accepted();
+              } else {
+                first.drafts.handBack("sent");
+              }
+            }
+          }
+          await drafts.settled();
+          expect(await restored(storage)).toEqual(expected);
+          const thread = await mount(createChatDrafts(storage), target);
+          expect(thread.text()).toBe(next);
+          expect(thread.drafts.read().pending.map(({ text }) => text)).toEqual(
+            reply === "refuse" ? ["sent"] : [],
+          );
+        },
+      ),
+    );
+  });
+
+  test("the share outlives the earlier message's acceptance", async () => {
+    const { storage } = device();
+    const drafts = createChatDrafts(storage);
+    const first = await mount(drafts, { ...target, fresh: true });
+    first.drafts.setText("first");
+    expect(send(first)).toBe(true);
+    const shared = await openShare(drafts);
+    first.accepted();
+    await drafts.settled();
+    expect(shared.text()).toBe(SHARED);
+    expect(await restored(storage)).toEqual([SHARED]);
+  });
+
+  test("the share, left unsent, outlives a send from the conversation below", async () => {
+    const { storage } = device();
+    const drafts = createChatDrafts(storage);
+    const first = await mount(drafts, { ...target, fresh: true });
+    first.drafts.setText("first");
+    const shared = await openShare(drafts);
+    shared.close();
+    expect(send(first)).toBe(true);
+    first.accepted();
+    await drafts.settled();
+    expect(await restored(storage)).toContain(SHARED);
+  });
+
+  test("a sent share leaves the scratch draft to the conversation below", async () => {
+    const { storage } = device();
+    const drafts = createChatDrafts(storage);
+    const first = await mount(drafts, { ...target, fresh: true });
+    const shared = await openShare(drafts);
+    expect(send(shared)).toBe(true);
+    first.drafts.setText("written later");
+    shared.accepted();
+    await drafts.settled();
+    expect(await restored(storage)).toEqual(["written later"]);
+  });
+
+  test("an earlier acceptance respects a share still being written", async () => {
+    const { storage } = device();
+    const started = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const drafts = createChatDrafts({
+      ...storage,
+      write: async (destination, content) => {
+        if (content === SHARED) {
+          started.resolve(undefined);
+          await release.promise;
+        }
+        await storage.write(destination, content);
+      },
+    });
+    const first = await mount(drafts, { ...target, fresh: true });
+    first.drafts.setText("sent");
+    expect(send(first)).toBe(true);
+    const shared = await openShare(drafts);
+    await started.promise;
+    shared.close();
+    first.accepted();
+    first.drafts.setText("next");
+    release.resolve(undefined);
+    await drafts.settled();
+    expect(await restored(storage)).toEqual([SHARED]);
+    expect((await mount(createChatDrafts(storage), target)).text()).toBe(
+      "next",
+    );
+  });
+
+  test("a message refused after its conversation closed joins the share", async () => {
+    const { storage } = device();
+    const drafts = createChatDrafts(storage);
+    const first = await mount(drafts, { ...target, fresh: true });
+    first.close();
+    await openShare(drafts);
+    first.drafts.handBack("refused");
+    await drafts.settled();
+    expect(await restored(storage)).toEqual([SHARED, "refused"]);
+  });
 });
 
 test("plain saved text remains opaque even if it matches the structured draft shape", () => {

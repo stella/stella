@@ -59,6 +59,12 @@ type OpenDraft = {
 export const createChatDrafts = (storage: DraftStorage) => {
   const active = new Map<string, Map<string, Slot>>();
   const ended = new Set<string>();
+  // New conversations of one matter share its scratch draft, and several can
+  // be open at once: a share opens one over another. This holds which load's
+  // text the scratch has, by the order of the loads. A conversation loaded
+  // earlier has not seen that text, so it neither replaces nor clears it.
+  const scratchHolders = new Map<string, number>();
+  let loads = 0;
   let tail = Promise.resolve();
   const schedule = (operation: () => Promise<void>) => {
     tail = tail.then(operation);
@@ -83,9 +89,10 @@ export const createChatDrafts = (storage: DraftStorage) => {
     const owner = ownerOf(session);
     const slot = JSON.stringify([matterId, threadId]);
     const savedThread = { owner, slot };
-    let destination = fresh
-      ? { owner, slot: JSON.stringify([matterId, undefined]) }
-      : savedThread;
+    const scratch = { owner, slot: JSON.stringify([matterId, undefined]) };
+    const scratchKey = JSON.stringify([scratch.owner, scratch.slot]);
+    let destination = fresh ? scratch : savedThread;
+    let loadedAs = 0;
     const current = () => active.get(owner)?.get(slot);
     const subscribe = (listener: () => void) => {
       if (ended.has(owner)) {
@@ -98,6 +105,8 @@ export const createChatDrafts = (storage: DraftStorage) => {
         const created: Slot = { listeners: new Set(), snapshot: undefined };
         slots.set(slot, created);
         entry = created;
+        loads += 1;
+        loadedAs = loads;
         schedule(async () => {
           if (current() !== created) {
             return;
@@ -121,7 +130,7 @@ export const createChatDrafts = (storage: DraftStorage) => {
           );
           drafts.subscribe(() => {
             if (current() === created) {
-              save(created);
+              save(created, "edit");
             }
           });
           publish(created, {
@@ -164,13 +173,23 @@ export const createChatDrafts = (storage: DraftStorage) => {
     };
 
     let newest = 0;
-    const save = (entry: Slot, clear?: Destination) => {
+    const save = (entry: Slot, event: "edit" | "accepted") => {
+      if (event === "accepted") {
+        if (destination === savedThread) {
+          return;
+        }
+        destination = savedThread;
+      }
       const previous = entry.snapshot;
       if (!previous || previous.storage === "unreadable") {
         return;
       }
       const version = ++newest;
-      const writeTo = destination;
+      // Reserve the destination before queuing I/O. Only the current holder
+      // can retire a scratch draft, even while its write is still pending.
+      const holder = scratchHolders.get(scratchKey) ?? loadedAs;
+      const clearScratch = event === "accepted" && holder === loadedAs;
+      const writeTo = holder > loadedAs ? savedThread : destination;
       const {
         active: { text },
         pending,
@@ -179,14 +198,19 @@ export const createChatDrafts = (storage: DraftStorage) => {
         .map((draft) => draft.text)
         .filter((message) => message !== "");
       const content = waiting.length === 0 ? text : { text, pending: waiting };
+      if (clearScratch || (writeTo === scratch && content === "")) {
+        scratchHolders.delete(scratchKey);
+      } else if (writeTo === scratch) {
+        scratchHolders.set(scratchKey, loadedAs);
+      }
       schedule(async () => {
-        if (ended.has(owner) || (version !== newest && !clear)) {
+        if (ended.has(owner) || (version !== newest && !clearScratch)) {
           return;
         }
         const saved = await Result.tryPromise(async () => {
           await storage.write(writeTo, content);
-          if (clear) {
-            await storage.write(clear, "");
+          if (clearScratch) {
+            await storage.write(scratch, "");
           }
         });
         if (current() !== entry || version !== newest) {
@@ -201,10 +225,8 @@ export const createChatDrafts = (storage: DraftStorage) => {
 
     const accepted = () => {
       const entry = current();
-      if (entry && destination !== savedThread) {
-        const scratch = destination;
-        destination = savedThread;
-        save(entry, scratch);
+      if (entry) {
+        save(entry, "accepted");
       }
     };
     return { subscribe, snapshot: () => current()?.snapshot };

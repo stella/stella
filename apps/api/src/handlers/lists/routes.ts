@@ -8,7 +8,6 @@ import createGeneration from "@/api/handlers/lists/generations/create";
 import readGenerations from "@/api/handlers/lists/generations/list";
 import readListById from "@/api/handlers/lists/get";
 import readItemActivity from "@/api/handlers/lists/items/activity/list";
-import createItemComment from "@/api/handlers/lists/items/comments/create";
 import readListItems from "@/api/handlers/lists/items/list";
 import reviewItem from "@/api/handlers/lists/items/reviews/update";
 import createItemSource from "@/api/handlers/lists/items/sources/create";
@@ -32,7 +31,6 @@ export const listsRoute = mount(
       "/generation-candidates/accept": { POST: acceptGenerationCandidate },
       "/generation-candidates/reject": { POST: rejectGenerationCandidate },
       "/item-sources": { POST: createItemSource },
-      "/item-comments": { POST: createItemComment },
       "/item-reviews": { POST: reviewItem },
       "/items": { PATCH: updateItem },
       "/:listId/generations/:runId/candidates": {

@@ -7,6 +7,7 @@ import type { StableStringifyInput } from "@stll/stable-stringify";
 import { desktopRunnerAppCalls, desktopRunnerRuns } from "@/api/db/schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
+import { sanitizeOutputCredentials } from "@/api/lib/observability/credential-text";
 
 /**
  * The ledger of what stella's MCP server answered a local run for tools that
@@ -24,22 +25,27 @@ import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
 /** A run holds at most this many app calls; later calls show no app. */
 export const MAX_APP_CALLS_PER_RUN = 16;
 
-const toStableInput = (value: unknown): StableStringifyInput => {
+const toStableInput = (
+  value: unknown,
+  textOf: (text: string) => string,
+): StableStringifyInput => {
   if (
     value === null ||
     typeof value === "boolean" ||
-    typeof value === "number" ||
-    typeof value === "string"
+    typeof value === "number"
   ) {
     return value;
   }
+  if (typeof value === "string") {
+    return textOf(value);
+  }
   if (Array.isArray(value)) {
-    return value.map(toStableInput);
+    return value.map((child) => toStableInput(child, textOf));
   }
   if (typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).flatMap(([key, child]) =>
-        child === undefined ? [] : [[key, toStableInput(child)]],
+        child === undefined ? [] : [[key, toStableInput(child, textOf)]],
       ),
     );
   }
@@ -49,10 +55,18 @@ const toStableInput = (value: unknown): StableStringifyInput => {
 /**
  * The identity of a call's arguments: the same object in any key order has
  * the same hash, and a key without a value is no key, so the server's copy
- * and the harness's report compare.
+ * and the harness's report compare. The report is stored without the
+ * credentials in it, so both sides are hashed without them.
  */
 export const appCallArgumentsHash = (args: unknown): string =>
-  sha256Hex(stableStringify(toStableInput(args)));
+  sha256Hex(stableStringify(toStableInput(args, sanitizeOutputCredentials)));
+
+/**
+ * The identity of a change the server itself received and carries out: two
+ * that differ in any text are two changes.
+ */
+export const exactArgumentsHash = (args: unknown): string =>
+  sha256Hex(stableStringify(toStableInput(args, (text) => text)));
 
 type RecordAppCallOptions = {
   owner: RunOwner;

@@ -1,0 +1,7 @@
+{
+  "id": "law-suggestion-queue",
+  "owner": "jan-kubica",
+  "reason": "A draft needs a change in a cited law, which the browser fixtures do not hold, and the organization's own AI model, which the browser stack does not stand in for yet; law-suggestion-queue.postgres.test.ts covers the drafts.",
+  "expiresAt": "2027-01-21T00:00:00.000Z",
+  "covers": ["queue:skill-law-suggestions"]
+}

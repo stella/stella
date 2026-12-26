@@ -19,6 +19,7 @@ import {
 } from "@/api/db/schema";
 import { deleteDesktopRunners } from "@/api/lib/account-deletion-steps";
 import { toSafeId } from "@/api/lib/branded-types";
+import { exactArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
 import {
   answerDocumentCall,
   claimDocumentCall,
@@ -31,11 +32,18 @@ import {
   readPlacedSuggestions,
 } from "@/api/lib/desktop-runner/document-calls";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
+import { sanitizeOutputCredentials } from "@/api/lib/observability/credential-text";
+import { internalFailureResult } from "@/api/mcp/tool-utils";
 import {
   seedChatRun,
   seedComputer,
 } from "@/api/tests/helpers/chat-run-fixture";
+import {
+  installRecordingAnalytics,
+  installRecordingLogger,
+} from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -362,6 +370,61 @@ describe("a run's change to its open document", () => {
     expect(
       await readPlacedSuggestions(db, { owner: colleague, runId }),
     ).toEqual({ threadId: null, suggestionIds: [] });
+  });
+
+  test("two changes that differ only in a masked text are two calls", async () => {
+    const { runId } = await seedRun();
+    const ask = async (text: string) =>
+      await openDocumentCall(db, {
+        owner,
+        runId,
+        toolName: TOOL,
+        args: { operations: [{ type: "deleteBlock", text }] },
+        decidedCallId: null,
+        now: now(),
+      });
+    const tokens = ["a", "b"].map((digit) => `ghp_${digit.repeat(36)}`);
+    expect(new Set(tokens.map(sanitizeOutputCredentials)).size).toBe(1);
+    const opened: string[] = [];
+    for (const token of tokens) {
+      opened.push((await ask(token)).type);
+    }
+    expect(opened).toEqual(["opened", "opened"]);
+  });
+
+  test("a change that cannot be stored is reported without its text or hash", async () => {
+    const { runId } = await seedRun();
+    const args = { operations: [{ type: "deleteBlock", text: CLAUSE }] };
+    const hash = exactArgumentsHash(args);
+    // Longer than its column, so the insert itself is refused.
+    const failure = await openDocumentCall(db, {
+      owner,
+      runId,
+      toolName: "t".repeat(200),
+      args,
+      decidedCallId: null,
+      now: now(),
+    }).then(
+      () => panic("The call was stored"),
+      (error: unknown) => error,
+    );
+    // The driver's error names what it was given, so there is what to leak.
+    expect(Bun.inspect(failure)).toContain(hash);
+    const analytics = installRecordingAnalytics();
+    const logs = installRecordingLogger();
+    try {
+      const answer = internalFailureResult(
+        new DatabaseError({ message: "The store failed", cause: failure }),
+        "mcp.suggest_changes.request_error",
+      );
+      expect(logs.records.length + analytics.events.length).toBeGreaterThan(0);
+      const said = JSON.stringify([answer, logs.records, analytics.events]);
+      expect(said).not.toContain(hash);
+      expect(said).not.toContain(CLAUSE);
+    } finally {
+      logs.restore();
+      analytics.restore();
+    }
   });
 
   test("stored rows hold no text of the document", async () => {
