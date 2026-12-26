@@ -3,7 +3,6 @@ import * as v from "valibot";
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet } from "../helpers/api";
-import { closeNotice } from "../helpers/notice";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -90,14 +89,12 @@ test(
       commitButton.click(ready),
     ]);
     await expect.poll(() => interruptedOnce, ready).toBe(true);
-    // The message lies over the button that sends the import again, so the
-    // reader closes it first.
+    // The message leaves the button free that sends the import again.
     const failure = page.locator('[data-slot="toast-title"]').filter({
       hasText:
         "Network error. Please check your internet connection and try again.",
     });
     await expect(failure).toBeVisible(ready);
-    await closeNotice(page, failure, ready);
     await expect(commitButton).toBeEnabled(ready);
     await expect(stagingDialog).toBeVisible(ready);
 

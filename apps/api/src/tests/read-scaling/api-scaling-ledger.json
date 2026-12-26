@@ -3030,6 +3030,12 @@
       }
     },
     {
+      "id": "POST /v1/chat/threads/:threadId/files/:fileId/document",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/chat/threads/:threadId/fork",
       "reason": {
         "type": "awaits-write-harness"

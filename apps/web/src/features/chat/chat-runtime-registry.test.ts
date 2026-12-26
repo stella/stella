@@ -1316,6 +1316,11 @@ describe("endSharedChatThreadOnDevice", () => {
           "m-1",
           "rw-1",
         ),
+        fileDocuments: chatKeys.fileDocuments(
+          activeOrganizationId,
+          "user-1",
+          ref,
+        ),
         shares: chatKeys.shares(activeOrganizationId, ref),
         recap: chatKeys.recap(activeOrganizationId, ref, "m-1"),
         suggestedPrompts: chatKeys.suggestedPrompts(

@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@base-ui/react": "catalog:",
-    "@modelcontextprotocol/ext-apps": "^2.1.0",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
     "@stll/collation": "workspace:*",
