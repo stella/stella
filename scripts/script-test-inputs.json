@@ -654,7 +654,7 @@
       "apps/api/src/bullmq-queue-identities.ts",
       "packages/redis-config/**"
     ],
-    "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
+    "scripts/valkey-acl-reachability.test.ts": ["**"],
     "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
       "packages/scripts/src/generated-files.ts",
