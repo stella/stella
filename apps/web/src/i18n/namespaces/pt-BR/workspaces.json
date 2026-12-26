@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Configure a correspondência recebida antes de criar um endereço.",
     "addressTitle": "Endereço de e-mail do caso",
-    "assertedOriginal": "Cabeçalhos originais (conforme informado por quem encaminhou)",
     "attachmentCountMismatch": "Anexos na mensagem original: {expected, number}. Arquivados aqui: {linked, number}. Confira a mensagem original.",
     "authResults": {
       "fail": "Falhou",
+      "none": "Nenhuma verificação disponível",
       "pass": "Aprovada",
       "unknown": "Não determinado"
     },
     "backToList": "Voltar para correspondência",
+    "copyAddress": "Copiar endereço de e-mail do caso",
     "courtPortal": {
       "details": "Cole os dados de uma notificação. Eles serão salvos em um arquivo de texto com o recibo EPOK e os anexos selecionados.",
       "invalid": "Inclua apenas um Identyfikator e uma Sygnatura em linhas separadas, com até {limit, number} caracteres no total.",
@@ -56,7 +57,7 @@
       },
       "title": "Entregas rejeitadas"
     },
-    "empty": "Ainda não há correspondência.",
+    "emptyDescription": "Os e-mails enviados a este caso ficam aqui com os anexos, para que ninguém precise procurar em uma caixa de entrada.",
     "filers": "Remetentes",
     "forwardedBy": "Encaminhado por <address>{sender}</address>",
     "forwardedByAuthenticated": "Encaminhado por <address>{sender}</address> · autenticado",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Escolha um ZIP legível do e-Doręczenia com uma mensagem PPSA-E em PDF, de até {size, number} MB e {entries, number} itens.",
     "markHandled": "Marcar como resolvido",
     "markNew": "Marcar como novo",
+    "newMessages": "{count, plural, one {{shown} nova mensagem} many {{shown} novas mensagens} other {{shown} novas mensagens}}",
     "noAddress": "Nenhum endereço de e-mail está ativo.",
     "openSourceFile": "Abrir arquivo de e-mail",
     "originalSender": "Remetente original",
@@ -76,9 +78,11 @@
     "rotateAddress": "Trocar endereço",
     "rotateConsequence": "O caso recebe um novo endereço. Os e-mails enviados ao endereço antigo não chegarão mais ao caso. Esta ação não pode ser desfeita.",
     "rotateTitle": "Trocar {address}?",
+    "senderUnconfirmed": "Esta mensagem pode não ter vindo de fato de <address>{sender}</address>.",
     "sentAt": "Enviado em",
+    "sentTo": "Para <name>{recipients}</name>",
+    "sentToWithCopies": "Para <name>{recipients}</name>, com cópia para <name>{copies}</name>",
     "sharedMailboxFiler": "Caixa compartilhada {address}, aprovada por {approver}",
-    "statedInFile": "Cabeçalhos (conforme o arquivo)",
     "states": {
       "handled": "Resolvido"
     },
@@ -1656,6 +1660,14 @@
         "loadingTemplates": "Carregando modelos…",
         "noTemplates": "Nenhum modelo de relatório disponível.",
         "openReport": "Abrir relatório",
+        "page": {
+          "exportAgain": "Exporte-o novamente a partir do caso.",
+          "failed": "Não foi possível gerar o relatório",
+          "gone": "Este relatório não está mais disponível",
+          "preparing": "Preparando seu relatório",
+          "preparingDetail": "Você pode sair desta página. O relatório é gerado em segundo plano.",
+          "title": "Exportação do relatório"
+        },
         "submit": "Exportar relatório",
         "templateLabel": "Modelo de relatório",
         "title": "Exportar relatório",

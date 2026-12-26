@@ -13659,6 +13659,32 @@
         }
       ]
     },
+    "./step-progress-face": {
+      "type": "module",
+      "file": "./src/components/step-progress-face.d.ts",
+      "exports": [
+        {
+          "name": "STEP_FACE_CLASS",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "StepProgressFace",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "StepProgressFaceProps",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "StepProgressFaceStep",
+          "kind": "type",
+          "space": "type"
+        }
+      ]
+    },
     "./steps": {
       "type": "module",
       "file": "./src/components/steps.d.ts",
@@ -14951,8 +14977,9 @@
     "./src/components/stella-mark.d.ts": "import type { SVGProps } from \"react\";\nexport declare const StellaMark: (props: SVGProps<SVGSVGElement>) => import(\"react\").JSX.Element;\n",
     "./src/components/stella-wordmark.native.d.ts": "export declare const StellaWordmarkLatin: ({ height, }: {\n    height?: number | undefined;\n}) => import(\"react\").JSX.Element;\n",
     "./src/components/stella-wordmark.d.ts": "import type { SVGProps } from \"react\";\nexport declare const StellaWordmarkLatin: (props: SVGProps<SVGSVGElement>) => import(\"react\").JSX.Element;\n",
-    "./src/components/step-progress.d.ts": "import type { ReactNode } from \"react\";\ntype StepProgressStep = {\n    key: string;\n    label: ReactNode;\n};\ntype StepProgressProps = {\n    className?: string;\n    currentStep: number;\n    label?: string;\n    steps: readonly StepProgressStep[];\n};\nexport declare const StepProgress: ({ className, currentStep, label, steps, }: StepProgressProps) => import(\"react\").JSX.Element;\nexport {};\n",
-    "./src/components/steps.d.ts": "import type * as React from \"react\";\nimport type { VariantProps } from \"../lib/variants\";\ndeclare const stepsVariants: (props?: ({\n    variant?: \"compact\" | \"default\" | \"progress\" | null | undefined;\n} & import(\"../lib/variants\").ClassProp) | undefined) => string;\ntype StepsProps = React.ComponentProps<\"ol\"> & VariantProps<typeof stepsVariants> & {\n    markerStyle: NonNullable<React.CSSProperties[\"listStyleType\"]>;\n};\ndeclare const Steps: ({ className, variant, markerStyle, style, ...props }: StepsProps) => React.JSX.Element;\ndeclare const stepVariants: (props?: ({\n    status?: \"completed\" | \"current\" | \"upcoming\" | null | undefined;\n} & import(\"../lib/variants\").ClassProp) | undefined) => string;\ntype StepProps = React.ComponentProps<\"li\"> & VariantProps<typeof stepVariants>;\ndeclare const Step: ({ className, status, ...props }: StepProps) => React.JSX.Element;\nexport { Step, Steps };\n",
+    "./src/components/step-progress-face.d.ts": "import type { ReactNode } from \"react\";\nexport declare const STEP_FACE_CLASS = \"flex flex-col items-start gap-1.5\";\nexport type StepProgressFaceStep = {\n    key: string;\n    label: ReactNode;\n};\nexport type StepProgressFaceProps<Step extends StepProgressFaceStep> = {\n    className?: string | undefined;\n    currentStep: number;\n    label?: string | undefined;\n    renderStep?: ((face: ReactNode, step: Step) => ReactNode) | undefined;\n    steps: readonly Step[];\n};\nexport declare const StepProgressFace: <Step extends StepProgressFaceStep>({ className, currentStep, label, renderStep, steps, }: StepProgressFaceProps<Step>) => import(\"react\").JSX.Element;\n",
+    "./src/components/step-progress.d.ts": "import type { ReactNode } from \"react\";\ntype StepProgressStep = {\n    disabledReason?: string | undefined;\n    key: string;\n    label: ReactNode;\n    onOpen?: (() => void) | undefined;\n};\ntype StepProgressProps = {\n    className?: string;\n    currentStep: number;\n    label?: string;\n    steps: readonly StepProgressStep[];\n};\nexport declare const StepProgress: (props: StepProgressProps) => import(\"react\").JSX.Element;\nexport {};\n",
+    "./src/components/steps.d.ts": "import type * as React from \"react\";\nimport type { VariantProps } from \"../lib/variants\";\ndeclare const stepsVariants: (props?: ({\n    variant?: \"compact\" | \"default\" | null | undefined;\n} & import(\"../lib/variants\").ClassProp) | undefined) => string;\ntype StepsProps = React.ComponentProps<\"ol\"> & VariantProps<typeof stepsVariants> & {\n    markerStyle: NonNullable<React.CSSProperties[\"listStyleType\"]>;\n};\ndeclare const Steps: ({ className, variant, markerStyle, style, ...props }: StepsProps) => React.JSX.Element;\ndeclare const Step: ({ className, ...props }: React.ComponentProps<\"li\">) => React.JSX.Element;\nexport { Step, Steps };\n",
     "./src/components/swap-text.d.ts": "declare const SwapText: ({ className, text, }: {\n    className?: string;\n    text: string;\n}) => import(\"react\").JSX.Element;\nexport { SwapText };\n",
     "./src/components/switch.native.d.ts": "import type { SwitchProps as PlatformSwitchProps } from \"react-native\";\nimport type { SwitchContract } from \"./switch.shared\";\ntype SwitchProps = Omit<PlatformSwitchProps, \"disabled\" | \"onValueChange\" | \"value\" | keyof SwitchContract> & SwitchContract;\nexport declare const Switch: ({ checked, defaultChecked, disabled, onCheckedChange, ...props }: SwitchProps) => import(\"react\").JSX.Element;\nexport {};\n",
     "./src/components/switch.shared.d.ts": "export type SwitchContract = {\n    checked?: boolean;\n    defaultChecked?: boolean;\n    disabled?: boolean;\n    onCheckedChange?: (checked: boolean) => void;\n};\n",

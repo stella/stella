@@ -341,6 +341,10 @@ export const INVOICE_LINE_SOURCE = {
   CREDITED_LINE: "credited_line",
 } as const satisfies Record<string, InvoiceLineSource>;
 
+/** The unit of a line that bills time: the symbol for the hour, the same in
+ *  every language. */
+export const INVOICE_HOUR_UNIT = "h";
+
 type MissingInvoiceLineSource = Exclude<
   InvoiceLineSource,
   (typeof INVOICE_LINE_SOURCE)[keyof typeof INVOICE_LINE_SOURCE]

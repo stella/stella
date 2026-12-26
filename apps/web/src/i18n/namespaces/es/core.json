@@ -243,6 +243,15 @@
           "number": "Factura {number}",
           "review": "Revisión del contrato"
         },
+        "mail": {
+          "client": {
+            "text": "Aquí tienes el contrato firmado."
+          },
+          "court": {
+            "name": "Tribunal regional",
+            "text": "La vista se traslada al 14 de marzo a las 9:00."
+          }
+        },
         "matters": {
           "deadline": "Interponer la apelación",
           "deadlineWhen": "Vence el {date}",

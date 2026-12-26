@@ -177,6 +177,10 @@ export const reportExportRecoveryOptions = ({
         if (status === "completed" || status === "failed") {
           return false;
         }
+        // A page that says the export could not be read waits for the reader.
+        if (status === undefined && query.state.status === "error") {
+          return false;
+        }
         return REPORT_EXPORT_RECOVERY_POLL_INTERVAL_MS;
       },
       staleTime: 0,

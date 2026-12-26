@@ -243,6 +243,15 @@
           "number": "Faktúra {number}",
           "review": "Kontrola zmluvy"
         },
+        "mail": {
+          "client": {
+            "text": "Posielam podpísanú zmluvu."
+          },
+          "court": {
+            "name": "Krajský súd",
+            "text": "Pojednávanie sa presúva na 14. marca o 9:00."
+          }
+        },
         "matters": {
           "deadline": "Podať odvolanie",
           "deadlineWhen": "Lehota do {date}",

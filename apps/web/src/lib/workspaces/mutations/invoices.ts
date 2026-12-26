@@ -1,4 +1,5 @@
 import {
+  CancelledError,
   hashKey,
   type QueryClient,
   useIsMutating,
@@ -311,9 +312,15 @@ const unreadStateOf = (
 /** The invoice's own query, which the caller already observes. */
 type InvoiceRead = {
   dataUpdatedAt: number;
+  error: unknown;
   isFetching: boolean;
+  isRefetchError: boolean;
   refetch: () => Promise<unknown>;
 };
+
+/** A cancelled read ended early; it says nothing about the invoice. */
+const isReadFailed = ({ error, isRefetchError }: InvoiceRead): boolean =>
+  isRefetchError && !(error instanceof CancelledError);
 
 /** The shown invoice may predate the last transition. */
 type UnreadTransitionState =
@@ -325,13 +332,15 @@ type InvoiceTransitionState =
   | { type: "idle" }
   /** The action is null when another view of the invoice started it. */
   | { type: "running"; action: InvoiceTransitionAction | null }
+  /** The last read failed, so the shown amounts and status may be old. */
+  | { type: "read_failed" }
   | UnreadTransitionState;
 
 type InvoiceTransitionResult =
   | InvoiceTransitionOutcome
   /** The API named why it refused. */
   | { type: "refused"; error: unknown }
-  /** Another change is running or the last one was not read yet. */
+  /** Another change is running, or the invoice as it is now was not read. */
   | { type: "not_started" };
 
 type InvoiceTransitionRunOptions = {
@@ -358,7 +367,8 @@ type UseInvoiceTransitionOptions = {
 
 /**
  * The status actions of one invoice. One runs at a time, across every view of
- * the invoice, and none runs until the invoice was read after the last. Buttons
+ * the invoice, and none runs until the invoice was read after the last, or
+ * while its last read failed. Buttons
  * render through `InvoiceTransitionButton`, which shows this state.
  */
 export const useInvoiceTransition = ({
@@ -427,7 +437,9 @@ export const useInvoiceTransition = ({
   const own =
     mutation.variables?.invoiceId === invoiceId ? mutation : undefined;
   const unread = unreadStateOf(lastOutcome, read.dataUpdatedAt);
-  let state: InvoiceTransitionState = unread ?? { type: "idle" };
+  const readFailed = isReadFailed(read);
+  let state: InvoiceTransitionState =
+    unread ?? (readFailed ? { type: "read_failed" } : { type: "idle" });
   if (isRunning) {
     state = {
       type: "running",
@@ -439,7 +451,11 @@ export const useInvoiceTransition = ({
     state,
     run: async (action, { errorOwner }) => {
       // The rendered state trails a second press; the cache does not.
-      if (unread !== null || queryClient.isMutating({ mutationKey }) > 0) {
+      if (
+        unread !== null ||
+        readFailed ||
+        queryClient.isMutating({ mutationKey }) > 0
+      ) {
         return { type: "not_started" };
       }
       const settled = await Result.tryPromise({

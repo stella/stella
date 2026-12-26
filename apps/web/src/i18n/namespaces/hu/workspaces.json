@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Cím létrehozása előtt állítsa be a bejövő levelezést.",
     "addressTitle": "Ügy e-mail-címe",
-    "assertedOriginal": "Eredeti fejlécek (a továbbító közlése szerint)",
     "attachmentCountMismatch": "Mellékletek az eredeti üzenetben: {expected, number}. Itt mentve: {linked, number}. Ellenőrizze az eredeti üzenetet.",
     "authResults": {
       "fail": "Sikertelen",
+      "none": "Nincs elérhető ellenőrzés",
       "pass": "Sikeres",
       "unknown": "Nem megállapított"
     },
     "backToList": "Vissza a levelezéshez",
+    "copyAddress": "Ügy e-mail-címének másolása",
     "courtPortal": {
       "details": "Illessze be egy kézbesítés adatait. Ezeket szövegfájlként mentjük a kiválasztott EPOK-igazolással és mellékletekkel együtt.",
       "invalid": "Az Identyfikator és a Sygnatura egyszer szerepeljen, külön sorban, összesen legfeljebb {limit, number} karakterben.",
@@ -56,7 +57,7 @@
       },
       "title": "Elutasított kézbesítések"
     },
-    "empty": "Még nincs levelezés.",
+    "emptyDescription": "Az ügynek küldött e-mailek a mellékletekkel együtt itt maradnak, így senkinek sem kell a postafiókban keresnie.",
     "filers": "Benyújtók",
     "forwardedBy": "Továbbította: <address>{sender}</address>",
     "forwardedByAuthenticated": "Továbbította: <address>{sender}</address> · hitelesítve",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Válasszon olvasható e-Doręczenia ZIP-fájlt egyetlen PPSA-E üzenettel PDF-ben, legfeljebb {size, number} MB méretben és {entries, number} bejegyzéssel.",
     "markHandled": "Megjelölés elintézettként",
     "markNew": "Megjelölés újként",
+    "newMessages": "{count, plural, one {{shown} új üzenet} other {{shown} új üzenet}}",
     "noAddress": "Nincs aktív e-mail-cím.",
     "openSourceFile": "E-mail-fájl megnyitása",
     "originalSender": "Eredeti feladó",
@@ -76,9 +78,11 @@
     "rotateAddress": "Cím cseréje",
     "rotateConsequence": "Az ügy új címet kap. A régi címre küldött e-mailek többé nem érkeznek meg az ügybe. Ez a művelet nem vonható vissza.",
     "rotateTitle": "Lecseréli a következő címet: {address}?",
+    "senderUnconfirmed": "Lehet, hogy ez az üzenet valójában nem innen érkezett: <address>{sender}</address>.",
     "sentAt": "Elküldve",
+    "sentTo": "Címzett: <name>{recipients}</name>",
+    "sentToWithCopies": "Címzett: <name>{recipients}</name>, másolat: <name>{copies}</name>",
     "sharedMailboxFiler": "Megosztott postaláda: {address}, jóváhagyta: {approver}",
-    "statedInFile": "Fejlécek (a fájl szerint)",
     "states": {
       "handled": "Elintézett"
     },
@@ -1656,6 +1660,14 @@
         "loadingTemplates": "Sablonok betöltése…",
         "noTemplates": "Nincs elérhető jelentéssablon.",
         "openReport": "Jelentés megnyitása",
+        "page": {
+          "exportAgain": "Exportálja újra az ügyiratból.",
+          "failed": "A jelentést nem sikerült elkészíteni",
+          "gone": "Ez a jelentés már nem érhető el",
+          "preparing": "A jelentés készül",
+          "preparingDetail": "Elhagyhatja ezt az oldalt. A jelentés a háttérben készül.",
+          "title": "Jelentésexport"
+        },
         "submit": "Jelentés exportálása",
         "templateLabel": "Jelentéssablon",
         "title": "Jelentés exportálása",

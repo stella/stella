@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Pred vytvorením adresy nastavte prichádzajúcu korešpondenciu.",
     "addressTitle": "E-mailová adresa spisu",
-    "assertedOriginal": "Pôvodné hlavičky (podľa preposielajúceho)",
     "attachmentCountMismatch": "Prílohy v pôvodnej správe: {expected, number}. Tu uložené: {linked, number}. Skontrolujte pôvodnú správu.",
     "authResults": {
       "fail": "Neúspešné",
+      "none": "Kontrola nie je k dispozícii",
       "pass": "Úspešné",
       "unknown": "Neurčené"
     },
     "backToList": "Späť na korešpondenciu",
+    "copyAddress": "Kopírovať e-mailovú adresu spisu",
     "courtPortal": {
       "details": "Vložte údaje o jednom doručení. Uložia sa ako textový súbor spolu s vybraným potvrdením EPOK a prílohami.",
       "invalid": "Uveďte jeden údaj Identyfikator a jeden údaj Sygnatura v samostatných riadkoch, spolu najviac {limit, number} znakov.",
@@ -56,7 +57,7 @@
       },
       "title": "Odmietnuté doručenia"
     },
-    "empty": "Zatiaľ žiadna korešpondencia.",
+    "emptyDescription": "E-maily poslané do tohto spisu zostávajú tu aj s prílohami, takže ich nikto nemusí hľadať v schránke.",
     "filers": "Odosielatelia",
     "forwardedBy": "Preposlal <address>{sender}</address>",
     "forwardedByAuthenticated": "Preposlal <address>{sender}</address> · overené",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Vyberte čitateľný ZIP z e-Doręczenia s jednou správou PPSA-E vo formáte PDF, najviac {size, number} MB a {entries, number} položiek.",
     "markHandled": "Označiť ako vybavené",
     "markNew": "Označiť ako nové",
+    "newMessages": "{count, plural, one {{shown} nová správa} few {{shown} nové správy} many {{shown} novej správy} other {{shown} nových správ}}",
     "noAddress": "Nie je aktívna žiadna e-mailová adresa.",
     "openSourceFile": "Otvoriť súbor e-mailu",
     "originalSender": "Pôvodný odosielateľ",
@@ -76,9 +78,11 @@
     "rotateAddress": "Zmeniť adresu",
     "rotateConsequence": "Spis dostane novú adresu. E-maily odoslané na pôvodnú adresu sa už do spisu nedostanú. Túto akciu nie je možné vrátiť.",
     "rotateTitle": "Zmeniť adresu {address}?",
+    "senderUnconfirmed": "Táto správa možno v skutočnosti nepochádza od <address>{sender}</address>.",
     "sentAt": "Odoslané dňa",
+    "sentTo": "Komu: <name>{recipients}</name>",
+    "sentToWithCopies": "Komu: <name>{recipients}</name>, kópia: <name>{copies}</name>",
     "sharedMailboxFiler": "Zdieľaná schránka {address}, schválil(a) {approver}",
-    "statedInFile": "Hlavičky (ako sú uvedené v súbore)",
     "states": {
       "handled": "Vybavené"
     },
@@ -1656,6 +1660,14 @@
         "loadingTemplates": "Načítavajú sa vzory…",
         "noTemplates": "Nie sú k dispozícii žiadne vzory správ.",
         "openReport": "Otvoriť správu",
+        "page": {
+          "exportAgain": "Exportujte ju zo spisu znova.",
+          "failed": "Správu sa nepodarilo vytvoriť",
+          "gone": "Táto správa už nie je k dispozícii",
+          "preparing": "Pripravuje sa správa",
+          "preparingDetail": "Stránku môžete opustiť. Správa sa vytvára na pozadí.",
+          "title": "Export správy"
+        },
         "submit": "Exportovať správu",
         "templateLabel": "Vzor správy",
         "title": "Exportovať správu",

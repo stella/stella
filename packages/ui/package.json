@@ -150,6 +150,7 @@
     "./settings": "./src/components/settings.tsx",
     "./sidebar-preview-frame": "./src/components/sidebar-preview-frame.tsx",
     "./step-progress": "./src/components/step-progress.tsx",
+    "./step-progress-face": "./src/components/step-progress-face.tsx",
     "./fluted-glass": "./src/components/fluted-glass.tsx",
     "./kbd": "./src/components/kbd.tsx",
     "./label": "./src/components/label.tsx",

@@ -32,7 +32,7 @@ export const TourProgress = ({
   const named = steps.filter(isNamedStep);
   return (
     <StepProgress
-      className="mb-8 gap-3"
+      className="mb-8"
       currentStep={isNamedStep(step) ? named.indexOf(step) : named.length}
       steps={named.map((name) => ({ key: name, label: t(STEP_LABELS[name]) }))}
     />

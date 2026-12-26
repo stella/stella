@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "Configura la corrispondenza in entrata prima di creare un indirizzo.",
     "addressTitle": "Indirizzo email della pratica",
-    "assertedOriginal": "Intestazioni originali (come dichiarate da chi ha inoltrato)",
     "attachmentCountMismatch": "Allegati nel messaggio originale: {expected, number}. Allegati archiviati qui: {linked, number}. Controlla il messaggio originale.",
     "authResults": {
       "fail": "Non superata",
+      "none": "Nessuna verifica disponibile",
       "pass": "Superata",
       "unknown": "Non determinata"
     },
     "backToList": "Torna alla corrispondenza",
+    "copyAddress": "Copia indirizzo email della pratica",
     "courtPortal": {
       "details": "Incolla i dettagli di una notifica. Verranno salvati in un file di testo insieme alla ricevuta EPOK e agli allegati selezionati.",
       "invalid": "Includi Identyfikator e Sygnatura una sola volta su righe separate, fino a {limit, number} caratteri in totale.",
@@ -56,7 +57,7 @@
       },
       "title": "Consegne rifiutate"
     },
-    "empty": "Ancora nessuna corrispondenza.",
+    "emptyDescription": "Le email inviate a questa pratica restano qui con i loro allegati, così nessuno deve cercarle in una casella.",
     "filers": "Archiviato da",
     "forwardedBy": "Inoltrato da <address>{sender}</address>",
     "forwardedByAuthenticated": "Inoltrato da <address>{sender}</address> · autenticato",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "Scegli un archivio ZIP leggibile di e-Doręczenia con un solo messaggio PPSA-E in PDF, fino a {size, number} MB e {entries, number} elementi.",
     "markHandled": "Segna come gestito",
     "markNew": "Segna come nuovo",
+    "newMessages": "{count, plural, one {{shown} nuovo messaggio} many {{shown} nuovi messaggi} other {{shown} nuovi messaggi}}",
     "noAddress": "Nessun indirizzo email è attivo.",
     "openSourceFile": "Apri file email",
     "originalSender": "Mittente originale",
@@ -76,9 +78,11 @@
     "rotateAddress": "Ruota indirizzo",
     "rotateConsequence": "La pratica riceve un nuovo indirizzo. Le e-mail inviate al vecchio indirizzo non arriveranno più nella pratica. Questa azione non può essere annullata.",
     "rotateTitle": "Ruotare {address}?",
+    "senderUnconfirmed": "Questo messaggio potrebbe non provenire davvero da <address>{sender}</address>.",
     "sentAt": "Inviato il",
+    "sentTo": "A <name>{recipients}</name>",
+    "sentToWithCopies": "A <name>{recipients}</name>, in copia <name>{copies}</name>",
     "sharedMailboxFiler": "Casella condivisa {address}, approvata da {approver}",
-    "statedInFile": "Intestazioni (come dichiarate nel file)",
     "states": {
       "handled": "Gestito"
     },
@@ -1656,6 +1660,14 @@
         "loadingTemplates": "Caricamento modelli…",
         "noTemplates": "Nessun modello di report disponibile.",
         "openReport": "Apri report",
+        "page": {
+          "exportAgain": "Lo esporti di nuovo dalla pratica.",
+          "failed": "Non è stato possibile creare il report",
+          "gone": "Questo report non è più disponibile",
+          "preparing": "Preparazione del report",
+          "preparingDetail": "Può lasciare questa pagina. Il report viene creato in background.",
+          "title": "Esportazione del report"
+        },
         "submit": "Esporta report",
         "templateLabel": "Modello di report",
         "title": "Esporta report",

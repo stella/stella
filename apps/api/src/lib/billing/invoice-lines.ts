@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
+  INVOICE_HOUR_UNIT,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_QUANTITY_PATTERN,
   INVOICE_LINE_SOURCE,
@@ -261,7 +262,7 @@ export const timeEntryLineDraft = (
   ),
   recordedDescription: lineDescription(entry.invoiceNarrative, entry.narrative),
   quantity: hoursQuantity(entry.billedMinutes),
-  unit: "h",
+  unit: INVOICE_HOUR_UNIT,
   unitPrice: entry.noCharge ? cents(0) : entry.rateAtEntry,
   netAmount: timeEntryAmount(entry),
   ...vat,

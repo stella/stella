@@ -243,6 +243,15 @@
           "number": "Fatura {number}",
           "review": "Revisão do contrato"
         },
+        "mail": {
+          "client": {
+            "text": "Segue o contrato assinado."
+          },
+          "court": {
+            "name": "Tribunal regional",
+            "text": "A audiência passa para 14 de março às 9h."
+          }
+        },
         "matters": {
           "deadline": "Interpor a apelação",
           "deadlineWhen": "Prazo: {date}",

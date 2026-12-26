@@ -1,9 +1,9 @@
-import type { CSSProperties, ReactNode, Ref } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
 import { Heading } from "@stll/ui/heading";
 import { FileSpreadsheetIcon, UploadIcon } from "@stll/ui/icons";
-import { Step, Steps } from "@stll/ui/steps";
+import { StepProgressFace } from "@stll/ui/step-progress-face";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
@@ -18,52 +18,22 @@ const IMPORT_STEP_KEYS: readonly PendingTextKey[] = [
   "common.done",
 ];
 
-type ImportStepStatus = "completed" | "current" | "upcoming";
-
-const stepStatus = (index: number, current: number): ImportStepStatus => {
-  if (index === current) {
-    return "current";
-  }
-  return index < current ? "completed" : "upcoming";
-};
-
-/**
- * The studio's progress: every step in its order, the one it is on marked
- * current and the ones before it done.
- */
+/** The studio's progress; its own buttons move it, so no step opens. */
 export const ImportSteps = ({
   current,
   label,
-  lang,
-  markerStyle,
 }: {
   current: number;
   label?: string | undefined;
-  lang?: string | undefined;
-  markerStyle: NonNullable<CSSProperties["listStyleType"]>;
 }) => (
-  <Steps
-    aria-label={label}
-    // A phone has room for the open step's name only; the others keep their
-    // number and are read out in full.
-    className="max-sm:flex"
-    lang={lang}
-    markerStyle={markerStyle}
-    variant="progress"
-  >
-    {IMPORT_STEP_KEYS.map((key, index) => (
-      <Step
-        aria-current={index === current ? "step" : undefined}
-        className={cn(index === current ? "max-sm:flex-1" : "max-sm:w-10")}
-        key={key}
-        status={stepStatus(index, current)}
-      >
-        <span className={cn(index !== current && "max-sm:sr-only")}>
-          <PendingText barClassName="w-16" id={key} />
-        </span>
-      </Step>
-    ))}
-  </Steps>
+  <StepProgressFace
+    currentStep={current}
+    {...(label === undefined ? {} : { label })}
+    steps={IMPORT_STEP_KEYS.map((key) => ({
+      key,
+      label: <PendingText barClassName="w-16" id={key} />,
+    }))}
+  />
 );
 
 /**
@@ -172,10 +142,7 @@ export const UploadDropSurface = ({
  * nothing before a file is chosen, so this is its first screen as it will be.
  */
 const ContactImportPendingView = () => (
-  <ContactImportShell
-    steps={<ImportSteps current={0} markerStyle="decimal" />}
-    upload
-  >
+  <ContactImportShell steps={<ImportSteps current={0} />} upload>
     <UploadStepFrame heading={null}>
       {/* The upload button's box: it stretches with the step. */}
       <span className="flex w-full flex-1 items-stretch">
