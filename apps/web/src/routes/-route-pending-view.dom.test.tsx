@@ -5,6 +5,7 @@ import type { RouteComponent } from "@tanstack/react-router";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { createTestState } from "@stll/test-state";
 
 import messages from "@/i18n/langs/en.json";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
@@ -40,6 +41,8 @@ const { initializeBrowserPresentationPrefs, PresentationPrefsProvider } =
 const { createTestPresentationPrefsSync } =
   await import("@/lib/account/presentation-prefs/sync.test-fixtures");
 const { isPublicLawEnabled } = await import("@/lib/public-law-launch");
+const { env } = await import("@/env");
+const deployment = createTestState({ file: import.meta.path, config: env });
 
 afterEach(() => {
   testing.cleanup();
@@ -413,39 +416,47 @@ test("code-split lazyRouteComponent pending views still render inside the cold-l
   });
 });
 
-test("a navigation leaves the frame only where another one is drawn", () => {
-  const rootRoute = router.createRootRoute();
-  const layout = (path: string, appFrame: AppFrameScope) =>
-    router.createRoute({
-      getParentRoute: () => rootRoute,
-      path,
-      staticData: { appFrame },
+test.each([
+  { access: "with an account only", isPublic: false },
+  { access: "without an account", isPublic: true },
+])(
+  "a navigation leaves the frame only where another one is drawn: Knowledge $access",
+  ({ isPublic }) => {
+    deployment.setConfig("VITE_PUBLIC_KNOWLEDGE_ENABLED", isPublic);
+    const rootRoute = router.createRootRoute();
+    const layout = (path: string, appFrame: AppFrameScope) =>
+      router.createRoute({
+        getParentRoute: () => rootRoute,
+        path,
+        staticData: { appFrame },
+      });
+    const page = (parent: ReturnType<typeof layout>, path: string) =>
+      router.createRoute({ getParentRoute: () => parent, path });
+    const matters = layout("/matters", APP_FRAME_SCOPE.member);
+    const knowledge = layout("/knowledge", APP_FRAME_SCOPE.knowledge);
+    const law = layout("/law", APP_FRAME_SCOPE.shell);
+    const tools = layout("/tools", APP_FRAME_SCOPE.shell);
+    const { routesById } = router.createRouter({
+      routeTree: rootRoute.addChildren([
+        matters.addChildren([page(matters, "/document")]),
+        knowledge.addChildren([page(knowledge, "/clauses")]),
+        law.addChildren([page(law, "/statutes")]),
+        tools,
+      ]),
     });
-  const page = (parent: ReturnType<typeof layout>, path: string) =>
-    router.createRoute({ getParentRoute: () => parent, path });
-  const matters = layout("/matters", APP_FRAME_SCOPE.member);
-  const knowledge = layout("/knowledge", APP_FRAME_SCOPE.knowledge);
-  const law = layout("/law", APP_FRAME_SCOPE.shell);
-  const tools = layout("/tools", APP_FRAME_SCOPE.shell);
-  const { routesById } = router.createRouter({
-    routeTree: rootRoute.addChildren([
-      matters.addChildren([page(matters, "/document")]),
-      knowledge.addChildren([page(knowledge, "/clauses")]),
-      law.addChildren([page(law, "/statutes")]),
-      tools,
-    ]),
-  });
-  const leaves = (current: string, next: string) =>
-    leavesAppFrame(routesById, {
-      current: { routeId: current },
-      next: { routeId: next },
-    });
+    const leaves = (current: string, next: string) =>
+      leavesAppFrame(routesById, {
+        current: { routeId: current },
+        next: { routeId: next },
+      });
 
-  expect(leaves("/matters/document", "/matters")).toBe(false);
-  expect(leaves("/matters/document", "/knowledge/clauses")).toBe(false);
-  expect(leaves("/law", "/law/statutes")).toBe(false);
-  expect(leaves("/matters/document", "/law/statutes")).toBe(true);
-  expect(leaves("/law/statutes", "/matters/document")).toBe(true);
-  expect(leaves("/law/statutes", "/tools")).toBe(true);
-  expect(leaves("/matters/document", "/nowhere")).toBe(true);
-});
+    expect(leaves("/matters/document", "/matters")).toBe(false);
+    expect(leaves("/matters/document", "/knowledge/clauses")).toBe(isPublic);
+    expect(leaves("/knowledge/clauses", "/matters/document")).toBe(false);
+    expect(leaves("/law", "/law/statutes")).toBe(false);
+    expect(leaves("/matters/document", "/law/statutes")).toBe(true);
+    expect(leaves("/law/statutes", "/matters/document")).toBe(true);
+    expect(leaves("/law/statutes", "/tools")).toBe(true);
+    expect(leaves("/matters/document", "/nowhere")).toBe(true);
+  },
+);
