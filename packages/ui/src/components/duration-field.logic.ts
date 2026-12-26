@@ -110,6 +110,12 @@ const createDigits = (locale: string): ReadonlyMap<string, string> => {
   return digits;
 };
 
+const DIGITS = "0123456789";
+
+/** What a run of plain digits counts. The patterns below let nothing else in. */
+const valueOf = (digits = ""): number =>
+  [...digits].reduce((value, digit) => value * 10 + DIGITS.indexOf(digit), 0);
+
 type DurationLanguage = {
   digits: ReadonlyMap<string, string>;
   words: ReadonlyMap<string, UnitWord>;
@@ -148,8 +154,8 @@ const amountOf = (text: string): Amount | null => {
     return null;
   }
   return {
-    whole: Number(groups["whole"]),
-    hundredths: Number((groups["fraction"] ?? "").padEnd(2, "0")),
+    whole: valueOf(groups["whole"]),
+    hundredths: valueOf((groups["fraction"] ?? "").padEnd(2, "0")),
   };
 };
 
@@ -231,9 +237,9 @@ const readHundredths = (
 ): number | null => {
   const clock = CLOCK.exec(text)?.groups;
   if (clock !== undefined) {
-    const minutes = Number(clock["minutes"]);
+    const minutes = valueOf(clock["minutes"]);
     return minutes < MINUTES_PER_HOUR
-      ? (Number(clock["hours"]) * MINUTES_PER_HOUR + minutes) * HUNDREDTHS
+      ? (valueOf(clock["hours"]) * MINUTES_PER_HOUR + minutes) * HUNDREDTHS
       : null;
   }
   const bare = amountOf(text);
