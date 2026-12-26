@@ -48,20 +48,19 @@ export const keyToStore = ({
     return { type: "key", key: { apiKey, apiKeyId: Bun.randomUUIDv7() } };
   }
   if (
-    stored === undefined ||
-    stored.apiKey === undefined ||
-    stored.scope.provider !== scope.provider
+    stored?.apiKey !== undefined &&
+    stored.scope.provider === scope.provider
   ) {
-    return { type: "key", key: null };
+    if (stored.scope.address !== scope.address) {
+      return { type: "entry-required" };
+    }
+    return {
+      type: "key",
+      key: {
+        apiKey: stored.apiKey,
+        ...(stored.apiKeyId === undefined ? {} : { apiKeyId: stored.apiKeyId }),
+      },
+    };
   }
-  if (stored.scope.address !== scope.address) {
-    return { type: "entry-required" };
-  }
-  return {
-    type: "key",
-    key: {
-      apiKey: stored.apiKey,
-      ...(stored.apiKeyId === undefined ? {} : { apiKeyId: stored.apiKeyId }),
-    },
-  };
+  return { type: "key", key: null };
 };
