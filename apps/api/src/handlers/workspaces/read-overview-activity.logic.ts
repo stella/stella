@@ -462,7 +462,7 @@ export const resolveActivityDetail = ({
       ? { type: "none" }
       : { change: "deleted", type: "version", versionNumber: deleted };
   }
-  if (resourceType !== AUDIT_RESOURCE_TYPE.ENTITY) {
+  if (resourceType !== AUDIT_RESOURCE_TYPE.ENTITY || metadataChange === null) {
     return { type: "none" };
   }
   switch (metadataChange) {

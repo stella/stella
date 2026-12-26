@@ -44,7 +44,6 @@ import {
   legislationMatterLinks,
   playbookDefinitions,
 } from "@/api/db/schema";
-import { captureError } from "@/api/lib/analytics/capture";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
   auditReadActivityActionSql,
@@ -59,7 +58,8 @@ import { indexWalk, readInIndexOrder } from "@/api/lib/db/index-order-read";
 import { boundedReadLimit, readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import {
@@ -91,6 +91,11 @@ import {
   type VisibleActivityAction,
 } from "./read-overview-activity.logic";
 import { visibleActivityCondition } from "./read-overview-activity.visibility";
+
+const DECISION_NAMES_UNREAD = failureSink({
+  event: "workspaces.activity.decision_names_unread",
+  expected: [],
+});
 
 const versionSnapshotAuditLogs = alias(
   auditLogs,
@@ -1362,13 +1367,10 @@ const readOverviewActivity = async ({
         ),
     );
     if (Result.isError(decisionNamesRead)) {
-      captureError(
-        decisionNamesRead.error,
-        handlerErrorContext("workspaces.readOverviewActivity.decisionNames", {
-          method: "GET",
-          path: `/workspaces/${workspaceId}/overview/activity`,
-        }),
-      );
+      observeFailure(decisionNamesRead.error, {
+        sink: DECISION_NAMES_UNREAD,
+        ctx: { workspaceId },
+      });
     }
     // The public corpus only lends its names: without it the matter's own
     // story still reads, with the decisions unnamed.
