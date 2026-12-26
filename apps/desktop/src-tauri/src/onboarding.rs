@@ -701,8 +701,8 @@ pub fn show(app: &AppHandle) {
   }
 }
 
-/// A window that stays open is reported to its caller: only the window itself
-/// can tell the user.
+/// A close that fails is reported to its caller: only the window itself can
+/// tell the user.
 fn close_window(app: &AppHandle) -> Result<(), String> {
   match app.get_webview_window(ONBOARDING_WINDOW_LABEL) {
     Some(window) => window.close().map_err(crate::logging::with_cause_logged(

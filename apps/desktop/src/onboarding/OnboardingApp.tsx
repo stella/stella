@@ -71,6 +71,21 @@ const isFirstStep = ({ step, steps }: OnboardingSnapshot) =>
 const isOpening = ({ mode, step }: OnboardingSnapshot) =>
   mode.type === "tour" && step === "welcome";
 
+/** The step or notice on view, the same through a refresh of its details. */
+const placeOf = ({ mode, step }: OnboardingSnapshot) => {
+  switch (mode.type) {
+    case "tour":
+      return `tour ${step}`;
+    case "introduce":
+      return `introduce ${mode.feature}`;
+    case "fix":
+      return "fix";
+    default:
+      mode satisfies never;
+      return panic("Unknown onboarding mode.");
+  }
+};
+
 /** The setup window. A retry remounts the flow, which reloads it. */
 const OnboardingApp = () => {
   const [attempt, setAttempt] = useState(0);
@@ -90,8 +105,8 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
   // This window showed the opening, which then slides off the first step.
   const [opened, setOpened] = useState(false);
   const [stage, setStage] = useState<HTMLElement | null>(null);
-  // The window was asked to close and stayed open.
-  const [closeRefused, setCloseRefused] = useState(false);
+  // Where the window was asked to close and stayed open.
+  const [refusedAt, setRefusedAt] = useState<string | null>(null);
   const operations = useRef(Promise.resolve());
   const shown = flow.status === "ready" ? flow.snapshot : null;
 
@@ -123,7 +138,6 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     const stopFlow = subscribeDesktopEvent({
       event: ONBOARDING_CHANGED_EVENT,
       handler: () => {
-        setCloseRefused(false);
         void enqueue(refreshUnlessDisposed);
       },
       onError: reportOnboardingFailure,
@@ -166,7 +180,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
     const result = await Result.tryPromise(async () => invoke(command));
     if (Result.isError(result)) {
       reportOnboardingFailure();
-      setCloseRefused(true);
+      setRefusedAt(shown === null ? null : placeOf(shown));
     }
   };
 
@@ -216,11 +230,11 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
           )}
           // Any next choice drops the message: it answers the last one alone.
           onClickCapture={() => {
-            setCloseRefused(false);
+            setRefusedAt(null);
           }}
         >
           {flowContent()}
-          {closeRefused && shown !== null ? (
+          {shown !== null && refusedAt === placeOf(shown) ? (
             <p
               className="text-destructive-foreground motion-safe:animate-swap-in mt-3 text-sm text-pretty"
               role="alert"

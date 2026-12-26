@@ -117,7 +117,7 @@ const renderAtConnect = async () => {
 };
 
 type OpenWindowOptions = {
-  /** The native command that fails. */
+  /** The native command that fails, until `allow` is called. */
   refused?: string;
   /** What the native flow answers to a step change. */
   next?: OnboardingSnapshot;
@@ -131,6 +131,7 @@ const openWindow = async (
 ) => {
   const asked: { args?: unknown; command: string }[] = [];
   let current = snapshot;
+  let failing = refused;
   mockIPC(
     async (command, args) => {
       if (command === "onboarding_get_snapshot") {
@@ -156,7 +157,7 @@ const openWindow = async (
       if (command.startsWith("onboarding_")) {
         asked.push({ command });
       }
-      return command === refused
+      return command === failing
         ? await Promise.reject(new Error("refused"))
         : null;
     },
@@ -187,7 +188,10 @@ const openWindow = async (
       await nextMacrotask();
     });
   };
-  return { accountChanged, asked, click, showInstead, view };
+  const allow = () => {
+    failing = undefined;
+  };
+  return { accountChanged, allow, asked, click, showInstead, view };
 };
 
 const DONE = {
@@ -329,7 +333,9 @@ const REFUSED_WAYS_TO_LEAVE = [
 test.each(REFUSED_WAYS_TO_LEAVE)(
   "$button says when the window could not close, and each new try is answered",
   async ({ snapshot, before, name, refused }) => {
-    const { asked, click, view } = await openWindow(snapshot, { refused });
+    const { allow, asked, click, view } = await openWindow(snapshot, {
+      refused,
+    });
     const tries = () => asked.filter(({ command }) => command === refused);
     for (const earlier of before) {
       await click(earlier);
@@ -349,6 +355,11 @@ test.each(REFUSED_WAYS_TO_LEAVE)(
     expect(second.textContent).toBe(first.textContent);
     expect(second).not.toBe(first);
     expect(tries()).toHaveLength(2);
+
+    allow();
+    await click(name);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(tries()).toHaveLength(3);
   },
 );
 
@@ -365,8 +376,8 @@ test("the message that the window could not close goes once setup starts again i
   expect(view.queryByRole("alert")).toBeNull();
 });
 
-test("the message that the window could not close stays through an account refresh, and goes with a step back inside the introduction", async () => {
-  const { accountChanged, click, view } = await openWindow(
+test("the message that the window could not close stays while the same step is refreshed, and goes with a step back inside the introduction", async () => {
+  const { accountChanged, click, showInstead, view } = await openWindow(
     INTRODUCES_DICTATION,
     { refused: "onboarding_dismiss" },
   );
@@ -376,6 +387,9 @@ test("the message that the window could not close stays through an account refre
   await view.findByRole("alert");
 
   await accountChanged();
+  view.getByRole("alert");
+  // The clipboard shortcut reports a change even where it changes nothing.
+  await showInstead({ ...INTRODUCES_DICTATION });
   view.getByRole("alert");
 
   await click(onboarding.back);
