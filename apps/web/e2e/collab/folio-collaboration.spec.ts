@@ -40,6 +40,8 @@ import {
 
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const WEB_BASE_URL = process.env["E2E_WEB_URL"] ?? "http://localhost:3000";
+/** A tight file row gives its room to the name; here the status fits too. */
+const ROOMY_VIEWPORT = { height: 1080, width: 1920 };
 const publicationReceipt = v.object({
   status: v.literal("published"),
   idempotent: v.boolean(),
@@ -125,6 +127,8 @@ const openCollaborativeDocument = async ({
 };
 
 test.describe("lockless DOCX collaboration", () => {
+  test.use({ viewport: ROOMY_VIEWPORT });
+
   let collaboratorContext: BrowserContext | null = null;
   let workspace: TestWorkspace | null = null;
 
@@ -181,6 +185,7 @@ test.describe("lockless DOCX collaboration", () => {
     collaboratorContext = await newWatchedContext(browser, {
       baseURL: WEB_BASE_URL,
       storageState: await member.api.storageState(),
+      viewport: ROOMY_VIEWPORT,
     });
     expect(
       (await readOrganizationSession(collaboratorContext.request)).user.id,
@@ -399,6 +404,7 @@ test.describe("lockless DOCX collaboration", () => {
       collaboratorContext = await newWatchedContext(browser, {
         baseURL: WEB_BASE_URL,
         storageState: await member.api.storageState(),
+        viewport: ROOMY_VIEWPORT,
       });
       expect(
         (await readOrganizationSession(collaboratorContext.request)).user.id,
