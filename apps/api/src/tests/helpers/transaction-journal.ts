@@ -15,7 +15,19 @@ type JournalEntry = { kind: "bound" | "effect" | "statement"; text: string };
 
 /** The target of each write in a statement, not of `FOR UPDATE` or `DO UPDATE`. */
 const WRITES =
-  /(?<!\b(?:do|for|key)\s+)\b(?<verb>insert|update|delete)\s+(?:(?:into|from)\s+)?(?:only\s+)?(?:"?\w+"?\.)?"?(?<table>\w+)"?/giu;
+  /(?<!\b(?:do|for|key)\s+)\b(?<verb>insert|update|delete|truncate)\s+(?:(?:into|from|table)\s+)?(?:only\s+)?(?:"?\w+"?\.)?"?(?<table>\w+)"?/giu;
+
+const SQL_STRING = /'(?:[^']|'')*'/gu;
+
+const FOR_UPDATE = /\bfor update(?: nowait| skip locked)?$/u;
+
+const INNERMOST_PARENTHESES = /\([^()]*\)/gu;
+
+/** The statement itself, without the queries and expressions nested in it. */
+const outermost = (statement: string): string => {
+  const outer = statement.replace(INNERMOST_PARENTHESES, "");
+  return outer === statement ? outer : outermost(outer);
+};
 
 const SAVEPOINT_UNDONE = /^rollback to savepoint\b/iu;
 
@@ -23,18 +35,19 @@ const SAVEPOINT_UNDONE = /^rollback to savepoint\b/iu;
 const writesIn = (statement: string): string[] =>
   SAVEPOINT_UNDONE.test(statement)
     ? ["rollback to savepoint"]
-    : [...statement.matchAll(WRITES)].map(
+    : [...statement.replace(SQL_STRING, "").matchAll(WRITES)].map(
         ({ groups }) =>
           `${groups?.["verb"]?.toLowerCase() ?? ""} ${groups?.["table"] ?? ""}`,
       );
 
 /**
- * One ordered list of what a handler did: each transaction's bounds, the SQL it
- * sent, and the outside effects a test records with `note`.
+ * One ordered list of what a handler did: each transaction's bounds, the SQL the
+ * database ran for it, and the outside effects a test records with `note`.
  *
- * Tests on PGlite share one connection, so work started before a commit already
- * reads the uncommitted rows. Looking at the rows therefore cannot show that an
- * effect waited for the commit. Its place in this list can.
+ * PGlite has one connection: a read started before a commit sees the uncommitted
+ * rows inside the transaction, and waits for its end outside it. Looking at the
+ * rows therefore cannot show that an effect waited for the commit. Its place in
+ * this list can.
  */
 export const createTransactionJournal = () => {
   const journal: JournalEntry[] = [];
@@ -54,7 +67,7 @@ export const createTransactionJournal = () => {
     /** The same database, with its transactions and statements in the journal. */
     watch: (database: TestDatabase): TestDatabase =>
       interceptClient(database, {
-        beforeStatement: (text) => {
+        onStatement: (text) => {
           journal.push({ kind: "statement", text });
         },
         onTransaction: (bound) => {
@@ -86,11 +99,19 @@ export const createTransactionJournal = () => {
     },
     /** Where the first matching entry stands. Fails when none does. */
     find,
-    /** Where the first `for update` lock on `table` stands. Fails when none does. */
+    /**
+     * Where the first statement locking rows of `table` with `for update`
+     * stands, whether or not it found any. Fails when none does.
+     */
     lockOf: (table: string) =>
-      find(
-        (entry) =>
-          entry.includes(` from "${table}"`) && entry.endsWith("for update"),
-      ),
+      find((entry) => {
+        const statement = outermost(
+          entry.replace(SQL_STRING, ""),
+        ).toLowerCase();
+        return (
+          statement.includes(` from "${table}"`) &&
+          FOR_UPDATE.test(statement.trimEnd())
+        );
+      }),
   };
 };

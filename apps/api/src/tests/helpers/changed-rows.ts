@@ -69,6 +69,9 @@ const takeSnapshot = async (db: TestDatabase): Promise<Snapshot> => {
   return snapshot;
 };
 
+const byIdentity = (table: Map<string, StoredRow>) =>
+  [...table].toSorted(([a], [b]) => (a < b ? -1 : 1));
+
 const parse = (json: string): Row => {
   const row: unknown = JSON.parse(json);
   return isRecord(row) ? row : panic(`A stored row is no object: ${json}`);
@@ -80,6 +83,9 @@ const updateOf = (key: string, before: Row, after: Row): RowChange => {
   );
   const only = (row: Row) =>
     Object.fromEntries(differing.map((column) => [column, row[column]]));
+  if (differing.length === 0) {
+    panic(`Row ${key} changed in a number too precise to compare`);
+  }
   return {
     type: "updated",
     key: parse(key),
@@ -89,13 +95,15 @@ const updateOf = (key: string, before: Row, after: Row): RowChange => {
 };
 
 /**
- * Runs `act` and answers every row it changed, in every table. Assert `changes`
+ * Runs `act` and answers every row that is different after it, in every table,
+ * ordered by key. A change undone before the end does not show. Assert `changes`
  * with one `toEqual`: a row the write should not have touched then fails the
  * test, and `{}` states that a refusal left nothing behind.
  *
  * That only means something if a write that reaches too far has something to
  * reach. So an update or deletion fails here unless a neighbor holds a row in
- * the same table, and so does any change to a neighbor's row.
+ * the same table, and so does any change to a neighbor's row. Which neighbor a
+ * missing condition would reach is for the test to know.
  */
 export const changedRows = async <T>(
   db: TestDatabase,
@@ -117,7 +125,7 @@ export const changedRows = async <T>(
     const now = after.get(table) ?? new Map<string, StoredRow>();
     const changed: RowChange[] = [];
     const touched: StoredRow[] = [];
-    for (const [identity, stored] of old) {
+    for (const [identity, stored] of byIdentity(old)) {
       const kept = now.get(identity);
       if (kept?.row === stored.row) {
         continue;
@@ -131,7 +139,7 @@ export const changedRows = async <T>(
       }
     }
     const reachedStoredRows = touched.length > 0;
-    for (const [identity, stored] of now) {
+    for (const [identity, stored] of byIdentity(now)) {
       if (!old.has(identity)) {
         touched.push(stored);
         changed.push({ type: "inserted", row: parse(stored.row) });

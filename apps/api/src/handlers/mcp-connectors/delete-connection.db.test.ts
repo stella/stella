@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -17,7 +18,7 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import { insertsInto } from "@/api/tests/helpers/intercept-client";
+import { deletesFrom, insertsInto } from "@/api/tests/helpers/intercept-client";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTransactionJournal } from "@/api/tests/helpers/transaction-journal";
@@ -50,10 +51,14 @@ beforeEach(async () => {
 
 afterAll(releaseTestDb);
 
+/** Every connection and client has credentials of its own. */
+const tokenOf = (connectionId: string) => `token of ${connectionId}`;
+const clientSecretOf = (connectorId: string) => `client of ${connectorId}`;
+
 const connect = async (
   connectorId: SafeId<"mcpConnector">,
   {
-    accessToken = "access",
+    accessToken,
     organizationId = ids.orgA,
     userId = ids.userA1,
   }: {
@@ -63,15 +68,15 @@ const connect = async (
   } = {},
 ) => {
   const id = createSafeId<"mcpUserConnection">();
+  const token = accessToken === undefined ? tokenOf(id) : accessToken;
   await testDb.insert(mcpUserConnections).values({
     id,
     organizationId,
     connectorId,
     userId,
     status: "connected",
-    accessTokenEncrypted:
-      accessToken === null ? null : Buffer.from(accessToken),
-    accessTokenIv: accessToken === null ? null : Buffer.from("iv"),
+    accessTokenEncrypted: token === null ? null : Buffer.from(token),
+    accessTokenIv: token === null ? null : Buffer.from("iv"),
     authorizationServerUrl: AUTHORIZATION_SERVER,
   });
   return id;
@@ -95,7 +100,7 @@ const addConnector = async (organizationId: SafeId<"organization">) => {
     connectorId: id,
     authorizationServerUrl: AUTHORIZATION_SERVER,
     clientId: "client",
-    clientSecretEncrypted: Buffer.from("client-secret"),
+    clientSecretEncrypted: Buffer.from(clientSecretOf(id)),
     clientSecretIv: Buffer.from("iv"),
     registrationResponse: {},
   });
@@ -160,6 +165,25 @@ const disconnect = async (
   );
 };
 
+/** The connection's row gone, and the audit entry that says so. */
+const removalOf = (connectionId: SafeId<"mcpUserConnection">) => ({
+  audit_logs: [
+    {
+      type: "inserted",
+      row: expect.objectContaining({
+        action: "delete",
+        organization_id: ids.orgA,
+        resource_id: connectionId,
+        resource_type: "mcp_connection",
+        user_id: ids.userA1,
+      }),
+    },
+  ],
+  mcp_user_connections: [
+    { type: "deleted", row: expect.objectContaining({ id: connectionId }) },
+  ],
+});
+
 test("a disconnect removes one connection and owes its tokens' revocation, still encrypted, in one transaction", async () => {
   const { connectorId, neighbors } = await seedConnector();
   const connectionId = await connect(connectorId);
@@ -172,24 +196,7 @@ test("a disconnect removes one connection and owes its tokens' revocation, still
 
   expect(result).toEqual({ id: connectionId });
   expect(changes).toEqual({
-    audit_logs: [
-      {
-        type: "inserted",
-        row: expect.objectContaining({
-          action: "delete",
-          organization_id: ids.orgA,
-          resource_id: connectionId,
-          resource_type: "mcp_connection",
-          user_id: ids.userA1,
-        }),
-      },
-    ],
-    mcp_user_connections: [
-      {
-        type: "deleted",
-        row: expect.objectContaining({ id: connectionId }),
-      },
-    ],
+    ...removalOf(connectionId),
     owed_work: [
       {
         type: "inserted",
@@ -204,7 +211,7 @@ test("a disconnect removes one connection and owes its tokens' revocation, still
             userId: ids.userA1,
             connectionId,
             connectorId,
-            accessTokenEncrypted: base64("access"),
+            accessTokenEncrypted: base64(tokenOf(connectionId)),
             accessTokenIv: base64("iv"),
             refreshTokenEncrypted: null,
             refreshTokenIv: null,
@@ -216,7 +223,7 @@ test("a disconnect removes one connection and owes its tokens' revocation, still
               reviewApprovedIssuer: null,
               reviewApprovedEndpointOrigins: null,
               clientId: "client",
-              clientSecretEncrypted: base64("client-secret"),
+              clientSecretEncrypted: base64(clientSecretOf(connectorId)),
               clientSecretIv: base64("iv"),
             },
           },
@@ -260,13 +267,41 @@ test("a connection without an access token owes no revocation", async () => {
   });
 
   expect(result).toEqual({ id: connectionId });
-  expect(Object.keys(changes)).toEqual(["audit_logs", "mcp_user_connections"]);
+  expect(changes).toEqual(removalOf(connectionId));
 });
 
-test("a colleague's connection, or one in another organization, is not found and nothing changes", async () => {
+test("the token owed for revocation is the one stored when the connection goes", async () => {
+  const { connectorId, neighbors } = await seedConnector();
+  const connectionId = await connect(connectorId);
+  const refreshed = actBeforeStatement(testDb, {
+    matches: deletesFrom(mcpUserConnections),
+    act: async (database) =>
+      await database
+        .update(mcpUserConnections)
+        .set({ accessTokenEncrypted: Buffer.from("refreshed") })
+        .where(eq(mcpUserConnections.id, connectionId)),
+  });
+
+  const { changes } = await changedRows(testDb, {
+    neighbors,
+    act: async () => await disconnect(connectionId, refreshed.database),
+  });
+
+  expect(refreshed.acted()).toBe(true);
+  expect(changes).toMatchObject({
+    owed_work: [
+      { row: { payload: { accessTokenEncrypted: base64("refreshed") } } },
+    ],
+  });
+});
+
+test("an unknown connection, a colleague's, or one in another organization is not found and nothing changes", async () => {
   const { outOfReach } = await seedConnector();
 
-  for (const connectionId of outOfReach) {
+  for (const connectionId of [
+    createSafeId<"mcpUserConnection">(),
+    ...outOfReach,
+  ]) {
     // db-await-in-loop: each refusal is compared on its own.
     const { changes, result } = await changedRows(testDb, {
       act: async () => await disconnect(connectionId),

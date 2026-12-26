@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/test-kit";
 
@@ -96,6 +96,58 @@ test("tells a rollback apart from a commit, in a savepoint too", async () => {
     "update entities",
     "rollback",
   ]);
+});
+
+test("leaves out a write the database refused, a write only quoted, and one that waited for the commit", async () => {
+  const { ids, testDb } = fixture;
+  const journal = createTransactionJournal();
+  const db = journal.watch(testDb);
+  const outside: Promise<unknown>[] = [];
+
+  await rejectionOf(db.execute(sql`DELETE FROM entities WHERE missing`));
+  await db.transaction(async (tx) => {
+    // Sent while the transaction is open, but not through it.
+    outside.push(
+      db
+        .update(workspaces)
+        .set({ name: "Outside" })
+        .where(eq(workspaces.id, ids.wsA1))
+        .execute(),
+    );
+    await tx.execute(sql`SELECT 'delete from entities'`);
+    await tx
+      .update(entities)
+      .set({ name: "Inside" })
+      .where(eq(entities.id, ids.entityA1));
+  });
+  await Promise.all(outside);
+
+  expect(journal.history()).toEqual([
+    "begin",
+    "update entities",
+    "commit",
+    "update workspaces",
+  ]);
+});
+
+test("names a lock by the table it locks, not by one read inside it", async () => {
+  const { testDb } = fixture;
+  const journal = createTransactionJournal();
+  const db = journal.watch(testDb);
+
+  await db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(
+      inArray(
+        workspaces.id,
+        db.select({ id: entities.workspaceId }).from(entities),
+      ),
+    )
+    .for("update", { skipLocked: true });
+
+  expect(journal.lockOf("workspaces")).toBe(0);
+  expect(() => journal.lockOf("entities")).toThrow("No journal entry matches");
 });
 
 test("a rejection at a chosen statement fails it and undoes what came before", async () => {

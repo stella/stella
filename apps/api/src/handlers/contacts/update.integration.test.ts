@@ -228,7 +228,14 @@ test("a save at an older version is refused and writes nothing", async () => {
       },
     ],
     // Queued on the contact's first save, moved up again by a later one.
-    search_projection_repair_queue: [expect.anything()],
+    search_projection_repair_queue: [
+      {
+        type: "updated",
+        key: { kind: "contact", source_id: ids.contactA },
+        from: expect.anything(),
+        to: expect.objectContaining({ revision: expect.any(String) }),
+      },
+    ],
   });
 
   const stale = await update({ expectedUpdatedAt: read, notes: "Second" });

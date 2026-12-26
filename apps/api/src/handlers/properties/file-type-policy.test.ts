@@ -20,6 +20,7 @@ import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { createTransactionJournal } from "@/api/tests/helpers/transaction-journal";
 import {
   createTestIds,
   setupRlsTestData,
@@ -208,7 +209,8 @@ test("non-system file columns retain their type", async () => {
 
 test("the stored type is read under the column's lock, as it stands then", async () => {
   // The column turns into a file column after everything read before the lock.
-  const raced = actBeforeStatement(db, {
+  const journal = createTransactionJournal();
+  const raced = actBeforeStatement(journal.watch(db), {
     matches: (statement) =>
       statement.includes('from "properties"') &&
       statement.endsWith("for update"),
@@ -244,7 +246,12 @@ test("the stored type is read under the column's lock, as it stands then", async
     code: 422,
     response: { code: "file_property_type_immutable", retryable: false },
   });
-  // Only the other writer's change is there.
+  // The matter's lock comes first, as in every write that takes both.
+  expect(
+    journal.find((entry) => entry.includes("pg_advisory_xact_lock")),
+  ).toBeLessThan(journal.lockOf("properties"));
+  // Only the other writer's change is there. It is written on the handler's
+  // own transaction, which a refusal commits.
   expect(changes).toEqual({
     properties: [
       {

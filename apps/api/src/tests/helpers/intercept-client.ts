@@ -14,23 +14,40 @@ type ClientHooks = {
    * Awaited before each statement is sent; a rejection fails the statement.
    * `connection` opens a database on the same, possibly open, transaction.
    */
-  beforeStatement: (
+  beforeStatement?: (
     statement: string,
     connection: () => TestDatabase,
   ) => Promise<void> | void;
+  /** Called once the database answered a statement; a failed one is left out. */
+  onStatement?: (statement: string) => void;
   /** `commit` and `rollback` follow the end the database reported. */
   onTransaction?: (bound: TransactionBound) => void;
 };
 
+type Schedule = (work: () => Promise<unknown>) => Promise<unknown>;
+
 /**
- * `database` with every statement and transaction seen on its way to PGlite,
- * whichever handle a test builds on it: scoped, safe, root or snapshot.
+ * `database` with every statement and transaction Drizzle sends to PGlite
+ * seen, whichever handle a test builds on it: scoped, safe, root or snapshot.
+ *
+ * What is sent outside a transaction waits its turn here, as PGlite's only
+ * connection makes it wait: it is seen when it runs, after an open transaction
+ * ended, and never as a part of it.
  */
 export const interceptClient = (
   database: TestDatabase,
-  { beforeStatement, onTransaction }: ClientHooks,
+  { beforeStatement, onStatement, onTransaction }: ClientHooks,
 ): TestDatabase => {
-  const intercept = <TClient extends object>(client: TClient): TClient =>
+  let lastTurn: Promise<unknown> = Promise.resolve();
+  const inTurn: Schedule = async (work) => {
+    const turn = lastTurn.then(work);
+    lastTurn = Promise.allSettled([turn]);
+    return await turn;
+  };
+  const intercept = <TClient extends object>(
+    client: TClient,
+    schedule: Schedule,
+  ): TClient =>
     new Proxy(client, {
       get: (target, property): unknown => {
         const member: unknown = Reflect.get(target, property, target);
@@ -41,30 +58,35 @@ export const interceptClient = (
           Reflect.apply(member, target, args);
         switch (property) {
           case "transaction":
-            return async (run: (tx: object) => Promise<unknown>) => {
-              onTransaction?.("begin");
-              try {
-                const result = await call([
-                  async (tx: object) => await run(intercept(tx)),
-                ]);
-                onTransaction?.("commit");
-                return result;
-              } catch (error) {
-                onTransaction?.("rollback");
-                throw error;
-              }
-            };
+            return async (run: (tx: object) => Promise<unknown>) =>
+              await schedule(async () => {
+                onTransaction?.("begin");
+                try {
+                  const result = await call([
+                    async (tx: object) =>
+                      await run(intercept(tx, async (work) => await work())),
+                  ]);
+                  onTransaction?.("commit");
+                  return result;
+                } catch (error) {
+                  onTransaction?.("rollback");
+                  throw error;
+                }
+              });
           case "query":
-            return async (statement: string, ...rest: unknown[]) => {
-              await beforeStatement(statement, () => databaseOn(target));
-              return await call([statement, ...rest]);
-            };
+            return async (statement: string, ...rest: unknown[]) =>
+              await schedule(async () => {
+                await beforeStatement?.(statement, () => databaseOn(target));
+                const answer = await call([statement, ...rest]);
+                onStatement?.(statement);
+                return answer;
+              });
           default:
             return (...args: unknown[]) => call(args);
         }
       },
     });
-  return databaseOn(intercept(database.$client));
+  return databaseOn(intercept(database.$client, inTurn));
 };
 
 const databaseOn = (client: object): TestDatabase =>

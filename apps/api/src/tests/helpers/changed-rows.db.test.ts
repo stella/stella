@@ -114,7 +114,7 @@ test("fails when the write reaches a neighbor's row", async () => {
 
 test("fails when no neighbor holds a row a wider write could have reached", async () => {
   const { ids, testDb } = fixture;
-  // Nobody else's row stands in the table this write updates.
+  // No row holds this ID, in the table this write updates or anywhere.
   const stranger = createSafeId<"workspace">();
   expect(
     await rejectionOf(

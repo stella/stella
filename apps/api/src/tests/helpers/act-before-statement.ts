@@ -6,9 +6,10 @@ type ActBeforeStatementOptions = {
   matches: (statement: string) => boolean;
   /**
    * What happens at that moment. Writes through `database` land on the
-   * transaction's own connection; a rejection fails the statement and rolls
-   * its transaction back; a pending promise holds the transaction open, and
-   * with it PGlite's only connection.
+   * transaction's own connection, and are undone if it rolls back; a
+   * rejection fails the statement, and the transaction unless the code under
+   * test catches it; a pending promise holds the transaction open, and with it
+   * PGlite's only connection.
    */
   act: (database: TestDatabase) => Promise<unknown>;
 };
