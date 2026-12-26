@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import { load } from "@stll/html";
 import type { AnyNode, Element } from "@stll/html/nodes";
 import { isTag, isText } from "@stll/html/nodes";
@@ -389,14 +391,6 @@ const extractPlainHtml = (html: string): ExtractOriginalResult => {
   };
 };
 
-const tryParseJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-};
-
 /**
  * Independently extract visible judgment text and named envelope fields from
  * the exact raw bytes the parser read.
@@ -404,12 +398,26 @@ const tryParseJson = (text: string): unknown => {
 export const extractRereadOriginal = (
   rawBytes: Uint8Array,
 ): ExtractOriginalResult => {
-  const decoded = new TextDecoder("utf-8", { fatal: false }).decode(rawBytes);
+  const decodedResult = Result.try(() =>
+    new TextDecoder("utf-8", { fatal: true }).decode(rawBytes),
+  );
+  if (decodedResult.isErr()) {
+    return {
+      type: "refused",
+      reason: "unsupported_original_format",
+      detail: "Stored raw payload is not valid UTF-8",
+    };
+  }
+  const decoded = decodedResult.value;
   const trimmed = decoded.trimStart();
   if (trimmed.startsWith("{")) {
-    const parsed = tryParseJson(trimmed);
-    if (isRecord(parsed) && typeof parsed["printHtml"] === "string") {
-      return extractCzNsPrintHtml(parsed["printHtml"]);
+    const parsedResult = Result.try((): unknown => JSON.parse(trimmed));
+    if (
+      parsedResult.isOk() &&
+      isRecord(parsedResult.value) &&
+      typeof parsedResult.value["printHtml"] === "string"
+    ) {
+      return extractCzNsPrintHtml(parsedResult.value["printHtml"]);
     }
     return {
       type: "refused",

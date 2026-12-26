@@ -4,6 +4,7 @@ import {
   eq,
   getColumnTable,
   inArray,
+  isNotNull,
   isNull,
   notExists,
   sql,
@@ -21,6 +22,7 @@ import {
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
+  caseLawRereadItems,
   legislationDocuments,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -1471,6 +1473,19 @@ export const CORPUS_OBJECT_USE_COLUMNS: readonly CorpusObjectUse[] = [
       type: "document",
       documentId: caseLawCorpusUploadIntents.decisionId,
       packs: "by-pack-key",
+    },
+  },
+  {
+    columns: {
+      text: caseLawRereadItems.priorTextS3Key,
+      sections: caseLawRereadItems.priorNormalizedS3Key,
+      ast: caseLawRereadItems.priorAstS3Key,
+    } satisfies Record<DocumentMemberKind, PgColumn>,
+    while: isNotNull(caseLawRereadItems.priorSnapshot),
+    names: {
+      type: "document",
+      documentId: caseLawRereadItems.decisionId,
+      packs: "by-pointer",
     },
   },
   {

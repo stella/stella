@@ -208,6 +208,7 @@ const settleRowWriteStatus = async ({
     case DECISION_ROW_WRITE_STATUS.WINNER_REDACTED:
       return COMPLETE_TAKEN_DOWN;
     case DECISION_ROW_WRITE_STATUS.WINNER_SETTLED:
+    case DECISION_ROW_WRITE_STATUS.REREAD_REFUSED:
       return COMPLETE_WITHOUT_DECISION_WRITE;
     case DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD:
       return RECONCILE_CONTENTION;
@@ -976,6 +977,7 @@ const runDecisionAttempt = async <
     rawUploadAdmission,
     retainedEvidenceClaim,
     storedRederivation,
+    rereadGate,
   } = options;
   // Opened before the read below that proves the decision is not erased, so
   // every raw write this attempt makes starts within the window of that
@@ -1101,6 +1103,7 @@ const runDecisionAttempt = async <
         rawArtifact,
         rawWrites,
         judges,
+        ...(rereadGate === undefined ? {} : { rereadGate }),
       };
       const rowWrite = await writeStagedRowInTurn(graphTurn, scopedDb, write, {
         corpusBatch,

@@ -9,6 +9,7 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { CitationArrivalDrainOwner } from "@/api/handlers/case-law/citation-arrivals";
 import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
+import type { DecisionRereadGate } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type {
   CaseLawCorpusDependencies,
   CaseLawJudgeDependencies,
@@ -101,6 +102,11 @@ export const DECISION_ROW_WRITE_STATUS = {
    * write, while this observation still owns it: plan again from the row.
    */
   STALE_PAYLOAD: "stale-payload",
+  /**
+   * An optional re-read gate refused, moved, or found unchanged the planned
+   * overwrite before any change landed on `case_law_decisions`.
+   */
+  REREAD_REFUSED: "reread-refused",
 } as const;
 
 export type DecisionRowWriteStatus =
@@ -320,6 +326,11 @@ export type ProcessDecisionAttemptOptions = {
    * complete observation derives them.
    */
   storedRederivation?: StoredRederivation | undefined;
+  /**
+   * Optional re-read gate evaluated before the write transaction; checked
+   * under the row lock before any mutation of `case_law_decisions`.
+   */
+  rereadGate?: DecisionRereadGate | undefined;
 };
 
 export type ProcessDecisionOptions = Omit<

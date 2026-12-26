@@ -13,7 +13,6 @@ import {
   caseLawPopulationSeedState,
   caseLawReconciliationWalks,
   caseLawReplayBatches,
-  caseLawRereadItems,
   caseLawRereadRuns,
   caseLawSitemapDrainProgress,
   chatSubagentRuns,
@@ -52,6 +51,7 @@ import {
 import { SESSION_SIGN_IN_REVIEW_TRANSITIONS } from "@/api/lib/auth/session-sign-in-review-transitions";
 import { CASE_LAW_CITATION_KEY_REOPEN_TRANSITIONS } from "@/api/lib/case-law/citation-key-reopen-transitions";
 import { CASE_LAW_CITATION_RESOLUTION_TRANSITIONS } from "@/api/lib/case-law/citation-resolution-transitions";
+import { CASE_LAW_REREAD_ITEM_TRANSITIONS } from "@/api/lib/case-law/reread-transitions";
 import { DATA_EXPORT_TRANSITIONS } from "@/api/lib/db/data-export-transition-spec";
 import {
   FLOW_RUN_STEP_TRANSITIONS_V1,
@@ -732,21 +732,6 @@ const CASE_LAW_REREAD_RUN_TRANSITIONS = defineTransitions(
     stateIndependentColumns: ["stopAfter", "sealedAt"],
   },
 );
-
-const CASE_LAW_REREAD_ITEM_TRANSITIONS = defineScopedTransitions({
-  table: caseLawRereadItems,
-  key: "seq",
-  scope: ["runId"],
-  stateColumn: "state",
-  edges: {
-    pending: ["done", "unchanged", "refused", "moved"],
-    done: [],
-    unchanged: [],
-    refused: [],
-    moved: [],
-  },
-  initial: ["pending"],
-});
 
 export const SKILL_PROPOSAL_TRANSITIONS = defineTransitions(
   agentSkillProposals,

@@ -52,7 +52,7 @@ export type RereadGateNewDoc = {
   readonly blocks: readonly RereadGateBlock[];
 };
 
-export type RereadHonestDeltaBounds = {
+type RereadHonestDeltaBounds = {
   /** Largest honest non-whitespace character delta calibrated on the training half. */
   readonly maxCharDelta: number;
   /** Largest honest word-level diff hunk count calibrated on the training half. */
@@ -63,12 +63,12 @@ export type RereadHonestDeltaBounds = {
  * Calibrated strictly on the first half (37 decisions) of the local cz-ns
  * offline sample; never tuned on the held-out second half.
  */
-export const DEFAULT_HONEST_DELTA_BOUNDS: RereadHonestDeltaBounds = {
+const DEFAULT_HONEST_DELTA_BOUNDS: RereadHonestDeltaBounds = {
   maxCharDelta: 64,
   maxHunks: 40,
 };
 
-export type RereadGatePreconditionSnapshot = {
+type RereadGatePreconditionSnapshot = {
   readonly rawKey: string;
   readonly rawHash: string;
   readonly oldContentHash: string | null;
@@ -78,7 +78,7 @@ export type RereadGatePreconditionSnapshot = {
   readonly newContentHash: string;
 };
 
-export type RereadHonestDiffClass =
+type RereadHonestDiffClass =
   | "lost_leading_letter_restored"
   | "joined_words_split"
   | "letter_spacing_normalized"
@@ -86,7 +86,7 @@ export type RereadHonestDiffClass =
   | "judge_field_cleaned"
   | "whitespace_or_entity_cleaned";
 
-export type RereadGateRefusalReason =
+type RereadGateRefusalReason =
   | "unsupported_original_format"
   | "unknown_page_furniture"
   | "unexpected_body_furniture"

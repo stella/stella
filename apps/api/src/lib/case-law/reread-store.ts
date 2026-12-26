@@ -5,15 +5,22 @@ import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawRereadItems, caseLawRereadRuns } from "@/api/db/schema";
-import type { CaseLawRereadPriorClearReason } from "@/api/db/schema";
+import type {
+  CaseLawRereadPriorClearReason,
+  CaseLawRereadPriorState,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { CASE_LAW_REREAD_ITEM_TRANSITIONS } from "@/api/lib/case-law/reread-transitions";
 import {
   lockExpiredRereadItemsForClearTx,
   lockRereadItemsForClearTx,
 } from "@/api/lib/db/aggregate-lock";
+import { transitionScopedBatch } from "@/api/lib/db/transitions";
+import { recordCorpusAddressHoldsTx } from "@/api/lib/legal-search/corpus-address-holds";
+import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 
 const INSERT_CHUNK_SIZE = 500;
 const REREAD_CLEAR_BATCH_LIMIT = 1000;
@@ -91,6 +98,14 @@ type LockedRereadItemKey = {
   seq: number;
 };
 
+const addressForHold = (pointer: string | null): string | null => {
+  if (pointer === null || pointer.length === 0) {
+    return null;
+  }
+  const location = parseCorpusLocation(pointer);
+  return location.type === "packed" ? location.packKey : pointer;
+};
+
 const clearLockedRereadPriorStatesTx = async (
   tx: Transaction,
   {
@@ -107,6 +122,9 @@ const clearLockedRereadPriorStatesTx = async (
   }
   const clear = replayWrite(caseLawRereadItems, {
     priorSnapshot: null,
+    priorTextS3Key: null,
+    priorNormalizedS3Key: null,
+    priorAstS3Key: null,
     priorExpiresAt: null,
     priorClearedAt: sql`now()`,
     priorClearReason: reason,
@@ -115,6 +133,23 @@ const clearLockedRereadPriorStatesTx = async (
     locked.map(({ runId, seq }) => sql`(${runId}, ${seq})`),
     sql`, `,
   );
+  const priorKeys =
+    reason === "expired"
+      ? await tx
+          .select({
+            priorTextS3Key: caseLawRereadItems.priorTextS3Key,
+            priorNormalizedS3Key: caseLawRereadItems.priorNormalizedS3Key,
+            priorAstS3Key: caseLawRereadItems.priorAstS3Key,
+          })
+          .from(caseLawRereadItems)
+          .where(
+            and(
+              sql`(${caseLawRereadItems.runId}, ${caseLawRereadItems.seq}) IN (${pairs})`,
+              isNotNull(caseLawRereadItems.priorSnapshot),
+            ),
+          )
+          .limit(locked.length)
+      : [];
   const cleared = await tx
     .update(caseLawRereadItems)
     .set(clear.set)
@@ -126,7 +161,76 @@ const clearLockedRereadPriorStatesTx = async (
       ),
     )
     .returning({ seq: caseLawRereadItems.seq });
+  if (reason === "expired" && priorKeys.length > 0) {
+    const holds = priorKeys.flatMap((row) =>
+      [row.priorTextS3Key, row.priorNormalizedS3Key, row.priorAstS3Key]
+        .map(addressForHold)
+        .filter((addr): addr is string => addr !== null),
+    );
+    await recordCorpusAddressHoldsTx(tx, holds);
+  }
   return cleared.length;
+};
+
+type SettleRereadItemOutcome =
+  | {
+      readonly state: "done";
+      readonly priorSnapshot: CaseLawRereadPriorState;
+      readonly priorTextS3Key: string;
+      readonly priorNormalizedS3Key: string;
+      readonly priorAstS3Key: string;
+    }
+  | { readonly state: "refused"; readonly refusalReason: string }
+  | { readonly state: "unchanged" }
+  | { readonly state: "moved" };
+
+/**
+ * Settle one pending re-read item inside the caller's transaction via the
+ * managed transition owner. Returns true if the item transitioned from pending.
+ */
+export const settleRereadItemTx = async (
+  tx: Transaction,
+  {
+    runId,
+    seq,
+    outcome,
+  }: {
+    readonly runId: SafeId<"caseLawRereadRun">;
+    readonly seq: number;
+    readonly outcome: SettleRereadItemOutcome;
+  },
+): Promise<boolean> => {
+  const baseSet: Record<string, unknown> = {
+    leaseUntil: null,
+    completedAt: sql`now()`,
+  };
+  let set: Record<string, unknown> = baseSet;
+  switch (outcome.state) {
+    case "done":
+      set = {
+        ...baseSet,
+        priorSnapshot: outcome.priorSnapshot,
+        priorTextS3Key: outcome.priorTextS3Key,
+        priorNormalizedS3Key: outcome.priorNormalizedS3Key,
+        priorAstS3Key: outcome.priorAstS3Key,
+        priorExpiresAt: sql`now() + interval '30 days'`,
+      };
+      break;
+    case "refused":
+      set = { ...baseSet, refusalReason: outcome.refusalReason };
+      break;
+    case "unchanged":
+    case "moved":
+      break;
+  }
+  const changed = await transitionScopedBatch({
+    tx,
+    spec: CASE_LAW_REREAD_ITEM_TRANSITIONS,
+    identities: [{ runId, seq }],
+    options: { from: ["pending"], to: outcome.state, set },
+    recordTransitionAuditEvent: () => undefined,
+  });
+  return changed.length > 0;
 };
 
 type ClearRereadPriorStateParams = {

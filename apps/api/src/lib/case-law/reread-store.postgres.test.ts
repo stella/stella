@@ -265,6 +265,9 @@ if (!databaseUrl || !runPostgresTests) {
           state: "done",
           completedAt: sql`now()`,
           priorSnapshot,
+          priorTextS3Key: priorSnapshot.textS3Key,
+          priorNormalizedS3Key: priorSnapshot.normalizedS3Key,
+          priorAstS3Key: priorSnapshot.astS3Key,
           priorExpiresAt,
         })
         .where(
@@ -370,6 +373,9 @@ if (!databaseUrl || !runPostgresTests) {
             first.sourceRawS3Key,
             first.contentHash,
           ),
+          priorTextS3Key: first.keys.textKey,
+          priorNormalizedS3Key: first.keys.sectionsKey,
+          priorAstS3Key: first.keys.astKey,
           priorExpiresAt: sql`now() + interval '30 days'`,
         }),
         "23514",
@@ -662,8 +668,14 @@ if (!databaseUrl || !runPostgresTests) {
           pidB = rows.at(0)?.pid ?? 0;
           snapPidReadyA();
           await tx.unsafe(
-            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_expires_at = now() + interval '30 days' WHERE run_id = $2 AND seq = 5`,
-            [priorA, runId],
+            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_text_s3_key = $2, prior_normalized_s3_key = $3, prior_ast_s3_key = $4, prior_expires_at = now() + interval '30 days' WHERE run_id = $5 AND seq = 5`,
+            [
+              priorA,
+              raceA.keys.textKey,
+              raceA.keys.sectionsKey,
+              raceA.keys.astKey,
+              runId,
+            ],
           );
         });
         await snapPidStartedA;
@@ -705,8 +717,14 @@ if (!databaseUrl || !runPostgresTests) {
           );
           pidB = rows.at(0)?.pid ?? 0;
           await tx.unsafe(
-            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_expires_at = now() + interval '30 days' WHERE run_id = $2 AND seq = 6`,
-            [priorB, runId],
+            `UPDATE case_law_reread_items SET state = 'done', completed_at = now(), prior_state = $1::text::jsonb, prior_text_s3_key = $2, prior_normalized_s3_key = $3, prior_ast_s3_key = $4, prior_expires_at = now() + interval '30 days' WHERE run_id = $5 AND seq = 6`,
+            [
+              priorB,
+              raceB.keys.textKey,
+              raceB.keys.sectionsKey,
+              raceB.keys.astKey,
+              runId,
+            ],
           );
           snapLockedB();
           await snapHoldB;
@@ -1178,6 +1196,9 @@ if (!databaseUrl || !runPostgresTests) {
               ownerRedacted.sourceRawS3Key,
               ownerRedacted.contentHash,
             ),
+            priorTextS3Key: ownerRedacted.keys.textKey,
+            priorNormalizedS3Key: ownerRedacted.keys.sectionsKey,
+            priorAstS3Key: ownerRedacted.keys.astKey,
             priorExpiresAt: futureExpiry,
             priorClearedAt: null,
             priorClearReason: null,
@@ -1398,6 +1419,9 @@ if (!databaseUrl || !runPostgresTests) {
               decisions[0]!.sourceRawS3Key,
               decisions[0]!.contentHash,
             ),
+            priorTextS3Key: decisions[0]!.keys.textKey,
+            priorNormalizedS3Key: decisions[0]!.keys.sectionsKey,
+            priorAstS3Key: decisions[0]!.keys.astKey,
             priorExpiresAt: sql`now() + interval '30 days'`,
             priorClearedAt: null,
             priorClearReason: null,

@@ -1,6 +1,8 @@
 import { inArray } from "drizzle-orm";
 import * as p from "drizzle-orm/pg-core";
 
+import { packKeyOfPointerSql } from "@/api/lib/legal-search/corpus-pack-pointer-sql";
+
 import { caseLawSources } from "./case-law";
 import {
   caseLawIngestionOnlyPolicies,
@@ -154,6 +156,12 @@ export const caseLawRereadItems = p.pgTable(
     leaseUntil: timestamptz("lease_until"),
     /** Replaced row's addresses and metadata; cleared on erasure, withdrawal, or expiry. */
     priorSnapshot: jsonb("prior_state").$type<CaseLawRereadPriorState>(),
+    /** Held prior text object key (indexed for corpus cleaner holds). */
+    priorTextS3Key: p.text("prior_text_s3_key"),
+    /** Held prior normalized sections object key (indexed for corpus cleaner holds). */
+    priorNormalizedS3Key: p.text("prior_normalized_s3_key"),
+    /** Held prior AST object key (indexed for corpus cleaner holds). */
+    priorAstS3Key: p.text("prior_ast_s3_key"),
     /** Retention deadline after which `prior_state` is cleared. */
     priorExpiresAt: timestamptz("prior_expires_at"),
     /** When `prior_state` was cleared. */
@@ -186,6 +194,18 @@ export const caseLawRereadItems = p.pgTable(
       .index("case_law_reread_items_prior_expires_idx")
       .on(t.priorExpiresAt, t.runId, t.seq)
       .where(sql`${t.priorSnapshot} IS NOT NULL`),
+    p
+      .index("case_law_reread_items_prior_text_pack_idx")
+      .on(packKeyOfPointerSql(t.priorTextS3Key))
+      .where(sql`${packKeyOfPointerSql(t.priorTextS3Key)} IS NOT NULL`),
+    p
+      .index("case_law_reread_items_prior_normalized_pack_idx")
+      .on(packKeyOfPointerSql(t.priorNormalizedS3Key))
+      .where(sql`${packKeyOfPointerSql(t.priorNormalizedS3Key)} IS NOT NULL`),
+    p
+      .index("case_law_reread_items_prior_ast_pack_idx")
+      .on(packKeyOfPointerSql(t.priorAstS3Key))
+      .where(sql`${packKeyOfPointerSql(t.priorAstS3Key)} IS NOT NULL`),
     p.check("case_law_reread_items_seq_positive", sql`${t.seq} > 0`),
     p.check(
       "case_law_reread_items_state_values",
@@ -209,6 +229,10 @@ export const caseLawRereadItems = p.pgTable(
     p.check(
       "case_law_reread_items_prior_expires_matches_state",
       sql`(${t.priorSnapshot} IS NULL) = (${t.priorExpiresAt} IS NULL)`,
+    ),
+    p.check(
+      "case_law_reread_items_prior_keys_match_state",
+      sql`(${t.priorSnapshot} IS NULL) = (${t.priorTextS3Key} IS NULL AND ${t.priorNormalizedS3Key} IS NULL AND ${t.priorAstS3Key} IS NULL)`,
     ),
     p.check(
       "case_law_reread_items_prior_clear_whole",

@@ -1,0 +1,7 @@
+{
+  "add-column": "Adds three nullable text columns (prior_text_s3_key, prior_normalized_s3_key, prior_ast_s3_key) without defaults on the newly created empty table case_law_reread_items; catalog-only under 2s lock_timeout and 30s statement_timeout.",
+  "add-constraint": "Adds one CHECK constraint (case_law_reread_items_prior_keys_match_state) on the newly created empty table case_law_reread_items under 2s lock_timeout and 30s statement_timeout.",
+  "create-index": "Creates three partial expression indexes on the newly created empty table case_law_reread_items under 2s lock_timeout and 30s statement_timeout.",
+  "drop-trigger": "Replaces the prior_state BEFORE INSERT/UPDATE triggers on the newly created empty table case_law_reread_items so their WHEN clauses also guard the three prior_*_s3_key columns; catalog-only under 2s lock_timeout and 30s statement_timeout.",
+  "create-trigger": "Recreates the prior_state BEFORE INSERT/UPDATE triggers on the newly created empty table case_law_reread_items with the expanded WHEN clauses under 2s lock_timeout and 30s statement_timeout."
+}
