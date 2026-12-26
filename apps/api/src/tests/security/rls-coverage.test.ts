@@ -1499,8 +1499,11 @@ describe("policy coverage", () => {
   // session for somebody who belongs to both.
   test("notifications pin both the recipient and the organization", async () => {
     const policies = await fetchStellaPolicies(testDb);
+    // The feature fence only narrows these, and pins no person or firm itself.
     const tablePolicies = policies.filter(
-      (p) => p.table_name === "notifications",
+      (p) =>
+        p.table_name === "notifications" &&
+        p.policy_name !== ENTITY_FEATURE_POLICY_NAME,
     );
     expect(new Set(tablePolicies.map((p) => p.command))).toEqual(
       new Set(["r", "a", "w", "d"]),

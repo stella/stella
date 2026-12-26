@@ -30,6 +30,9 @@ const UNPROJECTED_NOTIFICATION_COLUMNS = [
   "organizationId",
   // Producer-only dedup key for replay-safe inserts; never read back.
   "idempotencyKey",
+  // Row security's record of whether the comment's own item may be seen.
+  "entityFeatureGate",
+  "entityFeatureWorkspaceIds",
   // Bookkeeping of the email about the row.
   "emailClaimedAt",
   // The list returns only rows in the inbox, so every row it returns is one.

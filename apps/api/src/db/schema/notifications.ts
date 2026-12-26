@@ -6,6 +6,12 @@ import {
 } from "@stll/api-contract/notifications";
 import type { NotificationMetadataValue } from "@stll/api-contract/notifications";
 
+import {
+  entityFeatureGateChecks,
+  entityFeatureGateColumns,
+  entityFeatureWorkspaceGateColumns,
+} from "../entity-feature-gate-columns";
+import { entityFeaturePolicies } from "../entity-feature-policies";
 import { comments } from "./comments";
 import {
   jsonb,
@@ -39,7 +45,9 @@ const NOTIFICATION_ENTITY_TYPE_SQL_VALUES = NOTIFICATION_ENTITY_TYPES.map(
  * to several firms does not see one firm's activity while working in another,
  * and RLS pins both recipient and organization so that separation survives a
  * handler that forgets the filter. RLS also requires access to the matter a
- * row points into.
+ * row points into, and hides a row about a comment while the comment's own
+ * item is hidden; the gate columns keep that answer on the row, so no read
+ * looks the comment up.
  *
  * `idempotencyKey` makes producers replay-safe: a retried worker job, a BullMQ
  * redelivery, or two workers racing the same run insert the same key and the
@@ -48,6 +56,8 @@ const NOTIFICATION_ENTITY_TYPE_SQL_VALUES = NOTIFICATION_ENTITY_TYPES.map(
 export const notifications = p.pgTable(
   "notifications",
   {
+    ...entityFeatureGateColumns(),
+    ...entityFeatureWorkspaceGateColumns(),
     id: pUuid<"notification">().primaryKey(),
     userId: p
       .text("user_id")
@@ -102,6 +112,7 @@ export const notifications = p.pgTable(
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
+    ...entityFeatureGateChecks(table),
     p
       .uniqueIndex("notifications_user_idempotency_uidx")
       .on(table.userId, table.idempotencyKey),
@@ -133,6 +144,12 @@ export const notifications = p.pgTable(
     p.check(
       "notifications_entity_pointer_check",
       sql`(${table.entityType} IS NULL) = (${table.entityId} IS NULL)`,
+    ),
+    ...entityFeaturePolicies(
+      table,
+      new Map([
+        [table.commentId, { kind: "owned-by-parent", parent: comments }],
+      ]),
     ),
     ...notificationPolicies(),
   ],
