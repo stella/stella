@@ -83,7 +83,7 @@ export const answeredInCloud = (object: unknown) => ({
   object,
   execution: {
     target: "cloud",
-    actionKind: "skills.suggest-improvements",
+    actionKind: "skills.suggest-law-change",
     model: "test-model",
     fallbackReason: "no_acting_member",
   } as const satisfies AIExecutionRecord,

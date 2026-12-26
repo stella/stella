@@ -162,7 +162,7 @@ const generateRevision = async ({
   const admitted = await createModelActionAdmitter({
     ...member,
     organizationStateDb: db,
-    actionKind: "skills.suggest-improvements",
+    actionKind: "skills.suggest-law-change",
     scope: "independent",
   })(
     async ({ admission, signal: lease }) =>

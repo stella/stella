@@ -276,7 +276,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           expect(
             await actionComputerSide(customerCompletionDeps(fixture.safeDb), {
               ...member,
-              actionKind: "skills.suggest-improvements",
+              actionKind: "skills.suggest-law-change",
             }),
           ).toMatchObject({ type: "computer" });
           expect(
@@ -316,7 +316,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           ).toEqual([
             {
               target: "cloud",
-              actionKind: "skills.suggest-improvements",
+              actionKind: "skills.suggest-law-change",
               fallbackReason: "no_acting_member",
               proposalId: expect.any(String),
               signalId,
