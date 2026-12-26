@@ -1,12 +1,15 @@
 import { useCallback, useRef } from "react";
 
-import { useIsMutating, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { useAIActionAvailability } from "@/lib/organization/feature-access/capability-actions";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceJustification } from "@/lib/types";
@@ -35,13 +38,12 @@ export const useCreateBBoxes = ({
   inflightSetRef.current ??= new Set<string>();
   const inflight = inflightSetRef.current;
 
-  const mutation = useIdempotentMutation({
-    idempotencyScope: `${workspaceId}:${justification.id}`,
+  const mutation = useMutation({
     scope: {
       id: justification.id,
     },
     mutationKey: [CREATE_BBOXES_MUTATION_KEY],
-    mutationFn: async (_variables) => {
+    mutationFn: async () => {
       if (justification.boundingBoxes || inflight.has(justification.id)) {
         return undefined;
       }

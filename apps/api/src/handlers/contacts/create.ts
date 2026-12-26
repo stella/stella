@@ -23,7 +23,7 @@ import { contactTaxIdentifiers } from "@/api/lib/billing/invoice-prefill.logic";
 import { contactMoneyResponse } from "@/api/lib/billing/response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import {
   externalRefValues,
@@ -33,6 +33,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { cents } from "@/api/lib/money";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
+import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { announceContactSetChanged } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import {
@@ -291,6 +292,22 @@ export const createContactHandler = async function* ({
   return Result.ok(created);
 };
 
+/** A contact's own rate is set by those who may read billing. */
+const authorizeRequestedRate = ({
+  body: { defaultHourlyRate },
+  memberRole,
+}: {
+  body: Pick<
+    v.InferOutput<typeof createContactBodySchema>,
+    "defaultHourlyRate"
+  >;
+  memberRole: AuthorizedMemberRole;
+}): Result<void, HandlerError> =>
+  defaultHourlyRate === undefined ||
+  hasMemberPermission(memberRole, BILLING_MATTER_READ_PERMISSION)
+    ? Result.ok(undefined)
+    : Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
+
 const createContact = createSafeRootHandler(
   {
     effect: "write",
@@ -315,14 +332,7 @@ const createContact = createSafeRootHandler(
     memberRole,
     recordAuditEvent,
   }) {
-    if (
-      body.defaultHourlyRate !== undefined &&
-      !hasMemberPermission(memberRole, BILLING_MATTER_READ_PERMISSION)
-    ) {
-      return Result.err(
-        new HandlerError({ status: 403, message: "Forbidden" }),
-      );
-    }
+    yield* authorizeRequestedRate({ body, memberRole });
     return yield* createContactHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
@@ -331,7 +341,11 @@ const createContact = createSafeRootHandler(
       body,
     });
   },
-  { authorize: authorizeOrganizationReplay },
+  {
+    authorize: authorizeOrganizationReplayWith(
+      async (context) => await Promise.resolve(authorizeRequestedRate(context)),
+    ),
+  },
 );
 
 export default createContact;
