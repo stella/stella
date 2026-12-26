@@ -41,6 +41,7 @@ const docx = (index: number, texts: readonly string[]): PreparedDocxFile => ({
   fileFieldId: toSafeId<"field">(`field-${String(index)}`),
   fileId: `file-${String(index)}`,
   simplifiedName: `F${String(index)}`,
+  paragraphHashes: new Map(),
   blocks: texts.map((text, position) =>
     block(`seq-${String(index)}-${String(position)}`, text),
   ),

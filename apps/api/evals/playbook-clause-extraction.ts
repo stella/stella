@@ -488,6 +488,7 @@ const extractContract = async ({
     fileFieldId: createSafeId<"field">(),
     fileId: `${contract}-fixture`,
     blocks: contractBlocks(contract, padding),
+    paragraphHashes: new Map(),
     simplifiedName: "F0",
   };
   const filenames = buildJustificationFilenames([file]);
