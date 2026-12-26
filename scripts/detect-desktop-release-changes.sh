@@ -175,6 +175,7 @@ rebuild_paths=(
   "packages/api-contract/src/mcp-tool-names.gen.ts"
   "packages/api-contract/src/transcription.ts"
   "packages/api-contract/src/user-file-url.ts"
+  "packages/concurrency/src/schedule-timeout.ts"
   "packages/concurrency/src/ttl-flight-cache.ts"
   "scripts/rename-desktop-artifacts.sh"
   "scripts/build-updater-manifest.sh"
