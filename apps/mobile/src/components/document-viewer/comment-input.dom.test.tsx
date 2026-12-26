@@ -2,7 +2,7 @@ import { act, createRef, useState } from "react";
 
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import { peopleNamedIn } from "@stll/api-contract/document-comment";
+import { takePeopleNamed } from "@stll/api-contract/document-comment";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
@@ -56,6 +56,7 @@ const show = async (listPeople: () => Promise<CommentPeople>) => {
   const drafts: CommentDrafts = new Map();
   const draftsRef = { current: drafts };
   const field = createRef<HTMLTextAreaElement>();
+  const reachedEditor: string[] = [];
   const Composer = () => {
     const [text, setText] = useState("");
     return (
@@ -67,7 +68,9 @@ const show = async (listPeople: () => Promise<CommentPeople>) => {
           }}
           kind="comment"
           onChange={setText}
-          onKeyDown={() => undefined}
+          onKeyDown={({ key }) => {
+            reachedEditor.push(key);
+          }}
           placeholder="Comment"
           value={text}
         />
@@ -82,6 +85,20 @@ const show = async (listPeople: () => Promise<CommentPeople>) => {
     container,
     draftsRef,
     field,
+    marked: () =>
+      container.querySelector("button[aria-current=true]")?.textContent,
+    reachedEditor,
+    key: async (key: string) => {
+      await act(async () => {
+        field.current?.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            bubbles: true,
+            cancelable: true,
+            key,
+          }),
+        );
+      });
+    },
     names: () => buttons().map(({ textContent }) => textContent),
     press: async (name: string) => {
       await act(async () => {
@@ -118,9 +135,7 @@ test("a pressed name is written into the comment and goes with it", async () => 
   const text = field.current?.value ?? "";
   expect(text.trim()).toBe("Ask @Eva Nova");
   expect(names()).toEqual([]);
-  expect(peopleNamedIn(draftsRef.current.values(), text)).toEqual([
-    { label: "@Eva Nova", userId: EVA.userId },
-  ]);
+  expect(takePeopleNamed(draftsRef.current, text)).toEqual([EVA.userId]);
 });
 
 test("an address tells apart only people of one name", async () => {
@@ -141,4 +156,50 @@ test("people who cannot be read are said to be missing, and come back on retry",
   readable = true;
   await press(WORDS.retry);
   expect(names()).toEqual(["ENEva Nova"]);
+});
+
+test("a keyboard works the open list, and its keys never send the comment", async () => {
+  const { field, key, marked, names, reachedEditor, type } = await show(
+    async () => PEOPLE,
+  );
+  await type("@");
+  expect(marked()).toContain("Adam Kral");
+  await key("ArrowDown");
+  expect(marked()).toContain("Eva Nova");
+  await key("ArrowUp");
+  expect(marked()).toContain("Adam Kral");
+  await key("Escape");
+  expect(names()).toEqual([]);
+
+  await type("Ask @ev");
+  await key("Tab");
+  expect(field.current?.value.trim()).toBe("Ask @Eva Nova");
+  await type("Ask @ad");
+  await key("Enter");
+  expect(field.current?.value.trim()).toBe("Ask @Adam Kral");
+  expect(reachedEditor).toEqual([]);
+  await key("Enter");
+  expect(reachedEditor).toEqual(["Enter"]);
+});
+
+test("Enter waits while the people are being read", async () => {
+  const { promise, resolve } = Promise.withResolvers<CommentPeople>();
+  const { key, reachedEditor, type } = await show(async () => await promise);
+  await type("@ev");
+  await key("Enter");
+  expect(reachedEditor).toEqual([]);
+  await act(async () => {
+    resolve(PEOPLE);
+    await promise;
+  });
+});
+
+test("a comment put away takes along whom it named", async () => {
+  const { draftsRef, press, type } = await show(async () => PEOPLE);
+  await type("@ev");
+  await press("Eva Nova");
+  expect(draftsRef.current.size).toBe(1);
+  await unmount();
+  unmount = async () => undefined;
+  expect(draftsRef.current.size).toBe(0);
 });

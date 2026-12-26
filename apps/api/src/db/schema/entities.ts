@@ -569,12 +569,19 @@ const DESKTOP_EDIT_FILE_TYPE_SQL_VALUES = sql.raw(
 
 /** A person a comment names, before any stored version holds the comment. */
 export type CommentMentionIntent = {
+  /** One request of the author; a comment's number can be used again. */
+  id: string;
   authorId: SafeId<"user">;
   /** The comment's `w:id` in the document being edited. */
   commentId: number;
-  /** The mention as the comment writes it: `@Name`. */
+  /** The mention as the comment must write it: `@Name`. */
   label: string;
   userId: SafeId<"user">;
+  /**
+   * The name a shared edit writes its author's comments under, which tells
+   * them from a colleague's. Null in a draft only its author writes in.
+   */
+  writtenAs: string | null;
 };
 
 export type FolioCollabTokenPermissions = {

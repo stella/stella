@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/node";
 
+import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   desktopEditSessions,
@@ -19,6 +20,7 @@ import {
   owedWork,
   properties,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import type { CommentMentionIntent } from "@/api/db/schema";
 import { createMembershipSafeDb, createScopedDb } from "@/api/db/scoped";
@@ -30,6 +32,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
 import { oweDocumentCommentMentions } from "@/api/lib/entities/comments/document-mentions";
+import { readMentionablePeople } from "@/api/lib/entities/comments/people";
 import { createFileKey } from "@/api/lib/file-key";
 import { runOwedWork } from "@/api/lib/idempotency/owed-work";
 import { commentedDocx } from "@/api/tests/helpers/commented-docx";
@@ -68,6 +71,7 @@ beforeEach(async () => {
   await testDb
     .insert(workspaceMembers)
     .values({ workspaceId: ids.wsA1, userId: ids.userA2 });
+  await testDb.update(user).set({ name: "Bob" }).where(eq(user.id, ids.userA2));
 });
 
 afterAll(async () => {
@@ -157,8 +161,11 @@ const tell = async (
   document: Document,
   versionId: SafeId<"entityVersion">,
   intents: CommentMentionIntent[],
+  startedFrom?: SafeId<"entityVersion">,
 ) => {
   const sourceId = Bun.randomUUIDv7();
+  const startedFromVersionId =
+    startedFrom ?? (await storeVersion(document, 0, []));
   await testDb.transaction(async (tx) => {
     await oweDocumentCommentMentions(testTransaction(tx), {
       ...document,
@@ -166,6 +173,7 @@ const tell = async (
       organizationId: ids.orgA,
       roomId: null,
       sourceId,
+      startedFromVersionId,
       versionId,
       workspaceId: ids.wsA1,
     });
@@ -176,10 +184,12 @@ const tell = async (
 const intent = (
   overrides: Partial<CommentMentionIntent> = {},
 ): CommentMentionIntent => ({
+  id: Bun.randomUUIDv7(),
   authorId: ids.userA1,
   commentId: COMMENT.id,
   label: "@Bob",
   userId: ids.userA2,
+  writtenAs: null,
   ...overrides,
 });
 
@@ -216,13 +226,16 @@ const heard = ({ propertyId }: Document, userId: SafeId<"user">) => ({
 test("a person a stored comment names is told once, at that comment, however often the document is saved", async () => {
   const document = await createDocument();
   const first = await storeVersion(document, 1, [COMMENT]);
-  expect(await tell(document, first, [intent()])).toBe("done");
+  const base = await storeVersion(document, 0, []);
+  expect(await tell(document, first, [intent()], base)).toBe("done");
   expect(await told(document)).toEqual([heard(document, ids.userA2)]);
 
-  expect(await tell(document, first, [intent()])).toBe("done");
+  expect(await tell(document, first, [intent()], base)).toBe("done");
   // The comment keeps its `w14:paraId` in later versions, not its number.
   const second = await storeVersion(document, 2, [{ ...COMMENT, id: 0 }]);
-  expect(await tell(document, second, [intent({ commentId: 0 })])).toBe("done");
+  expect(await tell(document, second, [intent({ commentId: 0 })], base)).toBe(
+    "done",
+  );
   expect(await told(document)).toEqual([heard(document, ids.userA2)]);
 });
 
@@ -291,7 +304,7 @@ const send = async (
             body: {
               commentId: COMMENT.id,
               holder: { type: "session", sessionId },
-              mentions: [{ label: "@Bob", userId }],
+              userIds: [userId],
             },
           }),
         ),
@@ -341,8 +354,9 @@ test("an open draft keeps whom its author names and tells nobody", async () => {
 
   await send(sessionId, ids.userA2);
   await send(sessionId, ids.userA2);
+  // The name to look for is the person's own, not the sender's word.
   expect((await sessionRow(sessionId)).commentMentionIntents).toEqual([
-    intent(),
+    { ...intent(), id: expect.any(String) },
   ]);
   expect(await told(document)).toEqual([]);
 });
@@ -358,11 +372,12 @@ test("a colleague's draft takes no names from anyone else", async () => {
   expect((await sessionRow(sessionId)).commentMentionIntents).toBeNull();
 });
 
-test("names that arrive after the version was stored are told from it", async () => {
-  const document = await createDocument();
-  const base = await storeVersion(document, 1, []);
+const finishedSession = async (
+  document: Document,
+  base: SafeId<"entityVersion">,
+  saved: SafeId<"entityVersion">,
+) => {
   const sessionId = await openSession(document, base, ids.userA1);
-  const saved = await storeVersion(document, 2, [COMMENT]);
   await testDb
     .update(desktopEditSessions)
     .set({
@@ -371,8 +386,10 @@ test("names that arrive after the version was stored are told from it", async ()
       finalizedVersionId: saved,
     })
     .where(eq(desktopEditSessions.id, sessionId));
+  return sessionId;
+};
 
-  await send(sessionId, ids.userA2);
+const runOwed = async () => {
   const [owed] = await testDb
     .select({ sourceId: owedWork.sourceId })
     .from(owedWork)
@@ -382,6 +399,42 @@ test("names that arrive after the version was stored are told from it", async ()
         eq(owedWork.organizationId, ids.orgA),
       ),
     );
-  expect(await run((owed ?? panic("Nothing was owed")).sourceId)).toBe("done");
+  return await run((owed ?? panic("Nothing was owed")).sourceId);
+};
+
+test("names that arrive after the version was stored are told from it", async () => {
+  const document = await createDocument();
+  const base = await storeVersion(document, 1, []);
+  const saved = await storeVersion(document, 2, [COMMENT]);
+  await send(await finishedSession(document, base, saved), ids.userA2);
+  expect(await runOwed()).toBe("done");
   expect(await told(document)).toEqual([heard(document, ids.userA2)]);
+});
+
+test("a comment that was in the document before the edit tells nobody, asked for late or in time", async () => {
+  const document = await createDocument();
+  const base = await storeVersion(document, 1, [COMMENT]);
+  const saved = await storeVersion(document, 2, [COMMENT]);
+  expect(await tell(document, saved, [intent()], base)).toBe("done");
+  await send(await finishedSession(document, base, saved), ids.userA2);
+  expect(await runOwed()).toBe("done");
+  expect(await told(document)).toEqual([]);
+});
+
+test("a matter being deleted names nobody", async () => {
+  const document = await createDocument();
+  const base = await storeVersion(document, 1, []);
+  const saved = await storeVersion(document, 2, [COMMENT]);
+  await testDb
+    .update(workspaces)
+    .set({ status: "deleting" })
+    .where(eq(workspaces.id, ids.wsA1));
+  expect(await tell(document, saved, [intent()], base)).toBe("done");
+  expect(await told(document)).toEqual([]);
+  const { people } = await readMentionablePeople(executeRowsDatabase(testDb), {
+    organizationId: ids.orgA,
+    viewerId: ids.userA1,
+    workspaceId: ids.wsA1,
+  });
+  expect(people).toEqual([]);
 });

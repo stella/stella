@@ -2,6 +2,10 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { mentionLabel } from "@stll/api-contract/comment-draft";
+import { documentAuthorName } from "@stll/api-contract/document-comment";
+
+import { member, user } from "@/api/db/auth-schema";
 import {
   type CommentMentionIntent,
   desktopEditSessions,
@@ -42,18 +46,8 @@ export const documentCommentMentionsBody = v.strictObject({
     v.minValue(0),
     v.maxValue(COMMENT_ID_MAX),
   ),
-  mentions: v.pipe(
-    v.array(
-      v.strictObject({
-        userId: userIdSchema,
-        label: v.pipe(
-          v.string(),
-          v.startsWith("@"),
-          v.minLength(2),
-          v.maxLength(LIMITS.mentionLabelMaxLength),
-        ),
-      }),
-    ),
+  userIds: v.pipe(
+    v.array(userIdSchema),
     v.minLength(1),
     v.maxLength(LIMITS.mentionTargetsMax),
   ),
@@ -64,26 +58,30 @@ type DocumentCommentMentions = v.InferOutput<
 >;
 
 /**
- * The people a document's comments name, with what one more comment adds. A
- * number names one comment at a time, so what an undone comment left under it
- * goes, and the oldest go first where a document holds too many.
+ * The people a document's comments name, with what one more comment adds. One
+ * author's number names one comment at a time, so what their undone comment
+ * left under it goes, and the oldest go first where a document holds too many.
  */
 export const withIntents = (
   held: readonly CommentMentionIntent[] | null,
   added: readonly CommentMentionIntent[],
 ): CommentMentionIntent[] => {
-  const written = new Set(added.map(({ commentId }) => commentId));
-  const kept =
-    held === null
-      ? added
-      : [...held.filter(({ commentId }) => !written.has(commentId)), ...added];
-  return kept.slice(-LIMITS.documentCommentMentionsMax);
+  const kept = (held ?? []).filter(
+    (intent) =>
+      !added.some(
+        ({ authorId, commentId }) =>
+          authorId === intent.authorId && commentId === intent.commentId,
+      ),
+  );
+  return [...kept, ...added].slice(-LIMITS.documentCommentMentionsMax);
 };
 
 type StoredVersion = {
   entityId: SafeId<"entity">;
   propertyId: SafeId<"property">;
   versionId: SafeId<"entityVersion">;
+  /** The version the edit started from: its comments were there before. */
+  startedFromVersionId: SafeId<"entityVersion">;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
   /** The shared edit the version was saved from, which goes on after it. */
@@ -127,6 +125,29 @@ const holderGone = () =>
     }),
   );
 
+type AuthorOptions = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
+/** The name the web app writes this member's comments under. */
+const readAuthorName = async (
+  tx: Pick<Transaction, "select">,
+  { organizationId, userId }: AuthorOptions,
+) => {
+  const [author] = await tx
+    .select({ name: user.name, preferredName: user.preferredName })
+    .from(member)
+    .innerJoin(user, eq(user.id, member.userId))
+    .where(
+      and(eq(member.organizationId, organizationId), eq(member.userId, userId)),
+    )
+    .limit(1);
+  return documentAuthorName(
+    author ?? panic("The caller's membership is missing"),
+  );
+};
+
 type RecordOptions = DocumentCommentMentions & {
   organizationId: SafeId<"organization">;
   tx: Transaction;
@@ -138,28 +159,25 @@ type RecordOptions = DocumentCommentMentions & {
  * Keeps whom a comment names with the draft that holds the comment. Nobody is
  * told here: the version that stores the comment owes that. A version stored
  * while this was on its way may hold the comment already, so it is looked at
- * again; the answer is the work to start, if any.
+ * again; the answer is the work to start, if any. What a name must look like
+ * in the comment is decided here, from the person picked.
  */
 export const recordDocumentCommentMentions = async ({
   commentId,
   holder,
-  mentions,
   organizationId,
   tx,
   userId,
+  userIds,
   workspaceId,
 }: RecordOptions): Promise<
   Result<{ owedSourceId: string | null }, HandlerError>
 > => {
   // audit: skip - a wish kept with an unsaved draft; the version that stores the comment is audited.
-  const named = new Map(
-    mentions
-      .filter((mention) => mention.userId !== userId)
-      .map((mention) => [mention.userId, mention.label]),
-  );
+  const named = new Set(userIds.filter((id) => id !== userId));
   const { people } = await readMentionablePeople(tx, {
     organizationId,
-    userIds: [...named.keys()],
+    userIds: [...named],
     viewerId: userId,
     workspaceId,
   });
@@ -172,13 +190,19 @@ export const recordDocumentCommentMentions = async ({
       }),
     );
   }
-  const added = [...named].map(([mentioned, label]) => ({
-    authorId: userId,
-    commentId,
-    label,
-    userId: brandPersistedUserId(mentioned),
-  }));
-  const late = async (version: Omit<StoredVersion, "organizationId">) => {
+  const intents = (writtenAs: string | null): CommentMentionIntent[] =>
+    people.map((person) => ({
+      id: Bun.randomUUIDv7(),
+      authorId: userId,
+      commentId,
+      label: mentionLabel(person.name),
+      userId: brandPersistedUserId(person.userId),
+      writtenAs,
+    }));
+  const late = async (
+    version: Omit<StoredVersion, "organizationId">,
+    added: readonly CommentMentionIntent[],
+  ) => {
     const sourceId = Bun.randomUUIDv7();
     const owed = await oweDocumentCommentMentions(tx, {
       ...version,
@@ -202,13 +226,17 @@ export const recordDocumentCommentMentions = async ({
         return holderGone();
       }
       if (session.status === "finalized" && session.finalizedVersionId) {
-        return await late({
-          entityId: session.entityId,
-          propertyId: session.propertyId,
-          versionId: session.finalizedVersionId,
-          workspaceId,
-          roomId: null,
-        });
+        return await late(
+          {
+            entityId: session.entityId,
+            propertyId: session.propertyId,
+            versionId: session.finalizedVersionId,
+            startedFromVersionId: session.baseVersionId,
+            workspaceId,
+            roomId: null,
+          },
+          intents(null),
+        );
       }
       if (session.status !== "open") {
         return holderGone();
@@ -218,7 +246,7 @@ export const recordDocumentCommentMentions = async ({
         .set({
           commentMentionIntents: withIntents(
             session.commentMentionIntents,
-            added,
+            intents(null),
           ),
         })
         .where(own);
@@ -238,6 +266,7 @@ export const recordDocumentCommentMentions = async ({
               entityId: folioCollabRooms.entityId,
               propertyId: folioCollabRooms.propertyId,
               baseVersionId: folioCollabRooms.baseVersionId,
+              sourceVersionId: folioCollabRooms.sourceVersionId,
               commentMentionIntents: folioCollabRooms.commentMentionIntents,
             })
             .from(folioCollabRooms),
@@ -246,6 +275,9 @@ export const recordDocumentCommentMentions = async ({
       if (room === undefined) {
         return holderGone();
       }
+      const added = intents(
+        await readAuthorName(tx, { organizationId, userId }),
+      );
       await tx
         .update(folioCollabRooms)
         .set({
@@ -257,13 +289,22 @@ export const recordDocumentCommentMentions = async ({
             eq(folioCollabRooms.workspaceId, workspaceId),
           ),
         );
-      return await late({
-        entityId: room.entityId,
-        propertyId: room.propertyId,
-        versionId: room.baseVersionId,
-        workspaceId,
-        roomId: holder.roomId,
-      });
+      // Nothing was published from the room yet: every stored comment was
+      // there before it opened.
+      if (room.baseVersionId === room.sourceVersionId) {
+        return Result.ok({ owedSourceId: null });
+      }
+      return await late(
+        {
+          entityId: room.entityId,
+          propertyId: room.propertyId,
+          versionId: room.baseVersionId,
+          startedFromVersionId: room.sourceVersionId,
+          workspaceId,
+          roomId: holder.roomId,
+        },
+        added,
+      );
     }
     default:
       holder satisfies never;
@@ -272,17 +313,18 @@ export const recordDocumentCommentMentions = async ({
 };
 
 type SettleRoomIntentsOptions = {
-  commentIds: readonly number[];
+  /** The requests a stored version answered, not their comments' numbers. */
+  intentIds: readonly string[];
   roomId: SafeId<"folioCollabRoom">;
   workspaceId: SafeId<"workspace">;
 };
 
-/** Takes comments a stored version holds out of what their room still waits on. */
+/** Takes what a stored version answered out of what its room still waits on. */
 export const settleRoomIntents = async (
   db: Pick<Transaction, "update">,
-  { commentIds, roomId, workspaceId }: SettleRoomIntentsOptions,
+  { intentIds, roomId, workspaceId }: SettleRoomIntentsOptions,
 ): Promise<void> => {
-  if (commentIds.length === 0) {
+  if (intentIds.length === 0) {
     return;
   }
   // audit: skip - bookkeeping of what was told; the version that stored the comments is audited.
@@ -292,7 +334,7 @@ export const settleRoomIntents = async (
       commentMentionIntents: sql`(
         SELECT jsonb_agg(intent)
         FROM jsonb_array_elements(${folioCollabRooms.commentMentionIntents}) intent
-        WHERE NOT (${JSON.stringify(commentIds)}::text::jsonb @> (intent -> 'commentId'))
+        WHERE NOT (${JSON.stringify(intentIds)}::text::jsonb @> (intent -> 'id'))
       )`,
     })
     .where(

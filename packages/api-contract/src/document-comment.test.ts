@@ -1,22 +1,46 @@
 import { describe, expect, test } from "bun:test";
 
-import { peopleNamedIn, placeOfComment } from "./document-comment";
+import {
+  documentAuthorName,
+  placeOfComment,
+  takePeopleNamed,
+  writesLabel,
+} from "./document-comment";
 
 describe("the people a sent comment names", () => {
   const eva = { userId: "eva", start: 4, end: 13 };
   const draft = { body: "Ask @Eva Nová ", mentions: [eva] };
 
-  test("come from the draft that was sent, by the words the file holds", () => {
-    expect(peopleNamedIn([draft], "Ask @Eva Nová")).toEqual([
-      { userId: "eva", label: "@Eva Nová" },
-    ]);
-  });
-
-  test("another open composer's draft names nobody in it", () => {
+  test("come from the draft that was sent, which goes with its comment", () => {
     const other = { body: "Unrelated", mentions: [] };
-    expect(peopleNamedIn([draft, other], "Unrelated")).toEqual([]);
-    expect(peopleNamedIn([other, draft], "Ask @Eva Nová")).toHaveLength(1);
+    const drafts = new Map([
+      ["comment", draft],
+      ["reply", other],
+    ]);
+    expect(takePeopleNamed(drafts, "Unrelated")).toEqual([]);
+    expect(takePeopleNamed(drafts, "Ask @Eva Nová")).toEqual(["eva"]);
+    // The same words typed later name nobody.
+    expect(takePeopleNamed(drafts, "Ask @Eva Nová")).toEqual([]);
   });
+});
+
+test("a comment writes a name only as a whole", () => {
+  expect(writesLabel("Ask @Eva Nová, please", "@Eva Nová")).toBe(true);
+  expect(writesLabel("Ask @Eva Nováková", "@Eva Nová")).toBe(false);
+  expect(writesLabel("@Evan and @Eva", "@Eva")).toBe(true);
+  expect(writesLabel("Ask Eva Nová", "@Eva Nová")).toBe(false);
+});
+
+test("comments carry the author name a person chose, else the account's", () => {
+  expect(
+    documentAuthorName({
+      name: "Account Name",
+      preferredName: " Word Author ",
+    }),
+  ).toBe("Word Author");
+  expect(documentAuthorName({ name: "Account Name", preferredName: "" })).toBe(
+    "Account Name",
+  );
 });
 
 describe("where a document shows a comment", () => {

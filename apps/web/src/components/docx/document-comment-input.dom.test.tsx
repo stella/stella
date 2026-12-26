@@ -53,9 +53,12 @@ afterAll(async () => await unregisterDomEnvironment());
 
 type Answer = (request: Request) => Promise<Response> | Response;
 
+const TOGGLE = "Toggle";
+
 /** The composer as the editor holds it, with a button for the comment sent. */
 const Composer = () => {
   const [text, setText] = useState("");
+  const [open, setOpen] = useState(true);
   const { context, onCommentSubmitted } = useDocumentCommentMentions({
     holder: { type: "session", sessionId: SESSION },
     workspaceId: WORKSPACE,
@@ -66,19 +69,24 @@ const Composer = () => {
   };
   return (
     <DocumentCommentContext value={context}>
-      <DocumentCommentInput
-        aria-label="Comment"
-        inputRef={() => undefined}
-        kind="comment"
-        onChange={setText}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey) {
-            send();
-          }
-        }}
-        placeholder="Comment"
-        value={text}
-      />
+      <button onClick={() => setOpen(!open)} type="button">
+        {TOGGLE}
+      </button>
+      {open && (
+        <DocumentCommentInput
+          aria-label="Comment"
+          inputRef={() => undefined}
+          kind="comment"
+          onChange={setText}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              send();
+            }
+          }}
+          placeholder="Comment"
+          value={text}
+        />
+      )}
     </DocumentCommentContext>
   );
 };
@@ -159,7 +167,7 @@ test("a person picked with the keyboard goes with the comment, as plain words in
       {
         commentId: 7,
         holder: { type: "session", sessionId: SESSION },
-        mentions: [{ label: "@Eva Nova", userId: EVA.userId }],
+        userIds: [EVA.userId],
       },
     ]),
   );
@@ -180,6 +188,40 @@ test("a comment whose name was typed or taken out names nobody", async () => {
   press(field, "Enter");
   expect(requests).not.toContain(MENTIONS);
 });
+
+test.each(["sent", "put away"])(
+  "a comment of the same words as one that was %s names nobody by itself",
+  async (end) => {
+    let sent = 0;
+    const first = show(({ url }) => {
+      if (new URL(url).pathname !== MENTIONS) {
+        return people();
+      }
+      sent += 1;
+      return Response.json({ kept: true });
+    });
+    type(first, "@ev");
+    await screen.findByRole("button", { name: /Eva Nova/u });
+    press(first, "Enter");
+    const toggle = () =>
+      act(() => {
+        fireEvent.click(screen.getByRole("button", { name: TOGGLE }));
+      });
+    if (end === "sent") {
+      press(first, "Enter");
+      await waitFor(() => expect(sent).toBe(1));
+    }
+    toggle();
+    toggle();
+    const before = sent;
+    const again = screen.getByRole<HTMLTextAreaElement>("textbox");
+    type(again, "@Eva Nova,");
+    type(again, "@Eva Nova");
+    press(again, "Enter");
+    await act(async () => await Promise.resolve());
+    expect(sent).toBe(before);
+  },
+);
 
 test("names that could not be sent are said, and go on retry", async () => {
   let accepts = false;

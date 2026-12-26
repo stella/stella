@@ -984,6 +984,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
             entityId: editSession.entityId,
             propertyId: editSession.propertyId,
             versionId: nextVersionId,
+            startedFromVersionId: editSession.baseVersionId,
             workspaceId: authorizedSession.value.workspaceId,
             organizationId: authorizedSession.value.organizationId,
             roomId: null,

@@ -1,8 +1,6 @@
 import type { Result } from "better-result";
 import * as v from "valibot";
 
-import type { NamedPerson } from "@stll/api-contract/document-comment";
-
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
@@ -17,7 +15,8 @@ type SendCommentMentionsOptions = {
   /** The edit the comment was written in. */
   readonly sessionId: string;
   readonly commentId: number;
-  readonly mentions: readonly NamedPerson[];
+  /** Whom the comment names. */
+  readonly userIds: readonly string[];
 };
 
 /**
@@ -27,13 +26,13 @@ type SendCommentMentionsOptions = {
 export const sendCommentMentions = async ({
   commentId,
   fetch,
-  mentions,
   sessionId,
   source,
+  userIds,
   workspaceId,
 }: SendCommentMentionsOptions): Promise<Result<unknown, ApiError>> =>
   await requestApi({
-    body: { commentId, holder: { type: "session", sessionId }, mentions },
+    body: { commentId, holder: { type: "session", sessionId }, userIds },
     fetch,
     method: "POST",
     path: `/v1/entities/${encodeURIComponent(workspaceId)}/comment-mentions`,

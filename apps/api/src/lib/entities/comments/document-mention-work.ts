@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { writesLabel } from "@stll/api-contract/document-comment";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 
@@ -23,54 +24,113 @@ import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 
-type StoredComment = { paraId: string; text: string };
-
 type ParsedComments = NonNullable<
   Awaited<
     ReturnType<typeof parseScannedDocx>
   >["package"]["document"]["comments"]
 >;
 
+type StoredComment = {
+  author: string;
+  date: string | null;
+  /** Its `w:id`, which names it only within one file. */
+  id: number;
+  /** The thread's key in every version; null in a file that gives it none. */
+  paraId: string | null;
+  text: string;
+};
+
 /**
- * The comments a file holds, by their `w:id`. A thread is keyed by the last
- * `w14:paraId` in its comment; one without any cannot be pointed at.
+ * The comments a file holds. A thread is keyed by the last `w14:paraId` in its
+ * comment; one without any cannot be pointed at.
  */
 export const storedComments = (
   comments: ParsedComments | undefined,
-): Map<number, StoredComment> => {
-  const stored = new Map<number, StoredComment>();
-  if (comments === undefined) {
-    return stored;
-  }
-  for (const { content, id } of comments) {
-    const paraId = content.findLast((paragraph) => paragraph.paraId)?.paraId;
-    if (paraId === undefined) {
-      continue;
-    }
-    const text = content
+): StoredComment[] =>
+  (comments ?? []).map(({ author, content, date, id }) => ({
+    author,
+    date: date ?? null,
+    id,
+    paraId: content.findLast((paragraph) => paragraph.paraId)?.paraId ?? null,
+    text: content
       .map((paragraph) =>
         paragraph.content
           .flatMap((part) => (part.type === "run" ? part.content : []))
           .map((part) => (part.type === "text" ? part.text : ""))
           .join(""),
       )
-      .join("\n");
-    stored.set(id, { paraId, text });
-  }
-  return stored;
+      .join("\n"),
+  }));
+
+/** Whether two files hold the same comment; an edit gives a key to one that
+ *  had none, so what it says and who wrote it when count as well. */
+const isSameComment = (left: StoredComment, right: StoredComment) =>
+  (left.paraId !== null && left.paraId === right.paraId) ||
+  (left.author === right.author &&
+    left.date === right.date &&
+    left.text === right.text);
+
+type LandedOptions = {
+  mentions: readonly CommentMentionIntent[];
+  stored: readonly StoredComment[];
+  /** The comments the edit started with, which it did not write. */
+  before: readonly StoredComment[];
 };
 
-/** The named people whose comment the file holds, as it was written. */
-export const landedMentions = (
-  mentions: readonly CommentMentionIntent[],
-  comments: ReadonlyMap<number, StoredComment>,
-) =>
+/**
+ * The named people whose comment the edit brought into the file, written by
+ * the person who named them and still holding the name.
+ */
+export const landedMentions = ({ before, mentions, stored }: LandedOptions) =>
   mentions.flatMap((mention) => {
-    const comment = comments.get(mention.commentId);
-    return comment?.text.includes(mention.label)
+    const comment = stored.find(({ id }) => id === mention.commentId);
+    return comment !== undefined &&
+      comment.paraId !== null &&
+      writesLabel(comment.text, mention.label) &&
+      (mention.writtenAs === null || mention.writtenAs === comment.author) &&
+      !before.some((earlier) => isSameComment(earlier, comment))
       ? [{ ...mention, paraId: comment.paraId }]
       : [];
   });
+
+type ReadCommentsOptions = {
+  db: SchedulerDb;
+  organizationId: SafeId<"organization">;
+  propertyId: SafeId<"property">;
+  versionId: SafeId<"entityVersion">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/** The comments of a stored version; null once it was withdrawn. */
+const readVersionComments = async ({
+  db,
+  organizationId,
+  propertyId,
+  versionId,
+  workspaceId,
+}: ReadCommentsOptions): Promise<StoredComment[] | null> => {
+  const file = await readVersionDocxTarget({
+    entityVersionId: versionId,
+    propertyId,
+    tx: db,
+    workspaceId,
+  });
+  if (file === null) {
+    return null;
+  }
+  const parsed = await parseScannedDocx(
+    await readStoredFile({
+      key: createFileKey({
+        fileId: file.id,
+        mimeType: DOCX_MIME_TYPE,
+        organizationId,
+        workspaceId,
+      }),
+      mimeType: DOCX_MIME_TYPE,
+    }),
+  );
+  return storedComments(parsed.package.document.comments);
+};
 
 type AuthorScope = {
   authorId: SafeId<"user">;
@@ -205,41 +265,39 @@ const tellNamedBy = async (
 };
 
 /**
- * Tells the people the comments of a stored version name, once each. The file
- * decides: a comment it does not hold, undone or not yet saved, tells nobody.
- * The author and everyone named must still be able to open the matter.
+ * Tells the people the comments of a stored version name, once each. The files
+ * decide: a comment the version does not hold, undone or not yet saved, tells
+ * nobody, and neither does one that was there before the edit. The author and
+ * everyone named must still be able to open the matter.
  */
 export const documentCommentMentionWork = defineOwedWork(
   "document_comment_mention",
   async (owed, db) => {
     const { organizationId } = owed;
-    const { entityId, mentions, propertyId, roomId, versionId, workspaceId } =
-      owed.payload;
-    const file = await readVersionDocxTarget({
-      entityVersionId: versionId,
+    const {
+      entityId,
+      mentions,
       propertyId,
-      tx: db,
+      roomId,
+      startedFromVersionId,
+      versionId,
       workspaceId,
-    });
+    } = owed.payload;
+    const scope = { db, organizationId, propertyId, workspaceId };
+    const stored = await readVersionComments({ ...scope, versionId });
     // A version withdrawn since has no comment to point at.
-    if (file === null) {
+    if (stored === null) {
       return Result.ok();
     }
-    const parsed = await parseScannedDocx(
-      await readStoredFile({
-        key: createFileKey({
-          fileId: file.id,
-          mimeType: DOCX_MIME_TYPE,
-          organizationId,
-          workspaceId,
-        }),
-        mimeType: DOCX_MIME_TYPE,
-      }),
-    );
-    const landed = landedMentions(
-      mentions,
-      storedComments(parsed.package.document.comments),
-    );
+    // Without the version before the edit, no comment is shown to be new.
+    const before = await readVersionComments({
+      ...scope,
+      versionId: startedFromVersionId,
+    });
+    if (before === null) {
+      return Result.ok();
+    }
+    const landed = landedMentions({ before, mentions, stored });
     for (const authorId of new Set(landed.map((mention) => mention.authorId))) {
       // db-await-in-loop: one author unless a shared edit was saved, each with their own reach
       await tellNamedBy(db, {
@@ -253,7 +311,7 @@ export const documentCommentMentionWork = defineOwedWork(
     }
     if (roomId !== null) {
       await settleRoomIntents(db, {
-        commentIds: landed.map(({ commentId }) => commentId),
+        intentIds: landed.map(({ id }) => id),
         roomId,
         workspaceId,
       });

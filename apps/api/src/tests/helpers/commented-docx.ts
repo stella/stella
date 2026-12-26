@@ -10,6 +10,7 @@ type WrittenComment = {
   /** `w14:paraId`, which names it in every saved version. */
   paraId: string;
   text: string;
+  author?: string;
 };
 
 /** A stored document whose one paragraph carries `comments`. */
@@ -33,7 +34,7 @@ export const commentedDocx = async (
   }
   body.comments = comments.map((comment) => ({
     id: comment.id,
-    author: "Eva",
+    author: comment.author ?? "Eva",
     date: "2026-12-01T09:00:00Z",
     content: [
       {

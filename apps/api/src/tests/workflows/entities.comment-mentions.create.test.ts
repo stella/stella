@@ -1,6 +1,9 @@
 import { eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import { mentionLabel } from "@stll/api-contract/comment-draft";
+
+import { user } from "@/api/db/auth-schema";
 import {
   desktopEditSessions,
   entities,
@@ -66,7 +69,12 @@ testRlsWriteWorkflow(
       tokenExpiresAt: new Date("2099-01-01T00:00:00Z"),
     });
 
-    const naming = (by: "lawyer" | "owner", userId: string, label: string) =>
+    const [owner] = await testDb
+      .select({ name: user.name })
+      .from(user)
+      .where(eq(user.id, people.owner.userId));
+
+    const naming = (by: "lawyer" | "owner", userId: string) =>
       request(createCommentMentions, {
         by,
         matter: ids.wsA1,
@@ -76,16 +84,20 @@ testRlsWriteWorkflow(
         body: v.parse(createCommentMentions.config.body, {
           commentId: 7,
           holder: { type: "session", sessionId },
-          mentions: [{ label, userId }],
+          userIds: [userId],
         }),
       });
     const read = async () => ({
-      kept: (
-        await testDb
-          .select({ intents: desktopEditSessions.commentMentionIntents })
-          .from(desktopEditSessions)
-          .where(eq(desktopEditSessions.id, sessionId))
-      ).at(0)?.intents,
+      kept:
+        (
+          await testDb
+            .select({ intents: desktopEditSessions.commentMentionIntents })
+            .from(desktopEditSessions)
+            .where(eq(desktopEditSessions.id, sessionId))
+        )
+          .at(0)
+          // Each request gets an id of its own.
+          ?.intents?.map(({ id: _, ...intent }) => intent) ?? null,
       told: await testDb
         .select({ id: notifications.id })
         .from(notifications)
@@ -94,7 +106,7 @@ testRlsWriteWorkflow(
     await expectRefusals(createCommentMentions, read, [
       {
         // Another person's draft takes no names.
-        input: naming("owner", people.lawyer.userId, "@Lawyer"),
+        input: naming("owner", people.lawyer.userId),
         refusal: {
           code: 409,
           response: {
@@ -107,7 +119,7 @@ testRlsWriteWorkflow(
     await verify({
       read,
       before: { kept: null, told: [] },
-      refused: naming("lawyer", people.intern.userId, "@Intern"),
+      refused: naming("lawyer", people.intern.userId),
       refusal: {
         code: 400,
         response: {
@@ -115,15 +127,16 @@ testRlsWriteWorkflow(
           message: "A mentioned person cannot open this matter",
         },
       },
-      retry: naming("lawyer", people.owner.userId, "@Owner"),
+      retry: naming("lawyer", people.owner.userId),
       success: { kept: true },
       after: {
         kept: [
           {
             authorId: people.lawyer.userId,
             commentId: 7,
-            label: "@Owner",
+            label: mentionLabel(owner?.name ?? ""),
             userId: people.owner.userId,
+            writtenAs: null,
           },
         ],
         told: [],

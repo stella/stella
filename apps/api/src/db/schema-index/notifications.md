@@ -13,13 +13,13 @@ notifications.id                pUuid               pk,not null       notificati
 notifications.user_id           text                fk,not null       notifications.ts:53
 notifications.organization_id   safeOrganizationId  fk,not null       notifications.ts:57
 notifications.workspace_id      safeWorkspaceId     fk,null           notifications.ts:69  The matter the entity pointer lives in, so the client can build the `/workspaces/:workspaceId/...` link a bare entity id cannot address.
-notifications.kind              text                not null          notifications.ts:75
-notifications.metadata          jsonb               not null          notifications.ts:77  Exactly the ICU parameters this kind's message renders.
-notifications.entity_type       text                null              notifications.ts:78
-notifications.entity_id         text                null              notifications.ts:79
-notifications.document_comment  jsonb               null              notifications.ts:84  The comment of the document pointed at; null where the notification is not about one.
-notifications.idempotency_key   text                not null          notifications.ts:85
-notifications.in_inbox          boolean             default,not null  notifications.ts:91  Whether the row shows in its recipient's inbox.
-notifications.read_at           timestamptz         null              notifications.ts:93  NULL means unread.
-notifications.created_at        timestamptz         default,not null  notifications.ts:94
+notifications.kind              text                not null          notifications.ts:73
+notifications.metadata          jsonb               not null          notifications.ts:75  Exactly the ICU parameters this kind's message renders.
+notifications.entity_type       text                null              notifications.ts:76
+notifications.entity_id         text                null              notifications.ts:77
+notifications.document_comment  jsonb               null              notifications.ts:82  The comment of the document pointed at; null where the notification is not about one.
+notifications.idempotency_key   text                not null          notifications.ts:83
+notifications.in_inbox          boolean             default,not null  notifications.ts:89  Whether the row shows in its recipient's inbox.
+notifications.read_at           timestamptz         null              notifications.ts:91  NULL means unread.
+notifications.created_at        timestamptz         default,not null  notifications.ts:92
 ```

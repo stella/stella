@@ -99,15 +99,19 @@ const OWED_WORK_PAYLOADS = {
     entityId: resourceIdSchema("entity"),
     propertyId: resourceIdSchema("property"),
     versionId: resourceIdSchema("entityVersion"),
+    /** The version the edit started from: its comments were there before. */
+    startedFromVersionId: resourceIdSchema("entityVersion"),
     workspaceId: resourceIdSchema("workspace"),
     roomId: v.nullable(resourceIdSchema("folioCollabRoom")),
     mentions: v.array(
       v.strictObject({
         authorId: resourceIdSchema("user"),
         commentId: v.number(),
+        id: v.string(),
         /** The written `@Name`, to find in the stored comment. */
         label: v.string(),
         userId: resourceIdSchema("user"),
+        writtenAs: v.nullable(v.string()),
       }),
     ),
   }),

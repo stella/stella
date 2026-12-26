@@ -5,8 +5,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { CommentContent } from "@stll/api-contract/comments";
-import { peopleNamedIn } from "@stll/api-contract/document-comment";
-import type { NamedPerson } from "@stll/api-contract/document-comment";
+import { takePeopleNamed } from "@stll/api-contract/document-comment";
 import { useLatestCallback } from "@stll/ui/effects";
 
 import { api } from "@/lib/api";
@@ -46,7 +45,7 @@ type UseDocumentCommentMentionsOptions = {
 type CommentNames = {
   commentId: number;
   holder: DocumentCommentHolder;
-  mentions: NamedPerson[];
+  userIds: string[];
 };
 
 const wireHolder = (holder: DocumentCommentHolder) => {
@@ -90,10 +89,7 @@ export const useDocumentCommentMentions = ({
             await document["comment-mentions"].post({
               commentId: names.commentId,
               holder: wireHolder(names.holder),
-              mentions: names.mentions.map(({ label, userId }) => ({
-                label,
-                userId: toSafeId<"user">(userId),
-              })),
+              userIds: names.userIds.map((id) => toSafeId<"user">(id)),
             }),
           ),
         ),
@@ -110,14 +106,14 @@ export const useDocumentCommentMentions = ({
 
   const onCommentSubmitted = useLatestCallback(
     ({ commentId, text }: { commentId: number; text: string }) => {
-      const mentions = peopleNamedIn(draftsRef.current.values(), text);
-      if (mentions.length === 0) {
+      const userIds = takePeopleNamed(draftsRef.current, text);
+      if (userIds.length === 0) {
         return;
       }
       if (holder === null) {
         panic("A comment was written in a document nobody is editing");
       }
-      detached(send({ commentId, holder, mentions }), "docx.comment-mentions");
+      detached(send({ commentId, holder, userIds }), "docx.comment-mentions");
     },
   );
 

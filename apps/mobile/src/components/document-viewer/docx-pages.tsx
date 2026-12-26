@@ -6,10 +6,9 @@ import { IntlProvider } from "use-intl";
 import type { AbstractIntlMessages } from "use-intl";
 
 import {
-  peopleNamedIn,
   placeOfComment,
+  takePeopleNamed,
 } from "@stll/api-contract/document-comment";
-import type { NamedPerson } from "@stll/api-contract/document-comment";
 import { DocxEditor } from "@stll/folio-react";
 import type { DocxEditorRef } from "@stll/folio-react";
 import ar from "@stll/folio-react/messages/ar";
@@ -110,7 +109,7 @@ export type DocumentCommentHost = {
   words: CommentPeopleWords;
   listPeople: () => Promise<CommentPeople>;
   /** A comment that names people was written in the page. */
-  onNamed: (commentId: number, people: NamedPerson[]) => void;
+  onNamed: (commentId: number, userIds: string[]) => void;
   /** The comment to show once the page is up, by its `w14:paraId`. */
   shown: string | null;
   /** That comment is on screen, or the document no longer has it. */
@@ -450,9 +449,9 @@ export const DocxPages = ({
             {...(comments === null ? {} : { components: COMMENT_COMPONENTS })}
             onEditorViewReady={showComment}
             onCommentSubmitted={({ commentId, text }) => {
-              const people = peopleNamedIn(draftsRef.current.values(), text);
-              if (people.length > 0) {
-                comments?.onNamed(commentId, people);
+              const userIds = takePeopleNamed(draftsRef.current, text);
+              if (userIds.length > 0) {
+                comments?.onNamed(commentId, userIds);
               }
             }}
             autoOpenReviewSidebar={false}

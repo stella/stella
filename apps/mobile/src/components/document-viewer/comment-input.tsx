@@ -1,10 +1,16 @@
 import { createContext, use, useRef, useState } from "react";
-import type { ComponentProps, CSSProperties, RefObject } from "react";
+import type {
+  ComponentProps,
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  RefObject,
+} from "react";
 import { flushSync } from "react-dom";
 
 import { panic } from "better-result";
 
 import {
+  personListKey,
   personQuery,
   withBody,
   withPerson,
@@ -12,7 +18,11 @@ import {
 import type { CommentContent } from "@stll/api-contract/comments";
 import { peopleMatching } from "@stll/api-contract/list-search";
 import type { FolioUIComponents } from "@stll/folio-react";
-import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useLatestCallback,
+  useMountEffect,
+} from "@stll/ui/effects";
 
 import type {
   CommentDrafts,
@@ -39,6 +49,30 @@ type CommentInputProps = ComponentProps<
   NonNullable<FolioUIComponents["CommentComposerInput"]>
 >;
 
+type PeopleLoad = CommentPeople | { type: "loading" };
+
+/** The people a comment can name, read when the list first opens and again
+ *  after a failure. */
+const usePeople = (open: boolean) => {
+  const { listPeople } = useCommentInputHost();
+  const [load, setLoad] = useState<PeopleLoad>({ type: "loading" });
+  const read = useLatestCallback(() => {
+    void listPeople().then(setLoad);
+  });
+  useExternalSyncEffect(() => {
+    if (open) {
+      read();
+    }
+  }, [open, read]);
+  return {
+    load,
+    retry: () => {
+      setLoad({ type: "loading" });
+      read();
+    },
+  };
+};
+
 /**
  * The field a comment on a document is written in. `@` lists people under the
  * words, inside the comment's card, so both stay in view above the keyboard.
@@ -61,15 +95,83 @@ export const CommentInput = ({
   });
   const [held, setHeld] = useState<CommentContent>({ body: "", mentions: [] });
   const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0);
+  /** The `@` whose list was put away with Escape. */
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   // The editor owns the text; a change it made itself moves the names along.
   const draft = held.body === value ? held : withBody(held, value, undefined);
-  const asked = personQuery(draft, caret);
+  const typed = personQuery(draft, caret);
+  const asked = typed?.start === dismissedAt ? null : typed;
+  const { load, retry } = usePeople(asked !== null);
+  const shown =
+    asked === null || load.type !== "people"
+      ? []
+      : peopleMatching(load.people, asked.query);
+
+  // A comment put away takes along whom it named.
+  useMountEffect(() => {
+    const drafts = draftsRef.current;
+    return () => {
+      drafts.delete(kind);
+    };
+  });
 
   const write = (next: CommentContent, nextCaret: number) => {
     draftsRef.current.set(kind, next);
     setHeld(next);
     setCaret(nextCaret);
+    setActive(0);
+    setDismissedAt(null);
     onChange(next.body);
+  };
+
+  const choose = (person: CommentPerson) => {
+    if (asked === null) {
+      return;
+    }
+    const chosen = withPerson(draft, asked, person);
+    // The caret can only follow the name once the field holds it.
+    flushSync(() => {
+      write(chosen.draft, chosen.caret);
+    });
+    fieldRef.current?.focus({ preventScroll: true });
+    fieldRef.current?.setSelectionRange(chosen.caret, chosen.caret);
+  };
+
+  /** Whether the open list took the key of an attached keyboard. */
+  const pickerKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (asked === null || event.nativeEvent.isComposing) {
+      return false;
+    }
+    const step = personListKey({
+      active,
+      key: event.key,
+      pending: load.type === "loading",
+      shiftKey: event.shiftKey,
+      shown: shown.length,
+    });
+    switch (step.type) {
+      case "leave":
+        return false;
+      case "stay":
+        return true;
+      case "close":
+        setDismissedAt(asked.start);
+        return true;
+      case "mark":
+        setActive(step.index);
+        return true;
+      case "choose": {
+        const person = shown.at(active);
+        if (person !== undefined) {
+          choose(person);
+        }
+        return true;
+      }
+      default:
+        step satisfies never;
+        return panic("Unhandled key in the list of people");
+    }
   };
 
   return (
@@ -83,7 +185,14 @@ export const CommentInput = ({
             currentTarget.selectionEnd,
           );
         }}
-        onKeyDown={onKeyDown}
+        onKeyDown={(event) => {
+          if (pickerKey(event)) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          onKeyDown(event);
+        }}
         onSelect={({ currentTarget }) => {
           setCaret(currentTarget.selectionEnd);
         }}
@@ -95,40 +204,33 @@ export const CommentInput = ({
       />
       {asked === null ? null : (
         <PeopleRows
-          onChoose={(person) => {
-            const chosen = withPerson(draft, asked, person);
-            // The caret can only follow the name once the field holds it.
-            flushSync(() => {
-              write(chosen.draft, chosen.caret);
-            });
-            fieldRef.current?.focus({ preventScroll: true });
-            fieldRef.current?.setSelectionRange(chosen.caret, chosen.caret);
-          }}
-          query={asked.query}
+          activeId={shown.at(active)?.userId}
+          load={load}
+          onChoose={choose}
+          onRetry={retry}
+          shown={shown}
         />
       )}
     </div>
   );
 };
 
-const PeopleRows = ({
-  onChoose,
-  query,
-}: {
+type PeopleRowsProps = {
+  activeId: string | undefined;
+  load: PeopleLoad;
   onChoose: (person: CommentPerson) => void;
-  query: string;
-}) => {
-  const { listPeople, words } = useCommentInputHost();
-  const [load, setLoad] = useState<CommentPeople | { type: "loading" }>({
-    type: "loading",
-  });
-  const read = () => {
-    void listPeople().then(setLoad);
-  };
-  useMountEffect(() => {
-    read();
-  });
+  onRetry: () => void;
+  shown: readonly CommentPerson[];
+};
 
+const PeopleRows = ({
+  activeId,
+  load,
+  onChoose,
+  onRetry,
+  shown,
+}: PeopleRowsProps) => {
+  const { words } = useCommentInputHost();
   switch (load.type) {
     case "loading":
       return (
@@ -141,20 +243,12 @@ const PeopleRows = ({
         <p role="alert" style={NOTE}>
           {words.failed}{" "}
           {/* oxlint-disable-next-line no-native-ui/no-native-button -- a page folio draws in: the app's own button is React Native here */}
-          <button
-            onClick={() => {
-              setLoad({ type: "loading" });
-              read();
-            }}
-            style={RETRY}
-            type="button"
-          >
+          <button onClick={onRetry} style={RETRY} type="button">
             {words.retry}
           </button>
         </p>
       );
-    case "people": {
-      const shown = peopleMatching(load.people, query);
+    case "people":
       return shown.length === 0 ? (
         <p style={NOTE}>{words.nobody}</p>
       ) : (
@@ -162,6 +256,7 @@ const PeopleRows = ({
           {shown.map((person) => (
             // oxlint-disable-next-line no-native-ui/no-native-button -- a page folio draws in: the app's own button is React Native here
             <button
+              aria-current={person.userId === activeId}
               key={person.userId}
               onClick={() => {
                 onChoose(person);
@@ -170,7 +265,7 @@ const PeopleRows = ({
               onMouseDown={(event) => {
                 event.preventDefault();
               }}
-              style={ROW}
+              style={person.userId === activeId ? MARKED_ROW : ROW}
               type="button"
             >
               <Avatar person={person} />
@@ -187,7 +282,6 @@ const PeopleRows = ({
           ))}
         </div>
       );
-    }
     default:
       load satisfies never;
       return panic("Unhandled people read");
@@ -265,6 +359,7 @@ const ROW: CSSProperties = {
   textAlign: "start",
   width: "100%",
 };
+const MARKED_ROW: CSSProperties = { ...ROW, background: "var(--accent)" };
 const NAMES: CSSProperties = {
   display: "flex",
   flex: 1,

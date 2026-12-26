@@ -1,22 +1,49 @@
 import type { CommentContent } from "./comments";
 
-/** A person a document's comment names, and the plain `@Name` it holds. */
-export type NamedPerson = { userId: string; label: string };
+type NamedAuthor = {
+  name?: string | null | undefined;
+  preferredName?: string | null | undefined;
+};
 
-/** The people named by the draft that was sent as `text`, each once. */
-export const peopleNamedIn = (
-  drafts: Iterable<CommentContent>,
+/** The name a person's comments and tracked changes carry in a document. */
+export const documentAuthorName = ({
+  name,
+  preferredName,
+}: NamedAuthor): string => preferredName?.trim() || name?.trim() || "";
+
+/** Whether a stored comment writes this `@Name`, and not a longer one. */
+export const writesLabel = (text: string, label: string): boolean => {
+  for (
+    let at = text.indexOf(label);
+    at !== -1;
+    at = text.indexOf(label, at + 1)
+  ) {
+    if (!/^[\p{L}\p{M}\p{N}]/u.test(text.slice(at + label.length))) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Takes the people named by the draft that was sent as `text`, each once. The
+ * draft goes with its comment, so a later one of the same words names only
+ * whom its own author picked.
+ */
+export const takePeopleNamed = <Composer>(
+  drafts: Map<Composer, CommentContent>,
   text: string,
-): NamedPerson[] => {
-  const named = new Map<string, string>();
-  for (const { body, mentions } of drafts) {
+): string[] => {
+  const named = new Set<string>();
+  for (const [composer, { body, mentions }] of drafts) {
     if (body.trim() === text.trim()) {
-      for (const { end, start, userId } of mentions) {
-        named.set(userId, body.slice(start, end));
+      drafts.delete(composer);
+      for (const { userId } of mentions) {
+        named.add(userId);
       }
     }
   }
-  return [...named].map(([userId, label]) => ({ userId, label }));
+  return [...named];
 };
 
 type WrittenComment = {

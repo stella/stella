@@ -1,3 +1,5 @@
+import { documentAuthorName } from "@stll/api-contract/document-comment";
+
 import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 
@@ -12,18 +14,7 @@ export type ChatUserContext = {
 const BROWSER_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 type WordEditUser = {
-  name?: string | null | undefined;
-  preferredName?: string | null | undefined;
   wordEditShortcut?: string | null | undefined;
-};
-
-export const getWordEditAuthorName = (user: WordEditUser): string => {
-  const preferredName = user.preferredName?.trim();
-  if (preferredName) {
-    return preferredName;
-  }
-
-  return user.name?.trim() ?? "";
 };
 
 export const getWordEditShortcut = (user: WordEditUser): string =>
@@ -38,7 +29,7 @@ export const useChatUserContext = (): ChatUserContext => {
     userName: user.name ?? "",
     locale,
     timezone: BROWSER_TIMEZONE,
-    wordEditAuthorName: getWordEditAuthorName(user),
+    wordEditAuthorName: documentAuthorName(user),
     wordEditShortcut: getWordEditShortcut(user),
   };
 };

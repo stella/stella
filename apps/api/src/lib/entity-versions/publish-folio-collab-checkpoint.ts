@@ -232,6 +232,7 @@ const lockPublicationRoom = async ({
           entityId: folioCollabRooms.entityId,
           generation: folioCollabRooms.generation,
           propertyId: folioCollabRooms.propertyId,
+          sourceVersionId: folioCollabRooms.sourceVersionId,
           commentMentionIntents: folioCollabRooms.commentMentionIntents,
           savedSnapshotCut: folioCollabRooms.savedSnapshotCut,
         })
@@ -611,6 +612,7 @@ export const publishCheckpointInTransaction = async ({
       entityId: room.entityId,
       propertyId: room.propertyId,
       versionId,
+      startedFromVersionId: room.sourceVersionId,
       workspaceId,
       organizationId,
       roomId,

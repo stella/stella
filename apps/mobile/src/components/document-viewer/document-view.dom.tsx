@@ -4,7 +4,6 @@ import { useState } from "react";
 
 import type { DOMProps } from "expo/dom";
 
-import type { NamedPerson } from "@stll/api-contract/document-comment";
 import { compileLegalSourceDraftToDocx } from "@stll/docx-authoring/legal-source";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
@@ -55,7 +54,7 @@ type DocumentViewProps = {
   /** Absent where the document is only read, as in a chat. */
   commentWords?: CommentPeopleWords | undefined;
   listCommentPeople?: () => Promise<CommentPeople>;
-  onCommentNamed?: (commentId: number, people: NamedPerson[]) => void;
+  onCommentNamed?: (commentId: number, userIds: string[]) => void;
   /** The comment to show first, by its `w14:paraId`. */
   shownComment?: string | undefined;
   /** That comment is on screen, or the document no longer has it. */
@@ -232,8 +231,8 @@ const DocumentView = ({
       ? {
           words: commentWords,
           listPeople: async () => await listCommentPeople(),
-          onNamed: (commentId, people) => {
-            onCommentNamed(commentId, people);
+          onNamed: (commentId, userIds) => {
+            onCommentNamed(commentId, userIds);
           },
           shown: shownComment ?? null,
           onPlaced: (found) => {

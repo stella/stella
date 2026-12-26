@@ -6,8 +6,10 @@ import type {
 import { flushSync } from "react-dom";
 
 import { useQuery } from "@tanstack/react-query";
+import { panic } from "better-result";
 
 import {
+  personListKey,
   personQuery,
   withBody,
   withPerson,
@@ -15,6 +17,7 @@ import {
 import type { CommentContent } from "@stll/api-contract/comments";
 import { peopleMatching } from "@stll/api-contract/list-search";
 import type { FolioUIComponents } from "@stll/folio-react";
+import { useMountEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -59,6 +62,14 @@ export const DocumentCommentInput = ({
   /** The `@` whose list was put away with Escape. */
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
 
+  // A comment put away takes along whom it named.
+  useMountEffect(() => {
+    const drafts = draftsRef.current;
+    return () => {
+      drafts.delete(kind);
+    };
+  });
+
   // The editor owns the text; a change it made itself moves the names along.
   const draft = held.body === value ? held : withBody(held, value, undefined);
   const typed = personQuery(draft, caret);
@@ -101,29 +112,35 @@ export const DocumentCommentInput = ({
     if (asked === null || event.nativeEvent.isComposing) {
       return false;
     }
-    if (event.key === "Escape") {
-      setDismissedAt(asked.start);
-      return true;
-    }
-    if (event.key === "Enter" && view.type === "pending") {
-      return true;
-    }
-    if (shown.length === 0) {
-      return false;
-    }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      const step = event.key === "ArrowDown" ? 1 : shown.length - 1;
-      setActive((index) => (index + step) % shown.length);
-      return true;
-    }
-    if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
-      const person = shown.at(active);
-      if (person !== undefined) {
-        choose(person);
+    const step = personListKey({
+      active,
+      key: event.key,
+      pending: view.type === "pending",
+      shiftKey: event.shiftKey,
+      shown: shown.length,
+    });
+    switch (step.type) {
+      case "leave":
+        return false;
+      case "stay":
+        return true;
+      case "close":
+        setDismissedAt(asked.start);
+        return true;
+      case "mark":
+        setActive(step.index);
+        return true;
+      case "choose": {
+        const person = shown.at(active);
+        if (person !== undefined) {
+          choose(person);
+        }
+        return true;
       }
-      return true;
+      default:
+        step satisfies never;
+        return panic("Unhandled key in the list of people");
     }
-    return false;
   };
 
   const peopleList =

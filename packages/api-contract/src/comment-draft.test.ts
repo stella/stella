@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  personListKey,
   personQuery,
   settledDraft,
   withBody,
@@ -92,4 +93,25 @@ describe("a comment being written on a phone", () => {
     expect(draft.body).toBe("@Eva");
     expect(named(draft)).toEqual([["eva", "@Eva"]]);
   });
+});
+
+test("the open list of people takes the keys that work it, and leaves the rest", () => {
+  const press = (key: string, list = {}) =>
+    personListKey({
+      active: 0,
+      key,
+      pending: false,
+      shiftKey: false,
+      shown: 3,
+      ...list,
+    });
+  expect(press("ArrowDown", { active: 2 })).toEqual({ type: "mark", index: 0 });
+  expect(press("ArrowUp")).toEqual({ type: "mark", index: 2 });
+  expect(press("Enter")).toEqual({ type: "choose" });
+  expect(press("Tab")).toEqual({ type: "choose" });
+  expect(press("Enter", { shiftKey: true })).toEqual({ type: "leave" });
+  expect(press("Escape", { shown: 0 })).toEqual({ type: "close" });
+  expect(press("Enter", { pending: true, shown: 0 })).toEqual({ type: "stay" });
+  expect(press("Enter", { shown: 0 })).toEqual({ type: "leave" });
+  expect(press("a")).toEqual({ type: "leave" });
 });

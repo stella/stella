@@ -1315,8 +1315,10 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
       const named = (commentId: number) => ({
         authorId: f.userId,
         commentId,
+        id: Bun.randomUUIDv7(),
         label: "@Bob",
         userId: colleagueId,
+        writtenAs: null,
       });
       await rootDb
         .update(desktopEditSessions)

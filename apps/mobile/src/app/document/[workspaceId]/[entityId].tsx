@@ -14,7 +14,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { PREVIEW_UNAVAILABLE_ERROR_CODE } from "@stll/api-contract";
-import type { NamedPerson } from "@stll/api-contract/document-comment";
 import type { FilePartDescriptor } from "@stll/api-contract/file-parts";
 import type {
   SignaturePreview,
@@ -120,12 +119,20 @@ const openDocument = async ({
   source,
   workspaceId,
   entityId,
+  propertyId,
 }: {
   source: AccessTokenSource;
   workspaceId: string;
   entityId: string;
+  propertyId: string | undefined;
 }): Promise<Phase> => {
-  const file = await readDocumentFile({ fetch, source, workspaceId, entityId });
+  const file = await readDocumentFile({
+    fetch,
+    source,
+    workspaceId,
+    entityId,
+    propertyId,
+  });
   if (Result.isError(file)) {
     if (file.error._tag === "NoFileError") {
       return { status: "failed", failure: "noFile" };
@@ -185,9 +192,17 @@ const UNANSWERED = new Promise<never>(() => {
  * text. Other files open in Quick Look. Downloaded files are temporary.
  */
 const DocumentScreen = () => {
-  const { comment, workspaceId, entityId, name } = useLocalSearchParams<{
+  const {
+    comment,
+    file: propertyId,
+    workspaceId,
+    entityId,
+    name,
+  } = useLocalSearchParams<{
     /** The comment a notification points at, by its `w14:paraId`. */
     comment?: string;
+    /** Which of the document's files that comment is in. */
+    file?: string;
     workspaceId: string;
     entityId: string;
     name?: string;
@@ -201,8 +216,16 @@ const DocumentScreen = () => {
     <OpenedDocument
       comment={comment}
       entityId={entityId}
-      key={JSON.stringify([workspaceId, entityId, comment, signInId, attempt])}
+      key={JSON.stringify([
+        workspaceId,
+        entityId,
+        propertyId,
+        comment,
+        signInId,
+        attempt,
+      ])}
       name={name}
+      propertyId={propertyId}
       onRetry={() => {
         setAttempt((count) => count + 1);
       }}
@@ -316,13 +339,13 @@ const useDocumentComments = ({
         ? { type: "people", people: read.value }
         : { type: "failed" };
     },
-    onCommentNamed: (commentId: number, mentions: NamedPerson[]) => {
+    onCommentNamed: (commentId: number, userIds: string[]) => {
       const owner = sessionId();
       if (owner === null) {
         Alert.alert(t("comments.notTold"));
         return;
       }
-      void tell({ commentId, mentions, sessionId: owner });
+      void tell({ commentId, sessionId: owner, userIds });
     },
     shownComment: shown,
     onCommentPlaced: (found: boolean) => {
@@ -336,8 +359,8 @@ const useDocumentComments = ({
 
 type CommentNames = {
   commentId: number;
-  mentions: NamedPerson[];
   sessionId: string;
+  userIds: string[];
 };
 
 /**
@@ -355,19 +378,23 @@ const useMountedRef = () => {
   return mounted;
 };
 
+type OpenedDocumentProps = {
+  comment: string | undefined;
+  workspaceId: string;
+  entityId: string;
+  name: string | undefined;
+  onRetry: () => void;
+  propertyId: string | undefined;
+};
+
 const OpenedDocument = ({
   comment,
   workspaceId,
   entityId,
   name,
   onRetry,
-}: {
-  comment: string | undefined;
-  workspaceId: string;
-  entityId: string;
-  name: string | undefined;
-  onRetry: () => void;
-}) => {
+  propertyId,
+}: OpenedDocumentProps) => {
   const colors = useAppColors();
   const scheme = useColorScheme();
   const t = useTranslations("document");
@@ -391,7 +418,8 @@ const OpenedDocument = ({
     let opened: OpenedFile | null = null;
     const open = async () => {
       const result = await Result.tryPromise(
-        async () => await openDocument({ source, workspaceId, entityId }),
+        async () =>
+          await openDocument({ source, workspaceId, entityId, propertyId }),
       );
       if (result.isErr()) {
         if (current) {
@@ -416,7 +444,7 @@ const OpenedDocument = ({
         discardOpenedFile(opened);
       }
     };
-  }, [source, workspaceId, entityId]);
+  }, [source, workspaceId, entityId, propertyId]);
 
   const showPreview = async (opened: OpenedFile) => {
     const shown = await previewOpenedFile(opened);

@@ -83,6 +83,9 @@ export const withBody = (
   };
 };
 
+/** How a comment writes the name of a person it mentions. */
+export const mentionLabel = (name: string) => `@${name.trim()}`;
+
 /** The draft with the `@…` being typed replaced by the person, and the caret
  *  after them. */
 export const withPerson = (
@@ -90,7 +93,7 @@ export const withPerson = (
   { start, query }: PersonQuery,
   person: { userId: string; name: string },
 ): { draft: CommentContent; caret: number } => {
-  const written = `@${person.name.trim()}`;
+  const written = mentionLabel(person.name);
   const rest = draft.body.slice(start + 1 + query.length);
   const typed = withBody(
     draft,
@@ -105,6 +108,50 @@ export const withPerson = (
     },
     caret: end + 1,
   };
+};
+
+type PersonListKey = {
+  key: string;
+  shiftKey: boolean;
+  /** How many people the open list shows, and which of them is marked. */
+  shown: number;
+  active: number;
+  pending: boolean;
+};
+
+type PersonListStep =
+  /** The key is the comment's own. */
+  | { type: "leave" }
+  /** The list took the key and stays as it is. */
+  | { type: "stay" }
+  | { type: "close" }
+  | { type: "mark"; index: number }
+  | { type: "choose" };
+
+/** What a key pressed in the comment does to the open list of people. */
+export const personListKey = ({
+  active,
+  key,
+  pending,
+  shiftKey,
+  shown,
+}: PersonListKey): PersonListStep => {
+  if (key === "Escape") {
+    return { type: "close" };
+  }
+  if (key === "Enter" && pending) {
+    return { type: "stay" };
+  }
+  if (shown === 0) {
+    return { type: "leave" };
+  }
+  if (key === "ArrowDown" || key === "ArrowUp") {
+    const step = key === "ArrowDown" ? 1 : shown - 1;
+    return { type: "mark", index: (active + step) % shown };
+  }
+  return (key === "Enter" && !shiftKey) || key === "Tab"
+    ? { type: "choose" }
+    : { type: "leave" };
 };
 
 /** The draft as it is stored. */

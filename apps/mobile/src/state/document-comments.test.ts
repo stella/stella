@@ -40,8 +40,8 @@ const send = async (respond: () => Response) => {
   const result = await sendCommentMentions({
     commentId: 7,
     fetch,
-    mentions: [{ label: "@Eva Nova", userId: "eva" }],
     sessionId: "session-1",
+    userIds: ["eva"],
     source: createAccessTokenSource({
       fetch,
       initialAccess: { token: "access-0", expiresAt: Number.MAX_SAFE_INTEGER },
@@ -65,7 +65,7 @@ test("whom a document's comment names goes with the edit the comment was written
       body: {
         commentId: 7,
         holder: { type: "session", sessionId: "session-1" },
-        mentions: [{ label: "@Eva Nova", userId: "eva" }],
+        userIds: ["eva"],
       },
     },
   ]);
