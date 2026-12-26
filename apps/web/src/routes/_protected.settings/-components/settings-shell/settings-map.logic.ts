@@ -176,7 +176,7 @@ export const SETTINGS_MENU = [
         words: [
           "knowledge.agentSkills.monitor.seriesUsers",
           "settings.words.invitation",
-          "organization.invitations.inviteMember",
+          "organization.invitations.invitePeople",
         ],
         finds: [
           {
