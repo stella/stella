@@ -18,7 +18,11 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import {
+  createMembershipScopedDb,
+  createSafeDb,
+  markRlsDatabase,
+} from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import createThreadComment from "@/api/handlers/chat/comments/create";
 import createSharingThreadComment from "@/api/handlers/chat/comments/create-sharing";
@@ -275,6 +279,12 @@ export const seedChatThreadSharesScaling = async (
         organizationId,
         userId,
       ),
+      // The receipt of a repeated create is claimed in a scope of its own.
+      scopedDb: createMembershipScopedDb(markRlsDatabase(db), {
+        organizationId,
+        serverValidatedWorkspaceIds: [workspaceId],
+        userId,
+      }),
       session: { activeOrganizationId: organizationId },
       user: { id: userId },
     });

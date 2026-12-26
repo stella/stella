@@ -89,7 +89,7 @@ const FIXTURE_CHAT_THREAD = `INSERT INTO chat_threads (id, user_id, title, organ
 /** A current-format message on the fixture thread. */
 const FIXTURE_CHAT_MESSAGE = `INSERT INTO chat_messages (id, thread_id, user_id, role, content) VALUES ('${ID_2}', '${ID}', 'user', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb)`;
 /** A comment on the fixture message. */
-const FIXTURE_THREAD_COMMENT = `INSERT INTO comments (id, thread_id, message_id, author_id, body) VALUES ('${ID_3}', '${ID}', '${ID_2}', 'user', 'Checked')`;
+const FIXTURE_THREAD_COMMENT = `INSERT INTO comments (id, thread_id, message_id, author_id, body, entity_feature_gate) VALUES ('${ID_3}', '${ID}', '${ID_2}', 'user', 'Checked', 'open')`;
 const FIXTURE_CASE_LAW_SOURCE = `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`;
 /** A decision of the fixture source. */
 const FIXTURE_CASE_LAW_DECISION = `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs')`;
@@ -2291,7 +2291,7 @@ const SEEDS = {
   comment_mentions_comment_id_fk: noRowSeed(
     "comment_mentions",
     "comment_mentions_comment_id_fk",
-    `INSERT INTO comment_mentions (id, comment_id, user_id, start, "end") VALUES ('${ID}', '${ID_3}', 'user', 0, 4)`,
+    `INSERT INTO comment_mentions (id, comment_id, user_id, start, "end", entity_feature_gate) VALUES ('${ID}', '${ID_3}', 'user', 0, 4, 'open')`,
     {
       parents: async (client) => {
         await withFixtureMessage(client);

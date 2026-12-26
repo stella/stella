@@ -1241,77 +1241,69 @@ describe("comments in a chat", () => {
       expect(await offered("owner", drawing)).toEqual(["owner:reads"]);
     });
   });
+});
 
-  test.skipIf(!runPostgresTests)(
-    "two comments that share the chat at once both land",
-    async () => {
-      await withFixture(async (fixture) => {
-        const thread = await seedThread(fixture, {
-          workspaceId: fixture.matter,
-        });
-        const answers = await Promise.all([
-          write(
-            fixture,
-            "owner",
-            thread,
-            naming(fixture, "colleague", ["colleague"]),
-          ),
-          write(
-            fixture,
-            "owner",
-            thread,
-            naming(fixture, "reader", ["reader"]),
-          ),
-        ]);
-        expect(answers.map(({ status }) => status)).toEqual([200, 200]);
-        expect((await stateOf(fixture, thread)).shares).toHaveLength(2);
+// Only the server lets one write wait for another.
+describe.skipIf(!runPostgresTests)("comments written at once", () => {
+  test("two comments that share the chat at once both land", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await seedThread(fixture, {
+        workspaceId: fixture.matter,
       });
-    },
-  );
+      const answers = await Promise.all([
+        write(
+          fixture,
+          "owner",
+          thread,
+          naming(fixture, "colleague", ["colleague"]),
+        ),
+        write(fixture, "owner", thread, naming(fixture, "reader", ["reader"])),
+      ]);
+      expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+      expect((await stateOf(fixture, thread)).shares).toHaveLength(2);
+    });
+  });
 
-  test.skipIf(!runPostgresTests)(
-    "a comment waits for a retry under way, and is refused once its message is gone",
-    async () => {
-      await withFixture(async (fixture) => {
-        const thread = await seedThread(fixture, { workspaceId: null });
-        const locked = Promise.withResolvers<undefined>();
-        const finish = Promise.withResolvers<undefined>();
-        // As a retry does it: the chat's row, then the messages it removes.
-        const retry = fixture.db.transaction(async (tx) => {
-          await tx
-            .select({ id: chatThreads.id })
-            .from(chatThreads)
-            .where(eq(chatThreads.id, thread.threadId))
-            .for("update");
-          await tx
-            .delete(chatMessages)
-            .where(eq(chatMessages.id, thread.answerId));
-          locked.resolve(undefined);
-          await finish.promise;
-        });
-        await locked.promise;
-        const comment = write(fixture, "owner", thread, plain("Pozdě"));
-        const waited = await waitForExternalState({
-          description: "the comment waits for the retry",
-          onTimeout: () => false,
-          timeoutMs: 3000,
-          read: async () => {
-            const waiting = await fixture.db.execute(
-              sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%insert into "comments"%'`,
-            );
-            return waiting.length > 0;
-          },
-        });
-        finish.resolve(undefined);
-        await retry;
-        const answered = codeOf(await comment);
-        expect(waited).toBe(true);
-        expect(answered).toEqual({
-          status: 404,
-          code: "chat_message_not_found",
-        });
-        expect((await stateOf(fixture, thread)).comments).toEqual([]);
+  test("a comment waits for a retry under way, and is refused once its message is gone", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await seedThread(fixture, { workspaceId: null });
+      const locked = Promise.withResolvers<undefined>();
+      const finish = Promise.withResolvers<undefined>();
+      // As a retry does it: the chat's row, then the messages it removes.
+      const retry = fixture.db.transaction(async (tx) => {
+        await tx
+          .select({ id: chatThreads.id })
+          .from(chatThreads)
+          .where(eq(chatThreads.id, thread.threadId))
+          .for("update");
+        await tx
+          .delete(chatMessages)
+          .where(eq(chatMessages.id, thread.answerId));
+        locked.resolve(undefined);
+        await finish.promise;
       });
-    },
-  );
+      await locked.promise;
+      const comment = write(fixture, "owner", thread, plain("Pozdě"));
+      const waited = await waitForExternalState({
+        description: "the comment waits for the retry",
+        onTimeout: () => false,
+        timeoutMs: 3000,
+        read: async () => {
+          const waiting = await fixture.db.execute(
+            sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%insert into "comments"%'`,
+          );
+          return waiting.length > 0;
+        },
+      });
+      finish.resolve(undefined);
+      await retry;
+      const answered = codeOf(await comment);
+      expect(waited).toBe(true);
+      expect(answered).toEqual({
+        status: 404,
+        code: "chat_message_not_found",
+      });
+      expect((await stateOf(fixture, thread)).comments).toEqual([]);
+    });
+  });
 });
