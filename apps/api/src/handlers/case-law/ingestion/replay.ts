@@ -3573,22 +3573,15 @@ type CheckPreviewIdentityOptions = {
 const checkPreviewIdentityConflict = async ({
   base,
   row,
-  result,
   sourceId,
   scopedDb,
   adoptedSourceDocumentId,
+  result,
+  candidateIds,
   previewAdoptedIds,
-}: CheckPreviewIdentityOptions): Promise<ReplayRowReport | null> => {
-  const candidateSet = new Set<string>();
-  if (result.sourceDocumentId !== undefined) {
-    candidateSet.add(result.sourceDocumentId);
-  }
-  if (result.sourceDocumentIdAliases !== undefined) {
-    for (const alias of result.sourceDocumentIdAliases) {
-      candidateSet.add(alias);
-    }
-  }
-  const candidateIds = [...candidateSet];
+}: CheckPreviewIdentityOptions & {
+  candidateIds: readonly string[];
+}): Promise<ReplayRowReport | null> => {
   if (previewAdoptedIds !== undefined && candidateIds.length > 0) {
     const batchOwner = candidateIds
       .map((id) => previewAdoptedIds.get(id))
@@ -3621,11 +3614,6 @@ const checkPreviewIdentityConflict = async ({
           : `source document id ${adoptedSourceDocumentId ?? result.sourceDocumentId ?? ""} is already held by ${conflict.ownerDecisionId}`,
     };
   }
-  if (previewAdoptedIds !== undefined) {
-    for (const id of candidateIds) {
-      previewAdoptedIds.set(id, row.id);
-    }
-  }
   return null;
 };
 
@@ -3651,6 +3639,24 @@ const previewReplayWouldApply = async ({
   previews: boolean;
   readOptions: Pick<ReplayRowOptions, "signal" | "s3Policy">;
 }): Promise<ReplayRowReport> => {
+  const candidateSet = new Set<string>();
+  if (result.sourceDocumentId !== undefined) {
+    candidateSet.add(result.sourceDocumentId);
+  }
+  if (result.sourceDocumentIdAliases !== undefined) {
+    for (const alias of result.sourceDocumentIdAliases) {
+      candidateSet.add(alias);
+    }
+  }
+  const candidateIds = [...candidateSet];
+  // Check citation loss before recording any prospective batch adoption so a
+  // row that would be held never excludes a later candidate in the same batch.
+  const citationVerdict = await readCitationVerdict({
+    citationLossPolicy,
+    planned: citations,
+    row,
+    scopedDb,
+  });
   const conflictReport = await checkPreviewIdentityConflict({
     base,
     row,
@@ -3658,19 +3664,18 @@ const previewReplayWouldApply = async ({
     sourceId,
     scopedDb,
     adoptedSourceDocumentId,
+    candidateIds,
     previewAdoptedIds,
   });
   if (conflictReport !== null) {
-    const citationVerdict = await readCitationVerdict({
-      citationLossPolicy,
-      planned: citations,
-      row,
-      scopedDb,
-    });
-    if (citationVerdict.type === "held") {
-      return { ...base, ...citationVerdict.report };
+    return citationVerdict.type === "held"
+      ? { ...base, ...citationVerdict.report }
+      : conflictReport;
+  }
+  if (citationVerdict.type !== "held" && previewAdoptedIds !== undefined) {
+    for (const id of candidateIds) {
+      previewAdoptedIds.set(id, row.id);
     }
-    return conflictReport;
   }
   return {
     ...base,

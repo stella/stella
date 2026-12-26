@@ -1259,6 +1259,52 @@ if (!databaseUrl || !enabled) {
       expect(afterSupp?.decisionId).toBe(formerId);
     });
 
+    test("cz-us stored replay takes over an abandoned reservation pointing to a nonexistent decision on both preview and write", async () => {
+      const sourceId = createSafeId<"caseLawSource">();
+      createdSourceIds.push(sourceId);
+      await db.insert(caseLawSources).values({
+        id: sourceId,
+        adapterKey: ADAPTER_KEYS.CZ_US,
+        name: `cz-us abandoned claim test ${sourceId}`,
+      });
+      const rowA = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_A,
+        unidInUrl: UNID_A,
+      });
+      const nonexistentDecisionId = createSafeId<"caseLawDecision">();
+      await db.insert(caseLawDecisionSourceIdentities).values({
+        sourceId,
+        sourceDocumentId: UNID_A,
+        decisionId: nonexistentDecisionId,
+      });
+
+      const preview = await runReplay({
+        sourceId,
+        adapter: czNsAdapter,
+        write: false,
+        onlyIds: [rowA],
+      });
+      expect(preview.outcomes[REPLAY_ROW_OUTCOME.WOULD_APPLY]).toBe(1);
+      expect(preview.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(0);
+
+      const applied = await runReplay({
+        sourceId,
+        adapter: czNsAdapter,
+        write: true,
+        onlyIds: [rowA],
+      });
+      expect(applied.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(1);
+      expect(applied.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(0);
+
+      const claims = await db
+        .select({ decisionId: caseLawDecisionSourceIdentities.decisionId })
+        .from(caseLawDecisionSourceIdentities)
+        .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
+      expect(claims).toEqual([{ decisionId: rowA }]);
+    });
+
     const matrixStates = [
       { hasId: false, retired: false, conflict: "none" },
       { hasId: false, retired: false, conflict: "row" },

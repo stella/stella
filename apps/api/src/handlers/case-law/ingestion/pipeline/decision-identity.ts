@@ -2,10 +2,12 @@ import { panic, Result } from "better-result";
 import {
   and,
   eq,
+  exists,
   inArray,
   isNotNull,
   isNull,
   ne,
+  not,
   notInArray,
   or,
   sql,
@@ -1313,6 +1315,19 @@ export const conflictingSourceIdentityClaimOwnerQuery = (
           canonicalDecisionIdSql(caseLawDecisionSourceIdentities.decisionId),
           decisionId,
         ),
+        exists(
+          tx
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(
+              eq(
+                caseLawDecisions.id,
+                canonicalDecisionIdSql(
+                  caseLawDecisionSourceIdentities.decisionId,
+                ),
+              ),
+            ),
+        ),
       ),
     )
     .limit(1);
@@ -1707,6 +1722,15 @@ const reserveResolvedSourceIdentitiesTx = async (
   const storedRowGone =
     storedDecisionId !== undefined && existing === undefined;
   if (identitiesToReserve.length > 0 && !storedRowGone) {
+    const takeover = replayWrite(caseLawDecisionSourceIdentities, {
+      decisionId,
+    });
+    const canTakeOverAbandoned =
+      storedDecisionId !== undefined &&
+      exactSourceIdentityCandidates.length > 0;
+    // Take over any abandoned reservation whose canonical decision no longer
+    // exists under the identity and row locks (matching main's rollout-winner
+    // recovery), while leaving live owners untouched.
     // audit: skip — background publisher-identity ownership; public data
     await tx
       .insert(caseLawDecisionSourceIdentities)
@@ -1717,7 +1741,40 @@ const reserveResolvedSourceIdentitiesTx = async (
           decisionId,
         })),
       )
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [
+          caseLawDecisionSourceIdentities.sourceId,
+          caseLawDecisionSourceIdentities.sourceDocumentId,
+        ],
+        set: takeover.set,
+        setWhere:
+          and(
+            takeover.setWhere,
+            canTakeOverAbandoned
+              ? and(
+                  inArray(
+                    caseLawDecisionSourceIdentities.sourceDocumentId,
+                    exactSourceIdentityCandidates,
+                  ),
+                  not(
+                    exists(
+                      tx
+                        .select({ id: caseLawDecisions.id })
+                        .from(caseLawDecisions)
+                        .where(
+                          eq(
+                            caseLawDecisions.id,
+                            canonicalDecisionIdSql(
+                              caseLawDecisionSourceIdentities.decisionId,
+                            ),
+                          ),
+                        ),
+                    ),
+                  ),
+                )
+              : sql`false`,
+          ) ?? panic("Abandoned reservation predicate must be non-empty"),
+      });
   }
 };
 

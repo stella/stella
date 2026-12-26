@@ -635,7 +635,10 @@ const CZ_NS_CANONICAL_UNID_PATTERN = /^[0-9A-F]{32}$/u;
 const isCanonicalCzNsUnid = (value: string): value is CzNsUnid =>
   CZ_NS_CANONICAL_UNID_PATTERN.test(value);
 
-/** Canonicalize a 32-hex CZ-NS universal id to uppercase, or null if invalid. */
+/**
+ * Canonicalize a 32-hex CZ-NS universal id to uppercase, or null if invalid.
+ * The publisher prints universal ids in uppercase.
+ */
 const parseCzNsUnid = (raw: string): CzNsUnid | null => {
   const upper = raw.toUpperCase();
   return isCanonicalCzNsUnid(upper) ? upper : null;
