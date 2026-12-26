@@ -22,8 +22,9 @@ const config = {
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
   aggregateMutation: {
-    type: "aggregate",
-    aggregates: ["desktopRunnerCapacity"],
+    type: "independent",
+    reason:
+      "Records the stop of the caller's own background work in the desktop runner store, which takes the caller's runner capacity lock inside its own transaction, as the runner's other writes do; no chat aggregate is written.",
   },
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params: v.object({ threadId: resourceIdSchema("chatThread") }),
