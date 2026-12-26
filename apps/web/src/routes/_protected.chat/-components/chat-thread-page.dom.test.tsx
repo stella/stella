@@ -6,6 +6,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { deepStrictEqual } from "node:assert";
 
 import type { ResourceType } from "@stll/api-contract";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import {
@@ -2065,7 +2066,7 @@ const NEXT_ASK_ID = toSafeId<"chatMessage">(
  *  member's approval, as the server stores it: the call asks, and the
  *  answer's resume snapshot holds it. */
 const askingAnswer = (id: typeof FIRST_ASK_ID, toolCallId: string) => {
-  const approvalId = `approval_${toolCallId}`;
+  const approvalId = engineApprovalId(toolCallId);
   return {
     createdAt: "2026-10-10T12:00:01.000Z",
     edited: false,
@@ -2080,7 +2081,7 @@ const askingAnswer = (id: typeof FIRST_ASK_ID, toolCallId: string) => {
         arguments: "{}",
         state: "approval-requested" as const,
         input: {},
-        approval: { id: approvalId, needsApproval: true },
+        approval: { id: engineApprovalId(toolCallId), needsApproval: true },
         metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" as const },
       },
     ],
@@ -2165,7 +2166,7 @@ const waitingOnNextSearch = {
           state: "approval-responded" as const,
           input: {},
           approval: {
-            id: "approval_search-first",
+            id: engineApprovalId("search-first"),
             needsApproval: true,
             approved: true,
           },

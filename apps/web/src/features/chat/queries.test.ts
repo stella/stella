@@ -35,6 +35,7 @@ import {
   type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 import { deferred } from "@stll/test-kit";
@@ -3086,11 +3087,11 @@ describe("chat runtime", () => {
     // The kept answer stays on its card, as a reload shows it; the other is
     // put back for the member to give again.
     expect(kept.approvalCard).toMatchObject({
-      approval: { approved: true, id: "approval_tool-save" },
+      approval: { approved: true, id: engineApprovalId("tool-save") },
       state: "approval-responded",
     });
     expect(putBack.approvalCard).toMatchObject({
-      approval: { id: "approval_tool-save" },
+      approval: { id: engineApprovalId("tool-save") },
       state: "approval-requested",
     });
     expect(putBack.approvalCard).not.toMatchObject({
@@ -3183,7 +3184,7 @@ describe("chat runtime", () => {
         .flatMap(({ parts }) => parts)
         .find((part) => part.type === "tool-call"),
     ).toMatchObject({
-      approval: { approved: true, id: "approval_tool-save" },
+      approval: { approved: true, id: engineApprovalId("tool-save") },
       state: "approval-responded",
     });
     expect(errors).toEqual([]);
@@ -4015,7 +4016,7 @@ describe("chat runtime", () => {
           role: "assistant",
           parts: [
             {
-              approval: { approved: true, id: "approval_tool-save" },
+              approval: { approved: true, id: engineApprovalId("tool-save") },
               state: "approval-responded",
               type: "tool-call",
             },
@@ -4810,7 +4811,7 @@ describe("acquireChatRuntime reconcile", () => {
         role: "assistant",
         parts: [
           {
-            approval: { id: "approval-A", needsApproval: true },
+            approval: { id: engineApprovalId("tool-A"), needsApproval: true },
             arguments: '{"query":"Winston Churchill quotes"}',
             id: "tool-A",
             input: { query: "Winston Churchill quotes" },

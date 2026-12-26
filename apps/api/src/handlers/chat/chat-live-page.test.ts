@@ -8,6 +8,7 @@ import * as v from "valibot";
 import { type HarnessEvent, harnessSessionId } from "@stll/agent-engine";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { toPersistableChatMessage } from "@/api/handlers/chat/chat-message-parts";
@@ -396,9 +397,6 @@ const ANSWER_ID = toSafeId<"chatMessage">(
   "018f0000-0000-7000-8000-0000000000ae",
 );
 const REMOVE_CALL_ID = "call-remove";
-// The id the chat engine gives the approval of this call. A decision under
-// an id it did not make leaves the call waiting.
-const APPROVAL_ID = `approval_${REMOVE_CALL_ID}`;
 const ASKED = "I would remove the draft. ";
 const remove = toolDefinition({
   name: "mcp__external__remove",
@@ -421,7 +419,11 @@ const askingAnswer = (decision?: Decision) =>
         input: {},
         state:
           decision === undefined ? "approval-requested" : "approval-responded",
-        approval: { id: APPROVAL_ID, needsApproval: true, ...decision },
+        approval: {
+          id: engineApprovalId(REMOVE_CALL_ID),
+          needsApproval: true,
+          ...decision,
+        },
         metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server" },
       },
       { type: "text", content: ASKED },
@@ -554,7 +556,10 @@ const textOf = (parts: UIMessage["parts"]) =>
 /** The page whose member decides on the call the stored answer waits on. */
 const openPageThatDecides = async ({ approved }: Decision) => {
   const page = await loadPage([QUESTION, askingAnswer()], null);
-  const sent = page.runtime.resolveToolApproval({ approved, id: APPROVAL_ID });
+  const sent = page.runtime.resolveToolApproval({
+    approved,
+    id: engineApprovalId(REMOVE_CALL_ID),
+  });
   return { page, sent };
 };
 

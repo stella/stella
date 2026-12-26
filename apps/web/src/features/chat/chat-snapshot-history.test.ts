@@ -4,6 +4,7 @@ import type { UIMessage } from "@tanstack/ai-client";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -142,7 +143,7 @@ describe("keepReasoningSteps", () => {
         },
         { content: "Thinking second", type: "thinking" },
         {
-          approval: { id: "approval_call-1", needsApproval: true },
+          approval: { id: engineApprovalId("call-1"), needsApproval: true },
           arguments: "{}",
           id: "call-1",
           input: {},

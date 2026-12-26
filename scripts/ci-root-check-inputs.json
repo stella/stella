@@ -425,6 +425,8 @@
       "apps/api/src/**",
       "apps/web/src/**",
       "apps/web/e2e/**",
+      "apps/mobile/src/**",
+      "packages/api-contract/src/**",
       "scripts/**"
     ],
     "Transfer timeout and fixed read guard": [
