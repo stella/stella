@@ -41,7 +41,7 @@ type NotificationColumns = Record<
 >;
 
 /** One value per item, equal for all of an item's rows. */
-export const notificationItemKeySql = ({
+const notificationItemKeySql = ({
   entityId,
   entityType,
   id,
