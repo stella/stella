@@ -26,6 +26,14 @@ test("a stored comment reads back as the parts it was written in", () => {
   }
 });
 
+test("mentions read in body order without changing their stored order", () => {
+  const parts = [person("a", "Eva"), text(" and "), person("b", "Sam")];
+  const { body, mentions } = commentContent(parts);
+  const stored = Object.freeze(mentions.toReversed());
+  expect(commentParts({ body, mentions: stored })).toMatchObject(parts);
+  expect(stored.map(({ userId }) => userId)).toEqual(["b", "a"]);
+});
+
 test("blank space around a comment is left out and its mentions still cover the names", () => {
   const { body, mentions } = commentContent([
     text(" \n "),

@@ -3466,6 +3466,12 @@
       }
     },
     {
+      "id": "POST /v1/entities/:workspaceId/comment-mentions",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/entities/:workspaceId/copy-to-workspace",
       "reason": {
         "type": "awaits-write-harness"

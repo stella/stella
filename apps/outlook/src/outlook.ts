@@ -13,6 +13,7 @@ import {
   getOfficeRuntime,
   getStoredMessageCapability,
   isOfficeAsyncValue,
+  readComposeType,
   subscribeMailboxItemChanges as subscribeOfficeMailboxItemChanges,
   supportedComposeFieldEvents,
   supportsOutlookFeature,
@@ -144,6 +145,21 @@ const getMode = (item: OfficeItem): MailSnapshot["mode"] => {
     return "compose";
   }
   return "read";
+};
+
+/** Never throws: an Outlook that does not say makes the draft an email. */
+const readDraftKind = async (
+  item: OfficeItem,
+): Promise<MailSnapshot["draftKind"]> => {
+  if (getMode(item) === "read") {
+    return "reply";
+  }
+  const composeType = await Result.tryPromise(
+    async () => await readComposeType(item),
+  );
+  return Result.isOk(composeType) && composeType.value === "reply"
+    ? "reply"
+    : "email";
 };
 
 const toIsoString = (value: Date | undefined): string | null => {
@@ -324,6 +340,7 @@ export const loadMailSnapshot = async (
 
   if (!item) {
     throw new OutlookError({
+      code: "nothing-selected",
       message: "No Outlook message is selected.",
     });
   }
@@ -343,9 +360,10 @@ export const loadMailSnapshot = async (
         ),
       )
     : null;
-  const [fields, body, attachments] = await Promise.all([
+  const [fields, body, draftKind, attachments] = await Promise.all([
     readMessageFields(item),
     readBody(item),
+    readDraftKind(item),
     readAttachments(attachmentCapabilities.list),
   ]);
 
@@ -361,6 +379,7 @@ export const loadMailSnapshot = async (
     bodyHtml: body.bodyHtml,
     bodyText: body.bodyText,
     conversationId: item.conversationId ?? null,
+    draftKind,
     from,
     internetMessageId: item.internetMessageId ?? null,
     itemInstanceKey,
@@ -416,6 +435,7 @@ export const downloadAttachment = async (
   if (attachment.isInline) {
     return {
       attachmentId: attachment.id,
+      name: attachment.name,
       reason: `${attachment.name}: inline attachment skipped`,
       type: "skipped",
     };
@@ -560,6 +580,7 @@ const createBrowserSampleSnapshot = (
     "Hi team,\n\nPlease review the attached draft SPA before Friday. Are we comfortable with the warranty cap and the disclosure schedule language?\n\nBest,\nClient",
   cc: [],
   conversationId: "sample-conversation",
+  draftKind: "reply",
   fieldsKey: "sample-email",
   fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Client" },
