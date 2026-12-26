@@ -20,6 +20,7 @@ import {
   queuedMessageInlineFile,
   queuedMessageNotFound,
   queuedMessageSent,
+  queuedMessageTargetRequired,
 } from "@/api/handlers/chat/queue/shared";
 import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
 import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
@@ -42,7 +43,10 @@ const config = {
   description:
     "Rewrite a queued message, only at the revision you last read: 409 " +
     "`queued_message_changed` when it changed since, `queued_message_sent` " +
-    "once it was sent. The message keeps its place in the queue.",
+    "once it was sent. The message keeps its place in the queue. An edit " +
+    "without `runTarget` or `shownPlace` keeps where it runs; one that moves " +
+    "it to another agent names `runTarget`, or it is refused with 422 " +
+    "`queued_message_target_required`. No edit raises its approval level.",
   params: chatQueuedMessageParams,
   body: v.object({
     revision: v.pipe(v.number(), v.integer(), v.minValue(0)),
@@ -157,6 +161,8 @@ const replaceQueuedChatMessage = createSafeRootHandler(
         return Result.err(queuedMessageChanged());
       case "sent":
         return Result.err(queuedMessageSent());
+      case "target-required":
+        return Result.err(queuedMessageTargetRequired());
       case "not-found":
         return Result.err(queuedMessageNotFound());
       case "not-sender":

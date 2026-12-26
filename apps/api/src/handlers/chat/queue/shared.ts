@@ -51,6 +51,14 @@ export const queuedMessageInlineFile = () =>
     message: "Upload a queued message's files before queueing it",
   });
 
+export const queuedMessageTargetRequired = () =>
+  new HandlerError({
+    status: 422,
+    code: CHAT_QUEUE_ERROR_CODE.targetRequired,
+    message:
+      "Name the run target (`send.runTarget`) to move a queued message to another agent",
+  });
+
 /**
  * The refusal for changing a queued message someone else queued: only its
  * sender edits or sends it; they or the thread's owner remove or move it.

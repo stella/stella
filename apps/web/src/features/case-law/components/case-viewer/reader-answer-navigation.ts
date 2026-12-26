@@ -3,11 +3,9 @@ import type {
   ReaderAnswerCitation,
 } from "@stll/api-contract/reader-answers";
 import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
-import {
-  readerBlockByAnchor,
-  scrollReaderToBlock,
-} from "@stll/decision-reader/reader-landing";
+import { readerBlockByAnchor } from "@stll/decision-reader/reader-landing";
 
+import { showReaderBlock } from "@/components/legal-reader/show-reader-block";
 import { revealEnclosingDisclosures } from "@/lib/platform/reveal-disclosures";
 import { forceReflow } from "@/lib/utils";
 
@@ -31,8 +29,7 @@ export const jumpToReaderRange = ({
   if (!container || !el) {
     return;
   }
-  revealEnclosingDisclosures(el);
-  scrollReaderToBlock(el, container);
+  showReaderBlock(el, container);
   const blocks = citationView.blocksForAnchor(anchorId);
   const range = paragraphRangeIndices(blocks, {
     startAnchorId: anchorId,

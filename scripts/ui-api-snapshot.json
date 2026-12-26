@@ -570,6 +570,7 @@
       "ApplicationRailMenu",
       "ApplicationRailSeparator"
     ],
+    "./attributed-name": ["AttributedName", "nameWithAuthor"],
     "./auth-sky.logic": [
       "AUTH_SKY_DEFAULT_PHASE",
       "AUTH_SKY_PHASES",

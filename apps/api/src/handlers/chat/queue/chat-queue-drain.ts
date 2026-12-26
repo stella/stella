@@ -115,6 +115,7 @@ export const queueDispositionOfRefusal = (
   | { type: "not-due" }
   | { type: "retry-later" }
   | { type: "hold-usage" }
+  | { type: "place-changed" }
   | { type: "hold-refused"; code: string } => {
   const { code: statusCode, value } = unwrapStatus(answer);
   const code =
@@ -126,6 +127,11 @@ export const queueDispositionOfRefusal = (
       : undefined;
   if (code === CHAT_QUEUE_ERROR_CODE.notDue) {
     return { type: "not-due" };
+  }
+  // The queue places no message above the limit, so the limit was lowered
+  // since: the message is placed again, within the lowered one.
+  if (code === CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit) {
+    return { type: "place-changed" };
   }
   if (statusCode !== undefined && TRANSIENT_SEND_STATUSES.has(statusCode)) {
     return { type: "retry-later" };
@@ -538,6 +544,7 @@ const sendNextQueuedChatMessage = async ({
     owner.organizationId,
   );
   const placed = await placeQueuedSend({
+    accepted: head.acceptedApprovals,
     caller,
     owner,
     readApprovalCeiling: async () =>
@@ -631,9 +638,9 @@ const sendNextQueuedChatMessage = async ({
   const refusal = queueDispositionOfRefusal(answer);
   switch (refusal.type) {
     case "not-due":
-      return { type: "not-due" };
     case "retry-later":
-      return { type: "retry-later" };
+    case "place-changed":
+      return refusal;
     case "hold-usage":
       return await hold({ reason: CHAT_QUEUE_HOLD_REASON.usageLimit });
     case "hold-refused":

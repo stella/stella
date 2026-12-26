@@ -127,6 +127,7 @@ const savedThread = {
   activeSkill: builder,
   activeTurnId: null,
   activeTurnSteering: "not_steerable",
+  activeTurnApprovals: null,
   attachedFiles: { fileCount: 0, files: [] },
   context: EMPTY_CHAT_CONTEXT,
   contextMatterIds: [],
@@ -2125,6 +2126,7 @@ const waitingOnFirstSearch = {
   // The paused turn is the thread's active one, and takes a message mid-turn.
   activeTurnId: toSafeId<"chatTurn">("00000000-0000-7000-8000-0000000000f1"),
   activeTurnSteering: "steerable",
+  activeTurnApprovals: null,
   lastActivityAt: "2026-10-10T12:00:01.000Z",
   threadRevision: "2026-10-10T12:00:01.000Z",
   messages: [askedQuestion, askingAnswer(FIRST_ASK_ID, "search-first")],

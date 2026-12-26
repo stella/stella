@@ -34,6 +34,8 @@ export type ReaderMessageKey =
   | "caseLaw.reader.otherEdition"
   | "caseLaw.reader.searchAdaptation"
   | "caseLaw.notesFilter.ai"
+  | "caseLaw.viewer.aiWordsTitle"
+  | "caseLaw.viewer.aiWordsDetail"
   | "caseLaw.viewer.courtWordsNotPart"
   | "caseLaw.viewer.courtWordsTitle"
   | "aiDisclosure.title"
