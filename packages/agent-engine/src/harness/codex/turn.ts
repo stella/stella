@@ -835,6 +835,7 @@ export class CodexTurnSession {
     const { turn } = parsed;
     switch (turn.status) {
       case "completed":
+        this.refusePending();
         // The thread holds every earlier continuation of this turn before
         // this one, so the turn's end is this native turn's id.
         this.emit({
@@ -861,6 +862,25 @@ export class CodexTurnSession {
         turn.status satisfies never;
         panic("Unhandled Codex turn status");
     }
+  }
+
+  /**
+   * A subagent may go on after the turn, and nobody answers for it then: what
+   * it still asks for is refused, so it does not wait on an answer for ever.
+   * The turn's end closes each request in the chat.
+   */
+  private refusePending() {
+    for (const { jsonRpcId } of this.pending.values()) {
+      this.refuse(jsonRpcId);
+    }
+  }
+
+  private refuse(id: CodexRequestId) {
+    this.client?.respondError(
+      id,
+      METHOD_NOT_FOUND,
+      "The turn ended before this was answered.",
+    );
   }
 
   private failWith(error: CodexTurnError | null) {
@@ -1475,6 +1495,11 @@ export class CodexTurnSession {
     method: CodexServerRequestMethod,
     params: unknown,
   ) {
+    if (this.lifecycle.ended) {
+      // Read in one go with the turn's end, before the process moved on.
+      this.refuse(id);
+      return;
+    }
     switch (method) {
       case "item/commandExecution/requestApproval":
       case "item/fileChange/requestApproval":

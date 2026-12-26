@@ -235,7 +235,14 @@ const overloadedEvents = (ids: ReplyIds): StreamEvent[] => {
 };
 
 /** One reply of the model. */
-export type ProviderReply =
+export type ProviderReply = {
+  /**
+   * The reply is for a request whose input holds this text, whenever that
+   * request comes: agents at work side by side ask in any order. A reply
+   * without it answers the next request no such reply is for.
+   */
+  answering?: string;
+} & (
   | {
       type: "answer";
       text: string;
@@ -252,7 +259,8 @@ export type ProviderReply =
   /** The model is at capacity; it says so once `heldUntil` settles. */
   | { type: "overloaded"; heldUntil?: Promise<void> }
   /** The plan's allowance is used up until `resetsAt`, in Unix seconds. */
-  | { type: "usage_limit"; resetsAt: number };
+  | { type: "usage_limit"; resetsAt: number }
+);
 
 type Reply = {
   response: Response;
@@ -419,6 +427,22 @@ export type LocalProvider = {
   requests: readonly ProviderRequest[];
 };
 
+/** Takes the reply for `request` out of `left`. */
+const takeReply = (
+  left: ProviderReply[],
+  request: ProviderRequest,
+): ProviderReply | undefined => {
+  const input = JSON.stringify(request.input);
+  const named = left.findIndex(
+    ({ answering }) => answering !== undefined && input.includes(answering),
+  );
+  const index =
+    named === -1
+      ? left.findIndex(({ answering }) => answering === undefined)
+      : named;
+  return index === -1 ? undefined : left.splice(index, 1).at(0);
+};
+
 /**
  * Runs `body` beside a provider that plays `script`, one reply a request.
  * Throws when the CLI asked for something else, or for less than the script.
@@ -428,6 +452,7 @@ export const withLocalProvider = async <T>(
   body: (provider: LocalProvider) => Promise<T>,
 ): Promise<T> => {
   const requests: ProviderRequest[] = [];
+  const left = [...script];
   const unexpected: string[] = [];
   const closing = deferred();
   const replies: Promise<void>[] = [];
@@ -446,7 +471,7 @@ export const withLocalProvider = async <T>(
         return refuse(`${name} with a body that is no streaming model request`);
       }
       const position = requests.push(parsed);
-      const reply = script[position - 1];
+      const reply = takeReply(left, parsed);
       if (reply === undefined) {
         return refuse(
           `${name} number ${String(position)}, after a script of ${String(script.length)}; it ends with ${JSON.stringify(parsed.input.at(-1))}`,
@@ -481,9 +506,9 @@ export const withLocalProvider = async <T>(
   if (Result.isError(outcome)) {
     throw outcome.error.cause;
   }
-  if (requests.length < script.length) {
+  if (left.length > 0) {
     panic(
-      `The local provider was asked for ${String(requests.length)} of its ${String(script.length)} replies`,
+      `The local provider was asked for ${String(script.length - left.length)} of its ${String(script.length)} replies`,
     );
   }
   return outcome.value;

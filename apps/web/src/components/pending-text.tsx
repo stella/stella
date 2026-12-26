@@ -393,6 +393,7 @@ type PendingTextMessageKey =
   | "notifications.preferences.channel.inApp"
   | "notifications.preferences.channel.push"
   | "notifications.preferences.kinds.announcement.title"
+  | "notifications.preferences.kinds.comment.title"
   | "notifications.preferences.kinds.flowRunAwaitingApproval.title"
   | "notifications.preferences.kinds.flowRunCompleted.title"
   | "notifications.preferences.kinds.flowRunFailed.title"

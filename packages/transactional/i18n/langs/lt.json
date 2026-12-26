@@ -50,6 +50,7 @@
     "announcement": "Pranešimas",
     "assignedBy": "Priskyrė",
     "chat": "Pokalbis",
+    "commentBy": "Komentaro autorius",
     "item": "Elementas",
     "matter": "Byla",
     "mentionedBy": "Paminėjo",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Jūsų organizacija paskelbė pranešimą",
+    "comment": "Prie užduoties pridėtas naujas komentaras",
     "flowRunAwaitingApproval": "Darbo eiga laukia jūsų patvirtinimo",
     "flowRunCompleted": "Darbo eiga baigta",
     "flowRunFailed": "Darbo eiga nepavyko",

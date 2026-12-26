@@ -1064,6 +1064,10 @@
           "description": "Wenn Ihre Organisation eine Ankündigung veröffentlicht.",
           "title": "Ankündigungen"
         },
+        "comment": {
+          "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
+          "title": "Kommentare zu Aufgaben"
+        },
         "flowRunAwaitingApproval": {
           "description": "Wenn ein Workflow auf Ihre Freigabe wartet.",
           "title": "Freigaben"
