@@ -51,7 +51,8 @@ test in matter-source.test.ts runs three different inputs through these steps.
 Download the column profile after mapping a table. Load it after selecting the
 next export with the same headings. To resume an interrupted batch, load its
 result report with the unchanged input in the same organization. If a reply
-was lost and remains unconfirmed, check the destination before trying again.
+was lost and remains unconfirmed, the importer holds that row for manual
+checking. Confirmed rows keep their destinations and the mapping stays fixed.
 
 ## Linked records
 
@@ -72,7 +73,9 @@ organization are resolved. Review each destination before confirming.
   Importing creates drafts only and does not issue or send invoices.
 
 Download the progress file after stopping. To continue, supply it with the
-same matter report, records and document bytes using the same account. The
-importer skips completed records. A contact, upload or draft can complete a
+same account, matter report, record IDs and order. The importer skips completed
+records and checks their contents and document bytes. You can correct an
+unstarted or rejected row. Keep rows with a saved upload, draft or contact
+unchanged so the importer can finish them. A contact, upload or draft can complete a
 first step before a later step fails. Check these before retrying, particularly
 after the server's one-day replay window. Keep reports private.

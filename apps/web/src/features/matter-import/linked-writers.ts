@@ -149,7 +149,9 @@ const createDraft = async (
         const [first] = existing.lines;
         return existing.lines.length === 1 &&
           first?.description === line.description &&
-          first.unitPriceMinor === line.amountMinor &&
+          first.unitPrice === line.amountMinor &&
+          Number(first.quantity) === 1 &&
+          (first.exemptionReason ?? undefined) === line.exemptionReason &&
           first.vatRateBps === line.vatRateBps &&
           first.vatTreatment === line.vatTreatment
           ? draft.id

@@ -1,6 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { rejectionOf } from "@stll/property-testing/rejection";
+
+import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
 
 import { writeLinkedRecord } from "./linked-writers";
 
@@ -189,4 +192,30 @@ test("resuming a saved contact checks its matter link without creating a second 
   expect(id).toBe("contact-11");
   expect(calls).toHaveLength(1);
   expect(calls[0]?.url).toContain(`/workspaces/${workspaceId}/contacts`);
+});
+
+test("resuming a draft recognizes its saved manual line", async () => {
+  const terms = {
+    description: "Review",
+    vatRateBps: 0,
+    vatTreatment: "not_vat_payer",
+  } as const;
+  const calls = captureWrites([
+    { body: { lines: [{ ...terms, quantity: "1.0000", unitPrice: 500 }] } },
+  ]);
+  const result = await writeLinkedRecord(
+    {
+      kind: "invoice",
+      workspaceId,
+      invoiceDate: "2026-03-01",
+      currency: "EUR",
+      timeEntryIds: [],
+      line: { ...terms, amountMinor: 500 },
+    },
+    "draft-1",
+    { partialId: "invoice-1", onReserved: () => {} },
+    ownerGrant(BILLING_MATTER_READ_PERMISSION),
+  );
+  expect(result).toBe("invoice-1");
+  expect(calls).toHaveLength(1);
 });
