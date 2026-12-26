@@ -8,20 +8,18 @@ import {
   organization,
   organizationSsoDomain,
   scimManagedConnection,
+  scimManagedCredential,
   ssoProvider,
   user,
 } from "@/api/db/auth-schema";
 import {
   createOrgOidcProvider,
   createOrgSsoDomain,
-  deleteOrgSsoDomain,
   recordOrgSsoDomainCheck,
   rootDb,
 } from "@/api/db/root";
 import { ssoProviderUrls } from "@/api/handlers/organization-settings/sso/sso-urls";
-import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
-import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createOrganizationScimToken } from "@/api/lib/auth/scim-management";
 import { probeOidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -112,20 +110,25 @@ const backendWaitingFor = async (
     },
   });
 
-/**
- * Runs `change` twice on sessions of their own. Both have started, and wait,
- * before either may go on.
- */
-const twiceAtOnce = async <T>(
+type HeldOrganization = {
+  /** A session of its own, for looking on. */
+  db: GatedTestDb;
+  holderPid: number;
+  /** Lets go of the organization and waits until it is free. */
+  release: () => Promise<void>;
+};
+
+/** Runs `run` while another session holds the organization's row. */
+const whileOrganizationIsHeld = async <T>(
   url: string,
   { organizationId }: Firm,
-  change: (index: number) => Promise<T>,
-): Promise<T[]> =>
+  run: (held: HeldOrganization) => Promise<T>,
+): Promise<T> =>
   await withGatedTestClients(url, async ({ openClient }) => {
     const { db } = openClient();
     const { db: holderDb } = openClient({ max: 1 });
     const held = Promise.withResolvers<number>();
-    const release = Promise.withResolvers<undefined>();
+    const released = Promise.withResolvers<undefined>();
     const holder = holderDb.transaction(async (tx) => {
       const [row] = await tx
         .select({ pid: sql<number>`pg_backend_pid()` })
@@ -133,22 +136,45 @@ const twiceAtOnce = async <T>(
         .where(eq(organization.id, organizationId))
         .for("update");
       held.resolve(row?.pid ?? panic("The organization has no row"));
-      await release.promise;
+      await released.promise;
     });
-    const changes: Promise<T>[] = [];
+    const release = async () => {
+      released.resolve(undefined);
+      await holder;
+    };
     try {
-      const holderPid = await held.promise;
-      changes.push(change(0));
-      const firstPid = await backendWaitingFor(db, [holderPid]);
-      changes.push(change(1));
-      await backendWaitingFor(db, [holderPid, firstPid]);
-      release.resolve(undefined);
-      return await Promise.all(changes);
+      // A holder that fails never reports its backend.
+      const holderPid = await Promise.race([
+        held.promise,
+        holder.then(() => panic("The holder ended early")),
+      ]);
+      return await run({ db, holderPid, release });
     } finally {
-      release.resolve(undefined);
-      await Promise.allSettled([holder, ...changes]);
+      await release();
     }
   });
+
+/**
+ * Runs `change` twice on sessions of their own. Both have started, and wait,
+ * before either may go on.
+ */
+const twiceAtOnce = async <T>(
+  url: string,
+  firm: Firm,
+  change: (index: number) => Promise<T>,
+): Promise<T[]> =>
+  await whileOrganizationIsHeld(
+    url,
+    firm,
+    async ({ db, holderPid, release }) => {
+      const first = change(0);
+      const firstPid = await backendWaitingFor(db, [holderPid]);
+      const second = change(1);
+      await backendWaitingFor(db, [holderPid, firstPid]);
+      await release();
+      return await Promise.all([first, second]);
+    },
+  );
 
 /** What each of two changes came to, whichever went first. */
 const outcomes = (
@@ -278,66 +304,71 @@ if (!databaseUrl || !runPostgresTests) {
           }),
       );
 
-      expect(outcomes(created)).toEqual(["saved", "saved"]);
-      expect(
-        await rootDb.$count(
+      const answered = created.map((result) => result.unwrap().token.id);
+      const stored = await rootDb
+        .select({
+          connection: scimManagedConnection.id,
+          token: scimManagedCredential.credentialId,
+          status: scimManagedCredential.status,
+        })
+        .from(scimManagedCredential)
+        .innerJoin(
           scimManagedConnection,
+          eq(
+            scimManagedCredential.connectionRecordId,
+            scimManagedConnection.id,
+          ),
+        )
+        .where(
           eq(scimManagedConnection.provisioningDomainId, firm.organizationId),
-        ),
-      ).toBe(1);
+        );
+      expect(stored.map(({ token }) => token).toSorted()).toEqual(
+        answered.toSorted(),
+      );
+      expect(new Set(answered).size).toBe(2);
+      expect(stored.map(({ status }) => status)).toEqual(["active", "active"]);
+      expect(new Set(stored.map(({ connection }) => connection)).size).toBe(1);
     });
 
-    test("a domain removed while its check is saved ends removed, and both answer", async () => {
+    test("saving a domain's check waits for the organization before it takes the domain", async () => {
       const firm = await createFirm();
-      const target = {
-        organizationId: firm.organizationId,
-        domainId: firm.domainId,
-      };
+      const checkedAt = new Date(DOMAIN_VERIFIED_AT.getTime() + 60_000);
 
-      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const { db } = openClient();
-        const removals: ReturnType<typeof deleteOrgSsoDomain>[] = [];
-        // The removal arrives once the check has changed the domain, before
-        // its audit entry.
-        const recordOnceRemovalWaits: AuditRecorder = async (tx, event) => {
-          const [row] = await tx
-            .select({ pid: sql<number>`pg_backend_pid()` })
-            .from(organizationSsoDomain)
-            .where(eq(organizationSsoDomain.id, firm.domainId));
-          const pid = row?.pid ?? panic("The check has no backend");
-          // Another request: it carries none of the check's transaction.
-          removals.push(
-            runInProcessScope(
-              async () =>
-                await deleteOrgSsoDomain({
-                  ...target,
-                  recordAuditEvent: firm.recordAuditEvent,
-                }),
-            ),
+      const checked = await whileOrganizationIsHeld(
+        databaseUrl,
+        firm,
+        async ({ db, holderPid, release }) => {
+          const check = recordOrgSsoDomainCheck({
+            organizationId: firm.organizationId,
+            domainId: firm.domainId,
+            verified: true,
+            checkedAt,
+            recordAuditEvent: firm.recordAuditEvent,
+          });
+          await backendWaitingFor(db, [holderPid]);
+          // Whoever holds the organization, as a removal does, can still take
+          // the domain.
+          const free = await db.transaction(
+            async (tx) =>
+              await tx
+                .select({ id: organizationSsoDomain.id })
+                .from(organizationSsoDomain)
+                .where(eq(organizationSsoDomain.id, firm.domainId))
+                .for("update", { skipLocked: true }),
           );
-          await backendWaitingFor(db, [pid]);
-          await firm.recordAuditEvent(tx, event);
-        };
+          await release();
+          const result = await check;
+          expect(free).toEqual([{ id: firm.domainId }]);
+          return result;
+        },
+      );
 
-        const checked = await recordOrgSsoDomainCheck({
-          ...target,
-          verified: true,
-          checkedAt: new Date(DOMAIN_VERIFIED_AT.getTime() + 60_000),
-          recordAuditEvent: recordOnceRemovalWaits,
-        });
-        const removed = await Promise.all(removals);
-
-        expect(checked.unwrap().id).toBe(firm.domainId);
-        expect(removed.map((result) => result.unwrap().id)).toEqual([
-          firm.domainId,
-        ]);
-      });
-      expect(
-        await rootDb.$count(
-          organizationSsoDomain,
-          eq(organizationSsoDomain.id, firm.domainId),
-        ),
-      ).toBe(0);
+      expect(checked.unwrap().id).toBe(firm.domainId);
+      const [stored] = await rootDb
+        .select({ verifiedAt: organizationSsoDomain.verifiedAt })
+        .from(organizationSsoDomain)
+        .where(eq(organizationSsoDomain.id, firm.domainId));
+      expect(stored?.verifiedAt).toEqual(checkedAt);
     });
   });
 }

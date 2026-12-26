@@ -363,21 +363,57 @@ const whileAuditFails = async <T>(run: () => Promise<T>) =>
     run,
   );
 
+type StoredState = Awaited<ReturnType<typeof storedState>>;
+
 type Change = {
   name: string;
   /** Seeds what the request acts on. */
   prepare: (firm: Firm) => Promise<SettingsRequest>;
+  /** The part of the stored state the change is about, and what it becomes. */
+  read: (state: StoredState) => unknown;
+  becomes: unknown;
+  entry: { action: string; setting: string };
 };
+
+const readProviders = ({ providers }: StoredState) =>
+  providers.map(({ oidcConfig, samlConfig }) => ({
+    oidc: oidcConfig !== null,
+    saml: samlConfig !== null,
+  }));
+
+/** The firm's own verified domain is always among them. */
+const readDomains = ({ domains }: StoredState) => ({
+  verified: domains.filter(({ verifiedAt }) => verifiedAt !== null).length,
+  unverified: domains.filter(({ verifiedAt }) => verifiedAt === null).length,
+});
+
+const readPolicy = ({ policy }: StoredState) =>
+  policy.map(({ requirement, seatLimit }) => ({ requirement, seatLimit }));
+
+const readRequests = ({ members, requests }: StoredState) =>
+  requests.map(({ status, userId }) => ({
+    status,
+    joined: members.some((joined) => joined.userId === userId),
+  }));
+
+const readTokens = ({ tokens }: StoredState) =>
+  tokens.map(({ token }) => token.status);
 
 const CHANGES: Change[] = [
   {
     name: "connecting an OIDC provider",
     prepare: async (firm) => await Promise.resolve(oidcRequest(firm)),
+    read: readProviders,
+    becomes: [{ oidc: true, saml: false }],
+    entry: { action: "create", setting: "sso_provider" },
   },
   {
     name: "connecting a SAML provider",
     prepare: async (firm) =>
       await Promise.resolve(samlRequest(firm, `sso_saml_${unique()}`)),
+    read: readProviders,
+    becomes: [{ oidc: false, saml: true }],
+    entry: { action: "create", setting: "sso_provider" },
   },
   {
     name: "disconnecting a provider",
@@ -387,11 +423,17 @@ const CHANGES: Change[] = [
       ]);
       return { method: "DELETE", path: `/providers/${providerId}` };
     },
+    read: readProviders,
+    becomes: [],
+    entry: { action: "delete", setting: "sso_provider" },
   },
   {
     name: "listing a domain",
     prepare: async () =>
       await Promise.resolve(domainRequest(`new-${unique()}.test`)),
+    read: readDomains,
+    becomes: { verified: 1, unverified: 1 },
+    entry: { action: "create", setting: "sso_domain" },
   },
   {
     name: "verifying a domain",
@@ -405,6 +447,9 @@ const CHANGES: Change[] = [
       zone.set(`_stella-verification.${row.domain}`, [[row.verificationToken]]);
       return { method: "POST", path: `/domains/${row.id}/verify` };
     },
+    read: readDomains,
+    becomes: { verified: 2, unverified: 0 },
+    entry: { action: "update", setting: "sso_domain" },
   },
   {
     name: "removing a domain",
@@ -417,6 +462,9 @@ const CHANGES: Change[] = [
       await db.insert(organizationSsoDomain).values(row);
       return { method: "DELETE", path: `/domains/${row.id}` };
     },
+    read: readDomains,
+    becomes: { verified: 1, unverified: 0 },
+    entry: { action: "delete", setting: "sso_domain" },
   },
   {
     name: "changing the sign-in policy for the first time",
@@ -426,6 +474,9 @@ const CHANGES: Change[] = [
         path: "/policy",
         body: { requirement: "optional", seatLimit: 12 },
       }),
+    read: readPolicy,
+    becomes: [{ requirement: "optional", seatLimit: 12 }],
+    entry: { action: "update", setting: "sso_policy" },
   },
   {
     name: "changing a stored sign-in policy",
@@ -442,17 +493,31 @@ const CHANGES: Change[] = [
         body: { requirement: "optional", seatLimit: 12 },
       };
     },
+    read: readPolicy,
+    becomes: [{ requirement: "optional", seatLimit: 12 }],
+    entry: { action: "update", setting: "sso_policy" },
   },
-  ...(["approve", "reject"] as const).map((decision) => ({
+  ...(
+    [
+      { decision: "approve", becomes: [{ status: "approved", joined: true }] },
+      { decision: "reject", becomes: [{ status: "rejected", joined: false }] },
+    ] as const
+  ).map(({ decision, becomes }) => ({
     name: `answering a request to join: ${decision}`,
     prepare: async (firm: Firm): Promise<SettingsRequest> => {
       const id = (await seedRequests(firm, 1)).at(0) ?? panic("no request");
       return { method: "POST", path: `/pending-members/${id}/${decision}` };
     },
+    read: readRequests,
+    becomes,
+    entry: { action: "update", setting: "sso_pending_member" },
   })),
   {
     name: "creating the first directory token",
     prepare: async () => await Promise.resolve(TOKEN_REQUEST),
+    read: readTokens,
+    becomes: ["active"],
+    entry: { action: "create", setting: "scim_token" },
   },
   {
     name: "creating another directory token",
@@ -460,6 +525,9 @@ const CHANGES: Change[] = [
       await createToken(firm);
       return TOKEN_REQUEST;
     },
+    read: readTokens,
+    becomes: ["active", "active"],
+    entry: { action: "create", setting: "scim_token" },
   },
   {
     name: "revoking a directory token",
@@ -467,28 +535,40 @@ const CHANGES: Change[] = [
       const { id } = await createToken(firm);
       return { method: "DELETE", path: `/scim-tokens/${id}` };
     },
+    read: readTokens,
+    becomes: ["revoked"],
+    entry: { action: "delete", setting: "scim_token" },
   },
 ];
 
 describe("a sign-in settings change and its audit entry", () => {
-  test.each(CHANGES)("are stored together: $name", async ({ prepare }) => {
-    const firm = await createFirm();
-    const request = await prepare(firm);
-    const before = await storedState(firm);
+  test.each(CHANGES)(
+    "are stored together: $name",
+    async ({ prepare, read, becomes, entry }) => {
+      const firm = await createFirm();
+      const request = await prepare(firm);
+      const before = await storedState(firm);
 
-    const failed = await whileAuditFails(async () => await send(firm, request));
-    expect(failed.status, failed.text).toBeGreaterThanOrEqual(500);
-    expect(failed.text).not.toContain("bearerToken");
-    expect(await storedState(firm)).toEqual(before);
+      const failed = await whileAuditFails(
+        async () => await send(firm, request),
+      );
+      expect(failed.status, failed.text).toBeGreaterThanOrEqual(500);
+      expect(failed.text).not.toContain("bearerToken");
+      expect(await storedState(firm)).toEqual(before);
 
-    // The same request goes through once the entry can be written.
-    const saved = await send(firm, request);
-    expect(saved.status, saved.text).toBe(200);
-    const { audit, ...tables } = await storedState(firm);
-    expect(audit).toHaveLength(before.audit.length + 1);
-    const { audit: _auditBefore, ...tablesBefore } = before;
-    expect(tables).not.toEqual(tablesBefore);
-  });
+      // The same request goes through once the entry can be written.
+      const saved = await send(firm, request);
+      expect(saved.status, saved.text).toBe(200);
+      const after = await storedState(firm);
+      expect(read(after)).toEqual(becomes);
+      expect(after.audit).toHaveLength(before.audit.length + 1);
+      expect(after.audit.at(-1)).toMatchObject({
+        action: entry.action,
+        resourceType: "organization_settings",
+        metadata: { setting: entry.setting },
+      });
+    },
+  );
 });
 
 describe("the number of identity providers", () => {

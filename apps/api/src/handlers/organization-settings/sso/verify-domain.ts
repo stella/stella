@@ -24,7 +24,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Single-row DNS verification check guarded by partial unique index on verified domain.",
+      "Serialized inside rootDb via withAggregateTransaction and withAggregateLock on organization; a unique index keeps a verified domain to one organization.",
   },
 } satisfies HandlerConfig;
 
