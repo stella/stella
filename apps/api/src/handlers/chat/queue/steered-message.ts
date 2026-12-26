@@ -29,7 +29,8 @@ import { removeQueuedChatMessageOnTx } from "@/api/lib/db/chat-queue-gate";
  * the message waits for the turn's end like any other. The turn's producer
  * reads the run's reports before the run's end, and the queue sends nothing
  * before the turn ended, so a taken message is gone before the queue could
- * send it.
+ * send it. The member hands it over on purpose: it joins the running turn at
+ * that turn's own level, not at the one the message was queued with.
  */
 
 /**

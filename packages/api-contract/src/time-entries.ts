@@ -144,7 +144,7 @@ const parseContextReference = (
   return { valid: true, reference: reference.output } as const;
 };
 
-const parseTimeEntry = (input: unknown): TimeEntry | null => {
+export const parseTimeEntry = (input: unknown): TimeEntry | null => {
   if (
     !isRecord(input) ||
     !isNullableString(input.activityCode) ||

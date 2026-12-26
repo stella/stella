@@ -1233,12 +1233,56 @@ describe("one row per item", () => {
     expect(await unreadIds()).toEqual(new Set([alertOnly, later, neighbour]));
   });
 
-  test("a deleted task keeps its news and says that it cannot be opened", async () => {
+  test("what cannot be opened any more names nobody and nothing, and is one unread thing until it is read", async () => {
     const taskId = await newTask("Draft the lease");
-    await fileTaskEvent(taskId, { at: 1 });
+    const comment = await newComment(await newTask("Send the notice"));
+    await fileTaskEvent(taskId, {
+      actorName: "Tom Novak",
+      at: 1,
+      kind: "mention",
+    });
+    const last = await fileTaskEvent(taskId, {
+      actorName: "Clara Novak",
+      at: 2,
+      commentId: comment,
+    });
+    // Its matter is still open to the reader, and the item is gone.
+    const runId = createSafeId<"flowRun">();
+    const run = createSafeId<"notification">();
+    await testDb.insert(notifications).values({
+      id: run,
+      userId: ids.userA1,
+      organizationId: ids.orgA,
+      kind: NOTIFICATION_KIND.FLOW_RUN_FAILED,
+      metadata: { flowName: "Merger checklist" },
+      entityType: NOTIFICATION_ENTITY_TYPE.FLOW_RUN,
+      entityId: runId,
+      workspaceId: ids.wsA1,
+      idempotencyKey: `test:item:${run}`,
+      createdAt: new Date("2026-11-01T09:00:00.000Z"),
+    });
+    seeded.push(run);
     await testDb.delete(entities).where(eq(entities.id, taskId));
+
+    const page = await listAs(actor());
+    const gone = {
+      commentId: null,
+      item: { status: "unavailable" },
+      metadata: {},
+      readAt: null,
+      unreadEventCount: 1,
+    };
+    expect(page.items).toMatchObject([
+      { ...gone, entityId: taskId, id: last, kind: "comment" },
+      { ...gone, entityId: runId, id: run, kind: "flow_run_failed" },
+    ]);
+    expect(page.items.map(({ metadata }) => metadata)).toEqual([{}, {}]);
+    expect(JSON.stringify(page)).not.toMatch(/Novak|Merger|Draft/u);
+
+    expect(await markRead(last)).toEqual({ unreadCount: 1 });
     expect((await listAs(actor())).items).toMatchObject([
-      { entityId: taskId, item: { status: "unavailable" } },
+      { id: last, metadata: {}, unreadEventCount: 0 },
+      { id: run, unreadEventCount: 1 },
     ]);
   });
 
@@ -1257,8 +1301,8 @@ describe("one row per item", () => {
         ),
         fc.integer({ min: 1, max: 3 }),
         async (events, limit) => {
-          const items = Array.from({ length: 5 }, () =>
-            createSafeId<"entity">(),
+          const items = await Promise.all(
+            Array.from({ length: 5 }, async () => await newTask("A task")),
           );
           const filed: {
             at: number;

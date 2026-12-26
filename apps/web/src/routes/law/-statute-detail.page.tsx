@@ -28,7 +28,7 @@ import type { Block } from "@stll/legal-ast/document-ast";
 import type { ProvisionNumbering } from "@stll/legal-ast/provision-numbering";
 import { provisionNumberingOf } from "@stll/legal-ast/statute-anchor-scheme";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
-import { outlineEntryText, OutlineRail } from "@stll/ui/outline-rail";
+import { outlineEntryText } from "@stll/ui/outline-rail";
 import { Separator } from "@stll/ui/separator";
 import { Skeleton } from "@stll/ui/skeleton";
 
@@ -40,8 +40,8 @@ import {
 } from "@/components/inspector/inspector-find";
 import { DocumentRestStatus } from "@/components/legal-reader/document-rest-status";
 import type { DocumentRest } from "@/components/legal-reader/document-rest-status";
+import { HeaderCurrentSection } from "@/components/legal-reader/header-current-section";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
-import { LegalReaderControls } from "@/components/legal-reader/legal-reader-controls";
 import { ReaderScrollViewport } from "@/components/legal-reader/legal-reader-controls.pending";
 import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
@@ -50,6 +50,11 @@ import {
   outlineMatchItems,
   rankOutlineMatches,
 } from "@/components/legal-reader/outline-jump-field.logic";
+import { selfAnchoredOutline } from "@/components/legal-reader/reader-outline.logic";
+import {
+  ReaderSectionProvider,
+  ReaderSectionRail,
+} from "@/components/legal-reader/reader-section-provider";
 import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { useRecordOpenedLawDocument } from "@/features/law-search-history/law-search-history-query";
@@ -80,6 +85,8 @@ import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 import { usePublicAudience } from "@/hooks/use-public-audience";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
+import { ReaderContentsSlot } from "@/routes/law/-components/reader-contents-slot";
+import { ReaderTextMenu } from "@/routes/law/-components/reader-text-menu";
 import { statuteVersionRouteParams } from "@/routes/law/-statute-detail.logic";
 import type { PublicStatuteRouteData } from "@/routes/law/-statute-detail.logic";
 
@@ -102,6 +109,48 @@ type OutlineJumpState = {
   query: string;
   /** Which of the ranked matches the field's selection is on. */
   selectedIndex: number;
+};
+
+type StatuteDayPickerProps = Pick<
+  ComponentProps<typeof DatePickerPopover>,
+  "onChange"
+> & {
+  /** The day the reader asked for; without one, the version on screen's. */
+  asOf: string | undefined;
+  statute: PublicStatuteRouteData["statute"];
+};
+
+/** The day the text is read on; the version answering it stands beside. */
+const StatuteDayPicker = ({
+  asOf,
+  onChange,
+  statute,
+}: StatuteDayPickerProps) => {
+  const t = useTranslations();
+  const labelId = useId();
+
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <span
+        className="text-muted-foreground sr-only text-xs xl:not-sr-only xl:shrink-0"
+        id={labelId}
+      >
+        {t("statutes.asOf")}
+      </span>
+      <DatePickerPopover
+        day="personal"
+        labelledBy={labelId}
+        onChange={onChange}
+        placeholderLabel={t("common.today")}
+        value={asOf ?? statute?.versionValidFrom ?? null}
+        variant="toolbar"
+      />
+      {/* Two dates side by side read as one range without a rule between
+          them: the date the reader asked for, then the version that answers
+          it. A phone names the version by this date alone. */}
+      <Separator className="mx-1 h-4 max-md:hidden" orientation="vertical" />
+    </div>
+  );
 };
 
 /**
@@ -249,7 +298,14 @@ const StatuteDocumentBody = ({
   const t = useTranslations();
   return (
     <>
-      {bodyShown && <StatuteReaderBody {...reader} />}
+      {bodyShown && (
+        <>
+          <StatuteReaderBody {...reader} />
+          {/* No notes column stands beside an act, so its section is named
+              in the top row, beside the title. */}
+          <HeaderCurrentSection />
+        </>
+      )}
       <DocumentRestStatus
         failedMessage={t("statutes.restFailed")}
         loadingMessage={t("statutes.restLoading")}
@@ -297,7 +353,6 @@ export const PublicStatuteViewer = ({
   work,
 }: PublicStatuteViewerProps) => {
   const t = useTranslations();
-  const asOfLabelId = useId();
   const outlineLabels = useOutlineRailLabels();
   const routeHash = useRouterState({ select: (state) => state.location.hash });
   const {
@@ -369,6 +424,7 @@ export const PublicStatuteViewer = ({
   const shown = document?.statute ?? null;
   const blocks = preparedReader.blocks;
   const textScale = useReaderTextScale();
+  const sectionOutline = selfAnchoredOutline(outline);
   const outlineMatches = rankOutlineMatches(outline, jump.query, numbering);
   // Clamped where it is read, not where it is set: the list changes under the
   // selection whenever the reader edits the query or moves to another
@@ -443,33 +499,25 @@ export const PublicStatuteViewer = ({
     <StatuteReaderFrame panelRef={panelRef}>
       <ChromeHeaderActions>
         {canPickDate && (versions.length > 1 || asOf !== undefined) && (
-          <div className="flex min-w-0 items-center gap-1">
-            <span
-              className="text-muted-foreground sr-only text-xs xl:not-sr-only xl:shrink-0"
-              id={asOfLabelId}
-            >
-              {t("statutes.asOf")}
-            </span>
-            <DatePickerPopover
-              day="personal"
-              labelledBy={asOfLabelId}
-              onChange={handleAsOfChange}
-              placeholderLabel={t("common.today")}
-              value={asOf ?? statute?.versionValidFrom ?? null}
-              variant="toolbar"
-            />
-            {/* Two dates side by side read as one range without a rule
-                between them: the date the reader asked for, then the
-                version that answers it. */}
-            <Separator className="mx-1 h-4" orientation="vertical" />
-          </div>
+          <StatuteDayPicker
+            asOf={asOf}
+            onChange={handleAsOfChange}
+            statute={statute}
+          />
         )}
         <StatuteVersionMenu
           currentVersionId={statute?.id ?? work.id}
           onCompare={handleCompare}
           onVersionChange={handleVersionChange}
+          phoneName={canPickDate ? "day-picker" : "trigger"}
           versions={versions}
         />
+        {statute !== null && (
+          <>
+            <ReaderContentsSlot />
+            <ReaderTextMenu />
+          </>
+        )}
         <OpenOriginalButton href={sourceHref} />
       </ChromeHeaderActions>
       {comparison.compare !== undefined && shown !== null ? (
@@ -486,11 +534,15 @@ export const PublicStatuteViewer = ({
           versions={versions}
         />
       ) : (
-        <>
+        <ReaderSectionProvider
+          content={contentElement}
+          outline={sectionOutline}
+          viewport={viewportElement}
+        >
           <InspectorFindBar find={find} />
           <StatuteReaderLayout>
             {/* The rail hides itself when a document has no outline to show. */}
-            <OutlineRail
+            <ReaderSectionRail
               topOffset={READER_BREADCRUMB_CLEARANCE}
               ariaLabel={t("statutes.outline")}
               labels={outlineLabels}
@@ -559,17 +611,8 @@ export const PublicStatuteViewer = ({
           conversation. A page with no version in force has no document to
           bind, so it keeps its text alone. */}
             {readerWithChat}
-            {statute !== null && (
-              <LegalReaderControls
-                textScale={textScale}
-                blocks={blocks}
-                content={contentElement}
-                viewport={viewportElement}
-                key={statute.id}
-              />
-            )}
           </StatuteReaderLayout>
-        </>
+        </ReaderSectionProvider>
       )}
     </StatuteReaderFrame>
   );

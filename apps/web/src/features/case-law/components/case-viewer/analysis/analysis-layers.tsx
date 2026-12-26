@@ -52,57 +52,37 @@ const Layer = ({
 };
 
 /**
- * The written layers of an analysis that keep the margin column: the topics,
- * and — when the corpus has been read for it — how later courts have treated
- * the decision. The holding and the abstract open the decision itself, in its
- * top matter, drawn as the court's own headnote is.
+ * The written layer that keeps the margin column: how later courts have
+ * treated the decision, when the corpus has been read for it. The holding,
+ * the abstract and the topics open the decision itself (`AiHeadnotes`).
  *
- * A stored analysis from before these layers existed carries none of them,
- * and then nothing renders: an absent layer is absent, never an empty box.
+ * A stored analysis from before this layer existed carries none, and then
+ * nothing renders: an absent layer is absent, never an empty box.
  */
 export const AnalysisLayers = ({
   analysis,
   citedLater,
 }: AnalysisLayersProps) => {
   const t = useTranslations();
-  const layers = analysisLayersOf(analysis);
-  const { topics } = layers;
   // `none`: no later decision cites this one, so the section is not drawn.
   const significance = citedLater
-    ? significanceStatementOf(layers.significance)
+    ? significanceStatementOf(analysisLayersOf(analysis).significance)
     : null;
 
-  if (significance === null && topics.length === 0) {
+  if (significance === null) {
     return null;
   }
 
   return (
     <div className="border-border/60 border-b pb-3">
-      {topics.length > 0 && (
-        <Layer label={t("caseLaw.analysis.topics")}>
-          <ul className="flex flex-wrap gap-1">
-            {topics.map((topic) => (
-              <li
-                className="bg-muted text-muted-foreground text-3xs rounded-sm px-1.5 py-0.5"
-                key={topic}
-              >
-                {topic}
-              </li>
-            ))}
-          </ul>
-        </Layer>
-      )}
-
-      {significance !== null && (
-        <Layer label={t("caseLaw.analysis.treatment")}>
-          <BidiText
-            className="text-muted-foreground text-xs leading-relaxed"
-            lang={significance.language}
-          >
-            {significance.text}
-          </BidiText>
-        </Layer>
-      )}
+      <Layer label={t("caseLaw.analysis.treatment")}>
+        <BidiText
+          className="text-muted-foreground text-xs leading-relaxed"
+          lang={significance.language}
+        >
+          {significance.text}
+        </BidiText>
+      </Layer>
     </div>
   );
 };

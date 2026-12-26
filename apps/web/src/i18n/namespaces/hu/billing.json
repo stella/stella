@@ -21,6 +21,7 @@
       "approveAll": "{count, plural, one {# bejegyzés jóváhagyása} other {Mind a(z) # bejegyzés jóváhagyása}}",
       "approveSelected": "{count, plural, one {# kijelölt bejegyzés} other {# kijelölt bejegyzés}} jóváhagyása",
       "billedTotal": "Számlázva: {duration}",
+      "choiceLeft": "A kijelölt bejegyzések már nincsenek ebben a listában.",
       "empty": "Ebben az ügyben semmi nem vár jóváhagyásra.",
       "emptyWeek": "Ezen a héten semmi sem vár jóváhagyásra. A beküldött idő itt jelenik meg.",
       "everyone": "Mindenki",
@@ -28,6 +29,7 @@
       "myTime": "Saját idő",
       "pending": "{count, plural, one {# jóváhagyandó bejegyzés} other {# jóváhagyandó bejegyzés}}",
       "refusals": {
+        "changed": "A bejegyzés megváltozott. Nézze meg, és hagyja jóvá újra.",
         "invalidEntry": "Adjon meg leírást, ellenőrizze a munkavégzés dátumát, majd hagyja jóvá a bejegyzést.",
         "notApprover": "Ezt a bejegyzést csak a kijelölt jóváhagyó vagy egy rendszergazda hagyhatja jóvá.",
         "notFound": "Ez a bejegyzés már nem létezik. Frissítse a listát.",
@@ -39,6 +41,7 @@
       "returnComment": "Visszaküldés oka",
       "returnCommentRequired": "Adja meg az időbejegyzés visszaküldésének okát.",
       "returnRefusals": {
+        "changed": "A bejegyzés megváltozott. Nézze meg, és küldje vissza újra.",
         "invalidEntry": "Ellenőrizze a bejegyzés munkavégzési dátumát, majd küldje vissza.",
         "notApprover": "Ezt a bejegyzést csak a kijelölt jóváhagyó vagy egy rendszergazda küldheti vissza.",
         "notFound": "Ez a bejegyzés már nem létezik, ezért nem küldhető vissza. Frissítse a listát.",
@@ -431,15 +434,19 @@
       "title": "Számsorozatok"
     },
     "quickEntry": {
+      "changed": "A bejegyzés megváltozott. Nézze meg, és próbálja újra.",
       "editWindowLimit": "Idő legfeljebb {days, plural, one {# nappal} other {# nappal}} visszamenőleg rögzíthető (legkorábbi dátum: {date}). Korábbi dátum esetén forduljon a rendszergazdához.",
       "entrySaved": "Időbejegyzés mentve",
       "expenseSaved": "Költség mentve",
       "expenseTitle": "Költség hozzáadása",
       "futureDate": "Válassza a mai napot vagy egy korábbi dátumot.",
+      "gone": "Ezt a bejegyzést törölték vagy áthelyezték. A beírt szöveg itt maradt, kimásolhatja.",
       "invalidDate": "Válasszon érvényes munkavégzési dátumot.",
       "lockedThroughLimit": "Az idő zárolva van (utolsó zárolt nap: {date}). Válasszon későbbi dátumot.",
       "minimumUnit": "Az időt a legkisebb elszámolási egységre kerekítjük felfelé.",
       "narrativeRequired": "Az idő mentése előtt adjon meg egy leírást.",
+      "noLongerDraft": "Ez a bejegyzés már nem módosítható. Amit beírt, itt marad, és kimásolható.",
+      "notReadAgain": "A módosított bejegyzést nem sikerült beolvasni. A beírt szöveg itt maradt. Mentse újra.",
       "outsideEditWindow": "Ez a dátum kívül esik a szerkesztési határidőn. Kérje meg a rendszergazdát a módosításra.",
       "periodLocked": "Ez a hónap zárolva van.",
       "positiveDurationRequired": "Adjon meg nullánál nagyobb időtartamot.",
@@ -448,6 +455,9 @@
       "recordedOutsideWindow": "Ez a bejegyzés több mint {days, plural, one {# napos} other {# napos}}, ezért nem módosíthatja, és nem helyezheti át másik napra. Kérje meg erre a rendszergazdát.",
       "saveAndAddExpense": "Mentés és költség hozzáadása",
       "saveAndNew": "Mentés és új bejegyzés",
+      "storedNow": "Időközben módosítva: <bdi>{value}</bdi>",
+      "unopenedItem": "olyan elem, amelyet nem nyithat meg",
+      "useStored": "Átvétel",
       "viewDay": "Nap megtekintése"
     },
     "rates": {

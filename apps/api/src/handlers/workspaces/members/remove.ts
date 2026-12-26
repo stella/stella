@@ -43,6 +43,10 @@ import {
 import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { broadcastSessionEvent, revokeWorkspaceSseAccess } from "@/api/lib/sse";
+import {
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+  lockAssignablePeople,
+} from "@/api/lib/tasks/assignment-membership";
 
 const config = {
   effect: "write",
@@ -302,6 +306,18 @@ export const removeWorkspaceMemberHandler = async function* ({
         return memberNotFound;
       }
 
+      // Before the matter's own memberships, as every assignment write does.
+      const canTakeOver =
+        reassignTo === undefined ||
+        (reassignTo !== userId &&
+          (
+            await lockAssignablePeople({
+              tx,
+              workspaceId,
+              userIds: [reassignTo],
+            })
+          ).has(reassignTo));
+
       const lockedRows = await tx
         .select({
           id: workspaceMembers.id,
@@ -326,15 +342,11 @@ export const removeWorkspaceMemberHandler = async function* ({
         );
       }
 
-      if (
-        reassignTo &&
-        (reassignTo === userId ||
-          !lockedRows.some((row) => row.userId === reassignTo))
-      ) {
+      if (!canTakeOver) {
         return Result.err(
           new HandlerError({
             status: 400,
-            message: "User is not a member of this workspace",
+            message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
           }),
         );
       }

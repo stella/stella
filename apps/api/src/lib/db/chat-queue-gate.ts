@@ -9,6 +9,7 @@ import {
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import { SETTING_USER_ID } from "@/api/db/rls";
 import {
@@ -613,6 +614,8 @@ export type QueuedChatHead = {
   userId: string;
   /** The stored send; `parseQueuedChatSend` reads it. */
   request: unknown;
+  /** The level it was accepted at; null for a row stored without one. */
+  acceptedApprovals: DesktopRunnerApprovalMode | null;
   computerWait: ComputerWait;
 };
 
@@ -658,6 +661,7 @@ const readQueueHeadHoldAndActiveOnTx = async ({
         revision: chatQueuedMessages.revision,
         userId: chatQueuedMessages.userId,
         request: chatQueuedMessages.request,
+        acceptedApprovals: chatQueuedMessages.acceptedApprovals,
         computerWait: computerWaitSql,
       })
       .from(chatQueuedMessages)

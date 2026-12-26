@@ -165,6 +165,27 @@ export const chatTranscriptJsonb = customType<{
 export const timestamptz = (name: string) =>
   timestamp(name, { withTimezone: true });
 
+declare const ROW_VERSION: unique symbol;
+type RowVersion = Date & { readonly [ROW_VERSION]: true };
+
+/**
+ * `updated_at` of a row whose edits name the version they read. Every update
+ * through Drizzle moves it, while the row is locked, to now or to one
+ * millisecond past the stored value: clients compare whole milliseconds, so
+ * two writes never share a version. The brand refuses a value set by hand.
+ */
+export const rowVersion = (table: string, name: string) => {
+  // Named with its table: an upsert also has the proposed row in scope.
+  const stored = sql`${sql.identifier(table)}.${sql.identifier(name)}`;
+  return timestamptz(name)
+    .$type<RowVersion>()
+    .defaultNow()
+    .$onUpdate(
+      () =>
+        sql`greatest(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', ${stored}) + interval '1 millisecond')`,
+    );
+};
+
 export const bytea = customType<{ data: Buffer }>({
   dataType: () => "bytea",
   fromDriver: (value) => {

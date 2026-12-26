@@ -129,6 +129,7 @@ const WEB_LOCAL_RUN_KEYS = {
     retrying: ["chat", "localRun", "notices", "retrying"],
     retryingAttempt: ["chat", "localRun", "notices", "retryingAttempt"],
     signInEnding: ["chat", "localRun", "notices", "signInEnding"],
+    silent: ["chat", "localRun", "notices", "silent"],
     skillsUnavailable: ["chat", "localRun", "notices", "skillsUnavailable"],
   },
   steered: ["chat", "tool", "user_message"],

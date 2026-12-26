@@ -58,13 +58,15 @@ const stored = {
   mine: true,
 };
 
-type Answer = (request: Request) => Response | undefined;
+type Answer = (
+  request: Request,
+) => Promise<Response | undefined> | Response | undefined;
 
 const show = (answer: Answer) => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) =>
       // Reads outside the test stay pending.
-      answer(new Request(input, init)) ??
+      (await answer(new Request(input, init))) ??
       (await new Promise<Response>(() => {})),
     { preconnect: () => undefined },
   );
@@ -224,6 +226,53 @@ test("a notification's comment is found on a later page, brought into view and m
   expect(scrolled.at(0)).toContain("The newest one");
   expect(newest.closest("li")?.getAttribute("aria-current")).toBe("true");
   expect(useInspectorCommandStore.getState().pendingCommentFocus).toBeNull();
+});
+
+test("a page that cannot be read stops the search for a notification's comment until it is retried", async () => {
+  const landing = "019a0000-0000-7000-8000-00000000c0de";
+  spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(
+    () => undefined,
+  );
+  useInspectorCommandStore
+    .getState()
+    .requestCommentFocus({ tabId: TASK, commentId: landing });
+  const pageReads: PromiseWithResolvers<Response>[] = [];
+  show(async ({ method, url }) => {
+    const { pathname, searchParams } = new URL(url);
+    if (method !== "GET" || pathname !== COMMENTS) {
+      return undefined;
+    }
+    if (!searchParams.has("cursor")) {
+      return Response.json({ items: [stored], nextCursor: stored.id });
+    }
+    const read = Promise.withResolvers<Response>();
+    pageReads.push(read);
+    return await read.promise;
+  });
+  await waitFor(() => expect(pageReads).toHaveLength(1));
+  await act(async () => pageReads.at(0)?.resolve(refused()));
+  await screen.findByText(messages.tasks.commentsLoadFailed);
+  expect(pageReads).toHaveLength(1);
+
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.retry }),
+    );
+  });
+  expect(pageReads).toHaveLength(2);
+  await act(async () =>
+    pageReads.at(1)?.resolve(
+      Response.json({
+        items: [
+          { ...stored, id: landing, body: "The newest one", mentions: [] },
+        ],
+        nextCursor: null,
+      }),
+    ),
+  );
+  const newest = await screen.findByText("The newest one");
+  expect(newest.closest("li")?.getAttribute("aria-current")).toBe("true");
+  expect(screen.queryByText(messages.tasks.commentsLoadFailed)).toBeNull();
 });
 
 test("a notification's comment that was deleted ends the search", async () => {

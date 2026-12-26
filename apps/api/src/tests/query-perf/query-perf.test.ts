@@ -71,6 +71,7 @@ import {
   measureQueryPerf,
   metricsFromPlan,
   OVER_BUDGET_REMOVAL_BAND,
+  readScaleViolations,
   scaleViolations,
   scheduledJobBudgetProblems,
   shapeViolations,
@@ -739,7 +740,8 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
             ...growth,
           });
           note(
-            scaleViolations(growth).length > 0
+            scaleViolations({ ...growth, indexSearches: "uncounted" }).length >
+              0
               ? undefined
               : `the revision checks read ${String(growth.size)} and ${String(growth.double)} pages: the scale rule did not refuse them`,
           );
@@ -1029,10 +1031,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                   runs.at(at + 1) ??
                   panic("Missing large writing-job measurement");
                 for (const violation of [
-                  ...scaleViolations({
-                    size: small.readMetrics.sharedBlocks,
-                    double: large.readMetrics.sharedBlocks,
-                  }),
+                  ...readScaleViolations({ size: small, double: large }),
                   ...writeScaleViolations({ size: small, double: large }),
                   ...statementScaleViolations({
                     size: small.statements,
@@ -1101,14 +1100,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
               const double =
                 runs.at(1) ?? panic("missing double backfill measurement");
               for (const violation of [
-                ...scaleViolations({
-                  size: size.readMetrics.sharedBlocks,
-                  double: double.readMetrics.sharedBlocks,
-                  indexSearches: {
-                    size: size.readIndexSearches,
-                    double: double.readIndexSearches,
-                  },
-                }),
+                ...readScaleViolations({ size, double }),
                 ...writeScaleViolations({ size, double }),
                 ...statementScaleViolations({
                   size: size.statements.length,
@@ -1149,14 +1141,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                 note(problem);
               }
               for (const violation of [
-                ...scaleViolations({
-                  size: size.readMetrics.sharedBlocks,
-                  double: double.readMetrics.sharedBlocks,
-                  indexSearches: {
-                    size: size.readIndexSearches,
-                    double: double.readIndexSearches,
-                  },
-                }),
+                ...readScaleViolations({ size, double }),
                 ...writeScaleViolations({ size, double }),
                 ...statementScaleViolations({
                   size: size.statements.length,

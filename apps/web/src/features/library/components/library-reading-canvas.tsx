@@ -1,14 +1,12 @@
 import { type ReactNode, useState } from "react";
 
-import {
-  readerBlockByAnchor,
-  scrollReaderToBlock,
-} from "@stll/decision-reader/reader-landing";
+import { readerBlockByAnchor } from "@stll/decision-reader/reader-landing";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { LegalReaderControls } from "@/components/legal-reader/legal-reader-controls";
 import { ReaderScrollViewport } from "@/components/legal-reader/legal-reader-controls.pending";
+import { showReaderBlock } from "@/components/legal-reader/show-reader-block";
 import type { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 
 import { LibraryReadingPaper } from "./library-reading-paper.pending";
@@ -45,7 +43,7 @@ export const LibraryReadingCanvas = ({
       return undefined;
     }
     target.dataset["readerLanding"] = "";
-    scrollReaderToBlock(target, viewport);
+    showReaderBlock(target, viewport);
     return () => {
       delete target.dataset["readerLanding"];
     };
@@ -58,7 +56,7 @@ export const LibraryReadingCanvas = ({
       `[data-reader-match-index="${String(matchIndex)}"]`,
     );
     if (match) {
-      scrollReaderToBlock(match, viewport);
+      showReaderBlock(match, viewport);
     }
   }, [viewport, content, matchIndex, query]);
 

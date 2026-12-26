@@ -107,6 +107,7 @@ type MentionTarget = Pick<Notification, "entityId" | "entityType"> &
   Partial<
     Pick<Notification, "commentId" | "item" | "muteState" | "unreadEventCount">
   > & {
+    metadata?: Notification["metadata"];
     workspaceId: string;
   };
 
@@ -115,6 +116,7 @@ const showMention = async ({
   entityId,
   entityType,
   item = { status: "available", name: null },
+  metadata = { actorName: "Radek Hovorka" },
   muteState = null,
   unreadEventCount = 1,
   workspaceId,
@@ -122,7 +124,7 @@ const showMention = async ({
   const mention = {
     id: toSafeId<"notification">("019a0000-0000-7000-8000-000000000804"),
     kind: "mention",
-    metadata: { actorName: "Radek Hovorka" },
+    metadata,
     entityType,
     entityId,
     workspaceId: toSafeId<"workspace">(workspaceId),
@@ -325,14 +327,19 @@ describe("an item's row", () => {
     expect(onRead.mock.calls).toEqual([[mention]]);
   });
 
-  test("that cannot be opened any more says so and leads nowhere", async () => {
+  test("that cannot be opened any more says only so and leads nowhere", async () => {
     const { onRead, router } = await showMention({
       ...TASK,
+      commentId: null,
       item: { status: "unavailable" },
+      metadata: {},
     });
     const { pathname } = router.state.location;
-    const row = await screen.findByRole("button", { name: /Radek Hovorka/u });
-    expect(row.textContent).toContain(messages.notifications.cannotOpen);
+    const row = await screen.findByRole("button", {
+      name: new RegExp(messages.notifications.cannotOpen, "u"),
+    });
+    expect(row.textContent).toStartWith(messages.notifications.cannotOpen);
+    expect(row.textContent).not.toContain("mentioned");
     fireEvent.click(row);
     expect(onRead).toHaveBeenCalledTimes(1);
     expect(router.state.location.pathname).toBe(pathname);
