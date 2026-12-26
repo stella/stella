@@ -24,9 +24,9 @@ test("normalization is idempotent", async () => {
 
 Use an explicit stable id matching the literal test title so `bun test -t`
 selects the property. Every run returns a promise: await it or return it from
-the test. This API owns failure
-reporting. Pass raw run parameters to `assertProperty`: it applies
-`propertyConfig` once internally. Do not wrap its parameters in `propertyConfig`.
+the test. This API owns failure reporting. Pass raw run parameters to
+`assertProperty`: it applies `propertyConfig` once internally. Do not wrap its
+parameters in `propertyConfig`.
 `no-raw-property-assert` confines fast-check's `assert` export to this runner.
 
 Every workspace with properties needs a `test:property` script preloading
