@@ -1508,6 +1508,53 @@ test.each([
   },
 );
 
+test("a place the server stored since a first message was refused is shown and sent, not the one it was sent to", async () => {
+  const server = serve({ start: CODEX, holdTurns: true, refusesTurns: true });
+  const client = createClient();
+  const { ui, appRouter } = await openNewChat(client, { showsThread: true });
+  expect(await sendFirstTurn(server, ui)).toMatchObject({
+    forwardedProps: { runTarget: CODEX },
+  });
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+  );
+  await ui.findByRole("textbox");
+  const chatHref = appRouter.state.location.href;
+  await testing.act(async () => {
+    await appRouter.navigate({ href: "/elsewhere" });
+  });
+  await testing.act(async () => server.finishTurns());
+  await ui.findByRole("button", { name: messages.inspector.openChat });
+  expect(readDraftPlace(threadKeyAt(chatHref))?.runTarget).toEqual(CODEX);
+
+  // The member moved the chat on another device.
+  server.exists = true;
+  server.stored = IN_CLOUD;
+  server.refusesTurns = false;
+  await client.invalidateQueries({
+    queryKey: chatThreadOptions({
+      activeOrganizationId: user.activeOrganizationId,
+      key: {
+        scope: "global",
+        threadId: toChatThreadId(chatHref.split("/").at(-1) ?? ""),
+      },
+      context: { allowMissingThread: true },
+    }).queryKey,
+  });
+  await testing.act(async () => {
+    await appRouter.navigate({ href: chatHref });
+  });
+  expect(await ui.findByRole("button", { name: CLOUD_LABEL })).toBeTruthy();
+  expect(ui.queryByRole("button", { name: CODEX_LABEL })).toBeNull();
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
+  await testing.waitFor(() => expect(server.sends).toHaveLength(2));
+  expect(server.sends.at(1)).toMatchObject({
+    forwardedProps: { runTarget: IN_CLOUD },
+  });
+});
+
 test("a refused first message sent again anonymized leaves the computer it was to run on", async () => {
   const server = serve({ start: CODEX, refusesTurns: true });
   const { ui, appRouter } = await openNewChat(createClient(), {
