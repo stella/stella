@@ -3,6 +3,7 @@ import {
   and,
   asc,
   eq,
+  getColumns,
   inArray,
   isNotNull,
   isNull,
@@ -83,6 +84,11 @@ import {
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { readLeading } from "@/api/lib/db/read-bounded";
+import {
+  type TimestampCasToken,
+  timestampCasToken,
+  timestampMatchesCasToken,
+} from "@/api/lib/db/timestamp-cas";
 import { SKILL_PROPOSAL_TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { derivedAiLegislationVersion } from "@/api/lib/legal-search/legislation-redistribution";
@@ -145,6 +151,9 @@ const claimed = (job: Job) =>
       : eq(jobs.proposalId, job.proposalId),
   );
 
+/** A job with the exact time its lease ends, as stored. */
+type LeasedJob = Job & { leaseEnds: TimestampCasToken };
+
 /** Moves the lease of the try `job` was read at; undefined once another has it. */
 const moveLease = async (
   tx: Transaction,
@@ -156,7 +165,10 @@ const moveLease = async (
     .update(jobs)
     .set(next)
     .where(claimed(job))
-    .returning();
+    .returning({
+      ...getColumns(jobs),
+      leaseEnds: timestampCasToken(jobs.runAt),
+    });
   return lease;
 };
 
@@ -233,7 +245,7 @@ const giveBack = async (job: Job, { db, now }: DraftClock) => {
  * the claim keeps its earlier time.
  */
 const waitForComputer = async (
-  job: Job,
+  job: LeasedJob,
   resumesAt: Date | null,
   { db, now }: DraftClock,
 ) => {
@@ -241,8 +253,7 @@ const waitForComputer = async (
     const until = sql`least(coalesce(${jobs.waitsUntil}, ${now().toISOString()}::timestamptz), ${resumesAt?.toISOString() ?? null}::timestamptz)`;
     await moveLease(tx, job, {
       attempts: job.attempts - 1,
-      // oxlint-disable-next-line no-truncated-timestamp-comparison/no-date-under-timestamp-cast -- the claim wrote this time from a Date, so the column holds the same milliseconds
-      runAt: sql`CASE WHEN ${jobs.runAt} = ${job.runAt.toISOString()}::timestamptz THEN ${until} ELSE ${jobs.runAt} END`,
+      runAt: sql`CASE WHEN ${timestampMatchesCasToken(jobs.runAt, job.leaseEnds)} THEN ${until} ELSE ${jobs.runAt} END`,
     });
   });
 };
@@ -877,7 +888,7 @@ const readOwnKey = async (
       .limit(1)
   ).length > 0;
 
-const draft = async (job: Job, options: DraftOptions) => {
+const draft = async (job: LeasedJob, options: DraftOptions) => {
   const {
     db,
     generate,
