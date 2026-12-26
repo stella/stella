@@ -14,7 +14,6 @@ import {
 import { encryptAIConfig } from "@/api/lib/ai-config-crypto";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
-import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 import { processSkillLawChange } from "@/api/lib/scheduler/tasks/skill-law-watch";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import {
@@ -79,15 +78,12 @@ export const LAW_REVISION = {
   summary: "Lhůta",
 };
 
-/** What a law draft is recorded as; its own file admits the action. */
-const RECORDED_ACTION = "skills.suggest-improvements" satisfies ActionKind;
-
 /** What a draft's model request comes to when the cloud answers it. */
 export const answeredInCloud = (object: unknown) => ({
   object,
   execution: {
     target: "cloud",
-    actionKind: RECORDED_ACTION,
+    actionKind: "skills.suggest-improvements",
     model: "test-model",
     fallbackReason: "no_acting_member",
   } as const satisfies AIExecutionRecord,
