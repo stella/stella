@@ -316,12 +316,12 @@ describe("setting the status of a task someone is accountable for", () => {
   test("where work needs no owner, anyone closes it and moves it freely", async () => {
     const taskId = await seedWork("unassigned");
 
-    for (const [status, state] of [
-      ["done", "completed"],
-      ["cancelled", "cancelled"],
-      ["done", "completed"],
+    for (const [status, state, audit] of [
+      ["done", "completed", AUDIT_ACTION.UPDATE],
+      ["cancelled", "cancelled", AUDIT_ACTION.CANCEL],
+      ["done", "completed", AUDIT_ACTION.UPDATE],
     ] as const) {
-      const { result } = await changeTask({
+      const { result, workAudits } = await changeTask({
         taskId,
         by: "colleague",
         status,
@@ -331,7 +331,14 @@ describe("setting the status of a task someone is accountable for", () => {
       const after = await read(taskId);
       expect(after.task?.status).toBe(status);
       expect(after.work?.status).toBe(state);
+      expect(workAudits).toEqual([audit]);
     }
+    const { events } = await read(taskId);
+    expect(events.map(({ type }) => type).toSorted()).toEqual([
+      "cancelled",
+      "completed",
+      "completed",
+    ]);
   });
 });
 
@@ -421,9 +428,20 @@ describe("changing the due date of a task with a hard deadline", () => {
       workingTargetDate: "2026-08-20",
       hardDeadlineDate: "2026-08-20",
     });
-    expect(new Set(after.events.map(({ type }) => type))).toEqual(
-      new Set(["working_target_changed", "hard_deadline_changed"]),
-    );
+    const move = {
+      type: "date_changed",
+      previousDate: "2026-08-10",
+      nextDate: "2026-08-20",
+    } as const;
+    expect(after.events).toHaveLength(2);
+    expect(
+      Object.fromEntries(
+        after.events.map(({ details, type }) => [type, details]),
+      ),
+    ).toEqual({
+      hard_deadline_changed: { ...move, field: "hard_deadline_date" },
+      working_target_changed: { ...move, field: "working_target_date" },
+    });
     expect(await read(neighbourId)).toEqual(neighbour);
   });
 });
