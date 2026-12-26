@@ -1454,6 +1454,117 @@ describe("harness holder over its socket", () => {
     },
   );
 
+  /** The pid each fake harness started as, in order. */
+  const harnessPids = (holder: Place) =>
+    holder
+      .startups()
+      .map((startup) => v.parse(v.object({ pid: v.number() }), startup).pid);
+  const isAlive = (pid: number) =>
+    Result.isOk(Result.try(() => process.kill(pid, 0)));
+  const backgroundCounts = (client: Client, runId: string) =>
+    client.messages.flatMap((message) =>
+      message.type === "background.tasks" && message.runId === runId
+        ? [message.count]
+        : [],
+    );
+  const backgroundEnded = async (client: Client, runId: string) =>
+    await client.waitFor(
+      (
+        message,
+      ): message is Extract<SidecarMessage, { type: "background.tasks" }> =>
+        message.type === "background.tasks" &&
+        message.runId === runId &&
+        message.count === 0,
+    );
+
+  /**
+   * The holder handled everything sent so far: it answers in order, and a
+   * run that left no work is answered at once.
+   */
+  const answered = async (client: Client) => {
+    const none = crypto.randomUUID();
+    client.send({ type: "background.stop", runId: none });
+    await backgroundEnded(client, none);
+  };
+
+  test.each([
+    {
+      harness: "Codex",
+      start: (client: Client, at: Place) =>
+        runStart(client, at, "background_terminal"),
+      stopped: { cleaned: ["call-serve"] },
+    },
+    {
+      harness: "Claude Code",
+      start: (client: Client, at: Place) =>
+        claudeRunStart(client, at, "background_command_waits"),
+      stopped: { stoppedTask: "task-serve" },
+    },
+  ])(
+    "a stop of a run's background work ends it and its $harness process, and says 0 only once both are gone",
+    async ({ start, stopped }) => {
+      const holder = await spawnHolder();
+      const { client } = await desktop(holder);
+      const runId = start(client, holder);
+      await client.waitFor(is("run.finished", runId));
+      const [pid = panic("The fake harness logged no pid")] =
+        harnessPids(holder);
+      expect(isAlive(pid)).toBe(true);
+      // Pressed twice: the second asks for what the first already does.
+      client.send({ type: "background.stop", runId });
+      client.send({ type: "background.stop", runId });
+      await backgroundEnded(client, runId);
+      expect(isAlive(pid)).toBe(false);
+      expect(fakeEntries(holder.fakeLog)).toContainEqual(stopped);
+      // Asked once more, nothing is left: the count says so again.
+      client.send({ type: "background.stop", runId });
+      await answered(client);
+      expect(backgroundCounts(client, runId)).toEqual([1, 0, 0]);
+    },
+  );
+
+  test("a run started while the chat's background work is being stopped waits for it and starts its own process", async () => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const first = runStart(client, holder, "background_terminal");
+    await client.waitFor(is("run.finished", first));
+    client.send({ type: "background.stop", runId: first });
+    const second = runStart(client, holder, "stella_tools");
+    expect(await client.waitFor(is("run.finished", second))).toMatchObject({
+      outcome: "completed",
+    });
+    expect(backgroundCounts(client, first)).toEqual([1, 0]);
+    const entries = fakeEntries(holder.fakeLog);
+    const startups = entries.flatMap((entry, index) =>
+      "startup" in entry ? [index] : [],
+    );
+    expect(startups).toHaveLength(2);
+    expect(entries.findIndex((entry) => "cleaned" in entry)).toBeLessThan(
+      startups[1] ?? -1,
+    );
+  });
+
+  test("a stop that names a run whose process the chat's next run took, or another chat's run, stops neither", async () => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const first = runStart(client, holder, "background_terminal_next_waits");
+    await client.waitFor(is("run.finished", first));
+    await answered(client);
+    expect(backgroundCounts(client, first)).toEqual([1]);
+    const second = runStart(client, holder, "background_terminal_next_waits", {
+      session: { type: "resume", sessionId: FAKE_THREAD_ID },
+    });
+    client.send({ type: "background.stop", runId: first });
+    await answered(client);
+    expect(backgroundCounts(client, first)).toEqual([1, 0, 0]);
+    expect(
+      fakeEntries(holder.fakeLog).filter((entry) => "cleaned" in entry),
+    ).toEqual([]);
+    expect(holder.startups()).toHaveLength(1);
+    client.send({ type: "run.interrupt", runId: second });
+    await client.waitFor(is("run.finished", second));
+  });
+
   test("a stop after the turn completed keeps nothing running", async () => {
     const holder = await spawnHolder();
     const { client } = await desktop(holder);

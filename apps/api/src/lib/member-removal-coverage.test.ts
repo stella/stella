@@ -212,6 +212,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "desktop_runners.linked_folders",
   // Background task counts keyed by run id.
   "desktop_runners.background_tasks",
+  // When a stop of that work was asked for, keyed by run id.
+  "desktop_runners.background_stops",
   "desktop_time_entry_batches.result",
   "desktop_edit_sessions.checkpoint_scan_warnings",
   "document_citations.decision_identifier",

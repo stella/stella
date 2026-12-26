@@ -3012,6 +3012,12 @@
       }
     },
     {
+      "id": "POST /v1/chat/threads/:threadId/background-tasks/stop",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/chat/threads/:threadId/browser-downloads",
       "reason": {
         "type": "awaits-write-harness"

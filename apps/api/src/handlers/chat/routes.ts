@@ -70,6 +70,7 @@ import getThreads from "@/api/handlers/chat/threads/list";
 import updateChatThreadPinState from "@/api/handlers/chat/threads/pin-state/update";
 import updateChatThreadReadState from "@/api/handlers/chat/threads/read-state/update";
 import renameThread from "@/api/handlers/chat/threads/rename";
+import stopBackgroundTasks from "@/api/handlers/chat/threads/stop-background-tasks";
 import updateThread from "@/api/handlers/chat/threads/update";
 import readChatToolGrantCoverage from "@/api/handlers/chat/tool-grants/coverage";
 import createChatToolGrant from "@/api/handlers/chat/tool-grants/create";
@@ -178,6 +179,7 @@ export const chatRoute = routes(
       POST: undoLocalFiles,
     },
     "/threads/:threadId/background-tasks": { GET: readBackgroundTasks },
+    "/threads/:threadId/background-tasks/stop": { POST: stopBackgroundTasks },
     "/threads/:threadId/queue": {
       GET: readChatQueue,
       POST: enqueueChatMessage,

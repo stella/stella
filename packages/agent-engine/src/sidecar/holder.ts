@@ -415,6 +415,7 @@ export class Holder {
       case "run.token":
       case "folder.restore":
       case "folder.diff":
+      case "background.stop":
         this.host.handle(message);
         return;
       default:
