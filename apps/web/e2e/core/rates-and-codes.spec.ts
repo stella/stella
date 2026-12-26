@@ -12,6 +12,7 @@ import {
   expectAmount,
   setUpBilling,
 } from "../helpers/billing";
+import { matterActions } from "../helpers/matter-page";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
@@ -184,12 +185,13 @@ test(
       currency: BILLING_CURRENCY,
     });
 
-    const openTimesheet = async (button: string) => {
+    const openTimesheet = async (action: string) => {
       await page.goto(`/workspaces/${matter.id}/timesheets`, {
         waitUntil: "commit",
       });
+      await matterActions(page).click(ready);
       await page
-        .getByRole("button", { name: button, exact: true })
+        .getByRole("menuitem", { name: action, exact: true })
         .click(ready);
     };
     await openTimesheet("Manage codes");

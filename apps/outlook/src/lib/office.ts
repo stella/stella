@@ -291,6 +291,26 @@ export const getStoredMessageCapability = (
   };
 };
 
+/**
+ * How a draft was started (`getComposeTypeAsync`, Mailbox 1.10), in
+ * Outlook's own word: `newMail`, `reply` or `forward`. Null where this host
+ * does not say.
+ */
+export const readComposeType = async (item: OfficeItem): Promise<unknown> => {
+  const getComposeType = featureMethod({
+    feature: "composeType",
+    method: item.getComposeTypeAsync,
+    office: getOfficeRuntime(),
+  });
+  if (getComposeType.status === "unavailable") {
+    return null;
+  }
+  const value = await fromOfficeAsync<unknown>((callback) =>
+    getComposeType.method.call(item, callback),
+  );
+  return isRecord(value) ? value["composeType"] : null;
+};
+
 export const attachmentCapabilityError = (
   capability: OutlookFeatureUnavailable,
 ): OutlookError =>

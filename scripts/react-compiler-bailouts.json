@@ -173,12 +173,6 @@
     "memos": 2,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet-day.tsx::PersonalTimesheetDay": {
-    "memos": 1,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.tsx::FilesystemView": {
     "memos": 18,
     "reasons": ["Use of incompatible library"]

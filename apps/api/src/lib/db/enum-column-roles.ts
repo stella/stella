@@ -203,6 +203,9 @@ export const ENUM_COLUMN_ROLES = {
     outcome: ATTRIBUTE,
     reason: ATTRIBUTE,
   },
+  case_law_reread_items: {
+    prior_clear_reason: ATTRIBUTE,
+  },
   case_law_research_answers: {
     failure_reason: ATTRIBUTE,
   },
@@ -409,6 +412,9 @@ export const ENUM_COLUMN_ROLES = {
   },
   desktop_runner_events: {
     type: ATTRIBUTE,
+  },
+  desktop_runner_document_calls: {
+    decline_reason: ATTRIBUTE,
   },
   desktop_runner_folder_restores: {
     reason: ATTRIBUTE,
@@ -627,6 +633,9 @@ export const ENUM_COLUMN_ROLES = {
   comment_mentions: {
     entity_feature_gate: ATTRIBUTE,
   },
+  document_comment_mentions: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   comments: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -737,6 +746,7 @@ export const ENUM_COLUMN_ROLES = {
     run_kind: ATTRIBUTE,
   },
   notifications: {
+    entity_feature_gate: ATTRIBUTE,
     entity_type: ATTRIBUTE,
     kind: ATTRIBUTE,
   },

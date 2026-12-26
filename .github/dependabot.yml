@@ -1,5 +1,12 @@
 version: 2
 
+registries:
+  # AndroidX is published here only. Dependabot reads Maven Central unless told
+  # of another repository, and the module manifests name none.
+  google-maven:
+    type: maven-repository
+    url: "https://dl.google.com/dl/android/maven2/"
+
 updates:
   # Ruff and ty share a uv lock. Bootstrap uv itself with pip.
   - package-ecosystem: "uv"
@@ -242,6 +249,49 @@ updates:
           - "tower-*"
         update-types:
           - "major"
+    labels:
+      - "📦 dependencies"
+    commit-message:
+      prefix: "chore"
+    reviewers:
+      - "jan-kubica"
+
+  # Every directory holding a tracked Android module build.gradle, sorted;
+  # the dependabot config test fails when a module manifest is added or
+  # removed without this list.
+  - package-ecosystem: "gradle"
+    registries:
+      - google-maven
+    directories:
+      - "/apps/mobile/modules/device-privacy/android"
+      - "/apps/mobile/modules/document-files/android"
+      - "/apps/mobile/modules/document-scanner/android"
+      - "/apps/mobile/modules/keyboard-dictation/android"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+      timezone: "Europe/Prague"
+    # Match minimumReleaseAge (5 days) in bunfig.toml
+    cooldown:
+      default-days: 5
+    groups:
+      # Keep both explicit androidx.core:core-ktx pins aligned in update PRs.
+      androidx-core-ktx:
+        patterns:
+          - "androidx.core:core-ktx"
+        update-types:
+          - "major"
+          - "minor"
+          - "patch"
+      minor-and-patch:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "androidx.core:core-ktx"
+        update-types:
+          - "minor"
+          - "patch"
     labels:
       - "📦 dependencies"
     commit-message:

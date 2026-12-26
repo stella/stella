@@ -42,15 +42,25 @@ export const withChecked = (
   return choiceOf(versions);
 };
 
-/** After the person's own action went through for these entries. */
+/**
+ * After the person's own action went through for these versions. The same entry
+ * in another version is another decision, and stays chosen.
+ */
 export const withoutSettled = (
   choice: ReviewChoice,
-  settled: readonly string[],
+  settled: readonly TimeEntryReviewTarget[],
 ): ReviewChoice =>
   choice.type === "all"
     ? choice
     : choiceOf(
-        new Map([...choice.versions].filter(([id]) => !settled.includes(id))),
+        new Map(
+          [...choice.versions].filter(
+            ([id, version]) =>
+              !settled.some(
+                (entry) => entry.id === id && entry.updatedAt === version,
+              ),
+          ),
+        ),
       );
 
 export const isChosen = (

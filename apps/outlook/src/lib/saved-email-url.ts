@@ -11,6 +11,16 @@ type BuildSavedEmailUrlOptions = {
   workspaceId: string;
 };
 
+const matterPath = (workspaceId: string): string =>
+  `/workspaces/${encodeURIComponent(workspaceId)}`;
+
+/** The matter's own page. */
+export const buildMatterUrl = ({
+  baseUrl,
+  workspaceId,
+}: Pick<BuildSavedEmailUrlOptions, "baseUrl" | "workspaceId">): string =>
+  new URL(matterPath(workspaceId), baseUrl).toString();
+
 /** The filed email's document view, or the matter when the field is unknown. */
 export const buildSavedEmailUrl = ({
   baseUrl,
@@ -18,12 +28,11 @@ export const buildSavedEmailUrl = ({
   fieldId,
   workspaceId,
 }: BuildSavedEmailUrlOptions): string => {
-  const matterPath = `/workspaces/${encodeURIComponent(workspaceId)}`;
   if (fieldId === null) {
-    return new URL(matterPath, baseUrl).toString();
+    return buildMatterUrl({ baseUrl, workspaceId });
   }
   const url = new URL(
-    `${matterPath}/${DEFAULT_WORKSPACE_VIEW_ID}/document`,
+    `${matterPath(workspaceId)}/${DEFAULT_WORKSPACE_VIEW_ID}/document`,
     baseUrl,
   );
   url.searchParams.set("entity", entityId);

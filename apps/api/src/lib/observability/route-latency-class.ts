@@ -772,6 +772,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/chat/threads/:threadId/turns/:turnId/steer": "crud",
   "POST /v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer":
     "crud",
+  "POST /v1/chat/threads/:threadId/document-calls/:callId/answer": "crud",
+  "POST /v1/chat/threads/:threadId/document-calls/:callId/claim": "crud",
   "POST /v1/chat/tool-grants": "crud",
   "POST /v1/chat/browser-site-grants": "crud",
   "POST /v1/chat/workspaces/:workspaceId/file-thread": "crud",
@@ -827,6 +829,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/entities/:workspaceId/bilingual": "crud",
   "POST /v1/entities/:workspaceId/check-stamp": "crud",
   "POST /v1/entities/:workspaceId/clip": "crud",
+  "POST /v1/entities/:workspaceId/comment-mentions": "crud",
   "POST /v1/entities/:workspaceId/copy-to-workspace": "crud",
   "POST /v1/entities/:workspaceId/create-from-legal-source": "crud",
   "POST /v1/entities/:workspaceId/desktop-edit-handoffs": "crud",

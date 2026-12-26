@@ -14,6 +14,7 @@ import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   commentMentions,
+  comments,
   entities,
   entityVersions,
   flowDefinitions,
@@ -683,6 +684,7 @@ test("a colleague named in a task comment is told later, once, unless they were 
         userId: notifications.userId,
         kind: notifications.kind,
         key: notifications.idempotencyKey,
+        commentId: notifications.commentId,
       })
       .from(notifications)
       .where(eq(notifications.entityId, taskId));
@@ -703,7 +705,12 @@ test("a colleague named in a task comment is told later, once, unless they were 
   await runDue();
 
   const once = [
-    { userId: ids.userA2, kind: "mention" as const, key: `mention:${kept}` },
+    {
+      userId: ids.userA2,
+      kind: "mention" as const,
+      key: `mention:${kept}`,
+      commentId: kept,
+    },
   ];
   expect(await told()).toEqual(once);
   expect(await recorded()).toEqual([]);
@@ -768,6 +775,7 @@ test("the people on a task are told of a comment later, once", async () => {
         userId: notifications.userId,
         kind: notifications.kind,
         key: notifications.idempotencyKey,
+        commentId: notifications.commentId,
       })
       .from(notifications)
       .where(eq(notifications.entityId, taskId));
@@ -786,6 +794,7 @@ test("the people on a task are told of a comment later, once", async () => {
       userId: ids.userA2,
       kind: "comment" as const,
       key: `comment:${answer.id}`,
+      commentId: toSafeId<"comment">(answer.id),
     },
   ];
   expect(await told()).toEqual(once);
@@ -794,6 +803,23 @@ test("the people on a task are told of a comment later, once", async () => {
   await testDb.insert(owedWork).values(rows);
   await runDue();
   expect(await told()).toEqual(once);
+
+  // News of a comment goes with it; what names no comment stays.
+  await testDb.insert(notifications).values({
+    id: createSafeId<"notification">(),
+    userId: ids.userA2,
+    organizationId: ids.orgA,
+    kind: "task_assigned",
+    metadata: { actorName: "Alice" },
+    entityType: "task",
+    entityId: taskId,
+    workspaceId: ids.wsA1,
+    idempotencyKey: `assigned:${taskId}`,
+  });
+  await testDb
+    .delete(comments)
+    .where(eq(comments.id, toSafeId<"comment">(answer.id)));
+  expect((await told()).map(({ kind }) => kind)).toEqual(["task_assigned"]);
   return undefined;
 });
 

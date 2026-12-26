@@ -395,6 +395,7 @@ check the concepts above and the names below for one that already says
 it, and add it here in the same change that adds it to `packages/ui`.
 
 - `AccordionContent`, `AccordionPanel`, `AccordionTrigger` `size`: `compact`, `default`, `sm`
+- `AccordionTrigger` `align`: `center`, `start`
 - `AccordionTrigger` `variant`: `default`, `muted`
 - `ActionRow` `density`: `compact`, `default`
 - `ActionRowButton` `variant`: `muted`, `outline`
@@ -460,6 +461,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `InputGroupAddon` `align`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `InputGroupTextarea`, `Textarea` `appearance`: `composer`, `default`
 - `InputGroupTextarea`, `Textarea` `fieldSizing`: `content`, `fixed`
+- `InputOTPGroup` `size`: `default`, `field`
 - `InspectorDock` `mount`: `content`, `shell-end`
 - `InspectorEntityTab` `inactiveIcon`: `dim`, `legible`
 - `KanbanCardShell` `actionsVisibility`: `always`, `hover`

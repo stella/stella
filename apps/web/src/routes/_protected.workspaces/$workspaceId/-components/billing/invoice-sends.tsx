@@ -637,7 +637,7 @@ const InvoiceSendRow = ({
             variant="outline"
           >
             <SendIcon className="size-3.5" />
-            {t("sendAgain")}
+            {rootT("common.sendAgain")}
           </InvoiceActionButton>
         ) : null}
       </div>

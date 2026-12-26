@@ -93,6 +93,16 @@ export default {
           "Hands the member's answer to what the open run of their running chat turn asked, through the control.",
       },
       {
+        path: "apps/api/src/handlers/chat/document-calls/claim.ts",
+        reason:
+          "Gives a page of the member the change their run asked for in the open document, through the control.",
+      },
+      {
+        path: "apps/api/src/handlers/chat/document-calls/answer.ts",
+        reason:
+          "Stores what the page's editor returned for that change and wakes the run's waiting call, through the control.",
+      },
+      {
         path: "apps/api/src/handlers/chat/local-folder-approval.ts",
         reason:
           "Records the member's OK for turns to work in a folder linked on one of their computers.",

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  linkedDestinationsReady,
   previewMatters,
   runMatterImport,
   suggestMatterMapping,
@@ -185,4 +186,54 @@ test("a later explicit reference takes precedence over an unnumbered row with th
       (record) => record.status,
     ),
   ).toEqual(["duplicate", "ready"]);
+});
+
+test("every ZIP destination must be ready or already confirmed, including recovered runs", () => {
+  const rows = [["One"], ["Unknown", "", "missing"], ["One"]];
+  const sourceIds = ["one", "two", "three"];
+  const options = { ...base, rows, sourceIds };
+  const preview = previewMatters(options);
+  const links = [{ matterId: "one" }];
+  expect(linkedDestinationsReady(preview, links)).toBe(true);
+  for (const matterId of ["two", "three", "absent"]) {
+    expect(linkedDestinationsReady(preview, [...links, { matterId }])).toBe(
+      false,
+    );
+  }
+  const recovered = previewMatters({
+    ...options,
+    imported: new Map([["one", "created-id"]]),
+    held: new Set(["two"]),
+  });
+  expect(linkedDestinationsReady(recovered, links)).toBe(true);
+  expect(
+    linkedDestinationsReady(recovered, [...links, { matterId: "two" }]),
+  ).toBe(false);
+  expect(
+    linkedDestinationsReady(previewMatters({ ...options, capacity: 0 }), links),
+  ).toBe(false);
+});
+
+test("a refused destination after confirmation prevents a linked handoff", async () => {
+  const preview = previewMatters({
+    ...base,
+    rows: [["One"], ["Two"]],
+    sourceIds: ["first", "second"],
+  });
+  const result = await runMatterImport({
+    preview,
+    create: async ({ name }) =>
+      name === "One"
+        ? { id: "workspace" }
+        : await Promise.reject(new TypeError("Refused")),
+    classifyFailure: () => "stop",
+    onProgress: () => {},
+  });
+  expect(
+    linkedDestinationsReady(result, [
+      { matterId: "first" },
+      { matterId: "second" },
+    ]),
+  ).toBe(false);
+  expect(linkedDestinationsReady(result, [{ matterId: "first" }])).toBe(true);
 });

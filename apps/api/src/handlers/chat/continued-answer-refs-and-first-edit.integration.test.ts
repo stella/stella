@@ -13,6 +13,7 @@ import {
   firstRunOf,
   says,
 } from "@/api/tests/helpers/continued-answer-matters";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -80,7 +81,7 @@ describe("an edit of a thread's first message", () => {
               parts: [{ type: "text", content: "What is a lease?" }],
               role: "user",
             },
-            runId: Bun.randomUUIDv7(),
+            runId: webChatRunId(),
             threadId,
           }),
         ),

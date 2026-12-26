@@ -123,6 +123,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
+import type { ProcessSupplementResult } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import { writeOrderedDocumentHold } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import {
   planPublicationUnit,
@@ -1761,11 +1762,19 @@ const writeInOrder = async (
     return panic("writeInOrder needs a row to write");
   }
   const processed = await write(first);
-  return processed.isErr() ||
-    processed.value.status === PROCESS_DECISION_STATUS.RETRYABLE ||
-    rest.length === 0
-    ? processed
-    : await writeInOrder(rest, write);
+  if (processed.isErr()) {
+    return processed;
+  }
+  const outcome = processed.value;
+  switch (outcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return rest.length === 0 ? processed : await writeInOrder(rest, write);
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return processed;
+    default:
+      outcome satisfies never;
+      return panic("Unhandled decision write status");
+  }
 };
 
 type IngestItemOptions = {
@@ -2158,6 +2167,115 @@ const retireExcludedListing = async ({
   }
 };
 
+const decisionParkReason = (
+  outcome: Awaited<ReturnType<typeof processDecision>> extends infer R
+    ? R extends { status: "ok"; value: infer V }
+      ? V
+      : never
+    : never,
+): string | null => {
+  switch (outcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return null;
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return `retryable:${outcome.reason}`;
+    default:
+      outcome satisfies never;
+      return panic("Unhandled decision write status");
+  }
+};
+
+const supplementParkReason = (
+  outcome: ProcessSupplementResult,
+): string | null => {
+  switch (outcome.status) {
+    case PROCESS_DECISION_STATUS.COMPLETE:
+      return null;
+    case PROCESS_DECISION_STATUS.RETRYABLE:
+      return `retryable:${outcome.reason}`;
+    case PROCESS_DECISION_STATUS.IDENTITY_CONFLICT:
+      return outcome.retired === true
+        ? "identity-conflict:retired"
+        : `identity-conflict:${outcome.sourceDocumentId}`;
+    default:
+      outcome satisfies never;
+      return panic("Unhandled supplement placement status");
+  }
+};
+
+const placeBuiltSupplement = async (
+  options: IngestItemOptions,
+  supplement: Extract<
+    Awaited<ReturnType<SourceReconciliation["buildDecision"]>>,
+    { type: "built-supplement" }
+  >["supplement"],
+  park: (reason: string) => Promise<void>,
+): Promise<void> => {
+  const {
+    item,
+    lease,
+    now,
+    reconciliation,
+    reparseStoredRaw,
+    scopedDb,
+    resolveSourceContract,
+    sourceId,
+    summary,
+    turn,
+  } = options;
+  summary.built += 1;
+  if (reparseStoredRaw === undefined) {
+    panic(
+      `Adapter ${options.adapterKey} lists supplements but cannot rebuild the judgments they join`,
+    );
+  }
+  turn.enter("decision-write", turn.databaseWindowMs);
+  const placed = await processSupplement(
+    {
+      supplement,
+      sourceId,
+      scopedDb: lease.fencedDb,
+      observedAt: now,
+      nextObservationOrder: reconciliationObservationOrder({
+        lease,
+        sourceId,
+        turn,
+      }),
+      reparseStoredRaw,
+    },
+    resolveSourceContract,
+  );
+  if (placed.isErr()) {
+    await failListedItem(options, placed.error);
+    return;
+  }
+  const parkReason = supplementParkReason(placed.value);
+  if (parkReason !== null) {
+    await park(parkReason);
+    return;
+  }
+  // A judgment can be unreadable and return COMPLETE without writing
+  // the standalone row. Keep such an item on the retry schedule.
+  const heldAfter = await selectHeldIdentityKeys(
+    scopedDb,
+    heldListingIdentityOptions({
+      items: [item],
+      sourceId,
+      reconciliation,
+    }),
+  );
+  if (!heldAfter.has(item.identityKey)) {
+    await park("supplement-still-unheld");
+    return;
+  }
+  summary.written += 1;
+  await beforeReconciliationMark(lease, turn);
+  await resolveReconciliationItem(
+    lease.fencedDb,
+    resolutionOf({ sourceId, lease, item }),
+  );
+};
+
 /** Build and store one listed item, parking publisher and pipeline failures. */
 const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
   const {
@@ -2166,7 +2284,6 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
     now,
     buildDecision,
     reconciliation,
-    reparseStoredRaw,
     scopedDb,
     resolveSourceContract,
     slice,
@@ -2276,8 +2393,9 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
           await failListedItem(options, processed.error);
           return;
         }
-        if (processed.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-          await park(`retryable:${processed.value.reason}`);
+        const decisionPark = decisionParkReason(processed.value);
+        if (decisionPark !== null) {
+          await park(decisionPark);
           return;
         }
         if (
@@ -2306,56 +2424,7 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
         return;
       }
       case "built-supplement": {
-        summary.built += 1;
-        if (reparseStoredRaw === undefined) {
-          panic(
-            `Adapter ${options.adapterKey} lists supplements but cannot rebuild the judgments they join`,
-          );
-        }
-        turn.enter("decision-write", turn.databaseWindowMs);
-        const placed = await processSupplement(
-          {
-            supplement: built.supplement,
-            sourceId,
-            scopedDb: lease.fencedDb,
-            observedAt: now,
-            nextObservationOrder: reconciliationObservationOrder({
-              lease,
-              sourceId,
-              turn,
-            }),
-            reparseStoredRaw,
-          },
-          resolveSourceContract,
-        );
-        if (placed.isErr()) {
-          await failListedItem(options, placed.error);
-          return;
-        }
-        if (placed.value.status === PROCESS_DECISION_STATUS.RETRYABLE) {
-          await park(`retryable:${placed.value.reason}`);
-          return;
-        }
-        // A judgment can be unreadable and return COMPLETE without writing
-        // the standalone row. Keep such an item on the retry schedule.
-        const heldAfter = await selectHeldIdentityKeys(
-          scopedDb,
-          heldListingIdentityOptions({
-            items: [item],
-            sourceId,
-            reconciliation,
-          }),
-        );
-        if (!heldAfter.has(item.identityKey)) {
-          await park("supplement-still-unheld");
-          return;
-        }
-        summary.written += 1;
-        await beforeReconciliationMark(lease, turn);
-        await resolveReconciliationItem(
-          lease.fencedDb,
-          resolutionOf({ sourceId, lease, item }),
-        );
+        await placeBuiltSupplement(options, built.supplement, park);
         return;
       }
       default: {

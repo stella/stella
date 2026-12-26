@@ -149,18 +149,18 @@ impl RecordingPieces {
       Box::new(Cursor::new(recording.bytes)),
       MediaSourceStreamOptions::default(),
     );
-    let source = SymphoniaSource::new(stream, extension.as_deref()).map_err(|error| {
-      refused(match error {
-        recording::DecodeError::Unsupported => refusal::UNSUPPORTED,
-        recording::DecodeError::Unreadable | recording::DecodeError::Io(_) => {
-          refusal::UNREADABLE
-        }
-      })
-    })?;
-    if source
-      .duration_ms()
-      .is_some_and(|duration| duration > recording::MAX_RECORDING_MS + DURATION_TOLERANCE_MS)
-    {
+    let source =
+      SymphoniaSource::new(stream, extension.as_deref()).map_err(|error| {
+        refused(match error {
+          recording::DecodeError::Unsupported => refusal::UNSUPPORTED,
+          recording::DecodeError::Unreadable | recording::DecodeError::Io(_) => {
+            refusal::UNREADABLE
+          }
+        })
+      })?;
+    if source.duration_ms().is_some_and(|duration| {
+      duration > recording::MAX_RECORDING_MS + DURATION_TOLERANCE_MS
+    }) {
       return Err(refused(refusal::TOO_LONG));
     }
     let rate = source.sample_rate();
@@ -190,7 +190,8 @@ impl RecordingPieces {
 
   /// The next piece, or `undefined` once the recording ends. Throws
   /// `unreadable` or `too_long` as the decoder finds out.
-  pub fn next(&mut self) -> Result<Option<RecordingPiece>, JsError> {
+  #[wasm_bindgen(js_name = next)]
+  pub fn next_piece(&mut self) -> Result<Option<RecordingPiece>, JsError> {
     loop {
       if let Some(piece) = self.ready.pop_front() {
         return Ok(Some(self.hand_on(piece)));
@@ -210,10 +211,11 @@ impl RecordingPieces {
         return Err(refused(refusal::TOO_LONG));
       }
       self.ready.extend(cutter.push(&self.block));
-      if !more {
-        if let Some(cutter) = self.cutter.take() {
-          self.ready.extend(cutter.finish());
-        }
+      if more {
+        continue;
+      }
+      if let Some(cutter) = self.cutter.take() {
+        self.ready.extend(cutter.finish());
       }
     }
   }
@@ -229,7 +231,8 @@ impl RecordingPieces {
       self.previous_trailing_ms + u64::from(piece.leading_quiet_ms)
     };
     self.previous_trailing_ms = u64::from(piece.trailing_quiet_ms);
-    let samples = recording::resample(&piece.samples, self.rate, recording::PIECE_SAMPLE_RATE);
+    let samples =
+      recording::resample(&piece.samples, self.rate, recording::PIECE_SAMPLE_RATE);
     RecordingPiece {
       index: piece.index,
       start_ms,
@@ -287,11 +290,12 @@ mod tests {
   fn pieces_of(bytes: Vec<u8>) -> Vec<RecordingPiece> {
     let mut recording = RecordingBytes::new(bytes.len());
     assert!(recording.write(0, &bytes));
-    let Ok(mut pieces) = RecordingPieces::open(recording, Some("wav".to_owned())) else {
+    let Ok(mut pieces) = RecordingPieces::open(recording, Some("wav".to_owned()))
+    else {
       panic!("a WAV recording opens");
     };
     let mut out = Vec::new();
-    while let Ok(Some(piece)) = pieces.next() {
+    while let Ok(Some(piece)) = pieces.next_piece() {
       out.push(piece);
     }
     out
@@ -305,10 +309,22 @@ mod tests {
       assert_eq!(piece.index, index);
       assert!(piece.end_ms - piece.start_ms <= 55_000);
       assert_eq!(&piece.wav[..4], b"RIFF");
-      assert_eq!(u32::from_le_bytes([piece.wav[24], piece.wav[25], piece.wav[26], piece.wav[27]]), 16_000);
+      assert_eq!(
+        u32::from_le_bytes([
+          piece.wav[24],
+          piece.wav[25],
+          piece.wav[26],
+          piece.wav[27]
+        ]),
+        16_000
+      );
     }
     assert_eq!(pieces[0].start_ms, 0);
-    assert!(pieces.windows(2).all(|pair| pair[0].end_ms == pair[1].start_ms));
+    assert!(
+      pieces
+        .windows(2)
+        .all(|pair| pair[0].end_ms == pair[1].start_ms)
+    );
     let last = pieces.last().map_or(0, |piece| piece.end_ms);
     assert!((119_900..=120_000).contains(&last));
   }

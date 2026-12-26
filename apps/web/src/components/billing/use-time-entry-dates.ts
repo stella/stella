@@ -132,7 +132,9 @@ export const useTimeEntryDates = ({
     earliestDate: floor?.earliestDate,
     /** What limits past days; null when nothing known does. */
     limitNote: floor === null ? null : explain(floor.reason),
-    /** Why the stored entry is closed to every edit; null when it is open. */
+    /** What closes the stored entry to every change; null when it is open. */
+    storedRefusal,
+    /** The same in words, for the form that edits it. */
     editRefusal,
     /** Why the entry cannot be saved on the day; null when it can. */
     refusalOf: (dateWorked: string) => {

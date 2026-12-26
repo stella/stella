@@ -92,6 +92,7 @@ const history = (
       fieldId: string;
       fileName?: string;
       mimeType?: string;
+      propertyId?: string;
       unscannedContent?: UnscannedContentReason[];
     } | null;
   }[],
@@ -290,6 +291,47 @@ describe("reading a document's file", () => {
       "/v1/entities/matter-1/entity/entity-1/versions",
       "/v1/files/matter-1/url/field-1?purpose=display",
     ]);
+  });
+
+  test("opens the file that was named, and the main one once that is gone", async () => {
+    const open = async (kept: boolean) => {
+      const { fetch, calls } = server((path) => {
+        if (path.endsWith("?filePropertyId=p%2F2")) {
+          return Response.json(
+            history("version-2", [
+              {
+                id: "version-2",
+                versionNumber: 2,
+                file: kept ? { fieldId: "other", propertyId: "p/2" } : null,
+              },
+              { id: "version-1", file: { fieldId: "old", propertyId: "p/2" } },
+            ]),
+          );
+        }
+        return path.endsWith("/versions")
+          ? Response.json(
+              history("version-2", [
+                { id: "version-2", file: { fieldId: "main" } },
+              ]),
+            )
+          : Response.json(delivered("application/pdf"));
+      });
+      const opened = await readDocumentFile({
+        fetch,
+        source: sourceFor(fetch),
+        workspaceId: "matter-1",
+        entityId: "entity-1",
+        propertyId: "p/2",
+      });
+      expect(opened.isOk()).toBe(true);
+      return calls.at(-1);
+    };
+    expect(await open(true)).toBe(
+      "/v1/files/matter-1/url/other?purpose=display",
+    );
+    expect(await open(false)).toBe(
+      "/v1/files/matter-1/url/main?purpose=display",
+    );
   });
 
   test("names the content the upload scan could not read", async () => {

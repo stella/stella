@@ -80,6 +80,8 @@ type InvoiceExportMenuProps = {
   workspaceId: string;
   /** Export just this invoice; omit to export every issued invoice. */
   invoiceId?: string;
+  /** `quiet` stands among a toolbar's other quiet actions. */
+  emphasis?: "default" | "quiet";
 };
 
 /** Downloads issued invoices as a spreadsheet or an accounting import file. */
@@ -87,6 +89,7 @@ export const InvoiceExportMenu = ({
   grant,
   workspaceId,
   invoiceId,
+  emphasis = "default",
 }: InvoiceExportMenuProps) => {
   const t = useTranslations();
   const [monthlyOpen, setMonthlyOpen] = useState(false);
@@ -123,10 +126,11 @@ export const InvoiceExportMenu = ({
           render={
             <InvoiceActionButton
               aria-busy={exportFile.isPending}
+              aria-label={t("clauses.export")}
               disabled={exportFile.isPending}
               disabledReason={t("common.preparing")}
               size="sm"
-              variant="outline"
+              variant={emphasis === "quiet" ? "ghost" : "outline"}
             />
           }
         >
@@ -135,7 +139,10 @@ export const InvoiceExportMenu = ({
           ) : (
             <DownloadIcon className="size-3.5" />
           )}
-          {t("clauses.export")}
+          {/* In a toolbar with no room for it, the icon stands for the name. */}
+          <span className="@max-4xl/collection-toolbar:hidden">
+            {t("clauses.export")}
+          </span>
         </MenuTrigger>
         <MenuPopup className="min-w-64">
           {invoiceId === undefined && (

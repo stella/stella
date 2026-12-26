@@ -41,6 +41,7 @@ const drainTask = createOwedWorkTask({
   task_assigned: defineOwedWork("task_assigned", done),
   task_comment_mention: defineOwedWork("task_comment_mention", done),
   task_comment: defineOwedWork("task_comment", done),
+  document_comment_mention: defineOwedWork("document_comment_mention", done),
 });
 
 type OwedRows = {

@@ -303,6 +303,11 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       excluded: true,
       scope: "memory_write",
     },
+    suggest_changes: {
+      command: ["document", "suggest-changes"],
+      excluded: true,
+      scope: "documents_write",
+    },
 
     search_across_matters: {
       command: ["search", "matters"],

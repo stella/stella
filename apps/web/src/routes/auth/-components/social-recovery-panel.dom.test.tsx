@@ -42,13 +42,14 @@ afterAll(async () => {
 const defaultHint = { method: "microsoft", provider: "google" } as const;
 const SecondFactor = () => {
   const t = useTranslations();
-  return <div>{t("auth.twoFactor.title")}</div>;
+  return <div>{t("settings.account.enterOtp")}</div>;
 };
 
 const mount = async (
   locale = "en",
   hint: ComponentProps<typeof SocialRecoveryPanel>["hint"] = defaultHint,
   error = "account_not_linked",
+  linkProvider?: ComponentProps<typeof SocialRecoveryPanel>["linkProvider"],
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -61,6 +62,7 @@ const mount = async (
     component: () => (
       <SocialRecoveryPanel
         error={error}
+        linkProvider={linkProvider}
         redirectTo="/chat"
         signedIn={false}
         hint={hint}
@@ -122,7 +124,7 @@ const submitProof = async (ui: ReturnType<typeof render>) => {
   fireEvent.click(
     ui.getByRole("button", { name: messages.auth.continueWithEmail }),
   );
-  await waitFor(() => expect(ui.getByText(/We sent a code/u)).toBeDefined());
+  await waitFor(() => expect(ui.getByText(/Code sent to/u)).toBeDefined());
   expect(ui.getByText(messages.auth.professionalUseStatement)).toBeDefined();
   fireEvent.change(ui.getByRole("textbox"), { target: { value: EMAIL_CODE } });
 };
@@ -252,7 +254,7 @@ test("a second factor must complete before connecting can be offered", async () 
   const { ui, appRouter } = await mount();
   await submitProof(ui);
   await waitFor(() =>
-    expect(ui.getByText(messages.auth.twoFactor.title)).toBeDefined(),
+    expect(ui.getByText(messages.settings.account.enterOtp)).toBeDefined(),
   );
   expect(appRouter.state.location.search).toMatchObject({
     linkProvider: "google",
@@ -290,6 +292,24 @@ test("an invalid code never offers connecting or confirms a reset", async () => 
   );
   expect(ui.queryByRole("button", { name: "Connect Google" })).toBeNull();
   expect(calls.some(({ body }) => body["confirmReset"])).toBe(false);
+});
+
+test("a sign-in that starts again still offers the connection its address names", async () => {
+  const calls = fakeAuth(() =>
+    Response.json({ token: "session", user: { emailVerified: true } }),
+  );
+  const { ui } = await mount(
+    "en",
+    { method: null, provider: null },
+    "account_not_linked",
+    "google",
+  );
+  expect(ui.queryByRole("button", { name: "Connect Google" })).toBeNull();
+  await submitProof(ui);
+  await waitFor(() =>
+    expect(ui.getByRole("button", { name: "Connect Google" })).toBeDefined(),
+  );
+  expect(calls.some(({ path }) => path.endsWith("/link-social"))).toBe(false);
 });
 
 test("a missing method hint shows the generic email proof step", async () => {
