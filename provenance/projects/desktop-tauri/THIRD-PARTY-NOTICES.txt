@@ -17,7 +17,7 @@ Project: desktop-tauri
 - alloc-stdlib 0.3.0 — BSD-3-Clause
 - alsa 0.11.0 — Apache-2.0/MIT
 - alsa-sys 0.4.0 — MIT
-- ammonia 4.2.6 — Apache-2.0 OR MIT
+- ammonia 4.2.7 — Apache-2.0 OR MIT
 - android_system_properties 0.1.7 — Apache-2.0 OR MIT
 - anyhow 1.0.105 — Apache-2.0 OR MIT
 - apple-native-keyring-store 1.0.3 — Apache-2.0 OR MIT
@@ -345,6 +345,7 @@ Project: desktop-tauri
 - objc2-ui-kit 0.3.2 — Apache-2.0 OR MIT OR Zlib
 - objc2-uniform-type-identifiers 0.3.2 — Apache-2.0 OR MIT OR Zlib
 - objc2-user-notifications 0.3.2 — Apache-2.0 OR MIT OR Zlib
+- objc2-vision 0.3.2 — Apache-2.0 OR MIT OR Zlib
 - objc2-web-kit 0.3.2 — Apache-2.0 OR MIT OR Zlib
 - object 0.40.0 — Apache-2.0 OR MIT
 - once_cell 1.21.4 — Apache-2.0 OR MIT
