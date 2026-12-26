@@ -1,7 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
-import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -29,9 +28,28 @@ const decision = {
   languageAlternates: [],
   slug: "22-cdo-2653-2012",
 };
-const latest = { country: "CZE", courts: [{ decisions: [decision] }] };
+const latest = {
+  country: "CZE",
+  courts: [
+    { court: decision.court, tierLabel: "supreme", decisions: [decision] },
+  ],
+};
 const shelf = { country: "CZE", recentlyInForce: [], enteringIntoForce: [] };
 const listing = { items: [decision], nextCursor: null };
+
+const selectedCountry = async (
+  validator:
+    typeof home.options.validateSearch | typeof cases.options.validateSearch,
+) => {
+  if (!validator || !("~standard" in validator)) {
+    return panic("The public route must validate its search parameters");
+  }
+  const parsed = await validator["~standard"].validate({ country: "cze" });
+  if (parsed.issues) {
+    return panic("The route rejected a supported country");
+  }
+  return parsed.value;
+};
 
 const isHook = (
   value: unknown,
@@ -75,10 +93,7 @@ const serve = () =>
 test("the public home loads decisions and legislation into the selected country's cache", async () => {
   const reads = serve();
   try {
-    const search = v.parse(
-      home.options.validateSearch ?? panic("Missing home search"),
-      { country: "cze" },
-    );
+    const search = await selectedCountry(home.options.validateSearch);
     const loaderData = await invoke(home.options.loader, {
       cause: "enter",
       context: { queryClient: client },
@@ -95,9 +110,9 @@ test("the public home loads decisions and legislation into the selected country'
         },
       ],
     });
-    expect(client.getQueryData(latestDecisionsOptions("CZE").queryKey)).toEqual(
-      latest,
-    );
+    expect(
+      client.getQueryData(latestDecisionsOptions("CZE").queryKey),
+    ).toMatchObject(latest);
     expect(
       client.getQueryData(legislationShelfOptions("CZE").queryKey),
     ).toEqual(shelf);
@@ -109,10 +124,7 @@ test("the public home loads decisions and legislation into the selected country'
 test("the public case list serves the first page from the selected country", async () => {
   const reads = serve();
   try {
-    const deps = v.parse(
-      cases.options.validateSearch ?? panic("Missing case search"),
-      { country: "cze" },
-    );
+    const deps = await selectedCountry(cases.options.validateSearch);
     expect(
       await invoke(cases.options.loader, {
         cause: "enter",

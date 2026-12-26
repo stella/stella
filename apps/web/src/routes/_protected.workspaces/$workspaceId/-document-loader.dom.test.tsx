@@ -194,17 +194,10 @@ for (const documentOpen of [true, false]) {
       viewId: "00000000-0000-4000-8000-000000000002",
     };
     const views = viewsOptions(workspaceId).queryKey;
-    const query = spyOn(queryClient, "query").mockImplementation(
-      async ({ queryKey }) => {
-        if (partialMatchKey(queryKey, views)) {
-          return [{ id: viewParams.viewId, layout: { type: "overview" } }];
-        }
-        if (partialMatchKey(queryKey, roleOptions.queryKey)) {
-          return "owner";
-        }
-        return { status: "active", features: { timeBilling: true } };
-      },
-    );
+    const query = spyOn(queryClient, "query").mockResolvedValue({
+      status: "active",
+      features: { timeBilling: true },
+    });
     try {
       const documentMatch = {
         routeId: "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -221,10 +214,19 @@ for (const documentOpen of [true, false]) {
         params: viewParams,
       };
       await invokeRouteHook(workspaceRoute.options.loader, args);
+      query.mockResolvedValueOnce([
+        { id: viewParams.viewId, layout: { type: "overview" } },
+      ]);
+      if (!documentOpen) {
+        query.mockResolvedValueOnce("owner");
+      }
       await invokeRouteHook(viewRoute.options.loader, args);
       const keys = query.mock.calls.map(([options]) => options.queryKey);
       const key = overviewOptions({ workspaceId, organizationId }).queryKey;
       expect(keys).toContainEqual(views);
+      expect(
+        keys.some((read) => partialMatchKey(read, roleOptions.queryKey)),
+      ).toBe(!documentOpen);
       expect(
         keys.some((read) =>
           partialMatchKey(read, timeEntriesKeys.all(workspaceId)),
