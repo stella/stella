@@ -22,6 +22,7 @@ import { BullMqWorker, createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { requeueDeterministicJob } from "@/api/lib/bullmq-requeue";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { connectionErrorFields } from "@/api/lib/errors/utils";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
@@ -74,17 +75,27 @@ type RingDueLawSuggestionsOptions = {
   db: SchedulerDb;
   now: Date;
   ring?: typeof ringLawSuggestion;
+  /** Organizations this watch rings at most. */
+  page?: number;
 };
 
-/** What one watch's rings came to, and how many reached the queue. */
-type RingDueLawSuggestionsResult =
-  | { outcome: "rung"; rung: number }
-  | { outcome: "waiting_for_queue_access"; rung: number; error: unknown };
+/**
+ * What one watch's rings came to, and how many reached the queue. `beyondPage`
+ * says whether organizations past this watch's page had a due draft too.
+ */
+type RingDueLawSuggestionsResult = {
+  rung: number;
+  beyondPage: "none" | "left_to_next_watch";
+} & (
+  { outcome: "rung" } | { outcome: "waiting_for_queue_access"; error: unknown }
+);
 
 /**
  * Rings the oldest due draft of each organization that may start one, and
  * says how many. An organization's next draft is rung only once a worker took
  * this one, so however many it has, one of them waits in the queue at a time.
+ * Organizations past the page are left to the next watches: a draft a worker
+ * took is no longer due, so the ones that waited behind it move up.
  * A queue the store's access list refuses is refused for every draft, so the
  * first refusal ends the rings; the drafts stay due for the next watch. Any
  * other error ends them too and is returned.
@@ -93,25 +104,32 @@ export const ringDueLawSuggestions = async ({
   db,
   now,
   ring = ringLawSuggestion,
+  page = RING_PAGE,
 }: RingDueLawSuggestionsOptions): Promise<
   Result<RingDueLawSuggestionsResult, unknown>
 > => {
   const due = await withAggregateTransaction(db, async (tx) => {
     await dropUnwantedDrafts(tx, "all");
-    return await tx
-      .select({
-        signalId:
-          sql`(array_agg(${jobs.signalId} ORDER BY ${jobs.runAt}, ${jobs.signalId}))[1]`.mapWith(
-            jobs.signalId,
-          ),
-      })
-      .from(jobs)
-      .where(startableDraft(tx, now))
-      .groupBy(jobs.organizationId)
-      .orderBy(asc(min(jobs.runAt)), asc(jobs.organizationId))
-      .limit(RING_PAGE);
+    return await readCapped(
+      tx
+        .select({
+          signalId:
+            sql`(array_agg(${jobs.signalId} ORDER BY ${jobs.runAt}, ${jobs.signalId}))[1]`.mapWith(
+              jobs.signalId,
+            ),
+        })
+        .from(jobs)
+        .where(startableDraft(tx, now))
+        .groupBy(jobs.organizationId)
+        .orderBy(asc(min(jobs.runAt)), asc(jobs.organizationId)),
+      page,
+    );
   });
-  for (const [rung, { signalId }] of due.entries()) {
+  const { rows, beyondPage } =
+    due.type === "partial"
+      ? { rows: due.shown, beyondPage: "left_to_next_watch" as const }
+      : { rows: due.rows, beyondPage: "none" as const };
+  for (const [rung, { signalId }] of rows.entries()) {
     const sent = await Result.tryPromise({
       try: async () => await ring(signalId),
       catch: (error) => error,
@@ -125,10 +143,11 @@ export const ringDueLawSuggestions = async ({
     return Result.ok({
       outcome: "waiting_for_queue_access",
       rung,
+      beyondPage,
       error: sent.error,
     });
   }
-  return Result.ok({ outcome: "rung", rung: due.length });
+  return Result.ok({ outcome: "rung", rung: rows.length, beyondPage });
 };
 
 /**

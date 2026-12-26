@@ -94,6 +94,7 @@ export const ringWaitingLawDrafts = async (
   logger.info("scheduler.skill_law_drafts_rung", {
     outcome: result.outcome,
     rung: result.rung,
+    beyondPage: result.beyondPage,
   });
   if (result.outcome === "waiting_for_queue_access") {
     if (

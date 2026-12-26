@@ -293,6 +293,31 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       },
     );
 
+    test("a watch says when organizations past its page still wait", async () => {
+      await withWaiting(async ({ db }) => {
+        const other = await seedWaiting(db, 1);
+        try {
+          const watch = async (page?: number) =>
+            (
+              await ringDueLawSuggestions({
+                db,
+                now: new Date(DRAFT_START),
+                ring: async () => await Promise.resolve(),
+                ...(page === undefined ? {} : { page }),
+              })
+            ).unwrap();
+          expect(await watch(1)).toEqual({
+            outcome: "rung",
+            rung: 1,
+            beyondPage: "left_to_next_watch",
+          });
+          expect(await watch()).toMatchObject({ beyondPage: "none" });
+        } finally {
+          await other.cleanup();
+        }
+      });
+    });
+
     test("each watch rings one draft of every organization, however many one has", async () => {
       await withGatedTestClients(
         process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),

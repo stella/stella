@@ -129,8 +129,11 @@ export const measureSkillLawWatchHistory = async (
             now: dueAt.claimedAtDate(),
             ring: async () => await Promise.resolve(),
           });
-          const { rung } = rings.unwrap();
-          if (rung !== RUNG_ORGANIZATIONS) {
+          const { beyondPage, rung } = rings.unwrap();
+          if (
+            rung !== RUNG_ORGANIZATIONS ||
+            beyondPage !== "left_to_next_watch"
+          ) {
             panic("Expected one full page of waiting organizations", { rung });
           }
         },
