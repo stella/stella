@@ -429,6 +429,7 @@ const inPublishChain = (workflow: unknown, job: Record<string, unknown>) =>
 const MOBILE_INSTALL_COUNTS = new Map([
   [".github/workflows/mobile-fingerprint-check.yml#fingerprint", 2],
   [".github/workflows/mobile-fingerprint-check.yml#fingerprint-macos", 1],
+  [".github/workflows/mobile-fingerprint-check.yml#release-build", 1],
   [".github/workflows/mobile-share-journey.yml#share", 1],
 ]);
 const MOBILE_INSTALL =

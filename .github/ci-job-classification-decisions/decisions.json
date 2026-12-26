@@ -483,6 +483,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/mobile-fingerprint-check.yml/release-build": {
+    "kind": "ordinary",
+    "qualifier": "Read-only unsigned device build on the standard GitHub-hosted xcode-27 runner for public repositories. No release credentials, publication or deployment."
+  },
   "candidate:.github/workflows/mobile-release-plan.yml/release-preview": {
     "kind": "priority",
     "qualifier": "Starts the preview TestFlight build or signed update on main after a merge; dispatch only, no secrets."
