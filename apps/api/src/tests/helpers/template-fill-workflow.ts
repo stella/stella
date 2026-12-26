@@ -141,6 +141,7 @@ export const noticeDelivery = (
       undecidedConditions: [],
       unrestoredFields: [],
     },
+    ranOn: null,
   },
   readContents: readNotice,
   expectedContents,
