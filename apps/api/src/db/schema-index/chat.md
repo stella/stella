@@ -136,7 +136,7 @@ chat_turns.interruption_reason       text                null              chat.
 chat_turns.settled_at                timestamptz         null              chat.ts:877
 chat_turns.cancel_requested_at       timestamptz         null              chat.ts:879  The first stop request; the execution owner settles on it.
 chat_turns.run_id                    text                null              chat.ts:884  The client-minted id of the turn's latest run, bound when the run starts and kept once the turn settles.
-chat_turns.ordinal                   integer             null              chat.ts:895  The turn's position in its thread by acceptance: unique in the thread, larger for a later turn, never given out twice.
+chat_turns.ordinal                   integer             not null          chat.ts:895  The turn's position in its thread by acceptance: unique in the thread, larger for a later turn, never given out twice.
 chat_turns.created_at                timestamptz         default,not null  chat.ts:896
 chat_turns.updated_at                timestamptz         default,not null  chat.ts:897
 ```

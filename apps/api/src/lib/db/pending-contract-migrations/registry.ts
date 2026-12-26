@@ -25,13 +25,8 @@ export type PendingContractMigration = {
 
 export const PENDING_CONTRACT_MIGRATIONS_DIR = import.meta.dir;
 
-export const PENDING_CONTRACT_MIGRATIONS = [
-  {
-    name: "20261114200100_chat_turn_ordinals_contract",
-    expiresAt: "2026-11-28",
-    relations: ["chat_turns"],
-  },
-] as const satisfies readonly PendingContractMigration[];
+export const PENDING_CONTRACT_MIGRATIONS: readonly PendingContractMigration[] =
+  [];
 
 export const pendingContractSqlPath = (
   migration: PendingContractMigration,
