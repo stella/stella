@@ -64,7 +64,7 @@ export const WebSearchSources = ({ parts }: WebSearchSourcesProps) => {
               icon={ChevronRightIcon}
             />
             <GlobeIcon className="text-muted-foreground size-3.5 shrink-0" />
-            <span className="text-muted-foreground text-2xs font-medium tracking-wide uppercase">
+            <span className="text-muted-foreground text-2xs font-medium">
               {t("chat.webSearch.answer")}
             </span>
           </span>

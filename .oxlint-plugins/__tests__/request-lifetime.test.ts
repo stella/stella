@@ -18,11 +18,19 @@ describe.serial("request-lifetime confine-request-reads", () => {
     const source = await Bun.file(
       path.join(REPOSITORY_ROOT, "apps/api/src/handlers/chat/send-message.ts"),
     ).text();
-    // The fixture must reach the rule: the handler reads its request and
-    // hands the probe on.
-    expect(source).toContain("request.signal.aborted");
-    expect(source).toContain("isClientConnectionAborted,");
     expect(await lint(source)).toEqual([]);
+    // The rule reaches the handler: both the read of the request and the
+    // probe handed on are reported once they lose the probe's name.
+    const readElsewhere = source.replace(
+      "const isClientConnectionAborted = () =>",
+      "const aborted = () =>",
+    );
+    const handedOnRenamed = source.replaceAll(
+      /^( {12,})isClientConnectionAborted,$/gmu,
+      "$1probe: isClientConnectionAborted,",
+    );
+    expect(await lint(readElsewhere)).not.toEqual([]);
+    expect(await lint(handedOnRenamed)).not.toEqual([]);
   });
 
   test("reports a run callback that asks the request after the send returns", async () => {

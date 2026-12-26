@@ -1,0 +1,5 @@
+{
+  "metric": "no-source-text-assertion-suppressions",
+  "delta": 34,
+  "reason": "The rule now covers every line of the repository. These 34 older checks still read a source file: each says on the line above which run of the code has to replace it."
+}

@@ -127,16 +127,26 @@ type ReadDayEntriesOptions = {
   memberRole?: AuthorizedMemberRole;
 };
 
+type FixtureDesktopAccountOptions = {
+  request: Request;
+  /** The member's role; a plain member by default. */
+  memberRole?: AuthorizedMemberRole | undefined;
+  /** The connections the account works on; the fixture's own by default. */
+  db?: GatedTestDb;
+};
+
 /**
- * Reads the fixture member's entries through the endpoint, with a fixture
- * device credential as its only collaborator; policy and SQL stay real. The
- * caller grants the activity timeline to the fixture's organization.
+ * A member of the fixture's organization signed in on a desktop, with time
+ * entries switched on. The device credential is the only stand-in.
  */
-export const readFixtureDayEntries = async (
-  fixture: DesktopDayEntriesFixture,
-  { date, memberRole = sessionMemberRole("member") }: ReadDayEntriesOptions,
+export const fixtureDesktopAccount = async (
+  fixture: Pick<DesktopDayEntriesFixture, "db" | "organizationId" | "userId">,
+  {
+    request,
+    memberRole = sessionMemberRole("member"),
+    db = fixture.db,
+  }: FixtureDesktopAccountOptions,
 ) => {
-  const request = new Request(`https://example.test${ROUTE}?date=${date}`);
   const device = await createDesktopDeviceSigner();
   const credential = "desktop-day-entries";
   const consumedProof = await claimFixtureDeviceProof({
@@ -145,7 +155,7 @@ export const readFixtureDayEntries = async (
     keyId: credential,
     credential,
   });
-  const account = {
+  return {
     featureAccessSnapshot: buildFeatureAccessSnapshot({
       organizationId: fixture.organizationId,
       userId: fixture.userId,
@@ -171,12 +181,25 @@ export const readFixtureDayEntries = async (
     userId: fixture.userId,
     keyId: credential,
     memberRole,
-    scopedDb: createMembershipScopedDb(markRlsDatabase(fixture.db), {
+    scopedDb: createMembershipScopedDb(markRlsDatabase(db), {
       organizationId: fixture.organizationId,
       userId: fixture.userId,
       serverValidatedWorkspaceIds: [],
     }),
   };
+};
+
+/**
+ * Reads the fixture member's entries through the endpoint, with a fixture
+ * device credential as its only collaborator; policy and SQL stay real. The
+ * caller grants the activity timeline to the fixture's organization.
+ */
+export const readFixtureDayEntries = async (
+  fixture: DesktopDayEntriesFixture,
+  { date, memberRole }: ReadDayEntriesOptions,
+) => {
+  const request = new Request(`https://example.test${ROUTE}?date=${date}`);
+  const account = await fixtureDesktopAccount(fixture, { request, memberRole });
   const endpoint = createDesktopDayEntriesEndpoint(
     async () => await Promise.resolve(Result.ok(account)),
   );
