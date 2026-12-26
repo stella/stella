@@ -19,10 +19,8 @@ import {
   CHAT_QUEUE_HOLD_REASON,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
-import {
-  DESKTOP_RUNNER_APPROVAL_MODES,
-  type DesktopRunnerApprovalMode,
-} from "@stll/api-contract/desktop-runner-stored";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner-stored";
 
 import { CHAT_TURNS_ORG_RUN_ID_UIDX } from "@/api/db/online-unique-indexes";
 import { resultTx } from "@/api/db/safe-db";
@@ -72,7 +70,13 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import type { ReleasedChatTurn } from "@/api/lib/chat/chat-turn-handover-doorbell";
+import { readLocalRunApprovalCeilingOnTx } from "@/api/lib/chat/local-run-approval-ceiling";
 import { closeChatRunLogOnTx } from "@/api/lib/chat/run-log";
+import {
+  chatRunTargetOf,
+  type ContinuedTurn,
+  turnRunLevel,
+} from "@/api/lib/chat/run-target";
 import {
   ACTIVE_CHAT_TURN_STATUSES,
   CHAT_TURN_TIMING_ACTIVE_STATUSES,
@@ -218,8 +222,9 @@ export type ChatTurnAcceptance = {
   userId: SafeId<"user">;
   userMessageId: SafeId<"chatMessage">;
   workspaceId: SafeId<"workspace"> | null;
-  /** The level the turn was placed at; left out, no page takes it as known. */
-  placedApprovals?: DesktopRunnerApprovalMode | undefined;
+  /** Where the turn runs, at the level stored with it; left out, no page takes
+   *  the level as known. */
+  runTarget?: ChatRunTarget | undefined;
 };
 
 export type ChatTurnExecution = {
@@ -311,7 +316,7 @@ const nextChatTurnRunLeaseExpiry = () =>
 
 export const createChatTurnAcceptance = ({
   organizationId,
-  placedApprovals,
+  runTarget,
   source,
   threadId,
   userId,
@@ -319,7 +324,7 @@ export const createChatTurnAcceptance = ({
   workspaceId,
 }: Omit<ChatTurnAcceptance, "id">): ChatTurnAcceptance => ({
   id: createSafeId<"chatTurn">(),
-  placedApprovals,
+  runTarget,
   source,
   organizationId,
   threadId,
@@ -910,7 +915,7 @@ export const insertChatTurnAcceptanceOnTx = async ({
       id: acceptance.id,
       leaseExpiresAt: nextChatTurnLeaseExpiry(),
       organizationId: acceptance.organizationId,
-      placedApprovals: acceptance.placedApprovals,
+      placedApprovals: acceptance.runTarget?.approvals,
       status: "accepted",
       threadId: acceptance.threadId,
       userId: acceptance.userId,
@@ -1321,19 +1326,33 @@ export const readChatTurnView = async ({
     return row === undefined ? null : chatTurnViewOf(chatTurnStateFromRow(row));
   });
 
-export type ChatTurnExecutionClaim = {
-  acceptedTurnId: SafeId<"chatTurn"> | null;
+type ChatTurnClaimOptions = {
   continuationInteraction?:
     { toolCallId: string; type: ChatTurnInteractionType } | undefined;
   incomingMessageId: SafeId<"chatMessage">;
   incomingMessageRole: ChatMessageRole;
   organizationId: SafeId<"organization">;
-  /** The level the claiming send was placed at. */
-  placedApprovals?: DesktopRunnerApprovalMode | undefined;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
 };
+
+export type ChatTurnExecutionClaim = ChatTurnClaimOptions &
+  (
+    | {
+        /** The turn this transaction accepted, at the level it stored. */
+        acceptedTurnId: SafeId<"chatTurn">;
+        runTarget?: undefined;
+      }
+    | {
+        acceptedTurnId: null;
+        /** Where the claiming send prepared the turn to run. */
+        runTarget: ChatRunTarget;
+      }
+  );
+
+/** Why a claim took no turn. Null: no turn of the message waits for one. */
+type UnclaimedChatTurn = "thread-gone" | "level-changed" | null;
 
 type ClaimChatTurnForExecutionProps = ChatTurnExecutionClaim & {
   safeDb: SafeDb;
@@ -1381,6 +1400,117 @@ const claimActiveTiming = (
   }
 };
 
+type IsTurnLevelCurrentOnTxOptions = {
+  /** The stored turn that goes on; null for a new one. */
+  continued: ContinuedTurn | null;
+  organizationId: SafeId<"organization">;
+  runTarget: ChatRunTarget;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+};
+
+/**
+ * Whether a turn prepared for `runTarget` may still run at its level
+ * (`turnRunLevel`). Under the thread lock: its chat or the organization's limit
+ * may have been lowered since the send was prepared.
+ */
+export const isTurnLevelCurrentOnTx = async ({
+  continued,
+  organizationId,
+  runTarget,
+  threadId,
+  tx,
+}: IsTurnLevelCurrentOnTxOptions): Promise<boolean> => {
+  const isWithin = async (
+    turn: Parameters<typeof turnRunLevel>[0]["turn"],
+  ): Promise<boolean> => {
+    const level = await turnRunLevel<never>({
+      readApprovalCeiling: async () =>
+        Result.ok(await readLocalRunApprovalCeilingOnTx(tx, organizationId)),
+      target: runTarget,
+      turn,
+    });
+    return level.isOk() && level.value === runTarget.approvals;
+  };
+  if (continued === null) {
+    return await isWithin({ type: "new" });
+  }
+  const thread = await tx.query.chatThreads.findFirst({
+    where: { id: { eq: threadId } },
+    columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
+  });
+  return (
+    thread !== undefined &&
+    (await isWithin({
+      type: "continued",
+      turn: continued,
+      chat: chatRunTargetOf(thread),
+    }))
+  );
+};
+
+type AwaitingTurnOnTxOptions = {
+  answered: { toolCallId: string; type: ChatTurnInteractionType };
+  messageId: SafeId<"chatMessage">;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+  userId: SafeId<"user">;
+};
+
+/** The turn that waits on `userId` for the answered interaction, if one does. */
+const awaitingTurnOnTx = async ({
+  answered,
+  messageId,
+  threadId,
+  tx,
+  userId,
+}: AwaitingTurnOnTxOptions) => {
+  const awaiting = await tx
+    .select({
+      content: chatMessages.content,
+      id: chatTurns.id,
+      placed: chatTurns.placedApprovals,
+      senderUserId: chatTurns.userId,
+    })
+    .from(chatTurns)
+    .innerJoin(
+      chatMessages,
+      and(
+        eq(chatMessages.id, chatTurns.assistantMessageId),
+        eq(chatMessages.threadId, chatTurns.threadId),
+      ),
+    )
+    .where(
+      and(
+        eq(chatTurns.assistantMessageId, messageId),
+        eq(chatTurns.status, "awaiting-user"),
+        eq(chatTurns.threadId, threadId),
+      ),
+    )
+    .limit(1);
+  const awaitingTurn = awaiting.at(0);
+  // A turn's questions and approvals are its sender's to answer.
+  const ownsContinuation =
+    awaitingTurn !== undefined &&
+    mayActOnChatThread("answerTurn", {
+      authorId: awaitingTurn.senderUserId,
+      callerId: userId,
+      ownerUserId: null,
+    }) &&
+    memberWaitsOf(
+      chatMessageFromPersisted({
+        content: awaitingTurn.content,
+        id: messageId,
+        role: "assistant",
+      }),
+    ).some(
+      (interaction) =>
+        interaction.toolCallId === answered.toolCallId &&
+        interaction.type === answered.type,
+    );
+  return ownsContinuation ? awaitingTurn : undefined;
+};
+
 /** Claim on the caller's transaction before any owned history mutation. */
 export const claimChatTurnForExecutionOnTx = async ({
   acceptedTurnId,
@@ -1389,13 +1519,13 @@ export const claimChatTurnForExecutionOnTx = async ({
   incomingMessageRole,
   organizationId,
   pings,
-  placedApprovals,
+  runTarget,
   threadId,
   tx,
   userId,
   workspaceId,
 }: ClaimChatTurnForExecutionOnTxProps): Promise<
-  ChatTurnExecution | "thread-gone" | null
+  ChatTurnExecution | UnclaimedChatTurn
 > => {
   // Acceptance and replay claims serialize on the exact same thread row.
   // This prevents a new user turn from cancelling an awaiting interaction
@@ -1407,6 +1537,7 @@ export const claimChatTurnForExecutionOnTx = async ({
   const leaseExpiresAt = nextChatTurnLeaseExpiry();
 
   let source: ClaimSource | null = null;
+  let continued: ContinuedTurn | null = null;
   if (acceptedTurnId !== null) {
     const accepted = await tx.query.chatTurns.findFirst({
       where: {
@@ -1423,51 +1554,21 @@ export const claimChatTurnForExecutionOnTx = async ({
     if (continuationInteraction === undefined) {
       return null;
     }
-    const awaiting = await tx
-      .select({
-        content: chatMessages.content,
-        id: chatTurns.id,
-        senderUserId: chatTurns.userId,
-      })
-      .from(chatTurns)
-      .innerJoin(
-        chatMessages,
-        and(
-          eq(chatMessages.id, chatTurns.assistantMessageId),
-          eq(chatMessages.threadId, chatTurns.threadId),
-        ),
-      )
-      .where(
-        and(
-          eq(chatTurns.assistantMessageId, incomingMessageId),
-          eq(chatTurns.status, "awaiting-user"),
-          eq(chatTurns.threadId, threadId),
-        ),
-      )
-      .limit(1);
-    const awaitingTurn = awaiting.at(0);
-    // A turn's questions and approvals are its sender's to answer.
-    const ownsContinuation =
-      awaitingTurn !== undefined &&
-      mayActOnChatThread("answerTurn", {
-        authorId: awaitingTurn.senderUserId,
-        callerId: userId,
-        ownerUserId: null,
-      }) &&
-      memberWaitsOf(
-        chatMessageFromPersisted({
-          content: awaitingTurn.content,
-          id: incomingMessageId,
-          role: "assistant",
-        }),
-      ).some(
-        (interaction) =>
-          interaction.toolCallId === continuationInteraction.toolCallId &&
-          interaction.type === continuationInteraction.type,
-      );
-    source = ownsContinuation
-      ? { executionId: null, id: awaitingTurn.id, status: "awaiting-user" }
-      : null;
+    const awaiting = await awaitingTurnOnTx({
+      answered: continuationInteraction,
+      messageId: incomingMessageId,
+      threadId,
+      tx,
+      userId,
+    });
+    if (awaiting !== undefined) {
+      source = {
+        executionId: null,
+        id: awaiting.id,
+        status: "awaiting-user",
+      };
+      continued = { placed: awaiting.placed };
+    }
   } else {
     const accepted = await tx.query.chatTurns.findFirst({
       where: {
@@ -1475,15 +1576,17 @@ export const claimChatTurnForExecutionOnTx = async ({
         threadId: { eq: threadId },
         userMessageId: { eq: incomingMessageId },
       },
-      columns: { id: true },
+      columns: { id: true, placedApprovals: true },
     });
     if (accepted) {
       source = { executionId: null, id: accepted.id, status: "accepted" };
+      continued = { placed: accepted.placedApprovals };
     } else {
       const expired = await tx
         .select({
           executionId: chatTurns.executionId,
           id: chatTurns.id,
+          placed: chatTurns.placedApprovals,
         })
         .from(chatTurns)
         .where(
@@ -1505,9 +1608,20 @@ export const claimChatTurnForExecutionOnTx = async ({
           id: expiredTurn.id,
           status: "running",
         };
+        continued = { placed: expiredTurn.placed };
       }
     }
   }
+
+  const isLevelCurrent = async () =>
+    runTarget === undefined ||
+    (await isTurnLevelCurrentOnTx({
+      continued,
+      organizationId,
+      runTarget,
+      threadId,
+      tx,
+    }));
 
   if (!source) {
     const active = await tx.query.chatTurns.findFirst({
@@ -1555,6 +1669,9 @@ export const claimChatTurnForExecutionOnTx = async ({
       return null;
     }
 
+    if (!(await isLevelCurrent())) {
+      return "level-changed";
+    }
     const legacyTurnId = createSafeId<"chatTurn">();
     // audit: skip — deploy compatibility for a persisted pre-chat_turns message; later message settlement is audited
     await tx.insert(chatTurns).values({
@@ -1564,7 +1681,7 @@ export const claimChatTurnForExecutionOnTx = async ({
       id: legacyTurnId,
       leaseExpiresAt,
       organizationId,
-      placedApprovals,
+      placedApprovals: runTarget?.approvals,
       status: "running",
       threadId,
       userId,
@@ -1575,31 +1692,19 @@ export const claimChatTurnForExecutionOnTx = async ({
     return { executionId, id: legacyTurnId };
   }
 
+  if (!(await isLevelCurrent())) {
+    return "level-changed";
+  }
   return await takeChatTurnOnTx({
     executionId,
     incomingMessageId,
     leaseExpiresAt,
     pings,
-    placedApprovals,
+    placedApprovals: runTarget?.approvals,
     source,
     tx,
   });
 };
-
-/**
- * The level a turn goes on at under a new claim: the send that claims it only
- * ever lowers the level it was placed at.
- */
-const claimedApprovals = (sent: DesktopRunnerApprovalMode | undefined) =>
-  sent === undefined
-    ? chatTurns.placedApprovals
-    : sql<DesktopRunnerApprovalMode>`CASE WHEN ${chatTurns.placedApprovals} IN (${sql.join(
-        DESKTOP_RUNNER_APPROVAL_MODES.slice(
-          0,
-          DESKTOP_RUNNER_APPROVAL_MODES.indexOf(sent) + 1,
-        ).map((mode) => sql`${mode}`),
-        sql`, `,
-      )}) THEN ${chatTurns.placedApprovals} ELSE ${sent} END`;
 
 /**
  * Give `source` to a new execution: one compare-and-set on its status and
@@ -1619,7 +1724,8 @@ const takeChatTurnOnTx = async ({
   incomingMessageId: SafeId<"chatMessage">;
   leaseExpiresAt: SQL<Date>;
   pings: ChatRunPings;
-  placedApprovals?: DesktopRunnerApprovalMode | undefined;
+  /** The level the turn goes on at; undefined keeps the one it stores. */
+  placedApprovals: DesktopRunnerApprovalMode | undefined;
   source: ClaimSource;
   tx: Transaction;
 }): Promise<ChatTurnExecution | null> => {
@@ -1637,7 +1743,7 @@ const takeChatTurnOnTx = async ({
       interactionToolCallId: null,
       interactionType: null,
       leaseExpiresAt,
-      placedApprovals: claimedApprovals(placedApprovals),
+      placedApprovals: placedApprovals ?? chatTurns.placedApprovals,
       status: "running",
     })
     .where(
@@ -1720,6 +1826,8 @@ const adoptHandedOverChatTurnOnTx = async ({
     // The adopter's heartbeat renews it, as for any run.
     leaseExpiresAt: nextChatTurnRunLeaseExpiry(),
     pings,
+    // It goes on as it ran: no send raised or lowered it.
+    placedApprovals: undefined,
     source: { executionId: null, id: turnId, status: "handed-over" },
     tx,
   });
@@ -1764,7 +1872,7 @@ export const claimChatTurnForExecution = async ({
           pings,
           tx,
         });
-        return claimed === "thread-gone" ? null : claimed;
+        return typeof claimed === "string" ? null : claimed;
       }),
   );
 
@@ -1782,8 +1890,8 @@ type WithClaimedChatTurnExecutionProps<T, E> = {
 
 /**
  * Run a turn-owned mutation only after winning its claim, on the exact same
- * transaction. A rejected/duplicate claim (null) and one on a deleted thread
- * never invoke `mutate`; a mutation err rolls the claim back with the rest of
+ * transaction. A rejected/duplicate claim (null), one on a deleted thread and
+ * one whose level changed never invoke `mutate`; a mutation err rolls the claim back with the rest of
  * the transaction and comes back as the failure.
  */
 export const withClaimedChatTurnExecution = async <T, E>({
@@ -1801,7 +1909,7 @@ export const withClaimedChatTurnExecution = async <T, E>({
           pings,
           tx,
         });
-        if (execution === null || execution === "thread-gone") {
+        if (execution === null || typeof execution === "string") {
           return Result.ok(execution);
         }
         const mutated = await mutate({ execution, pings, tx });

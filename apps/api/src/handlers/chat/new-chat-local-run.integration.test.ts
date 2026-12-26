@@ -2345,71 +2345,91 @@ describe("a direct send bound for an offline computer", () => {
     },
   );
 
-  test("an edit that only shows another agent is refused, and leaves the waiting message as it was", async () => {
-    const threadId = newThreadId();
-    await testDb.insert(chatThreads).values({
-      id: threadId,
-      organizationId: ids.orgA,
-      userId: ids.userA1,
-      title: CHAT_THREAD_PLACEHOLDER_TITLE,
-      ...storedChatRunTarget(CODEX),
-    });
-    await queueMessage(threadId, CODEX);
-    const before = await queuedIn(threadId);
-    const messageId = before.at(0)?.id ?? panic("No message was queued");
-    const edit = async (
-      where: Pick<ChatSendRequest, "runTarget" | "shownPlace">,
-    ) =>
-      await answerOverHttp({
-        access: "public",
-        config: replaceQueuedChatMessage.config,
-        run: async () =>
-          await replaceQueuedChatMessage.handler(
-            asTestRaw<Parameters<typeof replaceQueuedChatMessage.handler>[0]>({
-              body: {
-                revision: 0,
-                send: {
-                  message: {
-                    id: messageId,
-                    parts: [{ content: "Run the tests again", type: "text" }],
-                    role: "user",
+  test.each<{
+    said: string;
+    queued: Pick<ChatSendRequest, "runTarget" | "shownPlace">;
+  }>([
+    { said: "names its target", queued: { runTarget: CODEX } },
+    {
+      said: "only shows its place",
+      queued: { shownPlace: chatRunPlaceOf(CODEX) },
+    },
+  ])(
+    "an edit that only shows another agent is refused, and leaves a waiting message that $said as it was",
+    async ({ queued: { runTarget, shownPlace } }) => {
+      const threadId = newThreadId();
+      await testDb.insert(chatThreads).values({
+        id: threadId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        title: CHAT_THREAD_PLACEHOLDER_TITLE,
+        ...storedChatRunTarget(CODEX),
+      });
+      await queueMessage(
+        threadId,
+        runTarget,
+        shownPlace === undefined ? {} : { shownPlace },
+      );
+      const before = await queuedIn(threadId);
+      const messageId = before.at(0)?.id ?? panic("No message was queued");
+      const edit = async (
+        where: Pick<ChatSendRequest, "runTarget" | "shownPlace">,
+      ) =>
+        await answerOverHttp({
+          access: "public",
+          config: replaceQueuedChatMessage.config,
+          run: async () =>
+            await replaceQueuedChatMessage.handler(
+              asTestRaw<Parameters<typeof replaceQueuedChatMessage.handler>[0]>(
+                {
+                  body: {
+                    revision: 0,
+                    send: {
+                      message: {
+                        id: messageId,
+                        parts: [
+                          { content: "Run the tests again", type: "text" },
+                        ],
+                        role: "user",
+                      },
+                      sendMode: CHAT_SEND_MODE.rawOverride,
+                      ...where,
+                    },
                   },
-                  sendMode: CHAT_SEND_MODE.rawOverride,
-                  ...where,
+                  memberRole: sessionMemberRole("member"),
+                  params: { messageId, threadId },
+                  recordAuditEvent: async () => undefined,
+                  request: new Request("http://localhost/v1/chat"),
+                  route: "/v1/chat/threads/:threadId/queue/:messageId",
+                  safeDb,
+                  session: { activeOrganizationId: ids.orgA },
+                  user: { id: ids.userA1 },
                 },
-              },
-              memberRole: sessionMemberRole("member"),
-              params: { messageId, threadId },
-              recordAuditEvent: async () => undefined,
-              request: new Request("http://localhost/v1/chat"),
-              route: "/v1/chat/threads/:threadId/queue/:messageId",
-              safeDb,
-              session: { activeOrganizationId: ids.orgA },
-              user: { id: ids.userA1 },
-            }),
-          ),
+              ),
+            ),
+        });
+
+      const refused = await edit({
+        shownPlace: { kind: "local", harness: "claude-code" },
       });
 
-    const refused = await edit({
-      shownPlace: { kind: "local", harness: "claude-code" },
-    });
+      expect(refused.status).toBe(422);
+      expect(await refused.json()).toMatchObject({
+        code: CHAT_QUEUE_ERROR_CODE.targetRequired,
+        message: expect.stringContaining("runTarget"),
+      });
+      expect(await queuedIn(threadId)).toEqual(before);
 
-    expect(refused.status).toBe(422);
-    expect(await refused.json()).toMatchObject({
-      code: CHAT_QUEUE_ERROR_CODE.targetRequired,
-      message: expect.stringContaining("runTarget"),
-    });
-    expect(await queuedIn(threadId)).toEqual(before);
+      // Naming the target, as the refusal asks, moves it at no higher level.
+      const claude = { ...CODEX, harness: "claude-code" } as const;
+      const moved = await edit({ runTarget: { ...claude, approvals: "auto" } });
 
-    // Naming the target, as the refusal asks, moves it at no higher level.
-    const claude = { ...CODEX, harness: "claude-code" } as const;
-    const moved = await edit({ runTarget: { ...claude, approvals: "auto" } });
-
-    expect(moved.status).toBe(200);
-    const [after] = await queuedIn(threadId);
-    expect(after?.revision).toBe(1);
-    expect(parseQueuedChatSend(after?.request).runTarget).toEqual(claude);
-  });
+      expect(moved.status).toBe(200);
+      const [after] = await queuedIn(threadId);
+      expect(after?.revision).toBe(1);
+      expect(parseQueuedChatSend(after?.request).runTarget).toEqual(claude);
+    },
+  );
 
   test("the first message queued in a chat decides where the chat runs, as it is queued", async () => {
     const threadId = newThreadId();

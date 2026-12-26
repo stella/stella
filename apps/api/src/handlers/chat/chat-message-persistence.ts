@@ -46,6 +46,7 @@ import {
   ChatTurnStopRequestedError,
   claimChatTurnForExecutionOnTx,
   insertChatTurnAcceptanceOnTx,
+  isTurnLevelCurrentOnTx,
   releaseChatTurnOnTx,
   reservePlannedChatTurnOnTx,
   settleChatTurnOnTx,
@@ -1637,8 +1638,8 @@ export const memberMessageRefusal = (
   new HandlerError({ status: 409, ...MEMBER_MESSAGE_REFUSAL[admission] });
 
 /**
- * Lock-time acceptance found that the thread moved to a different run target
- * since a server-started turn was prepared.
+ * Lock-time acceptance found that the thread moved to a different run target,
+ * or the approval limit was lowered, since a server-started turn was prepared.
  */
 export class ServerStartedTurnPlaceChangedError extends TaggedError(
   "ServerStartedTurnPlaceChangedError",
@@ -1935,6 +1936,26 @@ export const persistAcceptedMessageWithClaim = async ({
         if (Result.isError(place)) {
           return place;
         }
+        const { runTarget } = turnAcceptance;
+        if (
+          runTarget !== undefined &&
+          !(await isTurnLevelCurrentOnTx({
+            continued: null,
+            organizationId: turnAcceptance.organizationId,
+            runTarget,
+            threadId: turnAcceptance.threadId,
+            tx,
+          }))
+        ) {
+          return Result.err(
+            turnAcceptance.source.type === "member"
+              ? ((await receipted()) ?? refuseTurn("history-changed"))
+              : new ServerStartedTurnPlaceChangedError({
+                  message:
+                    "The approval limit was lowered before the turn was accepted",
+                }),
+          );
+        }
         const taken = await claimTurnSourceOnTx({
           command,
           placement: placement.type,
@@ -2036,7 +2057,7 @@ export const persistAcceptedMessageWithClaim = async ({
           userId: turnAcceptance.userId,
           workspaceId: turnAcceptance.workspaceId,
         });
-        if (execution === null || execution === "thread-gone") {
+        if (execution === null || typeof execution === "string") {
           panic("Newly accepted chat turn lost execution ownership");
         }
         if (command !== undefined) {
@@ -2079,6 +2100,20 @@ export const persistAcceptedMessageWithClaim = async ({
     );
   });
   return Result.ok(result.value.value);
+};
+
+const unclaimedTurnError = (
+  reason: "thread-gone" | "level-changed",
+): HandlerError<404 | 409> => {
+  switch (reason) {
+    case "thread-gone":
+      return chatThreadNotFound();
+    case "level-changed":
+      return refuseChatTurn("history-changed");
+    default:
+      reason satisfies never;
+      return panic("Unhandled unclaimed chat turn");
+  }
 };
 
 type ClaimStoredMessageTurnProps = Omit<
@@ -2130,8 +2165,8 @@ export const claimStoredMessageTurn = async ({
   if (Result.isError(claimed)) {
     return Result.err(claimed.error);
   }
-  if (claimed.value === "thread-gone") {
-    return Result.err(chatThreadNotFound());
+  if (typeof claimed.value === "string") {
+    return Result.err(unclaimedTurnError(claimed.value));
   }
   return Result.ok(claimed.value?.execution ?? null);
 };
@@ -2189,8 +2224,8 @@ export const persistClaimedReplayMessage = async ({
   if (Result.isError(result)) {
     return Result.err(result.error);
   }
-  if (result.value === "thread-gone") {
-    return Result.err(chatThreadNotFound());
+  if (typeof result.value === "string") {
+    return Result.err(unclaimedTurnError(result.value));
   }
   if (result.value === null) {
     // The turn no longer waits: when this answer's own first attempt took

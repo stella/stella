@@ -34,6 +34,7 @@ import type {
 } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
+import { storedLevelOf } from "@/api/lib/chat/run-target";
 import { messageTurnTiming } from "@/api/lib/chat/turn-timing";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { LIMITS } from "@/api/lib/limits";
@@ -157,8 +158,8 @@ export type ChatMessagePage = {
   /** The thread's turn not yet settled (accepted, running, or awaiting the
    *  user), which the page stops; null when every turn has settled. */
   activeTurnId: SafeId<"chatTurn"> | null;
-  /** The level that turn runs at (`chat_turns.placed_approvals`); null when
-   *  there is none, or its row does not say. */
+  /** The level that turn is held to (`storedLevelOf`); null when there is
+   *  none. */
   activeTurnApprovals: DesktopRunnerApprovalMode | null;
   messages: ClientMessage[];
   olderCursor: string | null;
@@ -257,10 +258,15 @@ const loadChatMessagePageOnTx = async ({
 
   const lastActivityAt = pageAscending.at(-1)?.createdAt.toISOString() ?? null;
 
+  // No message, no turn: a turn's row commits with its message.
+  const activeTurn = rows.at(0);
+
   return {
-    // No message, no turn: a turn's row commits with its message.
-    activeTurnId: rows.at(0)?.activeTurnId ?? null,
-    activeTurnApprovals: rows.at(0)?.activeTurnApprovals ?? null,
+    activeTurnId: activeTurn?.activeTurnId ?? null,
+    activeTurnApprovals:
+      activeTurn === undefined || activeTurn.activeTurnId === null
+        ? null
+        : storedLevelOf(activeTurn.activeTurnApprovals),
     messages: await projectPageRowsOnTx({
       rows: pageAscending,
       tx,

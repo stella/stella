@@ -189,6 +189,69 @@ class TurnPlacement {
 export type { TurnPlacement };
 
 /**
+ * The level a stored turn or queued message is held to: the one stored with it,
+ * and Ask for one stored without.
+ */
+export const storedLevelOf = (
+  stored: DesktopRunnerApprovalMode | null,
+): DesktopRunnerApprovalMode => stored ?? CHAT_LOWEST_APPROVAL_CEILING;
+
+/** The stored turn a send goes on with, at the level it was placed at. */
+export type ContinuedTurn = { placed: DesktopRunnerApprovalMode | null };
+
+/** The turn a send runs: one it starts, or a stored one that goes on. */
+type TurnToRun =
+  | { type: "new" }
+  /** `chat` is where its thread runs now. */
+  | { type: "continued"; turn: ContinuedTurn; chat: ChatRunTarget };
+
+/**
+ * `target` for the turn a send runs. A stored turn that goes on stays within the
+ * level it was placed at and, while its chat runs in the turn's place, the
+ * chat's.
+ */
+const heldToTurn = (target: ChatRunTarget, turn: TurnToRun): ChatRunTarget => {
+  if (turn.type === "new") {
+    return target;
+  }
+  const { approvals } = heldToAccepted(target, turn.turn.placed);
+  return {
+    ...target,
+    approvals: runsInPlace(turn.chat, chatRunPlaceOf(target))
+      ? approvalModeWithin({ mode: approvals, ceiling: turn.chat.approvals })
+      : approvals,
+  };
+};
+
+type TurnRunLevelOptions<E> = {
+  /** Read only for a level some organizations do not allow. */
+  readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
+  /** Where the turn is asked to run, and at which level. */
+  target: ChatRunTarget;
+  turn: TurnToRun;
+};
+
+/**
+ * The most a turn may do: the lowest of the level asked for, the organization's
+ * limit and, for a stored turn that goes on, the level it was placed at (Ask for
+ * one stored without) and its chat's. A send is prepared within it, and its
+ * claim under the thread lock takes the turn only while the prepared level is
+ * still within it, so a turn is stored, shown and run at one level.
+ */
+export const turnRunLevel = async <E>({
+  readApprovalCeiling,
+  target,
+  turn,
+}: TurnRunLevelOptions<E>): Promise<Result<DesktopRunnerApprovalMode, E>> => {
+  const { approvals: mode } = heldToTurn(target, turn);
+  return isApprovalModeWithin(mode, CHAT_LOWEST_APPROVAL_CEILING)
+    ? Result.ok(mode)
+    : (await readApprovalCeiling()).map((ceiling) =>
+        approvalModeWithin({ mode, ceiling }),
+      );
+};
+
+/**
  * Where a turn runs: the target its send names, otherwise where its thread
  * runs, so every client that leaves the target out (the phone, a script) gets
  * the thread's computer rather than stella's models. A consult names its own
@@ -199,14 +262,18 @@ export type { TurnPlacement };
  * The thread's permission level was picked under the ceiling of its day. A
  * send that names no level cannot lower it, so the turn runs at the most the
  * organization allows now. A level a send names is its own to keep to: one
- * above the ceiling is refused (`resolveChatLocalRun`).
+ * above the ceiling is refused (`resolveChatLocalRun`), which tells its client.
+ * A stored turn that goes on is not raised by either (`heldToTurn`).
  */
 export const turnRunTarget = async <E>({
+  continued = null,
   serverStarted,
   readApprovalCeiling,
   send,
   thread,
 }: {
+  /** The stored turn the send goes on with; null for one it starts. */
+  continued?: ContinuedTurn | null | undefined;
   /** A turn the server starts itself, placed by this rule before the send. */
   serverStarted?: { readonly placement: TurnPlacement } | undefined;
   /** Read only for a level some organizations do not allow. */
@@ -218,23 +285,20 @@ export const turnRunTarget = async <E>({
   if (serverStarted !== undefined) {
     return Result.ok(serverStarted.placement);
   }
+  const turn: TurnToRun =
+    continued === null
+      ? { type: "new" }
+      : { type: "continued", turn: continued, chat: thread };
   if (send.runTarget !== undefined) {
-    return Result.ok(new TurnPlacement(send.runTarget, "named"));
+    return Result.ok(
+      new TurnPlacement(heldToTurn(send.runTarget, turn), "named"),
+    );
   }
   const basis = threadPlacementBasis(send);
-  const runsOn = threadPlacementTarget(basis, thread);
-  if (isApprovalModeWithin(runsOn.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
-    return Result.ok(new TurnPlacement(runsOn, basis));
-  }
-  return (await readApprovalCeiling()).map(
-    (ceiling) =>
-      new TurnPlacement(
-        {
-          ...runsOn,
-          approvals: approvalModeWithin({ mode: runsOn.approvals, ceiling }),
-        },
-        basis,
-      ),
+  const target = threadPlacementTarget(basis, thread);
+  const level = await turnRunLevel({ readApprovalCeiling, target, turn });
+  return level.map(
+    (approvals) => new TurnPlacement({ ...target, approvals }, basis),
   );
 };
 
@@ -371,7 +435,7 @@ export const heldToAccepted = (
   ...target,
   approvals: approvalModeWithin({
     mode: target.approvals,
-    ceiling: accepted ?? CHAT_LOWEST_APPROVAL_CEILING,
+    ceiling: storedLevelOf(accepted),
   }),
 });
 
@@ -389,15 +453,13 @@ const namedQueuedTurnRunTarget = async <E>({
       mode: named.approvals,
       ceiling: isInPlace ? thread.approvals : offPlaceLevel(thread),
     });
-    const most = isApprovalModeWithin(
-      withinThread,
-      CHAT_LOWEST_APPROVAL_CEILING,
-    )
-      ? withinThread
-      : approvalModeWithin({
-          mode: withinThread,
-          ceiling: yield* Result.await(readApprovalCeiling()),
-        });
+    const most = yield* Result.await(
+      turnRunLevel({
+        readApprovalCeiling,
+        target: { ...named, approvals: withinThread },
+        turn: { type: "new" },
+      }),
+    );
     return await atOfferedLevel(
       new TurnPlacement({ ...named, approvals: most }, basis),
       readAgentOnComputer,
@@ -537,6 +599,11 @@ const queuedPlaceOf = ({
     : chatRunPlaceOf(CHAT_CLOUD_RUN_TARGET);
 };
 
+const isSamePlace = (a: ChatRunPlace, b: ChatRunPlace): boolean =>
+  a.kind === "local" && b.kind === "local"
+    ? a.harness === b.harness
+    : a.kind === b.kind;
+
 /**
  * Where a queued message goes once it is edited; no edit raises the level it is
  * stored with, and one that names a lower level lowers it. An edit that says
@@ -544,8 +611,8 @@ const queuedPlaceOf = ({
  * as a consult or an agent sandbox run. One that only shows a place, or asks
  * for a consult or the agent sandbox, keeps the stored target in that same
  * place and the stored level on stella. One that
- * only shows another agent has to name the target: a shown place has no level
- * to hold.
+ * only shows another agent than the one stored, as a target or as a shown
+ * place, has to name the target: a shown place has no level to hold.
  */
 export const editedQueuedPlace = ({
   accepted: storedLevel,
@@ -558,8 +625,7 @@ export const editedQueuedPlace = ({
   stored: SendPlacement & QueuedPlace;
 }): EditedQueuedPlace => {
   const { runTarget: named, shownPlace: shown } = edited;
-  let accepted: DesktopRunnerApprovalMode =
-    storedLevel ?? CHAT_LOWEST_APPROVAL_CEILING;
+  let accepted = storedLevelOf(storedLevel);
   for (const target of [stored.runTarget, named]) {
     if (target !== undefined) {
       accepted = approvalModeWithin({
@@ -583,10 +649,14 @@ export const editedQueuedPlace = ({
   const kept =
     stored.runTarget ??
     (threadPlacementBasis(stored) === "thread" ? undefined : onStella);
-  if (kept === undefined) {
-    return placed({ shownPlace: shown ?? stored.shownPlace });
-  }
   const place = queuedPlaceOf(edited);
+  if (kept === undefined) {
+    return place?.kind === "local" &&
+      stored.shownPlace !== undefined &&
+      !isSamePlace(stored.shownPlace, place)
+      ? { type: "target-required" }
+      : placed({ shownPlace: shown ?? stored.shownPlace });
+  }
   if (place === undefined || runsInPlace(kept, place)) {
     return placed({ runTarget: kept, shownPlace: shown });
   }

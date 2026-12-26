@@ -707,7 +707,7 @@ const getMessages = createSafeRootHandler(
       activeSkill: thread.activeSkill,
       activeTurnId: page.activeTurnId,
       /** The level the active turn runs at, whatever the thread stores since;
-       *  null when none is active or its row does not say. */
+       *  null when none is active. */
       activeTurnApprovals: readerView ? null : page.activeTurnApprovals,
       /** Whether the active turn takes a message mid-turn (`ChatTurnSteering`). */
       activeTurnSteering,

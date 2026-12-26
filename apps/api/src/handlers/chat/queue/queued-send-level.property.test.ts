@@ -314,6 +314,31 @@ test("a queued message names nothing for its chat to store", async () => {
   );
 });
 
+/** Whether an edit names no target yet shows an agent the row does not go to. */
+const showsAnotherAgent = (stored: Queued, edited: Queued): boolean => {
+  const { runTarget, shownPlace } = edited;
+  if (
+    runTarget !== undefined ||
+    !isPlain(edited) ||
+    shownPlace?.kind !== "local"
+  ) {
+    return false;
+  }
+  if (stored.runTarget !== undefined) {
+    return !runsInPlace(stored.runTarget, shownPlace);
+  }
+  if (!isPlain(stored)) {
+    return true;
+  }
+  return (
+    stored.shownPlace !== undefined &&
+    !(
+      stored.shownPlace.kind === "local" &&
+      stored.shownPlace.harness === shownPlace.harness
+    )
+  );
+};
+
 test("an edited message keeps the place it does not name again, and never runs above the level it was accepted at or any it was edited with", async () => {
   await assertProperty(
     "an edited message keeps the place it does not name again, and never runs above the level it was accepted at or any it was edited with",
@@ -336,19 +361,10 @@ test("an edited message keeps the place it does not name again, and never runs a
           });
           if (outcome.type === "target-required") {
             // Only a target could say what the message may do there.
-            const kept =
-              before.runTarget ??
-              (isPlain(before) ? undefined : CHAT_CLOUD_RUN_TARGET);
-            const { runTarget, shownPlace } = edited;
-            expect(runTarget).toBeUndefined();
-            expect(shownPlace?.kind).toBe("local");
-            expect(
-              kept !== undefined &&
-                shownPlace !== undefined &&
-                !runsInPlace(kept, shownPlace),
-            ).toBe(true);
+            expect(showsAnotherAgent(before, edited)).toBe(true);
             continue;
           }
+          expect(showsAnotherAgent(before, edited)).toBe(false);
           row = { ...edited, ...outcome.place };
           expect(rank(outcome.accepted)).toBeLessThanOrEqual(rank(accepted));
           ({ accepted } = outcome);

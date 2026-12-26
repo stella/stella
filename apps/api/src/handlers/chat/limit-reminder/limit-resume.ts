@@ -13,6 +13,7 @@ import {
   DESKTOP_RUNNER_HARNESS_STATE,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import type {
@@ -162,6 +163,11 @@ export const limitResumeRefusalDisposition = (
       : undefined;
   if (code === CHAT_QUEUE_ERROR_CODE.notDue) {
     return { type: "not-due" };
+  }
+  // The turn was placed within the limit, so the limit was lowered since: the
+  // next try places it again, within the lowered one.
+  if (code === CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit) {
+    return { type: "retry-later" };
   }
   if (statusCode !== undefined && TRANSIENT_SEND_STATUSES.has(statusCode)) {
     return { type: "retry-later" };

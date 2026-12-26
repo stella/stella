@@ -282,7 +282,7 @@ describe("loadChatMessagePage active turn", () => {
   });
 
   test.each(["plan", "ask", "auto", "full_auto", null] as const)(
-    "says the level that turn was placed at: %p",
+    "says the level that turn is held to, Ask for one stored without: %p",
     async (placed) => {
       const base = Date.parse("2026-05-02T00:00:00.000Z");
       const { threadId, messages } = await seedThread([new Date(base)]);
@@ -292,7 +292,9 @@ describe("loadChatMessagePage active turn", () => {
       }
       expect((await loadPage(threadId)).activeTurnApprovals).toBeNull();
       await acceptTurn(threadId, newest, new Date(base + 1), placed);
-      expect((await loadPage(threadId)).activeTurnApprovals).toBe(placed);
+      expect((await loadPage(threadId)).activeTurnApprovals).toBe(
+        placed ?? "ask",
+      );
     },
   );
 });

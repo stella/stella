@@ -12,6 +12,7 @@ import {
 import {
   CHAT_CLOUD_RUN_TARGET,
   chatCloudRunTarget,
+  type ChatLocalRunApprovalCeiling,
   type ChatLocalRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
@@ -35,6 +36,7 @@ import {
   chatThreadShares,
   chatTurns,
   entityDeletionCleanupRequests,
+  organizationSettings,
   userFiles,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -413,6 +415,20 @@ const LOCAL_CODEX_FULL_AUTO: ChatLocalRunTarget = {
   approvals: "full_auto",
 };
 
+const setLimit = async (limit: ChatLocalRunApprovalCeiling) => {
+  await testDb
+    .insert(organizationSettings)
+    .values({
+      id: toSafeId<"organizationSettings">(Bun.randomUUIDv7()),
+      organizationId: ids.orgA,
+      localRunMaxApprovalMode: limit,
+    })
+    .onConflictDoUpdate({
+      target: organizationSettings.organizationId,
+      set: { localRunMaxApprovalMode: limit },
+    });
+};
+
 describe("queued message acceptance follows the chat's current place", () => {
   test.each([
     {
@@ -478,6 +494,36 @@ describe("queued message acceptance follows the chat's current place", () => {
       sourceKind: "member" as const,
       expectedAccepted: true,
     },
+    {
+      name: "a limit lowered since the queue placed the message sends it back to be placed again",
+      initialThread: LOCAL_CODEX_FULL_AUTO,
+      movedThread: LOCAL_CODEX_FULL_AUTO,
+      sendRunTarget: undefined,
+      sendRunMode: undefined,
+      sourceKind: "queue" as const,
+      limitNow: "ask" as const,
+      expectedAccepted: false,
+    },
+    {
+      name: "a limit lowered since a member's send was prepared refuses it as changed",
+      initialThread: LOCAL_CODEX_FULL_AUTO,
+      movedThread: LOCAL_CODEX_FULL_AUTO,
+      sendRunTarget: LOCAL_CODEX_FULL_AUTO,
+      sendRunMode: undefined,
+      sourceKind: "member" as const,
+      limitNow: "auto" as const,
+      expectedAccepted: false,
+    },
+    {
+      name: "a limit lowered to no less than the turn's level accepts it",
+      initialThread: LOCAL_CODEX,
+      movedThread: LOCAL_CODEX,
+      sendRunTarget: undefined,
+      sendRunMode: undefined,
+      sourceKind: "queue" as const,
+      limitNow: "ask" as const,
+      expectedAccepted: true,
+    },
   ] satisfies {
     name: string;
     initialThread: ChatRunTarget;
@@ -485,6 +531,8 @@ describe("queued message acceptance follows the chat's current place", () => {
     sendRunTarget: ChatRunTarget | undefined;
     sendRunMode: ChatRunMode | undefined;
     sourceKind: "queue" | "member";
+    /** The organization's limit once the send is prepared; else the highest. */
+    limitNow?: ChatLocalRunApprovalCeiling;
     expectedAccepted: boolean;
   }[])(
     "$name",
@@ -494,6 +542,7 @@ describe("queued message acceptance follows the chat's current place", () => {
       sendRunTarget,
       sendRunMode,
       sourceKind,
+      limitNow,
       expectedAccepted,
     }) => {
       const threadId = newThreadId();
@@ -551,6 +600,7 @@ describe("queued message acceptance follows the chat's current place", () => {
         .update(chatThreads)
         .set(storedChatRunTarget(movedThread))
         .where(eq(chatThreads.id, threadId));
+      await setLimit(limitNow ?? "full_auto");
 
       const accepted = await persistAcceptedMessageWithClaim({
         flushSearchRepairs: async () => await Promise.resolve(undefined),
@@ -584,6 +634,7 @@ describe("queued message acceptance follows the chat's current place", () => {
                 }
               : { type: "member" },
           organizationId: ids.orgA,
+          runTarget: placed.value.runTarget,
           threadId,
           userId: ids.userA1,
           userMessageId: messageId,
@@ -592,6 +643,7 @@ describe("queued message acceptance follows the chat's current place", () => {
         userId: ids.userA1,
         workspaceId: null,
       });
+      await setLimit("full_auto");
 
       const remainingQueued = await testDb
         .select({ id: chatQueuedMessages.id })
@@ -610,11 +662,16 @@ describe("queued message acceptance follows the chat's current place", () => {
       } else {
         expect(accepted.isErr()).toBe(true);
         if (accepted.isErr()) {
-          expect(ServerStartedTurnPlaceChangedError.is(accepted.error)).toBe(
-            true,
-          );
+          expect(
+            sourceKind === "queue"
+              ? ServerStartedTurnPlaceChangedError.is(accepted.error)
+              : "code" in accepted.error &&
+                  accepted.error.code === CHAT_HISTORY_CHANGED_ERROR_CODE,
+          ).toBe(true);
         }
-        expect(remainingQueued.map(({ id }) => id)).toEqual([messageId]);
+        expect(remainingQueued.map(({ id }) => id)).toEqual(
+          sourceKind === "queue" ? [messageId] : [],
+        );
         expect(await storedThread(threadId)).toEqual([]);
         expect(await turnsOf(threadId)).toEqual([]);
       }
