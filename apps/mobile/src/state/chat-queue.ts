@@ -274,14 +274,17 @@ export const holdChatQueue = async ({
   threadId,
 }: QueueRequest & { readonly hold: "pause" | "resume" }): Promise<
   Result<unknown, ApiError>
-> =>
-  await requestApi({
+> => {
+  const request = {
     fetch,
-    method: hold === "pause" ? "PUT" : "DELETE",
     path: `${queuePath(threadId)}/hold`,
     schema: doneSchema,
     source,
-  });
+  } as const;
+  return hold === "pause"
+    ? await requestApi({ ...request, method: "PUT" })
+    : await requestApi({ ...request, method: "DELETE" });
+};
 
 const textPartSchema = v.object({
   type: v.literal("text"),

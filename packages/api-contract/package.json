@@ -323,6 +323,7 @@
     "./legislation-publication": "./src/legislation-publication.ts",
     "./matter-activity": "./src/matter-activity.ts",
     "./notification-preferences": "./src/notification-preferences.ts",
+    "./comments": "./src/comments.ts",
     "./notifications": "./src/notifications.ts",
     "./provision-key": "./src/provision-key.ts",
     "./provision-citation": "./src/provision-citation.ts",

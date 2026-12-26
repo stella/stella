@@ -41,6 +41,7 @@ const RESOURCE_WRITE_ACCOUNT_ACCESS = {
   template: ACCOUNT_ACCESS.sandbox,
   styleSet: ACCOUNT_ACCESS.sandbox,
   clause: ACCOUNT_ACCESS.sandbox,
+  comment: ACCOUNT_ACCESS.sandbox,
   entity: ACCOUNT_ACCESS.sandbox,
   timeEntry: ACCOUNT_ACCESS.sandbox,
   expense: ACCOUNT_ACCESS.sandbox,
