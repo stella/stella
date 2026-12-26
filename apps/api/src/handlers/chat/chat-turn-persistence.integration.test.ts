@@ -460,6 +460,96 @@ describe("durable chat turn persistence", () => {
     },
   );
 
+  test.each(["accepted", "running"] as const)(
+    "a send prepared as if its message had no turn never takes its stored %s turn above that turn's level",
+    async (status) => {
+      const { threadId, userMessageId } = await seedThread();
+      await testDb
+        .update(chatThreads)
+        .set(storedChatRunTarget(FULL_AUTO))
+        .where(eq(chatThreads.id, threadId));
+      const acceptance = createChatTurnAcceptance({
+        source: { type: "member" },
+        organizationId: ids.orgA,
+        threadId,
+        userId: ids.userA1,
+        userMessageId,
+        workspaceId: ids.wsA1,
+      });
+      unwrap(
+        await withChatRunPings(
+          async (pings) =>
+            await safeDb(async (tx) => {
+              await tx.insert(chatMessages).values({
+                content: toPersistedChatMessageContentV3({
+                  data: [{ content: "Draft a response", type: "text" }],
+                }),
+                id: userMessageId,
+                role: "user",
+                threadId,
+                userId: ids.userA1,
+                workspaceId: ids.wsA1,
+              });
+              await insertChatTurnAcceptanceOnTx({ pings, acceptance, tx });
+            }),
+        ),
+      );
+      const claim = {
+        incomingMessageId: userMessageId,
+        incomingMessageRole: "user",
+        organizationId: ids.orgA,
+        safeDb,
+        threadId,
+        userId: ids.userA1,
+        workspaceId: ids.wsA1,
+      } as const;
+      if (status === "running") {
+        unwrap(
+          await claimChatTurnForExecution({
+            ...claim,
+            acceptedTurnId: acceptance.id,
+          }),
+        );
+        // Its owner is gone: another send may take the turn over.
+        await testDb
+          .update(chatTurns)
+          .set({
+            activeStartedAt: sql`now() - interval '2 seconds'`,
+            createdAt: sql`now() - interval '2 seconds'`,
+            leaseExpiresAt: sql`now() - interval '1 second'`,
+          })
+          .where(eq(chatTurns.id, acceptance.id));
+      }
+      await testDb
+        .update(chatTurns)
+        .set({ placedApprovals: "ask" })
+        .where(eq(chatTurns.id, acceptance.id));
+      const claimAt = async (approvals: DesktopRunnerApprovalMode) =>
+        unwrap(
+          await claimChatTurnForExecution({
+            ...claim,
+            acceptedTurnId: null,
+            runTarget: chatCloudRunTarget(approvals),
+          }),
+        );
+      const stored = async () =>
+        await testDb.query.chatTurns.findFirst({
+          where: { id: { eq: acceptance.id } },
+          columns: { executionId: true, placedApprovals: true, status: true },
+        });
+
+      const before = await stored();
+      expect(before).toMatchObject({ placedApprovals: "ask", status });
+      expect(await claimAt("full_auto")).toBeNull();
+      expect(await stored()).toEqual(before);
+      expect((await claimAt("ask"))?.id).toBe(acceptance.id);
+      expect(await stored()).toMatchObject({
+        placedApprovals: "ask",
+        status: "running",
+      });
+    },
+  );
+
   test("terminalizes a failed continuation on its owning assistant", async () => {
     const { acceptance, assistantMessageId, threadId } =
       await seedAwaitingTurn();
