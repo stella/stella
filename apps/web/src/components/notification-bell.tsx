@@ -491,7 +491,7 @@ const notificationTarget = ({
 type NotificationLinkProps = {
   children: ReactNode;
   className: string;
-  /** The comment to open the target at, when its newest news is one. */
+  /** The comment the row tells of; null opens the target itself. */
   commentId: string | null;
   onRead: () => void;
   target: NotificationTarget;

@@ -1282,9 +1282,11 @@ describe("one row per item", () => {
 
   test("an unread mention speaks for its item, and gives way once it is read", async () => {
     const taskId = await newTask("Draft the lease");
+    const naming = await newComment(taskId);
     const mention = await fileTaskEvent(taskId, {
       actorName: "Tom Novak",
       at: 1,
+      commentId: naming,
       kind: "mention",
     });
     const comment = await newComment(taskId);
@@ -1296,14 +1298,32 @@ describe("one row per item", () => {
         id: last,
         kind: "mention",
         metadata: { actorName: "Tom Novak" },
-        // It still opens at the newest comment.
-        commentId: comment,
+        // It opens at what it says, not at the comment that came after.
+        commentId: naming,
         unreadEventCount: 2,
       },
     ]);
     await markRead(mention);
     expect(await line()).toMatchObject([
-      { id: last, kind: "comment", unreadEventCount: 1 },
+      { id: last, commentId: comment, kind: "comment", unreadEventCount: 1 },
+    ]);
+  });
+
+  test("a mention about no comment opens the item, not somebody else's comment", async () => {
+    const taskId = await newTask("Draft the lease");
+    await fileTaskEvent(taskId, {
+      actorName: "Tom Novak",
+      at: 1,
+      kind: "mention",
+    });
+    await fileTaskEvent(taskId, { at: 2, commentId: await newComment(taskId) });
+    expect((await listAs(actor())).items).toMatchObject([
+      {
+        kind: "mention",
+        metadata: { actorName: "Tom Novak" },
+        commentId: null,
+        unreadEventCount: 2,
+      },
     ]);
   });
 
@@ -1363,7 +1383,7 @@ describe("one row per item", () => {
     propertyId: "property-1",
   });
 
-  test("a document opens at its newest comment, and its unread mention outranks what came after", async () => {
+  test("a document says and opens at its unread mention, then at its newest comment", async () => {
     const document = await newDocument("Share purchase agreement");
     const mention = await fileEvent(document, {
       actorName: "Tom Novak",
@@ -1378,14 +1398,15 @@ describe("one row per item", () => {
     const line = async () => (await listAs(actor())).items;
     const shown = {
       commentId: null,
-      documentComment: inFile("5A3B1C2E"),
       id: last,
       item: { status: "available", name: "Share purchase agreement" },
     };
+    const newest = { ...shown, documentComment: inFile("5A3B1C2E") };
 
     expect(await line()).toMatchObject([
       {
         ...shown,
+        documentComment: inFile("5A3B1C2D"),
         kind: "mention",
         metadata: { actorName: "Tom Novak" },
         unreadEventCount: 2,
@@ -1393,14 +1414,14 @@ describe("one row per item", () => {
     ]);
     await markRead(mention);
     expect(await line()).toMatchObject([
-      { ...shown, kind: "comment", unreadEventCount: 1 },
+      { ...newest, kind: "comment", unreadEventCount: 1 },
     ]);
     // Read, it still opens where its newest news is.
     await markRead(last);
-    expect(await line()).toMatchObject([{ ...shown, unreadEventCount: 0 }]);
+    expect(await line()).toMatchObject([{ ...newest, unreadEventCount: 0 }]);
   });
 
-  test("a chat opens at its newest unread comment, its unread mention outranks what came after, and a deleted chat leaves nothing", async () => {
+  test("a chat says and opens at its unread mention, then at its newest event, and a deleted chat leaves nothing", async () => {
     const threadId = createSafeId<"chatThread">();
     await testDb.insert(chatThreads).values({
       id: threadId,
@@ -1432,12 +1453,14 @@ describe("one row per item", () => {
       commentId: mentioned,
       kind: "mention",
     });
-    await fileEvent(chat, { at: 2, commentId: newest, kind: "chat_comment" });
-    // Tells of no comment, so it leads to none of its own.
-    const last = await fileEvent(chat, { at: 3, kind: "chat_shared" });
+    await fileEvent(chat, { at: 2, kind: "chat_shared" });
+    const last = await fileEvent(chat, {
+      at: 3,
+      commentId: newest,
+      kind: "chat_comment",
+    });
     const line = async () => (await listAs(actor())).items;
     const shown = {
-      commentId: newest,
       documentComment: null,
       id: last,
       item: { status: "available", name: "Limitation periods" },
@@ -1446,6 +1469,7 @@ describe("one row per item", () => {
     expect(await line()).toMatchObject([
       {
         ...shown,
+        commentId: mentioned,
         kind: "mention",
         metadata: { actorName: "Tom Novak" },
         unreadEventCount: 3,
@@ -1453,7 +1477,17 @@ describe("one row per item", () => {
     ]);
     await markRead(mention);
     expect(await line()).toMatchObject([
-      { ...shown, kind: "chat_shared", unreadEventCount: 2 },
+      {
+        ...shown,
+        commentId: newest,
+        kind: "chat_comment",
+        unreadEventCount: 2,
+      },
+    ]);
+    // About no comment, so it opens the chat.
+    await fileEvent(chat, { at: 4, kind: "chat_shared" });
+    expect(await line()).toMatchObject([
+      { commentId: null, kind: "chat_shared", unreadEventCount: 3 },
     ]);
     await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
     expect(await listAs(actor())).toMatchObject({ items: [], unreadCount: 0 });

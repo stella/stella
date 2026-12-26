@@ -1,16 +1,5 @@
 import { panic, Result } from "better-result";
-import {
-  and,
-  count,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
@@ -158,10 +147,12 @@ const readUnreadEvents = async (
       // It points at nothing, so it is all there is to its item.
       unread.set(row.id, {
         count: 1,
-        commentId: row.commentId,
-        documentComment: row.documentComment,
-        mentionMetadata:
-          row.kind === NOTIFICATION_KIND.MENTION ? row.metadata : null,
+        told: {
+          kind: row.kind,
+          metadata: row.metadata,
+          commentId: row.commentId,
+          documentComment: row.documentComment,
+        },
       });
     }
   }
@@ -178,44 +169,39 @@ const readUnreadEvents = async (
     .from(event)
     .where(unreadOfItem)
     .as("total");
-  const comment = tx
+  // A mention of the reader outranks whatever came after it.
+  const told = tx
     .select({
+      kind: event.kind,
+      metadata: event.metadata,
       commentId: event.commentId,
       documentComment: event.documentComment,
     })
     .from(event)
-    .where(
-      and(
-        unreadOfItem,
-        or(isNotNull(event.commentId), isNotNull(event.documentComment)),
-      ),
+    .where(unreadOfItem)
+    .orderBy(
+      desc(eq(event.kind, NOTIFICATION_KIND.MENTION)),
+      desc(event.createdAt),
+      desc(event.id),
     )
-    .orderBy(desc(event.createdAt), desc(event.id))
     .limit(1)
-    .as("newest_comment");
-  const mention = tx
-    .select({ metadata: event.metadata })
-    .from(event)
-    .where(and(unreadOfItem, eq(event.kind, NOTIFICATION_KIND.MENTION)))
-    .orderBy(desc(event.createdAt), desc(event.id))
-    .limit(1)
-    .as("newest_mention");
+    .as("told_event");
   const found = await tx
     .select({
       id: notifications.id,
       count: total.count,
-      commentId: comment.commentId,
-      documentComment: comment.documentComment,
-      mentionMetadata: mention.metadata,
+      kind: told.kind,
+      metadata: told.metadata,
+      commentId: told.commentId,
+      documentComment: told.documentComment,
     })
     .from(notifications)
     .innerJoinLateral(total, gt(total.count, 0))
-    .leftJoinLateral(comment, sql`true`)
-    .leftJoinLateral(mention, sql`true`)
+    .innerJoinLateral(told, sql`true`)
     .where(inArray(notifications.id, pointing))
     .limit(pointing.length);
-  for (const { id, ...events } of found) {
-    unread.set(id, events);
+  for (const { id, count: unreadEvents, ...toldEvent } of found) {
+    unread.set(id, { count: unreadEvents, told: toldEvent });
   }
   return unread;
 };

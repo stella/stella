@@ -28,26 +28,41 @@ const NEWEST = {
 };
 const UNREAD = {
   count: 3,
-  commentId: createSafeId<"comment">(),
-  documentComment: inFile("5A3B1C2E"),
-  mentionMetadata: { actorName: "Tom" },
+  told: {
+    kind: NOTIFICATION_KIND.MENTION,
+    metadata: { actorName: "Tom" },
+    commentId: createSafeId<"comment">(),
+    documentComment: inFile("5A3B1C2E"),
+  },
 };
+const AVAILABLE = { status: "available", name: null } as const;
 
 describe.each([...NOTIFICATION_ENTITY_TYPES])("a %s's row", (entityType) => {
   const newest = { ...NEWEST, entityType };
 
-  test("opens at the newest unread comment and speaks for the unread mention", () => {
-    expect(
-      toNotificationListItem(newest, UNREAD, {
-        status: "available",
-        name: null,
-      }),
-    ).toMatchObject({
-      commentId: UNREAD.commentId,
-      documentComment: UNREAD.documentComment,
-      kind: NOTIFICATION_KIND.MENTION,
-      metadata: UNREAD.mentionMetadata,
+  test("takes its words and where it opens from the one event it tells of", () => {
+    expect(toNotificationListItem(newest, UNREAD, AVAILABLE)).toMatchObject({
+      ...UNREAD.told,
+      id: newest.id,
       unreadEventCount: 3,
+    });
+  });
+
+  test("opens the item when the event it tells of is about no comment", () => {
+    const told = { ...UNREAD.told, commentId: null, documentComment: null };
+    expect(
+      toNotificationListItem(newest, { count: 2, told }, AVAILABLE),
+    ).toMatchObject(told);
+  });
+
+  test("tells of the newest event once all of them are read", () => {
+    const { commentId, documentComment, kind, metadata } = newest;
+    expect(toNotificationListItem(newest, undefined, AVAILABLE)).toMatchObject({
+      commentId,
+      documentComment,
+      kind,
+      metadata,
+      unreadEventCount: 0,
     });
   });
 
