@@ -44,7 +44,7 @@ jobs:
   share:
     name: iOS share and relaunch (advisory)
     if: github.event.repository.visibility == 'public'
-    runs-on: macos-15
+    runs-on: xcode-27
     continue-on-error: true
     timeout-minutes: 55
     env:
@@ -60,9 +60,8 @@ jobs:
         with:
           bun-version-file: "package.json"
 
-      - name: Select Xcode with an iOS 26 runtime
+      - name: Report the Xcode and simulator versions
         run: |
-          sudo xcode-select --switch /Applications/Xcode_26.3.app
           xcodebuild -version
           xcrun simctl list runtimes
 
