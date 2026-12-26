@@ -2805,6 +2805,7 @@
   "common.anonymizationLabels.passportNumber": "Passport number",
   "common.anonymizationLabels.person": "Person",
   "common.anonymizationLabels.phoneNumber": "Phone number",
+  "common.anonymizationLabels.referenceNumber": "Reference number",
   "common.anonymizationLabels.registrationNumber": "Registration number",
   "common.anonymizationLabels.socialSecurityNumber": "Social security number",
   "common.anonymizationLabels.taxIdentificationNumber": "Tax identification number",
