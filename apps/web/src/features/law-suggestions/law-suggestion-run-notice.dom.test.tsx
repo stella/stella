@@ -26,6 +26,10 @@ const { IntlProvider } = await import("use-intl");
 const { ToastProvider } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
+const { useMemberComputer } =
+  await import("@/lib/organization/feature-access/capability-actions");
 const { lawSuggestionComputerOptions } =
   await import("./law-suggestion-computer-query");
 const { LawSuggestionRunNotice } = await import("./law-suggestion-run-notice");
@@ -41,11 +45,18 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+/** What the page last saw of the member's computers. */
+const ComputerStatus = () => <output>{useMemberComputer()}</output>;
+
 const mount = (options: Parameters<typeof lawSuggestionsApi>[0]) => {
   const api = lawSuggestionsApi(options);
   globalThis.fetch = api.fetch;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
+  });
+  const availability = aiAvailabilityOptions({
+    organizationId: MEMBER.activeOrganizationId,
+    userId: MEMBER.id,
   });
   render(
     <QueryClientProvider client={client}>
@@ -53,6 +64,7 @@ const mount = (options: Parameters<typeof lawSuggestionsApi>[0]) => {
         <AuthenticatedUserProvider user={MEMBER}>
           <ToastProvider closeLabel={messages.common.close}>
             <LawSuggestionRunNotice />
+            <ComputerStatus />
           </ToastProvider>
         </AuthenticatedUserProvider>
       </IntlProvider>
@@ -68,7 +80,17 @@ const mount = (options: Parameters<typeof lawSuggestionsApi>[0]) => {
         }).queryKey,
       });
     });
-  return { ...api, announce, client };
+  /** The organization takes AI off its members' computers. */
+  const takeOffComputers = async () => {
+    client.setQueryData(availability.queryKey, (read) =>
+      read === undefined
+        ? read
+        : { ...read, computer: { status: "organization_off" as const } },
+    );
+    // The page has seen it, so what it no longer asks is no longer asked.
+    await screen.findByText("organization_off");
+  };
+  return { ...api, announce, client, takeOffComputers };
 };
 
 const AGREED = { answer: "agreed", revision: "stored" } as const;
@@ -85,6 +107,18 @@ test("the notice comes with a suggestion and goes when it ends", async () => {
   server.state = { ...server.state, running: "running" };
   await announce();
   await screen.findByText(running);
+
+  server.state = { ...server.state, running: "idle" };
+  await announce();
+  await waitFor(() => expect(screen.queryByText(running) === null).toBe(true));
+});
+
+test("a suggestion that runs while the computer stops taking work is followed to its end", async () => {
+  const { announce, server, takeOffComputers } = mount({
+    state: { ...AGREED, running: "running" },
+  });
+  await screen.findByText(running);
+  await takeOffComputers();
 
   server.state = { ...server.state, running: "idle" };
   await announce();

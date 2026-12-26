@@ -25,12 +25,17 @@ export const LawSuggestionRunNotice = () => {
   const user = useAuthenticatedUser();
   const caller = { userId: user.id, organizationId: user.activeOrganizationId };
   const computer = useMemberComputer();
+  const options = lawSuggestionComputerOptions(caller);
+  // What was read last, without asking.
+  const known = queryView(useChromeQuery({ ...options, enabled: false }));
   const view = queryView(
     useChromeQuery({
-      ...lawSuggestionComputerOptions(caller),
-      // Nothing runs on a computer that takes no work, so nothing is asked.
+      ...options,
+      // Nothing begins on a computer that takes no work, so nothing is asked.
+      // What was running when it stopped taking work is followed to its end.
       enabled:
-        computer !== undefined && CHAT_TURN_ON_COMPUTER[computer] === "taken",
+        (known.type === "items" && known.items?.running === "running") ||
+        (computer !== undefined && CHAT_TURN_ON_COMPUTER[computer] === "taken"),
     }),
   );
   useQueryViewError(view, "LawSuggestionRunNotice:query");
