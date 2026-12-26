@@ -735,7 +735,9 @@ export const useFolioCollaborationRoom = ({
             if (status === hocuspocus.WebSocketStatus.Disconnected) {
               // The provider reports a close to each listener in turn; it
               // takes a new connection only once all of them have run.
-              queueMicrotask(() => send({ type: "socketClosed" }));
+              queueMicrotask(() => {
+                send({ type: "socketClosed" });
+              });
             }
           },
           onSynced: ({ state: isSynced }) => {
