@@ -122,7 +122,8 @@ export const placeOfComment = (
   { anchors, comments }: OpenDocumentComments,
   commentKey: string,
 ): CommentPlace => {
-  const comment = findByKey(comments ?? [], commentKey);
+  const comment =
+    comments === undefined ? undefined : findByKey(comments, commentKey);
   if (comment === undefined) {
     return { type: "gone" };
   }
