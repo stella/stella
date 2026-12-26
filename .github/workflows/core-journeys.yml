@@ -44,25 +44,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A part takes about 25 journeys, so that none runs over seven minutes.
+        # A part takes about 20 journeys: the slowest runner then stays well
+        # inside its ten minutes.
         include:
           - part: 1
-            select: --project=chromium --project=core --shard=1/5
+            select: --project=chromium --project=core --shard=1/7
             services: mail features legal ocr
           - part: 2
-            select: --project=chromium --project=core --shard=2/5
+            select: --project=chromium --project=core --shard=2/7
             services: mail features legal ocr
           - part: 3
-            select: --project=chromium --project=core --shard=3/5
+            select: --project=chromium --project=core --shard=3/7
             services: mail features legal ocr
           - part: 4
-            select: --project=chromium --project=core --shard=4/5
+            select: --project=chromium --project=core --shard=4/7
             services: mail features legal ocr
           - part: 5
-            select: --project=chromium --project=core --shard=5/5
+            select: --project=chromium --project=core --shard=5/7
+            services: mail features legal ocr
+          - part: 6
+            select: --project=chromium --project=core --shard=6/7
+            services: mail features legal ocr
+          - part: 7
+            select: --project=chromium --project=core --shard=7/7
             services: mail features legal ocr
           # What needs SharePoint, so that only one part starts it.
-          - part: 6
+          - part: 8
             select: --project=core-flagged
             services: features sharepoint
     env:
