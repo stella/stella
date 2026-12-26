@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 1,
+  "reason": "The reader text size button draws the letters Aa as a sign, the same in every language; it is hidden from assistive technology and the button carries a translated name."
+}

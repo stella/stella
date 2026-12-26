@@ -14,12 +14,12 @@ import {
   type TextField,
 } from "@stll/api-contract/case-law-text-field";
 import {
-  buildFulltextParagraphBlocks,
+  fulltextBlocksBelow,
   isFulltextParagraphIdentity,
   readerAnchorPiecesOf,
   visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
-import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
+import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import {
   isHeadMatterBlock,
   parseDocumentAst,
@@ -36,7 +36,6 @@ import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 /** What the projection reads of a decision, as the read route serves it. */
 export type ReaderTextDecision = {
-  caseNumberType: DecisionPrimaryReferenceType;
   documentAst: unknown;
   fulltext: string | null;
   textFields: ReadDecisionTextFields;
@@ -365,16 +364,14 @@ export const decisionTopMatter = ({
 /** One body projection for the detail response and the rendered reader. */
 export const decisionBodyContent = ({
   ast,
-  caseNumberType,
   fulltext,
   textFields,
 }: {
   ast: DocumentAst | null;
-  caseNumberType: DecisionPrimaryReferenceType;
   fulltext: string | null;
   textFields: ReadDecisionTextFields;
 }) => {
-  const { primary, visibleBlocks } = visibleDecisionParts(ast, caseNumberType);
+  const { primary, visibleBlocks } = visibleDecisionParts(ast);
   const topMatter = decisionTopMatter({ blocks: primary, textFields });
   const bodyBlocks = visibleBlocks.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
@@ -421,9 +418,12 @@ export const decisionBodyWithFulltext = (
   fulltext: string | null,
   additionalRead = false,
 ) => {
-  const fulltextBlocks = fulltext ? buildFulltextParagraphBlocks(fulltext) : [];
+  const fulltextBlocks = fulltext
+    ? fulltextBlocksBelow(projection.visibleBlocks, fulltext)
+    : [];
   const baselineContent = (() => {
-    if (projection.bodyBlocks.length > 0) {
+    // A case number alone is no judgment text: the plaintext still joins it.
+    if (!projection.bodyBlocks.every(isCaseNumberLine)) {
       return { type: "ast" as const };
     }
     if (!additionalRead && projection.visibleBlocks.length === 0 && fulltext) {
@@ -448,7 +448,6 @@ export const decisionBodyWithFulltext = (
     [...fields, ...projection.reservedBlocks].flatMap(paragraphTextOf),
   );
   if (
-    fulltextBlocks.length > 0 &&
     fulltextBlocks.every((block) =>
       paragraphTextOf(block).every((text) => shownText.has(text)),
     )
@@ -484,24 +483,12 @@ export const decisionRenderedBlocks = (
 export const decisionDrawnBlocks = ({
   topMatter,
   bodyBlocks,
-  content,
   fulltextBlocks,
-}: ReturnType<typeof decisionBodyContent>): Block[] => {
-  const body = (() => {
-    switch (content.type) {
-      case "ast":
-        return bodyBlocks;
-      case "fulltext":
-        return fulltextBlocks;
-      case "absent":
-        return [];
-      default:
-        content satisfies never;
-        return panic(`Unhandled decision body: ${String(content)}`);
-    }
-  })();
-  return [...topMatterBlocks(topMatter), ...body];
-};
+}: ReturnType<typeof decisionBodyContent>): Block[] => [
+  ...topMatterBlocks(topMatter),
+  ...bodyBlocks,
+  ...fulltextBlocks,
+];
 
 /** The anchor a block of publisher field text is drawn and marked under. */
 export const supplementBlockAnchorId = (
@@ -521,13 +508,21 @@ export const decisionReaderTextPieces = (
   decision: ReaderTextDecision,
 ): ReaderTextPiece[] => {
   const ast = parseDocumentAst(decision.documentAst);
-  const projection = decisionBodyContent({
-    ast,
-    caseNumberType: decision.caseNumberType,
-    fulltext: decision.fulltext,
-    textFields: decision.textFields,
-  });
-  const { topMatter } = projection;
+  return decisionBodyTextPieces(
+    decisionBodyContent({
+      ast,
+      fulltext: decision.fulltext,
+      textFields: decision.textFields,
+    }),
+  );
+};
+
+/** The same runs of a body already selected. */
+export const decisionBodyTextPieces = ({
+  fulltextBlocks,
+  topMatter,
+  visibleBlocks,
+}: ReturnType<typeof decisionBodyContent>): ReaderTextPiece[] => {
   const supplements = [topMatter.legalSentence, topMatter.abstract].flatMap(
     (source) =>
       source?.type === "text"
@@ -540,8 +535,8 @@ export const decisionReaderTextPieces = (
   return [
     ...supplements,
     // Existing saved selections use the publisher's original block order.
-    ...projection.visibleBlocks.flatMap(readerAnchorPiecesOf),
-    ...projection.fulltextBlocks.flatMap(readerAnchorPiecesOf),
+    ...visibleBlocks.flatMap(readerAnchorPiecesOf),
+    ...fulltextBlocks.flatMap(readerAnchorPiecesOf),
   ];
 };
 

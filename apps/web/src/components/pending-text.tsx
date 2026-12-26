@@ -47,6 +47,25 @@ export const PendingTextIntlScope = ({
   );
 };
 
+/**
+ * Draws the labels under it as bars while `withheld`, for names the member may
+ * turn out not to be shown.
+ */
+export const PendingNamesScope = ({
+  children,
+  withheld,
+}: PropsWithChildren<{ withheld: boolean }>) => {
+  const formatter = use(PendingIntlContext);
+  const label = use(RowsLabelContext);
+  return (
+    <PendingIntlContext value={withheld ? undefined : formatter}>
+      <RowsLabelContext value={withheld ? undefined : label}>
+        {children}
+      </RowsLabelContext>
+    </PendingIntlContext>
+  );
+};
+
 // The static labels pending views show. A closed union keeps the
 // translator's key type small (`t` checks each one is a real message); a
 // page adds its labels here as it gains a pending view.
@@ -55,13 +74,12 @@ type PendingTextMessageKey =
   | "admin.auditArchiveDescription"
   | "admin.deleteConsequence"
   | "admin.deleteOrganization"
-  | "admin.firmSetup"
   | "admin.general"
   | "admin.leaveDescription"
   | "admin.leaveOrganization"
   | "admin.modelsAndProviders"
   | "admin.organizationId"
-  | "admin.timeAndBilling"
+  | "admin.planAndUsage"
   | "admin.toolsDescription"
   | "agentClaim.access"
   | "agentClaim.accessReadSearch"
@@ -91,6 +109,8 @@ type PendingTextMessageKey =
   | "auth.professionalUse.title"
   | "auth.professionalUseStatement"
   | "chat.webSearch.sources"
+  | "common.you"
+  | "feedback.whatHappened"
   | "session.reauthenticationRequired"
   | "auth.selectOrganization"
   | "session.signIn"
@@ -110,6 +130,8 @@ type PendingTextMessageKey =
   | "billing.approval.title"
   | "billing.approve"
   | "billing.codes.manageCodes"
+  | "billing.codes.teamCodes"
+  | "billing.codes.teamCodesDescription"
   | "billing.hours"
   | "billing.invoiceComposer.billedHours"
   | "billing.invoiceComposer.continueToDetails"
@@ -130,13 +152,10 @@ type PendingTextMessageKey =
   | "billing.narrative"
   | "billing.numberSeries.add"
   | "billing.numberSeries.description"
-  | "billing.numberSeries.documentType"
-  | "billing.numberSeries.issueDate"
-  | "billing.numberSeries.name"
-  | "billing.numberSeries.pattern"
-  | "billing.numberSeries.preview"
-  | "billing.numberSeries.previewHelp"
   | "billing.numberSeries.title"
+  | "billing.rates.onlyDefaultCardApplies"
+  | "billing.rates.rateCardSectionDescription"
+  | "billing.rates.rateCards"
   | "billing.rates.rates"
   | "billing.revertToDraft"
   | "billing.sellerProfiles.add"
@@ -522,7 +541,6 @@ type PendingTextMessageKey =
   | "settings.account.security.devicesTitle"
   | "settings.account.security.title"
   | "settings.account.signInMethods.title"
-  | "settings.account.timezone"
   | "settings.account.localePreferences"
   | "settings.account.timezoneDescription"
   | "settings.account.title"
@@ -536,14 +554,22 @@ type PendingTextMessageKey =
   | "settings.connections.integrationsTitle"
   | "settings.connections.searchPlaceholder"
   | "settings.connections.title"
-  | "settings.organization.activeMembers"
+  | "settings.menu.billing"
+  | "settings.menu.mattersAndDocuments"
+  | "settings.menu.numbersAndTypes"
+  | "settings.menu.search"
+  | "settings.menu.signIn"
+  | "settings.menu.signingIn"
+  | "settings.menu.vocabulary"
+  | "settings.menu.whereFilesLive"
+  | "settings.menu.yourFirm"
   | "settings.organization.aiPage.addKey"
   | "settings.organization.aiPage.behaviour"
   | "settings.organization.aiPage.runs"
   | "settings.organization.aiPage.services"
   | "settings.organization.anonymization.addPlaceholder"
-  | "settings.organization.anonymization.description"
-  | "settings.organization.anonymization.importHint"
+  | "settings.organization.anonymization.listDescription"
+  | "settings.organization.anonymization.listTitle"
   | "settings.organization.anonymization.title"
   | "settings.organization.citationStyle.title"
   | "settings.organization.dictation.description"
@@ -568,8 +594,6 @@ type PendingTextMessageKey =
   | "settings.organization.documentTypes.description"
   | "settings.organization.documentTypes.title"
   | "settings.organization.matterNumbering"
-  | "settings.organization.matterNumberingDescription"
-  | "settings.organization.membersDescription"
   | "settings.organization.memoryExtraction.title"
   | "settings.organization.memoryExtraction.summary"
   | "settings.organization.organizationIdHint"
@@ -596,10 +620,8 @@ type PendingTextMessageKey =
   | "settings.organization.timePolicy.title"
   | "settings.organization.timeZone.description"
   | "settings.organization.timeZone.title"
-  | "settings.organization.twoFactor.intro"
   | "settings.organization.twoFactor.title"
   | "settings.organization.uploadLogo"
-  | "settings.organization.usage"
   | "settings.organization.usageDescription"
   | "settings.organization.usageManage"
   | "settings.organization.usagePacksDescription"
@@ -613,6 +635,7 @@ type PendingTextMessageKey =
   | "settings.organization.verificationDecisionModel.title"
   | "settings.organization.verificationDecisionModel.section"
   | "settings.organization.verificationDecisionModel.summary"
+  | "sharepoint.title"
   | "statutes.columns.act"
   | "statutes.columns.amendments"
   | "statutes.columns.firstVersion"
@@ -621,7 +644,6 @@ type PendingTextMessageKey =
   | "statutes.title"
   | "styleSets.compose.defaultStyle"
   | "styleSets.compose.saved"
-  | "styleSets.title"
   | "styleSets.compose.description"
   | "styleSets.stellaDescription"
   | "styleSets.stellaStyle"

@@ -124,6 +124,9 @@ export const NO_NATIVE_UI_REGISTRY = {
     "cross-fades a feature preview's stages; HTML has no element for it",
   ),
   "application-rail": noNative("app navigation chrome built from Button"),
+  "attributed-name": noNative(
+    "a heading's words with who wrote them; HTML has no element for authorship",
+  ),
   "auth-sky.logic": notComponent("sign-in sky phases by local hour"),
   avatar: owned(AVATAR_RULE, "user avatars render through UserIdentity"),
   badge: noNative(
@@ -726,6 +729,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "application-rail": webOnly(
     "the web's navigation chrome; the app navigates with the platform's tab bar",
+  ),
+  "attributed-name": webOnly(
+    "names AI-written sections in the web reader's contents list, which the app does not show",
   ),
   avatar: webOnly("the app shows no user avatars yet"),
   badge: webOnly("a web status pill; the app shows no badges yet"),

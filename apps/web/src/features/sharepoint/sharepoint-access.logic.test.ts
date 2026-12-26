@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -16,11 +17,33 @@ import {
   sharepointCapabilitiesOnTurningOn,
   sharepointCapabilitiesWithFileWrite,
   sharepointConnectionState,
+  sharepointOffer,
   sharepointWriteAccess,
   sharepointWriteGrantMissing,
 } from "./sharepoint-access.logic";
 
 describe("SharePoint gate", () => {
+  test("only a confirmed 'not offered' hides it", () => {
+    const retry = () => panic("The gate never reads again");
+    const failure = new Error("Unavailable");
+    const unavailable = { type: SHAREPOINT_ACCESS.unavailable } as const;
+    expect(sharepointOffer({ type: "pending" })).toBe("unknown");
+    expect(sharepointOffer({ type: "items", items: unavailable, retry })).toBe(
+      "notOffered",
+    );
+    expect(
+      sharepointOffer({
+        type: "items",
+        items: unavailable,
+        refetchError: failure,
+        retry,
+      }),
+    ).toBe("offered");
+    expect(sharepointOffer({ type: "error", error: failure, retry })).toBe(
+      "offered",
+    );
+  });
+
   test("a deployment without SharePoint answers 404, which hides it", () => {
     expect(
       sharepointAccessFromRefusal({ status: 404, transport: false }),

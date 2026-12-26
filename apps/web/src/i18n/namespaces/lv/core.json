@@ -78,6 +78,7 @@
     "category": "Kategorija",
     "categoryName": "Kategorijas nosaukums",
     "changeColor": "Mainīt krāsu",
+    "changedTo": "mainīts uz",
     "chooseAction": "Atlasiet apstiprināmo darbību.",
     "chooseFile": "Izvēlēties failu",
     "citations": "Citējumi",
@@ -488,6 +489,11 @@
     "scrollToBottom": "Ritināt uz leju",
     "scrollToTop": "Ritināt uz augšu",
     "search": "Meklēt…",
+    "searchFinds": {
+      "countries": "Citas valstis atradīsiet ar meklēšanu.",
+      "languages": "Citas valodas atradīsiet ar meklēšanu.",
+      "timeZones": "Citas laika joslas atradīsiet ar meklēšanu."
+    },
     "searchIn": "Meklēt",
     "searchMembers": "Meklēt dalībniekus…",
     "selectAMatter": "Izvēlieties lietu",
@@ -678,7 +684,7 @@
       "invoiceBuyerNameMissing": "Nav norādīts klienta nosaukums.",
       "invoiceBuyerVatIdMissing": "Rēķinam ar apgriezto maksāšanu vajadzīgs klienta PVN numurs.",
       "invoiceExemptionReasonMissing": "Katrai ar nodokli neapliekamai rindai vajadzīgs atbrīvojuma juridiskais pamats.",
-      "invoiceNumberSeriesMissing": "Iestatiet rēķinu noklusējuma numuru sēriju organizācijas iestatījumu sadaļā Numuru sērijas un pēc tam izrakstiet rēķinu.",
+      "invoiceNumberSeriesMissing": "Norēķinu iestatījumos iestatiet rēķinu noklusējuma numuru sēriju un pēc tam izrakstiet rēķinu.",
       "invoiceOriginalMissing": "Kredītrēķinam jāatsaucas uz izrakstīto rēķinu, ko tas labo.",
       "invoiceSellerAddressMissing": "Pārdevēja profilā vajadzīga pilna adrese: iela, pilsēta un valsts.",
       "invoiceSellerLogoUnreadable": "Pārdevēja profila logotipu nevar nolasīt. Augšupielādējiet to vēlreiz vai noņemiet to pārdevēja profilā.",

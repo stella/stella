@@ -15,6 +15,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { chatRunsChangedRealtimeEvent } from "@stll/api-contract";
 import type { UserRealtimeEvent } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
@@ -356,6 +357,7 @@ describe("chat run status pings", () => {
       unwrap(
         await claimChatTurnForExecution({
           acceptedTurnId: null,
+          runTarget: CHAT_CLOUD_RUN_TARGET,
           continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
           incomingMessageId: assistantMessageId,
           incomingMessageRole: "assistant",

@@ -8,9 +8,11 @@ import {
   mcpConnectorsOptions,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
-import { pageTitle } from "@/lib/page-title";
 import { ensureRouteQueryData } from "@/lib/react-query";
-import { routePresentation } from "@/routes/-route-presentation";
+import {
+  settingsPageTitle,
+  settingsPresentation,
+} from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 import { connectedAppsOptions } from "@/routes/_protected.settings/-queries/connections";
 
 import { ConnectionsPage } from "./-account.connections.page";
@@ -20,11 +22,7 @@ export const Route = createFileRoute(
   "/_protected/settings/account/connections",
 )({
   staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "settings.connections.title",
-      to: "/settings/account/connections",
-    }),
+    presentation: settingsPresentation("/settings/account/connections"),
   },
   loader: async ({ context }) => {
     // Prime every query the page suspends on so the fetches run in parallel
@@ -69,6 +67,8 @@ export const Route = createFileRoute(
     ]);
   },
   component: ConnectionsPage,
-  head: () => ({ meta: [{ title: pageTitle("settings.connections.title") }] }),
+  head: () => ({
+    meta: [{ title: settingsPageTitle("/settings/account/connections") }],
+  }),
   pendingComponent: ConnectionsPending,
 });

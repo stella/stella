@@ -11,7 +11,7 @@ import {
 import { assertProperty } from "@stll/property-testing";
 
 import { SSO_SETUP_KIND } from "@/features/sso/sso-setup-kinds";
-import { SSO_CONNECTION_ID_PATTERN } from "@/routes/_protected.settings/-organization.sso-search.logic";
+import { SSO_CONNECTION_ID_PATTERN } from "@/features/sso/sso-setup-search.logic";
 
 import {
   afterGuideSave,

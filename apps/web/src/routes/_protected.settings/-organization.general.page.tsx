@@ -6,6 +6,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { leaveOrganizationPage } from "@/lib/account/session-change";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { organizationOptions } from "@/lib/organization/queries";
+import { DELETE_ORGANIZATION } from "@/routes/_protected.settings/-components/settings-availability.logic";
 import { OrganizationDangerZone } from "@/routes/_protected.settings/organization/-components/organization-danger-zone";
 import { OrganizationCitationStyleCard } from "@/routes/_protected.settings/organization/-components/organization/citation-style-card";
 import { CopyActionSlot } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
@@ -24,7 +25,7 @@ export function OrganizationGeneralPage() {
   const { data: organization } = useSuspenseQuery(
     organizationOptions(activeOrganizationId),
   );
-  const isOwner = usePermissions({ organization: ["delete"] });
+  const isOwner = usePermissions(DELETE_ORGANIZATION);
 
   return (
     <OrganizationGeneralPageShell

@@ -78,6 +78,7 @@
     "category": "الفئة",
     "categoryName": "اسم الفئة",
     "changeColor": "تغيير اللون",
+    "changedTo": "تغيّر إلى",
     "chooseAction": "يرجى اختيار الإجراء المراد تأكيده.",
     "chooseFile": "اختيار ملف",
     "citations": "الاستشهادات",
@@ -488,6 +489,11 @@
     "scrollToBottom": "التمرير إلى الأسفل",
     "scrollToTop": "التمرير إلى الأعلى",
     "search": "بحث…",
+    "searchFinds": {
+      "countries": "يعثر البحث على أي بلد آخر.",
+      "languages": "يعثر البحث على أي لغة أخرى.",
+      "timeZones": "يعثر البحث على أي منطقة زمنية أخرى."
+    },
     "searchIn": "البحث في",
     "searchMembers": "البحث عن الأعضاء…",
     "selectAMatter": "اختر ملفًا",
@@ -678,7 +684,7 @@
       "invoiceBuyerNameMissing": "اسم العميل غير موجود.",
       "invoiceBuyerVatIdMissing": "تحتاج فاتورة الاحتساب العكسي إلى رقم ضريبة القيمة المضافة للعميل.",
       "invoiceExemptionReasonMissing": "يحتاج كل بند معفى إلى الأساس القانوني للإعفاء.",
-      "invoiceNumberSeriesMissing": "اضبط سلسلة ترقيم افتراضية للفواتير في قسم سلاسل الترقيم ضمن إعدادات المؤسسة، ثم أصدر الفاتورة.",
+      "invoiceNumberSeriesMissing": "اضبط سلسلة ترقيم افتراضية للفواتير في إعدادات الفوترة، ثم أصدر الفاتورة.",
       "invoiceOriginalMissing": "يجب أن يشير إشعار الدائن إلى الفاتورة الصادرة التي يصححها.",
       "invoiceSellerAddressMissing": "يحتاج ملف البائع إلى عنوان كامل: الشارع والمدينة والدولة.",
       "invoiceSellerLogoUnreadable": "تتعذر قراءة شعار ملف البائع. ارفعه مرة أخرى أو أزِله من ملف البائع.",

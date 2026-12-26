@@ -60,6 +60,7 @@ describe("reconcileOutlineItems", () => {
       portraits: [{ image: null, name: "Soudce zpravodaj" }],
     }),
     portraitCredit: (item) => ({ ...item, portraitCredit: "Source: Court" }),
+    ai: (item) => ({ ...item, ai: { label: "AI" } }),
   } as const satisfies Record<
     keyof OutlineItem,
     (item: OutlineItem) => OutlineItem

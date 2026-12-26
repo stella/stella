@@ -1,7 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
-import { UI_LANGUAGES } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
@@ -10,6 +9,8 @@ GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
 
 const testing = await import("@testing-library/react");
 const { useState } = await import("react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { ClauseLanguageField } = await import("./clause-language-field");
@@ -39,9 +40,11 @@ const renderField = (value: string | null) => {
     );
   };
   const ui = testing.render(
-    <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <Host />
-    </IntlProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <Host />
+      </IntlProvider>
+    </QueryClientProvider>,
   );
   const input = ui.getByRole("combobox", { name: messages.common.language });
   if (!(input instanceof HTMLInputElement)) {
@@ -87,14 +90,15 @@ const clickOption = async (
 };
 
 describe("clause language field", () => {
-  test("offers the shipped languages and saves the picked base code", async () => {
+  test("opens with the likely languages, finds the rest, saves the picked base code", async () => {
     const { input, saves, ui } = renderField(null);
     await openList(input);
 
-    await testing.waitFor(() =>
-      expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length),
-    );
-    expect(optionTexts(ui).some((text) => text.startsWith("Afar"))).toBe(false);
+    // Nothing is known of the reader but the language of the app.
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["EnglishEN"]));
+    ui.getByText(messages.common.searchFinds.languages);
+    await type(input, "Czech");
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["CzechCS"]));
     await clickOption(ui, (text) => text === "CzechCS");
 
     expect(saves).toEqual(["cs"]);
@@ -120,10 +124,8 @@ describe("clause language field", () => {
     const { input, saves, ui } = renderField("Italian");
     await openList(input);
 
-    await testing.waitFor(() =>
-      expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
-    );
-    // The legacy row carries the stored text as its code, as it was typed.
+    await testing.waitFor(() => expect(optionTexts(ui)).toHaveLength(2));
+    // The legacy row carries the stored text as its code.
     await clickOption(ui, (text) => text.endsWith("Italian"));
 
     // A fallback to `null` would ask to save an empty language here.
@@ -135,8 +137,10 @@ describe("clause language field", () => {
     expect(input.value).toBe("Dutch");
     await openList(input);
     await testing.waitFor(() =>
-      expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
+      expect(optionTexts(ui)).toEqual(["SelectedDutchNL", "EnglishEN"]),
     );
+    await type(input, "Czech");
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["CzechCS"]));
     await clickOption(ui, (text) => text === "CzechCS");
     expect(saves).toEqual(["cs"]);
 

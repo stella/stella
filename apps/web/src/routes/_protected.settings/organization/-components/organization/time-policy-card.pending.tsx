@@ -1,7 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 
 import {
-  ButtonFace,
   FaceLabelPending,
   FieldTriggerFace,
   FormFace,
@@ -15,7 +14,7 @@ import type { PendingTextKey } from "@/components/pending-text";
 
 /*
  * The time policy while the organization's settings load: the rows the form
- * draws, with their captions, and the save button.
+ * draws, with their captions.
  */
 
 const TimePolicyRowPending = ({
@@ -92,8 +91,5 @@ export const TimePolicyCardPending = () => (
         <SwitchFace />
       </TimePolicyRowPending>
     </SettingsSection>
-    <ButtonFace className="self-start" size="default" variant="default">
-      <PendingText barClassName="w-24" id="common.saveChanges" />
-    </ButtonFace>
   </FormFace>
 );

@@ -189,17 +189,16 @@ export const readReaderAnswerDecision = async (
         // Exactly the pieces the reader shows, headings and table cells
         // included: an Explain over any of them resolves, and the model
         // never reads or cites text the reader hides.
-        paragraphs: visibleReaderAnchorPiecesOf(
-          read.ast,
-          read.decision.caseNumberType,
-        ).map(({ anchorId, text }) => {
-          // The anchor is the only name a paragraph had here, so answers
-          // called it "odst. n10"; the court's number is what readers see.
-          const number = courtNumbers.get(anchorId);
-          return number === undefined
-            ? { paragraphId: anchorId, text }
-            : { paragraphId: anchorId, number, text };
-        }),
+        paragraphs: visibleReaderAnchorPiecesOf(read.ast).map(
+          ({ anchorId, text }) => {
+            // The anchor is the only name a paragraph had here, so answers
+            // called it "odst. n10"; the court's number is what readers see.
+            const number = courtNumbers.get(anchorId);
+            return number === undefined
+              ? { paragraphId: anchorId, text }
+              : { paragraphId: anchorId, number, text };
+          },
+        ),
       };
     },
     catch: (cause) =>

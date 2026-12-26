@@ -185,6 +185,7 @@
     "@tanstack/eslint-plugin-router": "catalog:",
     "better-result": "catalog:",
     "bun-types": "catalog:",
+    "cldr-core": "49.0.0",
     "drizzle-kit": "catalog:",
     "drizzle-orm": "catalog:",
     "eslint": "catalog:",
@@ -204,7 +205,8 @@
     "stylelint": "catalog:",
     "tsrs": "catalog:",
     "turbo": "2.11.10",
-    "valibot": "catalog:"
+    "valibot": "catalog:",
+    "world-atlas": "2.0.2"
   },
   "resolutions": {
     "@atlaskit/pragmatic-drag-and-drop": "4.0.2",

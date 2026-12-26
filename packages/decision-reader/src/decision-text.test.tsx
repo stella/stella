@@ -3,7 +3,8 @@ import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { panic, Result } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import {
   TEXT_ABSENCE_REASON,
@@ -11,14 +12,23 @@ import {
 } from "@stll/api-contract/case-law-text-field";
 import { isOwnKey } from "@stll/api-contract/own-key";
 import { SOURCE_LICENCES } from "@stll/api-contract/source-attribution";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
-import { PUBLISHER_SUMMARY_ROLES } from "@stll/legal-ast/document-ast";
+import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
+import type {
+  DocumentAst,
+  Inline,
+  ParagraphRole,
+} from "@stll/legal-ast/document-ast";
+import {
+  PARAGRAPH_ROLES,
+  PUBLISHER_SUMMARY_ROLES,
+} from "@stll/legal-ast/document-ast";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   euProvisionSourceUrl,
   locateEuProvisionCitations,
   locateInstrumentProvisionCitations,
 } from "@stll/legal-atlas/eu-provision-citations";
+import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import {
@@ -32,13 +42,16 @@ import {
   prepareDecisionProvisionCards,
   prepareDecisionTextPlacements,
 } from "./decision-text";
-import { BlockRenderer } from "./document-ast-text";
+import { BlockRenderer, InlineContent } from "./document-ast-text";
+import type { TextAnchor } from "./document-ast-text";
+import { TextPlaceProvider } from "./lead-text";
 import {
   DecisionReaderProvider,
   ReaderPresentationProvider,
 } from "./reader-adapters";
 import type { DecisionReaderAdapters } from "./reader-adapters";
 import { ReaderDisclosure } from "./reader-disclosure";
+import type { ReaderMarkRange } from "./reader-search";
 import type {
   CitedProvisionTarget,
   DecisionProvisionAnchor,
@@ -325,6 +338,85 @@ test.each([
     expect(shown.includes("written by")).toBe(byline.includes("written by"));
   },
 );
+
+test("every paragraph the court printed stands on the page once, whatever its role", () => {
+  const noPlacements = {
+    anchorsByPieceId: {},
+    drawnAnswerIds: new Set<string>(),
+    provisionsByAnchorId: new Map(),
+    failures: [],
+  };
+  const wordsOf = (role: string) => `Words of ${role} 10 As 124/2025 – 45.`;
+  const paragraphOf = (role: ParagraphRole) => ({
+    type: "paragraph" as const,
+    role,
+    id: `p-${role}`,
+    anchorId: `p-${role}`,
+    plainText: wordsOf(role),
+    inlines: [{ type: "text" as const, text: wordsOf(role) }],
+  });
+  assertProperty(
+    "every paragraph the court printed stands on the page once, whatever its role",
+    fc.property(
+      fc.shuffledSubarray([...PARAGRAPH_ROLES], { minLength: 1 }),
+      fc.constantFrom(...DECISION_PRIMARY_REFERENCE_TYPES),
+      fc.constantFrom("CZE", "SVK", "USA"),
+      fc.constantFrom(null, "Judgment plaintext."),
+      (roles, caseNumberType, country, fulltext) => {
+        const markup = renderReaderFixture(
+          <DecisionText
+            decision={{
+              ...decision,
+              caseNumberType,
+              country,
+              fulltext,
+              documentAst: { ...ast, blocks: roles.map(paragraphOf) },
+            }}
+            decisionId={decision.id}
+            placements={noPlacements}
+          />,
+        );
+        for (const role of roles) {
+          expect(markup.split(wordsOf(role))).toHaveLength(2);
+          expect(markup.split(`data-anchor="p-${role}"`)).toHaveLength(2);
+        }
+      },
+    ),
+  );
+});
+
+test("a decision of which only the case number is stored says the text is missing", () => {
+  const printed = "č. j. 10 As 124/2025 – 45";
+  const markup = renderReaderFixture(
+    <DecisionText
+      decision={{
+        ...decision,
+        documentAst: {
+          ...ast,
+          blocks: [
+            {
+              type: "paragraph",
+              role: "case-number",
+              id: "docket",
+              anchorId: "docket",
+              plainText: printed,
+              inlines: [{ type: "text", text: printed }],
+            },
+          ],
+        },
+      }}
+      decisionId={decision.id}
+      placements={{
+        anchorsByPieceId: {},
+        drawnAnswerIds: new Set(),
+        provisionsByAnchorId: new Map(),
+        failures: [],
+      }}
+    />,
+  );
+  expect(markup).toContain(printed);
+  expect(markup).toContain("<p>absent</p>");
+});
 
 test("publisher annotations retain accessible activation with a plaintext or absent body", () => {
   const note = "Publisher headnote.";
@@ -655,7 +747,9 @@ test("each additional edition is folded intact without supplying primary headnot
       const document = new DOMParser().parseFromString(markup, "text/html");
       const folds = document.querySelectorAll(".reader-apparatus");
       expect(folds).toHaveLength(editions.length);
-      expect(document.querySelector('[data-slot="headnote-block"]')).toBeNull();
+      expect(
+        document.querySelector('[data-slot="decision-top-matter"]'),
+      ).toBeNull();
       for (const [index, { blocks }] of editions.entries()) {
         const fold = folds[index];
         const trigger = fold?.querySelector(
@@ -2147,6 +2241,239 @@ test("a legal sentence the publisher numbered and joined into one text shows one
   } finally {
     await GlobalRegistrator.unregister();
   }
+});
+
+describe("the sentence a decision opens with", () => {
+  const cited = "Ručení podle § 159 odst. 3 trvá. ";
+  const leadOf = (overrides: Partial<ReaderDecision>) => {
+    const markup = renderReaderFixture(
+      <DecisionText
+        decision={{ ...decision, ...overrides }}
+        decisionId={decision.id}
+        placements={{
+          anchorsByPieceId: {},
+          drawnAnswerIds: new Set(),
+          provisionsByAnchorId: new Map(),
+          failures: [],
+        }}
+      />,
+    );
+    const start = markup.indexOf('data-slot="headnote-lead-text"');
+    const lead = markup.slice(start, markup.indexOf("</p>", start));
+    return {
+      kept: lead.includes('<span class="whitespace-nowrap">§ 159</span>'),
+      size: /data-size="([a-z]+)"/u.exec(
+        markup.slice(markup.lastIndexOf("<div", start), start + 80),
+      )?.[1],
+      // The paragraph's own link is drawn beside its words, not among them.
+      text: lead
+        .slice(lead.indexOf(">") + 1)
+        .replaceAll(/<[^>]+>/gu, "")
+        .replace(/^¶/u, ""),
+    };
+  };
+  const asField = (sentence: string) => ({
+    textFields: {
+      ...decision.textFields,
+      legalSentence: { type: TEXT_FIELD_TYPE.PRESENT, text: sentence },
+    },
+  });
+  const asBlock = (sentence: string) => ({
+    documentAst: {
+      ...ast,
+      blocks: [
+        {
+          type: "paragraph" as const,
+          role: "headnotes" as const,
+          id: "note",
+          anchorId: "note",
+          plainText: sentence,
+          inlines: [{ type: "text" as const, text: sentence }],
+        },
+        ...ast.blocks,
+      ],
+    },
+  });
+  const asCourtRecord = (sentence: string) => ({
+    courtLegalSentences: [
+      {
+        source: { name: "Court collection", url: null },
+        retrievedAt: "2026-01-01",
+        allowsDerivedAi: false,
+        sentences: [{ kind: "decision" as const, text: sentence }],
+        keywords: [],
+      },
+    ],
+  });
+
+  for (const [source, overridesFor] of [
+    ["a field", asField],
+    ["the decision's own paragraph", asBlock],
+    ["a record of the court", asCourtRecord],
+  ] as const) {
+    test(`from ${source}, it is set by its length and shown whole`, () => {
+      const short = cited.trim();
+      const long = cited.repeat(12).trim();
+      expect(leadOf(overridesFor(short))).toEqual({
+        kept: true,
+        size: "large",
+        text: short,
+      });
+      expect(leadOf(overridesFor(long))).toEqual({
+        kept: true,
+        size: "reading",
+        text: long,
+      });
+    });
+  }
+
+  describe("a section sign and its number in different markup", () => {
+    const sentence = "Ručení podle § 159 odst. 3 trvá.";
+    const number = sentence.indexOf("159");
+    const draw = ({
+      anchors = [],
+      inlines = [{ type: "text", text: sentence }],
+      ranges = [],
+    }: {
+      anchors?: TextAnchor[];
+      inlines?: Inline[];
+      ranges?: ReaderMarkRange[];
+    }) => {
+      const markup = renderReaderFixture(
+        <TextPlaceProvider value="lead">
+          <p>
+            <InlineContent
+              activeMatchIndex={-1}
+              anchors={anchors}
+              inlines={inlines}
+              pieceId="lead"
+              ranges={ranges}
+            />
+          </p>
+        </TextPlaceProvider>,
+      );
+      const start = markup.indexOf('<span class="whitespace-nowrap">');
+      // The kept element, up to the tag that closes it.
+      let depth = 0;
+      let end = start;
+      for (const tag of markup.slice(start).matchAll(/<(\/?)span\b[^>]*>/gu)) {
+        depth += tag[1] === "/" ? -1 : 1;
+        if (depth === 0) {
+          end = start + tag.index;
+          break;
+        }
+      }
+      const words = (html: string) => html.replaceAll(/<[^>]+>/gu, "");
+      return {
+        // What may still break inside it is not held.
+        kept: words(
+          start === -1
+            ? ""
+            : markup
+                .slice(start, end)
+                .replaceAll(
+                  /<span class="whitespace-normal">[^<]*<\/span>/gu,
+                  "",
+                ),
+        ),
+        links: markup.split("<a ").length - 1,
+        text: words(markup),
+      };
+    };
+    const link = (start: number, end: number): TextAnchor => ({
+      end,
+      key: "link",
+      render: (children) => <a href="#x">{children}</a>,
+      start,
+    });
+
+    test.each<[string, Parameters<typeof draw>[0], number]>([
+      [
+        "a bold number",
+        {
+          inlines: [
+            { type: "text", text: "Ručení podle § " },
+            { type: "bold", children: [{ type: "text", text: "159" }] },
+            { type: "text", text: " odst. 3 trvá." },
+          ],
+        },
+        0,
+      ],
+      [
+        "bold up to the sign, italics from the number on",
+        {
+          inlines: [
+            {
+              type: "bold",
+              children: [{ type: "text", text: "Ručení podle § " }],
+            },
+            {
+              type: "italic",
+              children: [{ type: "text", text: "159 odst. 3 trvá." }],
+            },
+          ],
+        },
+        0,
+      ],
+      [
+        "a link of the source's that stays whole, from the number on",
+        {
+          inlines: [
+            { type: "text", text: "Ručení podle § " },
+            {
+              type: "link",
+              href: "https://example.com/",
+              children: [{ type: "text", text: "159 odst. 3" }],
+            },
+            { type: "text", text: " trvá." },
+          ],
+        },
+        0,
+      ],
+      [
+        "a note over the number alone",
+        { anchors: [link(number, number + 3)] },
+        1,
+      ],
+      [
+        "a note from the number on",
+        { anchors: [link(number, sentence.length)] },
+        1,
+      ],
+      [
+        "a match on the number",
+        {
+          ranges: [
+            { end: number + 3, matchIndex: 0, start: number, type: "search" },
+          ],
+        },
+        0,
+      ],
+    ])(
+      "%s stays on the sign's line, in the same words",
+      (_case, input, links) => {
+        expect(draw(input)).toEqual({ kept: "§ 159", links, text: sentence });
+      },
+    );
+  });
+
+  test("the decision's own text is drawn as before", () => {
+    const markup = renderReaderFixture(
+      <BlockRenderer
+        activeMatchIndex={-1}
+        block={{
+          type: "paragraph",
+          id: "p",
+          anchorId: "p",
+          plainText: cited,
+          inlines: [{ type: "text", text: cited }],
+        }}
+        rangesByPieceId={{}}
+        variant="case-law"
+      />,
+    );
+    expect(markup).not.toContain("whitespace-nowrap");
+  });
 });
 
 test("an answer across a citation is one keyboard stop, and one only on the citation sits beside it", () => {

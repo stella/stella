@@ -78,6 +78,7 @@
     "category": "Kategorie",
     "categoryName": "Název kategorie",
     "changeColor": "Změnit barvu",
+    "changedTo": "změněno na",
     "chooseAction": "Vyberte akci, kterou chcete potvrdit.",
     "chooseFile": "Vybrat soubor",
     "citations": "Citace",
@@ -488,6 +489,11 @@
     "scrollToBottom": "Posunout dolů",
     "scrollToTop": "Posunout nahoru",
     "search": "Hledat…",
+    "searchFinds": {
+      "countries": "Další země najdete hledáním.",
+      "languages": "Další jazyky najdete hledáním.",
+      "timeZones": "Další časová pásma najdete hledáním."
+    },
     "searchIn": "Hledat v",
     "searchMembers": "Hledat členy…",
     "selectAMatter": "Vyberte spis",
@@ -678,7 +684,7 @@
       "invoiceBuyerNameMissing": "Chybí název klienta.",
       "invoiceBuyerVatIdMissing": "Faktura s přenesením daňové povinnosti vyžaduje DIČ klienta.",
       "invoiceExemptionReasonMissing": "Každá položka osvobozená od daně potřebuje právní důvod osvobození.",
-      "invoiceNumberSeriesMissing": "Nastavte výchozí číselnou řadu pro faktury v nastavení organizace v části Číselné řady a poté fakturu vystavte.",
+      "invoiceNumberSeriesMissing": "Nastavte výchozí číselnou řadu pro faktury v nastavení fakturace a poté fakturu vystavte.",
       "invoiceOriginalMissing": "Dobropis musí odkazovat na vystavenou fakturu, kterou opravuje.",
       "invoiceSellerAddressMissing": "Profil dodavatele potřebuje úplnou adresu: ulici, město a zemi.",
       "invoiceSellerLogoUnreadable": "Logo profilu dodavatele nelze načíst. Nahrajte ho znovu nebo ho v profilu dodavatele odeberte.",

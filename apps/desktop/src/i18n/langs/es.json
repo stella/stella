@@ -278,7 +278,7 @@
     "newEntry": "Nuevo registro",
     "nextDay": "Día siguiente",
     "noMatters": "No se encontraron asuntos. Pruebe otra búsqueda.",
-    "notAvailableHint": "Para registrar, activa Actividad en stella, en Configuración › Cuenta › Funciones beta. Requiere Tiempo y facturación.",
+    "notAvailableHint": "Para registrar, activa Actividad en stella, en Configuración › Perfil › Funciones beta. Requiere Tiempo y facturación.",
     "notRecording": "Sin registrar",
     "openAccessibilitySettings": "Abrir ajustes de Accesibilidad",
     "otherAccountHistory": "{days, plural, one {Queda # día guardado en este dispositivo.} other {Quedan # días guardados en este dispositivo.}}",
@@ -1312,7 +1312,7 @@
   "notification": {
     "activityStoppedKeychainBodyMac": "El llavero no ha respondido a tiempo. Actividad volverá a registrar en cuanto responda.",
     "activityStoppedKeychainBodyPc": "El almacén de contraseñas de este ordenador no ha respondido a tiempo. Actividad volverá a registrar en cuanto responda.",
-    "activityStoppedNotAvailableBody": "Actividad no está activada para esta cuenta. Actívala en stella, en Configuración › Cuenta › Funciones beta; requiere Tiempo y facturación. Lo registrado se queda en este ordenador.",
+    "activityStoppedNotAvailableBody": "Actividad no está activada para esta cuenta. Actívala en stella, en Configuración › Perfil › Funciones beta; requiere Tiempo y facturación. Lo registrado se queda en este ordenador.",
     "activityStoppedNotConfirmedBody": "No se ha podido contactar con stella desde que se abrió la aplicación. Actividad volverá a registrar en cuanto sea posible.",
     "activityStoppedPolicyBody": "Tu organización desactivó Actividad en este ordenador. Lo registrado se queda en este ordenador.",
     "activityStoppedReconnectBody": "Vuelve a conectar tu cuenta de stella para seguir registrando.",

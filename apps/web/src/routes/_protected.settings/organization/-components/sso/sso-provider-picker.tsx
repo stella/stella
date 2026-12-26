@@ -187,7 +187,8 @@ export const SsoProviderPicker = ({
       />
       <SettingsPageHeader
         description={t("settings.organization.sso.picker.description")}
-        title={t("settings.organization.sso.picker.title")}
+        page="/settings/organization/sso"
+        step={t("settings.organization.sso.picker.title")}
       />
       <div className="flex flex-col gap-3">
         <SearchField

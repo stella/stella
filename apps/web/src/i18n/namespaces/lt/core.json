@@ -78,6 +78,7 @@
     "category": "Kategorija",
     "categoryName": "Kategorijos pavadinimas",
     "changeColor": "Pakeisti spalvą",
+    "changedTo": "pakeista į",
     "chooseAction": "Pasirinkite veiksmą, kurį norite patvirtinti.",
     "chooseFile": "Pasirinkti failą",
     "citations": "Citavimai",
@@ -488,6 +489,11 @@
     "scrollToBottom": "Slinkti į apačią",
     "scrollToTop": "Slinkti į viršų",
     "search": "Ieškoti…",
+    "searchFinds": {
+      "countries": "Kitas šalis rasite naudodami paiešką.",
+      "languages": "Kitas kalbas rasite naudodami paiešką.",
+      "timeZones": "Kitas laiko juostas rasite naudodami paiešką."
+    },
     "searchIn": "Ieškoti",
     "searchMembers": "Ieškoti narių…",
     "selectAMatter": "Pasirinkite bylą",
@@ -678,7 +684,7 @@
       "invoiceBuyerNameMissing": "Nenurodytas kliento pavadinimas.",
       "invoiceBuyerVatIdMissing": "Sąskaitai su atvirkštiniu apmokestinimu reikia kliento PVM mokėtojo kodo.",
       "invoiceExemptionReasonMissing": "Kiekvienai neapmokestinamai eilutei reikia atleidimo nuo mokesčio teisinio pagrindo.",
-      "invoiceNumberSeriesMissing": "Nustatykite numatytąją sąskaitų numerių seriją organizacijos nustatymų skiltyje Numerių serijos, tada išrašykite sąskaitą.",
+      "invoiceNumberSeriesMissing": "Atsiskaitymų nustatymuose nustatykite numatytąją sąskaitų numerių seriją, tada išrašykite sąskaitą.",
       "invoiceOriginalMissing": "Kreditinė sąskaita turi nurodyti išrašytą sąskaitą, kurią ji koreguoja.",
       "invoiceSellerAddressMissing": "Pardavėjo profilyje reikia viso adreso: gatvės, miesto ir šalies.",
       "invoiceSellerLogoUnreadable": "Nepavyksta nuskaityti pardavėjo profilio logotipo. Įkelkite jį dar kartą arba pašalinkite pardavėjo profilyje.",

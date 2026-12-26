@@ -78,6 +78,7 @@
     "category": "Kategooria",
     "categoryName": "Kategooria nimi",
     "changeColor": "Muuda värvi",
+    "changedTo": "muudetud väärtuseks",
     "chooseAction": "Valige kinnitatav toiming.",
     "chooseFile": "Vali fail",
     "citations": "Viited",
@@ -488,6 +489,11 @@
     "scrollToBottom": "Keri alla",
     "scrollToTop": "Keri üles",
     "search": "Otsi…",
+    "searchFinds": {
+      "countries": "Muud riigid leiad otsinguga.",
+      "languages": "Muud keeled leiad otsinguga.",
+      "timeZones": "Muud ajavööndid leiad otsinguga."
+    },
     "searchIn": "Otsi",
     "searchMembers": "Otsi liikmeid…",
     "selectAMatter": "Vali toimik",
@@ -678,7 +684,7 @@
       "invoiceBuyerNameMissing": "Kliendi nimi puudub.",
       "invoiceBuyerVatIdMissing": "Pöördmaksustatud arve vajab kliendi käibemaksukohustuslase numbrit.",
       "invoiceExemptionReasonMissing": "Iga maksuvaba rida vajab maksuvabastuse õiguslikku alust.",
-      "invoiceNumberSeriesMissing": "Seadistage organisatsiooni seadete jaotises Numbriseeriad arvete vaikimisi numbriseeria ja väljastage seejärel arve.",
+      "invoiceNumberSeriesMissing": "Seadistage arvelduse seadetes arvete vaikimisi numbriseeria ja väljastage seejärel arve.",
       "invoiceOriginalMissing": "Kreeditarve peab viitama väljastatud arvele, mida see parandab.",
       "invoiceSellerAddressMissing": "Müüja profiil vajab täielikku aadressi: tänav, linn ja riik.",
       "invoiceSellerLogoUnreadable": "Müüja profiili logo ei saa lugeda. Laadige see uuesti üles või eemaldage see müüja profiilis.",

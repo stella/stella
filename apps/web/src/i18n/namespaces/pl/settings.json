@@ -24,7 +24,6 @@
     "deleteRefusedSubscription": "Ta organizacja ma subskrypcję, która się odnawia. Najpierw anuluj ją w sekcji Plan i wykorzystanie, a następnie usuń organizację.",
     "deleteTypeToConfirm": "Wpisz {name}, aby potwierdzić.",
     "deleteWithoutAuditArchive": "Rejestr aktywności organizacji zostanie usunięty razem z nią, a nie masz jego aktualnego archiwum. Zalecamy najpierw pobrać archiwum.",
-    "firmSetup": "Ustawienia kancelarii",
     "general": "Ogólne",
     "leaveDescription": "Utracisz dostęp do spraw i danych tej organizacji. Twoje otwarte zadania w niej nie będą już do Ciebie przypisane.",
     "leaveOrganization": "Opuść organizację",
@@ -39,8 +38,7 @@
     "organizationId": "ID",
     "organizationLeft": "Opuszczono organizację.",
     "planAndUsage": "Plan i wykorzystanie",
-    "timeAndBilling": "Czas i rozliczenia",
-    "toolsDescription": "Włącz lub wyłącz wbudowane narzędzia dla wszystkich osób w tej organizacji."
+    "toolsDescription": "Gdzie AI może szukać informacji dla wszystkich osób w tej organizacji."
   },
   "appearance": {
     "calendar": "Kalendarz",
@@ -567,7 +565,6 @@
         "title": "Metody logowania",
         "unavailable": "Aby odłączyć metody logowania, należy skonfigurować wysyłanie poczty e-mail."
       },
-      "timezone": "Strefa czasowa",
       "timezoneDescription": "Używana w datach i godzinach w powiadomieniach i e-mailach",
       "timezoneSaved": "Zaktualizowano strefę czasową",
       "title": "Konto",
@@ -660,8 +657,26 @@
       "writePolicyReadOnly": "Tylko do odczytu",
       "writePolicyUpdateError": "Nie udało się zaktualizować dostępu do zapisu"
     },
+    "menu": {
+      "billing": "Rozliczenia",
+      "keyMissing": "Brak klucza dostawcy",
+      "mattersAndDocuments": "Sprawy i dokumenty",
+      "notSetUp": "Nie skonfigurowano",
+      "numbersAndTypes": "Numery i typy",
+      "requiredForEveryone": "Wymagane od wszystkich",
+      "search": "Szukaj w ustawieniach",
+      "signIn": "Logowanie",
+      "signingIn": "Jak się logować",
+      "terms": "{count, plural, one {# termin} few {# terminy} many {# terminów} other {# terminu}}",
+      "toolsOn": "Włączone {on, number} z {total, number}",
+      "types": "{count, plural, one {# typ} few {# typy} many {# typów} other {# typu}}",
+      "vocabulary": "Słownictwo Twojej kancelarii",
+      "whereFilesLive": "Gdzie są pliki",
+      "whoDidWhat": "Kto, co i kiedy zrobił",
+      "words": "{count, plural, one {# słowo} few {# słowa} many {# słów} other {# słowa}}",
+      "yourFirm": "Twoja kancelaria"
+    },
     "organization": {
-      "activeMembers": "Aktywni członkowie",
       "aiClientsAllMembers": "Wszyscy członkowie",
       "aiClientsAllMembersHint": "Członkowie, którym zezwolisz w kolumnie Asystenci AI w tabeli powyżej, zachowają połączenia po ograniczeniu dostępu.",
       "aiClientsAllowedMembers": "Tylko członkowie, którym na to pozwolisz",
@@ -683,19 +698,19 @@
         "unsavedSections": "Niezapisane zmiany: {sections}"
       },
       "anonymization": {
-        "addPlaceholder": "Termin, który ma być zawsze maskowany (np. nazwa zespołu)",
+        "addPlaceholder": "Nazwa lub słowo",
         "deleteAction": "Usuń termin",
-        "deleteConfirm": "Usunąć „{value}” z listy zespołu? Anonimizacja nie będzie już zawsze ukrywać tego wyrażenia.",
-        "description": "Zarządzaj zespołową listą terminów, które potok anonimizacji zawsze maskuje. Zaimportuj listę startową z pliku CSV, TXT lub JSON.",
-        "emptyState": "Brak terminów zespołowych. Dodaj je powyżej lub zaimportuj listę.",
-        "entriesHeading": "Terminy zespołowe ({count})",
-        "importHint": "CSV (canonical,label,variants), TXT (jeden w wierszu) lub JSON",
+        "deleteConfirm": "Usunąć „{value}”? To wyrażenie nie będzie już zawsze anonimizowane dla zespołu.",
+        "emptyState": "Lista jest jeszcze pusta.",
+        "importFiles": "Pliki do importu",
+        "importHint": "TXT z jedną nazwą lub jednym słowem w wierszu. CSV z kolumnami canonical, label i variants, gdzie znak | oddziela kilka wariantów. JSON z tymi samymi polami.",
         "importParseError": "Nie udało się odczytać pliku. Użyj CSV, TXT lub JSON.",
         "importSuccessToast": "Zaimportowano {count, plural, one {# termin} few {# terminy} many {# terminów} other {# terminu}}.",
-        "labelPickerAriaLabel": "Etykieta dopasowania",
-        "labelPickerEmpty": "Brak pasującego typu.",
-        "labelPickerPlaceholder": "Typ",
-        "termAddedToast": "Dodano „{value}” do listy zespołu.",
+        "labelPickerAriaLabel": "Rodzaj danych",
+        "labelPickerEmpty": "Brak pasującego rodzaju danych.",
+        "listDescription": "Nazwiska, nazwy i słowa, które stella ukrywa dla całego zespołu przy anonimizacji tekstu.",
+        "listTitle": "Zawsze anonimizowane",
+        "termAddedToast": "„{value}” będzie teraz zawsze anonimizowane dla całego zespołu.",
         "title": "Anonimizacja"
       },
       "auditLogs": "Rejestr aktywności",
@@ -709,7 +724,6 @@
       "auditLogsAllActions": "Wszystkie akcje",
       "auditLogsAnyone": "Każdy",
       "auditLogsBefore": "Przed",
-      "auditLogsChangedTo": "zmieniono na",
       "auditLogsCopyEntryId": "Kopiuj ID wpisu",
       "auditLogsDeletedResource": "usunięty element: {kind}",
       "auditLogsEmpty": "Brak aktywności.",
@@ -997,7 +1011,7 @@
         "deleteSelectedTitle": "{count, plural, one {Usunąć # słowo?} few {Usunąć # słowa?} many {Usunąć # słów?} other {Usunąć # słowa?}}",
         "deleteWord": "Usuń {word}",
         "deletedToast": "{count, plural, one {Usunięto # słowo.} few {Usunięto # słowa.} many {Usunięto # słów.} other {Usunięto # słowa.}}",
-        "description": "Słowa i nazwy, które dyktowanie całego zespołu ma pisać poprawnie, np. nazwy klientów lub angielskie terminy używane w innym języku. stella używa tych, których potrzebuje dane dyktowanie, więc lista może być długa.",
+        "description": "Słowa i nazwy, które dyktowanie ma u wszystkich pisać poprawnie, np. nazwy klientów.",
         "empty": "Dodaj słowo powyżej albo wiele naraz z listy lub pliku.",
         "export": "Eksportuj listę",
         "exportFileName": "slowa-dyktowania.txt",
@@ -1030,7 +1044,7 @@
       "documentTypes": {
         "addPlaceholder": "Dodaj typ dokumentu (np. umowa o pracę)",
         "deleteFailed": "Nie udało się usunąć typu dokumentu",
-        "description": "Zdefiniuj typy dokumentów przeglądanych przez Twoją organizację. Playbooki odnoszą się do tych typów, a klasyfikator AI przypisuje do nich dokumenty.",
+        "description": "stella przypisuje dokumenty do tych typów, a playbooki odnoszą się do nich.",
         "empty": "Brak typów dokumentów",
         "labelAria": "Nazwa typu dokumentu",
         "reorder": "Zmień kolejność typu dokumentu",
@@ -1055,8 +1069,6 @@
       "logo": "Logo",
       "logoInvalid": "Wybierz obraz PNG, JPEG lub WebP o rozmiarze do 5 MB.",
       "matterNumbering": "Numeracja spraw",
-      "matterNumberingDescription": "Skonfiguruj sposób generowania numerów referencyjnych nowych spraw",
-      "membersDescription": "Zarządzaj tym, kto ma dostęp do tej organizacji, oraz oczekującymi zaproszeniami",
       "memoryExtraction": {
         "description": "Gdy włączone, stella w tle analizuje podsumowane wątki czatów i proponuje wpisy do pamięci, które musi zatwierdzić człowiek, zanim wpłyną na asystenta. Działa to na własnym kluczu dostawcy AI Twojego zespołu, więc pozostaw wyłączone, chyba że chcesz, aby to działające w tle użycie AI było rozliczane na Twój klucz.",
         "summary": "Proponuje wpisy do pamięci na podstawie wcześniejszych czatów, a zatwierdza je człowiek. Rozliczane na Twój własny klucz dostawcy.",
@@ -1239,7 +1251,7 @@
           "spValuesRail": "Skopiuj wartości do Google",
           "spValuesTitle": "Skopiuj wartości z aplikacji stella do Google"
         },
-        "intro": "Członkowie logują się kontem zarządzanym przez dostawcę tożsamości organizacji. Dezaktywacja konta u dostawcy blokuje kolejne logowania przez SSO; przy automatycznym zarządzaniu członkami (SCIM) dostawca usuwa też członka z organizacji. Dopóki SSO nie jest wymagane, dotychczasowe metody logowania pozostają dostępne.",
+        "intro": "Członkowie logują się kontem zarządzanym przez dostawcę tożsamości organizacji.",
         "oidc": {
           "connectIntro": "Skopiuj adres URL wystawcy, identyfikator klienta i klucz tajny klienta z zarejestrowanej aplikacji.",
           "connectRail": "Wprowadź dane dostawcy",
@@ -1380,9 +1392,6 @@
       "twoFactor": {
         "countsDescription": "Z aplikacją uwierzytelniającą: {enrolled, number}, przez SSO: {ssoIdentity, number}, bez konfiguracji: {notSetUp, number}",
         "enablerNotCovered": "Najpierw skonfiguruj uwierzytelnianie dwuskładnikowe na własnym koncie albo zaloguj się przez SSO swojej organizacji.",
-        "intro": "Poproś wszystkich członków o potwierdzanie logowania aplikacją uwierzytelniającą.",
-        "notSetUpOptional": "Ci członkowie nie mają aplikacji uwierzytelniającej ani logowania przez SSO. Jeśli wymagasz uwierzytelniania dwuskładnikowego, skonfigurują je przy następnej wizycie.",
-        "notSetUpRequired": "Ci członkowie konfigurują aplikację uwierzytelniającą, zanim będą mogli korzystać z organizacji.",
         "notSetUpTitle": "Jeszcze nieskonfigurowane",
         "notSetUpTooMany": "Członkowie bez konfiguracji: {count, number}. Jest ich zbyt wielu, by wymienić ich tutaj.",
         "require": "Wymagaj uwierzytelniania dwuskładnikowego",
@@ -1400,7 +1409,6 @@
         "title": "Uwierzytelnianie dwuskładnikowe"
       },
       "uploadLogo": "Prześlij logo",
-      "usage": "Użycie",
       "usageCheckoutProviderUnavailable": "Operator płatności jest niedostępny do obsługi płatności online.",
       "usageDescription": "Limity użycia i stan uprawnień tej organizacji",
       "usageEmptyDescription": "Skonfiguruj uprawnienie do użycia, aby włączyć mierzone funkcje AI w tej organizacji.",
@@ -1447,6 +1455,28 @@
         "unavailable": "Ta organizacja nie ma dostępnego modelu decyzyjnego.",
         "updated": "Zaktualizowano ustawienie weryfikacji"
       }
+    },
+    "words": {
+      "audit": "Dziennik audytu",
+      "bankAccount": "Rachunek bankowy",
+      "closeAccount": "Zamknij konto",
+      "darkMode": "Tryb ciemny",
+      "export": "Eksport danych",
+      "inLibrary": "W Bibliotece.",
+      "inUserMenu": "W menu pod Twoim nazwiskiem.",
+      "invitation": "Zaproszenie",
+      "limit": "Limit wykorzystania",
+      "microphone": "Mikrofon",
+      "noPassword": "W aplikacji stella nie ma hasła do zmiany. Sposób logowania znajdziesz na stronie „Logowanie”.",
+      "price": "Cena",
+      "prices": "Ceny",
+      "roles": "Role",
+      "rounding": "Zaokrąglanie",
+      "sessions": "Sesje",
+      "subscription": "Subskrypcja",
+      "twoStep": "Weryfikacja dwuetapowa",
+      "vatNumber": "NIP",
+      "webAddress": "Adres internetowy"
     }
   }
 }

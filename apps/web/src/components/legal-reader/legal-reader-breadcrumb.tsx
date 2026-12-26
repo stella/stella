@@ -2,12 +2,11 @@ import { useState } from "react";
 
 import { panic } from "better-result";
 
-import {
-  readerBlockByAnchor,
-  scrollReaderToBlock,
-} from "@stll/decision-reader/reader-landing";
+import { readerBlockByAnchor } from "@stll/decision-reader/reader-landing";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+
+import { showReaderBlock } from "@/components/legal-reader/show-reader-block";
 
 import { ReaderBreadcrumb } from "./reader-breadcrumb";
 import { readerBreadcrumbPaths } from "./reader-breadcrumb-paths";
@@ -87,7 +86,7 @@ export const LegalReaderBreadcrumb = ({
         if (target === null) {
           return;
         }
-        scrollReaderToBlock(target, viewport);
+        showReaderBlock(target, viewport);
       }}
     />
   );
