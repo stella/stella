@@ -41,7 +41,7 @@ import {
   type SanitizedFileName,
   sanitizeFilename,
 } from "@/api/lib/sanitize-filename";
-import { webFillTime } from "@/api/lib/templates/fill-request-time";
+import { computerFillTime } from "@/api/lib/templates/fill-request-time";
 import {
   filledDocumentAuthority,
   lostDocumentAuthority,
@@ -277,14 +277,15 @@ export const createFillTemplateToWorkspace = (
       body,
       getOrgAISettings,
       recordAuditEvent,
-      request,
       requestReceipt,
     } = snapshotOperationInput(context);
     const organizationId = session.activeOrganizationId;
     const { templateId } = params;
+    // A save the member asked for is finished, also after its page is closed
+    // or gives up waiting: only the member's computer keeps to its time.
     const budget = createRequestBudget({
       workMs: REQUEST_WORK_LIMIT_MS,
-      signal: request.signal,
+      signal: new AbortController().signal,
     });
 
     if (Object.values(body.values).some(containsNull)) {
@@ -346,12 +347,12 @@ export const createFillTemplateToWorkspace = (
       scopedDb,
       workspaceId,
       feature: "templates.fill",
-      ...webFillTime(budget, "docx"),
+      modelTime: computerFillTime(budget),
       getOrgAISettings,
       completionDeps,
     });
     const outcome = yield* Result.await(
-      budget.read(
+      budget.finish(
         async () =>
           await Result.tryPromise({
             try: async () =>
@@ -387,7 +388,7 @@ export const createFillTemplateToWorkspace = (
 
     const diagnostics = fillDiagnosticsOf(filled);
 
-    const created = await budget.store(
+    const created = await budget.finish(
       async () =>
         await createEntityWithReceipt({
           authority: filledDocumentAuthority({

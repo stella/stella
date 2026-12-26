@@ -21,7 +21,7 @@ import type { ClauseDirectiveWarning } from "@/api/lib/clauses/clause-directives
 import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import type { AiFieldError } from "@/api/lib/docx/resolve-ai-fields";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { FillModelTime } from "@/api/lib/templates/fill-request-time";
+import type { FillModelTimeOf } from "@/api/lib/templates/fill-request-time";
 import { containsNull } from "@/api/lib/templates/template-data";
 import {
   fillTemplateDocx,
@@ -41,7 +41,7 @@ export type FillPreviewLogicProps = {
   /** The AI action owner's collaborators; the running service's when omitted. */
   completionDeps?: ((safeDb: SafeDb) => MemberCallsDeps) | undefined;
   /** What the fill's model work has of its request. */
-  modelTime?: FillModelTime | undefined;
+  modelTime?: FillModelTimeOf | undefined;
 };
 
 /** What the preview renders: the filled text plus the same diagnostics a
@@ -119,7 +119,7 @@ export const fillPreviewLogic = async ({
       scopedDb,
       feature: "templates.fill_preview",
       documentLanguages: source.documentLanguages,
-      ...modelTime,
+      modelTime,
       getOrgAISettings,
       completionDeps,
     }),

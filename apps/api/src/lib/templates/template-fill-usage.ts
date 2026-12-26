@@ -45,6 +45,7 @@ import {
   type ModelActionAdmitter,
   modelActionRefusal,
 } from "@/api/lib/rate-limit/model-action-admission";
+import type { FillModelTimeOf } from "@/api/lib/templates/fill-request-time";
 
 import type {
   AiFillAdmission,
@@ -127,7 +128,7 @@ type TemplateFillAiWiringArgs = {
   /** The caller's own cancellation or deadline for the whole fill. */
   operationSignal?: AbortSignal | undefined;
   /** What the model work has of its request, for a fill that answers one. */
-  requestMs?: number | undefined;
+  modelTime?: FillModelTimeOf | undefined;
   /** The request's own settings read, where it has one. */
   getOrgAISettings?: MemberCaller["getOrgAISettings"] | undefined;
   /** Admission seam; ordinary callers draw a `templates.fill` action. */
@@ -167,8 +168,8 @@ export const buildTemplateFillAiWiring = (
     feature,
     documentLanguages,
     linkedSkills = "applied",
-    operationSignal,
-    requestMs,
+    operationSignal: callerSignal,
+    modelTime,
     getOrgAISettings = async () =>
       await scopedDb(
         async (tx) =>
@@ -185,7 +186,12 @@ export const buildTemplateFillAiWiring = (
   const opened: { calls: MemberCalls | null } = { calls: null };
   return {
     ranOn: () => opened.calls?.ranOn() ?? null,
-    aiFill: async (fill) => {
+    aiFill: async (fill, weigh) => {
+      const time =
+        modelTime === undefined ? undefined : modelTime(await weigh());
+      const signals = [callerSignal, time?.operationSignal].filter(
+        (signal) => signal !== undefined,
+      );
       const settings = snapshotOperationInput(
         aiWorkSettings(await getOrgAISettings()),
       );
@@ -202,7 +208,7 @@ export const buildTemplateFillAiWiring = (
                 workspaceIds: [workspaceId],
                 permissions: FILL_READS_PERMISSIONS,
               },
-        requestMs,
+        requestMs: time?.requestMs,
         safeDb,
         settings,
         task: "short-text",
@@ -239,10 +245,7 @@ export const buildTemplateFillAiWiring = (
           const shared = {
             admission,
             calls,
-            operationSignal:
-              operationSignal === undefined
-                ? signal
-                : AbortSignal.any([operationSignal, signal]),
+            operationSignal: AbortSignal.any([...signals, signal]),
             orgAIConfig,
             managedAIResidency,
             organizationId,

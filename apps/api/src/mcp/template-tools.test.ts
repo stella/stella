@@ -9,6 +9,7 @@ import {
   test,
 } from "bun:test";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { CONTACT_FIELDS } from "@stll/docx-engine/binding-sources";
@@ -20,6 +21,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import { DOCX_MAX_ENTRIES } from "@/api/lib/docx-archive";
+import type { AiFieldError } from "@/api/lib/docx/resolve-ai-fields";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
@@ -1736,6 +1738,51 @@ describe("MCP template tools", () => {
           reason: "failed",
         },
       ],
+    });
+  });
+
+  test("fill_template says that the time ran out and how to get what is written", async () => {
+    const refusalWith = async (code: AiFieldError["code"]) => {
+      fillStoredTemplateWithTextStrictMock.mockResolvedValue({
+        templateName: "Lease",
+        fileName: "lease.docx",
+        file: await makeDocxFile(["Written in time."]),
+        text: "Written in time.",
+        unmatchedPlaceholders: [],
+        unusedValues: [],
+        clauseWarnings: [],
+        aiFieldErrors: [
+          {
+            fieldPath: "summary",
+            itemIndex: null,
+            valuePath: "summary",
+            reason: "interrupted",
+            message: "The draft was interrupted.",
+            code,
+          },
+        ],
+        structureErrors: [],
+        conditionDecisions: [],
+      });
+      const result = await handleMcpToolCall({
+        args: { template_id: TEMPLATE_ID, values: {} },
+        context: createContext(),
+        toolName: "fill_template",
+      });
+      expect(result.isError).toBe(true);
+      return validationEnvelope(result);
+    };
+    expect(await refusalWith(AI_FAILURE_CODES.deadline_exceeded)).toMatchObject(
+      {
+        message: expect.stringContaining("the time for AI texts ran out"),
+        hint: expect.stringMatching(/^Set completion_mode to allow_partial/u),
+      },
+    );
+    expect(
+      await refusalWith(AI_FAILURE_CODES.local_runner_failed),
+    ).toMatchObject({
+      message: expect.not.stringContaining("ran out"),
+      hint: expect.stringMatching(/^Call list_templates/u),
     });
   });
 

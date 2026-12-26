@@ -40,10 +40,11 @@ import {
   buildAiFieldGenerator,
 } from "@/api/lib/docx/ai-field-generator";
 import { resolveAiFields } from "@/api/lib/docx/resolve-ai-fields";
+import * as requestBudgetModule from "@/api/lib/load/request-budget";
 import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
-import { FILL_RESERVE_MS } from "@/api/lib/templates/fill-request-time";
+import { fillReserveMs } from "@/api/lib/templates/fill-request-time";
 import { decideTemplateConditions } from "@/api/lib/templates/template-decide-conditions";
 import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
@@ -144,6 +145,9 @@ const conditionAnswer = (id: string, noul: 0 | 1) => ({
 
 /** The built-in report with a summary that a model writes. */
 const NARRATIVE_REPORT = "table-report";
+
+/** For a fill whose time does not depend on its document. */
+const UNWEIGHED = async () => await Promise.resolve(0);
 
 describe("work of many AI texts on the member's computer", () => {
   const withoutKey = () => {
@@ -538,6 +542,7 @@ describe("work of many AI texts on the member's computer", () => {
               }),
           ),
         ),
+      UNWEIGHED,
     );
     expect(filled).toEqual({
       type: "admitted",
@@ -865,6 +870,7 @@ describe("work of many AI texts on the member's computer", () => {
           fields: [{ path: "rows.text", inputType: "text", aiPrompt: "Write" }],
           generate: generateAiValue,
         }),
+      UNWEIGHED,
     );
     expect(rows).toEqual(
       Array.from({ length: 10 }, (_, index) => ({ index, text: "Written." })),
@@ -1285,7 +1291,7 @@ describe("work of many AI texts on the member's computer", () => {
   /** The cloud writes two texts; the fill's time ends while it writes the third. */
   const endingAfterTwoTexts = async () => {
     const fillLimit = new AbortController();
-    const textsMs = REQUEST_WORK_LIMIT_MS - FILL_RESERVE_MS.docx;
+    const textsMs = REQUEST_WORK_LIMIT_MS - fillReserveMs("docx", 0);
     let limitsSet = 0;
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     let asked = 0;
@@ -1339,58 +1345,106 @@ describe("work of many AI texts on the member's computer", () => {
     }
   });
 
-  test("an agent's fill has the time of a web request too", async () => {
+  /** The cloud writes at once, but each text takes 30 s of the clock. */
+  const writingSlowly = async () => {
+    const time = createTestClock();
+    const openBudget = requestBudgetModule.createRequestBudget;
+    const budgets = spyOn(
+      requestBudgetModule,
+      "createRequestBudget",
+    ).mockImplementation((options) =>
+      openBudget({
+        ...options,
+        clock: { now: time.now, expiry: () => new AbortController().signal },
+      }),
+    );
+    const limits = spyOn(AbortSignal, "timeout");
+    const slow = await cloudAlone(async () => {
+      await time.advance(30_000);
+    });
+    return {
+      ...slow,
+      /** Whether a limit over the texts of the whole fill was set. */
+      limitedAsAWhole: () =>
+        limits.mock.calls.some(
+          ([ms]) => ms > 30_000 && ms < REQUEST_WORK_LIMIT_MS,
+        ),
+      [Symbol.asyncDispose]: async () => {
+        limits.mockRestore();
+        budgets.mockRestore();
+        await slow[Symbol.asyncDispose]();
+      },
+    };
+  };
+
+  test("an agent's fill in the cloud writes every text, however long they take", async () => {
     withCloudModel();
     const templateId = createSafeId<"template">();
-    await seedTemplate(templateId, "document", fieldMarkers(6));
-    await using slow = await endingAfterTwoTexts();
-    const limits = spyOn(AbortSignal, "timeout").mockImplementation(
-      slow.timeout,
-    );
-    try {
-      const result = await handleMcpToolCall({
-        args: {
-          template_id: templateId,
-          values: {},
-          completion_mode: "allow_partial",
-        },
-        context: mcpContext(slow.deps),
-        toolName: "fill_template",
-      });
-      expect(result.isError).not.toBe(true);
-      expect(
-        JSON.stringify(result.structuredContent).match(/"interrupted"/gu),
-      ).toHaveLength(4);
-      expect(slow.cloud.dispatches).toBe(2);
-      expect(slow.limitsSet()).toBe(1);
-    } finally {
-      limits.mockRestore();
-    }
+    await seedTemplate(templateId, "document", fieldMarkers(4));
+    await using slow = await writingSlowly();
+    const result = await handleMcpToolCall({
+      args: { template_id: templateId, values: {} },
+      context: mcpContext(slow.deps),
+      toolName: "fill_template",
+    });
+    expect(result.isError).not.toBe(true);
+    expect(slow.cloud.dispatches).toBe(4);
+    expect(slow.limitedAsAWhole()).toBe(false);
   });
 
-  test("a fill whose client has gone stores no document", async () => {
+  test("a save in the cloud writes every text and stores the document, however long they take", async () => {
+    withCloudModel();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "document", fieldMarkers(4));
+    await using slow = await writingSlowly();
+    const before = await documents();
+    expect(await saveFill(slow.deps, { templateId })).toMatchObject({
+      completionStatus: "complete",
+      aiFieldErrors: [],
+    });
+    expect(slow.cloud.dispatches).toBe(4);
+    expect(slow.limitedAsAWhole()).toBe(false);
+    expect(await documents()).toBe(before + 1);
+  });
+
+  test("a save finishes in the cloud after its page is closed", async () => {
     withCloudModel();
     const templateId = createSafeId<"template">();
     await seedTemplate(templateId, "document", fieldMarkers(3));
-    const client = new AbortController();
-    await using slow = await cloudAlone(async () => await Promise.resolve());
+    const page = new AbortController();
+    await using slow = await cloudAlone(async () => {
+      page.abort();
+      await Promise.resolve();
+    });
     const before = await documents();
-    await saveFill(
-      (safeDb) => {
-        const base = slow.deps(safeDb);
-        return {
-          ...base,
-          generateText: async (options) => {
-            const text = await base.generateText(options);
-            client.abort();
-            return text;
-          },
-        };
+    expect(
+      await saveFill(slow.deps, { templateId, signal: page.signal }),
+    ).toMatchObject({ completionStatus: "complete", aiFieldErrors: [] });
+    expect(slow.cloud.dispatches).toBe(3);
+    expect(await documents()).toBe(before + 1);
+  });
+
+  test("a save finishes on the member's computer after its page is closed", async () => {
+    withoutKey();
+    const templateId = createSafeId<"template">();
+    await seedTemplate(templateId, "document", fieldMarkers(3));
+    const page = new AbortController();
+    await using served = await serving([
+      {
+        type: "answer",
+        text: "Written.",
+        beforeAnswer: async () => {
+          page.abort();
+          await Promise.resolve();
+        },
       },
-      { templateId, signal: client.signal },
-    );
-    expect(slow.cloud.dispatches).toBe(1);
-    expect(await documents()).toBe(before);
+    ]);
+    const before = await documents();
+    expect(
+      await saveFill(served.deps, { templateId, signal: page.signal }),
+    ).toMatchObject({ completionStatus: "complete", aiFieldErrors: [] });
+    expect(served.computer.received).toHaveLength(3);
+    expect(await documents()).toBe(before + 1);
   });
 
   test("an export whose computer leaves halfway fails with the reason, stores no file and never moves to a cloud model", async () => {

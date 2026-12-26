@@ -95,7 +95,7 @@ export const fillByIdLogic = async function* ({
     safeDb,
     scopedDb,
     feature: "templates.fill",
-    ...webFillTime(budget, format),
+    modelTime: webFillTime(budget, format),
     documentLanguages: source.documentLanguages,
   });
   const result = yield* Result.await(

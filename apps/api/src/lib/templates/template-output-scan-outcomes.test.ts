@@ -30,7 +30,7 @@ import {
   STORE_RESERVE_MS,
 } from "@/api/lib/load/request-budget";
 import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
-import { LARGE_DOCUMENT_MS } from "@/api/lib/templates/fill-request-time";
+import * as fillTimeModule from "@/api/lib/templates/fill-request-time";
 import * as libraryUsageModule from "@/api/lib/templates/library-usage/record";
 import * as recordModule from "@/api/lib/templates/record-use";
 import * as inputScanModule from "@/api/lib/templates/scan-template-upload";
@@ -367,7 +367,7 @@ describe("the time a fill's texts leave its document", () => {
     surface,
     format,
     buildMs,
-    convertMs = LARGE_DOCUMENT_MS.convert,
+    convertMs = fillTimeModule.LARGE_DOCUMENT_MS.convert,
   }: {
     surface: "raw" | "stored";
     format: "docx" | "pdf";
@@ -375,12 +375,15 @@ describe("the time a fill's texts leave its document", () => {
     convertMs?: number;
   }) => {
     const time = manualRequestBudget();
-    const limits = spyOn(AbortSignal, "timeout");
+    const times = spyOn(fillTimeModule, "webFillTime");
     scan.mockResolvedValue(Result.ok(passFile));
     fill.mockImplementation(async () => {
-      const [[textsMs] = panic("No limit was set for the texts")] =
-        limits.mock.calls;
-      time.advance(textsMs + buildMs);
+      const modelTime = times.mock.results.at(0)?.value;
+      if (typeof modelTime !== "function") {
+        return panic("No limit was set for the texts");
+      }
+      const { requestMs } = modelTime(fillTimeModule.LARGE_DOCUMENT_WEIGHT);
+      time.advance(requestMs + buildMs);
       return await Promise.resolve(filled);
     });
     convert.mockImplementation(async (_document, options) => {
@@ -430,7 +433,7 @@ describe("the time a fill's texts leave its document", () => {
       const { answer, budget } = await fillAfterAllTexts({
         surface,
         format,
-        buildMs: LARGE_DOCUMENT_MS.build,
+        buildMs: fillTimeModule.LARGE_DOCUMENT_MS.build,
       });
       expect(answer).not.toBeInstanceOf(Response);
       expect(answer).not.toMatchObject({ status: "error" });
@@ -459,7 +462,7 @@ describe("the time a fill's texts leave its document", () => {
     const { answer } = await fillAfterAllTexts({
       surface: "raw",
       format: "pdf",
-      buildMs: LARGE_DOCUMENT_MS.build,
+      buildMs: fillTimeModule.LARGE_DOCUMENT_MS.build,
       convertMs: REQUEST_WORK_LIMIT_MS,
     });
     if (!(answer instanceof Response)) {

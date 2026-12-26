@@ -179,7 +179,7 @@ export const fillHandler = async ({
     safeDb,
     scopedDb,
     feature: "templates.fill",
-    ...webFillTime(budget, format),
+    modelTime: webFillTime(budget, format),
   });
   const outcome = await budget.read(async () =>
     Result.ok(

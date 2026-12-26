@@ -7,6 +7,7 @@ import {
   wordSchemaRefusal,
 } from "@stll/agent-input";
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { displayNameSchema } from "@stll/api-contract/display-name";
 import {
   mcpAliasConflictMessage,
@@ -91,7 +92,7 @@ import {
   fieldConfigurationIssuePath,
 } from "@/api/lib/templates/configure-field-input";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
-import { webFillTime } from "@/api/lib/templates/fill-request-time";
+import { computerFillTime } from "@/api/lib/templates/fill-request-time";
 import {
   filledDocumentAuthority,
   lostDocumentAuthority,
@@ -1013,13 +1014,17 @@ const gateTemplateFillCompletion = ({
     };
   }
 
+  const outOfTime = completion.blocking.aiFieldErrors.some(
+    ({ code }) => code === AI_FAILURE_CODES.deadline_exceeded,
+  );
+
   // The summary `message` stays short; the full set of blocking entries
   // always travels in `issues` so one retry can address every item.
   return {
     type: "rejected",
     result: structuredErrorResult({
       code: "validation_error",
-      message: `Template fill incomplete; ${describeFillShortfall(completion.blocking)}`,
+      message: `Template fill incomplete; ${outOfTime ? "the time for AI texts ran out; " : ""}${describeFillShortfall(completion.blocking)}`,
       issues: refusalIssues(
         fillShortfallIssues(completion.blocking).map(({ path, message }) => ({
           path,
@@ -1027,7 +1032,7 @@ const gateTemplateFillCompletion = ({
           reason: AGENT_INPUT_REFUSAL_REASON.missing,
         })),
       ),
-      hint: "Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and provide the missing values yourself (an undecided AI condition takes true or false under its path), or set completion_mode to allow_partial when an incomplete document is intentional.",
+      hint: `${outOfTime ? "Set completion_mode to allow_partial to get the document with the AI texts written in time, or try again. " : ""}Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and provide the missing values yourself (an undecided AI condition takes true or false under its path), or set completion_mode to allow_partial when an incomplete document is intentional.`,
     }),
   };
 };
@@ -1180,7 +1185,7 @@ const handleFillTemplateTool: McpToolHandler<
 
   const budget = createRequestBudget({
     workMs: REQUEST_WORK_LIMIT_MS,
-    signal: context.request?.signal ?? new AbortController().signal,
+    signal: new AbortController().signal,
   });
   // AI fields behave here as in the web fill routes, except that a skill an
   // instruction links stays plain text. fill_template is org-scoped (no matter
@@ -1192,7 +1197,8 @@ const handleFillTemplateTool: McpToolHandler<
     scopedDb: context.scopedDb,
     feature: "templates.fill",
     linkedSkills: "plain-text",
-    ...webFillTime(budget, "docx"),
+    operationSignal: context.request?.signal,
+    modelTime: computerFillTime(budget),
     getOrgAISettings: templateAISettings(context),
     completionDeps: context.testDependencies?.completionDeps,
   });

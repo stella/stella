@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
@@ -18,47 +18,90 @@ export type FillOutput = "docx" | "pdf";
  */
 export const LARGE_DOCUMENT_MS = { build: 8100, convert: 17_900 } as const;
 
+/**
+ * The same for a document of a few pages, rounded up from under 0.7 s and, for
+ * the first PDF of an idle converter, 1.1 s.
+ */
+const SMALL_DOCUMENT_MS = { build: 1000, convert: 2000 } as const;
+
+/**
+ * The {@link fillWeight} from which a document has the time of a large one:
+ * about 170 pages, half the document measured. In between, the time grows
+ * with the weight, well above what 69 and 171 pages took.
+ */
+export const LARGE_DOCUMENT_WEIGHT = 1_000_000;
+
 /** Ending the last model call, and recording what it wrote. */
 const END_MODEL_WORK_MS = 2000;
 
-const BUILD_DOCUMENT_MS = END_MODEL_WORK_MS + LARGE_DOCUMENT_MS.build;
+/** What of a fill's request its model work leaves for a document of `weight`. */
+export const fillReserveMs = (output: FillOutput, weight: number): number => {
+  const share = Math.min(1, weight / LARGE_DOCUMENT_WEIGHT);
+  const step = (name: keyof typeof LARGE_DOCUMENT_MS) =>
+    Math.ceil(
+      SMALL_DOCUMENT_MS[name] +
+        share * (LARGE_DOCUMENT_MS[name] - SMALL_DOCUMENT_MS[name]),
+    );
+  const docx = END_MODEL_WORK_MS + step("build") + STORE_RESERVE_MS;
+  switch (output) {
+    case "docx":
+      return docx;
+    case "pdf":
+      return docx + step("convert");
+    default:
+      output satisfies never;
+      return panic("Unknown output of a fill");
+  }
+};
 
-/** What of a fill's request its model work leaves for the document. */
-export const FILL_RESERVE_MS = {
-  docx: BUILD_DOCUMENT_MS + STORE_RESERVE_MS,
-  pdf: BUILD_DOCUMENT_MS + LARGE_DOCUMENT_MS.convert + STORE_RESERVE_MS,
-} as const satisfies Record<FillOutput, number>;
-
-/** What the model work of a fill in a request has: its signal and its time. */
+/** What the model work of a fill has of its request. */
 export type FillModelTime = {
-  operationSignal: AbortSignal;
+  /** Ends all of the fill's model work, wherever it runs. */
+  operationSignal?: AbortSignal | undefined;
+  /** What the member's computer has; a cloud model behind it shares it. */
   requestMs: number;
 };
 
+/** Read when the model work starts, for a document of the given weight. */
+export type FillModelTimeOf = (weight: number) => FillModelTime;
+
 /**
- * The time of a fill that answers one web request: its model work, on the
- * member's computer and in the cloud together, has the request's time but for
- * what the document needs after it. What is not written when it ends is named
- * in the result; a client that has gone ends it at once.
+ * The time of a fill whose answer one web request waits for: its model work,
+ * on the member's computer and in the cloud together, has the request's time
+ * but for what the document needs after it. What is not written when it ends
+ * is named in the result; a client that has gone ends it at once.
  */
-export const webFillTime = (
-  budget: RequestBudget,
-  output: FillOutput,
-): FillModelTime => {
-  const reserveMs = FILL_RESERVE_MS[output];
-  const left = budget.remaining(reserveMs);
-  if (Result.isError(left)) {
-    return { operationSignal: AbortSignal.abort(left.error), requestMs: 0 };
-  }
-  const requestMs = left.value - reserveMs;
-  return {
-    operationSignal: AbortSignal.any([
-      budget.signal,
-      AbortSignal.timeout(requestMs),
-    ]),
-    requestMs,
+export const webFillTime =
+  (budget: RequestBudget, output: FillOutput): FillModelTimeOf =>
+  (weight) => {
+    const reserveMs = fillReserveMs(output, weight);
+    const left = budget.remaining(reserveMs);
+    if (Result.isError(left)) {
+      return { operationSignal: AbortSignal.abort(left.error), requestMs: 0 };
+    }
+    const requestMs = left.value - reserveMs;
+    return {
+      operationSignal: AbortSignal.any([
+        budget.signal,
+        AbortSignal.timeout(requestMs),
+      ]),
+      requestMs,
+    };
   };
-};
+
+/**
+ * The time of a fill that ends with its document however long a cloud model
+ * takes: a document saved into a matter, or an answer that is streamed. Only
+ * the member's computer keeps to a request's time.
+ */
+export const computerFillTime =
+  (budget: RequestBudget): FillModelTimeOf =>
+  (weight) => ({
+    requestMs: Math.max(
+      0,
+      budget.remaining().unwrapOr(0) - fillReserveMs("docx", weight),
+    ),
+  });
 
 /**
  * A filled document as PDF, within what its request has left beside storing

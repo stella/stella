@@ -102,6 +102,7 @@ import {
 } from "@/api/lib/proofs/checked-transaction";
 import type { BindingContext } from "@/api/lib/template-binding/apply-source-fields";
 import { buildBindingContext } from "@/api/lib/template-binding/build-binding-context";
+import { fillWeight } from "@/api/lib/templates/fill-weight";
 import {
   readStoredTemplateFile,
   STORED_TEMPLATE_FILE_COLUMNS,
@@ -560,6 +561,8 @@ export type AiFillCollaborators = {
  */
 export type AiFillAdmission<TRejection> = <T>(
   fill: (collaborators: AiFillCollaborators) => Promise<T>,
+  /** The {@link fillWeight} of the document `fill` builds, for a limited time. */
+  weigh: () => Promise<number>,
 ) => Promise<
   { type: "refused"; rejection: TRejection } | { type: "admitted"; value: T }
 >;
@@ -1592,6 +1595,9 @@ const templateFillInputContract = ({
   });
 };
 
+/** What a fill with AI fields asks its admission for. */
+type AiFillWork = { weigh: () => Promise<number> };
+
 type PrepareFillAdmissionOptions = Pick<
   FillDocxWithPolicyOptions,
   "values" | "requiredFields" | "unusedValuePolicy"
@@ -1691,13 +1697,15 @@ const prepareFillAdmission = async ({
 
   // Gate AI admission on declared model work: deterministic fills spend
   // neither quota nor config reads.
-  const hasAiFields = manifest.fields.some(
+  const aiWork: AiFillWork | null = manifest.fields.some(
     (field) => Boolean(field.aiPrompt) || field.aiAdapt === true,
-  );
+  )
+    ? { weigh: async () => await fillWeight({ file, values, bodies }) }
+    : null;
 
   return {
     type: "prepared" as const,
-    hasAiFields,
+    aiWork,
     namedConditions,
     requiredGate,
     invalidOverrides,
@@ -1759,7 +1767,7 @@ const settleRenderedFill = async ({
 };
 
 type FillWithinAiAdmissionOptions<TRejection> = {
-  hasAiFields: boolean;
+  aiWork: AiFillWork | null;
   aiFill: AiFillAdmission<TRejection> | undefined;
   completeFill: (
     collaborators: AiFillCollaborators,
@@ -1768,16 +1776,16 @@ type FillWithinAiAdmissionOptions<TRejection> = {
 
 /** Runs the fill inside its AI admission only when it declares model work. */
 const fillWithinAiAdmission = async <TRejection>({
-  hasAiFields,
+  aiWork,
   aiFill,
   completeFill,
 }: FillWithinAiAdmissionOptions<TRejection>): Promise<
   FilledDocx | FillRejection<TRejection>
 > => {
-  if (!hasAiFields || aiFill === undefined) {
+  if (aiWork === null || aiFill === undefined) {
     return await completeFill({});
   }
-  const admitted = await aiFill(completeFill);
+  const admitted = await aiFill(completeFill, aiWork.weigh);
   switch (admitted.type) {
     case "refused":
       return { usageRejection: admitted.rejection };
@@ -1842,7 +1850,7 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
       return panic("Unhandled prepared template input");
   }
   const {
-    hasAiFields,
+    aiWork,
     namedConditions,
     requiredGate,
     invalidOverrides,
@@ -2009,7 +2017,7 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
     };
   };
 
-  return await fillWithinAiAdmission({ hasAiFields, aiFill, completeFill });
+  return await fillWithinAiAdmission({ aiWork, aiFill, completeFill });
 };
 
 export const fillTemplateDocx = async <TRejection = never>(

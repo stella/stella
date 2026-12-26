@@ -937,6 +937,8 @@ const renderSpecReport = async ({
   ) {
     const admitted = await aiFill(
       async ({ generateAiValue }) => await render(generateAiValue),
+      // An export has no request whose time it shares with its document.
+      async () => await Promise.resolve(0),
     );
     if (admitted.type === "refused") {
       return { usageRejection: admitted.rejection };
