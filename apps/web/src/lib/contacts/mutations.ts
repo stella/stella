@@ -2,15 +2,21 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { ContactType } from "@stll/api-contract";
+import { useIsMounted } from "@stll/ui/effects";
 
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { contactsKeys } from "@/lib/contacts/queries";
-import type { contactOptions } from "@/lib/contacts/queries";
+import { contactOptions, contactsKeys } from "@/lib/contacts/queries";
+import type { ContactDetail } from "@/lib/contacts/queries";
+import {
+  ContactFieldChangedError,
+  isContactChangedError,
+  saveContactFields,
+} from "@/lib/contacts/save-contact-fields";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
@@ -18,10 +24,6 @@ import type { NonEmptyPatch } from "@/lib/mutation-command";
 import type { SafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { workspacesKeys } from "@/lib/workspaces/queries";
-
-type ContactDetail = NonNullable<
-  Awaited<ReturnType<NonNullable<ReturnType<typeof contactOptions>["queryFn"]>>>
->;
 
 export type PersonDateOfBirth = NonNullable<ContactDetail["dateOfBirth"]>;
 
@@ -163,6 +165,8 @@ export type ContactUpdate = NonEmptyPatch<ContactUpdateFields>;
 type UpdateContactVars = {
   organizationId: SafeId<"organization">;
   contactId: SafeId<"contact">;
+  /** The contact as the person saw it when they saved. */
+  read: ContactDetail;
 } & ContactUpdate;
 
 const CONTACT_UPDATE_KEY = [...contactsKeys.all, "update"] as const;
@@ -197,10 +201,21 @@ export const useContactFieldPending = (
     },
   }).some(Boolean);
 
-export const useUpdateContact = () => {
+type UseUpdateContactOptions = {
+  contactId: SafeId<"contact">;
+  /** Where a change by someone else to the saved field is settled: beside the
+   *  field, which then says so itself, or by a notice on the page. */
+  changeShows: "beside-field" | "as-notice";
+};
+
+export const useUpdateContact = ({
+  contactId: scopedContactId,
+  changeShows,
+}: UseUpdateContactOptions) => {
   const t = useTranslations();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
+  const isMounted = useIsMounted();
 
   const updateContact = resourceMutation({
     mutation: "updateContact",
@@ -208,18 +223,43 @@ export const useUpdateContact = () => {
     scope: { type: "organization" },
     mutationFn: async ({
       contactId,
-      organizationId: _organizationId,
-      ...body
-    }: UpdateContactVars) =>
-      await invokeCapability("contacts.update", async (request) =>
-        unwrapApiResponse(
-          await api.contacts({ contactId }).post(body, request),
-        ),
-      ),
+      organizationId,
+      read,
+      ...fields
+    }: UpdateContactVars) => {
+      const options = contactOptions(organizationId, contactId);
+      return await saveContactFields({
+        fields,
+        read,
+        newest: queryClient.getQueryData(options.queryKey) ?? read,
+        readAgain: async () =>
+          await queryClient.query({ ...options, staleTime: 0 }),
+        send: async (body) => {
+          const saved = await invokeCapability(
+            "contacts.update",
+            async (request) =>
+              unwrapApiResponse(
+                await api.contacts({ contactId }).post(body, request),
+              ),
+          );
+          // A contact nobody has open is not read again, and the next save
+          // still needs the version this one left.
+          queryClient.setQueryData(options.queryKey, (held) =>
+            held?.updatedAt === body.expectedUpdatedAt
+              ? { ...held, updatedAt: saved.updatedAt }
+              : held,
+          );
+          return saved;
+        },
+      });
+    },
   });
 
   return useMutation({
     mutationKey: CONTACT_UPDATE_KEY,
+    // One save of a contact at a time, so each is sent against the version the
+    // one before it left.
+    scope: { id: `contact-update:${scopedContactId}` },
     mutationFn: updateContact,
     onSuccess: async (_data, vars) => {
       // Mutation callbacks outlive page observers. Use the submitted scope even
@@ -245,6 +285,16 @@ export const useUpdateContact = () => {
       });
     },
     onError: (error) => {
+      if (isContactChangedError(error)) {
+        const isShownBesideField =
+          ContactFieldChangedError.is(error) &&
+          changeShows === "beside-field" &&
+          isMounted();
+        if (!isShownBesideField) {
+          notifyUserProblem("contact-edit", t("contacts.changedMeanwhile"));
+        }
+        return;
+      }
       analytics.captureError(error, {
         fingerprintKey: "useUpdateContact:failure",
         scope: { type: "handler", handlerId: "useUpdateContact:failure" },

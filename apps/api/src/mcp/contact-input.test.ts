@@ -49,6 +49,7 @@ test("nested contact wire fields map to the canonical contact model", () => {
     ...fields,
     bankAccounts: bank_accounts,
     billingAddress: billing_address,
+    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
   };
   expect(v.parse(updateContactBodySchema, canonical)).toEqual(canonical);
 });

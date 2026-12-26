@@ -36,12 +36,6 @@
     "baselineId": "apps/api/src/handlers/clauses/variants/update.ts"
   },
   {
-    "key": "POST /v1/contacts/:contactId",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/contacts/update.ts"
-  },
-  {
     "key": "POST /v1/desktop-edit-sessions/:sessionId/checkpoint",
     "count": 1,
     "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
