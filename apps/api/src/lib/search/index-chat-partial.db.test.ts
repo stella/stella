@@ -26,6 +26,7 @@ import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-messag
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  CHAT_SEARCH_PAGE_STORED_MAX,
   CHAT_SEARCH_PAGE_TEXT_MAX,
   refreshRun,
   repairChatThreadSearchDocument,
@@ -43,7 +44,12 @@ const USER_ID = toSafeId<"user">("user-chat-partial-index");
 const THREAD_ID = toSafeId<"chatThread">(
   "00000000-0000-4000-8000-000000000001",
 );
+const OTHER_THREAD_ID = toSafeId<"chatThread">(
+  "00000000-0000-4000-8000-000000000002",
+);
 const NUM_RUNS = 25;
+/** More messages than one page has rows. */
+const LONG_CHAT_MESSAGES = 205;
 
 const messageId = (index: number) =>
   toSafeId<"chatMessage">(
@@ -80,32 +86,58 @@ const reset = async () => {
     name: "Partial index",
     email: "partial-index@example.invalid",
   });
-  await db.insert(chatThreads).values({
-    createdAt: SEED_AT,
-    id: THREAD_ID,
-    organizationId: ORGANIZATION_ID,
-    title: "Lease questions",
-    updatedAt: SEED_AT,
-    userId: USER_ID,
-  });
+  await db.insert(chatThreads).values(
+    [THREAD_ID, OTHER_THREAD_ID].map((id) => ({
+      createdAt: SEED_AT,
+      id,
+      organizationId: ORGANIZATION_ID,
+      title: "Lease questions",
+      updatedAt: SEED_AT,
+      userId: USER_ID,
+    })),
+  );
 };
 
 beforeEach(reset);
 
-type Message = { index: number; text: string };
+type MessageBody = { text: string; tool: "none" | "large" };
+type Message = MessageBody & { index: number };
 
-const contentOf = (text: string) =>
-  toPersistedChatMessageContentV3({ data: [{ type: "text", content: text }] });
+/** Hashes do not compress: one such message is a whole read. */
+const LARGE_TOOL_OUTPUT = Array.from(
+  { length: Math.ceil((CHAT_SEARCH_PAGE_STORED_MAX * 1.2) / 16) },
+  (_, index) => Bun.hash.xxHash64(String(index)).toString(16).padStart(16, "0"),
+).join("");
+
+const contentOf = ({ text, tool }: MessageBody) =>
+  toPersistedChatMessageContentV3({
+    data: [
+      { type: "text", content: text },
+      ...(tool === "large"
+        ? [
+            {
+              type: "tool-result" as const,
+              content: JSON.stringify({ output: LARGE_TOOL_OUTPUT }),
+              state: "complete" as const,
+              toolCallId: "call-1",
+            },
+          ]
+        : []),
+    ],
+  });
+
+// Pairs share a time, so the id decides their order.
+const timeOf = (index: number) =>
+  new Date(SEED_AT.getTime() + Math.floor(index / 2));
 
 const addMessages = async (messages: readonly Message[]) => {
   if (messages.length === 0) {
     return;
   }
   await db.insert(chatMessages).values(
-    messages.map(({ index, text }) => ({
-      content: contentOf(text),
-      // Pairs share a time, so the id decides their order.
-      createdAt: new Date(SEED_AT.getTime() + Math.floor(index / 2)),
+    messages.map(({ index, ...body }) => ({
+      content: contentOf(body),
+      createdAt: timeOf(index),
       id: messageId(index),
       role: "user" as const,
       threadId: THREAD_ID,
@@ -114,26 +146,53 @@ const addMessages = async (messages: readonly Message[]) => {
   );
 };
 
-/** The rebuild's database, with the texts of each indexed page collected. */
-const pagingDatabase = (
-  pages: string[][],
-): Parameters<typeof refreshRun>[0] => {
+type Observation = {
+  /** The texts of each indexed page. */
+  pages: string[][];
+  /** How many messages each read returned. */
+  reads: number[];
+};
+
+type ObservedDatabaseOptions = {
+  observation: Observation;
+  /** Runs once, between this many steps and the next. */
+  interruption?: { afterSteps: number; run: () => Promise<void> } | undefined;
+};
+
+const observedDatabase = ({
+  interruption,
+  observation: { pages, reads },
+}: ObservedDatabaseOptions): Parameters<typeof refreshRun>[0] => {
   const database = executeRowsDatabase(db);
+  let steps = 0;
   return {
-    transaction: async (run) =>
-      await database.transaction(
+    transaction: async (run) => {
+      if (interruption?.afterSteps === steps) {
+        await interruption.run();
+      }
+      steps += 1;
+      return await database.transaction(
         async (tx) =>
           await run(
-            observedTransaction(tx, async ({ params, sql: statement }) => {
-              if (
-                statement.includes("INSERT INTO chat_message_search_documents")
-              ) {
-                pages.push(pageTexts(params));
-              }
-              await Promise.resolve();
-            }),
+            observedTransaction(
+              tx,
+              async ({ params, sql: statement }, rowCount) => {
+                if (
+                  statement.includes(
+                    "INSERT INTO chat_message_search_documents",
+                  )
+                ) {
+                  pages.push(pageTexts(params));
+                }
+                if (statement.includes("message_window")) {
+                  reads.push(rowCount);
+                }
+                await Promise.resolve();
+              },
+            ),
           ),
-      ),
+      );
+    },
   };
 };
 
@@ -149,30 +208,40 @@ const pageTexts = (params: readonly unknown[]): string[] => {
     .map(({ searchable_text: text }) => text);
 };
 
-const repair = async (): Promise<string[][]> => {
+const mark = async () =>
   await transactionScopedDb(db)(
     async (tx) => await enqueueChatThreadSearchRepairs(tx, [THREAD_ID]),
   );
+
+/** A repair; `supersededAfter` steps, a newer edit marks the chat again. */
+const repair = async (supersededAfter?: number): Promise<Observation> => {
+  await mark();
   const marks = await db
     .select({ revision: searchProjectionRepairQueue.revision })
     .from(searchProjectionRepairQueue)
     .where(eq(searchProjectionRepairQueue.sourceId, THREAD_ID));
   const { revision } = marks.at(0) ?? panic("The chat was not marked");
-  const pages: string[][] = [];
+  const observation: Observation = { pages: [], reads: [] };
   await repairChatThreadSearchDocument(
     { kind: "chat-thread", revision, sourceId: THREAD_ID },
-    pagingDatabase(pages),
+    observedDatabase({
+      interruption:
+        supersededAfter === undefined
+          ? undefined
+          : { afterSteps: supersededAfter, run: mark },
+      observation,
+    }),
   );
-  return pages;
+  return observation;
 };
 
-const refresh = async (): Promise<string[][]> => {
-  const pages: string[][] = [];
+const refresh = async (): Promise<Observation> => {
+  const observation: Observation = { pages: [], reads: [] };
   await upsertChatThreadSearchDocument(
     THREAD_ID,
-    refreshRun(pagingDatabase(pages)),
+    refreshRun(observedDatabase({ observation })),
   );
-  return pages;
+  return observation;
 };
 
 /** Everything a search reads, vectors included. */
@@ -225,14 +294,89 @@ const textArbitrary = fc.oneof(
   },
 );
 
+const bodyArbitrary = fc.record({
+  text: textArbitrary,
+  tool: fc.oneof(
+    { weight: 4, arbitrary: fc.constant("none" as const) },
+    { weight: 1, arbitrary: fc.constant("large" as const) },
+  ),
+});
+
 const changeArbitrary = fc.oneof(
-  { weight: 3, arbitrary: fc.constant({ type: "keep" } as const) },
+  { weight: 4, arbitrary: fc.constant({ type: "keep" } as const) },
   {
-    weight: 1,
-    arbitrary: textArbitrary.map((text) => ({ type: "edit", text }) as const),
+    weight: 2,
+    arbitrary: bodyArbitrary.map((body) => ({ type: "edit", body }) as const),
   },
   { weight: 1, arbitrary: fc.constant({ type: "remove" } as const) },
+  { weight: 1, arbitrary: fc.constant({ type: "role" } as const) },
+  {
+    weight: 1,
+    // Up to the end of a long chat, so a message can change its page.
+    arbitrary: fc
+      .integer({ min: 0, max: LONG_CHAT_MESSAGES })
+      .map((index) => ({ type: "time", createdAt: timeOf(index) }) as const),
+  },
+  // Its document names another chat, or has no vector.
+  { weight: 1, arbitrary: fc.constant({ type: "misfiled" } as const) },
+  { weight: 1, arbitrary: fc.constant({ type: "no-vector" } as const) },
 );
+
+type Change = typeof changeArbitrary extends fc.Arbitrary<infer T> ? T : never;
+
+type ApplyChangeOptions = { change: Change; message: Message };
+
+/** Applies the change and says whether the message's document must follow. */
+const applyChange = async ({
+  change,
+  message,
+}: ApplyChangeOptions): Promise<"same" | "written"> => {
+  const id = messageId(message.index);
+  switch (change.type) {
+    case "keep":
+      return "same";
+    case "edit":
+      await db
+        .update(chatMessages)
+        .set({ content: contentOf(change.body) })
+        .where(eq(chatMessages.id, id));
+      return change.body.text.trim() === message.text.trim()
+        ? "same"
+        : "written";
+    case "remove":
+      await db.delete(chatMessages).where(eq(chatMessages.id, id));
+      return "same";
+    case "role":
+      await db
+        .update(chatMessages)
+        .set({ role: "assistant" })
+        .where(eq(chatMessages.id, id));
+      return "written";
+    case "time":
+      await db
+        .update(chatMessages)
+        .set({ createdAt: change.createdAt })
+        .where(eq(chatMessages.id, id));
+      return change.createdAt.getTime() === timeOf(message.index).getTime()
+        ? "same"
+        : "written";
+    case "misfiled":
+      await db
+        .update(chatMessageSearchDocuments)
+        .set({ threadId: OTHER_THREAD_ID })
+        .where(eq(chatMessageSearchDocuments.messageId, id));
+      return "written";
+    case "no-vector":
+      await db
+        .update(chatMessageSearchDocuments)
+        .set({ tsv: null })
+        .where(eq(chatMessageSearchDocuments.messageId, id));
+      return "written";
+    default:
+      change satisfies never;
+      return panic("Unknown change");
+  }
+};
 
 test(
   "a rebuild after any change leaves the index of a rebuild from nothing",
@@ -240,56 +384,69 @@ test(
     await assertProperty(
       "a partial chat index rebuild equals a full one and writes only changed messages",
       fc.asyncProperty(
-        fc.array(fc.record({ text: textArbitrary, change: changeArbitrary }), {
-          maxLength: 8,
+        fc.record({
+          added: fc.array(bodyArbitrary, { maxLength: 3 }),
+          length: fc.constantFrom("short", "short", "long"),
+          stored: fc.array(
+            fc.record({ body: bodyArbitrary, change: changeArbitrary }),
+            { maxLength: 8 },
+          ),
+          // A repair of the changes that a newer edit stops midway.
+          supersededAfter: fc.option(fc.integer({ min: 1, max: 4 }), {
+            nil: undefined,
+          }),
+          title: fc.constantFrom("Lease questions", "Rent questions"),
+          type: fc.constantFrom("repair", "refresh"),
         }),
-        fc.array(textArbitrary, { maxLength: 3 }),
-        fc.constantFrom("repair", "refresh"),
-        async (stored, added, type) => {
+        async ({ added, length, stored, supersededAfter, title, type }) => {
           await reset();
-          await addMessages(stored.map(({ text }, index) => ({ index, text })));
+          const messages = stored.map(({ body }, index) => ({
+            index,
+            ...body,
+          }));
+          const total = length === "long" ? LONG_CHAT_MESSAGES : stored.length;
+          for (let index = stored.length; index < total; index += 1) {
+            messages.push({ index, text: `Note ${index}`, tool: "none" });
+          }
+          await addMessages(messages);
           await repair();
           const before = await versions();
 
           const written = new Set<SafeId<"chatMessage">>();
-          for (const [index, { change, text }] of stored.entries()) {
-            const id = messageId(index);
-            switch (change.type) {
-              case "keep":
-                break;
-              case "edit":
-                await db
-                  .update(chatMessages)
-                  .set({ content: contentOf(change.text) })
-                  .where(eq(chatMessages.id, id));
-                if (change.text.trim() !== text.trim()) {
-                  written.add(id);
-                }
-                break;
-              case "remove":
-                await db.delete(chatMessages).where(eq(chatMessages.id, id));
-                break;
-              default:
-                change satisfies never;
-                panic("Unknown change");
+          for (const [index, { body, change }] of stored.entries()) {
+            const outcome = await applyChange({
+              change,
+              message: { index, ...body },
+            });
+            if (outcome === "written") {
+              written.add(messageId(index));
             }
           }
+          await db
+            .update(chatThreads)
+            .set({ title, updatedAt: new Date(SEED_AT.getTime() + 1000) })
+            .where(eq(chatThreads.id, THREAD_ID));
+          if (supersededAfter !== undefined) {
+            await repair(supersededAfter);
+          }
           await addMessages(
-            added.map((text, offset) => {
-              written.add(messageId(stored.length + offset));
-              return { index: stored.length + offset, text };
+            added.map((body, offset) => {
+              const index = messages.length + offset;
+              written.add(messageId(index));
+              return { index, ...body };
             }),
           );
           await db
             .update(chatThreads)
-            .set({ updatedAt: new Date(SEED_AT.getTime() + 1000) })
+            .set({ updatedAt: new Date(SEED_AT.getTime() + 2000) })
             .where(eq(chatThreads.id, THREAD_ID));
 
-          const pages = type === "repair" ? await repair() : await refresh();
+          const { pages } =
+            type === "repair" ? await repair() : await refresh();
           for (const page of pages) {
-            const length = page.reduce((sum, text) => sum + text.length, 0);
+            const textLength = page.reduce((sum, text) => sum + text.length, 0);
             expect(
-              page.length === 1 || length <= CHAT_SEARCH_PAGE_TEXT_MAX,
+              page.length === 1 || textLength <= CHAT_SEARCH_PAGE_TEXT_MAX,
             ).toBe(true);
           }
           const after = await versions();
@@ -311,6 +468,9 @@ test(
           await repair();
           expect(partial).toEqual(await indexed());
           expect(partial.thread).toHaveLength(1);
+          expect(partial.messages).toHaveLength(
+            await db.$count(chatMessages, eq(chatMessages.threadId, THREAD_ID)),
+          );
         },
       ),
       { numRuns: NUM_RUNS },
@@ -319,10 +479,27 @@ test(
   propertyTestTimeout(120_000),
 );
 
+test("a page cut by its text does not read the rest of the chat again", async () => {
+  const text = "lease rent ".repeat(
+    Math.floor((CHAT_SEARCH_PAGE_TEXT_MAX * 0.4) / 11),
+  );
+  await addMessages(
+    Array.from({ length: 40 }, (_, index) => ({ index, text, tool: "none" })),
+  );
+
+  const { pages, reads } = await repair();
+
+  expect(pages.map((page) => page.length)).toEqual(
+    Array.from({ length: 20 }, () => 2),
+  );
+  expect(reads.slice(0, 3)).toEqual([40, 3, 3]);
+  expect(Math.max(...reads.slice(1))).toBe(3);
+});
+
 test("documents of an earlier form are all written again", async () => {
   await addMessages([
-    { index: 0, text: "When does the lease end" },
-    { index: 1, text: "At the end of the year" },
+    { index: 0, text: "When does the lease end", tool: "none" },
+    { index: 1, text: "At the end of the year", tool: "none" },
   ]);
   await repair();
   const current = await indexed();
@@ -341,7 +518,9 @@ test("documents of an earlier form are all written again", async () => {
 });
 
 test("a rebuild that finds nothing new keeps the chat's document current", async () => {
-  await addMessages([{ index: 0, text: "When does the lease end" }]);
+  await addMessages([
+    { index: 0, text: "When does the lease end", tool: "none" },
+  ]);
   await repair();
   const before = await versions();
   const later = new Date(SEED_AT.getTime() + 5000);

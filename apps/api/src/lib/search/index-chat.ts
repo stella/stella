@@ -40,6 +40,12 @@ const BACKFILL_BATCH_SIZE = 200;
  * under a tenth of a second. A longer message is a page of its own.
  */
 export const CHAT_SEARCH_PAGE_TEXT_MAX = 100_000;
+/**
+ * How many stored bytes of message content, tool parts included, one step
+ * reads. Tool parts are read and dropped, which costs far less than indexing
+ * the same amount of text.
+ */
+export const CHAT_SEARCH_PAGE_STORED_MAX = 1_000_000;
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 
 type ChatSearchMessageRow = {
@@ -273,9 +279,9 @@ export const repairChatThreadSearchDocument = async (
  *  `(created_at, id)` order and the same cap is applied. Once the cap is
  *  reached we stop accumulating thread text (further messages cannot
  *  change a `slice(0, cap)` result) but keep paging so every message
- *  still gets a per-message search document. A page ends at the row limit
- *  or at `CHAT_SEARCH_PAGE_TEXT_MAX`, whichever comes first. `null` once a
- *  step is superseded.
+ *  still gets a per-message search document. A page ends at the row limit,
+ *  at `CHAT_SEARCH_PAGE_STORED_MAX` or at `CHAT_SEARCH_PAGE_TEXT_MAX`,
+ *  whichever comes first. `null` once a step is superseded.
  *
  *  Note: the previous build ordered messages by `created_at` only, with
  *  no tiebreaker, so the relative order of same-timestamp messages was
@@ -301,8 +307,13 @@ const rollUpThreadText = async ({
   // would truncate Postgres microseconds and could re-read or stall on a page
   // of same-millisecond rows.
   let cursor: SafeId<"chatMessage"> | undefined;
+  // Stored sizes are compressed, so repetitive messages can be far longer than
+  // the read expects. After a page cut by its text the next one reads as many
+  // messages as fitted, and one more to see whether it is cut again.
+  let windowLimit = BACKFILL_BATCH_SIZE;
 
   for (;;) {
+    const limit = windowLimit;
     const where = cursor
       ? sql`thread_id = ${threadId}
           AND (created_at, id) > (select created_at, id from chat_messages where id = ${cursor})`
@@ -310,8 +321,6 @@ const rollUpThreadText = async ({
 
     // db-await-in-loop: one keyset page and its batched write per iteration
     const step = await run.step(threadId, async (database) => {
-      // The stored size bounds what is read; the text size, known once the
-      // text is built, bounds what is indexed.
       const messages = await database.execute<ChatSearchMessageRow>(sql`
         SELECT id, role, content, created_at::text AS "createdAtToken",
           window_rows AS "windowRows"
@@ -327,10 +336,10 @@ const rollUpThreadText = async ({
             FROM chat_messages
             WHERE ${where}
             ORDER BY created_at, id
-            LIMIT ${BACKFILL_BATCH_SIZE}
+            LIMIT ${limit}
           ) AS message_window
         ) AS sized
-        WHERE coalesce(stored_before, 0) < ${CHAT_SEARCH_PAGE_TEXT_MAX}
+        WHERE coalesce(stored_before, 0) < ${CHAT_SEARCH_PAGE_STORED_MAX}
         ORDER BY created_at, id
       `);
       const page = takeIndexPage(messages);
@@ -342,12 +351,12 @@ const rollUpThreadText = async ({
         threadId,
         threadUpdatedAtToken,
       });
-      return page;
+      return { page, cutByText: page.length < messages.length };
     });
     if (step.status === "superseded") {
       return null;
     }
-    const page = step.value;
+    const { cutByText, page } = step.value;
 
     for (const { text } of page) {
       if (threadTextFull) {
@@ -368,12 +377,16 @@ const rollUpThreadText = async ({
     const last = page.at(-1);
     if (
       !last ||
-      (last.message.windowRows < BACKFILL_BATCH_SIZE &&
+      (last.message.windowRows < limit &&
         page.length === last.message.windowRows)
     ) {
       break;
     }
     cursor = last.message.id;
+    windowLimit = Math.min(
+      cutByText ? page.length + 1 : limit * 2,
+      BACKFILL_BATCH_SIZE,
+    );
   }
 
   return textParts.join(" ").slice(0, LIMITS.chatSearchTextMaxLength);
@@ -398,8 +411,9 @@ const takeIndexPage = (
 
 /**
  * Writes the documents of a page's messages. For a selection of the changed
- * ones the stored text decides before a vector is built, so a further turn of
- * a long chat costs its own messages.
+ * ones every text is still sent and compared with the stored one; the vectors
+ * and index writes of the messages that stayed the same are saved. The vector
+ * itself is not compared: see `CHAT_SEARCH_DISPLAY_METADATA_GENERATION`.
  */
 const upsertChatMessageSearchDocuments = async ({
   database,
