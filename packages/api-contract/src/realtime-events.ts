@@ -11,6 +11,7 @@ import {
 
 export const REALTIME_EVENT_TYPE = {
   CHAT_BACKGROUND_TASKS_CHANGED: "chat-background-tasks.changed",
+  CHAT_COMMENTS_CHANGED: "chat-comments.changed",
   CHAT_QUEUE_CHANGED: "chat-queue.changed",
   CHAT_RUNS_CHANGED: "chat-runs.changed",
   CHAT_THREADS_CHANGED: "chat-threads.changed",
@@ -190,6 +191,16 @@ const chatBackgroundTasksChangedEventSchema = v.object({
 });
 
 /**
+ * User-channel event announcing that people's comments in a chat the
+ * recipient reads changed. Content-free: an open chat re-reads its own
+ * comments through the ordinary authorized endpoint.
+ */
+const chatCommentsChangedEventSchema = v.object({
+  type: v.literal(REALTIME_EVENT_TYPE.CHAT_COMMENTS_CHANGED),
+  data: v.null(),
+});
+
+/**
  * User-channel event announcing that the messages the recipient queued in
  * one of their chats, or what holds that queue, changed: from any device, or
  * by the server sending or holding them. Content-free: an open chat re-reads
@@ -215,6 +226,7 @@ const userRealtimeEventSchema = v.variant("type", [
   chatRunsChangedEventSchema,
   chatThreadsChangedEventSchema,
   chatBackgroundTasksChangedEventSchema,
+  chatCommentsChangedEventSchema,
   chatQueueChangedEventSchema,
   timersChangedEventSchema,
 ]);
@@ -238,6 +250,7 @@ export type UserRealtimeEvent = v.InferOutput<typeof userRealtimeEventSchema>;
 export const USER_EVENT_READ = {
   ACTIVE_CHAT_RUNS: "active-chat-runs",
   CHAT_BACKGROUND_TASKS: "chat-background-tasks",
+  CHAT_COMMENTS: "chat-comments",
   CHAT_QUEUES: "chat-queues",
   CHAT_THREADS: "chat-threads",
   NOTIFICATIONS: "notifications",
@@ -265,6 +278,7 @@ export const USER_EVENT_READS = {
   [REALTIME_EVENT_TYPE.CHAT_BACKGROUND_TASKS_CHANGED]: [
     USER_EVENT_READ.CHAT_BACKGROUND_TASKS,
   ],
+  [REALTIME_EVENT_TYPE.CHAT_COMMENTS_CHANGED]: [USER_EVENT_READ.CHAT_COMMENTS],
   [REALTIME_EVENT_TYPE.CHAT_QUEUE_CHANGED]: [USER_EVENT_READ.CHAT_QUEUES],
   [REALTIME_EVENT_TYPE.TIMERS_CHANGED]: [USER_EVENT_READ.TIMERS],
 } as const satisfies Record<
@@ -293,6 +307,12 @@ export const chatThreadsChangedRealtimeEvent = () =>
 export const chatBackgroundTasksChangedRealtimeEvent = () =>
   ({
     type: REALTIME_EVENT_TYPE.CHAT_BACKGROUND_TASKS_CHANGED,
+    data: null,
+  }) as const satisfies UserRealtimeEvent;
+
+export const chatCommentsChangedRealtimeEvent = () =>
+  ({
+    type: REALTIME_EVENT_TYPE.CHAT_COMMENTS_CHANGED,
     data: null,
   }) as const satisfies UserRealtimeEvent;
 

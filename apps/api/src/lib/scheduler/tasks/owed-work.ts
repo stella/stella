@@ -1,4 +1,9 @@
 import type { OwedWorkKind } from "@/api/db/schema";
+import {
+  chatCommentMentionWork,
+  chatCommentWork,
+  chatSharedWork,
+} from "@/api/lib/chat/comment-notifications";
 import { taskCommentWork } from "@/api/lib/entities/comments/audience";
 import { taskCommentMentionWork } from "@/api/lib/entities/comments/mention-work";
 import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
@@ -22,6 +27,9 @@ export const OWED_WORKS = {
   task_assigned: taskAssignedWork,
   task_comment_mention: taskCommentMentionWork,
   task_comment: taskCommentWork,
+  chat_comment_mention: chatCommentMentionWork,
+  chat_comment: chatCommentWork,
+  chat_shared: chatSharedWork,
 } satisfies Record<OwedWorkKind, OwedWork>;
 
 export const createOwedWorkTask =

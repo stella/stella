@@ -388,6 +388,8 @@ export type StructuralApiRefusalCode =
   | "clause_not_found"
   | "clause_variant_not_found"
   | "client_not_found"
+  | "chat_comment_mention_not_reader"
+  | "chat_message_not_found"
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
   | "comment_mention_invalid"

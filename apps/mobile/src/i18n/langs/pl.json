@@ -54,6 +54,17 @@
     "attachment": "Załącznik",
     "attachmentReading": "Przygotowywanie…",
     "attachmentUploading": "Przesyłanie…",
+    "comments": {
+      "cannotOpenYet": "{names}: jeszcze bez dostępu do tego czatu.",
+      "earlierVersion": "Komentarze do wcześniejszej wersji odpowiedzi",
+      "mentionNotReader": "Wspomnieć można tylko osoby, które już mogą otworzyć ten czat. Usuń imię i spróbuj ponownie.",
+      "messageGone": "Tej wiadomości nie ma już w czacie.",
+      "notSharedYet": "Jeszcze nie udostępniono",
+      "onlyPeople": "Widzą to tylko ludzie.",
+      "reply": "Odpowiedz",
+      "shareAndComment": "Udostępnij do odczytu i skomentuj",
+      "shareExplained": "Udostępnienie pokazuje cały czat, także późniejsze wiadomości. AI przestaje wtedy używać tutaj Twojej pamięci osobistej i konektorów."
+    },
     "composerMenu": "Otwórz menu załączników i narzędzi",
     "composerPlaceholder": "Zapytaj aplikację stella",
     "dictate": "Dyktuj",
@@ -1065,6 +1076,14 @@
         "announcement": {
           "description": "Gdy Twoja organizacja opublikuje ogłoszenie.",
           "title": "Ogłoszenia"
+        },
+        "chatComment": {
+          "description": "Gdy ktoś doda komentarz w Twoim czacie lub po Twoim komentarzu w udostępnionym czacie.",
+          "title": "Komentarze w czatach"
+        },
+        "chatShared": {
+          "description": "Gdy ktoś udostępni czat imiennie Tobie.",
+          "title": "Czaty udostępnione Tobie"
         },
         "comment": {
           "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",

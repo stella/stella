@@ -54,6 +54,17 @@
     "attachment": "Príloha",
     "attachmentReading": "Príprava…",
     "attachmentUploading": "Nahrávam…",
+    "comments": {
+      "cannotOpenYet": "{names}: zatiaľ bez prístupu k tomuto chatu.",
+      "earlierVersion": "Komentáre k staršej verzii odpovede",
+      "mentionNotReader": "Označiť možno len toho, kto už tento chat môže otvoriť. Odstráňte meno a skúste to znova.",
+      "messageGone": "Táto správa už v chate nie je.",
+      "notSharedYet": "Zatiaľ nezdieľané",
+      "onlyPeople": "Vidia to iba ľudia.",
+      "reply": "Odpovedať",
+      "shareAndComment": "Zdieľať na čítanie a okomentovať",
+      "shareExplained": "Zdieľaním sa sprístupní celý chat, aj neskoršie správy. AI tu potom prestane používať vašu osobnú pamäť a konektory."
+    },
     "composerMenu": "Otvoriť ponuku príloh a nástrojov",
     "composerPlaceholder": "Opýtajte sa aplikácie stella",
     "dictate": "Diktovať",
@@ -1065,6 +1076,14 @@
         "announcement": {
           "description": "Keď vaša organizácia zverejní oznámenie.",
           "title": "Oznámenia organizácie"
+        },
+        "chatComment": {
+          "description": "Keď niekto pridá komentár vo vašom chate alebo pod váš komentár v zdieľanom chate.",
+          "title": "Komentáre v chatoch"
+        },
+        "chatShared": {
+          "description": "Keď s vami niekto menovite začne zdieľať chat.",
+          "title": "Chaty zdieľané s vami"
         },
         "comment": {
           "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",

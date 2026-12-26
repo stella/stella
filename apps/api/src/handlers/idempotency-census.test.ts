@@ -474,6 +474,16 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // The body and the people named are replaced whole; a repeat names nobody
+  // new. A repeated delete answers that the comment is gone.
+  "PATCH /v1/chat/threads/:threadId/comments/:commentId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/chat/threads/:threadId/comments/:commentId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/chat/threads/:threadId/read-state": {
     type: "non-replay",
     reason: "current-state",
@@ -1303,6 +1313,12 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/skills": { type: "replay" },
+  "POST /v1/chat/threads/:threadId/messages/:messageId/comments": {
+    type: "replay",
+  },
+  "POST /v1/chat/threads/:threadId/shares/messages/:messageId/comments": {
+    type: "replay",
+  },
   "POST /v1/skills/:skillId/comments": { type: "replay" },
   "POST /v1/skills/:skillId/proposals": { type: "replay" },
   "POST /v1/skills/:skillId/proposals/:proposalId/review": {

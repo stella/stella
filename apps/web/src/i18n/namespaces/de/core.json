@@ -634,6 +634,8 @@
       "anonymizationTermConflict": "Ein Begriff stimmt mit einem anderen Eintrag der Sperrliste in abweichender Schreibweise überein. Lassen Sie ihn weg, oder entfernen Sie zuerst den anderen Eintrag.",
       "anonymizationTermLimitReached": "Die Sperrliste hat die Höchstzahl an Begriffen erreicht. Entfernen Sie Begriffe, die Sie nicht mehr benötigen, oder fügen Sie weniger hinzu.",
       "browserSiteGrantLimitReached": "Sie können höchstens 100 Websites erlauben. Entfernen Sie zuerst eine unter Einstellungen, Verbindungen.",
+      "chatCommentMentionNotReader": "Erwähnt werden kann nur, wer diesen Chat bereits öffnen kann. Entfernen Sie den Namen und versuchen Sie es erneut.",
+      "chatMessageNotFound": "Diese Nachricht ist nicht mehr im Chat.",
       "chatQueueSenderFull": "In diesem Chat warten bereits so viele Ihrer Nachrichten, wie eine Person einreihen kann. Warten Sie, bis einige gesendet sind.",
       "chatShareAlreadyParticipant": "Dieser Chat ist bereits mit dieser Person geteilt.",
       "chatShareCoworkUnavailableForLocalRun": "Dieser Chat läuft auf einem Computer und kann daher nur zum Lesen geteilt werden. Führen Sie ihn in der Cloud aus, um gemeinsam darin zu arbeiten.",

@@ -65,7 +65,7 @@ export const CHAT_THREAD_SHARE_EVENT = {
 type ChatThreadShareEvent =
   (typeof CHAT_THREAD_SHARE_EVENT)[keyof typeof CHAT_THREAD_SHARE_EVENT];
 
-type OwnedThread = {
+export type OwnedThread = {
   workspaceId: SafeId<"workspace"> | null;
   dataWorkspaceIds: SafeId<"workspace">[];
   /** Matters the owner pinned; a reader through a share must reach them. */
@@ -81,7 +81,7 @@ type ThreadOwnerScope = {
   userId: SafeId<"user">;
 };
 
-const chatThreadNotFoundError = () =>
+export const chatThreadNotFoundError = () =>
   new HandlerError({
     status: 404,
     code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,

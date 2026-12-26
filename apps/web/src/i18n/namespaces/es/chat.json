@@ -278,6 +278,14 @@
     "chatAbout": "Insertar en chat de IA",
     "choosePromptImprovementStrategy": "Opciones para mejorar el prompt",
     "commandsSection": "Comandos",
+    "comments": {
+      "cannotOpenYet": "{names}: aún sin acceso a este chat.",
+      "earlierVersion": "Comentarios sobre una versión anterior de la respuesta",
+      "notSharedYet": "Aún sin compartir",
+      "onlyPeople": "Solo lo ven personas.",
+      "shareAndComment": "Compartir para ver y comentar",
+      "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
+    },
     "composer": {
       "waitForChat": "Espere a que el chat esté listo para enviar mensajes."
     },

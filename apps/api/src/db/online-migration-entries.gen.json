@@ -405,6 +405,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-notification-comment",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-notification-task-assigned-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -516,6 +521,11 @@
   },
   {
     "id": "constraints-system-audit-changed-ids-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-thread-comments",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -2423,6 +2433,19 @@
     ]
   },
   {
+    "id": "indexes-notifications-comment-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "notifications_comment_idx",
+        "tableName": "notifications",
+        "isUnique": false,
+        "definitionBody": "ON public.notifications USING btree (comment_id) WHERE (comment_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-number-series-allocations-invoice-idx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -2839,6 +2862,19 @@
         "tableName": "templates",
         "isUnique": true,
         "definitionBody": "ON public.templates USING btree (organization_id, ((origin ->> 'packId'::text)), ((origin ->> 'slug'::text))) WHERE (origin_type = 'bundled-pack'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-thread-comments",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "comments_thread_id_idx",
+        "tableName": "comments",
+        "isUnique": false,
+        "definitionBody": "ON public.comments USING btree (thread_id, id)"
       }
     ]
   },
@@ -3531,6 +3567,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-notification-comment",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-notification-task-assigned-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3657,6 +3698,11 @@
   },
   {
     "id": "repairs-system-audit-changed-ids-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-thread-comments",
     "lifecycle": "pending",
     "type": "repairs"
   },

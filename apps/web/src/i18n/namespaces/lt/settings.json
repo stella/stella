@@ -80,6 +80,8 @@
     "emptyUnread": "Neskaitytų pranešimų nėra",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> pakomentavo pokalbyje",
+      "chatShared": "<bdi>{actorName}</bdi> pasidalijo su jumis pokalbiu",
       "comment": "<bdi>{actorName}</bdi> pakomentavo užduotį",
       "flowRunAwaitingApproval": "Darbo eiga <bdi>{flowName}</bdi> laukia jūsų patvirtinimo",
       "flowRunCompleted": "Darbo eiga <bdi>{flowName}</bdi> baigta",
@@ -101,6 +103,14 @@
         "announcement": {
           "description": "Kai jūsų organizacija paskelbia skelbimą.",
           "title": "Skelbimai"
+        },
+        "chatComment": {
+          "description": "Kai kas nors pakomentuoja jūsų pokalbyje arba po jūsų komentaro bendrinamame pokalbyje.",
+          "title": "Komentarai pokalbiuose"
+        },
+        "chatShared": {
+          "description": "Kai kas nors asmeniškai su jumis pasidalija pokalbiu.",
+          "title": "Su jumis bendrinami pokalbiai"
         },
         "comment": {
           "description": "Kai kas nors pakomentuoja jūsų užduotį arba užduotį, kurią komentavote.",

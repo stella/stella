@@ -55,6 +55,7 @@
     "matter": "Caso",
     "mentionedBy": "Mencionado por",
     "report": "Relatório",
+    "sharedBy": "Compartilhado por",
     "task": "Tarefa",
     "workflow": "Fluxo de trabalho"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "Sua organização inclui detalhes nos e-mails de notificação. Um administrador pode desativá-los nas configurações da organização.",
     "line": {
       "announcement": "Abra o stella para lê-lo.",
+      "chatShared": "Abra o stella para ler o chat.",
       "flowRunAwaitingApproval": "Abra o stella para revisar a etapa e aprová-la.",
       "flowRunCompleted": "Abra o stella para ver o resultado.",
       "flowRunFailed": "Abra o stella para ver o que deu errado.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "Sua organização publicou um comunicado",
+    "chatComment": "Há um novo comentário em um chat",
+    "chatShared": "Um chat foi compartilhado com você",
     "comment": "Há um novo comentário em uma tarefa",
     "flowRunAwaitingApproval": "Um fluxo de trabalho aguarda sua aprovação",
     "flowRunCompleted": "Um fluxo de trabalho foi concluído",

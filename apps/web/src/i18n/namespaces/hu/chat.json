@@ -278,6 +278,14 @@
     "chatAbout": "Beszúrás az AI-csevegésbe",
     "choosePromptImprovementStrategy": "Promptjavítási lehetőségek",
     "commandsSection": "Parancsok",
+    "comments": {
+      "cannotOpenYet": "{names}: még nincs hozzáférés ehhez a csevegéshez.",
+      "earlierVersion": "Megjegyzések a válasz egy korábbi verziójához",
+      "notSharedYet": "Még nincs megosztva",
+      "onlyPeople": "Ezt csak emberek látják.",
+      "shareAndComment": "Megosztás megtekintésre és hozzászólás",
+      "shareExplained": "Megosztáskor a teljes csevegés láthatóvá válik, a későbbi üzenetek is. Az AI ezután itt nem használja az Ön személyes memóriáját és összekötőit."
+    },
     "composer": {
       "waitForChat": "Várja meg, amíg a csevegésben ismét lehet üzenetet küldeni."
     },

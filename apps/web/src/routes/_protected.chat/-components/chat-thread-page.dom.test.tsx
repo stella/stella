@@ -450,6 +450,13 @@ const serveSavedBuilder = ({
           count: 0,
         } satisfies WebApiRoutes["chat"]["threads"][":threadId"]["background-tasks"]["get"]["response"][200]);
       }
+      // Nobody has commented on the chat.
+      if (
+        pathname.endsWith(`/chat/threads/${threadRef.threadId}/comments`) &&
+        request.method === "GET"
+      ) {
+        return Response.json({ items: [], nextCursor: null });
+      }
       // The open chat keeps itself read.
       if (
         pathname.endsWith(`/chat/threads/${threadRef.threadId}/read-state`) &&
@@ -841,6 +848,47 @@ test("a chat with messages offers New chat once, in the page header, and not aga
   expect(
     ui.queryAllByRole("button", { name: messages.chat.newChat }).length,
   ).toBe(0);
+  expect(unexpected).toEqual([]);
+});
+
+test("a chat whose comments and people cannot be read stays readable and answers", async () => {
+  serveSavedBuilder({ thread: { ...savedThread, activeSkill: null } });
+  const served = globalThis.fetch;
+  const refused: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const read = /\/chat\/threads\/[^/]+\/(comments|people)$/u.exec(
+        new URL(request.url).pathname,
+      );
+      if (read?.[1] === undefined) {
+        return await served(request);
+      }
+      refused.push(read[1]);
+      // A refusal the reads do not try again.
+      return Response.json({ message: "Refused" }, { status: 409 });
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+  const ui = await openThreadPage(createClient());
+  draftPrompt("Which clauses does the lease cover?");
+  await send(ui, 1);
+  await ui.findByText(ANSWER);
+  await ui.findByText(messages.tasks.commentsLoadFailed);
+
+  // Opening the box asks whom it can name; that read fails too.
+  const [comment] = await ui.findAllByRole("button", {
+    name: messages.folio.comment,
+  });
+  if (comment === undefined) {
+    throw new Error("Expected a comment button");
+  }
+  await testing.act(async () => {
+    testing.fireEvent.click(comment);
+  });
+  await testing.waitFor(() => expect(refused).toContain("people"));
+  ui.getByText(ANSWER);
+  ui.getByText(messages.chat.comments.onlyPeople);
   expect(unexpected).toEqual([]);
 });
 

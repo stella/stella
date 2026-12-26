@@ -21,7 +21,11 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readChatQueueAudienceOnTx } from "@/api/lib/db/chat-queue-system";
-import { memberReadsChatThreadSql } from "@/api/lib/db/chat-thread-people";
+import {
+  memberReadsChatThreadSql,
+  readChatThreadPeopleOnTx,
+  readChatThreadReadersOnTx,
+} from "@/api/lib/db/chat-thread-people";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import {
   mintAuthProviderId,
@@ -255,5 +259,37 @@ test("who reads a chat, asked about a member, is who their own row policy shows 
       ...given,
       audience: shown.filter((id) => id === people.owner.id),
     });
+    // Told of a comment and offered to name: the same readers, but for those
+    // whose role opens no chats.
+    const opens = shown.filter((id) => id !== people.external.id).toSorted();
+    const told = await db.transaction(
+      async (tx) =>
+        await readChatThreadReadersOnTx({
+          organizationId,
+          threadId,
+          tx: testTransaction(tx),
+        }),
+    );
+    expect({ ...given, told: told.toSorted() }).toEqual({
+      ...given,
+      told: opens,
+    });
+    const offered = await db.transaction(
+      async (tx) =>
+        await readChatThreadPeopleOnTx({
+          organizationId,
+          threadId,
+          tx: testTransaction(tx),
+          viewerId: people.owner.id,
+        }),
+    );
+    expect(offered.map(({ userId }) => userId)).not.toContain(
+      people.external.id,
+    );
+    expect(
+      offered
+        .flatMap(({ readsThread, userId }) => (readsThread ? [userId] : []))
+        .toSorted(),
+    ).toEqual(opens.includes(people.owner.id) ? opens : []);
   }
 });

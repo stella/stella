@@ -634,6 +634,8 @@
       "anonymizationTermConflict": "Üks termin kattub keelduloendi teise kirjega, mis on lihtsalt teisiti kirjutatud. Jätke see välja või eemaldage enne teine kirje.",
       "anonymizationTermLimitReached": "Keelduloend on jõudnud terminite piirini. Eemaldage terminid, mida te enam ei vaja, või lisage neid vähem.",
       "browserSiteGrantLimitReached": "Lubada saab kuni 100 veebisaiti. Eemalda kõigepealt üks jaotises Seaded, Ühendused.",
+      "chatCommentMentionNotReader": "Mainida saab ainult inimesi, kes saavad seda vestlust juba avada. Eemaldage nimi ja proovige uuesti.",
+      "chatMessageNotFound": "Seda sõnumit vestluses enam pole.",
       "chatQueueSenderFull": "Selles vestluses ootab juba nii palju teie sõnumeid, kui ühel inimesel olla saab. Oodake, kuni mõni on saadetud.",
       "chatShareAlreadyParticipant": "See vestlus on selle inimesega juba jagatud.",
       "chatShareCoworkUnavailableForLocalRun": "See vestlus töötab arvutis, seega saab seda jagada ainult lugemiseks. Koos töötamiseks käivitage see pilves.",

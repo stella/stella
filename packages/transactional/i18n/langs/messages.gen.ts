@@ -58,6 +58,7 @@ type Messages = {
     "matter": "Matter";
     "mentionedBy": "Mentioned by";
     "report": "Report";
+    "sharedBy": "Shared by";
     "task": "Task";
     "workflow": "Workflow";
   };
@@ -66,6 +67,7 @@ type Messages = {
     "detailsNotice": "Your organization includes details in notification emails. An admin can turn them off in the organization settings.";
     "line": {
       "announcement": "Open stella to read it.";
+      "chatShared": "Open stella to read the chat.";
       "flowRunAwaitingApproval": "Open stella to review the step and approve it.";
       "flowRunCompleted": "Open stella to see the result.";
       "flowRunFailed": "Open stella to see what went wrong.";
@@ -96,6 +98,8 @@ type Messages = {
   };
   "pushAlert": {
     "announcement": "Your organization posted an announcement";
+    "chatComment": "There is a new comment in a chat";
+    "chatShared": "A chat was shared with you";
     "comment": "There is a new comment on a task";
     "flowRunAwaitingApproval": "A workflow is waiting for your approval";
     "flowRunCompleted": "A workflow finished";

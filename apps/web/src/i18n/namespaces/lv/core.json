@@ -634,6 +634,8 @@
       "anonymizationTermConflict": "Viens termins sakrīt ar citu saraksta ierakstu, tikai rakstīts citādi. Izlaidiet to vai vispirms noņemiet otru ierakstu.",
       "anonymizationTermLimitReached": "Saraksts ir sasniedzis terminu limitu. Noņemiet terminus, kas vairs nav vajadzīgi, vai pievienojiet mazāk.",
       "browserSiteGrantLimitReached": "Var atļaut ne vairāk kā 100 vietnes. Vispirms noņemiet kādu sadaļā Iestatījumi, Savienojumi.",
+      "chatCommentMentionNotReader": "Pieminēt var tikai tos, kas jau var atvērt šo tērzēšanu. Noņemiet vārdu un mēģiniet vēlreiz.",
+      "chatMessageNotFound": "Šī ziņojuma tērzēšanā vairs nav.",
       "chatQueueSenderFull": "Šajā tērzēšanā jau gaida tik daudz jūsu ziņu, cik var būt vienai personai. Pagaidiet, līdz dažas tiks nosūtītas.",
       "chatShareAlreadyParticipant": "Šī tērzēšana jau ir kopīgota ar šo personu.",
       "chatShareCoworkUnavailableForLocalRun": "Šī tērzēšana darbojas datorā, tāpēc to var kopīgot tikai lasīšanai. Lai tajā strādātu kopā, palaidiet to mākonī.",

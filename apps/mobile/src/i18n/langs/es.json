@@ -54,6 +54,17 @@
     "attachment": "Adjunto",
     "attachmentReading": "Preparando…",
     "attachmentUploading": "Subiendo…",
+    "comments": {
+      "cannotOpenYet": "{names}: aún sin acceso a este chat.",
+      "earlierVersion": "Comentarios sobre una versión anterior de la respuesta",
+      "mentionNotReader": "Solo se puede mencionar a quien ya puede abrir este chat. Quita el nombre e inténtalo de nuevo.",
+      "messageGone": "Este mensaje ya no está en el chat.",
+      "notSharedYet": "Aún sin compartir",
+      "onlyPeople": "Solo lo ven personas.",
+      "reply": "Responder",
+      "shareAndComment": "Compartir para ver y comentar",
+      "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
+    },
     "composerMenu": "Abrir el menú de archivos adjuntos y herramientas",
     "composerPlaceholder": "Pregunta a stella",
     "dictate": "Dictar",
@@ -1065,6 +1076,14 @@
         "announcement": {
           "description": "Cuando tu organización publica un anuncio.",
           "title": "Anuncios"
+        },
+        "chatComment": {
+          "description": "Cuando alguien comenta en tu chat o después de tu comentario en uno compartido.",
+          "title": "Comentarios en chats"
+        },
+        "chatShared": {
+          "description": "Cuando alguien comparte un chat contigo por tu nombre.",
+          "title": "Chats compartidos contigo"
         },
         "comment": {
           "description": "Cuando alguien comenta tu tarea o una que has comentado.",

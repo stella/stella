@@ -634,6 +634,8 @@
       "anonymizationTermConflict": "Jeden z terminów odpowiada innej pozycji na liście, zapisanej inaczej. Pomiń go albo najpierw usuń tamtą pozycję.",
       "anonymizationTermLimitReached": "Lista osiągnęła limit terminów. Usuń te, których już nie potrzebujesz, albo dodaj ich mniej.",
       "browserSiteGrantLimitReached": "Możesz zezwolić na najwyżej 100 stron. Najpierw usuń jedną w Ustawieniach, w sekcji Połączenia.",
+      "chatCommentMentionNotReader": "Wspomnieć można tylko osoby, które już mogą otworzyć ten czat. Usuń imię i spróbuj ponownie.",
+      "chatMessageNotFound": "Tej wiadomości nie ma już w czacie.",
       "chatQueueSenderFull": "W tym czacie czeka już tyle Twoich wiadomości, ile może mieć jedna osoba. Poczekaj, aż część zostanie wysłana.",
       "chatShareAlreadyParticipant": "Ten czat jest już udostępniony tej osobie.",
       "chatShareCoworkUnavailableForLocalRun": "Ten czat działa na komputerze, więc można go udostępnić tylko do odczytu. Uruchom go w chmurze, aby współpracować w nim razem.",

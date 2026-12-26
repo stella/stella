@@ -248,6 +248,32 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/chat/threads/:threadId/shares/me",
     },
   ],
+  createThreadComment: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/threads/:threadId/messages/:messageId/comments",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/threads/:threadId/shares/messages/:messageId/comments",
+    },
+  ],
+  updateThreadComment: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/chat/threads/:threadId/comments/:commentId",
+    },
+  ],
+  deleteThreadComment: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/threads/:threadId/comments/:commentId",
+    },
+  ],
   changeChatLimitReminder: [
     {
       type: "handler-route",

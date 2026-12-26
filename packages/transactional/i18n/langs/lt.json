@@ -55,6 +55,7 @@
     "matter": "Byla",
     "mentionedBy": "Paminėjo",
     "report": "Ataskaita",
+    "sharedBy": "Bendrino",
     "task": "Užduotis",
     "workflow": "Darbo eiga"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "Jūsų organizacija pranešimų el. laiškuose nurodo išsamią informaciją. Administratorius gali tai išjungti organizacijos nustatymuose.",
     "line": {
       "announcement": "Atidarykite stella, kad jį perskaitytumėte.",
+      "chatShared": "Atidarykite stella, kad perskaitytumėte pokalbį.",
       "flowRunAwaitingApproval": "Atidarykite stella, kad peržiūrėtumėte veiksmą ir jį patvirtintumėte.",
       "flowRunCompleted": "Atidarykite stella, kad pamatytumėte rezultatą.",
       "flowRunFailed": "Atidarykite stella, kad pamatytumėte, kas nepavyko.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "Jūsų organizacija paskelbė pranešimą",
+    "chatComment": "Pokalbyje yra naujas komentaras",
+    "chatShared": "Su jumis pasidalyta pokalbiu",
     "comment": "Prie užduoties pridėtas naujas komentaras",
     "flowRunAwaitingApproval": "Darbo eiga laukia jūsų patvirtinimo",
     "flowRunCompleted": "Darbo eiga baigta",

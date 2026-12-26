@@ -737,6 +737,7 @@ export const ENUM_COLUMN_ROLES = {
     run_kind: ATTRIBUTE,
   },
   notifications: {
+    entity_feature_gate: ATTRIBUTE,
     entity_type: ATTRIBUTE,
     kind: ATTRIBUTE,
   },

@@ -102,10 +102,12 @@ afterAll(async () => {
 });
 
 type MentionTarget = Pick<Notification, "entityId" | "entityType"> & {
+  commentId?: Notification["commentId"];
   workspaceId: string;
 };
 
 const showMention = async ({
+  commentId = null,
   entityId,
   entityType,
   workspaceId,
@@ -116,6 +118,7 @@ const showMention = async ({
     metadata: { actorName: "Radek Hovorka" },
     entityType,
     entityId,
+    commentId,
     workspaceId: toSafeId<"workspace">(workspaceId),
     readAt: null,
     createdAt: "2026-12-01T09:00:00.000Z",
@@ -249,6 +252,25 @@ describe("following a mention", () => {
     await waitFor(() =>
       expect(useInspectorTabsStore.getState().tabs).toHaveLength(1),
     );
+  });
+
+  test("on a chat comment links to its chat, at the comment", async () => {
+    const commentId = toSafeId<"comment">(
+      "019a0000-0000-7000-8000-000000000806",
+    );
+    await showMention({
+      commentId,
+      entityId: DOCUMENT_ID,
+      entityType: NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+      workspaceId: TEST_MATTER_ID,
+    });
+    const link = (await screen.findByText("Radek Hovorka")).closest("a");
+    const { pathname, search } = new URL(
+      link?.getAttribute("href") ?? "",
+      "http://localhost:3000",
+    );
+    expect(pathname).toBe(`/chat/workspaces/${TEST_MATTER_ID}/${DOCUMENT_ID}`);
+    expect(search).toBe(`?comment=${commentId}`);
   });
 
   test("on a list item links to its matter's Lists, reserved characters escaped", async () => {

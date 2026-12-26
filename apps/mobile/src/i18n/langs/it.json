@@ -54,6 +54,17 @@
     "attachment": "Allegato",
     "attachmentReading": "Preparazione…",
     "attachmentUploading": "Caricamento in corso…",
+    "comments": {
+      "cannotOpenYet": "{names}: ancora nessun accesso a questa chat.",
+      "earlierVersion": "Commenti su una versione precedente della risposta",
+      "mentionNotReader": "Si può menzionare solo chi può già aprire questa chat. Rimuovi il nome e riprova.",
+      "messageGone": "Questo messaggio non è più nella chat.",
+      "notSharedYet": "Non ancora condivisa",
+      "onlyPeople": "Lo vedono solo le persone.",
+      "reply": "Rispondi",
+      "shareAndComment": "Condividi in lettura e commenta",
+      "shareExplained": "La condivisione mostra tutta la chat, anche i messaggi successivi. L’AI smette quindi di usare qui la tua memoria personale e i tuoi connettori."
+    },
     "composerMenu": "Apri il menu di allegati e strumenti",
     "composerPlaceholder": "Chiedi a stella",
     "dictate": "Detta",
@@ -1065,6 +1076,14 @@
         "announcement": {
           "description": "Quando la tua organizzazione pubblica un annuncio.",
           "title": "Annunci"
+        },
+        "chatComment": {
+          "description": "Quando qualcuno commenta nella tua chat o dopo un tuo commento in una chat condivisa.",
+          "title": "Commenti nelle chat"
+        },
+        "chatShared": {
+          "description": "Quando qualcuno condivide una chat con te per nome.",
+          "title": "Chat condivise con te"
         },
         "comment": {
           "description": "Quando qualcuno commenta una tua attività o una che hai commentato.",

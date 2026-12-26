@@ -263,6 +263,7 @@ const createDeliveryDeps = (
           workspaceId: notifications.workspaceId,
           entityType: notifications.entityType,
           entityId: notifications.entityId,
+          commentId: notifications.commentId,
         })
         .from(notifications)
         .where(and(eq(notifications.id, notificationId), unread))

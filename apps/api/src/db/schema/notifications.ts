@@ -7,11 +7,19 @@ import {
 import type { NotificationMetadataValue } from "@stll/api-contract/notifications";
 
 import {
+  entityFeatureGateChecks,
+  entityFeatureGateColumns,
+  entityFeatureWorkspaceGateColumns,
+} from "../entity-feature-gate-columns";
+import { entityFeaturePolicies } from "../entity-feature-policies";
+import { comments } from "./comments";
+import {
   jsonb,
   notificationPolicies,
   organization,
   pUuid,
   safeOrganizationId,
+  safeUuid,
   safeWorkspaceId,
   sql,
   timestamptz,
@@ -37,7 +45,9 @@ const NOTIFICATION_ENTITY_TYPE_SQL_VALUES = NOTIFICATION_ENTITY_TYPES.map(
  * to several firms does not see one firm's activity while working in another,
  * and RLS pins both recipient and organization so that separation survives a
  * handler that forgets the filter. RLS also requires access to the matter a
- * row points into.
+ * row points into, and hides a row about a comment while the comment's own
+ * item is hidden; the gate columns keep that answer on the row, so no read
+ * looks the comment up.
  *
  * `idempotencyKey` makes producers replay-safe: a retried worker job, a BullMQ
  * redelivery, or two workers racing the same run insert the same key and the
@@ -46,6 +56,8 @@ const NOTIFICATION_ENTITY_TYPE_SQL_VALUES = NOTIFICATION_ENTITY_TYPES.map(
 export const notifications = p.pgTable(
   "notifications",
   {
+    ...entityFeatureGateColumns(),
+    ...entityFeatureWorkspaceGateColumns(),
     id: pUuid<"notification">().primaryKey(),
     userId: p
       .text("user_id")
@@ -61,17 +73,27 @@ export const notifications = p.pgTable(
      * is deleted: `ON DELETE SET NULL` keeps matter deletion unblocked and
      * leaves the row as a linkless message rather than removing the history.
      * While set, the recipient must still be able to access the matter for
-     * the row to be read or marked read (`notificationPolicies`).
+     * the row to be read or marked read, and a pointer to a chat asks for the
+     * chat itself (`notificationPolicies`).
      */
     workspaceId: safeWorkspaceId("workspace_id").references(
       () => workspaces.id,
-      { onDelete: "set null" },
+      {
+        onDelete: "set null",
+      },
     ),
     kind: p.text({ enum: NOTIFICATION_KINDS }).notNull(),
     /** Exactly the ICU parameters this kind's message renders. */
     metadata: jsonb().$type<NotificationMetadataValue>().notNull(),
     entityType: p.text("entity_type", { enum: NOTIFICATION_ENTITY_TYPES }),
     entityId: p.text("entity_id"),
+    /**
+     * The comment it tells of, wherever that comment sits; deleted with it.
+     * NULL when it is about no comment, or was filed before this was recorded.
+     */
+    commentId: safeUuid<"comment">("comment_id").references(() => comments.id, {
+      onDelete: "cascade",
+    }),
     idempotencyKey: p.text("idempotency_key").notNull(),
     /**
      * Whether the row shows in its recipient's inbox. False when they turned
@@ -81,9 +103,16 @@ export const notifications = p.pgTable(
     inInbox: p.boolean("in_inbox").notNull().default(true),
     /** NULL means unread. There is no `is_read` mirror to drift from this. */
     readAt: timestamptz("read_at"),
+    /**
+     * When a worker took the email about it to send; no other worker sends
+     * one after that. NULL while none was sent, and again once the mail
+     * service turned the message away.
+     */
+    emailClaimedAt: timestamptz("email_claimed_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
+    ...entityFeatureGateChecks(table),
     p
       .uniqueIndex("notifications_user_idempotency_uidx")
       .on(table.userId, table.idempotencyKey),
@@ -97,6 +126,11 @@ export const notifications = p.pgTable(
       .index("notifications_user_org_unread_idx")
       .on(table.userId, table.organizationId)
       .where(sql`${table.readAt} IS NULL`),
+    // Finds what goes when a comment is deleted.
+    p
+      .index("notifications_comment_idx")
+      .on(table.commentId)
+      .where(sql`${table.commentId} IS NOT NULL`),
     p.check(
       "notifications_kind_check",
       sql`${table.kind} in (${sql.join(NOTIFICATION_KIND_SQL_VALUES, sql`, `)})`,
@@ -110,6 +144,12 @@ export const notifications = p.pgTable(
     p.check(
       "notifications_entity_pointer_check",
       sql`(${table.entityType} IS NULL) = (${table.entityId} IS NULL)`,
+    ),
+    ...entityFeaturePolicies(
+      table,
+      new Map([
+        [table.commentId, { kind: "owned-by-parent", parent: comments }],
+      ]),
     ),
     ...notificationPolicies(),
   ],

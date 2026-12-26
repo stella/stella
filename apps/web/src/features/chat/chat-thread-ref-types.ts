@@ -25,8 +25,10 @@ export type ChatThreadRoute =
   | {
       to: "/chat/$threadId";
       params: { threadId: string };
+      search?: { comment: string };
     }
   | {
       to: "/chat/workspaces/$workspaceId/$threadId";
       params: { workspaceId: string; threadId: string };
+      search?: { comment: string };
     };

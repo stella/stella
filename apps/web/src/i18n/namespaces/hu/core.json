@@ -634,6 +634,8 @@
       "anonymizationTermConflict": "Az egyik kifejezés megegyezik a tiltólista egy másik, eltérő írásmódú elemével. Hagyja ki, vagy előbb távolítsa el a másik elemet.",
       "anonymizationTermLimitReached": "A tiltólista elérte a kifejezések maximális számát. Távolítsa el a már nem szükséges kifejezéseket, vagy adjon hozzá kevesebbet.",
       "browserSiteGrantLimitReached": "Legfeljebb 100 webhelyet engedélyezhet. Előbb távolítson el egyet a Beállítások, Kapcsolatok részen.",
+      "chatCommentMentionNotReader": "Csak az említhető meg, aki már meg tudja nyitni ezt a csevegést. Törölje a nevet, majd próbálja újra.",
+      "chatMessageNotFound": "Ez az üzenet már nincs a csevegésben.",
       "chatQueueSenderFull": "Ebben a csevegésben már annyi üzenete vár, amennyi egy személynek lehet. Várjon, amíg néhányat elküld a rendszer.",
       "chatShareAlreadyParticipant": "Ez a csevegés már meg van osztva ezzel a személlyel.",
       "chatShareCoworkUnavailableForLocalRun": "Ez a csevegés egy számítógépen fut, ezért csak olvasásra osztható meg. Futtassa a felhőben, hogy közösen dolgozhassanak benne.",

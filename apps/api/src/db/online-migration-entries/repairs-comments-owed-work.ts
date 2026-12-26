@@ -4,7 +4,7 @@ import constraints from "./constraints-comments-owed-work";
 
 export default {
   id: "repairs-comments-owed-work",
-  introducedBy: "20261226070144_comment_notification",
+  introducedBy: "20261226152102_thread_comments",
   lifecycle: "pending",
   type: "repairs",
   values: constraintRepairs(constraints.introducedBy, constraints.values),

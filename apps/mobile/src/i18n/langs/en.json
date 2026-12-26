@@ -54,6 +54,17 @@
     "attachment": "Attachment",
     "attachmentReading": "Preparing…",
     "attachmentUploading": "Uploading…",
+    "comments": {
+      "cannotOpenYet": "{names} can’t open this chat yet.",
+      "earlierVersion": "Comments on an earlier version of the answer",
+      "mentionNotReader": "Only people who can already open this chat can be named. Remove the name and try again.",
+      "messageGone": "This message is no longer in the chat.",
+      "notSharedYet": "Not shared yet",
+      "onlyPeople": "Only people see this.",
+      "reply": "Reply",
+      "shareAndComment": "Share to view and comment",
+      "shareExplained": "Sharing shows all of it, later messages too. The AI then stops using your personal memory and connectors here."
+    },
     "composerMenu": "Open attachments and tools menu",
     "composerPlaceholder": "Ask stella",
     "dictate": "Dictate",
@@ -1065,6 +1076,14 @@
         "announcement": {
           "description": "When your organization posts an announcement.",
           "title": "Announcements"
+        },
+        "chatComment": {
+          "description": "When someone comments in your chat, or after your comment in a shared one.",
+          "title": "Chat comments"
+        },
+        "chatShared": {
+          "description": "When someone shares a chat with you by name.",
+          "title": "Chats shared with you"
         },
         "comment": {
           "description": "When someone comments on your task or on one you commented on.",

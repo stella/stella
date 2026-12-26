@@ -103,6 +103,7 @@ import Tooltip from "@/components/tooltip";
 import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
+import { ThreadCommentsProvider } from "@/features/chat/comments/thread-comments";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -818,77 +819,96 @@ const LoadedChatTabPanel = ({
                   prompts={emptyStatePrompts}
                 />
               ) : (
-                <ChatThreadMessages
-                  activeSkill={tabActiveSkill}
-                  activitySession={activitySession}
-                  followUps={{
-                    analyticsSurface: "inspector-chat",
-                    messageId: lastMessageId,
-                    onSelect: (prompt) => {
-                      editorController.setContent(
-                        composerStoredMarkdown(prompt),
-                      );
-                      detached(
-                        editorController.submit(async (draft) => {
-                          const destination = sendDestinationOf(
-                            CHAT_MEMBER_SEND_ACTION.send,
-                          );
-                          composerModels.openDesktopForSend(destination.intent);
-                          const runTarget = await sendGate.ensureAvailable();
-                          if (runTarget === null) {
-                            return CHAT_SEND_KEPT;
-                          }
-                          const message = await buildChatRequestMessage(draft);
-                          if (message.isErr()) {
-                            notifyUserError(
-                              message.error,
-                              t("chat.sendErrorMessageEmpty"),
+                <ThreadCommentsProvider
+                  loaded={{
+                    messageIds: messages.map(({ id }) => id),
+                    hasOlder: olderCursor !== null,
+                    isLoadingOlder,
+                    loadOlder,
+                    loadOlderFailed: loadOlderError,
+                  }}
+                  stored={data.threadExists}
+                  threadId={threadRef.threadId}
+                >
+                  <ChatThreadMessages
+                    activeSkill={tabActiveSkill}
+                    activitySession={activitySession}
+                    followUps={{
+                      analyticsSurface: "inspector-chat",
+                      messageId: lastMessageId,
+                      onSelect: (prompt) => {
+                        editorController.setContent(
+                          composerStoredMarkdown(prompt),
+                        );
+                        detached(
+                          editorController.submit(async (draft) => {
+                            const destination = sendDestinationOf(
+                              CHAT_MEMBER_SEND_ACTION.send,
                             );
-                            return CHAT_SEND_KEPT;
-                          }
-                          return await sendMessage(message.value, destination, {
-                            body: { runTarget },
-                          });
-                        }),
-                        "chat-tab-panel.submit",
-                      );
-                    },
-                    prompts: suggestedPrompts,
-                    threadId: threadRef.threadId,
-                  }}
-                  onAnswerEdited={refreshAnswers}
-                  answerRewriteAvailability={
-                    data.usedAnonymization ? "anonymized" : "available"
-                  }
-                  threadAnonymization={threadAnonymization}
-                  branchSource={{
-                    contextMatterIds: tab.contextMatterIds,
-                    threadRef,
-                  }}
-                  error={error}
-                  hasOlderMessages={olderCursor !== null}
-                  isGenerating={isGenerating}
-                  isLoadingOlder={isLoadingOlder}
-                  loadOlderError={loadOlderError}
-                  messages={messages}
-                  onAskUserEditAndRerun={handleAskUserEditAndRerun}
-                  onAskUserEditingChange={handleAskUserEditingChange}
-                  onLoadOlder={loadOlder}
-                  onAskUserSubmit={handleAskUserSubmit}
-                  onCreateDocumentResolve={handleCreateDocumentResolve}
-                  onOpenCreateDocumentDraft={handleOpenCreateDocumentDraft}
-                  onOpenCreatedDocument={handleOpenCreatedDocument}
-                  onOpenPlaybook={handleOpenPlaybook}
-                  onContinuePausedTurn={handleContinuePausedTurn}
-                  onResend={resendLatestMessage}
-                  onSendWithoutAnonymization={sendWithoutAnonymization}
-                  queue={queue}
-                  streamdownComponents={streamdownComponents}
-                  userMessageEdit={userMessageEdit}
-                  computerWait={computerWait}
-                  turnSentAt={turnSentAt}
-                  workspaceId={tabWorkspaceId}
-                />
+                            composerModels.openDesktopForSend(
+                              destination.intent,
+                            );
+                            const runTarget = await sendGate.ensureAvailable();
+                            if (runTarget === null) {
+                              return CHAT_SEND_KEPT;
+                            }
+                            const message =
+                              await buildChatRequestMessage(draft);
+                            if (message.isErr()) {
+                              notifyUserError(
+                                message.error,
+                                t("chat.sendErrorMessageEmpty"),
+                              );
+                              return CHAT_SEND_KEPT;
+                            }
+                            return await sendMessage(
+                              message.value,
+                              destination,
+                              {
+                                body: { runTarget },
+                              },
+                            );
+                          }),
+                          "chat-tab-panel.submit",
+                        );
+                      },
+                      prompts: suggestedPrompts,
+                      threadId: threadRef.threadId,
+                    }}
+                    onAnswerEdited={refreshAnswers}
+                    answerRewriteAvailability={
+                      data.usedAnonymization ? "anonymized" : "available"
+                    }
+                    threadAnonymization={threadAnonymization}
+                    branchSource={{
+                      contextMatterIds: tab.contextMatterIds,
+                      threadRef,
+                    }}
+                    error={error}
+                    hasOlderMessages={olderCursor !== null}
+                    isGenerating={isGenerating}
+                    isLoadingOlder={isLoadingOlder}
+                    loadOlderError={loadOlderError}
+                    messages={messages}
+                    onAskUserEditAndRerun={handleAskUserEditAndRerun}
+                    onAskUserEditingChange={handleAskUserEditingChange}
+                    onLoadOlder={loadOlder}
+                    onAskUserSubmit={handleAskUserSubmit}
+                    onCreateDocumentResolve={handleCreateDocumentResolve}
+                    onOpenCreateDocumentDraft={handleOpenCreateDocumentDraft}
+                    onOpenCreatedDocument={handleOpenCreatedDocument}
+                    onOpenPlaybook={handleOpenPlaybook}
+                    onContinuePausedTurn={handleContinuePausedTurn}
+                    onResend={resendLatestMessage}
+                    onSendWithoutAnonymization={sendWithoutAnonymization}
+                    queue={queue}
+                    streamdownComponents={streamdownComponents}
+                    userMessageEdit={userMessageEdit}
+                    computerWait={computerWait}
+                    turnSentAt={turnSentAt}
+                    workspaceId={tabWorkspaceId}
+                  />
+                </ThreadCommentsProvider>
               )}
             </ConversationContent>
           </Conversation>

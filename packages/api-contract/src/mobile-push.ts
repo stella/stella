@@ -130,6 +130,8 @@ export type MobilePushData = {
   workspaceId: string | null;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  /** The comment it tells of, which a chat opens at. */
+  commentId: string | null;
 };
 
 export type MobilePushPayload = {
@@ -155,4 +157,5 @@ export const mobilePushDataSchema = v.object({
   workspaceId: v.nullable(v.pipe(v.string(), v.minLength(1))),
   entityType: v.nullable(v.picklist(NOTIFICATION_ENTITY_TYPES)),
   entityId: v.nullable(v.pipe(v.string(), v.minLength(1))),
+  commentId: v.nullable(v.pipe(v.string(), v.minLength(1))),
 });

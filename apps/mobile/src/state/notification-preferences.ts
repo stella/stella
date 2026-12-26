@@ -37,8 +37,8 @@ export type NotificationPreferences = {
 // An older app meets a newer server: channels and kinds it does not know yet
 // are left out rather than failing the whole answer, since it could not
 // label them anyway. A newer app also meets an older self-hosted server, which
-// has no `comment` kind to answer with: that row is left out. Every other kind
-// must be there.
+// has no comment or chat-sharing kinds to answer with: those rows are left out.
+// Every other kind must be there.
 const channelSetSchema = v.object({
   [NOTIFICATION_CHANNEL.IN_APP]: v.boolean(),
   [NOTIFICATION_CHANNEL.PUSH]: v.boolean(),
@@ -48,6 +48,8 @@ const channelSetSchema = v.object({
 const kindEntries = {
   [NOTIFICATION_KIND.MENTION]: channelSetSchema,
   [NOTIFICATION_KIND.COMMENT]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.CHAT_COMMENT]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.CHAT_SHARED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.TASK_ASSIGNED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channelSetSchema,

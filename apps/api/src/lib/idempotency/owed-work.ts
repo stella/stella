@@ -95,6 +95,16 @@ const OWED_WORK_PAYLOADS = {
     commentId: resourceIdSchema("comment"),
     workspaceId: resourceIdSchema("workspace"),
   }),
+  // The three below name no matter: a chat may have none, and who may still
+  // read the chat is asked when the work runs.
+  chat_comment_mention: v.strictObject({
+    /** One write of the comment: an edit that names more people owes its own. */
+    writeId: v.pipe(v.string(), v.uuid()),
+    commentId: resourceIdSchema("comment"),
+    userIds: v.array(resourceIdSchema("user")),
+  }),
+  chat_comment: v.strictObject({ commentId: resourceIdSchema("comment") }),
+  chat_shared: v.strictObject({ shareId: resourceIdSchema("chatThreadShare") }),
 } satisfies Record<OwedWorkKind, v.GenericSchema>;
 
 type Payloads = typeof OWED_WORK_PAYLOADS;
@@ -298,7 +308,10 @@ const run = async (
     // The process ended in each claim before this one.
     observeFailure(
       new OwedWorkAbandonedError({ message: "Every attempt ended unfinished" }),
-      { sink: DROPPED, ctx },
+      {
+        sink: DROPPED,
+        ctx,
+      },
     );
     return "dropped";
   }
@@ -456,7 +469,10 @@ const removeExpired = async (
   for (const { kind } of expired) {
     observeFailure(
       new OwedWorkAbandonedError({ message: "The row's time was up" }),
-      { sink: DROPPED, ctx: { source: "owed-work", phase: kind } },
+      {
+        sink: DROPPED,
+        ctx: { source: "owed-work", phase: kind },
+      },
     );
   }
   return expired.length;

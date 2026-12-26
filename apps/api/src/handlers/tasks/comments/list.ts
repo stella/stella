@@ -1,77 +1,13 @@
 import { Result } from "better-result";
-import { and, asc, eq, gt, inArray } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { commentMentions, comments, entities } from "@/api/db/schema";
+import { comments, entities } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { readCursorPage } from "@/api/lib/db/read-bounded";
+import { readCommentPage } from "@/api/lib/entities/comments/read";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
-import type {
-  UnbackedProjectionKeys,
-  UnprojectedColumns,
-} from "@/api/lib/projection-totality";
 import { listItem } from "@/api/lib/tasks/work-task";
-import { readAuthorIdentities } from "@/api/lib/workspaces/author-identities";
-
-const COMMENT_COLUMNS = {
-  id: comments.id,
-  authorId: comments.authorId,
-  body: comments.body,
-  createdAt: comments.createdAt,
-  editedAt: comments.editedAt,
-};
-
-const UNPROJECTED_COMMENT_COLUMNS = [
-  // The request names both.
-  "entityId",
-  "workspaceId",
-  // Only the row policies read it.
-  "entityFeatureGate",
-] as const satisfies readonly (keyof typeof comments.$inferSelect)[];
-
-const MENTION_COLUMNS = {
-  commentId: commentMentions.commentId,
-  end: commentMentions.end,
-  start: commentMentions.start,
-  userId: commentMentions.userId,
-};
-
-const UNPROJECTED_MENTION_COLUMNS = [
-  // A mention is addressed by its comment and range, never by its own id.
-  "id",
-  // The request names it.
-  "workspaceId",
-  // Only the row policies read it.
-  "entityFeatureGate",
-] as const satisfies readonly (keyof typeof commentMentions.$inferSelect)[];
-
-type MissingCommentColumn = UnprojectedColumns<
-  typeof comments.$inferSelect,
-  typeof COMMENT_COLUMNS,
-  (typeof UNPROJECTED_COMMENT_COLUMNS)[number]
->;
-type MissingMentionColumn = UnprojectedColumns<
-  typeof commentMentions.$inferSelect,
-  typeof MENTION_COLUMNS,
-  (typeof UNPROJECTED_MENTION_COLUMNS)[number]
->;
-type UnexpectedCommentColumn = UnbackedProjectionKeys<
-  typeof comments.$inferSelect,
-  typeof COMMENT_COLUMNS,
-  (typeof UNPROJECTED_COMMENT_COLUMNS)[number]
->;
-type UnexpectedMentionColumn = UnbackedProjectionKeys<
-  typeof commentMentions.$inferSelect,
-  typeof MENTION_COLUMNS,
-  (typeof UNPROJECTED_MENTION_COLUMNS)[number]
->;
-
-true satisfies MissingCommentColumn extends never ? true : never;
-true satisfies MissingMentionColumn extends never ? true : never;
-true satisfies UnexpectedCommentColumn extends never ? true : never;
-true satisfies UnexpectedMentionColumn extends never ? true : never;
 
 const listTaskComments = createSafeHandler(
   {
@@ -113,52 +49,16 @@ const listTaskComments = createSafeHandler(
         if (tasks.length === 0) {
           return null;
         }
-        const page = await readCursorPage(
-          (limit) =>
-            tx
-              .select(COMMENT_COLUMNS)
-              .from(comments)
-              .where(
-                and(
-                  eq(comments.workspaceId, workspaceId),
-                  eq(comments.entityId, taskId),
-                  query.cursor === undefined
-                    ? undefined
-                    : gt(comments.id, query.cursor),
-                ),
-              )
-              .orderBy(asc(comments.id))
-              .limit(limit),
-          { limit: LIMITS.taskCommentsPageSize, cursorForItem: ({ id }) => id },
-        );
-        const ids = page.items.map(({ id }) => id);
-        const mentions =
-          ids.length === 0
-            ? []
-            : await tx
-                .select(MENTION_COLUMNS)
-                .from(commentMentions)
-                .where(
-                  and(
-                    eq(commentMentions.workspaceId, workspaceId),
-                    inArray(commentMentions.commentId, ids),
-                  ),
-                )
-                .orderBy(
-                  asc(commentMentions.commentId),
-                  asc(commentMentions.start),
-                )
-                .limit(ids.length * LIMITS.mentionTargetsMax);
-        // The ids come from this task's own comments, so an author keeps their
-        // name after leaving the organization.
-        const authors = await readAuthorIdentities(tx, [
-          ...new Set(
-            page.items.flatMap(({ authorId }) =>
-              authorId === null ? [] : [authorId],
-            ),
-          ),
-        ]);
-        return { authors, mentions, page };
+        const { items, nextCursor } = await readCommentPage(tx, {
+          of: sql`${comments.workspaceId} = ${workspaceId} AND ${comments.entityId} = ${taskId}`,
+          cursor: query.cursor,
+          viewerId: user.id,
+        });
+        // A task's comments sit on no message.
+        return {
+          items: items.map(({ messageId: _none, ...comment }) => comment),
+          nextCursor,
+        };
       }),
     );
     if (loaded === null) {
@@ -170,27 +70,7 @@ const listTaskComments = createSafeHandler(
         }),
       );
     }
-    const authorById = new Map(
-      loaded.authors.map((author) => [author.id, author]),
-    );
-    return Result.ok({
-      items: loaded.page.items.map((comment) => {
-        const author =
-          comment.authorId === null
-            ? undefined
-            : authorById.get(comment.authorId);
-        return {
-          ...comment,
-          authorImage: author?.image ?? null,
-          authorName: author?.name ?? null,
-          mentions: loaded.mentions.flatMap(({ commentId, ...mention }) =>
-            commentId === comment.id ? [mention] : [],
-          ),
-          mine: comment.authorId === user.id,
-        };
-      }),
-      nextCursor: loaded.page.nextCursor,
-    });
+    return Result.ok(loaded);
   },
 );
 

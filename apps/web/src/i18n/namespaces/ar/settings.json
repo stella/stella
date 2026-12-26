@@ -80,6 +80,8 @@
     "emptyUnread": "لا توجد إشعارات غير مقروءة",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi>: تعليق جديد في دردشة",
+      "chatShared": "<bdi>{actorName}</bdi>: مشاركة دردشة معك",
       "comment": "<bdi>{actorName}</bdi>: تعليق جديد على مهمة",
       "flowRunAwaitingApproval": "مسار العمل <bdi>{flowName}</bdi> بانتظار موافقتك",
       "flowRunCompleted": "اكتمل مسار العمل <bdi>{flowName}</bdi>",
@@ -101,6 +103,14 @@
         "announcement": {
           "description": "عندما تنشر مؤسستك إعلانًا.",
           "title": "الإعلانات"
+        },
+        "chatComment": {
+          "description": "عندما يعلّق أحد في دردشتك أو بعد تعليقك في دردشة مشتركة.",
+          "title": "التعليقات في الدردشات"
+        },
+        "chatShared": {
+          "description": "عندما يشارك أحد دردشة معك بالاسم.",
+          "title": "الدردشات المشتركة معك"
         },
         "comment": {
           "description": "عندما يعلّق أحد على مهمتك أو على مهمة علّقت عليها.",

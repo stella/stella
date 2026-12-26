@@ -79,6 +79,7 @@ export { default as constraints_local_run_network_policy_constraints } from "./o
 export { default as constraints_matter_time_expense_retention_constraints } from "./online-migration-entries/constraints-matter-time-expense-retention-constraints";
 export { default as constraints_matter_visibility_constraint } from "./online-migration-entries/constraints-matter-visibility-constraint";
 export { default as constraints_mcp_connection_write_policy_constraint } from "./online-migration-entries/constraints-mcp-connection-write-policy-constraint";
+export { default as constraints_notification_comment } from "./online-migration-entries/constraints-notification-comment";
 export { default as constraints_notification_task_assigned_constraints } from "./online-migration-entries/constraints-notification-task-assigned-constraints";
 export { default as constraints_organization_access_state_constraints } from "./online-migration-entries/constraints-organization-access-state-constraints";
 export { default as constraints_organization_ai_instructions_constraints } from "./online-migration-entries/constraints-organization-ai-instructions-constraints";
@@ -102,6 +103,7 @@ export { default as constraints_sharepoint_push_attempt_create_constraints } fro
 export { default as constraints_skill_law_proposals } from "./online-migration-entries/constraints-skill-law-proposals";
 export { default as constraints_skill_law_signals } from "./online-migration-entries/constraints-skill-law-signals";
 export { default as constraints_system_audit_changed_ids_constraints } from "./online-migration-entries/constraints-system-audit-changed-ids-constraints";
+export { default as constraints_thread_comments } from "./online-migration-entries/constraints-thread-comments";
 export { default as constraints_time_entry_submitted_constraints } from "./online-migration-entries/constraints-time-entry-submitted-constraints";
 export { default as constraints_usage_action_type_constraints } from "./online-migration-entries/constraints-usage-action-type-constraints";
 export { default as constraints_user_locale_constraints } from "./online-migration-entries/constraints-user-locale-constraints";
@@ -233,6 +235,7 @@ export { default as indexes_library_list } from "./online-migration-entries/inde
 export { default as indexes_library_usage_events_uncounted_idx } from "./online-migration-entries/indexes-library-usage-events-uncounted-idx";
 export { default as indexes_monitoring_session_indexes } from "./online-migration-entries/indexes-monitoring-session-indexes";
 export { default as indexes_monthly_invoice_reports } from "./online-migration-entries/indexes-monthly-invoice-reports";
+export { default as indexes_notifications_comment_idx } from "./online-migration-entries/indexes-notifications-comment-idx";
 export { default as indexes_number_series_allocations_invoice_idx } from "./online-migration-entries/indexes-number-series-allocations-invoice-idx";
 export { default as indexes_organization_file_objects_active_reconcile_idx } from "./online-migration-entries/indexes-organization-file-objects-active-reconcile-idx";
 export { default as indexes_organization_file_objects_org_active_reconcile_idx } from "./online-migration-entries/indexes-organization-file-objects-org-active-reconcile-idx";
@@ -257,6 +260,7 @@ export { default as indexes_sharepoint_push_attempt_create_idx } from "./online-
 export { default as indexes_soft_law_search } from "./online-migration-entries/indexes-soft-law-search";
 export { default as indexes_style_sets_deletion_cleanup_idx } from "./online-migration-entries/indexes-style-sets-deletion-cleanup-idx";
 export { default as indexes_templates_org_pack_template_uidx } from "./online-migration-entries/indexes-templates-org-pack-template-uidx";
+export { default as indexes_thread_comments } from "./online-migration-entries/indexes-thread-comments";
 export { default as indexes_time_entries_approval_queue_idx } from "./online-migration-entries/indexes-time-entries-approval-queue-idx";
 export { default as indexes_time_entries_one_active_timer_per_user_idx } from "./online-migration-entries/indexes-time-entries-one-active-timer-per-user-idx";
 export { default as indexes_time_entries_org_status_date_id_idx } from "./online-migration-entries/indexes-time-entries-org-status-date-id-idx";
@@ -377,6 +381,7 @@ export { default as repairs_local_run_network_policy_constraint_validations } fr
 export { default as repairs_matter_time_expense_retention_validations } from "./online-migration-entries/repairs-matter-time-expense-retention-validations";
 export { default as repairs_matter_visibility_constraint_validation } from "./online-migration-entries/repairs-matter-visibility-constraint-validation";
 export { default as repairs_mcp_connection_write_policy_constraint_validation } from "./online-migration-entries/repairs-mcp-connection-write-policy-constraint-validation";
+export { default as repairs_notification_comment } from "./online-migration-entries/repairs-notification-comment";
 export { default as repairs_notification_task_assigned_constraint_validations } from "./online-migration-entries/repairs-notification-task-assigned-constraint-validations";
 export { default as repairs_number_allocation_owner_backfill } from "./online-migration-entries/repairs-number-allocation-owner-backfill";
 export { default as repairs_oauth_granting_session_backfill } from "./online-migration-entries/repairs-oauth-granting-session-backfill";
@@ -403,6 +408,7 @@ export { default as repairs_sharepoint_push_attempt_create_constraint_validation
 export { default as repairs_skill_law_proposals } from "./online-migration-entries/repairs-skill-law-proposals";
 export { default as repairs_skill_law_signals } from "./online-migration-entries/repairs-skill-law-signals";
 export { default as repairs_system_audit_changed_ids_constraint_validation } from "./online-migration-entries/repairs-system-audit-changed-ids-constraint-validation";
+export { default as repairs_thread_comments } from "./online-migration-entries/repairs-thread-comments";
 export { default as repairs_time_entry_submitted_constraint_validation } from "./online-migration-entries/repairs-time-entry-submitted-constraint-validation";
 export { default as repairs_usage_action_type_constraint_validation } from "./online-migration-entries/repairs-usage-action-type-constraint-validation";
 export { default as repairs_user_locale_constraint_validation } from "./online-migration-entries/repairs-user-locale-constraint-validation";

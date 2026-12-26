@@ -29,6 +29,10 @@ import { ChatThreadPersonLine } from "@/components/chat-thread-person";
 import { LocalRunRequestNotices } from "@/components/local-run-request-card";
 import { MarkdownView } from "@/components/markdown-view";
 import { useCan } from "@/components/role";
+import {
+  MessageCommentButton,
+  MessageComments,
+} from "@/components/thread-comments";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
 import { APP_VARIANT } from "@/env";
@@ -154,7 +158,13 @@ export const ChatMessage = ({
       {entry.author === undefined ? null : (
         <AnswerAttribution person={entry.author} />
       )}
-      {live || entry.text === "" ? null : <ShareAnswer text={entry.text} />}
+      {live ? null : (
+        <View className="flex-row gap-4">
+          {entry.text === "" ? null : <ShareAnswer text={entry.text} />}
+          <MessageCommentButton messageId={entry.id} />
+        </View>
+      )}
+      {live ? null : <MessageComments messageId={entry.id} />}
     </View>
   );
 };
