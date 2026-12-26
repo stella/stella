@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Pro nastavení hodinové sazby vyberte měnu.",
       "title": "Fakturační údaje"
     },
+    "changedMeanwhile": "Údaj se během úprav změnil, vaše verze se proto neuložila. Zkontrolujte, co stránka ukazuje teď, a zkuste to znovu.",
     "columns": {
       "phone": "Telefon"
     },

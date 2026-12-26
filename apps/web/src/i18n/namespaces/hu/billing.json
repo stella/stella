@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Az óradíj megadásához válasszon pénznemet.",
       "title": "Számlázási adatok"
     },
+    "changedMeanwhile": "Ez az adat a szerkesztés közben megváltozott, ezért az Ön változata nem lett mentve. Nézze meg, mit mutat most az oldal, és próbálja újra.",
     "columns": {
       "phone": "Telefon"
     },

@@ -783,12 +783,6 @@
     "reason": "builder-for in apps/api/src/handlers/contacts/delete.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/contacts/update.ts",
-    "fingerprint": "51ee3a03e6ec7b85d24b3924a72bc29aa0ad9f860b786a248fcaf5bb31af0280",
-    "count": 1,
-    "reason": "The contact update lock also reads the stored tax and VAT IDs to resolve the pair it writes; the lock scope and order are unchanged."
-  },
-  {
     "file": "apps/api/src/handlers/desktop-presence/service.ts",
     "fingerprint": "2a9c22582d78c71be05af2f9bd5683cdc7c93e5be5a4247298bd38d0d6a35681",
     "count": 1,

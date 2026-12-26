@@ -14,6 +14,7 @@
 export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:data-export-maintenance": ["checkpointedJobs"],
   "system:due-row-walk": ["storedCursors"],
+  "system:skill-law-queue-access": ["storedStates"],
   "system:monitoring-session-revoke": [
     "revokedControls",
     "deletedSessions",
