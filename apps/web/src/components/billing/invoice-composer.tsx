@@ -50,9 +50,9 @@ import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
   MEDIUM_DATE,
   plainDateEpoch,
-  SHORT_DATE,
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
+import { useListDate } from "@/components/billing/use-list-date";
 import { ContactReadError } from "@/components/contact-read-error";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -550,19 +550,7 @@ export const InvoiceComposer = ({
             size="sm"
             variant={pendingApprovalCount > 0 ? "outline" : "default"}
           >
-            {t("billing.timesheets")}
-          </Button>
-          <Button
-            render={
-              <Link
-                params={{ workspaceId }}
-                to="/workspaces/$workspaceId/expenses"
-              />
-            }
-            size="sm"
-            variant="outline"
-          >
-            {t("common.expenses")}
+            {t("billing.timeAndExpenses")}
           </Button>
         </div>
       </div>
@@ -1188,7 +1176,7 @@ const TimeEntriesTable = ({
   onChoice,
 }: TimeEntriesTableProps) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const listDate = useListDate();
   return (
     <ComposerTimeEntriesTable renderLabel={t}>
       {entries.map((entry) => {
@@ -1210,7 +1198,7 @@ const TimeEntriesTable = ({
                 className="text-muted-foreground tabular-nums"
                 excluded={excluded}
               >
-                {format.dateTime(plainDateEpoch(entry.dateWorked), SHORT_DATE)}
+                {listDate(entry.dateWorked)}
               </RowText>
             </TableCell>
             <TableCell className="min-w-0">
@@ -1292,7 +1280,7 @@ const ExpensesTable = ({
   onExpense,
 }: ExpensesTableProps) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const listDate = useListDate();
   return (
     <Table>
       <TableBody>
@@ -1312,10 +1300,7 @@ const ExpensesTable = ({
                   className="text-muted-foreground tabular-nums"
                   excluded={!included}
                 >
-                  {format.dateTime(
-                    plainDateEpoch(expense.dateIncurred),
-                    SHORT_DATE,
-                  )}
+                  {listDate(expense.dateIncurred)}
                 </RowText>
               </TableCell>
               <TableCell className="min-w-0">

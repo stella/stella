@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode, SVGProps } from "react";
+import type { ComponentType, CSSProperties, ReactNode, SVGProps } from "react";
 
 import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { BRAND_CLAIM } from "@stll/brand/claim";
@@ -6,6 +6,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { GlobeIcon, MonitorIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { useScreenHeight } from "@stll/ui/use-screen-height";
 
 import {
   PendingText,
@@ -21,6 +22,10 @@ export const AuthPickersPending = () => (
     <PickerTriggerPending icon={GlobeIcon} />
   </>
 );
+
+const roomStyle = (height: number): CSSProperties & { "--room": string } => ({
+  "--room": `${String(height)}px`,
+});
 
 const Claim = () => BRAND_CLAIM[useMessageLocale()];
 
@@ -38,7 +43,9 @@ const ClaimText = () =>
  * from one step to the next whatever each step's height. Anything a step
  * shows above its heading (an organization's logo and eyebrow) sits in the
  * space above the line, which is why the line never rises above 7rem. Below
- * `lg`, one column that scrolls, with the note after the page.
+ * `lg`, one column that scrolls, with the note after the page. There the line
+ * puts a step in the optical middle of what the phone's keyboard leaves
+ * (`--room`), so the keyboard covers neither the field nor its button.
  */
 export const AuthFrameShell = ({
   children,
@@ -50,42 +57,48 @@ export const AuthFrameShell = ({
   note?: ReactNode;
   pickers?: ReactNode;
   wordmark?: ComponentType<SVGProps<SVGSVGElement>>;
-}) => (
-  <div className="auth-gradient flex min-h-dvh shrink-0 flex-col px-8 lg:h-dvh lg:min-h-0 lg:overflow-hidden lg:px-16 xl:px-24">
-    <header className="flex flex-wrap items-center justify-between gap-4 pt-10">
-      <a
-        aria-label="Stella"
-        className="inline-flex transition-opacity hover:opacity-80"
-        href={sanitizeHref(publicSiteUrl("home"))}
-      >
-        <Wordmark className="text-foreground h-6 w-auto" />
-      </a>
-      <div className="flex items-center gap-2">
-        {pickers ?? <AuthPickersPending />}
-      </div>
-    </header>
-    <main className="flex flex-1 flex-col gap-10 py-10 [--auth-anchor:clamp(7rem,calc(50dvh-16rem),9rem)] lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16">
-      <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
-        <h1 className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight">
-          <ClaimText />
-        </h1>
-        <p className="text-muted-foreground mt-5 max-w-md text-base">
-          <PendingText barClassName="w-64" id="auth.subtitle" />
-        </p>
-      </div>
-      <ScrollArea
-        axis="vertical"
-        className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
-      >
-        <div className="flex w-full min-w-0 justify-center lg:min-h-full lg:items-start lg:pt-(--auth-anchor)">
-          {children}
+}) => {
+  const screenHeight = useScreenHeight();
+  return (
+    <div className="auth-gradient flex min-h-dvh shrink-0 flex-col px-8 lg:h-dvh lg:min-h-0 lg:overflow-hidden lg:px-16 xl:px-24">
+      <header className="flex flex-wrap items-center justify-between gap-4 pt-10">
+        <a
+          aria-label="Stella"
+          className="inline-flex transition-opacity hover:opacity-80"
+          href={sanitizeHref(publicSiteUrl("home"))}
+        >
+          <Wordmark className="text-foreground h-6 w-auto" />
+        </a>
+        <div className="flex items-center gap-2">
+          {pickers ?? <AuthPickersPending />}
         </div>
-      </ScrollArea>
-      {note !== undefined && note !== null && (
-        <p className="text-muted-foreground max-w-md self-center text-xs leading-relaxed empty:hidden lg:col-start-1 lg:row-start-2 lg:self-end">
-          {note}
-        </p>
-      )}
-    </main>
-  </div>
-);
+      </header>
+      <main
+        style={screenHeight > 0 ? roomStyle(screenHeight) : undefined}
+        className="flex flex-1 flex-col gap-10 py-10 [--auth-anchor:clamp(0rem,calc(var(--room,100dvh)*0.45-15rem),12rem)] [--auth-message:max(0px,calc(45dvh-11.7rem-var(--auth-anchor)))] lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16 lg:[--auth-anchor:clamp(7rem,calc(50dvh-16rem),9rem)]"
+      >
+        <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
+          <h1 className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight">
+            <ClaimText />
+          </h1>
+          <p className="text-muted-foreground mt-5 max-w-md text-base">
+            <PendingText barClassName="w-64" id="auth.subtitle" />
+          </p>
+        </div>
+        <ScrollArea
+          axis="vertical"
+          className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
+        >
+          <div className="flex w-full min-w-0 justify-center pt-(--auth-anchor) lg:min-h-full lg:items-start">
+            {children}
+          </div>
+        </ScrollArea>
+        {note !== undefined && note !== null && (
+          <p className="text-muted-foreground max-w-md self-center text-xs leading-relaxed empty:hidden lg:col-start-1 lg:row-start-2 lg:self-end">
+            {note}
+          </p>
+        )}
+      </main>
+    </div>
+  );
+};

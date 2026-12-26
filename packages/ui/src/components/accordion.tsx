@@ -67,7 +67,20 @@ const TRIGGER_VARIANT_CLASS_NAME = {
   muted: "text-muted-foreground hover:text-foreground font-normal",
 } as const satisfies Record<AccordionTriggerVariant, string>;
 
+/**
+ * - `start`: the label leads the row and the chevron ends it.
+ * - `center`: label and chevron together in the middle, for a lone disclosure
+ *   under centred content.
+ */
+type AccordionTriggerAlign = "start" | "center";
+
+const TRIGGER_ALIGN_CLASS_NAME = {
+  start: "justify-between gap-4",
+  center: "justify-center gap-1",
+} as const satisfies Record<AccordionTriggerAlign, string>;
+
 const AccordionTrigger = ({
+  align = "start",
   className,
   children,
   size = "default",
@@ -75,6 +88,7 @@ const AccordionTrigger = ({
   trailing,
   ...props
 }: AccordionPrimitive.Trigger.Props & {
+  align?: AccordionTriggerAlign;
   size?: AccordionSize;
   variant?: AccordionTriggerVariant;
   /**
@@ -89,7 +103,8 @@ const AccordionTrigger = ({
   <AccordionPrimitive.Header className="flex">
     <AccordionPrimitive.Trigger
       className={cn(
-        "focus-visible:ring-ring flex flex-1 cursor-pointer items-start justify-between gap-4 rounded-md text-start outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-64 data-panel-open:*:data-[slot=accordion-indicator]:rotate-180",
+        "focus-visible:ring-ring flex flex-1 cursor-pointer items-start rounded-md text-start outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-64 data-panel-open:*:data-[slot=accordion-indicator]:rotate-180",
+        TRIGGER_ALIGN_CLASS_NAME[align],
         TRIGGER_SIZE_CLASS_NAME[size],
         TRIGGER_VARIANT_CLASS_NAME[variant],
         className,

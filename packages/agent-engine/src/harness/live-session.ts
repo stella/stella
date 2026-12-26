@@ -13,9 +13,9 @@ import {
  * A harness process kept between the turns of one chat while work its agent
  * started in the background still runs (`HarnessLiveSession`). Both harnesses
  * keep that work inside the process that started it: Codex's background
- * terminals and subagents and Claude Code's background shells belong to the
- * running CLI and end with it, so the next turn sees them only in the same
- * process.
+ * terminals and subagents and Claude Code's background shells and sub-agents
+ * belong to the running CLI and end with it, so the next turn sees them only
+ * in the same process.
  */
 
 /** What a kept session needs of the harness process. */

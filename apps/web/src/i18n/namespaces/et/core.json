@@ -117,8 +117,6 @@
     "connect": "Ühenda",
     "connected": "Ühendatud",
     "connecting": "Ühendamine…",
-    "connectionLost": "Ühendus katkes",
-    "connectionLostDescription": "Kaotasime ühenduse serveriga. Proovime automaatselt uuesti.",
     "contactUs": "Võtke meiega ühendust",
     "convertTo": "Teisenda",
     "copied": "Kopeeritud",
@@ -408,6 +406,7 @@
     "nextMatch": "Järgmine vaste",
     "noAuthor": "Autor puudub",
     "noChangesToSave": "Salvestatavaid muudatusi pole.",
+    "noConnection": "Ühendus rakendusega stella puudub",
     "noDateToClear": "Kustutatavat kuupäeva pole.",
     "noFileChosen": "Faili pole valitud",
     "noFiltersToClear": "Lähtestatavaid filtreid pole.",
@@ -456,6 +455,7 @@
     "reason": "Põhjus",
     "recommended": "Soovitatud",
     "reconnect": "Ühenda uuesti",
+    "reconnectFailed": "Mitu taasühendamise katset ebaõnnestus.",
     "reconnecting": "Taasühendamine…",
     "reference": "Viide",
     "refresh": "Värskenda",
@@ -509,6 +509,7 @@
     "selectTimeEntry": "Valige ajakanne.",
     "selected": "Valitud",
     "selectedCount": "{count, plural, one {# valitud} other {# valitud}}",
+    "sendAgain": "Saada uuesti",
     "sending": "Saatmine…",
     "settings": "Seaded",
     "showAll": "Näita kõiki",
@@ -910,10 +911,12 @@
   "routeError": {
     "backToMatters": "Naase toimikute juurde",
     "copyReference": "Kopeeri vea viide",
-    "descriptionAdministrator": "Proovi uuesti. Kui probleem püsib, naase oma toimikute juurde või võta alloleva viitega ühendust administraatoriga.",
-    "descriptionNone": "Proovi uuesti. Kui probleem püsib, naase oma toimikute juurde.",
-    "descriptionReport": "Proovi uuesti. Kui probleem püsib, naase oma toimikute juurde või teata sellest alloleva viitega.",
+    "descriptionAdministrator": "Proovige hetke pärast uuesti. Kui see kordub, saatke administraatorile viide jaotisest Üksikasjad.",
+    "descriptionNone": "Proovige hetke pärast uuesti.",
+    "descriptionReport": "Proovige hetke pärast uuesti. Kui see kordub, teatage sellest jaotises Üksikasjad.",
     "errorReferencePending": "Oodake, kuni kuvatakse vea viide.",
+    "notAvailable": "See leht ei ole saadaval",
+    "notAvailableDescription": "See on teisaldatud või kustutatud või ei ole seda teiega jagatud.",
     "reference": "Vea viide",
     "reportProblem": "Teata probleemist",
     "title": "Seda lehte ei saanud avada"
@@ -1039,6 +1042,8 @@
     }
   },
   "session": {
+    "ended": "Teie seanss on lõppenud",
+    "endedDescription": "Pärast sisselogimist naasete sellele lehele.",
     "expired": "Teie seanss on aegunud",
     "expiredDescription": "Logige sisse uuel vahekaardil. Sisestatud tekst jääb sellele lehele alles.",
     "noOrganization": {

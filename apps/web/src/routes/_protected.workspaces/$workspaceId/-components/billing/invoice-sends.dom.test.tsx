@@ -222,7 +222,7 @@ test.each([false, true])(
     const trigger = await screen.findByRole("button", revoke);
     expect(
       screen.queryByRole("button", {
-        name: messages.billing.invoices.sending.sendAgain,
+        name: messages.common.sendAgain,
       }) !== null,
     ).toBe(canSend);
     fireEvent.click(trigger);
