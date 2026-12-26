@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
@@ -17,7 +17,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useMountEffect } from "@stll/ui/effects";
 import { FileInput } from "@stll/ui/file-input";
 import {
   Select,
@@ -35,19 +34,11 @@ import {
   TableRow,
 } from "@stll/ui/table";
 
-import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { contactsKeys, contactsOptions } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
 import { downloadFile } from "@/lib/utils";
-import {
-  classifyMatterFailure,
-  useCreateWorkspace,
-} from "@/lib/workspaces/mutations";
-import {
-  workspacesKeys,
-  workspacesRouteOptions,
-} from "@/lib/workspaces/queries";
+import { workspacesRouteOptions } from "@/lib/workspaces/queries";
 
 import { LinkedImport } from "./linked-import";
 import { matterImportCatalog } from "./matter-import-catalog";
@@ -58,7 +49,6 @@ import {
   type MatterPreview,
   type MatterResult,
   previewMatters,
-  runMatterImport,
   UNMAPPED,
 } from "./matter-import.logic";
 import {
@@ -69,6 +59,7 @@ import {
   readMatterSource,
   restoreMatterReport,
 } from "./matter-source";
+import { useMatterBatch } from "./use-matter-batch";
 
 type MatterImportProps = {
   open: boolean;
@@ -111,7 +102,7 @@ const ImportDialog = ({
 
   const review = useImportReview(organizationId);
   const batch = useMatterBatch(review.preview);
-  const once = useSingleFlight();
+
   const { running, results, start } = batch;
   const { sheet, ready, reading, error } = review;
   return (
@@ -165,11 +156,7 @@ const ImportDialog = ({
               </Button>
             )}
             {!results && !reading && !error && ready > 0 && (
-              <Button
-                onClick={() => {
-                  detached(once.run(start), "matter-import.start");
-                }}
-              >
+              <Button onClick={start}>
                 {t("matterImport.start", { count: ready })}
               </Button>
             )}
@@ -337,45 +324,6 @@ const useImportReview = (organizationId: string) => {
     page,
     setPage,
   };
-};
-
-const useMatterBatch = (preview: MatterPreview[]) => {
-  const queryClient = useQueryClient();
-  const batch = useRef<AbortController | null>(null);
-  const create = useCreateWorkspace({
-    refresh: "manual",
-    getSignal: () => batch.current?.signal,
-  });
-  const [progress, setProgress] = useState<number | null>(null);
-  const [results, setResults] = useState<MatterResult[] | null>(null);
-  useMountEffect(() => () => batch.current?.abort());
-
-  const start = async () => {
-    if (batch.current) {
-      return;
-    }
-    const controller = new AbortController();
-    batch.current = controller;
-    setProgress(0);
-    const completed = await runMatterImport({
-      preview,
-      signal: controller.signal,
-      create: create.mutateAsync,
-      classifyFailure: classifyMatterFailure,
-      onProgress: setProgress,
-    });
-    await queryClient.invalidateQueries({ queryKey: workspacesKeys.all });
-    setResults(completed);
-
-    setProgress(null);
-  };
-  const running = progress !== null;
-  const interrupted = results?.some(
-    (row) => row.status === "pending" || row.status === "unconfirmed",
-  );
-
-  const cancel = () => batch.current?.abort();
-  return { progress, running, interrupted, results, start, cancel };
 };
 
 type ReviewState = ReturnType<typeof useImportReview>;

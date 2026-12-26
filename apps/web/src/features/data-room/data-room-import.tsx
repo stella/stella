@@ -26,14 +26,13 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import type { DroppedFileTree } from "@/hooks/external-file-drop.logic";
-import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-file-entities";
 
 import { dataRoomCatalog } from "./data-room-catalog";
 import { checkRoomIndex, roomTree } from "./data-room-import.logic";
 import type { RoomEntry } from "./data-room-import.logic";
+import { useRoomUpload } from "./use-room-upload";
 
 type Props = {
   workspaceId: string;
@@ -54,8 +53,9 @@ const ImportDialog = ({ workspaceId, parentId, disabled }: Props) => {
   const t = useTranslations();
   const room = dataRoomCatalog.useTranslations();
   const [open, setOpen] = useState(false);
-  const once = useSingleFlight();
-  const [pending, upload] = useCreateFileEntities(workspaceId);
+  const { pending, upload } = useRoomUpload(workspaceId, parentId, () =>
+    setOpen(false),
+  );
   const blocked = disabled || pending;
   const reason = pending
     ? t("workspaces.files.uploading")
@@ -87,16 +87,7 @@ const ImportDialog = ({ workspaceId, parentId, disabled }: Props) => {
           <ImportPanel
             blocked={blocked}
             onCancel={() => setOpen(false)}
-            onImport={(tree) => {
-              detached(
-                once.runSettled((settled) => {
-                  upload({ tree, parentId });
-                  setOpen(false);
-                  settled();
-                }),
-                "room.upload",
-              );
-            }}
+            onImport={upload}
             reason={reason}
           />
         )}
