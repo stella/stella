@@ -32,7 +32,7 @@ const WAITING_DRAFTS = 5;
 const RUNG_ORGANIZATIONS = 64;
 
 /** Due drafts of organizations that may start one; `cleanup` takes them back. */
-export const seedWaitingLawDrafts = async (
+const seedWaitingLawDrafts = async (
   db: GatedTestDb,
   { organizations, drafts }: { organizations: number; drafts: number },
 ) => {
