@@ -1,0 +1,6 @@
+appId: app.stll.mobile.dev
+name: Verify the exact shared text in the reopened composer
+---
+- assertVisible:
+    id: "chat-draft-input"
+    text: "${SHARE}"

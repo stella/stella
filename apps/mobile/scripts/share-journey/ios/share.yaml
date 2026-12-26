@@ -1,0 +1,20 @@
+appId: app.stll.mobile.dev
+name: Send the Safari fixture through the iOS share extension
+---
+- tapOn: "Share draft"
+- runFlow:
+    when:
+      notVisible: "stella Dev"
+    commands:
+      - tapOn: "More"
+- tapOn: "stella Dev"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- assertVisible: "Add to stella"
+- tapOn: "Start"
+- assertVisible:
+    id: "chat-draft-input"
+    text: "${SHARE}"

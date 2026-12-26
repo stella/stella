@@ -1,0 +1,10 @@
+appId: app.stll.mobile.dev
+name: Send once from an empty composer
+---
+- tapOn:
+    id: "chat-draft-input"
+- inputText: "${QUESTION}"
+- assertVisible:
+    id: "chat-draft-input"
+    text: "${QUESTION}"
+- tapOn: "Send"
