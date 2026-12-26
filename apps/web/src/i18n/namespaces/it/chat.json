@@ -53,7 +53,8 @@
     "rewriting": "Riscrittura del testo in corso…"
   },
   "aiDisclosure": {
-    "caseLaw": "Le sintesi, le note e le analisi AI delle decisioni giudiziarie sono generate da stella, non sono avallate dalle autorità giudiziarie e non rappresentano il ragionamento delle autorità stesse; sono strumenti di supporto per i professionisti legali, e il testo della decisione resta la fonte di riferimento."
+    "caseLaw": "Le sintesi, le note e le analisi AI delle decisioni giudiziarie sono generate da stella, non sono avallate dalle autorità giudiziarie e non rappresentano il ragionamento delle autorità stesse; sono strumenti di supporto per i professionisti legali, e il testo della decisione resta la fonte di riferimento.",
+    "title": "Scritto dall’AI"
   },
   "capabilityActions": {
     "aiMissing": "L’AI non è configurata.",

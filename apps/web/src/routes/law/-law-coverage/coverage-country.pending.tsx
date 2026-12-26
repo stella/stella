@@ -127,13 +127,6 @@ export const SourcesTableHeadFace = ({
   </TableHeader>
 );
 
-/** The completeness column's label, with or without its explanation. */
-export const CompletenessLabel = ({ children }: PropsWithChildren) => (
-  <span className="font-medium underline decoration-dotted underline-offset-4">
-    {children}
-  </span>
-);
-
 const PENDING_SOURCE_ROWS = 4;
 
 export const CoverageCountryPending = () => (
@@ -163,18 +156,10 @@ export const CoverageCountryPending = () => (
             />
           ),
           completeness: (
-            <ButtonFace
-              className="min-h-11 max-w-full"
-              size="inline"
-              variant="muted"
-            >
-              <CompletenessLabel>
-                <PendingText
-                  barClassName="w-20"
-                  id="caseLaw.coverage.completeness"
-                />
-              </CompletenessLabel>
-            </ButtonFace>
+            <PendingText
+              barClassName="w-20"
+              id="caseLaw.coverage.completeness"
+            />
           ),
         }}
       />

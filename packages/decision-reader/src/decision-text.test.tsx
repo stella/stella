@@ -272,6 +272,60 @@ const decision = {
   },
 } satisfies ReaderDecision;
 
+test.each([
+  {
+    block: "a reporter's syllabus",
+    role: "syllabus",
+    source: { adapterKey: "us-courtlistener" },
+    court: "Supreme Court of the United States",
+    byline: "Abstract, source: court.example",
+  },
+  {
+    block: "a court's thesis",
+    role: "headnotes",
+    source: { adapterKey: "pl-nsa" },
+    court: "Naczelny Sąd Administracyjny",
+    byline: "Legal sentence, written by Naczelny Sąd Administracyjny",
+  },
+] as const)(
+  "$block is signed only by whom its source establishes",
+  ({ byline, court, role, source }) => {
+    const words = "Synthetic point of law.";
+    const markup = renderReaderFixture(
+      <DecisionText
+        decision={{
+          ...decision,
+          court,
+          source,
+          documentAst: {
+            ...ast,
+            blocks: [
+              {
+                type: "paragraph",
+                role,
+                id: "note",
+                anchorId: "note",
+                plainText: words,
+                inlines: [{ type: "text", text: words }],
+              },
+            ],
+          },
+        }}
+        decisionId={decision.id}
+        placements={{
+          anchorsByPieceId: {},
+          drawnAnswerIds: new Set(),
+          provisionsByAnchorId: new Map(),
+          failures: [],
+        }}
+      />,
+    );
+    const shown = markup.replaceAll(/<[^>]*>/gu, "");
+    expect(shown).toContain(byline);
+    expect(shown.includes("written by")).toBe(byline.includes("written by"));
+  },
+);
+
 test("publisher annotations retain accessible activation with a plaintext or absent body", () => {
   const note = "Publisher headnote.";
   const topMatter: DocumentAst = {
