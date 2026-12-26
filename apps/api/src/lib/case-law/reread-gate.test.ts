@@ -1,602 +1,542 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  Block,
+  HeadingBlock,
+  ParagraphBlock,
+  TableBlock,
+} from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
-import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
-import type {
-  RereadGateBlock,
-  RereadGateNewDoc,
-  RereadGateOldRow,
+import {
+  evaluateRereadGate,
+  type EvaluateRereadGateInput,
+  type RereadGateNewDoc,
 } from "@/api/lib/case-law/reread-gate";
 
-type SampleCase = {
-  readonly caseNumber: string;
-  readonly court: string;
-  readonly decisionDate: string;
-  readonly ecli: string;
-  readonly judge: string;
-  readonly amountInt: number;
-  readonly amountDec: number;
-  readonly extraBody: string;
-};
-
-const sampleCaseArb: fc.Arbitrary<SampleCase> = fc.record({
-  caseNumber: fc
-    .tuple(fc.integer({ min: 1, max: 35 }), fc.integer({ min: 100, max: 4999 }))
-    .map(([senate, num]) => `${senate} Cdo ${num}/2021`),
-  court: fc.constant("Nejvyšší soud"),
-  decisionDate: fc.constant("2021-06-15"),
-  ecli: fc
-    .integer({ min: 100, max: 999 })
-    .map((n) => `ECLI:CZ:NS:2021:26.CDO.${n}.2021.1`),
-  judge: fc.constantFrom(
-    "JUDr. Pavlína Brzobohatá",
-    "JUDr. Roman Fiala",
-    "JUDr. Pavel Vrcha",
-  ),
-  amountInt: fc.integer({ min: 10, max: 950 }),
-  amountDec: fc.integer({ min: 10, max: 99 }),
-  extraBody: fc.constantFrom(
-    "Dovolání je přípustné a důvodné podle občanského soudního řádu.",
-    "Odvolací soud správně posoudil otázku promlčení nároku.",
-    "Soud prvního stupně dostatečně zjistil skutkový stav věci.",
-  ),
+const text = (value: string) => ({ type: "text", text: value }) as const;
+const paragraph = (plainText: string, id = "p"): ParagraphBlock => ({
+  type: "paragraph",
+  id,
+  anchorId: id,
+  plainText,
+  inlines: [text(plainText)],
 });
+const heading = (plainText: string, id = "h"): HeadingBlock => ({
+  type: "heading",
+  level: 2,
+  id,
+  anchorId: id,
+  plainText,
+  inlines: [text(plainText)],
+});
+const table = (rows: string[][], id = "t"): TableBlock => ({
+  type: "table",
+  id,
+  anchorId: id,
+  rows: rows.map((row) =>
+    row.map((plainText) => ({ plainText, inlines: [text(plainText)] })),
+  ),
+  plainText: rows.map((row) => row.join("\t")).join("\n"),
+});
+const page = (body: string, rows = "") =>
+  `<html><body><table id="box-table-a"><tr><td>Soud:</td><td>Nejvyšší soud</td></tr>${rows}</table>${body}</body></html>`;
+const bytes = (value: string) => new TextEncoder().encode(value);
 
-const buildEnvelopeHtml = (
-  c: SampleCase,
-  opts?: { readonly extraBeforeTable?: string; readonly bodyFooter?: string },
-): Uint8Array => {
-  const printHtml = [
-    "<!DOCTYPE HTML><html><head><title>Judikát</title></head><body>",
-    "<style>.tlacitko{visibility:hidden}</style>",
-    '<div class="tlacitko"><input type="button" value="Zpět"></div>',
-    opts?.extraBeforeTable ?? "",
-    '<table id="box-table-a">',
-    `<tr><td>Soud:</td><td>${c.court}</td></tr>`,
-    `<tr><td>Datum rozhodnutí:</td><td>06/15/2021</td></tr>`,
-    `<tr><td>Spisová značka:</td><td>${c.caseNumber}</td></tr>`,
-    `<tr><td>ECLI:</td><td>${c.ecli}</td></tr>`,
-    "<tr><td>Typ rozhodnutí:</td><td>USNESENÍ</td></tr>",
-    "</table>",
-    "<p>ČESKÁ REPUBLIKA</p>",
-    "<p>U S N E S E N Í</p>",
-    `<p>1. Nejvyšší soud vyhověl dovolání a přiznal částku ${c.amountInt},${c.amountDec} Kč k soudu prvního stupně.</p>`,
-    `<p>2. ${c.extraBody}</p>`,
-    `<p>${c.judge}</p>`,
-    opts?.bodyFooter ?? "",
-    "</body></html>",
-  ].join("\n");
-  return new TextEncoder().encode(JSON.stringify({ printHtml, webHtml: "" }));
-};
-
-const buildCleanBlocks = (c: SampleCase): RereadGateBlock[] => [
-  { type: "heading", role: "heading", text: "ČESKÁ REPUBLIKA" },
-  { type: "heading", role: "heading", text: "USNESENÍ" },
-  {
-    type: "paragraph",
-    number: "1.",
-    text: `Nejvyšší soud vyhověl dovolání a přiznal částku ${c.amountInt},${c.amountDec} Kč k soudu prvního stupně.`,
-  },
-  { type: "paragraph", number: "2.", text: c.extraBody },
-  { type: "paragraph", text: c.judge },
-];
-
-const buildPair = (
-  c: SampleCase,
-  oldBlocks: readonly RereadGateBlock[],
-  newBlocks: readonly RereadGateBlock[],
-  overrides?: {
-    readonly oldRow?: Partial<RereadGateOldRow>;
-    readonly newDoc?: Partial<RereadGateNewDoc>;
-  },
-): { readonly oldRow: RereadGateOldRow; readonly newDoc: RereadGateNewDoc } => {
-  const oldRow: RereadGateOldRow = {
-    id: "019dcda4-2bbf-7000-922a-4e059831e92c",
-    contentHash: "old-hash",
-    sourceRawS3Key: "case-law/raw/src/documents/doc/payloads/p1",
-    textS3Key: "legal-corpus/case-law/text/019dcda4.txt",
-    normalizedS3Key: "legal-corpus/case-law/sections/019dcda4.json",
-    astS3Key: "legal-corpus/case-law/ast/019dcda4.zst",
-    caseNumber: c.caseNumber,
-    court: c.court,
-    decisionDate: c.decisionDate,
-    ecli: c.ecli,
+const pair = (body: string, blocks: Block[]): EvaluateRereadGateInput => {
+  const identity = {
+    caseNumber: "4 Cdo 233/2021",
+    court: "Nejvyšší soud",
+    decisionDate: "2021-06-15",
+    ecli: "ECLI:CZ:NS:2021:4.CDO.233.2021.1",
+    judge: null,
     sourceDocumentId: "DOC-1",
     decisionType: "usnesení",
-    judge: c.judge,
-    metadata: { category: "B", keywords: ["Dovolání"] },
-    redactedAt: null,
-    withdrawnAt: null,
-    retiredAt: null,
-    blocks: oldBlocks,
-    ...overrides?.oldRow,
+    courtId: null,
+    country: "CZE",
+    language: "cs",
+    caseNumberType: "docket",
+    sheetNumber: null,
   };
-  const newDoc: RereadGateNewDoc = {
-    contentHash: "new-hash",
-    caseNumber: c.caseNumber,
-    court: c.court,
-    decisionDate: c.decisionDate,
-    ecli: c.ecli,
-    sourceDocumentId: "DOC-1",
-    decisionType: "usnesení",
-    judge: c.judge,
-    metadata: { category: "B", keywords: ["Dovolání"] },
-    blocks: newBlocks,
-    ...overrides?.newDoc,
+  const rawKey = "case-law/raw/src/documents/doc/payloads/p1";
+  const metadata = { appeal: { deadline: 5, terms: ["den"] }, category: null };
+  return {
+    source: "cz-ns",
+    rawKey,
+    rawBytes: bytes(page(body)),
+    oldRow: {
+      ...identity,
+      id: "019dcda4-2bbf-7000-922a-4e059831e92c",
+      contentHash: "old-hash",
+      sourceRawS3Key: rawKey,
+      textS3Key: "text",
+      normalizedS3Key: "sections",
+      astS3Key: "ast",
+      redactedAt: null,
+      withdrawnAt: null,
+      retiredAt: null,
+      metadata,
+      blocks,
+    },
+    newDoc: {
+      ...identity,
+      contentHash: "new-hash",
+      metadata: { ...metadata, edition: 2 },
+      blocks,
+    },
   };
-  return { oldRow, newDoc };
 };
 
-describe("case-law original-faithfulness reread gate", () => {
-  test("planted faults across all 11 fault classes are refused on every generated case", () => {
+const refuse = (
+  input: EvaluateRereadGateInput,
+  change: Partial<RereadGateNewDoc>,
+) => {
+  const newDoc = { ...input.newDoc, ...change };
+  expect(newDoc).not.toEqual(input.newDoc);
+  expect(evaluateRereadGate({ ...input, newDoc }).type).toBe("refuse");
+};
+
+const allow = (input: EvaluateRereadGateInput) => {
+  const outcome = evaluateRereadGate(input);
+  expect(outcome.type === "refuse" ? outcome.reason : outcome.type).toBe(
+    "allow",
+  );
+};
+
+describe("positions in the stored original", () => {
+  test("case-law-reread-gate-planted-faults", () => {
     assertProperty(
       "case-law-reread-gate-planted-faults",
-      fc.property(sampleCaseArb, (c) => {
-        const rawBytes = buildEnvelopeHtml(c);
-        const clean = buildCleanBlocks(c);
-        const rawKey = "case-law/raw/src/documents/doc/payloads/p1";
-
-        const assertRefused = (
-          mutatedNew: readonly RereadGateBlock[],
-          opts?: {
-            readonly raw?: Uint8Array;
-            readonly newDocOverrides?: Partial<RereadGateNewDoc>;
-          },
-        ) => {
-          const { oldRow, newDoc } = buildPair(c, clean, mutatedNew, {
-            ...(opts?.newDocOverrides === undefined
-              ? {}
-              : { newDoc: opts.newDocOverrides }),
-          });
-          const res = evaluateRereadGate({
-            rawKey,
-            rawBytes: opts?.raw ?? rawBytes,
-            oldRow,
-            newDoc,
-          });
-          expect(res.type).toBe("refuse");
-        };
-
-        // 1. Negation flipped ("vyhověl" -> "nevyhověl").
-        assertRefused(
-          clean.map((b, i) =>
-            i === 2
-              ? { ...b, text: b.text.replace("vyhověl", "nevyhověl") }
-              : b,
-          ),
-        );
-
-        // 2. Digit changed.
-        assertRefused(
-          clean.map((b, i) =>
-            i === 2
-              ? {
-                  ...b,
-                  text: b.text.replace(
-                    `${c.amountInt},`,
-                    () => `${c.amountInt + 1},`,
-                  ),
-                }
-              : b,
-          ),
-        );
-
-        // 3. Decimal comma altered ("," -> ".").
-        assertRefused(
-          clean.map((b, i) =>
-            i === 2
-              ? {
-                  ...b,
-                  text: b.text.replace(
-                    `${c.amountInt},${c.amountDec}`,
-                    () => `${c.amountInt}.${c.amountDec}`,
-                  ),
-                }
-              : b,
-          ),
-        );
-
-        // 4. Joined word ("k soudu" -> "ksoudu").
-        assertRefused(
-          clean.map((b, i) =>
-            i === 2 ? { ...b, text: b.text.replace("k soudu", "ksoudu") } : b,
-          ),
-        );
-
-        // 5. Word moved ("dovolání a přiznal" -> "přiznal a dovolání").
-        assertRefused(
-          clean.map((b, i) =>
-            i === 2
-              ? {
-                  ...b,
-                  text: b.text.replace(
-                    "dovolání a přiznal",
-                    "přiznal a dovolání",
-                  ),
-                }
-              : b,
-          ),
-        );
-
-        // 6. Paragraph flattened (two paragraphs merged into one).
-        assertRefused([
-          clean[0]!,
-          clean[1]!,
-          {
-            type: "paragraph",
-            number: "1.",
-            text: `${clean[2]!.text} 2. ${clean[3]!.text}`,
-          },
-          clean[4]!,
-        ]);
-
-        // 7. Heading lost (downgraded to paragraph).
-        assertRefused(
-          clean.map((b, i) =>
-            i === 1 ? { ...b, type: "paragraph", role: null } : b,
-          ),
-        );
-
-        // 8. Second decision appended.
-        assertRefused([
-          ...clean,
-          { type: "paragraph", text: "Další rozhodnutí jiného soudu." },
-        ]);
-
-        // 9a. Page furniture leaked into new body ("Zpět").
-        assertRefused([{ type: "paragraph", text: "Zpět" }, ...clean]);
-
-        // 9b. Unknown page furniture before table#box-table-a in original.
-        assertRefused(clean, {
-          raw: buildEnvelopeHtml(c, {
-            extraBeforeTable: '<div class="unknown-banner">Reklama</div>',
-          }),
-        });
-
-        // 9c. Forbidden furniture tag inside judgment body.
-        assertRefused(clean, {
-          raw: buildEnvelopeHtml(c, {
-            bodyFooter: "<footer>Copyright</footer>",
-          }),
-        });
-
-        // 10. Metadata key lost.
-        assertRefused(clean, {
-          newDocOverrides: { metadata: { category: "B" } },
-        });
-
-        // 11. Judge replaced with another judge not in the original.
-        assertRefused(clean, {
-          newDocOverrides: { judge: "JUDr. Neexistující Soudce" },
-        });
-      }),
+      fc.property(
+        fc.integer({ min: 10, max: 9000 }),
+        fc.integer({ min: 10, max: 99 }),
+        fc.integer({ min: 1, max: 999 }),
+        (whole, fraction, n) => {
+          const line = `Soud vyhověl a přiznal ${whole},${fraction} Kč k soudu.`;
+          const body = `<h2>Výrok</h2><p>${n}. ${line}</p><p>Konec</p>`;
+          const title = heading("Výrok");
+          const numbered = { ...paragraph(line), number: n };
+          const last = paragraph("Konec", "end");
+          const input = pair(body, [title, numbered, last]);
+          allow(input);
+          for (const damaged of [
+            line.replace("vyhověl", "nevyhověl"),
+            line.replace(String(whole), () => String(whole + 1)),
+            line.replace(",", "."),
+            line.replace("k soudu", "ksoudu"),
+            line.replace("vyhověl a přiznal", "přiznal a vyhověl"),
+            line.toLowerCase(),
+            line.slice(1),
+            line + line,
+            line.replace("soudu", "sou du"),
+          ]) {
+            refuse(input, {
+              blocks: [title, { ...paragraph(damaged), number: n }, last],
+            });
+          }
+          for (const blocks of [
+            [title, numbered],
+            [title, last, numbered],
+            [title, numbered, numbered, last],
+            [title, { ...numbered, number: n + 1 }, last],
+            [paragraph("Výrok", "h"), numbered, last],
+            [title, { ...paragraph(`${line} Konec`), number: n }],
+            [
+              title,
+              { ...paragraph("Soud"), number: n },
+              paragraph(line.slice(5), "detail"),
+              last,
+            ],
+            [title, numbered, last, paragraph("Další rozhodnutí", "appended")],
+            [paragraph("Zpět", "back"), title, numbered, last],
+          ]) {
+            refuse(input, { blocks });
+          }
+        },
+      ),
       { numRuns: 20 },
     );
   });
 
-  test("allows honest fixes attested by the original and marks identical runs unchanged", () => {
-    const c: SampleCase = {
-      caseNumber: "26 Cdo 1980/2021",
-      court: "Nejvyšší soud",
-      decisionDate: "2021-06-15",
-      ecli: "ECLI:CZ:NS:2021:26.CDO.198.2021.1",
-      judge: "JUDr. Pavlína Brzobohatá",
-      amountInt: 120,
-      amountDec: 50,
-      extraBody:
-        "Dovolání je přípustné a důvodné podle občanského soudního řádu.",
-    };
-    const rawBytes = buildEnvelopeHtml(c);
-    const clean = buildCleanBlocks(c);
-    const rawKey = "case-law/raw/src/documents/doc/payloads/p1";
-
-    // Identical -> unchanged.
-    const same = buildPair(c, clean, clean);
-    expect(evaluateRereadGate({ rawKey, rawBytes, ...same }).type).toBe(
-      "unchanged",
-    );
-
-    // Honest fix: lost leading "ČESKÁ " restored.
-    const lostLead = clean.map((b, i) =>
-      i === 0 ? { ...b, text: "REPUBLIKA" } : b,
-    );
-    const resLead = evaluateRereadGate({
-      rawKey,
-      rawBytes,
-      ...buildPair(c, lostLead, clean),
-    });
-    expect(resLead.type).toBe("allow");
-    if (resLead.type === "allow") {
-      expect(resLead.diffClasses).toContain("lost_leading_letter_restored");
+  test("identical blocks and metadata are unchanged, source and all row identities are fenced", () => {
+    const input = pair("<p>Order</p>", [paragraph("Order")]);
+    allow(input);
+    expect(
+      evaluateRereadGate({
+        ...input,
+        newDoc: { ...input.newDoc, metadata: input.oldRow.metadata },
+      }).type,
+    ).toBe("unchanged");
+    for (const change of [
+      { caseNumber: "6 Cdo 44/2020" },
+      { decisionDate: "2021-06-16" },
+      { court: "Ústavní soud" },
+      { courtId: "court" },
+      { country: "SVK" },
+      { language: "sk" },
+      { decisionType: "rozsudek" },
+      { sourceDocumentId: "DOC-2" },
+      { judge: "předseda senátu" },
+      { caseNumberType: "reporter" },
+      { sheetNumber: "12" },
+      { ecli: null },
+    ]) {
+      refuse(input, change);
     }
-
-    // Honest fix: joined words "ksoudu" -> "k soudu" split + judge filled from original.
-    const joined = clean.map((b, i) =>
-      i === 2 ? { ...b, text: b.text.replace("k soudu", "ksoudu") } : b,
-    );
-    const resSplit = evaluateRereadGate({
-      rawKey,
-      rawBytes,
-      ...buildPair(c, joined, clean, { oldRow: { judge: null } }),
-    });
-    expect(resSplit.type).toBe("allow");
-    if (resSplit.type === "allow") {
-      expect(resSplit.diffClasses).toContain("joined_words_split");
-      expect(resSplit.diffClasses).toContain("judge_field_cleaned");
-    }
-  });
-
-  test("byte-proved harmless classes allow valid repairs and refuse look-alike faults", () => {
-    const c: SampleCase = {
-      caseNumber: "21 Cdo 1375/98",
-      court: "Nejvyšší soud",
-      decisionDate: "2021-06-15",
-      ecli: "ECLI:CZ:NS:2021:21.CDO.137.2021.1",
-      judge: "JUDr. Roman Fiala",
-      amountInt: 50,
-      amountDec: 10,
-      extraBody: "Odvolací soud rozhodl správně.",
-    };
-    const rawKey = "case-law/raw/src/documents/doc/payloads/p-classes";
-    const mkEnvelope = (bodyHtml: string): Uint8Array =>
-      new TextEncoder().encode(
-        JSON.stringify({
-          printHtml: [
-            "<!DOCTYPE HTML><html><body>",
-            '<table id="box-table-a">',
-            `<tr><td>Soud:</td><td>${c.court}</td></tr>`,
-            `<tr><td>Datum rozhodnutí:</td><td>06/15/2021</td></tr>`,
-            `<tr><td>Spisová značka:</td><td>${c.caseNumber}</td></tr>`,
-            `<tr><td>ECLI:</td><td>${c.ecli}</td></tr>`,
-            "<tr><td>Typ rozhodnutí:</td><td>ROZSUDEK</td></tr>",
-            "</table>",
-            bodyHtml,
-            "</body></html>",
-          ].join("\n"),
-          webHtml: "",
-        }),
-      );
-
-    // 1. Paragraph marker separated ("1." -> number "1", "[2]" -> number "2"): allowed;
-    //    look-alike faults ("1." -> "2", "1." -> "11") refused.
-    const paraRaw = mkEnvelope(
-      `<p>1. První věta.</p><p>[2] Druhá věta.</p><p>${c.judge}</p>`,
-    );
-    const paraOld: RereadGateBlock[] = [
-      { type: "paragraph", text: "1. První věta." },
-      { type: "paragraph", text: "[2] Druhá věta." },
-      { type: "paragraph", text: c.judge },
-    ];
-    const paraNewOk: RereadGateBlock[] = [
-      { type: "paragraph", number: "1", text: "První věta." },
-      { type: "paragraph", number: "2", text: "Druhá věta." },
-      { type: "paragraph", text: c.judge },
-    ];
-    const paraOkRes = evaluateRereadGate({
-      rawKey,
-      rawBytes: paraRaw,
-      ...buildPair(c, paraOld, paraNewOk),
-    });
-    expect(paraOkRes.type).toBe("allow");
-    if (paraOkRes.type === "allow") {
-      expect(paraOkRes.diffClasses).toContain("paragraph_marker_separated");
-    }
-    for (const badNum of ["2", "11"]) {
-      const badBlocks = paraNewOk.map((b, i) =>
-        i === 0 ? { ...b, number: badNum } : b,
-      );
+    for (const field of ["withdrawnAt", "redactedAt", "retiredAt"]) {
       expect(
         evaluateRereadGate({
-          rawKey,
-          rawBytes: paraRaw,
-          ...buildPair(c, paraOld, badBlocks),
+          ...input,
+          oldRow: { ...input.oldRow, [field]: new Date(0) },
         }).type,
       ).toBe("refuse");
     }
-
-    // 2. Space before punctuation ("Odůvodnění :" -> "Odůvodnění:"): allowed;
-    //    mark lost ("Odůvodnění") or space added where original had none: refused.
-    const punctRaw = mkEnvelope(
-      `<p>Odůvodnění : Soud rozhodl takto : zamítá se.</p><p>${c.judge}</p>`,
+    for (const field of [
+      "astS3Key",
+      "textS3Key",
+      "normalizedS3Key",
+      "sourceRawS3Key",
+    ]) {
+      expect(
+        evaluateRereadGate({
+          ...input,
+          oldRow: { ...input.oldRow, [field]: null },
+        }).type,
+      ).toBe("refuse");
+    }
+    for (const metadata of [
+      null,
+      {},
+      { appeal: { deadline: 5, terms: ["den"] } },
+      { category: null, appeal: {} },
+      ...[null, "", [], {}, [" "], [null]].map((terms) => ({
+        category: null,
+        appeal: { deadline: 5, terms },
+      })),
+    ]) {
+      refuse(input, { metadata });
+    }
+    expect(evaluateRereadGate({ ...input, source: "sk-us" }).type).toBe(
+      "refuse",
     );
-    const punctOld: RereadGateBlock[] = [
-      {
-        type: "paragraph",
-        text: "Odůvodnění : Soud rozhodl takto : zamítá se.",
-      },
-      { type: "paragraph", text: c.judge },
-    ];
-    const punctNewOk: RereadGateBlock[] = [
-      { type: "paragraph", text: "Odůvodnění: Soud rozhodl takto: zamítá se." },
-      { type: "paragraph", text: c.judge },
-    ];
-    const punctOkRes = evaluateRereadGate({
-      rawKey,
-      rawBytes: punctRaw,
-      ...buildPair(c, punctOld, punctNewOk),
-    });
-    expect(punctOkRes.type).toBe("allow");
-    if (punctOkRes.type === "allow") {
-      expect(punctOkRes.diffClasses).toContain(
-        "space_before_punctuation_removed",
+  });
+
+  test("the stored page and every envelope part must be accounted for", () => {
+    const input = pair("<p>X</p>", [paragraph("X")]);
+    const print = page("<p>X</p>");
+    for (const raw of [
+      print,
+      JSON.stringify({ printHtml: print, webHtml: print }),
+      encodeSourceRawEnvelope({ print, detail: print }),
+    ]) {
+      allow({ ...input, rawBytes: bytes(raw) });
+    }
+    const errorPage = pair("<p>Error 404</p>", [paragraph("Error 404")]);
+    expect(
+      evaluateRereadGate({
+        ...errorPage,
+        rawBytes: bytes("<body>Error 404</body>"),
+      }).type,
+    ).toBe("refuse");
+    for (const raw of [
+      page(""),
+      page("<p>X</p>", "<tr><td>Order</td><td>Reject</td></tr>"),
+      print.replace("<table", "<div>Reklama</div><table"),
+      page("<p>X</p><footer>Copyright</footer>"),
+      JSON.stringify({
+        printHtml: print,
+        webHtml: page("<p>Order omitted</p>"),
+      }),
+      encodeSourceRawEnvelope({
+        print,
+        detail: print,
+        unknown: "Order omitted",
+      }),
+    ]) {
+      expect(evaluateRereadGate({ ...input, rawBytes: bytes(raw) }).type).toBe(
+        "refuse",
       );
     }
-    // Look-alike fault: colon lost.
-    expect(
-      evaluateRereadGate({
-        rawKey,
-        rawBytes: punctRaw,
-        ...buildPair(c, punctOld, [
-          {
-            type: "paragraph",
-            text: "Odůvodnění Soud rozhodl takto: zamítá se.",
-          },
-          { type: "paragraph", text: c.judge },
-        ]),
-      }).type,
-    ).toBe("refuse");
-    // Look-alike fault: space added before punctuation not present in original.
-    const noSpacePunctRaw = mkEnvelope(
-      `<p>Odůvodnění: zamítá se.</p><p>${c.judge}</p>`,
-    );
-    expect(
-      evaluateRereadGate({
-        rawKey,
-        rawBytes: noSpacePunctRaw,
-        ...buildPair(
-          c,
-          [
-            { type: "paragraph", text: "Odůvodnění: zamítá se." },
-            { type: "paragraph", text: c.judge },
-          ],
-          [
-            { type: "paragraph", text: "Odůvodnění : zamítá se." },
-            { type: "paragraph", text: c.judge },
-          ],
-        ),
-      }).type,
-    ).toBe("refuse");
+  });
 
-    // 3. Per-segment letter-spacing with 2+ spaces between words:
-    //    "R O Z S U D E K  J M É N E M" -> "ROZSUDEK JMÉNEM" allowed;
-    //    joining into "ROZSUDEKJMÉNEM" refused; "O k r e s n í   s o u d    v  Jablonci"
-    //    -> "Okresní soud v Jablonci" allowed; "  s e  " -> "se" allowed; "a v" -> "av" refused.
-    const spacedRaw = mkEnvelope(
-      `<p>R O Z S U D E K  J M É N E M</p><p>O k r e s n í   s o u d    v  Jablonci  s e  a v Praze.</p><p>${c.judge}</p>`,
-    );
-    const spacedOld: RereadGateBlock[] = [
-      { type: "heading", role: "heading", text: "R O Z S U D E K J M É N E M" },
-      {
-        type: "paragraph",
-        text: "O k r e s n í s o u d v Jablonci s e a v Praze.",
-      },
-      { type: "paragraph", text: c.judge },
-    ];
-    const spacedNewOk: RereadGateBlock[] = [
-      { type: "heading", role: "heading", text: "ROZSUDEK JMÉNEM" },
-      {
-        type: "paragraph",
-        text: "Okresní soud v Jablonci se a v Praze.",
-      },
-      { type: "paragraph", text: c.judge },
-    ];
-    const spacedOkRes = evaluateRereadGate({
-      rawKey,
-      rawBytes: spacedRaw,
-      ...buildPair(c, spacedOld, spacedNewOk),
+  test("detail navigation repeats the docket and the printed judgment in place", () => {
+    const input = pair("<p>Order</p>", [paragraph("Order")]);
+    const print = page("<p>Order</p>");
+    const docket = input.oldRow.caseNumber;
+    const caption =
+      "Citace rozhodnutí Nejvyššího soudu by měla obsahovat formu rozhodnutí, označení soudu, datum rozhodnutí, spisovou značku, případně údaj o uveřejnění ve Sbírce soudních rozhodnutí a stanovisek a odkaz na zdroj. Vzor: usnesení Nejvyššího soudu ze dne 11. 11. 2001, sp. zn. 21 Cdo 123/2001, uveřejněné pod č. 11/2003 Sbírky soudních rozhodnutí a stanovisek, část občanskoprávní a obchodní, dostupné na www.nsoud.cz.";
+    const detail = `<html><body></form>
+      <div class="frame-container list-of-judgments-detail"><div class="frame-inner">
+      <div class="list-intro-heading"><h1>Rozhodnutí a stanoviska Nejvyššího soudu</h1> <a>Zpět na list</a> <a>Nové hledání</a></div>
+      <div class="main_detail"><div class="table-wrapper">
+      <table id="tabl">
+        <tr><td>${docket}</td><td><a>citace</a> <a>citace s ECLI</a></td></tr>
+        <tr><td>Soud:</td><td>Nejvyšší soud</td></tr>
+        <tr><td>Spisová značka:</td><td>${docket}</td></tr>
+      </table>
+      <span>${caption}<span><p>Order</p></div></div></div></div></body></html>`;
+    const envelope = (webHtml: string) => ({
+      ...input,
+      rawBytes: bytes(encodeSourceRawEnvelope({ print, detail: webHtml })),
     });
-    expect(spacedOkRes.type).toBe("allow");
-    if (spacedOkRes.type === "allow") {
-      expect(spacedOkRes.diffClasses).toContain("letter_spacing_normalized");
+    const result = evaluateRereadGate(envelope(detail));
+    expect(result.type).toBe("allow");
+    expect(result.furniture).toContainEqual({
+      place: "1/tabl[0]",
+      characters: docket.length + "citace citace s ECLI".length,
+    });
+    expect(result.furniture).toContainEqual({
+      place: "1/tabl+span",
+      characters: caption.length,
+    });
+    for (const changed of [
+      detail.replace(docket, "2 Cdo 441/2020"),
+      detail.replace("citace s ECLI", "citace s dodatkem"),
+      detail.replace("Nové hledání", "Usnesení"),
+      detail.replace(caption, () => `${caption} Order`),
+      detail.replace("<p>Order</p>", "<p>Other</p>"),
+    ]) {
+      expect(evaluateRereadGate(envelope(changed)).type).toBe("refuse");
     }
-    const [spacedH0, spacedP1, spacedP2] = spacedNewOk;
-    if (
-      spacedH0 === undefined ||
-      spacedP1 === undefined ||
-      spacedP2 === undefined
-    ) {
-      throw new TypeError("expected 3 spaced blocks");
-    }
-    // Look-alike fault: "R O Z S U D E K  J M É N E M" joined into one word.
-    expect(
-      evaluateRereadGate({
-        rawKey,
-        rawBytes: spacedRaw,
-        ...buildPair(c, spacedOld, [
-          { type: "heading", role: "heading", text: "ROZSUDEKJMÉNEM" },
-          spacedP1,
-          spacedP2,
-        ]),
-      }).type,
-    ).toBe("refuse");
-    // Look-alike fault: single-space "a v" joined into "av".
-    expect(
-      evaluateRereadGate({
-        rawKey,
-        rawBytes: spacedRaw,
-        ...buildPair(c, spacedOld, [
-          spacedH0,
-          {
-            type: "paragraph",
-            text: "Okresní soud v Jablonci se av Praze.",
-          },
-          spacedP2,
-        ]),
-      }).type,
-    ).toBe("refuse");
-    // Look-alike fault: word split wrongly ("Jablonci" -> "Jab lonci").
-    expect(
-      evaluateRereadGate({
-        rawKey,
-        rawBytes: spacedRaw,
-        ...buildPair(c, spacedOld, [
-          spacedH0,
-          {
-            type: "paragraph",
-            text: "Okresní soud v Jab lonci se a v Praze.",
-          },
-          spacedP2,
-        ]),
-      }).type,
-    ).toBe("refuse");
+  });
 
-    // 4. Table cells (th and td) break segments: joining adjacent cells or moving a cell is refused.
-    const tableRaw = mkEnvelope(
-      `<table><tr><th>Sloupec</th><th>Hodnota</th></tr><tr><td>První</td><td>Druhý</td></tr></table><p>${c.judge}</p>`,
+  test("only fully bounded equal-gap runs and same-line punctuation permit removing a gap", () => {
+    for (const [original, changed] of [
+      ["Codes A B C apply", "Codes ABC apply"],
+      ["strana A i B souhlasí", "strana AiB souhlasí"],
+      ["v A", "vA"],
+      ["A B C D apply", "ABCD apply"],
+      ["A B  C D", "ABCD"],
+      ["no&#8203;tax", "notax"],
+      ["ČESKÁ REPUBLIKA OSŘ", "česká republika osř"],
+      ["Amount <span>:</span>", "Amount:"],
+      ["Amount<br>:", "Amount:"],
+      ["&amp;nbsp;", " "],
+    ] as const) {
+      const input = pair(`<p>${original}</p>`, [
+        paragraph(
+          original
+            .replace("&#8203;", " ")
+            .replace("&amp;", "&")
+            .replaceAll(/<[^>]+>/gu, " "),
+        ),
+      ]);
+      refuse(input, { blocks: [paragraph(changed)] });
+    }
+    for (const [raw, plain] of [
+      ["R O Z S U D E K", "ROZSUDEK"],
+      ["text  A B C D  here", "text ABCD here"],
+      ["Order :", "Order:"],
+      ["&amp;nbsp;", "&nbsp;"],
+    ] as const) {
+      const input = pair(`<p>${raw}</p>`, [paragraph(raw)]);
+      allow({
+        ...input,
+        newDoc: { ...input.newDoc, blocks: [paragraph(plain)] },
+      });
+    }
+  });
+
+  test("no hidden or commented text can be promoted, even when present in the bytes", () => {
+    for (const hidden of [
+      "<span hidden>nothing</span>",
+      '<span style="display: none">nothing</span>',
+      "<!--nothing-->",
+    ]) {
+      const input = pair(`<p>Pay ${hidden}</p>`, [paragraph("Pay")]);
+      allow(input);
+      refuse(input, { blocks: [paragraph("Pay nothing")] });
+    }
+  });
+
+  test("numbers need their own full printed marker directly before the body", () => {
+    for (const printed of [
+      "12 months",
+      "100 Kč splatno.",
+      "1 month",
+      "Order 1. Due",
+    ]) {
+      const input = pair(`<p>${printed}</p>`, [paragraph(printed)]);
+      allow(input);
+      refuse(input, { blocks: [{ ...paragraph(printed), number: 1 }] });
+    }
+    const input = pair("<p>12. Order</p>", [paragraph("12. Order")]);
+    allow({
+      ...input,
+      newDoc: {
+        ...input.newDoc,
+        blocks: [{ ...paragraph("Order"), number: 12 }],
+      },
+    });
+    refuse(input, { blocks: [{ ...paragraph("Order"), number: 1 }] });
+  });
+
+  test("same counts and same flattened text do not preserve paragraph, heading and line boundaries", () => {
+    for (const [before, after] of [
+      [
+        ["Amount 12", ". 50 units"],
+        ["Amount 12.", "50 units"],
+      ],
+      [
+        ["Echo", "Echo", "End"],
+        ["Echo Echo", "End", ""],
+      ],
+      [
+        ["Claim A. Detail.", "Claim B.", "Claim C."],
+        ["Claim A.", "Detail.", "Claim B. Claim C."],
+      ],
+    ] as const) {
+      const input = pair(
+        before.map((s) => `<p>${s}</p>`).join(""),
+        before.map((s, i) => paragraph(s, String(i))),
+      );
+      allow(input);
+      refuse(input, { blocks: after.map((s, i) => paragraph(s, String(i))) });
+    }
+    const first = heading("I.");
+    const middle = paragraph("A");
+    const repeated = pair("<h2>I.</h2><p>A</p><h2>I.</h2>", [
+      first,
+      middle,
+      heading("I.", "second"),
+    ]);
+    allow(repeated);
+    refuse(repeated, { blocks: [first, middle, paragraph("I.", "second")] });
+    const line = pair("<p>Claim<br>Order</p>", [
+      {
+        ...paragraph("Claim\nOrder"),
+        inlines: [text("Claim"), { type: "line-break" }, text("Order")],
+      },
+    ]);
+    allow(line);
+    refuse(line, { blocks: [paragraph("Claim Order")] });
+    refuse(line, { blocks: [paragraph("Claim"), paragraph("Order", "next")] });
+    refuse(pair("<p>Claim</p>", [paragraph("Claim")]), {
+      blocks: [heading("Claim")],
+    });
+  });
+  test("cell edges, row edges, and each individual body table are independently pinned", () => {
+    const first = table([["red", "blue green"]]);
+    const second = table([["1", "2"]], "second");
+    const html =
+      "<table><tr><td>red</td><td>blue green</td></tr></table><table><tr><td>1</td><td>2</td></tr></table>";
+    const input = pair(html, [first, second]);
+    allow(input);
+    for (const blocks of [
+      [table([["red blue", "green"]]), second],
+      [table([["red"], ["blue green"]]), second],
+      [first, paragraph("1 2")],
+      [first, { ...second, role: "related-proceedings" as const }],
+      [{ ...first, role: "related-proceedings" as const }, second],
+      [
+        table([
+          ["red", "blue green"],
+          ["1", "2"],
+        ]),
+      ],
+    ]) {
+      refuse(input, { blocks });
+    }
+    const mark = pair("<table><tr><td>Bod 1</td><td>:</td></tr></table>", [
+      table([["Bod 1", ":"]]),
+    ]);
+    allow(mark);
+    refuse(mark, { blocks: [table([["Bod 1:", ""]])] });
+  });
+
+  test("only the exact nested publisher note can carry the hidden role, once", () => {
+    const body = paragraph("Order");
+    const note: TableBlock = {
+      ...table([["A", "B"]]),
+      role: "related-proceedings",
+    };
+    const row =
+      "<tr><td>Ústavní stížnost:</td><td><table><tr><td>A</td><td>B</td></tr></table></td></tr>";
+    const input = {
+      ...pair("", [note, body]),
+      rawBytes: bytes(page("<p>Order</p>", row)),
+    };
+    const result = evaluateRereadGate(input);
+    expect(result.type).toBe("allow");
+    if (result.type === "allow") {
+      expect(result.diffClasses).toContain("publisher_note_table");
+    }
+    for (const blocks of [
+      [body],
+      [note, note, body],
+      [body, note],
+      [table([["A", "B"]]), body],
+      [{ ...table([["A", "C"]]), role: "related-proceedings" as const }, body],
+    ]) {
+      refuse(input, { blocks });
+    }
+  });
+
+  test("link targets, call positions and individual footnote memberships are preserved", () => {
+    const linked = (href: string): ParagraphBlock => ({
+      ...paragraph("Order"),
+      inlines: [{ type: "link", href, children: [text("Order")] }],
+    });
+    const linkInput = pair('<p><a href="#a">Order</a></p>', [linked("#a")]);
+    allow(linkInput);
+    refuse(linkInput, { blocks: [paragraph("Order")] });
+    refuse(linkInput, { blocks: [linked("#b")] });
+    refuse(pair("<p>Order</p>", [paragraph("Order")]), {
+      blocks: [linked("#a")],
+    });
+    const call: ParagraphBlock = {
+      ...paragraph("Fee1"),
+      inlines: [text("Fee"), { type: "superscript", children: [text("1")] }],
+    };
+    const note: ParagraphBlock = {
+      ...paragraph("1 waived", "n"),
+      note: { type: "footnote", label: "1", noteId: "1" },
+    };
+    const input = pair(
+      '<p>Fee<sup>1</sup></p><p role="doc-footnote" id="1">1 waived</p>',
+      [call, note],
     );
-    const tableOld: RereadGateBlock[] = [
-      { type: "paragraph", text: "Sloupec Hodnota První Druhý" },
-      { type: "paragraph", text: c.judge },
-    ];
-    // Adjacent th cells joined -> refused.
-    expect(
-      evaluateRereadGate({
-        rawKey,
-        rawBytes: tableRaw,
-        ...buildPair(c, tableOld, [
-          { type: "paragraph", text: "SloupecHodnota První Druhý" },
-          { type: "paragraph", text: c.judge },
-        ]),
-      }).type,
-    ).toBe("refuse");
-    // Adjacent td cells joined -> refused.
-    expect(
-      evaluateRereadGate({
-        rawKey,
-        rawBytes: tableRaw,
-        ...buildPair(c, tableOld, [
-          { type: "paragraph", text: "Sloupec Hodnota PrvníDruhý" },
-          { type: "paragraph", text: c.judge },
-        ]),
-      }).type,
-    ).toBe("refuse");
-    // Cell moved -> refused.
-    expect(
-      evaluateRereadGate({
-        rawKey,
-        rawBytes: tableRaw,
-        ...buildPair(c, tableOld, [
-          { type: "paragraph", text: "Sloupec Hodnota Druhý První" },
-          { type: "paragraph", text: c.judge },
-        ]),
-      }).type,
-    ).toBe("refuse");
+    allow(input);
+    refuse(input, { blocks: [paragraph("Fee1"), note] });
+    refuse(input, { blocks: [call, paragraph("1 waived", "n")] });
+    const second: ParagraphBlock = {
+      ...paragraph("2 due", "second"),
+      note: { type: "footnote", label: "2", noteId: "2" },
+    };
+    const repeated = pair(
+      '<p>Fee<sup>1</sup></p><p role="doc-footnote" id="1">1 waived</p><p role="doc-footnote" id="2">2 due</p>',
+      [call, note, second],
+    );
+    allow(repeated);
+    refuse(repeated, { blocks: [call, note, paragraph("2 due", "second")] });
+    refuse(input, {
+      blocks: [
+        {
+          ...call,
+          inlines: [
+            text("Fe"),
+            { type: "superscript", children: [text("e1")] },
+          ],
+        },
+        note,
+      ],
+    });
+  });
+});
 
-    // 5. Reader fault: constitutional-complaint metadata table leaked into judgment body -> refused.
+for (const mib of [1, 4]) {
+  test(`checks all ${mib} MiB including the last character`, () => {
+    const value = `${"a".repeat(mib * 1024 * 1024 - 1)}B`;
+    const input = pair(`<p>${value}</p>`, [paragraph(value)]);
+    allow(input);
+    const changed = paragraph(`${value.slice(0, -1)}b`);
     expect(
       evaluateRereadGate({
-        rawKey,
-        rawBytes: paraRaw,
-        ...buildPair(c, paraOld, [
-          {
-            type: "paragraph",
-            text: "Datum podání Spisová značka Soudce zpravodaj Výsledek",
-          },
-          ...paraNewOk,
-        ]),
+        ...input,
+        newDoc: { ...input.newDoc, blocks: [changed] },
       }).type,
     ).toBe("refuse");
   });
-});
+}

@@ -1,203 +1,407 @@
 import { Result } from "better-result";
-
-import { load } from "@stll/html";
-import type { AnyNode, Element } from "@stll/html/nodes";
-import { isTag, isText } from "@stll/html/nodes";
+import { decodeHTML, decodeHTMLAttribute } from "entities";
 
 import { isRecord } from "@/api/lib/type-guards";
 
-/**
- * Independent visible-text and envelope-field extractor for stored case-law
- * originals. Imports NO adapter or parser code; relies solely on `@stll/html`.
- *
- * Every piece of page furniture removed outside the judgment body is named by
- * its exact structural position and allowed occurrence bounds. Unknown
- * furniture or count overflow returns a refusal.
- */
+type Element = { tag: string; attrs: Map<string, string>; children: Child[] };
+type Child = Element | string;
+const voidTags = new Set(["meta", "link", "br", "hr", "img", "input", "wbr"]);
+const containers = new Set(
+  "p div center li ul ol h1 h2 h3 h4 h5 h6 table tr td th".split(" "),
+);
+const hiddenTags = new Set(["style", "template"]);
+const hidden = ({ attrs, tag }: Element) =>
+  hiddenTags.has(tag) ||
+  attrs.has("hidden") ||
+  /(?:^|;)\s*display\s*:\s*none\s*(?:!\s*important\s*)?(?:;|$)/iu.test(
+    attrs.get("style") ?? "",
+  );
 
-type ExtractedEnvelopeField = {
-  readonly value: string;
-  /** Exact structural path inside the stored original envelope. */
-  readonly sourceField: string;
+// A deliberately small grammar. No HTML error recovery that can move text into
+// another paragraph or foster-parent text out of a table.
+function tokenize(html: string): Element | null {
+  const root: Element = { tag: "root", attrs: new Map(), children: [] };
+  const stack = [root];
+  let formEnd = false;
+  const tagName = /<(\/?)([a-z][\w:-]*)/iuy;
+  const attr =
+    /([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/uy;
+  const whitespace = /\s*/uy;
+  let i = 0;
+  function attributes(node: Element) {
+    const { tag } = node;
+    while (true) {
+      whitespace.lastIndex = i;
+      whitespace.exec(html);
+      i = whitespace.lastIndex;
+      if (html[i] === ">") {
+        i++;
+        break;
+      }
+      if (voidTags.has(tag) && html.startsWith("/>", i)) {
+        i += 2;
+        break;
+      }
+      attr.lastIndex = i;
+      const field = attr.exec(html);
+      const key = field?.[1]?.toLowerCase();
+      if (!field || !key) {
+        return false;
+      }
+      // The publisher repeats layout attributes on the nested note grid.
+      // Neither carries semantics. Ambiguous semantic attributes refuse.
+      if (
+        node.attrs.has(key) &&
+        !(tag === "table" && (key === "cellspacing" || key === "cellpadding"))
+      ) {
+        return false;
+      }
+      node.attrs.set(
+        key,
+        decodeHTMLAttribute(field[2] ?? field[3] ?? field[4] ?? ""),
+      );
+      i = attr.lastIndex;
+    }
+    return true;
+  }
+  function close(parent: Element, node: Element) {
+    const { tag } = node;
+    if (
+      tag === "form" &&
+      !formEnd &&
+      parent.tag === "body" &&
+      !parent.children.some(meaningful)
+    ) {
+      formEnd = true;
+      return true;
+    }
+    // The detail template leaves the two citation spans open until the
+    // table wrapper ends. parsePage checks the exact wrapper and caption.
+    if (
+      tag === "div" &&
+      parent.tag === "span" &&
+      stack.at(-2)?.tag === "span" &&
+      stack.at(-3)?.attrs.get("class") === "table-wrapper"
+    ) {
+      stack.length -= 2;
+    }
+    // The detail page ends its outer frame at </body>. Never infer the
+    // end of a judgment element from this omission.
+    if (
+      tag === "body" &&
+      parent.tag === "div" &&
+      parent.attrs.get("class") ===
+        "frame-container list-of-judgments-detail" &&
+      stack.at(-2)?.tag === "body"
+    ) {
+      stack.pop();
+    }
+    if (tag === "p" && (parent.tag === "body" || parent.tag === "ul")) {
+      parent.children.push(node);
+      return true;
+    }
+    if (parent.tag === "p" && tag !== "p" && containers.has(tag)) {
+      stack.pop();
+    }
+    return stack.pop()?.tag === tag;
+  }
+  while (i < html.length) {
+    const parent = stack.at(-1);
+    if (!parent) {
+      return null;
+    }
+    if (html[i] !== "<") {
+      const end = html.indexOf("<", i);
+      const next = end === -1 ? html.length : end;
+      parent.children.push(decodeHTML(html.slice(i, next)));
+      i = next;
+      continue;
+    }
+    if (html.startsWith("<!--", i)) {
+      const end = html.indexOf("-->", i + 4);
+      if (end === -1) {
+        return null;
+      }
+      i = end + 3;
+      continue;
+    }
+    if (html.slice(i, i + 9).toLowerCase() === "<!doctype" && parent === root) {
+      i = html.indexOf(">", i) + 1;
+      if (!i) {
+        return null;
+      }
+      continue;
+    }
+    tagName.lastIndex = i;
+    const match = tagName.exec(html);
+    const tag = match?.[2]?.toLowerCase();
+    if (!tag || tag === "script" || tag === "noscript") {
+      return null;
+    }
+
+    i = tagName.lastIndex;
+    const node: Element = { tag, attrs: new Map(), children: [] };
+    if (!attributes(node)) {
+      return null;
+    }
+    if (match?.[1]) {
+      if (!close(parent, node)) {
+        return null;
+      }
+      continue;
+    }
+    if (parent.tag === "p" && containers.has(tag)) {
+      stack.pop();
+    }
+    const owner = stack.at(-1);
+    if (!owner || stack.length > 64) {
+      return null;
+    }
+    owner.children.push(node);
+    if (!voidTags.has(tag)) {
+      stack.push(node);
+    }
+  }
+  if (stack.length !== 1) {
+    return null;
+  }
+  return bodyOf(root);
+}
+function bodyOf(root: Element) {
+  const outer = root.children.filter(meaningful);
+  const page =
+    outer.length === 1 &&
+    typeof outer[0] !== "string" &&
+    outer[0]?.tag === "html"
+      ? outer[0].children.filter(meaningful)
+      : outer;
+  if (typeof page[0] !== "string" && page[0]?.tag === "head") {
+    if (
+      !childrenOf(page[0]).every(
+        (child) =>
+          typeof child !== "string" &&
+          ["title", "link", "meta"].includes(child.tag),
+      )
+    ) {
+      return null;
+    }
+    page.shift();
+  }
+  const body = page.at(0);
+  return page.length === 1 &&
+    body !== undefined &&
+    typeof body !== "string" &&
+    body.tag === "body" &&
+    !hidden(body)
+    ? body
+    : null;
+}
+
+function meaningful(child: Child) {
+  return typeof child === "string" ? child.trim() !== "" : !hidden(child);
+}
+function visible(children: Child[], nested?: Element[]): string {
+  return children
+    .map((child) => {
+      if (typeof child === "string") {
+        return child;
+      }
+      if (hidden(child)) {
+        return "";
+      }
+      if (nested && child.tag === "table") {
+        nested.push(child);
+        return "";
+      }
+      return child.tag === "br" ? " " : visible(child.children, nested);
+    })
+    .join("");
+}
+const compact = (s: string) => s.replace(/\s+/gu, " ").trim();
+const childrenOf = (node: Element) => node.children.filter(meaningful);
+function rowsOf(table: Element) {
+  const rows: Element[][] = [];
+  for (const node of childrenOf(table)) {
+    if (typeof node === "string") {
+      return null;
+    }
+    const members = ["thead", "tbody", "tfoot"].includes(node.tag)
+      ? childrenOf(node)
+      : [node];
+    for (const tr of members) {
+      if (typeof tr === "string" || tr.tag !== "tr") {
+        return null;
+      }
+      const cells: Element[] = [];
+      for (const cell of childrenOf(tr)) {
+        if (typeof cell === "string" || !["td", "th"].includes(cell.tag)) {
+          return null;
+        }
+        cells.push(cell);
+      }
+      if (!cells.length) {
+        return null;
+      }
+      rows.push(cells);
+    }
+  }
+  return rows.length ? rows : null;
+}
+
+export type Mark = {
+  kind: "link" | "call";
+  target: string;
+  start: number;
+  end: number;
 };
-
-type ExtractedEnvelopeFields = {
-  readonly court?: ExtractedEnvelopeField;
-  readonly decisionDate?: ExtractedEnvelopeField;
-  readonly caseNumber?: ExtractedEnvelopeField;
-  readonly ecli?: ExtractedEnvelopeField;
-  readonly decisionType?: ExtractedEnvelopeField;
-  readonly legalSentence?: ExtractedEnvelopeField;
+export type OriginalLine = { text: string; edges: Set<number>; marks: Mark[] };
+type OriginalCell = {
+  line: OriginalLine;
+  header: boolean;
+  colSpan: string;
+  rowSpan: string;
 };
-
-export type ExtractedOriginal = {
-  readonly format: "cz_ns_envelope" | "plain_html";
-  /** Visible judgment text in document order, whitespace-normalized. */
-  readonly bodyText: string;
-  /** Distinct visible paragraph-like segments from the judgment body. */
-  readonly bodySegments: readonly string[];
-  /**
-   * Same segments before collapsing internal horizontal spaces, so the gate can
-   * prove single-space letter-spacing vs multi-space word gaps from raw bytes.
-   */
-  readonly rawBodySegments: readonly string[];
-  /** Metadata printed outside the judgment body, with exact envelope provenance. */
-  readonly envelopeFields: ExtractedEnvelopeFields;
-  /** Exact counts of each named structural furniture item removed. */
-  readonly furnitureCounts: Readonly<Record<string, number>>;
-};
-
-type ExtractOriginalResult =
-  | { readonly type: "ok"; readonly original: ExtractedOriginal }
+type OriginalBlock =
   | {
-      readonly type: "refused";
-      readonly reason:
-        | "unsupported_original_format"
-        | "unknown_page_furniture"
-        | "unexpected_body_furniture"
-        | "empty_original_body";
-      readonly detail: string;
-    };
+      kind: "text";
+      line: OriginalLine;
+      heading: boolean;
+      note: string | undefined;
+    }
+  | { kind: "table"; publisher: boolean; rows: OriginalCell[][] };
+const emptyLine = (): OriginalLine => ({
+  text: "",
+  edges: new Set(),
+  marks: [],
+});
+const inlineTags = new Set(
+  "span font b strong i em u tt a sup sub small big s strike br wbr".split(" "),
+);
+function append(child: Child, line: OriginalLine): boolean {
+  if (typeof child === "string") {
+    line.text += child.replace(/[\r\n]/gu, " ");
+    return true;
+  }
+  if (hidden(child)) {
+    line.edges.add(line.text.length);
+    return true;
+  }
+  const { tag, attrs, children } = child;
+  if (!inlineTags.has(tag)) {
+    return false;
+  }
+  const start = line.text.length;
+  line.edges.add(start);
+  if (tag === "br") {
+    line.text += "\n";
+  }
+  if (tag === "wbr") {
+    line.text += "\u200b";
+  }
+  if (!children.every((part) => append(part, line))) {
+    return false;
+  }
+  const end = line.text.length;
+  line.edges.add(end);
+  if (tag === "sup" || tag === "a") {
+    const target = tag === "a" ? attrs.get("href") : "";
+    if (target === undefined || end === start) {
+      return false;
+    }
+    line.marks.push({
+      kind: tag === "a" ? "link" : "call",
+      target,
+      start,
+      end,
+    });
+  }
+  return true;
+}
+function tableBlock(table: Element, publisher: boolean): OriginalBlock | null {
+  const rows = rowsOf(table);
+  if (!rows) {
+    return null;
+  }
+  const grid: OriginalCell[][] = [];
+  for (const row of rows) {
+    const cells: OriginalCell[] = [];
+    for (const { children, tag, attrs } of row) {
+      const line = emptyLine();
+      const parts = children.filter(meaningful);
+      const only = parts.at(0);
+      const contents =
+        parts.length === 1 && typeof only !== "string" && only?.tag === "div"
+          ? only.children
+          : children;
+      if (!contents.every((child) => append(child, line))) {
+        return null;
+      }
+      cells.push({
+        line,
+        header: tag === "th",
+        colSpan: attrs.get("colspan") ?? "1",
+        rowSpan: attrs.get("rowspan") ?? "1",
+      });
+    }
+    grid.push(cells);
+  }
+  return { kind: "table", publisher, rows: grid };
+}
 
-const IGNORED_TAGS: ReadonlySet<string> = new Set([
-  "script",
-  "style",
-  "noscript",
-  "template",
-]);
-
-const FORBIDDEN_BODY_FURNITURE_TAGS: ReadonlySet<string> = new Set([
-  "nav",
-  "header",
-  "footer",
-  "form",
-  "button",
-  "input",
-  "select",
-  "textarea",
-  "iframe",
-]);
-
-const BLOCK_BREAK_TAGS: ReadonlySet<string> = new Set([
-  "p",
-  "div",
-  "br",
-  "li",
-  "ul",
-  "ol",
-  "tr",
-  "td",
-  "th",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "blockquote",
-  "section",
-  "article",
-  "hr",
-]);
-
-const normalizeRawSegmentSpace = (text: string): string =>
-  text
-    .replaceAll("\u00a0", " ")
-    .replaceAll("\u200b", "")
-    .replace(/[\r\n]+/gu, " ")
-    .trim();
-
-const normalizeVisibleSpace = (text: string): string =>
-  normalizeRawSegmentSpace(text).replace(/\s+/gu, " ");
-
-const walkVisibleNodes = (
-  nodes: readonly AnyNode[],
-  segments: string[],
-  rawSegments: string[],
-  current: string[],
-): string | null => {
+function collect(node: Element, blocks: OriginalBlock[]): boolean {
+  let line = emptyLine();
   const flush = () => {
-    const rawJoined = normalizeRawSegmentSpace(current.join(""));
-    const joined = rawJoined.replace(/\s+/gu, " ");
-    current.length = 0;
-    if (joined.length > 0) {
-      segments.push(joined);
-      rawSegments.push(rawJoined);
+    if (line.text.trim()) {
+      blocks.push({
+        kind: "text",
+        line,
+        heading:
+          /^h[1-6]$/u.test(node.tag) ||
+          node.tag === "center" ||
+          node.attrs.get("align") === "center",
+        note:
+          node.attrs.get("role") === "doc-footnote"
+            ? (node.attrs.get("id") ?? "")
+            : undefined,
+      });
     }
+    line = emptyLine();
   };
-
-  for (const node of nodes) {
-    if (isText(node)) {
-      current.push(node.data);
-      continue;
-    }
-    if (!isTag(node)) {
-      continue;
-    }
-    const tag = node.tagName.toLowerCase();
-    if (IGNORED_TAGS.has(tag)) {
-      continue;
-    }
-    if (FORBIDDEN_BODY_FURNITURE_TAGS.has(tag)) {
-      return `Unexpected <${tag}> inside judgment body`;
-    }
-    const breaks = BLOCK_BREAK_TAGS.has(tag);
-    if (breaks) {
+  for (const child of node.children) {
+    if (
+      typeof child === "string" ||
+      hidden(child) ||
+      inlineTags.has(child.tag)
+    ) {
+      if (!append(child, line)) {
+        return false;
+      }
+    } else {
       flush();
+      if (child.tag === "table") {
+        const table = tableBlock(child, false);
+        if (!table) {
+          return false;
+        }
+        blocks.push(table);
+      } else if (
+        !containers.has(child.tag) ||
+        ["td", "th", "tr"].includes(child.tag) ||
+        !collect(child, blocks)
+      ) {
+        return false;
+      }
     }
-    const violation = walkVisibleNodes(
-      node.children,
-      segments,
-      rawSegments,
-      current,
-    );
-    if (violation !== null) {
-      return violation;
-    }
-    if (breaks) {
-      flush();
-    }
   }
-  return null;
-};
+  flush();
+  return true;
+}
 
-const extractSegments = (
-  nodes: readonly AnyNode[],
-): {
-  readonly segments: string[];
-  readonly rawSegments: string[];
-  readonly violation: string | null;
-} => {
-  const segments: string[] = [];
-  const rawSegments: string[] = [];
-  const current: string[] = [];
-  const violation = walkVisibleNodes(nodes, segments, rawSegments, current);
-  const rawTail = normalizeRawSegmentSpace(current.join(""));
-  const tail = rawTail.replace(/\s+/gu, " ");
-  if (tail.length > 0) {
-    segments.push(tail);
-    rawSegments.push(rawTail);
-  }
-  return { segments, rawSegments, violation };
-};
-
-const normalizeCzNsDate = (raw: string): string => {
-  const us = /^(\d{2})\/(\d{2})\/(\d{4})$/u.exec(raw);
-  if (us !== null) {
-    return `${us[3]}-${us[1]}-${us[2]}`;
-  }
-  const cz = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/u.exec(raw);
-  if (cz?.[1] !== undefined && cz[2] !== undefined && cz[3] !== undefined) {
-    return `${cz[3]}-${cz[2].padStart(2, "0")}-${cz[1].padStart(2, "0")}`;
-  }
-  return raw;
-};
-
-const CZ_NS_KNOWN_ROW_LABELS: ReadonlySet<string> = new Set([
+const docketLabels = ["Spisová značka:", "Senátní značka:"];
+const labels = new Set([
   "Soud:",
   "Datum rozhodnutí:",
-  "Spisová značka:",
-  "Senátní značka:",
+  ...docketLabels,
   "ECLI:",
   "Typ rozhodnutí:",
   "Heslo:",
@@ -206,258 +410,250 @@ const CZ_NS_KNOWN_ROW_LABELS: ReadonlySet<string> = new Set([
   "Název judikátu:",
   "Právní věta:",
   "Publikováno ve sbírce pod číslem:",
+  "Zveřejněno na webu:",
+  "Důvod dovolání:",
 ]);
-
-const extractCzNsBoxTable = (
-  $: ReturnType<typeof load>,
-  table: Element,
-): ExtractedEnvelopeFields => {
-  let court: ExtractedEnvelopeField | undefined;
-  let decisionDate: ExtractedEnvelopeField | undefined;
-  let caseNumber: ExtractedEnvelopeField | undefined;
-  let ecli: ExtractedEnvelopeField | undefined;
-  let decisionType: ExtractedEnvelopeField | undefined;
-  let legalSentence: ExtractedEnvelopeField | undefined;
-
-  for (const row of $(table).find("tr").toArray()) {
-    const cells = $(row).children("td").toArray();
-    if (cells.length < 2) {
-      continue;
-    }
-    const label = normalizeVisibleSpace($(cells[0]).text());
-    const value = normalizeVisibleSpace($(cells[1]).text());
-    if (!CZ_NS_KNOWN_ROW_LABELS.has(label) || value.length === 0) {
-      continue;
-    }
-    const sourceField = `printHtml:table#box-table-a:${label}`;
-    switch (label) {
-      case "Soud:":
-        court = { value, sourceField };
-        break;
-      case "Datum rozhodnutí:":
-        decisionDate = { value: normalizeCzNsDate(value), sourceField };
-        break;
-      case "Spisová značka:":
-      case "Senátní značka:":
-        caseNumber ??= { value, sourceField };
-        break;
-      case "ECLI:":
-        ecli = { value, sourceField };
-        break;
-      case "Typ rozhodnutí:":
-        decisionType = { value: value.toLowerCase(), sourceField };
-        break;
-      case "Právní věta:":
-        legalSentence = { value, sourceField };
-        break;
-      default:
-        break;
-    }
+export type Furniture = { place: string; characters: number };
+type Page = { blocks: OriginalBlock[]; furniture: Furniture[] };
+function citationButtons(content: Element, value: string) {
+  return (
+    value === "citace citace s ECLI" &&
+    childrenOf(content).every(
+      (child) => typeof child !== "string" && child.tag === "a",
+    )
+  );
+}
+function metadata(table: Element, page: Page) {
+  const rows = rowsOf(table);
+  if (!rows) {
+    return false;
   }
-  return {
-    ...(court === undefined ? {} : { court }),
-    ...(decisionDate === undefined ? {} : { decisionDate }),
-    ...(caseNumber === undefined ? {} : { caseNumber }),
-    ...(ecli === undefined ? {} : { ecli }),
-    ...(decisionType === undefined ? {} : { decisionType }),
-    ...(legalSentence === undefined ? {} : { legalSentence }),
-  };
-};
-
-const extractCzNsPrintHtml = (printHtml: string): ExtractOriginalResult => {
-  const $ = load(printHtml);
-  const body = $("body").get(0);
-  if (body === undefined) {
-    return {
-      type: "refused",
-      reason: "unsupported_original_format",
-      detail: "cz-ns printHtml has no <body> element",
-    };
-  }
-
-  let styleCount = 0;
-  let backButtonCount = 0;
-  let boxTableCount = 0;
-  let boxTable: Element | null = null;
-  const bodyNodes: AnyNode[] = [];
-
-  for (const child of body.children) {
-    if (boxTable !== null) {
-      bodyNodes.push(child);
-      continue;
+  const seen = new Set<string>();
+  const detail = table.attrs.get("id") === "tabl";
+  let citationDocket: string | undefined;
+  let listedDocket: string | undefined;
+  for (const [index, cells] of rows.entries()) {
+    const first = cells.at(0);
+    if (!first) {
+      return false;
     }
-    if (isText(child)) {
-      const text = normalizeVisibleSpace(child.data);
-      if (text.length > 0) {
-        return {
-          type: "refused",
-          reason: "unknown_page_furniture",
-          detail: `Unaccounted text before table#box-table-a: ${text.slice(0, 40)}`,
-        };
+    const label = compact(visible(first.children));
+    const place = `${detail ? "tabl" : "box-table-a"}[${index}]`;
+    const single = cells.length === 1;
+    const content = single ? first : cells.at(1);
+    if (!content || cells.length > 2) {
+      return false;
+    }
+    const nested: Element[] = [];
+    const value = compact(visible(content.children, nested));
+    if (label === "Soud:" && !value) {
+      return false;
+    }
+    const inner = nested.at(0);
+    if (detail && index === 0) {
+      // Navigation repeats the docket printed in a labelled row below.
+      if (single || inner || !citationButtons(content, value)) {
+        return false;
       }
-      continue;
-    }
-    if (!isTag(child)) {
-      continue;
-    }
-    const tag = child.tagName.toLowerCase();
-    if (tag === "style") {
-      styleCount += 1;
-      if (styleCount > 4) {
-        return {
-          type: "refused",
-          reason: "unknown_page_furniture",
-          detail: `body > style count ${styleCount} exceeds max 4`,
-        };
+      citationDocket = label;
+    } else if (inner) {
+      if (
+        nested.length !== 1 ||
+        page.blocks.length ||
+        !(single
+          ? value === "Podána ústavní stížnost"
+          : label === "Ústavní stížnost:" && !value)
+      ) {
+        return false;
       }
-      continue;
-    }
-    if (tag === "div" && $(child).hasClass("tlacitko")) {
-      backButtonCount += 1;
-      const text = normalizeVisibleSpace($(child).text());
-      if (backButtonCount > 1 || (text.length > 0 && text !== "Zpět")) {
-        return {
-          type: "refused",
-          reason: "unknown_page_furniture",
-          detail: `Unexpected body > div.tlacitko (#${backButtonCount}, text="${text.slice(0, 30)}")`,
-        };
+      const note = tableBlock(inner, true);
+      if (!note) {
+        return false;
       }
-      continue;
+      page.blocks.push(note);
+    } else if (single || !labels.has(label) || seen.has(label)) {
+      return false;
     }
-    if (tag === "table" && $(child).attr("id") === "box-table-a") {
-      boxTableCount += 1;
-      boxTable = child;
-      continue;
+    if (docketLabels.includes(label)) {
+      listedDocket = value;
     }
-    return {
-      type: "refused",
-      reason: "unknown_page_furniture",
-      detail: `Unaccounted <${tag}> before table#box-table-a`,
-    };
+    seen.add(label);
+    page.furniture.push({
+      place,
+      characters: (single ? 0 : label.length) + value.length,
+    });
   }
+  return (
+    seen.has("Soud:") &&
+    (!detail ||
+      (citationDocket !== undefined && citationDocket === listedDocket))
+  );
+}
 
-  if (boxTable === null || boxTableCount !== 1) {
-    return {
-      type: "refused",
-      reason: "unknown_page_furniture",
-      detail: `Expected exactly 1 body > table#box-table-a, found ${boxTableCount}`,
-    };
+const navigation =
+  "Rozhodnutí a stanoviska Nejvyššího soudu Zpět na list Nové hledání";
+const citation =
+  "Citace rozhodnutí Nejvyššího soudu by měla obsahovat formu rozhodnutí, označení soudu, datum rozhodnutí, spisovou značku, případně údaj o uveřejnění ve Sbírce soudních rozhodnutí a stanovisek a odkaz na zdroj. Vzor: usnesení Nejvyššího soudu ze dne 11. 11. 2001, sp. zn. 21 Cdo 123/2001, uveřejněné pod č. 11/2003 Sbírky soudních rozhodnutí a stanovisek, část ";
+function parsePage(html: string): Page | null {
+  const body = tokenize(html);
+  if (!body) {
+    return null;
   }
+  const page: Page = { blocks: [], furniture: [] };
+  let nodes = childrenOf(body);
+  function take(tag: string, cls?: string) {
+    const node = nodes.shift();
+    return node !== undefined &&
+      typeof node !== "string" &&
+      node.tag === tag &&
+      (!cls || node.attrs.get("class") === cls)
+      ? node
+      : null;
+  }
+  function descend(cls: string) {
+    const node = take("div", cls);
+    if (!node || nodes.length) {
+      return false;
+    }
+    nodes = childrenOf(node);
+    return true;
+  }
+  const first = nodes.at(0);
+  const web =
+    typeof first !== "string" &&
+    first?.attrs.get("class") === "frame-container list-of-judgments-detail";
+  if (web) {
+    if (
+      !descend("frame-container list-of-judgments-detail") ||
+      !descend("frame-inner")
+    ) {
+      return null;
+    }
+    const header = take("div", "list-intro-heading");
+    if (
+      !header ||
+      compact(visible(header.children)) !== navigation ||
+      !descend("main_detail") ||
+      !descend("table-wrapper")
+    ) {
+      return null;
+    }
+    page.furniture.push({
+      place: "list-intro-heading",
+      characters: navigation.length,
+    });
+  } else if (typeof first !== "string" && first?.tag === "div") {
+    const back = take("div", "tlacitko");
+    if (
+      !back ||
+      visible(back.children).trim() ||
+      !childrenOf(back).every(
+        (child) =>
+          typeof child !== "string" &&
+          (child.tag === "br" ||
+            (child.tag === "input" && child.attrs.get("value") === "Zpět")),
+      )
+    ) {
+      return null;
+    }
+    page.furniture.push({ place: "tlacitko", characters: 4 });
+  }
+  const table = take("table");
+  if (
+    !table ||
+    table.attrs.get("id") !== (web ? "tabl" : "box-table-a") ||
+    !metadata(table, page)
+  ) {
+    return null;
+  }
+  if (web) {
+    const span = take("span");
+    if (!span || nodes.length) {
+      return null;
+    }
+    const index = span.children.findIndex(
+      (child) => typeof child !== "string" && child.tag === "span",
+    );
+    if (index !== span.children.length - 1) {
+      return null;
+    }
+    const text = compact(visible(span.children.slice(0, index)));
+    if (
+      !["trestní", "občanskoprávní a obchodní"].some(
+        (part) => text === `${citation}${part}, dostupné na www.nsoud.cz.`,
+      )
+    ) {
+      return null;
+    }
+    page.furniture.push({ place: "tabl+span", characters: text.length });
+    const inner = span.children[index];
+    if (inner === undefined || typeof inner === "string") {
+      return null;
+    }
+    nodes = inner.children;
+  }
+  if (
+    !collect({ ...body, children: nodes }, page.blocks) ||
+    !page.blocks.some((b) => b.kind === "text" || !b.publisher)
+  ) {
+    return null;
+  }
+  return page;
+}
 
-  const envelopeFields = extractCzNsBoxTable($, boxTable);
-  const { segments, rawSegments, violation } = extractSegments(bodyNodes);
-  if (violation !== null) {
-    return {
-      type: "refused",
-      reason: "unexpected_body_furniture",
-      detail: violation,
-    };
+function pagesOf(raw: string) {
+  if (raw.trimStart().startsWith("<")) {
+    return [raw];
   }
-  const bodyText = normalizeVisibleSpace(segments.join(" "));
-  if (bodyText.length === 0) {
-    return {
-      type: "refused",
-      reason: "empty_original_body",
-      detail: "Judgment body after table#box-table-a is empty",
-    };
+  const decoded = Result.try((): unknown => JSON.parse(raw));
+  if (decoded.isErr() || !isRecord(decoded.value)) {
+    return null;
   }
+  const data = decoded.value;
+  if (
+    Object.keys(data).length === 2 &&
+    typeof data["printHtml"] === "string" &&
+    typeof data["webHtml"] === "string"
+  ) {
+    return [data["printHtml"], data["webHtml"]];
+  }
+  const parts = data["parts"];
+  if (
+    data["version"] !== 1 ||
+    Object.keys(data).length !== 2 ||
+    !isRecord(parts) ||
+    !Object.keys(parts).every(
+      (key) =>
+        ["print", "detail", "listing"].includes(key) &&
+        typeof parts[key] === "string",
+    )
+  ) {
+    return null;
+  }
+  return typeof parts["print"] === "string" &&
+    typeof parts["detail"] === "string"
+    ? [parts["print"], parts["detail"]]
+    : null;
+}
 
-  return {
-    type: "ok",
-    original: {
-      format: "cz_ns_envelope",
-      bodyText,
-      bodySegments: segments,
-      rawBodySegments: rawSegments,
-      envelopeFields,
-      furnitureCounts: {
-        "body > style": styleCount,
-        "body > div.tlacitko": backButtonCount,
-        "body > table#box-table-a": boxTableCount,
-      },
-    },
-  };
-};
-
-const extractPlainHtml = (html: string): ExtractOriginalResult => {
-  const $ = load(html);
-  const body = $("body").get(0);
-  if (body === undefined) {
-    return {
-      type: "refused",
-      reason: "unsupported_original_format",
-      detail: "HTML original has no <body> element",
-    };
-  }
-  const { segments, rawSegments, violation } = extractSegments(body.children);
-  if (violation !== null) {
-    return {
-      type: "refused",
-      reason: "unexpected_body_furniture",
-      detail: violation,
-    };
-  }
-  const bodyText = normalizeVisibleSpace(segments.join(" "));
-  if (bodyText.length === 0) {
-    return {
-      type: "refused",
-      reason: "empty_original_body",
-      detail: "Plain HTML original body is empty",
-    };
-  }
-  return {
-    type: "ok",
-    original: {
-      format: "plain_html",
-      bodyText,
-      bodySegments: segments,
-      rawBodySegments: rawSegments,
-      envelopeFields: {},
-      furnitureCounts: {},
-    },
-  };
-};
-
-/**
- * Independently extract visible judgment text and named envelope fields from
- * the exact raw bytes the parser read.
- */
-export const extractRereadOriginal = (
-  rawBytes: Uint8Array,
-): ExtractOriginalResult => {
-  const decodedResult = Result.try(() =>
+export function extractRereadOriginal(rawBytes: Uint8Array) {
+  const decoded = Result.try(() =>
     new TextDecoder("utf-8", { fatal: true }).decode(rawBytes),
   );
-  if (decodedResult.isErr()) {
-    return {
-      type: "refused",
-      reason: "unsupported_original_format",
-      detail: "Stored raw payload is not valid UTF-8",
-    };
+  if (decoded.isErr()) {
+    return null;
   }
-  const decoded = decodedResult.value;
-  const trimmed = decoded.trimStart();
-  if (trimmed.startsWith("{")) {
-    const parsedResult = Result.try((): unknown => JSON.parse(trimmed));
-    if (
-      parsedResult.isOk() &&
-      isRecord(parsedResult.value) &&
-      typeof parsedResult.value["printHtml"] === "string"
-    ) {
-      return extractCzNsPrintHtml(parsedResult.value["printHtml"]);
+  const pages = pagesOf(decoded.value);
+  if (!pages) {
+    return null;
+  }
+  const originals: Page[] = [];
+  for (const html of pages) {
+    const page = parsePage(html);
+    if (!page) {
+      return null;
     }
-    return {
-      type: "refused",
-      reason: "unsupported_original_format",
-      detail: "JSON raw envelope does not carry printHtml",
-    };
+    originals.push(page);
   }
-  if (trimmed.startsWith("<")) {
-    return extractPlainHtml(decoded);
-  }
-  return {
-    type: "refused",
-    reason: "unsupported_original_format",
-    detail: "Stored raw payload is neither a supported envelope nor HTML",
-  };
-};
+  return originals;
+}
