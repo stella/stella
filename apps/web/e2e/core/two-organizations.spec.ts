@@ -45,6 +45,23 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 const transfer = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS };
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const TYPED = "Quote every statute with its date";
+/** What the console says about the write the page sends for the organization
+ * that is no longer open. */
+const REFUSED_SETTINGS =
+  /status of 412 \(Precondition Failed\).*\/v1\/organization-settings\/?\)$/u;
+const REFUSED_UPLOAD =
+  /status of 412 \(Precondition Failed\).*\/v1\/uploads\/[^/]+\/[^/]+\/finalize\/?\)$/u;
+
+/**
+ * An upload that ends makes the page read the matter's lists again. The server
+ * refuses these reads too while another organization is open; the page reads
+ * everything anew once its own is open again.
+ */
+const refusedListReads = ({ id }: TestWorkspace) =>
+  new RegExp(
+    String.raw`status of 412 \(Precondition Failed\).*/v1/(?:entities/${id}/(?:filesystem-tree|folders|files)|workspaces/${id}/activity)/?\)$`,
+    "u",
+  );
 
 const instructionsOf = async (api: APIRequestContext) =>
   (
@@ -165,7 +182,7 @@ test(
   "a form keeps its text and its organization while another tab switches",
   { tag: CORE_WORKFLOW.twoTabs },
   async ({ browserErrors, organizations, page }) => {
-    browserErrors.expectCaptured(/status of 412/u);
+    browserErrors.expectCaptured(REFUSED_SETTINGS);
     await typeWhileAnotherTabSwitches({ page, organizations });
   },
 );
@@ -179,7 +196,7 @@ test.describe("on a phone", () => {
     "a form keeps its text and its organization while another tab switches",
     { tag: CORE_WORKFLOW.twoTabsPhone },
     async ({ browserErrors, organizations, page }) => {
-      browserErrors.expectCaptured(/status of 412/u);
+      browserErrors.expectCaptured(REFUSED_SETTINGS);
       await typeWhileAnotherTabSwitches({ page, organizations });
     },
   );
@@ -279,8 +296,9 @@ test(
     page,
     request,
   }) => {
-    browserErrors.expectCaptured(/status of 412/u);
+    browserErrors.expectCaptured(REFUSED_UPLOAD);
     const matter = await createTestWorkspace(request, "upload-elsewhere");
+    browserErrors.expectCaptured(refusedListReads(matter));
     const upload = await holdUpload(page);
     await startUpload(page, matter);
     await upload.started;

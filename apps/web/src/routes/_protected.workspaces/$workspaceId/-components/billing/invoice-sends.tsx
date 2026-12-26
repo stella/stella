@@ -75,11 +75,11 @@ type InvoiceSend = InvoiceSends["items"][number];
 type LinkStatus = InvoiceSend["linkStatus"];
 
 const LINK_STATUS_STYLES = {
-  active: "bg-[var(--option-emerald-bg)] text-[var(--option-emerald-fg)]",
+  active: "bg-success/12 text-success-foreground",
   expired: "bg-muted text-muted-foreground",
   pending: "bg-muted text-muted-foreground",
   revoked: "bg-muted text-muted-foreground",
-  failed: "bg-[var(--option-red-bg)] text-[var(--option-red-fg)]",
+  failed: "bg-destructive/12 text-destructive-foreground",
 } as const satisfies Record<LinkStatus, string>;
 
 type InvoiceRef = { workspaceId: string; invoiceId: string };
@@ -175,8 +175,11 @@ export const SendInvoiceForm = ({
           body,
           operation,
           request,
-          send: async (invoiceSend) =>
-            await createSend({ ...invoiceSend, requestId }),
+          send: async (invoiceSend, { headers }) =>
+            await createSend({
+              ...invoiceSend,
+              requestId: headers["Idempotency-Key"],
+            }),
         }),
       catch: (cause: unknown): unknown => cause,
     });
@@ -537,7 +540,7 @@ const InvoiceSendSummary = ({ send }: { send: InvoiceSend }) => {
         </span>
       </div>
       {send.failedRecipients.length > 0 && send.linkStatus !== "failed" ? (
-        <p className="text-xs text-[var(--option-red-fg)]" dir="ltr">
+        <p className="text-destructive-foreground text-xs" dir="ltr">
           {t("notDelivered", {
             addresses: send.failedRecipients.join(", "),
           })}

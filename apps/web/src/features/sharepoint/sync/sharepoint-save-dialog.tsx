@@ -3,7 +3,10 @@ import { type ReactNode, useState } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { SHAREPOINT_LINK_DESTINATION } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_LINK_DESTINATION,
+  SHAREPOINT_WRITE_RUN_OUTCOME,
+} from "@stll/api-contract/sharepoint";
 import {
   checkSharepointFileName,
   SHAREPOINT_FILE_NAME_FORBIDDEN_CHARACTERS,
@@ -69,34 +72,79 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import {
   SHAREPOINT_FILE_NAME_PROBLEM_KEY,
   sharepointNameRefusalKey,
 } from "./sharepoint-save.logic";
+import {
+  SHAREPOINT_WRITE_WAIT,
+  waitForSharepointWriteRun,
+} from "./sharepoint-write-run";
+import {
+  useSharepointWriteWait,
+  useUnconfirmedWriteNotice,
+} from "./use-sharepoint-write-wait";
 
 type CreateLinkBody = Parameters<
   ReturnType<ReturnType<typeof api.sharepoint.links>>["post"]
 >[0];
 
+/** The matter's saves without a confirmed start; they outlive the dialog. */
+export const useSharepointSaveSubmit = (workspaceId: string) =>
+  useIdempotentSubmit(["sharepoint-save", workspaceId]);
+
+type PostSharepointLinkOptions = {
+  workspaceId: string;
+  entityId: string;
+  body: CreateLinkBody;
+  submit: ReturnType<typeof useIdempotentSubmit>;
+  stillWaiting: () => boolean;
+};
+
 /**
  * Saves a document's current version as a new SharePoint or OneDrive file
- * and links the document to it, kept up to date by the caller.
+ * and links the document to it, kept up to date by the caller. Answers what
+ * is known of the save; `ended` means the file exists. The same save sent
+ * again before its start was confirmed finds the run the first one started.
  */
 export const postSharepointLink = async ({
   workspaceId,
   entityId,
   body,
-}: SharepointDocumentRef & { body: CreateLinkBody }) =>
-  await invokeCapability("sharepoint.links.create", async (request) =>
-    unwrapApiResponse(
-      await api.sharepoint
-        .links({ workspaceId })({ entityId })
-        .post(body, request),
-    ),
+  submit,
+  stillWaiting,
+}: PostSharepointLinkOptions) => {
+  const started = await submit.run({
+    operation: `sharepoint-save:${workspaceId}:${entityId}`,
+    body,
+    send: async (submitted, replay) =>
+      await invokeCapability("sharepoint.links.create", async (capability) =>
+        unwrapApiResponse(
+          await api.sharepoint
+            .links({ workspaceId })({ entityId })
+            .post(submitted, {
+              ...capability,
+              headers: {
+                "Idempotency-Key": replay.headers["Idempotency-Key"],
+                ...capability.headers,
+              },
+            }),
+        ),
+      ),
+  });
+  const write = readQueryResult(
+    await waitForSharepointWriteRun({ workspaceId, started, stillWaiting }),
   );
+  return write.type === SHAREPOINT_WRITE_WAIT.ended &&
+    write.outcome !== SHAREPOINT_WRITE_RUN_OUTCOME.created
+    ? SHAREPOINT_WRITE_WAIT.unconfirmed
+    : write.type;
+};
 
 type FolderLocation = Extract<SharepointPickerLocation, { type: "folder" }>;
 
@@ -131,6 +179,9 @@ export const SharepointSaveDialog = ({
 }: SharepointSaveDialogProps) => {
   const t = useTranslations();
   const analytics = useAnalytics();
+  const startWait = useSharepointWriteWait();
+  const submit = useSharepointSaveSubmit(workspaceId);
+  const notifyUnconfirmed = useUnconfirmedWriteNotice();
   const [refusedName, setRefusedName] = useState<RefusedName | null>(null);
   const [accessWarning, setAccessWarning] = useState<AccessWarningState>({
     type: "closed",
@@ -145,6 +196,8 @@ export const SharepointSaveDialog = ({
     }: SaveVariables) =>
       await postSharepointLink({
         ...document,
+        submit,
+        stillWaiting: startWait(),
         body: {
           destination: {
             type: SHAREPOINT_LINK_DESTINATION.folder,
@@ -154,12 +207,27 @@ export const SharepointSaveDialog = ({
           ...(confirmAccessWarning ? { confirmAccessWarning: true } : {}),
         },
       }),
-    onSuccess: () => {
-      stellaToast.add({
-        type: "success",
-        title: t("sharepoint.save.saved"),
-      });
-      onOpenChange(false);
+    onSuccess: (known) => {
+      switch (known) {
+        case SHAREPOINT_WRITE_WAIT.ended:
+          stellaToast.add({
+            type: "success",
+            title: t("sharepoint.save.saved"),
+          });
+          onOpenChange(false);
+          return;
+        // The file may exist: the dialog closes rather than offer to save it
+        // again.
+        case SHAREPOINT_WRITE_WAIT.unconfirmed:
+          notifyUnconfirmed();
+          onOpenChange(false);
+          return;
+        case SHAREPOINT_WRITE_WAIT.left:
+          return;
+        default:
+          known satisfies never;
+          panic("Unhandled SharePoint save outcome");
+      }
     },
     onError: (error, { folder, fileName: name, confirmAccessWarning }) => {
       // The organization asks who will read the file: nothing was saved,

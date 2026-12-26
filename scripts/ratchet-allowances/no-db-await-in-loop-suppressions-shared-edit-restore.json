@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/entities/versions/restore.ts",
+  "delta": 1,
+  "reason": "A restore moves each saved shared edit of the document onto the new version. Every move is its own guarded transition with its own audit event, and a document has at most one shared edit per column."
+}

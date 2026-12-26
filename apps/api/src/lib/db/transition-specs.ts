@@ -42,6 +42,7 @@ import {
   sharepointFileLinks,
   sharepointPushAttempts,
   sharepointSyncConflicts,
+  sharepointWriteRuns,
   syntheticSessionControl,
   timeEntries,
   workObligations,
@@ -168,6 +169,20 @@ const SHAREPOINT_SYNC_CONFLICT_TRANSITIONS = defineTransitions(
   sharepointSyncConflicts,
   { open: ["resolved"], resolved: [] },
   { terminal: ["resolved"] },
+);
+
+// One background write to SharePoint. It is claimed once and never sent again:
+// a run whose worker stopped without an answer ends as unknown.
+const SHAREPOINT_WRITE_RUN_TRANSITIONS = defineTransitions(
+  sharepointWriteRuns,
+  {
+    queued: ["running", "refused"],
+    running: ["completed", "refused", "unknown"],
+    completed: [],
+    refused: [],
+    unknown: [],
+  },
+  { terminal: ["completed", "refused", "unknown"] },
 );
 
 // Each table chooses an ownership category explicitly; new status tables must
@@ -952,6 +967,7 @@ export const TRANSITIONS = {
   sharepointFileLinks: SHAREPOINT_FILE_LINK_TRANSITIONS,
   sharepointPushAttempts: SHAREPOINT_PUSH_ATTEMPT_TRANSITIONS,
   sharepointSyncConflicts: SHAREPOINT_SYNC_CONFLICT_TRANSITIONS,
+  sharepointWriteRuns: SHAREPOINT_WRITE_RUN_TRANSITIONS,
   sharepointOAuthState: { unmanaged: UNMANAGED_REASONS.antiForgery },
   signals: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   skillBlindTests: SKILL_BLIND_TEST_TRANSITIONS,

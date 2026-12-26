@@ -56,6 +56,8 @@ import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useChatAnonymized } from "@/lib/chat-anonymized-store";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
+import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
+import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 
 type ChatModelSelectorProps = {
@@ -83,8 +85,8 @@ type TriggerView =
  * The composer bar's two choices, from the composer's one choice owner:
  * where the chat runs (the cloud or the member's computer, with its coding
  * agent) and which model it uses there. A composer whose turns can run only
- * in the cloud, or a member who may not run turns on a computer, sees the
- * model chip alone.
+ * in the cloud says so without a choice; a member who may not run turns on a
+ * computer sees the model chip alone.
  */
 /**
  * A status-row chip keeps its width and its glyph's size in a narrow row (its
@@ -170,9 +172,18 @@ const CloudOnlyPlace = ({
   activeOrganizationId: string;
 }) => {
   const t = useTranslations();
+  // This chat runs on no computer, so the member's computers are read only
+  // for one who may use them.
+  const mayRunOnComputer = useCallerFeatureEnabled(CALLER_FEATURE.localAgents);
   const runnersView = queryView(
-    useQuery(localRunnersOptions(activeOrganizationId)),
+    useQuery({
+      ...localRunnersOptions(activeOrganizationId),
+      enabled: mayRunOnComputer,
+    }),
   );
+  if (!mayRunOnComputer) {
+    return null;
+  }
   // A failed read proves nothing about the member's computers, and where this
   // chat runs is certain either way.
   if (

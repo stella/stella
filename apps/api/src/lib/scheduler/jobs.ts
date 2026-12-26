@@ -106,6 +106,7 @@ import { MEMORY_CURATOR_TASK } from "@/api/lib/scheduler/tasks/memory-curator";
 import { MEMORY_EXTRACTOR_TASK } from "@/api/lib/scheduler/tasks/memory-extractor";
 import { RECORD_MISSING_ORGANIZATION_ACCESS_STATES_TASK } from "@/api/lib/scheduler/tasks/organization-access-state-reconcile";
 import { RECONCILE_ORGANIZATION_FILE_RESERVATIONS_TASK } from "@/api/lib/scheduler/tasks/organization-file-reservation-reconcile";
+import { RUN_OWED_WORK_TASK } from "@/api/lib/scheduler/tasks/owed-work";
 import { REFRESH_REFERENCE_RATES_TASK } from "@/api/lib/scheduler/tasks/reference-rates-refresh";
 import { SWEEP_REGISTRATIONS_TASK } from "@/api/lib/scheduler/tasks/registration-retention";
 import { RECONCILE_REPORT_EXPORTS_TASK } from "@/api/lib/scheduler/tasks/report-export-reconcile";
@@ -122,6 +123,7 @@ import {
   SHAREPOINT_SYNC_POLL,
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import { RECONCILE_SHAREPOINT_WRITE_RUNS_TASK } from "@/api/lib/scheduler/tasks/sharepoint-write-run-reconcile";
 import { RECONCILE_SKILL_BLIND_TESTS_TASK } from "@/api/lib/scheduler/tasks/skill-blind-test-reconcile";
 import { SWEEP_SKILL_BLIND_TESTS_TASK } from "@/api/lib/scheduler/tasks/skill-blind-test-retention";
 import { SKILL_LAW_WATCH_TASK } from "@/api/lib/scheduler/tasks/skill-law-watch";
@@ -888,6 +890,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     reads: "unmeasured",
   },
   {
+    description: "Do the work committed writes still owe",
+    id: "owedWork.run.minute",
+    mode: "recurring",
+    payloadUpdate: "preserve",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: RUN_OWED_WORK_TASK,
+    reads: { budget: "scheduled.owedWork.run" },
+  },
+  {
     description: "End chat turns whose owner stopped renewing its lease",
     id: "chat.reapOwnerlessTurns.minute",
     mode: "recurring",
@@ -1220,6 +1231,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     },
     task: SHAREPOINT_SYNC_POLL_TASK,
     reads: { budget: "scheduled.sharepoint.syncPoll" },
+  },
+  {
+    description:
+      "Close writes to SharePoint that lost their worker, re-drive the ones no queued job owns anymore, and delete ended ones past their retention",
+    id: "sharepoint.reconcileWriteRuns.fiveMinute",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
+    task: RECONCILE_SHAREPOINT_WRITE_RUNS_TASK,
+    reads: { budget: "scheduled.sharepoint.reconcileWriteRuns" },
   },
   {
     description:

@@ -1,5 +1,11 @@
 # @stll/auth-model
 
+## 0.14.2
+
+### Patch Changes
+
+- [#12720](https://github.com/stella/stella/pull/12720) [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Publish declarations that import only declared dependencies.
+
 ## 0.14.1
 
 ### Patch Changes

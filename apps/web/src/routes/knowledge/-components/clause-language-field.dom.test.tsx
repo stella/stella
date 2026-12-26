@@ -95,7 +95,7 @@ describe("clause language field", () => {
       expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length),
     );
     expect(optionTexts(ui).some((text) => text.startsWith("Afar"))).toBe(false);
-    await clickOption(ui, (text) => text === "Czechcs");
+    await clickOption(ui, (text) => text === "CzechCS");
 
     expect(saves).toEqual(["cs"]);
 
@@ -111,9 +111,9 @@ describe("clause language field", () => {
   test("finds a language by its own name or its code", async () => {
     const { input, ui } = renderField(null);
     await type(input, "Deutsch");
-    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["Germande"]));
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["GermanDE"]));
     await type(input, "cs");
-    await testing.waitFor(() => expect(optionTexts(ui)).toContain("Czechcs"));
+    await testing.waitFor(() => expect(optionTexts(ui)).toContain("CzechCS"));
   });
 
   test("re-picking a legacy free-text value keeps it rather than clearing it", async () => {
@@ -123,7 +123,7 @@ describe("clause language field", () => {
     await testing.waitFor(() =>
       expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
     );
-    // The legacy row carries the stored text as its code.
+    // The legacy row carries the stored text as its code, as it was typed.
     await clickOption(ui, (text) => text.endsWith("Italian"));
 
     // A fallback to `null` would ask to save an empty language here.
@@ -137,12 +137,12 @@ describe("clause language field", () => {
     await testing.waitFor(() =>
       expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
     );
-    await clickOption(ui, (text) => text === "Czechcs");
+    await clickOption(ui, (text) => text === "CzechCS");
     expect(saves).toEqual(["cs"]);
 
     await openList(input);
-    await testing.waitFor(() => expect(optionTexts(ui)).toContain("Dutchnl"));
-    await clickOption(ui, (text) => text === "Dutchnl");
+    await testing.waitFor(() => expect(optionTexts(ui)).toContain("DutchNL"));
+    await clickOption(ui, (text) => text === "DutchNL");
     expect(saves).toEqual(["cs", "nl"]);
     expect(input.value).toBe("Dutch");
   });

@@ -23,6 +23,7 @@ import {
   isEntityCopyStored,
   remapFileIds,
   rollbackS3Copies,
+  selectTransferableEntries,
   snapshotOfCurrentVersion,
   validateMoveSourceReadLimits,
 } from "@/api/handlers/entities/copy-utils";
@@ -557,6 +558,12 @@ const copyToWorkspaceHandler = async function* ({
 
     sourceEntities = subtree;
   }
+
+  sourceEntities = yield* selectTransferableEntries({
+    sourceEntities,
+    sourceEntityId,
+    transfer,
+  });
 
   if (
     targetEntityId !== undefined &&

@@ -39,7 +39,8 @@ import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-path
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
-const SUGGEST_TIMEOUT_MS = 45_000;
+/** How long the model has for one document's fields. */
+export const SUGGEST_TIMEOUT_MS = 45_000;
 
 // strictObject + nullable (not object/optional): OpenAI's strict structured
 // output rejects schema objects without `additionalProperties: false` and any
@@ -121,6 +122,7 @@ export type TemplateFieldSuggestions = {
 
 export const suggestTemplateFields = async ({
   completion,
+  deadlineMs,
   documentText,
   instructions,
   orgAIConfig,
@@ -132,6 +134,7 @@ export const suggestTemplateFields = async ({
   generateObjectForTask,
 }: {
   completion: ReturnType<TemplateFieldsCompletionDeps>;
+  deadlineMs: number;
   documentText: string;
   instructions?: string | undefined;
   orgAIConfig: OrgAIConfig | null;
@@ -171,7 +174,7 @@ export const suggestTemplateFields = async ({
       system: SYSTEM_PROMPT,
       prompt: buildPrompt(documentText, instructions),
       outputSchema: fieldSuggestionsSchema,
-      deadlineMs: SUGGEST_TIMEOUT_MS,
+      deadlineMs,
       serviceTier: "standard",
     },
     {

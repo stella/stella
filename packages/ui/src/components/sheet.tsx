@@ -5,16 +5,19 @@ import type * as React from "react";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 
 import { XIcon } from "../icons";
+import {
+  dialogViewportRef,
+  NOTICE_ROOM_CORNER_CLASS_NAME,
+  NOTICE_ROOM_TOP_EDGE_CLASS_NAME,
+} from "../lib/notice-room";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
 import {
   DIALOG_MOTION,
   MODAL_BACKDROP_CLASS_NAME,
 } from "../lib/overlay-motion-dialog";
-import { requireDialogName } from "../lib/require-dialog-name";
 import {
   SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
   SAFE_AREA_INLINE_CLASS_NAME,
-  SAFE_AREA_TOP_EDGE_CLASS_NAME,
 } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -75,13 +78,15 @@ const SheetViewport = ({
 }) => (
   <SheetPrimitive.Viewport
     className={cn(
-      "fixed inset-0",
+      "fixed inset-0 pt-[var(--stella-notice-room,0px)]",
       OVERLAY_LAYER_CLASS_NAMES.default,
-      side === "block-end" && "grid grid-rows-[1fr_auto] pt-12",
+      side === "block-end" &&
+        "grid grid-rows-[1fr_auto] pt-[max(--spacing(12),var(--stella-notice-room,0px))]",
       side === "block-start" && "grid grid-rows-[auto_1fr] pb-12",
       side === "inline-start" && "flex justify-start",
       side === "inline-end" && "flex justify-end",
-      variant === "inset" && "sm:p-4",
+      variant === "inset" &&
+        "sm:p-4 sm:pt-[max(--spacing(4),var(--stella-notice-room,0px))]",
     )}
     data-slot="sheet-viewport"
     {...props}
@@ -108,7 +113,7 @@ const SheetPopup = ({
   }) => (
   <SheetPortal>
     <SheetBackdrop />
-    <SheetViewport ref={requireDialogName} side={side} variant={variant}>
+    <SheetViewport ref={dialogViewportRef} side={side} variant={variant}>
       <SheetPrimitive.Popup
         className={cn(
           "bg-popover text-popover-foreground relative flex max-h-full min-h-0 w-full min-w-0 flex-col shadow-lg/5 transition-[opacity,translate] duration-200 ease-out will-change-transform not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0 max-sm:before:hidden dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
@@ -125,17 +130,17 @@ const SheetPopup = ({
           ],
           side === "block-start" && [
             "border-b",
-            SAFE_AREA_TOP_EDGE_CLASS_NAME,
+            NOTICE_ROOM_TOP_EDGE_CLASS_NAME,
             SAFE_AREA_INLINE_CLASS_NAME,
           ],
           side === "inline-start" && [
             "w-[calc(100%-(--spacing(12)))] max-w-md border-e ps-(--safe-area-inline-start) [&.w-full.max-w-none]:pe-(--safe-area-inline-end)",
-            SAFE_AREA_TOP_EDGE_CLASS_NAME,
+            NOTICE_ROOM_TOP_EDGE_CLASS_NAME,
             SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
           ],
           side === "inline-end" && [
             "w-[calc(100%-(--spacing(12)))] max-w-md border-s pe-(--safe-area-inline-end) [&.w-full.max-w-none]:ps-(--safe-area-inline-start)",
-            SAFE_AREA_TOP_EDGE_CLASS_NAME,
+            NOTICE_ROOM_TOP_EDGE_CLASS_NAME,
             SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
           ],
           variant === "inset" &&
@@ -152,8 +157,7 @@ const SheetPopup = ({
             className={cn(
               "absolute end-[calc(--spacing(2)+var(--safe-area-inline-end))] top-2",
               // Beside the status bar when the popup reaches the top edge.
-              side !== "block-end" &&
-                "top-[calc(--spacing(2)+var(--safe-area-top))]",
+              side !== "block-end" && NOTICE_ROOM_CORNER_CLASS_NAME,
             )}
             render={<Button size="icon" variant="ghost" />}
           >

@@ -80,6 +80,10 @@ export const writeDocxSuggestionsCache = async ({
   if (cancelledFetch) {
     await queryClient.cancelQueries({ queryKey, exact: true });
   }
+  // Read before the write, which marks the list as up to date.
+  const isReadDue =
+    cancelledFetch ||
+    queryClient.getQueryState(queryKey)?.isInvalidated === true;
   queryClient.setQueryData(queryKey, (current) => {
     if (current === undefined) {
       return current;
@@ -108,11 +112,12 @@ export const writeDocxSuggestionsCache = async ({
       }
     }
   });
-  if (cancelledFetch && queryClient.getQueryData(queryKey) === undefined) {
-    // The cancelled fetch was the list's first, so no data was updated.
-    // Mounted readers fetch again, now after this write.
+  if (isReadDue) {
+    // The write knows only its own rows. A cancelled fetch, or one that was
+    // still due, would have brought the others: mounted readers fetch now,
+    // after this write, and the next reader does otherwise.
     detached(
-      queryClient.refetchQueries({ queryKey, exact: true, type: "active" }),
+      queryClient.invalidateQueries({ queryKey, exact: true }),
       "docx-suggestion-cache.refetch-after-cancel",
     );
   }

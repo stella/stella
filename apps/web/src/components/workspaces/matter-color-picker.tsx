@@ -37,13 +37,11 @@ type MatterColorPickerContentProps = {
 const MatterColorPickerContent = ({
   matter,
 }: MatterColorPickerContentProps) => {
-  const { labels, presets, selectColor } = useMatterColorPicker(matter);
+  const { presets, selectColor } = useMatterColorPicker(matter);
 
   return (
     <ColorPickerContent
       columns={9}
-      defaultExpanded={false}
-      labels={labels}
       onSelect={selectColor}
       presets={presets}
       value={getMatterPickerColor(matter.id, matter.color)}
@@ -93,12 +91,10 @@ const WritableMatterColorPicker = ({
   label,
   matter,
 }: MatterColorPickerProps) => {
-  const { labels, presets, selectColor } = useMatterColorPicker(matter);
+  const { presets, selectColor } = useMatterColorPicker(matter);
 
   return (
     <ColorPicker
-      defaultExpanded={false}
-      labels={labels}
       onSelect={selectColor}
       presets={presets}
       trigger={
@@ -212,11 +208,10 @@ const WritableMatterColorContextPicker = ({
 };
 
 const useMatterColorPicker = (matter: MatterColorIdentity) => {
-  const { labels, presets } = useColorPickerText();
+  const { presets } = useColorPickerText();
   const updateWorkspace = useUpdateWorkspace();
 
   return {
-    labels,
     presets,
     selectColor: (color: string) => {
       updateWorkspace.mutate({

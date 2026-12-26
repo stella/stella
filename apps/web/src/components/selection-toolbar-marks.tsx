@@ -42,7 +42,7 @@ const markColorLabelKey = (color: ReaderAnnotationColor) => {
       return "common.colorPicker.colors.yellow" as const;
     }
     case "green": {
-      return "common.colorPicker.colors.green" as const;
+      return "common.colorPicker.colors.teal" as const;
     }
     case "sky": {
       return "common.colorPicker.colors.blue" as const;
@@ -51,7 +51,7 @@ const markColorLabelKey = (color: ReaderAnnotationColor) => {
       return "common.colorPicker.colors.violet" as const;
     }
     case "red": {
-      return "common.colorPicker.colors.red" as const;
+      return "common.colorPicker.colors.fuchsia" as const;
     }
     default: {
       color satisfies never;

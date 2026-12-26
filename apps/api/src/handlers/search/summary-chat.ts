@@ -12,6 +12,7 @@ import {
 } from "@/api/handlers/search/ai";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { readChatLastRunOn } from "@/api/lib/chat/last-run-on";
 import { readNewChatStart } from "@/api/lib/chat/new-chat-start";
 
 type SearchSummaryChatDeps = Pick<
@@ -51,19 +52,22 @@ export const createSearchSummaryChatEndpoint = ({
       const settings = yield* Result.await(
         Result.tryPromise(async () => await getOrgAISettings()),
       );
-      const start = yield* Result.await(
-        readNewChatStart({
-          safeDb,
-          owner: {
-            organizationId: session.activeOrganizationId,
-            userId: user.id,
-          },
-          settings,
-          featureAccessSnapshot,
-          placeChoice: CHAT_PLACE_CHOICE.offered,
-          ...(placeDeps === undefined ? {} : { placeDeps }),
-        }),
+      const owner = {
+        organizationId: session.activeOrganizationId,
+        userId: user.id,
+      };
+      const lastRunOn = yield* Result.await(
+        safeDb(async (tx) => await readChatLastRunOn(tx, owner)),
       );
+      const start = await readNewChatStart({
+        safeDb,
+        owner,
+        lastRunOn,
+        settings,
+        featureAccessSnapshot,
+        placeChoice: CHAT_PLACE_CHOICE.offered,
+        ...(placeDeps === undefined ? {} : { placeDeps }),
+      });
       // The chat stores its place at once and keeps its send mode.
       const runTarget = newChatStartTarget({
         anonymized: body.sendMode === CHAT_SEND_MODE.anonymized,

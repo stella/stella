@@ -252,6 +252,7 @@
     "showVersionList": "Rodyti versijų istoriją",
     "uploadDate": "Įkėlimo data",
     "uploadNewVersion": "Įkelti naują versiją",
+    "uploadedAs": "Įkelta pavadinimu {name}",
     "uploadedBy": "Įkėlė",
     "versionHistory": "Versijų istorija",
     "viewVersionHistory": "Rodyti informaciją ir istoriją",
@@ -343,7 +344,6 @@
         "assignedOnly": "Ją gali atidaryti tik prie šios bylos priskirti žmonės."
       },
       "description": "Visi, kurie gali atidaryti šią bylą, galės skaityti čia esančius failus, net ir tie, kuriems SharePoint neleidžia jų atidaryti.",
-      "more": "ir dar {count, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
       "readers": "Be jūsų:",
       "title": "Kas galės skaityti šiuos failus?"
     },
@@ -562,6 +562,7 @@
     "hardDeadlineOverdue": "Galutinis terminas praleistas",
     "linkEntity": "Susieti elementą",
     "linkedEntities": "Susieti elementai",
+    "markDone": "Pažymėti kaip atliktą",
     "myTasksTitle": "Mano užduotys",
     "myWorkTitle": "Mano darbai",
     "newDeadline": "Naujas terminas",
@@ -688,7 +689,9 @@
       "operation": "Veiksmas",
       "rootFolder": "(Šakninis aplankas)",
       "sourceChanged": "Perkeliant elementas buvo pakeistas. Bandykite dar kartą.",
+      "sourceFolderHoldsListItems": "Šiame aplanke yra sąrašui priklausančių elementų. Išimkite juos iš aplanko ir perkelkite jį dar kartą.",
       "sourceInUse": "Elementas šiuo metu naudojamas. Užbaikite apdorojimą, redagavimą, bendradarbiavimą ar pasirašymą ir bandykite dar kartą.",
+      "sourceListItem": "Šis elementas priklauso sąrašui, todėl jo negalima kopijuoti ar perkelti. Sukurkite jį tame sąraše, kuriame jo reikia.",
       "sourceReferenced": "Šis elementas susietas su laiko įrašais arba išlaidomis, todėl jo negalima perkelti.",
       "sourceVersionLimit": "Šis elementas turi per daug versijų arba laukų reikšmių, todėl jo negalima perkelti.",
       "targetFolder": "Paskirties aplankas (neprivaloma)",
@@ -1100,6 +1103,7 @@
         "title": "Ką norite stebėti?"
       }
     },
+    "matterActions": "Bylos veiksmai",
     "matterInfo": "Bylos informacija",
     "mattersCount": "{count, plural, one {# byla} few {# bylos} many {# bylos} other {# bylų}}",
     "members": {
@@ -1108,6 +1112,7 @@
       "addingMember": "Pridedamas narys…",
       "alreadyOnMatter": "Jau yra šioje byloje",
       "noMembersFound": "Narių nerasta",
+      "noOneLeftToAdd": "Jūsų organizacijoje nėra nieko kito, ką būtų galima pridėti.",
       "removeMemberConfirm": "Pašalinti šį narį iš bylos?",
       "selectMemberToAdd": "Pasirinkite narį, kurį norite pridėti."
     },
@@ -1175,9 +1180,7 @@
           "team": "Komanda"
         },
         "list": {
-          "actor": "Atlikėjas",
-          "dateTime": "Data ir laikas",
-          "provenance": "Kilmė"
+          "actor": "Atlikėjas"
         },
         "loading": "Įkeliama…",
         "provenance": {
@@ -1231,13 +1234,12 @@
       "askAboutMatter": "Klausti apie bylą",
       "matterDetails": "Bylos detalės",
       "membersCount": "{count, plural, one {# narys} few {# nariai} other {# narių} many {# narių}}",
-      "nextDeadline": "Kitas terminas",
+      "noRecentDocuments": "Pastaruoju metu nepasikeitė nė vienas dokumentas",
       "noUpcomingTasks": "Nėra artėjančių užduočių",
-      "openTasks": "Atvira agenda",
       "recentActivity": "Naujausia veikla",
+      "runningWorkflows": "{count, plural, one {# vykdoma darbo eiga} few {# vykdomos darbo eigos} many {# vykdomos darbo eigos} other {# vykdomų darbo eigų}}",
       "timeAndTeam": "Laikas ir komanda",
       "timeThisWeek": "Laikas šią savaitę",
-      "totalDocuments": "Iš viso dokumentų",
       "totalItems": "Elementai",
       "totalThisWeek": "Viso šią savaitę",
       "upcomingTasks": "Būsima agenda"

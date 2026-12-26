@@ -12,7 +12,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import type { PersistedDecisionAnalysis } from "@stll/legal-ast/analysis";
+import type {
+  DecisionAnalysis,
+  PersistedDecisionAnalysis,
+} from "@stll/legal-ast/analysis";
 import { parsePersistedDecisionAnalysis } from "@stll/legal-ast/analysis";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -66,6 +69,17 @@ const submission = {
   contentHash: CONTENT_HASH as string | null,
   model: "some-provider/some-model",
   ...OUTPUT,
+};
+
+const finishedAnalysis: DecisionAnalysis = {
+  version: 4,
+  generatedAt: NOW.toISOString(),
+  model: "some-provider/some-model",
+  inputFingerprint: FINGERPRINT,
+  tree: [],
+  holding: { language: "cs", spans: OUTPUT.holding },
+  abstract: { language: "cs", spans: OUTPUT.abstract },
+  topics: OUTPUT.topics,
 };
 
 describe("storing an analysis against the decision row", () => {
@@ -144,6 +158,12 @@ describe("storing an analysis against the decision row", () => {
     };
   };
 
+  const closeRow = async (decisionId: SafeId<"caseLawDecision">) =>
+    await db
+      .update(caseLawDecisions)
+      .set({ contentHash: null, redactedAt: NOW })
+      .where(eq(caseLawDecisions.id, decisionId));
+
   const save = async (decisionId: SafeId<"caseLawDecision">) =>
     await applyAnalysisUpdate({
       decision: await subjectFor(decisionId),
@@ -221,5 +241,63 @@ describe("storing an analysis against the decision row", () => {
 
     expect(outcome.kind).toBe("claim-lost");
     expect(await storedFor(decisionId)).toEqual(other);
+  });
+
+  test("a row that closed between the read and the claim takes no claim", async () => {
+    const decisionId = await insertDecision(null);
+    const decision = await subjectFor(decisionId);
+    await closeRow(decisionId);
+
+    const outcome = await applyAnalysisUpdate({
+      decision,
+      anchorIds: ANCHOR_IDS,
+      decisionId,
+      input,
+      now: NOW,
+      store: createDbAnalysisStore(db),
+      submission,
+    });
+
+    expect(outcome.kind).toBe("claim-lost");
+    expect(await storedFor(decisionId)).toBeNull();
+  });
+
+  test("a run whose row closed after its claim writes nothing more", async () => {
+    const sentinel = analysisSentinel(FINGERPRINT, NOW);
+    const decisionId = await insertDecision(sentinel);
+    const store = createDbAnalysisStore(db);
+    expect(
+      await store.savePartial({ decisionId, sentinel, partialTree: [] }),
+    ).toBe(true);
+    // The sentinel stays on the row, so only the row's own mark refuses.
+    await closeRow(decisionId);
+
+    expect(
+      await store.savePartial({ decisionId, sentinel, partialTree: [] }),
+    ).toBe(false);
+    expect(
+      await store.save({
+        decisionId,
+        analysis: finishedAnalysis,
+        contentHash: null,
+        ownership: { type: "generation", sentinel },
+      }),
+    ).toBe(false);
+    expect(await storedFor(decisionId)).toEqual(sentinel);
+  });
+
+  test("a revision of a closed row writes nothing", async () => {
+    const decisionId = await insertDecision(finishedAnalysis);
+    await closeRow(decisionId);
+
+    expect(
+      await createDbAnalysisStore(db).save({
+        decisionId,
+        analysis: { ...finishedAnalysis, model: "another/model" },
+        contentHash: null,
+        ownership: { type: "revision", expected: finishedAnalysis },
+      }),
+    ).toBe(false);
+    expect(await storedFor(decisionId)).toEqual(finishedAnalysis);
   });
 });

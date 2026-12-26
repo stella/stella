@@ -581,6 +581,7 @@ const LINKED_WRITE_RUN_ERRORS = {
   "document-too-large": "apply_failed",
   "edit-session-open": "apply_failed",
   "entity-read-only": "apply_failed",
+  "unsaved-shared-edit": "apply_failed",
   "workspace-not-active": "apply_failed",
   [SHAREPOINT_REFUSAL_CODE.remoteChanged]: "document_changed",
   [SHAREPOINT_REFUSAL_CODE.linkChanged]: "document_changed",

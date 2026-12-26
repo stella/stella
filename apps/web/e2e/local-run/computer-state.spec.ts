@@ -339,7 +339,9 @@ test(
           });
         }),
     );
-    expect(await transcript(page).textContent()).toContain("Are you there?");
+    // Read once: the page must not have lost it even for a moment.
+    const drawnText = await transcript(page).textContent();
+    expect(drawnText).toContain("Are you there?");
   },
 );
 

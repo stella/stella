@@ -270,6 +270,10 @@ import {
   reconcileOrganizationFileReservations,
 } from "@/api/lib/scheduler/tasks/organization-file-reservation-reconcile";
 import {
+  RUN_OWED_WORK_TASK,
+  runOwedWorkTask,
+} from "@/api/lib/scheduler/tasks/owed-work";
+import {
   REFRESH_REFERENCE_RATES_TASK,
   refreshReferenceRatesTask,
 } from "@/api/lib/scheduler/tasks/reference-rates-refresh";
@@ -322,6 +326,10 @@ import {
   pollSharepointLinks,
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import {
+  RECONCILE_SHAREPOINT_WRITE_RUNS_TASK,
+  reconcileSharepointWriteRuns,
+} from "@/api/lib/scheduler/tasks/sharepoint-write-run-reconcile";
 import {
   RECONCILE_SKILL_BLIND_TESTS_TASK,
   reconcileSkillBlindTests,
@@ -459,6 +467,7 @@ const SCHEDULER_TASKS = {
   [MEMORY_CURATOR_TASK]: curateAiMemories,
   [MEMORY_EXTRACTOR_TASK]: extractMemoriesFromCompactions,
   [SHAREPOINT_SYNC_POLL_TASK]: pollSharepointLinks,
+  [RECONCILE_SHAREPOINT_WRITE_RUNS_TASK]: reconcileSharepointWriteRuns,
   [RECORD_MISSING_ORGANIZATION_ACCESS_STATES_TASK]:
     recordMissingOrganizationAccessStatesTask,
   [RECONCILE_ORGANIZATION_FILE_RESERVATIONS_TASK]:
@@ -468,6 +477,7 @@ const SCHEDULER_TASKS = {
   [CLEAN_TEMPLATE_DELETION_OBJECTS_TASK]: cleanTemplateDeletionObjects,
   [CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK]: cleanAgentSkillOriginalObjects,
   [REPAIR_FILE_DERIVATIVES_TASK]: repairFileDerivatives,
+  [RUN_OWED_WORK_TASK]: runOwedWorkTask,
   [RECONCILE_FLOW_RUN_ORPHANS_TASK]: reconcileFlowRunOrphans,
   [RECONCILE_FLOW_SCHEDULES_TASK]: reconcileFlowSchedules,
   [RECONCILE_SKILL_BLIND_TESTS_TASK]: reconcileSkillBlindTests,

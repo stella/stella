@@ -100,7 +100,7 @@ export const CaseLawReaderPreview = () => (
         }}
       >
         <span
-          className="text-[0.5rem] font-medium tracking-wider uppercase"
+          className="text-[0.5rem] font-medium"
           style={{ color: "var(--muted-foreground)" }}
         >
           Právní věta
@@ -112,7 +112,7 @@ export const CaseLawReaderPreview = () => (
           Důkazní břemeno o uskutečnění zdanitelného plnění tíží daňový subjekt.
         </p>
         <span
-          className="mt-1.5 block text-[0.5rem] font-medium tracking-wider uppercase"
+          className="mt-1.5 block text-[0.5rem] font-medium"
           style={{ color: "var(--muted-foreground)" }}
         >
           Abstrakt

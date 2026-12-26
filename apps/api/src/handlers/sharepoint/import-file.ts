@@ -67,7 +67,12 @@ import {
 } from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { oweUploadFlows } from "@/api/lib/flows/upload-flows-work";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import {
+  type RequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 /** What an import does with one drive item, given what the matter holds. */
@@ -381,6 +386,7 @@ const unchangedItem = async ({
 };
 
 type ImportFileOptions = {
+  budget: RequestBudget;
   graphAccess: Parameters<typeof getSharepointDriveItem>[0]["graphAccess"];
   ref: { driveId: string; itemId: string };
   target: ImportTarget;
@@ -466,7 +472,10 @@ const storeItem = async ({
             name,
             inspected,
             source,
-            afterCreate: async (tx, { entityId, entityVersionId }) => {
+            afterCreate: async (
+              tx,
+              { entityId, entityVersionId, fileName },
+            ) => {
               linkWrite.outcome = await recordLink(tx, {
                 entityId,
                 entityVersionId,
@@ -477,6 +486,12 @@ const storeItem = async ({
                 // The document writer reclaims the rolled-back document's bytes.
                 tx.rollback();
               }
+              await oweUploadFlows(tx, {
+                organizationId: target.organizationId,
+                entityId,
+                workspaceId: target.workspaceId,
+                fileName,
+              });
             },
           }),
         // The hook rolled the creation back: another document holds the item.
@@ -603,17 +618,29 @@ const storeItem = async ({
  * Imports one item. Lost access or Graph throttling is an error of its own:
  * the request ends there, and the caller regains access or waits and sends
  * the rest again. That converges, since items already copied at their current
- * content are no-ops.
+ * content are no-ops. A file the budget does not reach comes back deferred,
+ * before anything of it is stored.
  */
 export const importSharepointFile = async ({
+  budget,
   graphAccess,
   ref,
   target,
 }: ImportFileOptions): Promise<
   Result<SharepointImportResult, SharepointGraphError | SafeDbError>
 > => {
-  const item = await getSharepointDriveItem({ graphAccess, ...ref });
+  const deferred = { ...ref, status: "deferred" } as const;
+  /** A step the budget refused leaves the file for the next request. */
+  const unstored = (error: SafeDbError | RequestOutOfTimeError) =>
+    error instanceof RequestOutOfTimeError
+      ? Result.ok(deferred)
+      : Result.err(error);
+  const { signal } = budget;
+  const item = await getSharepointDriveItem({ graphAccess, ...ref, signal });
   if (Result.isError(item)) {
+    if (Result.isError(budget.remaining())) {
+      return Result.ok(deferred);
+    }
     return endsSharepointBatch(item.error)
       ? item
       : Result.ok(failed(ref, item.error));
@@ -661,16 +688,22 @@ export const importSharepointFile = async ({
     workspaceId: target.workspaceId,
     ...ref,
   };
-  const imported = await findImportedCopy({ lookup, target });
+  const imported = await budget.store(
+    async () => await findImportedCopy({ lookup, target }),
+  );
   if (Result.isError(imported)) {
-    return Result.err(imported.error);
+    return unstored(imported.error);
   }
   const bytes = await downloadSharepointFile({
     graphAccess,
     ...ref,
     maxBytes: FILE_SIZE_LIMIT_BYTES.document,
+    signal,
   });
   if (Result.isError(bytes)) {
+    if (Result.isError(budget.remaining())) {
+      return Result.ok(deferred);
+    }
     return endsSharepointBatch(bytes.error)
       ? bytes
       : Result.ok(failed(ref, bytes.error));
@@ -690,14 +723,20 @@ export const importSharepointFile = async ({
     contentHash,
   } satisfies SharepointSource;
   if (plan.type === "unchanged") {
-    return await unchangedItem({
-      ref,
-      target,
-      source,
-      remoteCtag: item.value.cTag,
-      entityId: plan.entityId,
-      name,
-    });
+    const unchanged = await budget.store(
+      async () =>
+        await unchangedItem({
+          ref,
+          target,
+          source,
+          remoteCtag: item.value.cTag,
+          entityId: plan.entityId,
+          name,
+        }),
+    );
+    return Result.isError(unchanged)
+      ? unstored(unchanged.error)
+      : Result.ok(unchanged.value);
   }
   const inspected = await inspectDriveItemBytes({
     surface: DRIVE_ITEM_SURFACE.import,
@@ -715,9 +754,11 @@ export const importSharepointFile = async ({
     source,
     remoteCtag: item.value.cTag,
   } satisfies Omit<StoreItemOptions, "plan">;
-  const stored = await storeItem({ ...store, plan });
+  const stored = await budget.store(
+    async () => await storeItem({ ...store, plan }),
+  );
   if (Result.isError(stored)) {
-    return Result.err(stored.error);
+    return unstored(stored.error);
   }
   if (stored.value !== ITEM_LINKED_CONCURRENTLY) {
     return Result.ok(stored.value);
@@ -725,16 +766,17 @@ export const importSharepointFile = async ({
   // Another import of the item committed its document between this import's
   // lookup and its write: converge on that document. A second race in a row
   // is reported as a failed store, which a resend converges.
-  const winner = await findLinkedCopy(lookup);
-  if (Result.isError(winner)) {
-    return Result.err(winner.error);
-  }
-  const retried = await storeItem({
-    ...store,
-    plan: planSharepointImport({ linked: winner.value, contentHash }),
+  const retried = await budget.store(async () => {
+    const winner = await findLinkedCopy(lookup);
+    return Result.isError(winner)
+      ? Result.err(winner.error)
+      : await storeItem({
+          ...store,
+          plan: planSharepointImport({ linked: winner.value, contentHash }),
+        });
   });
   if (Result.isError(retried)) {
-    return Result.err(retried.error);
+    return unstored(retried.error);
   }
   return Result.ok(
     retried.value === ITEM_LINKED_CONCURRENTLY

@@ -6,6 +6,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import arabic from "@/i18n/langs/ar.json";
 import messages from "@/i18n/langs/en.json";
 import type { RecoveryDraft } from "@/lib/workspaces/queries/entity-versions";
@@ -160,7 +161,7 @@ test.each(["clean", "hidden text"])(
       expect(toast).toHaveBeenCalled();
       expect(button.getAttribute("aria-busy")).not.toBe("true");
       expect(button.getAttribute("aria-disabled")).not.toBe("true");
-      expect(button.hasAttribute("disabled")).toBe(false);
+      expect(isDisabledControl(button)).toBe(false);
     });
     expect(downloads.clicks).toEqual([]);
     refused = false;

@@ -838,7 +838,7 @@ export const CleanedText = ({
     <div className="flex max-w-xl flex-col gap-3">
       {instructions.length > 0 ? (
         <div className="border-border flex flex-col gap-1 rounded-lg border border-dashed px-3 py-2.5">
-          <p className="text-muted-foreground text-2xs font-semibold tracking-wide uppercase">
+          <p className="text-muted-foreground text-2xs font-semibold">
             {t("instructionsTitle")}
           </p>
           {instructions.map((line) => (

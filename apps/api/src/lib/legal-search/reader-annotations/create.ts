@@ -5,13 +5,17 @@ import { and, eq } from "drizzle-orm";
 import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader-annotations";
 import { PDF_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import { legalReaderAnnotations } from "@/api/db/schema";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { authorizeOrganizationReplayWith } from "@/api/lib/idempotency/organization-replay-authorization";
 import { storedAnnotationMatchesRequest } from "@/api/lib/legal-search/reader-annotations/create.logic";
 import type { AnnotationReplayIdentity } from "@/api/lib/legal-search/reader-annotations/create.logic";
+import { announceAnnotationChange } from "@/api/lib/legal-search/reader-annotations/realtime";
 import {
   requireAnnotationColor,
   requireAnnotationStyle,
@@ -44,6 +48,54 @@ const REPLAY_COLUMNS = {
   targetType: legalReaderAnnotations.targetType,
   visibility: legalReaderAnnotations.visibility,
 } as const;
+
+const REQUEST_ID_USED_MESSAGE = "Annotation request ID was already used";
+
+type AnnotationRequestCaller = {
+  body: Pick<CreateAnnotationRequest, "requestId">;
+  scopedDb: ScopedDb;
+  session: { activeOrganizationId: SafeId<"organization"> };
+  user: { id: SafeId<"user"> };
+};
+
+/** A request ID is that of a new mark, or of one the caller made with it. */
+const requireOwnRequestId = async ({
+  body: { requestId },
+  scopedDb,
+  session,
+  user,
+}: AnnotationRequestCaller): Promise<Result<void, HandlerError>> => {
+  if (requestId === undefined) {
+    return Result.ok(undefined);
+  }
+  const [stored] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({
+          organizationId: legalReaderAnnotations.organizationId,
+          userId: legalReaderAnnotations.userId,
+        })
+        .from(legalReaderAnnotations)
+        .where(eq(legalReaderAnnotations.id, requestId))
+        .limit(1),
+  );
+  return stored === undefined ||
+    (stored.organizationId === session.activeOrganizationId &&
+      stored.userId === user.id)
+    ? Result.ok(undefined)
+    : Result.err(
+        new HandlerError({
+          status: 409,
+          code: "annotation_request_id_used",
+          message: REQUEST_ID_USED_MESSAGE,
+        }),
+      );
+};
+
+/** Runs before the receipt is looked up, for every create of a reader mark. */
+export const authorizeReaderAnnotationReplay = authorizeOrganizationReplayWith(
+  async (caller: AnnotationRequestCaller) => await requireOwnRequestId(caller),
+);
 
 const annotationVisibility = ({ visibility }: CreateAnnotationRequest) =>
   requireAnnotationVisibility(visibility ?? "private");
@@ -311,6 +363,10 @@ export const createReaderAnnotationHandler = async function* ({
       }
       const first = mutatedRows.at(0);
       if (first !== undefined) {
+        announceAnnotationChange({
+          visibilities: [visibility],
+          workspaceId: firstValue.workspaceId,
+        });
         const subject = annotationAuditSubject({
           annotationId: first.id,
           ...placementColumns(placement, firstValue.blockAnchorId),
@@ -340,10 +396,7 @@ export const createReaderAnnotationHandler = async function* ({
 
   if (mutation.status === "conflict") {
     return Result.err(
-      new HandlerError({
-        status: 409,
-        message: "Annotation request ID was already used",
-      }),
+      new HandlerError({ status: 409, message: REQUEST_ID_USED_MESSAGE }),
     );
   }
 

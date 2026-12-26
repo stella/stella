@@ -31,7 +31,7 @@ use super::harness::{
   RunSink, ServedAccount,
 };
 use super::journal::{
-  Change, Decision, Journal, RunRecord, SharedJournal, run_of, seq_of,
+  AccountReports, Change, Decision, Journal, RunRecord, SharedJournal, run_of, seq_of,
 };
 use super::state::{Backoff, RunnerState};
 use crate::device_proof::DeviceKey;
@@ -45,6 +45,10 @@ use crate::runner_protocol::{
 
 /// How long a connection waits for the first probes before its hello.
 const FIRST_REPORTS_WAIT: Duration = Duration::from_secs(20);
+
+/// How long a stopped runner may take to close its socket: a send the API does
+/// not read never ends, and what comes after the runner waits for it.
+const CLOSE_LIMIT: Duration = Duration::from_secs(1);
 
 /// `hello` lists at most this many runs; the contract refuses more.
 const MAX_ACTIVE_RUNS: usize = 64;
@@ -129,7 +133,7 @@ pub(crate) struct RunnerParts {
 
 /// Why a connection ended, which decides what happens next.
 #[derive(Debug, PartialEq)]
-enum Ended {
+pub(super) enum Ended {
   Stopped,
   SignedOut,
   /// The credential no longer authorizes this desktop; it must link again.
@@ -172,6 +176,8 @@ pub(crate) struct Runner {
   state: Arc<watch::Sender<RunnerState>>,
   wakes: watch::Receiver<u64>,
   wakes_closed: bool,
+  /// The account the runner last connected for.
+  namespace: String,
   stop: watch::Receiver<bool>,
   journal: Arc<SharedJournal>,
   /// What the journal took since this runner started, to send while a
@@ -214,6 +220,7 @@ impl Runner {
       state: parts.state,
       wakes: parts.wakes,
       wakes_closed: false,
+      namespace: String::new(),
       stop: parts.stop,
       journal: parts.journal,
       live,
@@ -350,6 +357,10 @@ impl Runner {
     }
   }
 
+  fn account_reports(&self) -> AccountReports {
+    AccountReports::new(self.namespace.clone(), Arc::clone(&self.journal))
+  }
+
   async fn ensure_journal(&mut self, namespace: &str) {
     if self.journal.holds_namespace(namespace) {
       return;
@@ -380,6 +391,7 @@ impl Runner {
       }
     };
     self.ensure_journal(&authorized.namespace).await;
+    self.namespace.clone_from(&authorized.namespace);
     self.host.connecting(ServedAccount {
       namespace: &authorized.namespace,
       api_base_url: &authorized.api_base_url,
@@ -444,7 +456,12 @@ impl Runner {
     // The handshake is done with the bearer; a rotation may proceed.
     drop(authorized);
     let mut socket = match connected {
-      Ok(Ok(socket)) => socket,
+      Ok(Ok(socket)) => {
+        // Before `hello`: once the API heard of this socket, an ending counts
+        // on it.
+        self.publish(RunnerState::Resuming);
+        socket
+      }
       Ok(Err(error)) => {
         log_connect_error(&error);
         return match error {
@@ -475,6 +492,12 @@ impl Runner {
         return Ended::Failed;
       }
     };
+    let stop = self.stop.clone();
+    until_stopped(stop, self.converse(&mut socket)).await
+  }
+
+  /// Everything said on one socket, from `hello` on.
+  async fn converse(&mut self, socket: &mut Socket) -> Ended {
     // Reports from here on are newer than the ones `hello` carries.
     if let Some(changes) = self.report_changes.as_mut() {
       changes.borrow_and_update();
@@ -483,13 +506,13 @@ impl Runner {
     self.sent_reports.clone_from(&hello.harnesses);
     self.sent_linked_folders.clone_from(&hello.linked_folders);
     let hello = DesktopMessage::Hello(hello);
-    if send(&mut socket, &hello).await.is_err() {
+    if send(socket, &hello).await.is_err() {
       return Ended::Failed;
     }
     let mut notices = Notices::default();
-    match self.await_welcome(&mut socket, &mut notices).await {
+    match self.await_welcome(socket, &mut notices).await {
       Ok(welcome) => {
-        if self.resume(&mut socket, welcome).await.is_err() {
+        if self.resume(socket, welcome).await.is_err() {
           return Ended::Failed;
         }
       }
@@ -497,7 +520,7 @@ impl Runner {
     }
     self.backoff.reset();
     self.publish(RunnerState::Connected);
-    self.serve(&mut socket, notices).await
+    self.serve(socket, notices).await
   }
 
   /// Wait, up to `FIRST_REPORTS_WAIT`, until every installed harness has
@@ -693,14 +716,17 @@ impl Runner {
       .filter(RunRecord::is_held)
       .collect();
     let mut resend = Vec::new();
+    let mut stop_refused = false;
     for record in held {
       let run_id = record.run_id().to_owned();
       let Some(&ack_seq) = resume.get(&run_id) else {
         // The API dropped the run: stop it here too and forget it. Nothing
         // resends this stop, so a run whose stop the host did not take stays
         // held, and the next connection stops it.
-        if !record.cancelled && self.host.cancel(&run_id).is_err() {
-          return Err(());
+        if !record.cancelled && !record.finished() && self.host.cancel(&run_id).is_err()
+        {
+          stop_refused = true;
+          continue;
         }
         self.tokens.remove(&run_id);
         self.site_grants.remove(&run_id);
@@ -740,6 +766,11 @@ impl Runner {
     // After the runs: a loss the API cannot apply before the run's finish.
     for message in self.journal.session_loss_reports() {
       send(socket, &message).await?;
+    }
+    if stop_refused {
+      // Closed rather than dropped, so what was sent above arrives.
+      close(socket, WireCloseCode::Error).await;
+      return Err(());
     }
     Ok(())
   }
@@ -1000,13 +1031,13 @@ impl Runner {
       }
       ServerMessage::FolderRestore(restore) => {
         let answer =
-          FolderAnswer::new(restore.restore_id.clone(), Arc::clone(&self.journal));
+          FolderAnswer::new(restore.restore_id.clone(), self.account_reports());
         self.host.restore_folder(restore, answer);
         Ok(())
       }
       ServerMessage::FolderDiff(diff) => {
         let answer =
-          FolderDiffAnswer::new(diff.request_id.clone(), Arc::clone(&self.journal));
+          FolderDiffAnswer::new(diff.request_id.clone(), self.account_reports());
         self.host.diff_folder(diff, answer);
         Ok(())
       }
@@ -1129,6 +1160,23 @@ pub(super) fn encode(message: &DesktopMessage) -> Option<String> {
   serde_json::to_string(message)
     .ok()
     .filter(|text| text.len() <= MAX_FRAME_BYTES)
+}
+
+/// How `conversation` ended. One the runner's stop does not end within
+/// [`CLOSE_LIMIT`] is given up: the API reads nothing, so not even the close
+/// got through.
+pub(super) async fn until_stopped(
+  mut stop: watch::Receiver<bool>,
+  conversation: impl Future<Output = Ended>,
+) -> Ended {
+  let overdue = async {
+    Runner::next_stop(&mut stop).await;
+    tokio::time::sleep(CLOSE_LIMIT).await;
+  };
+  tokio::select! {
+    ended = conversation => ended,
+    () = overdue => Ended::Stopped,
+  }
 }
 
 async fn send(socket: &mut Socket, message: &DesktopMessage) -> Result<(), ()> {

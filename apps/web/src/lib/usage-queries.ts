@@ -88,7 +88,9 @@ const fetchUsageLane = async ({
 
 /**
  * Budget counters move with every chat turn, so this state goes stale
- * almost immediately; hold it just long enough to survive a remount.
+ * almost immediately; hold it just long enough to survive a remount. No event
+ * tells of a counter, so its notice reads it again on an interval; the plan
+ * behind it is the organization's.
  */
 const USAGE_LANE_STALE_TIME_MS = 30_000;
 
@@ -96,19 +98,31 @@ export const usageLaneOptions = ({
   organizationId,
   userId,
 }: UsageLaneOptionsInput) =>
-  queryOptions({
-    queryKey: usageKeys.lane({ organizationId, userId }),
-    queryFn: fetchUsageLane,
-    enabled: env.VITE_FEATURE_USAGE,
-    staleTime: USAGE_LANE_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: usageKeys.lane({ organizationId, userId }),
+      queryFn: fetchUsageLane,
+      enabled: env.VITE_FEATURE_USAGE,
+      staleTime: USAGE_LANE_STALE_TIME_MS,
+    }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 export const organizationAccessOptions = ({
   organizationId,
 }: UsageOrganizationOptionsInput) =>
-  queryOptions({
-    queryKey: usageKeys.access({ organizationId }),
-    retry: shouldRetryAPIRequest,
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(await api.usage.access.get({ fetch: { signal } })),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: usageKeys.access({ organizationId }),
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(await api.usage.access.get({ fetch: { signal } })),
+    }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId },
+    },
+  );

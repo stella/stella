@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A background write to SharePoint keeps a row for its own progress: queued, heartbeat, ended, expired. One function writes that row outside its status changes. What the write does to the document is audited where it settles."
+}

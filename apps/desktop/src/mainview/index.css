@@ -383,27 +383,27 @@ body:has(.clipboard-editor-window) .font-sans {
 }
 
 .clipboard-card[data-source-tint="0"] {
-  --clipboard-source-accent: var(--color-blue-400);
+  --clipboard-source-accent: var(--sky-day-main);
 }
 
 .clipboard-card[data-source-tint="1"] {
-  --clipboard-source-accent: var(--color-emerald-400);
+  --clipboard-source-accent: var(--sky-horizon-main);
 }
 
 .clipboard-card[data-source-tint="2"] {
-  --clipboard-source-accent: var(--color-amber-400);
+  --clipboard-source-accent: var(--sky-golden-main);
 }
 
 .clipboard-card[data-source-tint="3"] {
-  --clipboard-source-accent: var(--color-violet-400);
+  --clipboard-source-accent: var(--sky-haze-main);
 }
 
 .clipboard-card[data-source-tint="4"] {
-  --clipboard-source-accent: var(--color-rose-400);
+  --clipboard-source-accent: var(--sky-dawn-main);
 }
 
 .clipboard-card[data-source-tint="5"] {
-  --clipboard-source-accent: var(--color-cyan-400);
+  --clipboard-source-accent: var(--sky-sunset-main);
 }
 
 .clipboard-source-dot {

@@ -55,13 +55,14 @@
     ],
     "declaration-property-value-disallowed-list": [
       {
+        "text-transform": ["/uppercase/i"],
         "/^transition(-property)?$/": [
           "/(^|[\\s,])all([\\s,]|$)/",
           "/(^|[\\s,])(min-|max-)?(width|height|top|right|bottom|left|inset|margin|padding|flex-basis|font-size)(-[a-z-]+)?([\\s,]|$)/"
         ]
       },
       {
-        "message": "conventions-ux (Interactions & Animations): never transition `all` or a layout property; layout motion forces a recalculation on every frame. Found \"%s: %s\"."
+        "message": "conventions-ux: never transition `all` or a layout property (layout motion forces a recalculation on every frame), and never set text in capitals (write a code's capitals in its value). Found \"%s: %s\"."
       }
     ],
     "declaration-property-value-no-unknown": true,

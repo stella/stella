@@ -39,6 +39,7 @@ export const reconcileListVerificationRuns = documentRunReconcileTask(
           await reconcileStuckFactExtractionRuns(runDb),
         reconcileQueued: async (runDb) =>
           asQueuedSweep(await reconcileQueuedFactExtractionRuns({ db: runDb })),
+        deleteEnded: null,
       }),
     ]),
 );

@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "catalog:",
-    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
+    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.1",
     "@stll/api-contract": "workspace:*",
     "@stll/brand": "workspace:*",
     "@stll/business-registries": "workspace:*",
@@ -42,7 +42,7 @@
     "@stll/locales": "workspace:*",
     "@stll/markdown-editor": "workspace:*",
     "@stll/text-normalize": "workspace:*",
-    "@stll/time": "0.5.2",
+    "@stll/time": "0.5.3",
     "@stll/transcript": "workspace:*",
     "@stll/ui": "workspace:*",
     "@tauri-apps/api": "~2.13.0",
@@ -53,7 +53,7 @@
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@stll/agent-engine": "workspace:*",
     "@stll/property-testing": "workspace:*",
     "@stll/scripts": "workspace:*",

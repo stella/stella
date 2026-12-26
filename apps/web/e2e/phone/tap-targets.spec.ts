@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { expectDisjointTapTargets } from "@stll/ui/tap-targets";
 
 import { apiGet } from "../helpers/api";
+import { matterActions } from "../helpers/matter-page";
 import { watchApiActivity } from "../helpers/network";
 import { test } from "../helpers/storm-watch-fixture";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -83,9 +84,9 @@ test("a matter's header and view strip keep each control's taps", async ({
     waitUntil: "domcontentloaded",
   });
   await settle(page, async () => {
-    await expect(page.getByRole("button", { name: "Matter info" })).toBeVisible(
-      { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
-    );
+    await expect(matterActions(page)).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
   });
   await expectPageTapsDisjoint(page, "matter");
 });

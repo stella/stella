@@ -14,6 +14,7 @@ import {
   runWithRequestIdScope,
 } from "@/api/lib/observability/request-context";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -128,6 +129,9 @@ const callbackContext = (
               },
               mcpOAuthClients: { findFirst: async () => undefined },
             },
+            execute: async (
+              statement: Parameters<typeof aggregateExecutionRows>[0],
+            ) => aggregateExecutionRows(statement),
             insert: () => ({
               values: () => ({ onConflictDoUpdate: async () => {} }),
             }),

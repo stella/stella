@@ -722,6 +722,8 @@ const fenceRedactionTx = async (
       sections: null,
       documentAst: null,
       contentHash: null,
+      // Derived from the text, so it goes with it.
+      analysis: null,
       // The inline raw column predates object storage; nothing writes it
       // any more, and a row that still holds it holds the publisher's text.
       sourceRaw: null,

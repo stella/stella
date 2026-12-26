@@ -76,7 +76,8 @@
       "failed"
     ],
     "diffOutcomes": ["ok", "no_checkpoint", "folder_busy", "failed"],
-    "checkpointStoreSuffix": ".checkpoints"
+    "checkpointStoreSuffix": ".checkpoints",
+    "stagedFilePrefix": ".incoming-"
   },
   "valid": {
     "host": [

@@ -155,7 +155,7 @@ const mount = () => {
   // The notification refresh trims an infinite list to its first page.
   queryClient.setQueryData(notifications, {
     pages: [{ items: [], nextCursor: null, limit: 20, unreadCount: 0 }],
-    pageParams: [null],
+    pageParams: [undefined],
   });
   renderHook(
     () => useUserEventRefreshes({ organizationId: ORGANIZATION, userId: USER }),

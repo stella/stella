@@ -1,10 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import {
-  DOCUMENT_TOO_LARGE_ERROR_CODE,
-  RESOURCE_TYPE,
-} from "@stll/api-contract";
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
   filePartId,
   filePartIdSchema,
@@ -12,7 +9,6 @@ import {
 } from "@stll/api-contract/file-parts";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
-import { captureError, detached } from "@/api/lib/analytics/capture";
 import {
   ACCOUNT_ACCESS,
   createSafeHandler,
@@ -20,28 +16,24 @@ import {
 } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import {
-  documentWriteRefusalHandlerError,
-  DocumentWriteRefusedError,
-} from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
-import { HandlerError, unreachable } from "@/api/lib/errors/tagged-errors";
+import { documentCreateHandlerError } from "@/api/lib/entities/document-create-handler-error";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { scanFilePartForSave } from "@/api/lib/file-scan/scan-file-for-save";
 import {
   detectFileEncryption,
   uploadFileEncryption,
 } from "@/api/lib/files/detect-file-encryption";
 import { readFilePart } from "@/api/lib/files/file-part";
 import {
-  OrganizationFileUsageError,
-  organizationFileUsageHandlerError,
-} from "@/api/lib/files/organization-file-usage";
-import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
+  oweUploadFlows,
+  uploadFlowsWork,
+} from "@/api/lib/flows/upload-flows-work";
+import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { consumeFilePartSaveRateLimit } from "@/api/lib/rate-limit/file-save-rate-limit";
 import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
-
-import { consumeFilePartSaveRateLimit } from "./part-save-rate-limit";
-import { scanFilePartForSave } from "./part-save-scan";
 
 /** The saved copy's creation records where its bytes came from instead. */
 const copyRecordedOnCreation: AuditRecorder = async () => {
@@ -201,27 +193,18 @@ const saveFilePart = createSafeHandler(
           sourceWorkspaceId: workspaceId,
         },
         scanWarnings,
-      }).then((result) => Result.mapError(result, toSaveHandlerError)),
+        afterCreate: async (tx, { entityId, fileName }) => {
+          await oweUploadFlows(tx, {
+            organizationId: session.activeOrganizationId,
+            entityId,
+            workspaceId: destinationWorkspaceId,
+            fileName,
+          });
+        },
+      }).then((result) => Result.mapError(result, documentCreateHandlerError)),
     );
 
-    detached(
-      async () =>
-        maybeStartUploadTriggeredFlows({
-          entityId: created.entityId,
-          workspaceId: destinationWorkspaceId,
-          organizationId: session.activeOrganizationId,
-          fileName: created.fileName,
-        }).catch((error: unknown) => {
-          captureError(
-            error,
-            handlerErrorContext("filePart.save.capture", {
-              entityId: created.entityId,
-              workspaceId: destinationWorkspaceId,
-            }),
-          );
-        }),
-      "file-part-save.maybe-start-upload-triggered-flows",
-    );
+    startOwedWork(uploadFlowsWork, { sourceId: created.entityId });
     broadcastOrganizationResourceSetUpdated(
       session.activeOrganizationId,
       RESOURCE_TYPE.WORKSPACE,
@@ -237,48 +220,3 @@ const saveFilePart = createSafeHandler(
 );
 
 export default saveFilePart;
-
-const toSaveHandlerError = (
-  error:
-    | { _tag: "DocumentTooLargeError" }
-    | { _tag: "EntityLimitError" }
-    | { _tag: "InvalidParentError" }
-    | { _tag: "MissingFilePropertyError" }
-    | DocumentWriteRefusedError
-    | OrganizationFileUsageError,
-): HandlerError => {
-  if (error instanceof OrganizationFileUsageError) {
-    return organizationFileUsageHandlerError(error);
-  }
-  if (DocumentWriteRefusedError.is(error)) {
-    return documentWriteRefusalHandlerError(error);
-  }
-  switch (error._tag) {
-    case "DocumentTooLargeError":
-      return new HandlerError({
-        status: 413,
-        code: DOCUMENT_TOO_LARGE_ERROR_CODE,
-        message: "The file exceeds the document size limit",
-      });
-    case "EntityLimitError":
-      return new HandlerError({
-        status: 409,
-        code: "entity_limit_reached",
-        message: "The target matter has reached its document limit",
-      });
-    case "InvalidParentError":
-      return new HandlerError({
-        status: 404,
-        code: "folder_not_found",
-        message: "The target folder was not found",
-      });
-    case "MissingFilePropertyError":
-      return new HandlerError({
-        status: 422,
-        code: "matter_cannot_store_documents",
-        message: "The target matter cannot store documents",
-      });
-    default:
-      return unreachable("Unhandled file part save error");
-  }
-};
