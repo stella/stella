@@ -61,7 +61,10 @@ import {
 } from "@/api/lib/notifications/notifications";
 import type { NotificationPing } from "@/api/lib/notifications/notifications";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
-import { writeTaskAssignments } from "@/api/lib/tasks/assignment-membership";
+import {
+  lockAssignablePeople,
+  writeTaskAssignments,
+} from "@/api/lib/tasks/assignment-membership";
 import {
   oweTaskAssigned,
   taskAssignedNotifications,
@@ -362,7 +365,11 @@ const assign = async ({
     const tx = testTransaction(raw);
     const written = await writeTaskAssignments({
       tx,
-      workspaceId: ids.wsA2,
+      assignable: await lockAssignablePeople({
+        tx,
+        workspaceId: ids.wsA2,
+        userIds: [assignee],
+      }),
       assignments: [
         { entityId, userId: assignee, role: TASK_ASSIGNEE_ROLE.ASSIGNEE },
       ],

@@ -26,7 +26,6 @@ import {
   flowRuns,
   flowRunSteps,
   WORK_OBLIGATION_SOURCE,
-  workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { resolveCaching } from "@/api/lib/ai-config";
@@ -116,6 +115,7 @@ import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { brandPersistedFlowRunId } from "@/api/lib/safe-id-boundaries";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { lockAssignablePeople } from "@/api/lib/tasks/assignment-membership";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
 import type { TaskDeploymentFeatures } from "@/api/lib/tasks/deployment-features";
@@ -1123,10 +1123,10 @@ const completeStepAndAdvance = async (
 
 /**
  * Raise the task a review gate hands its reviewer. A manual run's launcher is
- * a member of the matter; the author of an automated definition need not be
- * a member of every matter its trigger reaches. The task can only be
- * assigned to a member, so an outside author gets an unassigned task and the
- * bell notification the gate sends anyway.
+ * someone who could open the matter; the author of an automated definition
+ * need not open every matter its trigger reaches. A task goes only to someone
+ * who can open its matter, so for an outside author it stays unassigned and
+ * the bell notification the gate sends is all they get.
  */
 const raiseReviewTask = async ({
   tx,
@@ -1144,17 +1144,12 @@ const raiseReviewTask = async ({
   recordAuditEvent: AuditRecorder;
 }): Promise<SafeId<"entity">> => {
   const workspaceId = run.workspaceId;
-  const membership = await tx
-    .select({ userId: workspaceMembers.userId })
-    .from(workspaceMembers)
-    .where(
-      and(
-        eq(workspaceMembers.workspaceId, workspaceId),
-        eq(workspaceMembers.userId, actorUserId),
-      ),
-    )
-    .limit(1);
-  const actorIsMember = membership.length > 0;
+  const assignable = await lockAssignablePeople({
+    tx,
+    workspaceId,
+    userIds: [actorUserId],
+  });
+  const actorCanTakeIt = assignable.has(actorUserId);
   const workingTargetDate = features.governedWorkflow
     ? todayFor(
         await readWorkspaceOrganizationTimeZone(tx, workspaceId),
@@ -1168,10 +1163,10 @@ const raiseReviewTask = async ({
       recordAuditEvent,
       body: {
         name: `${run.definitionSnapshot.name} · ${stepDef.name}`,
-        assigneeIds: actorIsMember ? [actorUserId] : [],
+        assigneeIds: actorCanTakeIt ? [actorUserId] : [],
         ...(features.governedWorkflow
           ? {
-              ...(actorIsMember ? { ownerUserId: actorUserId } : {}),
+              ...(actorCanTakeIt ? { ownerUserId: actorUserId } : {}),
               // A gate is due the moment the run reaches it, on the
               // organization's day.
               workingTargetDate,
