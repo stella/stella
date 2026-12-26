@@ -189,13 +189,13 @@
     "draftedRange": "{range} · en borrador",
     "durationField": {
       "hint": "Por ejemplo, 1:30, 1,5 o 90 min",
+      "hours": "Horas",
+      "minutes": "Minutos",
       "notWhole": "No equivale a minutos enteros.",
+      "pick": "Elegir horas y minutos",
       "tooLong": "Una entrada puede tener como máximo 24 horas.",
       "unclear": "Escriba una duración como 1:30, 1,5 o 90 min.",
-      "zero": "Introduzca una duración mayor que cero.",
-      "pick": "Elegir horas y minutos",
-      "hours": "Horas",
-      "minutes": "Minutos"
+      "zero": "Introduzca una duración mayor que cero."
     },
     "durationHoursMinutes": "{hours} h {minutes} min",
     "durationMinutes": "{minutes} min",

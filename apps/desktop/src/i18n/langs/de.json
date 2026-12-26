@@ -189,13 +189,13 @@
     "draftedRange": "{range} · als Entwurf",
     "durationField": {
       "hint": "Zum Beispiel 1:30, 1,5 oder 90 Min.",
+      "hours": "Stunden",
+      "minutes": "Minuten",
       "notWhole": "Das ergibt keine ganzen Minuten.",
+      "pick": "Stunden und Minuten wählen",
       "tooLong": "Ein Eintrag kann höchstens 24 Stunden umfassen.",
       "unclear": "Geben Sie eine Dauer wie 1:30, 1,5 oder 90 Min. ein.",
-      "zero": "Geben Sie eine Dauer größer als null ein.",
-      "pick": "Stunden und Minuten wählen",
-      "hours": "Stunden",
-      "minutes": "Minuten"
+      "zero": "Geben Sie eine Dauer größer als null ein."
     },
     "durationHoursMinutes": "{hours} Std. {minutes} Min.",
     "durationMinutes": "{minutes} Min.",

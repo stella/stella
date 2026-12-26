@@ -189,13 +189,13 @@
     "draftedRange": "{range} · melnraksts",
     "durationField": {
       "hint": "Piemēram, 1:30, 1,5 vai 90 min",
+      "hours": "Stundas",
+      "minutes": "Minūtes",
       "notWhole": "Tas nav vesels minūšu skaits.",
+      "pick": "Izvēlēties stundas un minūtes",
       "tooLong": "Viens ieraksts var būt ne garāks par 24 stundām.",
       "unclear": "Ierakstiet ilgumu, piemēram, 1:30, 1,5 vai 90 min.",
-      "zero": "Ievadiet ilgumu, kas ir lielāks par nulli.",
-      "pick": "Izvēlēties stundas un minūtes",
-      "hours": "Stundas",
-      "minutes": "Minūtes"
+      "zero": "Ievadiet ilgumu, kas ir lielāks par nulli."
     },
     "durationHoursMinutes": "{hours} st. {minutes} min",
     "durationMinutes": "{minutes} min",
