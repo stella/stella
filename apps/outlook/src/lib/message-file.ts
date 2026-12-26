@@ -3,8 +3,9 @@ import { mapWithConcurrency } from "@stll/concurrency";
 
 import { buildEmlFile, emlFileName } from "@/lib/eml";
 import { listedAttachments } from "@/lib/mail-snapshot";
+import type { OfficeItem } from "@/lib/office";
 import { OutlookError } from "@/lib/outlook-error";
-import { downloadAttachment, readCurrentMessageMime } from "@/outlook";
+import { downloadAttachment, readMessageMime } from "@/outlook";
 import type {
   AttachmentDownloadResult,
   MailSnapshot,
@@ -26,6 +27,8 @@ const messageFileUnsupportedError = (
 const ATTACHMENT_DOWNLOAD_CONCURRENCY = 4;
 
 export type MessageFile = {
+  /** Files attached to the message; an inline image is part of its text. */
+  readonly attachedFiles: number;
   readonly file: File;
   /** Attachments a rebuilt message could not include, by reason. */
   readonly skippedAttachments: readonly string[];
@@ -33,31 +36,39 @@ export type MessageFile = {
   readonly source: "mailbox" | "rebuilt";
 };
 
-type MessageFileDependencies = {
+/** Where the message's own bytes and its attached files come from. */
+type MessageFileSource = {
   readonly downloadAttachment: (
     attachment: OutlookAttachment,
   ) => Promise<AttachmentDownloadResult>;
   readonly readMime: () => Promise<Uint8Array<ArrayBuffer> | null>;
 };
 
-const defaultDependencies: MessageFileDependencies = {
-  downloadAttachment,
-  readMime: readCurrentMessageMime,
-};
+/** Reads from one Outlook item, whichever is selected meanwhile. */
+export const outlookFileSource = (
+  item: OfficeItem | null,
+): MessageFileSource => ({
+  downloadAttachment: async (attachment) =>
+    await downloadAttachment(attachment, item),
+  readMime: async () => await readMessageMime(item),
+});
 
-/** The selected message as one `.eml` file for filing. */
+/** The message as one `.eml` file for filing. */
 export const readMessageFile = async (
   snapshot: MailSnapshot,
-  overrides: Partial<MessageFileDependencies> = {},
+  source: MessageFileSource,
 ): Promise<MessageFile> => {
-  const dependencies = { ...defaultDependencies, ...overrides };
   if (snapshot.fileSupport.status === "unavailable") {
     throw messageFileUnsupportedError(snapshot.fileSupport.reason);
   }
+  const attachedFiles = listedAttachments(snapshot).filter(
+    (attachment) => !attachment.isInline,
+  ).length;
   const name = emlFileName(snapshot.subject);
-  const mime = await dependencies.readMime();
+  const mime = await source.readMime();
   if (mime !== null) {
     return {
+      attachedFiles,
       file: new File([mime], name, { type: EML_MIME_TYPE }),
       skippedAttachments: [],
       source: "mailbox",
@@ -66,9 +77,10 @@ export const readMessageFile = async (
   const attachments = await mapWithConcurrency({
     items: listedAttachments(snapshot),
     limit: ATTACHMENT_DOWNLOAD_CONCURRENCY,
-    operation: dependencies.downloadAttachment,
+    operation: source.downloadAttachment,
   });
   return {
+    attachedFiles,
     file: await buildEmlFile({ attachments, snapshot }),
     skippedAttachments: attachments.flatMap((attachment) =>
       attachment.type === "skipped" ? [attachment.reason] : [],
