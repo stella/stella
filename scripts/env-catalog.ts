@@ -1722,6 +1722,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "JOB_SERVICES",
   // Workflow lint resolves the checksum-verified actionlint executable.
   "ACTIONLINT_BIN",
+  // Optional compiler project paths from the manual type cost workflow.
+  "TYPE_COST_PROJECTS",
   // CI verification steps set it; workspace hygiene then requires prepared
   // API typecheck configs instead of skipping their install-time absence.
   "STELLA_VERIFY",
