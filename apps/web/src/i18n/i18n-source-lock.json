@@ -1908,6 +1908,8 @@
   "chat.dictationDenied": "Dictation needs the microphone. Allow it for this site in your browser.",
   "chat.dictationFailed": "The recording could not be transcribed. Try again.",
   "chat.dictationFinish": "Done dictating",
+  "chat.dictationMicrophoneEnded": "The microphone stopped. What was recorded so far is being transcribed.",
+  "chat.dictationMicrophoneMuted": "The microphone is muted. Unmute it to keep dictating.",
   "chat.dictationNoMicrophone": "No microphone was found. Connect a microphone and try again.",
   "chat.dictationSilent": "No speech was heard.",
   "chat.dictationTranscribing": "Transcribing…",

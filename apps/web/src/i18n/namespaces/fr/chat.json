@@ -399,6 +399,8 @@
     "dictationDenied": "La dictée a besoin du micro. Autorisez-le pour ce site dans votre navigateur.",
     "dictationFailed": "L’enregistrement n’a pas pu être transcrit. Réessayez.",
     "dictationFinish": "Terminer la dictée",
+    "dictationMicrophoneEnded": "Le micro s’est arrêté. Ce qui a été enregistré jusqu’ici est en cours de transcription.",
+    "dictationMicrophoneMuted": "Le micro est coupé. Réactivez-le pour continuer à dicter.",
     "dictationNoMicrophone": "Aucun micro n'a été détecté. Branchez un micro et réessayez.",
     "dictationSilent": "Aucune parole n’a été entendue.",
     "dictationTranscribing": "Transcription…",

@@ -399,6 +399,8 @@
     "dictationDenied": "Diktēšanai vajag mikrofonu. Atļaujiet to šai vietnei savā pārlūkprogrammā.",
     "dictationFailed": "Ierakstu neizdevās transkribēt. Mēģiniet vēlreiz.",
     "dictationFinish": "Pabeigt diktēšanu",
+    "dictationMicrophoneEnded": "Mikrofons pārstāja darboties. Līdz šim ierakstītais tiek transkribēts.",
+    "dictationMicrophoneMuted": "Mikrofons ir izslēgts. Ieslēdziet to, lai turpinātu diktēt.",
     "dictationNoMicrophone": "Mikrofons netika atrasts. Pievienojiet mikrofonu un mēģiniet vēlreiz.",
     "dictationSilent": "Runa netika sadzirdēta.",
     "dictationTranscribing": "Transkribē…",
