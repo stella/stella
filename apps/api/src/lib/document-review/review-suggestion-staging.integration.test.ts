@@ -646,6 +646,48 @@ describe("review fixes staged as folio suggestions", () => {
     expect(await suggestionsFor(findingId)).toHaveLength(0);
   });
 
+  // The findings are the review's answer. One proposal folio does not accept
+  // costs that proposal, not the review or the proposals beside it.
+  test("completes the run and stages the other fixes when folio refuses one", async () => {
+    const target = reviewTarget();
+    const runId = await seedRunningRun(target, 2);
+    const refusedFindingId = await seedFinding(runId, target, {
+      finding: {
+        ...payloadWithoutFix.finding,
+        verdict: "deviation",
+        // A paragraph batch holds at least two replacements.
+        fix: {
+          kind: "replaceParagraphs",
+          replacements: [
+            { blockId: "para-1", find: "by email", replace: "by post" },
+          ],
+        },
+      },
+    });
+    const stagedFindingId = await seedFinding(runId, target, payloadWithFix);
+
+    const finalized = await finalize(runId, target, 2);
+    expect(finalized).toMatchObject({
+      type: "completed",
+      committed: 2,
+      staged: 1,
+      refused: [{ _tag: "RefusedReviewFixError" }],
+    });
+    expect(await suggestionsFor(refusedFindingId)).toHaveLength(0);
+    expect(await findingState(refusedFindingId)).toMatchObject({
+      decision: "open",
+    });
+    expect(await suggestionsFor(stagedFindingId)).toHaveLength(1);
+    const [run] = await testDb
+      .select({
+        status: documentReviewRuns.status,
+        errorCode: documentReviewRuns.errorCode,
+      })
+      .from(documentReviewRuns)
+      .where(eq(documentReviewRuns.id, runId));
+    expect(run).toEqual({ status: "completed", errorCode: null });
+  });
+
   test("completing a run stages one suggestion per grounded fix, and only once", async () => {
     const target = reviewTarget();
     const runId = await seedRunningRun(target, 2);
@@ -660,6 +702,7 @@ describe("review fixes staged as folio suggestions", () => {
       staged: 1,
       skippedForPendingLimit: 0,
       skippedForUnreadableReference: 0,
+      refused: [],
     });
 
     const staged = await suggestionsFor(fixedFindingId);
@@ -692,6 +735,7 @@ describe("review fixes staged as folio suggestions", () => {
       staged: 0,
       skippedForPendingLimit: 0,
       skippedForUnreadableReference: 0,
+      refused: [],
     });
     expect(await suggestionsFor(fixedFindingId)).toHaveLength(1);
   });
@@ -941,6 +985,7 @@ describe("review fixes and the document's pending suggestion cap", () => {
       staged: 0,
       skippedForPendingLimit: 1,
       skippedForUnreadableReference: 0,
+      refused: [],
     });
     expect(await suggestionsFor(findingId)).toHaveLength(0);
 
@@ -958,6 +1003,7 @@ describe("review fixes and the document's pending suggestion cap", () => {
       staged: 1,
       skippedForPendingLimit: 0,
       skippedForUnreadableReference: 0,
+      refused: [],
     });
 
     // At the cap again, the fix is already staged: it would insert nothing,
@@ -969,6 +1015,7 @@ describe("review fixes and the document's pending suggestion cap", () => {
       staged: 0,
       skippedForPendingLimit: 0,
       skippedForUnreadableReference: 0,
+      refused: [],
     });
     expect(await suggestionsFor(findingId)).toHaveLength(1);
   });
@@ -1103,6 +1150,7 @@ describe("a review whose reference text comes from another matter", () => {
     staged: 1,
     skippedForPendingLimit: 0,
     skippedForUnreadableReference: 0,
+    refused: [],
   };
   const WITHHELD = {
     type: "completed" as const,
@@ -1111,6 +1159,7 @@ describe("a review whose reference text comes from another matter", () => {
     staged: 0,
     skippedForPendingLimit: 0,
     skippedForUnreadableReference: 1,
+    refused: [],
   };
 
   afterEach(async () => {
@@ -1207,6 +1256,7 @@ describe("a review whose reference text comes from another matter", () => {
       expect(await finish()).toEqual({
         ...WITHHELD,
         skippedForUnreadableReference: 0,
+        refused: [],
       });
     });
     expect(await runState(runId)).toEqual({

@@ -31,6 +31,7 @@ import { and, count, eq, inArray, sql } from "drizzle-orm";
 
 import { documentReviewFindings, documentReviewRuns } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { holdLiveSourceWorkspaces } from "@/api/lib/db/aggregate-lock";
 import type { ReviewWithheldSource } from "@/api/lib/document-review/contract";
@@ -41,6 +42,7 @@ import {
   stageReviewFixSuggestions,
 } from "@/api/lib/document-review/review-suggestion-staging";
 import type {
+  RefusedReviewFixError,
   ReviewFixStaging,
   StagedReviewFixSuggestions,
 } from "@/api/lib/document-review/review-suggestion-staging";
@@ -53,6 +55,7 @@ import type {
   DocumentReviewRunErrorCode,
   DocumentReviewRunStatus,
 } from "@/api/lib/document-review/run-contract";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import { maybeEmitDocumentReviewSignal } from "@/api/lib/scouts/document-review";
@@ -84,6 +87,8 @@ export type FinalizeReviewRunResult =
       skippedForPendingLimit: number;
       /** Fixes left unstaged because the requester cannot open a source matter. */
       skippedForUnreadableReference: number;
+      /** Fixes left unstaged because folio refused them. */
+      refused: RefusedReviewFixError[];
     }
   | { type: "incomplete"; committed: number };
 
@@ -104,6 +109,7 @@ const stageForProducer = async (
         staged: 0,
         skippedForPendingLimit: 0,
         skippedForUnreadableReference: 0,
+        refused: [],
       };
     default:
       args satisfies never;
@@ -252,10 +258,11 @@ export const finalizeReviewRun = async (
     staged: staging.staged,
     skippedForPendingLimit: staging.skippedForPendingLimit,
     skippedForUnreadableReference,
+    refused: staging.refused,
   };
 };
 
-/** Logs what a completion did beyond the status flip, the same way for both
+/** Reports what a completion did beyond the status flip, the same way for both
  *  producers. Call it after the completing transaction commits. */
 export const reportFinalizedReviewRun = (
   finalized: FinalizeReviewRunResult | { type: "deferred" },
@@ -285,6 +292,15 @@ export const reportFinalizedReviewRun = (
     logger.warn(
       "document_review_run.fixes_unstaged_unreadable_reference",
       fields(finalized.skippedForUnreadableReference),
+    );
+  }
+  for (const error of finalized.refused) {
+    captureError(
+      error,
+      handlerErrorContext("documentreview.finalize.fix_refused", {
+        runId,
+        workspaceId,
+      }),
     );
   }
 };

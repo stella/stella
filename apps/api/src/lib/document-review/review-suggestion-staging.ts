@@ -12,7 +12,7 @@
  * and resolving the suggestion is what resolves the finding.
  */
 
-import { panic } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 
 import {
@@ -94,6 +94,20 @@ const suggestionOperation = (
   }
 };
 
+/** A fix folio's contract refuses, so it cannot be offered as a suggestion. */
+export class RefusedReviewFixError extends TaggedError(
+  "RefusedReviewFixError",
+)<{
+  message: string;
+}> {}
+
+const refusedFix = (fix: GroundedReviewFix) =>
+  Result.err(
+    new RefusedReviewFixError({
+      message: `A derived ${fix.kind} fix is not a valid folio operation`,
+    }),
+  );
+
 // The unique finding link and pending capacity both count decisions. Keep
 // every change for one finding in one row, even across a capacity boundary.
 const reviewPayload = (fix: GroundedReviewFix, id: string) => {
@@ -108,15 +122,15 @@ const reviewPayload = (fix: GroundedReviewFix, id: string) => {
       })),
     );
     const batch = { type: REVIEW_REPLACEMENTS, operations };
-    const validated =
-      readReviewReplacements(batch) ??
-      panic("A derived paragraph batch is not a valid review suggestion");
-    return { type: REVIEW_REPLACEMENTS, operations: validated };
+    const validated = readReviewReplacements(batch);
+    return validated === null
+      ? refusedFix(fix)
+      : Result.ok({ type: REVIEW_REPLACEMENTS, operations: validated });
   }
-  return (
-    validateDocxSuggestionOperations([suggestionOperation(fix, id)])?.at(0) ??
-    panic("A derived review fix is not a valid folio operation")
-  );
+  const operation = validateDocxSuggestionOperations([
+    suggestionOperation(fix, id),
+  ])?.at(0);
+  return operation === undefined ? refusedFix(fix) : Result.ok(operation);
 };
 
 export const REVIEW_FIX_STAGING = {
@@ -155,6 +169,8 @@ export type StagedReviewFixSuggestions = {
   skippedForPendingLimit: number;
   /** Fixes left unstaged because the requester cannot open a source matter. */
   skippedForUnreadableReference: number;
+  /** One error per fix folio refused, for the caller to report once it commits. */
+  refused: RefusedReviewFixError[];
 };
 
 /**
@@ -163,7 +179,9 @@ export type StagedReviewFixSuggestions = {
  * Staging holds the document's pending cap like any other writer, but it does
  * not refuse: it runs while a review run completes, and a document crowded
  * with chat suggestions must not fail the review. Fixes past the cap stay
- * unstaged and are reported; the findings themselves are unaffected.
+ * unstaged and are reported; the findings themselves are unaffected. A fix
+ * folio refuses is treated the same way: the finding is the review's answer and
+ * stands without a proposal, so only the proposal is lost, and reported.
  *
  * Only `open` findings are staged: this runs after decision carry-over, so a
  * finding the reviewer already accepted or dismissed in the previous review of
@@ -222,6 +240,7 @@ export const stageReviewFixSuggestions = async ({
       staged: 0,
       skippedForPendingLimit: 0,
       skippedForUnreadableReference: 0,
+      refused: [],
     };
   }
 
@@ -231,6 +250,7 @@ export const stageReviewFixSuggestions = async ({
         staged: 0,
         skippedForPendingLimit: 0,
         skippedForUnreadableReference: staged.length,
+        refused: [],
       };
     case REVIEW_FIX_STAGING.stage:
       break;
@@ -240,14 +260,32 @@ export const stageReviewFixSuggestions = async ({
   }
   const { sourceDataWorkspaceIds } = fixStaging;
 
-  const rows = staged.map((item) => ({
+  const refused: RefusedReviewFixError[] = [];
+  const proposals = staged.flatMap((item) => {
+    const payload = reviewPayload(item.fix, item.findingId);
+    if (Result.isError(payload)) {
+      refused.push(payload.error);
+      return [];
+    }
+    return [{ ...item, opPayload: payload.value }];
+  });
+  if (proposals.length === 0) {
+    return {
+      staged: 0,
+      skippedForPendingLimit: 0,
+      skippedForUnreadableReference: 0,
+      refused,
+    };
+  }
+
+  const rows = proposals.map((item) => ({
     id: createSafeId<"docxSuggestion">(),
     workspaceId,
     entityId,
     originThreadId: null,
     originReviewFindingId: item.findingId,
     sourceDataWorkspaceIds,
-    opPayload: reviewPayload(item.fix, item.findingId),
+    opPayload: item.opPayload,
     // Never a rationale. The reasoning behind a review finding is internal and
     // its standard is often another client's negotiated deal; a comment on this
     // row can end up in the document, so nothing but a reviewer's own words
@@ -293,6 +331,7 @@ export const stageReviewFixSuggestions = async ({
       staged: 0,
       skippedForPendingLimit,
       skippedForUnreadableReference: 0,
+      refused,
     };
   }
 
@@ -312,5 +351,6 @@ export const stageReviewFixSuggestions = async ({
     staged: inserted.length,
     skippedForPendingLimit,
     skippedForUnreadableReference: 0,
+    refused,
   };
 };
