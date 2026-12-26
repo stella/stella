@@ -774,6 +774,14 @@ describe("Dependabot dependency groups", () => {
     for (const setting of ["schedule", "cooldown", "labels"] as const) {
       expect(gradle?.[setting], setting).toEqual(cargo?.[setting]);
     }
+    // AndroidX is not on Maven Central, the only repository read by default.
+    expect(gradle).toHaveProperty("registries", ["google-maven"]);
+    expect(dependabot["registries"]).toEqual({
+      "google-maven": {
+        type: "maven-repository",
+        url: "https://dl.google.com/dl/android/maven2/",
+      },
+    });
     expect(gradle).toHaveProperty("commit-message.prefix", "chore");
     expect(gradle).toHaveProperty("groups.androidx-core-ktx.patterns", [
       "androidx.core:core-ktx",
