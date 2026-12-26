@@ -33,6 +33,7 @@ import {
 import {
   conflictingDecisionRowOwnerQuery,
   conflictingSourceIdentityClaimOwnerQuery,
+  sourceIdentityReservationQuery,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import {
   PROCESS_DECISION_RETRY_REASON,
@@ -1303,6 +1304,80 @@ if (!databaseUrl || !enabled) {
         .from(caseLawDecisionSourceIdentities)
         .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
       expect(claims).toEqual([{ decisionId: rowA }]);
+    });
+
+    test("crawl write on an existing reservation uses ON CONFLICT DO NOTHING and leaves xmin/xmax unchanged", async () => {
+      const sourceId = await createSource();
+      const rowA = await seedRow({
+        sourceId,
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_A,
+        unidInUrl: UNID_A,
+      });
+      await db.insert(caseLawDecisionSourceIdentities).values({
+        sourceId,
+        sourceDocumentId: UNID_A,
+        decisionId: rowA,
+      });
+
+      const crawlSql = await db.transaction(
+        async (tx) =>
+          await Promise.resolve(
+            sourceIdentityReservationQuery(tx, {
+              sourceId,
+              decisionId: rowA,
+              identities: [UNID_A],
+            })
+              .toSQL()
+              .sql.toLowerCase(),
+          ),
+      );
+      expect(crawlSql).toContain("do nothing");
+      expect(crawlSql).not.toContain("do update");
+
+      const [before] = await db
+        .select({
+          xmin: sql<string>`xmin::text`,
+          xmax: sql<string>`xmax::text`,
+        })
+        .from(caseLawDecisionSourceIdentities)
+        .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
+
+      const parsed = await czNsAdapter.reparseStoredRaw?.({
+        raw: LEGACY_RAW,
+        contentType: "text/html",
+        caseNumber: "21 Cdo 100/2024",
+        sourceDocumentId: UNID_A,
+        language: "cs",
+        court: "Nejvyšší soud",
+        ecli: "ECLI:CZ:NS:2024:21.CDO.100.2024.1",
+        decisionDate: "2024-03-15",
+        decisionType: "rozsudek",
+        sourceUrl: urlFor(UNID_A),
+        documentUrl: urlFor(UNID_A),
+        metadata: {},
+      });
+      if (parsed?.type !== "parsed") {
+        throw new TypeError("Expected cz-ns reparse to parse");
+      }
+
+      const outcome = await processDecision({
+        sourceId,
+        scopedDb,
+        input: parsed.result,
+        observedAt: new Date("2026-12-26T10:00:00Z"),
+        observationOrder: 10n,
+      });
+      expect(outcome.isOk()).toBe(true);
+
+      const [after] = await db
+        .select({
+          xmin: sql<string>`xmin::text`,
+          xmax: sql<string>`xmax::text`,
+        })
+        .from(caseLawDecisionSourceIdentities)
+        .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
+      expect(after).toEqual(before);
     });
 
     const matrixStates = [
