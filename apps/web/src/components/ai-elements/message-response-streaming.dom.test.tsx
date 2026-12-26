@@ -365,6 +365,15 @@ const renderedTree = async (source: string, options: RenderOptions = {}) => {
   return tree;
 };
 
+/**
+ * The lines a rendered code block shows, one element each. An empty line holds
+ * a line feed, which gives it its height.
+ */
+const codeLines = (root: Element): string[] =>
+  [...(root.querySelector("pre code")?.children ?? [])].map((line) =>
+    line.textContent === "\n" ? "" : line.textContent,
+  );
+
 const SAFE_HREF = /^(?:https?:|mailto:|tel:|#|\/(?![\\/]))/iu;
 const URL_ATTRIBUTES = new Set([
   "action",
@@ -598,9 +607,7 @@ describe("streamed chat answers", () => {
         await view.update(source.slice(0, end));
       }
       await view.update(source, { sourceOffsets: true });
-      const code = view.root.querySelector("pre code");
-      const lines = [...(code?.children ?? [])].map((line) => line.textContent);
-      expect({ source, code: lines.join("\n") }).toEqual({
+      expect({ source, code: codeLines(view.root).join("\n") }).toEqual({
         source,
         code: reading?.content ?? "",
       });
@@ -612,6 +619,56 @@ describe("streamed chat answers", () => {
         prose: outside === null ? [] : [outside],
       });
       await view.unmount();
+    }
+  });
+
+  test("a code block keeps every line it was written with", async () => {
+    await assertProperty(
+      "a code block keeps every line it was written with",
+      fc.asyncProperty(
+        fc.constantFrom("```", "````", "~~~"),
+        fc.constantFrom("", "js", "py"),
+        // The last line has text: how a block ends is not the subject here.
+        fc
+          .tuple(
+            fc.array(fc.constantFrom("", "", "alpha", "  beta"), {
+              maxLength: MAX_CODE_LINES,
+            }),
+            word,
+          )
+          .map(([lines, last]) => [...lines, last]),
+        fc.constantFrom("", "- item\n\n"),
+        async (opener, language, lines, list) => {
+          const indent = list === "" ? "" : "  ";
+          const written = [`${opener}${language}`, ...lines, opener]
+            .map((line) => (line === "" ? "" : `${indent}${line}`))
+            .join("\n");
+          const answer = `${list}${written}`;
+          const view = await mountAnswer(answer, { isAnimating: true });
+          expect({ answer, code: codeLines(view.root) }).toEqual({
+            answer,
+            code: lines,
+          });
+          await view.update(answer, { sourceOffsets: true });
+          expect({ answer, code: codeLines(view.root) }).toEqual({
+            answer,
+            code: lines,
+          });
+          await view.unmount();
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  test("a pre element written as HTML keeps its HTML line feeds", async () => {
+    for (const options of [{ isAnimating: true }, { sourceOffsets: true }]) {
+      // HTML drops the line feed after `<pre>` and keeps the one in the code.
+      const tree = await renderedTree(
+        "<pre>\n<code>\nalpha</code></pre>",
+        options,
+      );
+      expect(codeLines(tree)).toEqual(["", "alpha"]);
     }
   });
 
