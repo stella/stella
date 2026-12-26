@@ -28,7 +28,11 @@ const rootDbWhereMock = mock(() => ({
   for: rootDbLimitMock,
   limit: rootDbLimitMock,
 }));
-const rootDbFromMock = mock(() => ({ where: rootDbWhereMock }));
+const rootDbLeftJoinMock = mock(() => ({ where: rootDbWhereMock }));
+const rootDbFromMock = mock(() => ({
+  leftJoin: rootDbLeftJoinMock,
+  where: rootDbWhereMock,
+}));
 const rootDbSelectMock = mock(() => ({ from: rootDbFromMock }));
 const rootDbCaseLawDecisionFindFirstMock = mock(
   async () => await Promise.resolve(null),
@@ -76,7 +80,10 @@ export const clearRootDbMocks = () => {
   rootDbSelectMock.mockClear();
   rootDbSelectMock.mockImplementation(() => ({ from: rootDbFromMock }));
   rootDbFromMock.mockClear();
-  rootDbFromMock.mockImplementation(() => ({ where: rootDbWhereMock }));
+  rootDbFromMock.mockImplementation(() => ({
+    leftJoin: rootDbLeftJoinMock,
+    where: rootDbWhereMock,
+  }));
   rootDbWhereMock.mockClear();
   rootDbWhereMock.mockImplementation(() => ({
     for: rootDbLimitMock,

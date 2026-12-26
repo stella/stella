@@ -1,16 +1,15 @@
-import type { SQL } from "drizzle-orm";
+import type { Query, SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import type { Transaction } from "@/api/db/types";
 
 /**
- * A transaction that runs `after` with the text of each statement it has
- * executed, in its savepoints too. A test holds the writer there while a
- * second session meets it.
+ * A transaction that runs `after` with each statement it has executed, in its
+ * savepoints too. A test holds the writer there while a second session meets it.
  */
 export const observedTransaction = (
   tx: Transaction,
-  after: (statement: string) => Promise<void>,
+  after: (statement: Query) => Promise<void>,
 ): Transaction => {
   const dialect = new PgDialect();
   const observed = (inner: Transaction): Transaction =>
@@ -19,7 +18,7 @@ export const observedTransaction = (
         if (property === "execute") {
           return async (query: SQL) => {
             const rows = await target.execute(query);
-            await after(dialect.sqlToQuery(query).sql);
+            await after(dialect.sqlToQuery(query));
             return rows;
           };
         }

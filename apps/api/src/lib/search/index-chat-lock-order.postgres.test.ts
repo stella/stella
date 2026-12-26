@@ -85,7 +85,10 @@ const seedOwner = async ({ db }: Client, scene: Scene) => {
   });
 };
 
-/** A chat of two messages whose search documents exist, as after a first turn. */
+/**
+ * A chat of two messages whose search documents exist, as after a first turn,
+ * and whose messages have changed since, so a rebuild writes every document.
+ */
 const seedChat = async ({ db }: Client, scene: Scene) => {
   const { organizationId, removedMessageId, threadId, userId } = scene;
   await db.insert(chatThreads).values({
@@ -109,6 +112,14 @@ const seedChat = async ({ db }: Client, scene: Scene) => {
     })),
   );
   await upsertChatThreadSearchDocument(threadId, refreshRun(db));
+  await db
+    .update(chatMessages)
+    .set({
+      content: toPersistedChatMessageContentV3({
+        data: [{ type: "text", content: "Rent question" }],
+      }),
+    })
+    .where(eq(chatMessages.threadId, threadId));
 };
 
 const withScene = async (
@@ -207,7 +218,7 @@ const prepareRebuild = async ({
 /** The rebuild's database: `after` runs behind each statement of its steps. */
 const observedDatabase = (
   { db }: Client,
-  after: (statement: string) => Promise<void>,
+  after: Parameters<typeof observedTransaction>[1],
 ): RebuildDatabase => ({
   transaction: async (run) =>
     await db.transaction(
@@ -395,12 +406,15 @@ if (!databaseUrl || !runPostgresTests) {
           const paused = Promise.withResolvers<undefined>();
           const release = Promise.withResolvers<undefined>();
           const run = await prepareRebuild({
-            database: observedDatabase(rebuilding, async (statement) => {
-              if (statement.includes(pause)) {
-                paused.resolve(undefined);
-                await release.promise;
-              }
-            }),
+            database: observedDatabase(
+              rebuilding,
+              async ({ sql: statement }) => {
+                if (statement.includes(pause)) {
+                  paused.resolve(undefined);
+                  await release.promise;
+                }
+              },
+            ),
             rebuild,
             scene,
             setup,
@@ -465,7 +479,7 @@ if (!databaseUrl || !runPostgresTests) {
         const paused = Promise.withResolvers<undefined>();
         const release = Promise.withResolvers<undefined>();
         const turnDone = Promise.withResolvers<undefined>();
-        const stepping = observedDatabase(first, async (statement) => {
+        const stepping = observedDatabase(first, async ({ sql: statement }) => {
           if (statement.includes("INSERT INTO chat_message_search_documents")) {
             paused.resolve(undefined);
             await release.promise;

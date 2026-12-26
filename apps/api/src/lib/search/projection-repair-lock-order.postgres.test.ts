@@ -462,7 +462,7 @@ if (!databaseUrl || !runPostgresTests) {
             async (tx) =>
               await upsertContactSearchDocument(
                 contactId,
-                observedTransaction(tx, async (statement) => {
+                observedTransaction(tx, async ({ sql: statement }) => {
                   if (
                     statement.includes("INSERT INTO contact_search_documents")
                   ) {
