@@ -32,7 +32,8 @@ type CommentAnchor = {
 };
 
 type OpenDocumentComments = {
-  comments: readonly WrittenComment[];
+  /** Absent in a document that has none. */
+  comments: readonly WrittenComment[] | undefined;
   anchors: readonly CommentAnchor[];
 };
 
@@ -50,7 +51,7 @@ export const placeOfComment = (
   { anchors, comments }: OpenDocumentComments,
   paraId: string,
 ): CommentPlace => {
-  const comment = comments.find(({ content }) =>
+  const comment = comments?.find(({ content }) =>
     content.some((paragraph) => paragraph.paraId === paraId),
   );
   if (comment === undefined) {

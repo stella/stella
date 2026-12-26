@@ -36,9 +36,12 @@ type ParsedComments = NonNullable<
  * `w14:paraId` in its comment; one without any cannot be pointed at.
  */
 export const storedComments = (
-  comments: ParsedComments,
+  comments: ParsedComments | undefined,
 ): Map<number, StoredComment> => {
   const stored = new Map<number, StoredComment>();
+  if (comments === undefined) {
+    return stored;
+  }
   for (const { content, id } of comments) {
     const paraId = content.findLast((paragraph) => paragraph.paraId)?.paraId;
     if (paraId === undefined) {
@@ -106,6 +109,101 @@ const readTold = async (
     : null;
 };
 
+type LandedMention = ReturnType<typeof landedMentions>[number];
+
+type NamedByAuthor = Omit<AuthorScope, "userIds"> & {
+  entityId: SafeId<"entity">;
+  propertyId: SafeId<"property">;
+  /** Whom this author's stored comments name. */
+  mentions: readonly LandedMention[];
+};
+
+/** Stores and tells whom one author's comments name, as far as both reach. */
+const tellNamedBy = async (
+  db: SchedulerDb,
+  {
+    authorId,
+    entityId,
+    mentions,
+    organizationId,
+    propertyId,
+    workspaceId,
+  }: NamedByAuthor,
+): Promise<void> => {
+  const told = await readTold(db, {
+    authorId,
+    organizationId,
+    userIds: mentions.map((mention) => mention.userId),
+    workspaceId,
+  });
+  if (told === null) {
+    return;
+  }
+  const reached = mentions.filter(
+    (mention) =>
+      mention.userId !== authorId && told.userIds.includes(mention.userId),
+  );
+  if (reached.length === 0) {
+    return;
+  }
+  // audit: skip - whom a stored comment names; the version that stored it is audited.
+  await db
+    .insert(documentCommentMentions)
+    .values(
+      reached.map((mention) => ({
+        id: createSafeId<"documentCommentMention">(),
+        workspaceId,
+        entityId,
+        propertyId,
+        commentParaId: mention.paraId,
+        userId: mention.userId,
+        authorId,
+      })),
+    )
+    .onConflictDoNothing();
+  // Read back rather than returned: a repeat finds the rows of the attempt
+  // that ended before it told anyone.
+  // bounded: the mentions of one document's drafts, capped where they are kept.
+  const rows = await db
+    .select({
+      id: documentCommentMentions.id,
+      paraId: documentCommentMentions.commentParaId,
+      userId: documentCommentMentions.userId,
+    })
+    .from(documentCommentMentions)
+    .where(
+      and(
+        eq(documentCommentMentions.workspaceId, workspaceId),
+        eq(documentCommentMentions.entityId, entityId),
+        eq(documentCommentMentions.propertyId, propertyId),
+        eq(documentCommentMentions.authorId, authorId),
+        inArray(
+          documentCommentMentions.commentParaId,
+          reached.map(({ paraId }) => paraId),
+        ),
+      ),
+    );
+  const named = new Set(
+    reached.map((mention) => `${mention.paraId}:${mention.userId}`),
+  );
+  await fanOutNotifications(
+    rows
+      .filter((row) => named.has(`${row.paraId}:${row.userId}`))
+      .map((row): NewNotification => ({
+        kind: NOTIFICATION_KIND.MENTION,
+        metadata: { actorName: told.actorName },
+        entityType: "document",
+        entityId,
+        documentComment: { paraId: row.paraId, propertyId },
+        workspaceId,
+        organizationId,
+        userId: brandPersistedUserId(row.userId),
+        idempotencyKey: `document-comment-mention:${row.id}`,
+      })),
+    db,
+  );
+};
+
 /**
  * Tells the people the comments of a stored version name, once each. The file
  * decides: a comment it does not hold, undone or not yet saved, tells nobody.
@@ -140,83 +238,18 @@ export const documentCommentMentionWork = defineOwedWork(
     );
     const landed = landedMentions(
       mentions,
-      storedComments(parsed.package.document.comments ?? []),
+      storedComments(parsed.package.document.comments),
     );
     for (const authorId of new Set(landed.map((mention) => mention.authorId))) {
-      const own = landed.filter((mention) => mention.authorId === authorId);
       // db-await-in-loop: one author unless a shared edit was saved, each with their own reach
-      const told = await readTold(db, {
+      await tellNamedBy(db, {
         authorId,
+        entityId,
+        mentions: landed.filter((mention) => mention.authorId === authorId),
         organizationId,
-        userIds: own.map((mention) => mention.userId),
+        propertyId,
         workspaceId,
       });
-      const reached = own.filter(
-        (mention) =>
-          mention.userId !== authorId && told?.userIds.includes(mention.userId),
-      );
-      if (told === null || reached.length === 0) {
-        continue;
-      }
-      // audit: skip - whom a stored comment names; the version that stored it is audited.
-      // db-await-in-loop: see above
-      await db
-        .insert(documentCommentMentions)
-        .values(
-          reached.map((mention) => ({
-            id: createSafeId<"documentCommentMention">(),
-            workspaceId,
-            entityId,
-            propertyId,
-            commentParaId: mention.paraId,
-            userId: mention.userId,
-            authorId,
-          })),
-        )
-        .onConflictDoNothing();
-      // Read back rather than returned: a repeat finds the rows of the attempt
-      // that ended before it told anyone.
-      // bounded: the mentions of one document's drafts, capped where they are kept.
-      // db-await-in-loop: see above
-      const rows = await db
-        .select({
-          id: documentCommentMentions.id,
-          paraId: documentCommentMentions.commentParaId,
-          userId: documentCommentMentions.userId,
-        })
-        .from(documentCommentMentions)
-        .where(
-          and(
-            eq(documentCommentMentions.workspaceId, workspaceId),
-            eq(documentCommentMentions.entityId, entityId),
-            eq(documentCommentMentions.propertyId, propertyId),
-            eq(documentCommentMentions.authorId, authorId),
-            inArray(
-              documentCommentMentions.commentParaId,
-              reached.map(({ paraId }) => paraId),
-            ),
-          ),
-        );
-      const named = new Set(
-        reached.map((mention) => `${mention.paraId}:${mention.userId}`),
-      );
-      // db-await-in-loop: see above
-      await fanOutNotifications(
-        rows
-          .filter((row) => named.has(`${row.paraId}:${row.userId}`))
-          .map((row): NewNotification => ({
-            kind: NOTIFICATION_KIND.MENTION,
-            metadata: { actorName: told.actorName },
-            entityType: "document",
-            entityId,
-            documentComment: { paraId: row.paraId, propertyId },
-            workspaceId,
-            organizationId,
-            userId: brandPersistedUserId(row.userId),
-            idempotencyKey: `document-comment-mention:${row.id}`,
-          })),
-        db,
-      );
     }
     if (roomId !== null) {
       await settleRoomIntents(db, {

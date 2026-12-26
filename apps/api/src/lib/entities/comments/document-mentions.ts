@@ -73,10 +73,11 @@ export const withIntents = (
   added: readonly CommentMentionIntent[],
 ): CommentMentionIntent[] => {
   const written = new Set(added.map(({ commentId }) => commentId));
-  return [
-    ...(held ?? []).filter(({ commentId }) => !written.has(commentId)),
-    ...added,
-  ].slice(-LIMITS.documentCommentMentionsMax);
+  const kept =
+    held === null
+      ? added
+      : [...held.filter(({ commentId }) => !written.has(commentId)), ...added];
+  return kept.slice(-LIMITS.documentCommentMentionsMax);
 };
 
 type StoredVersion = {
