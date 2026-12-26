@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -13,6 +15,7 @@ import {
   useLawSuggestionComputer,
 } from "./law-suggestion-computer-query";
 import { useComputerAgents } from "./use-computer-agents";
+import { useFocusAfterRow } from "./use-focus-after-row";
 
 /**
  * The member's own switch: their computer writes law change suggestions. It
@@ -25,6 +28,14 @@ export const LawSuggestionsOnComputerGroup = () => {
   const mutation = useChangeLawSuggestionComputer();
   const agents = useComputerAgents();
   useQueryViewError(view, "LawSuggestionsOnComputerGroup:query");
+  const stored = view.type === "items" ? view.items : null;
+  const group = useRef<HTMLDivElement>(null);
+  const noteStopPressed = useFocusAfterRow({
+    // The switch takes the focus only once the change is through.
+    shown: stored?.running === "running" || mutation.isPending,
+    findNext: () =>
+      group.current?.querySelector<HTMLElement>('[role="switch"]'),
+  });
   const title = t("lawSuggestionsOnComputer.title");
   const description = t("lawSuggestionsOnComputer.description");
 
@@ -98,34 +109,39 @@ export const LawSuggestionsOnComputerGroup = () => {
           ? { type: "disabled", reason: note }
           : { type: "ready" };
       return (
-        <RowsSection footnote={agreed ? note : undefined}>
-          <ToggleRow
-            title={title}
-            description={description}
-            checked={agreed}
-            state={mutation.isPending ? { type: "pending" } : settled}
-            onChange={(checked) =>
-              mutation.mutate(
-                checked
-                  ? { type: "agree", revision: state.revision }
-                  : { type: "decline" },
-              )
-            }
-          />
-          {state.running === "running" && (
-            <ItemRow
-              title={t("lawSuggestionsOnComputer.running")}
-              state={mutation.isPending ? { type: "pending" } : undefined}
-              actions={[
-                {
-                  kind: "button",
-                  label: t("chat.stopResponse"),
-                  onPress: () => mutation.mutate({ type: "stop" }),
-                },
-              ]}
+        <div className="contents" ref={group}>
+          <RowsSection footnote={agreed ? note : undefined}>
+            <ToggleRow
+              title={title}
+              description={description}
+              checked={agreed}
+              state={mutation.isPending ? { type: "pending" } : settled}
+              onChange={(checked) =>
+                mutation.mutate(
+                  checked
+                    ? { type: "agree", revision: state.revision }
+                    : { type: "decline" },
+                )
+              }
             />
-          )}
-        </RowsSection>
+            {state.running === "running" && (
+              <ItemRow
+                title={t("lawSuggestionsOnComputer.running")}
+                state={mutation.isPending ? { type: "pending" } : undefined}
+                actions={[
+                  {
+                    kind: "button",
+                    label: t("chat.stopResponse"),
+                    onPress: () => {
+                      noteStopPressed();
+                      mutation.mutate({ type: "stop" });
+                    },
+                  },
+                ]}
+              />
+            )}
+          </RowsSection>
+        </div>
       );
     }
     default:

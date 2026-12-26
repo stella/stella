@@ -31,9 +31,12 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { SkillFileCardHeader } =
+  await import("@/routes/knowledge/-components/skill-page-shape");
 const { SkillLawSuggestions } = await import("./skill-law-suggestions");
 
 const SKILL = "00000000-0000-4000-8000-000000000204";
+const FILE_TITLE = "SKILL.md";
 const { title } = messages.lawSuggestionsOnComputer;
 
 afterEach(() => {
@@ -95,6 +98,9 @@ const openTab = () => {
               organizationId={MEMBER.activeOrganizationId}
               skillId={SKILL}
             />
+            <SkillFileCardHeader action={null}>
+              {FILE_TITLE}
+            </SkillFileCardHeader>
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -204,3 +210,19 @@ test("the page says until when a suggestion waits for a computer", async () => {
   );
   expect(tab.queryByText(title)).toBeNull();
 });
+
+test.each([messages.common.turnOn, messages.common.notNow])(
+  "after %s the keyboard is on the title of the skill's file",
+  async (button) => {
+    serve();
+    const tab = openTab();
+    const findButton = () => tab.getByRole("button", { name: button });
+    await tab.findByText(title);
+    findButton().focus();
+
+    await pressWhenEnabled(findButton);
+    await waitFor(() =>
+      expect(document.activeElement === tab.getByText(FILE_TITLE)).toBe(true),
+    );
+  },
+);

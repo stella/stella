@@ -128,6 +128,21 @@ test("a running suggestion is stopped until tomorrow and stays agreed", async ()
   expect(server.writes).toEqual([{ type: "stop" }]);
 });
 
+test("after Stop the keyboard is on the switch", async () => {
+  mount({
+    state: { answer: "agreed", running: "running", revision: "stored" },
+  });
+  const findStop = () =>
+    screen.getByRole("button", { name: messages.chat.stopResponse });
+  await screen.findByText(text.running);
+  findStop().focus();
+
+  await pressWhenEnabled(findStop);
+  await waitFor(() =>
+    expect(document.activeElement === readSwitch()).toBe(true),
+  );
+});
+
 test("turning it off while a suggestion runs ends the suggestion", async () => {
   const { server } = mount({
     state: { answer: "agreed", running: "running", revision: "stored" },

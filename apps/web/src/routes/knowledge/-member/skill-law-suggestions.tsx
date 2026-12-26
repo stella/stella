@@ -9,10 +9,12 @@ import {
   useLawSuggestionComputer,
 } from "@/features/law-suggestions/law-suggestion-computer-query";
 import { useComputerAgents } from "@/features/law-suggestions/use-computer-agents";
+import { useFocusAfterRow } from "@/features/law-suggestions/use-focus-after-row";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { skillDetailOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { SKILL_FILE_TITLE_SLOT } from "@/routes/knowledge/-components/skill-page-shape";
 
 type SkillLawSuggestionsProps = {
   organizationId: string;
@@ -56,11 +58,20 @@ const LawSuggestionQuestion = () => {
   const change = useChangeLawSuggestionComputer();
   useQueryViewError(view, "LawSuggestionQuestion:query");
   const state = view.type === "items" ? view.items : null;
-  if (
-    state?.answer !== "never_asked" ||
-    state.organization !== "on" ||
-    agents !== "on"
-  ) {
+  const asked =
+    state?.answer === "never_asked" &&
+    state.organization === "on" &&
+    agents === "on"
+      ? state
+      : null;
+  const noteAnswered = useFocusAfterRow({
+    shown: asked !== null,
+    findNext: () =>
+      document.querySelector<HTMLElement>(
+        `[data-slot="${SKILL_FILE_TITLE_SLOT}"]`,
+      ),
+  });
+  if (asked === null) {
     return null;
   }
   return (
@@ -74,13 +85,18 @@ const LawSuggestionQuestion = () => {
             {
               kind: "button",
               label: t("common.notNow"),
-              onPress: () => change.mutate({ type: "decline" }),
+              onPress: () => {
+                noteAnswered();
+                change.mutate({ type: "decline" });
+              },
             },
             {
               kind: "button",
               label: t("common.turnOn"),
-              onPress: () =>
-                change.mutate({ type: "agree", revision: state.revision }),
+              onPress: () => {
+                noteAnswered();
+                change.mutate({ type: "agree", revision: asked.revision });
+              },
               primary: true,
             },
           ]}
