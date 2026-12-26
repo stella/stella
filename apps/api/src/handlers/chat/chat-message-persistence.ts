@@ -1770,15 +1770,37 @@ const takePlannedThreadOnTx = async ({
   });
 };
 
-type PlannedRewrite = {
-  keeping: Awaited<ReturnType<typeof chatRewriteKeepingOnTx>>;
-  kind: ChatMessageRewriteKind;
+type RefuseUnlessReceiptedOnTxOptions = Pick<
+  PersistAcceptedMessageWithClaimProps,
+  "command"
+> & {
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
 };
 
-type PlanRewriteOnTxOptions = Pick<
+/**
+ * A retry that lost the race to its own first attempt is refused (the thread
+ * changed, or its turn runs); the first attempt's receipt, committed before the
+ * thread lock was released, says so.
+ */
+const refuseUnlessReceiptedOnTx =
+  ({
+    command,
+    threadId,
+    tx,
+  }: RefuseUnlessReceiptedOnTxOptions): RefuseAcceptance =>
+  async (refusal) =>
+    (command === undefined
+      ? undefined
+      : await chatCommandReceiptOutcomeOnTx({ command, threadId, tx })) ??
+    refusal;
+
+type RewriteRefusalOnTxOptions = Pick<
   PersistAcceptedMessageWithClaimProps,
-  "placement" | "plannedContextMode" | "turnAcceptance"
+  "turnAcceptance"
 > & {
+  /** Undefined for a send that rewrites nothing. */
+  keeping: Awaited<ReturnType<typeof chatRewriteKeepingOnTx>> | undefined;
   refuse: RefuseAcceptance;
   refuseTurn: (refusal: ChatTurnRefusal) => HandlerError<409>;
   removedMessages: number;
@@ -1786,50 +1808,33 @@ type PlanRewriteOnTxOptions = Pick<
 };
 
 /**
- * What a rewrite keeps, decided under the thread lock before the reservation,
- * which supersedes a turn waiting on its sender; undefined for a send that
- * rewrites nothing. One that keeps an edit history (in a shared thread, or one
- * that already has it) waits for other people's unsettled turn and for their
- * queued messages, which were written after the history it replaces. Copies for
- * a legal hold never refuse the send.
+ * Why a rewrite must wait, if it must. One that keeps an edit history (in a
+ * shared thread, or one that already has it) waits for other people's unsettled
+ * turn and for their queued messages, which were written after the history it
+ * replaces. Copies for a legal hold never refuse the send.
  */
-const planRewriteOnTx = async ({
-  placement,
-  plannedContextMode,
+const rewriteRefusalOnTx = async ({
+  keeping,
   refuse,
   refuseTurn,
   removedMessages,
-  turnAcceptance: { organizationId, threadId, userId },
+  turnAcceptance: { threadId, userId },
   tx,
-}: PlanRewriteOnTxOptions): Promise<
-  Result<PlannedRewrite | undefined, AcceptanceRefusal>
-> => {
-  if (placement.type !== CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite) {
-    return Result.ok(undefined);
-  }
-  const rewrite = {
-    kind: placement.kind,
-    keeping: await chatRewriteKeepingOnTx({
-      contextMode: plannedContextMode,
-      organizationId,
-      threadId,
-      tx,
-    }),
-  };
-  if (rewrite.keeping.type !== "edit-history") {
-    return Result.ok(rewrite);
+}: RewriteRefusalOnTxOptions): Promise<AcceptanceRefusal | undefined> => {
+  if (keeping?.type !== "edit-history") {
+    return undefined;
   }
   if (removedMessages > CHAT_MESSAGE_REWRITE_REMOVED_MAX) {
-    return Result.err(await refuse(rewriteTooLongError()));
+    return await refuse(rewriteTooLongError());
   }
   const waitsFor = await sharedRewriteWaitsForOnTx({ threadId, tx, userId });
   switch (waitsFor) {
     case "nothing":
-      return Result.ok(rewrite);
+      return undefined;
     case "others-turn":
-      return Result.err(await refuse(refuseTurn("turn-running")));
+      return await refuse(refuseTurn("turn-running"));
     case "others-queue":
-      return Result.err(await refuse(rewriteWhileOthersQueuedError()));
+      return await refuse(rewriteWhileOthersQueuedError());
     default:
       waitsFor satisfies never;
       return panic("Unhandled shared rewrite wait");
@@ -1968,30 +1973,36 @@ export const persistAcceptedMessageWithClaim = async ({
     async (pings) =>
       await safeDb(async (tx): Promise<AcceptedMessageClaimOutcome> => {
         await fenceMarkedContentOnTx({ ...persistenceProps, tx });
-        // A retry that lost the race to its own first attempt is refused
-        // below (the thread changed, or its turn runs); the first attempt's
-        // receipt, committed before the thread lock was released, says so.
-        const refuse: RefuseAcceptance = async (refusal) =>
-          (command === undefined
-            ? undefined
-            : await chatCommandReceiptOutcomeOnTx({
-                command,
-                threadId: turnAcceptance.threadId,
-                tx,
-              })) ?? refusal;
-        const planned = await planRewriteOnTx({
-          placement,
-          plannedContextMode,
+        const refuse = refuseUnlessReceiptedOnTx({
+          command,
+          threadId: turnAcceptance.threadId,
+          tx,
+        });
+        // What a rewrite keeps, decided under the thread lock before the
+        // reservation, which supersedes a turn waiting on its sender.
+        const rewrite =
+          placement.type === CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite
+            ? {
+                kind: placement.kind,
+                keeping: await chatRewriteKeepingOnTx({
+                  contextMode: plannedContextMode,
+                  organizationId: turnAcceptance.organizationId,
+                  threadId: turnAcceptance.threadId,
+                  tx,
+                }),
+              }
+            : undefined;
+        const rewriteRefusal = await rewriteRefusalOnTx({
+          keeping: rewrite?.keeping,
           refuse,
           refuseTurn,
           removedMessages: deleteMessageIds.length,
           turnAcceptance,
           tx,
         });
-        if (Result.isError(planned)) {
-          return Result.err(planned.error);
+        if (rewriteRefusal !== undefined) {
+          return Result.err(rewriteRefusal);
         }
-        const rewrite = planned.value;
         const thread = await takePlannedThreadOnTx({
           pings,
           plannedContextMode,
