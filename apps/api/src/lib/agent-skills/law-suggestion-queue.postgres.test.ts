@@ -34,6 +34,9 @@ const LEASE_OVER = "2098-02-01T06:05:00Z";
 const BEFORE_MIDNIGHT = "2098-02-01T23:59:30Z";
 const AFTER_MIDNIGHT = "2098-02-02T00:00:30Z";
 
+/** Past the instant the index of one proposal per signal starts at. */
+const IN_THE_INDEX = new Date(DRAFT_START);
+
 /** What one watch rings, kept instead of sent. */
 const rungBy = async (db: GatedTestDb, at = DRAFT_START) => {
   const signalIds: SafeId<"signal">[] = [];
@@ -233,11 +236,10 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
 
     test("the database refuses a second proposal for one signal", async () => {
       await withWaiting(async ({ db, fixture, signalId }) => {
-        await storeProposal(db, { fixture, signalId });
+        const proposal = { fixture, signalId, createdAt: IN_THE_INDEX };
+        await storeProposal(db, proposal);
         expect(
-          getPgErrorCode(
-            await rejectionOf(storeProposal(db, { fixture, signalId })),
-          ),
+          getPgErrorCode(await rejectionOf(storeProposal(db, proposal))),
         ).toBe(PG_ERROR.UNIQUE_VIOLATION);
         expect(await proposalsOf(db, signalId)).toHaveLength(1);
       });
@@ -254,7 +256,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
     });
 
     test.each([
-      { stored: "since the index starts", createdAt: undefined },
+      { stored: "since the index starts", createdAt: IN_THE_INDEX },
       {
         stored: "before the index starts",
         createdAt: new Date("2026-12-20T00:00:00Z"),

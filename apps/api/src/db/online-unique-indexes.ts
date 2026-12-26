@@ -315,9 +315,9 @@ export const SKILL_LAW_PROPOSAL_UNIQUE_INDEXES = [
   {
     introducedBy: "20261226030150_skill_law_proposal_signal_index",
     createSql:
-      'CREATE UNIQUE INDEX CONCURRENTLY "agent_skill_proposals_law_signal_uidx" ON public."agent_skill_proposals" USING btree ("organization_id", "law_signal_id") WHERE "law_signal_id" IS NOT NULL AND "created_at" >= to_timestamp(1798239600)',
+      'CREATE UNIQUE INDEX CONCURRENTLY "agent_skill_proposals_law_signal_uidx" ON public."agent_skill_proposals" USING btree ("organization_id", "law_signal_id") WHERE "law_signal_id" IS NOT NULL AND "created_at" >= to_timestamp(1799020800)',
     definitionBody:
-      "ON public.agent_skill_proposals USING btree (organization_id, law_signal_id) WHERE ((law_signal_id IS NOT NULL) AND (created_at >= to_timestamp((1798239600)::double precision)))",
+      "ON public.agent_skill_proposals USING btree (organization_id, law_signal_id) WHERE ((law_signal_id IS NOT NULL) AND (created_at >= to_timestamp((1799020800)::double precision)))",
     isUnique: true,
     name: "agent_skill_proposals_law_signal_uidx",
     tableName: "agent_skill_proposals",

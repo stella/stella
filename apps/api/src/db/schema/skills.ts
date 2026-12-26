@@ -365,7 +365,7 @@ export const agentSkillProposals = p.pgTable(
       .on(table.organizationId, table.skillId),
     p.index("agent_skill_proposals_base_revision_idx").on(table.baseRevisionId),
     // A signal leads to one proposal. The index starts at an instant,
-    // 2026-12-25T23:00:00Z, so that building it depends on no proposal stored
+    // 2027-01-04T00:00:00Z, so that building it depends on no proposal stored
     // before the rule; those keep their rows as they are, and the draft step
     // looks for them itself. The instant can go once no signal has two
     // proposals from before it: then an index without it replaces this one.
@@ -375,7 +375,7 @@ export const agentSkillProposals = p.pgTable(
       .uniqueIndex("agent_skill_proposals_law_signal_uidx")
       .on(table.organizationId, table.lawSignalId)
       .where(
-        sql`law_signal_id IS NOT NULL AND created_at >= to_timestamp(1798239600)`,
+        sql`law_signal_id IS NOT NULL AND created_at >= to_timestamp(1799020800)`,
       ),
     // Named explicitly: Drizzle's generated names exceed Postgres' 63-byte
     // identifier limit and would be truncated.
