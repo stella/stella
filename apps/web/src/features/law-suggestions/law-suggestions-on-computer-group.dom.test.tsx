@@ -161,6 +161,30 @@ test("a pause whose time has passed is not shown", async () => {
   );
 });
 
+test("a suggestion that begins as the member agrees is shown", async () => {
+  const { client, fetch, server } = mount();
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const answer = await fetch(request);
+      if (request.method === "POST") {
+        server.state = { ...server.state, running: "running" };
+      }
+      return answer;
+    },
+    { preconnect: () => undefined },
+  );
+
+  await press();
+  await screen.findByText(text.running);
+  // Nothing older lands on top of it.
+  await waitFor(() => {
+    expect(client.isMutating()).toBe(0);
+    expect(client.isFetching()).toBe(0);
+  });
+  expect(screen.queryByText(text.running) === null).toBe(false);
+});
+
 test("turning it off while a suggestion runs ends the suggestion", async () => {
   const { server } = mount({
     state: { answer: "agreed", running: "running", revision: "stored" },
