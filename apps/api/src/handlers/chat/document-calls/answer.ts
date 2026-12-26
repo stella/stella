@@ -8,6 +8,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
   effect: "write",
@@ -29,6 +30,9 @@ const config = {
     reason:
       "Settles one call the caller's page claimed, by its claim id, in one conditional update of the desktop runner store.",
   },
+  realtime: noResourceSetUpdates(
+    "Settles a call no client lists; the page stored its suggestions with a write of their own.",
+  ),
 } satisfies HandlerConfig;
 
 const answerDocumentCall = createSafeRootHandler(

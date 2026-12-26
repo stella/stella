@@ -5,6 +5,10 @@ import { panic } from "better-result";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 
 import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  CHAT_RUN_TARGET_SOURCE,
+} from "@stll/api-contract/chat-run-target";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -148,6 +152,8 @@ const threadPage = ({ messages, usedAnonymization }: StoredThread) =>
     threadExists: true,
     threadRevision: `revision-${messages.length}`,
     usedAnonymization,
+    runTarget: CHAT_CLOUD_RUN_TARGET,
+    runTargetSource: CHAT_RUN_TARGET_SOURCE.chat,
     webSearchAvailable: false,
     webSearchEnabled: false,
   });

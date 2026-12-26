@@ -111,7 +111,7 @@ const claimAfterWait = async (url: string, waitedMs: number) =>
               { locktypes: ["transactionid", "tuple"] },
             )) > 0,
         });
-        clock.advance(waitedMs);
+        await clock.advance(waitedMs);
         // Settles only once this transaction ends, so it is not awaited here.
         return { claim: waiting };
       });

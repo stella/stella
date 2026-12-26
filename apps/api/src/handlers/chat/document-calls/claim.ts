@@ -12,6 +12,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readRunDocumentAccess } from "@/api/lib/desktop-runner/run-document-access";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
   effect: "write",
@@ -36,6 +37,9 @@ const config = {
     reason:
       "Moves one call of the caller's own run in the desktop runner store, which takes the run's row inside its own transaction.",
   },
+  realtime: noResourceSetUpdates(
+    "Gives one call of a run to the page that asks; no client lists the calls.",
+  ),
 } satisfies HandlerConfig;
 
 const outcome = (value: ChatLocalRunDocumentCallClaimOutcome) =>

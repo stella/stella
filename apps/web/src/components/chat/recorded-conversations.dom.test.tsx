@@ -16,6 +16,10 @@ import * as v from "valibot";
 
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  CHAT_CLOUD_RUN_TARGET,
+  CHAT_RUN_TARGET_SOURCE,
+} from "@stll/api-contract/chat-run-target";
+import {
   CHAT_TOOL_GRANT_SCOPES,
   externalMcpConnectorSlugOf,
 } from "@stll/api-contract/chat-tool-grants";
@@ -241,6 +245,8 @@ const createRecordedServer = (
       access: { type: "owner", sharing: "private" },
       threadExists: page.messages.length > 0,
       usedAnonymization: false,
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+      runTargetSource: CHAT_RUN_TARGET_SOURCE.chat,
       webSearchAvailable: false,
       webSearchEnabled: false,
     });
