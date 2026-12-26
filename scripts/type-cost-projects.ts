@@ -64,7 +64,7 @@ const { values } = parseArgs({ options: { root: { type: "string" } } });
 const projects = await discoverProjects(
   realpathSync(values.root ?? path.join(import.meta.dir, "..")),
 );
-const targets = process.env.TYPE_COST_PROJECTS?.trim();
+const targets = process.env["TYPE_COST_PROJECTS"]?.trim();
 const selected = targets
   ? targets.split(/\s+/u)
   : [...projects.keys()].toSorted();
