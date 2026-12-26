@@ -1,8 +1,6 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { getAuth } from "@/api/lib/auth";
-import type { UpdateApiKey } from "@/api/lib/auth/api-key-endpoints";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, uniqueItems } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -24,7 +22,6 @@ import type {
   MachineApiKeyMetadata,
   MachineApiKeyScope,
 } from "@/api/lib/machine-api-key-config";
-import { findOrganizationMachineApiKey } from "@/api/lib/machine-api-key-queries";
 import type { MachineApiKeyRow } from "@/api/lib/machine-api-key-queries";
 import { logger } from "@/api/lib/observability/logger";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
@@ -134,14 +131,6 @@ export const machineApiKeyExpiresInDaysSchema = v.exactOptional(
     v.maxValue(MACHINE_API_KEY_EXPIRY.maxDays),
   ),
 );
-
-/**
- * Rotate and revoke answer "not found" for a key that exists but belongs to
- * another organization. A 403 would confirm the id is real, which is exactly
- * what an attacker enumerating ids across tenants wants back.
- */
-const machineApiKeyNotFound = (): HandlerError =>
-  new HandlerError({ status: 404, message: "API key not found" });
 
 export const machineApiKeyAlreadyRevoked = (): HandlerError =>
   new HandlerError({
@@ -371,56 +360,6 @@ export type LoadedMachineApiKey = {
 );
 
 /**
- * Load one machine key from the caller's organization.
- *
- * Scoping is organization-wide, not caller-wide: an admin must be able to reach
- * a key a colleague minted, otherwise a departing employee's credential can
- * never be revoked. `findOrganizationMachineApiKey` applies the organization
- * predicate in SQL — see the header comment in `machine-api-key-queries.ts`
- * for why that is the tenant boundary here and why it cannot move into JS.
- *
- * Every failure returns the same 404 so probing ids cannot distinguish a key in
- * another organization from one that does not exist.
- */
-export const loadOrganizationMachineApiKey = async (
-  {
-    keyId,
-    organizationId,
-  }: {
-    keyId: string;
-    organizationId: SafeId<"organization">;
-  },
-  findKey: typeof findOrganizationMachineApiKey = findOrganizationMachineApiKey,
-): Promise<Result<LoadedMachineApiKey, HandlerError>> => {
-  const found = await Result.tryPromise({
-    try: async () => await findKey({ keyId, organizationId }),
-    catch: (error: unknown) => error,
-  });
-
-  if (found.isErr()) {
-    return Result.err(
-      new HandlerError({
-        status: 500,
-        message: "Could not load the API key",
-        cause: found.error,
-      }),
-    );
-  }
-
-  const apiKey = found.value;
-  if (apiKey === null) {
-    return Result.err(machineApiKeyNotFound());
-  }
-
-  const summary = toMachineApiKeySummary(apiKey);
-  if (summary === null) {
-    return Result.err(machineApiKeyNotFound());
-  }
-
-  return Result.ok(summary);
-};
-
-/**
  * Parse the stored JSON columns of one row into the shape handlers work with,
  * or `null` when the row was not written by these handlers (unparseable
  * metadata or permissions, or a missing name — `requireName` is on for this
@@ -504,55 +443,4 @@ export const toMachineApiKeySummary = (
       metadata.output satisfies never;
       return panic("Unexpected parsed API key kind");
   }
-};
-
-/**
- * Disable a key. Revocation is never a delete: the row carries the audit trail
- * and the `start` prefix operators use to recognize a leaked credential, and
- * `mcp/api-key-auth.ts` already refuses a disabled key.
- *
- * Called with **no headers** and an explicit `userId`. That is the plugin's
- * documented server-side path: with no request or headers present it takes the
- * principal from `body.userId` instead of a session, and then enforces
- * `referenceId === userId`. Passing the key's real owner satisfies that check
- * while leaving authorization to this codebase — the caller has already been
- * gated on the `organizationSettings` permission and the key has already been
- * proven to belong to their organization by a SQL predicate. Passing the
- * caller's headers instead would re-impose the plugin's caller-scoping and make
- * a colleague's key unrevokable.
- */
-export const disableMachineApiKey = async (
-  {
-    keyId,
-    ownerUserId,
-  }: {
-    keyId: string;
-    ownerUserId: string;
-  },
-  updateApiKey: UpdateApiKey = getAuth().api.updateApiKey,
-): Promise<Result<void, HandlerError>> => {
-  const updated = await Result.tryPromise({
-    try: async () =>
-      await updateApiKey({
-        body: {
-          configId: MACHINE_API_KEY_CONFIG_ID,
-          keyId,
-          enabled: false,
-          userId: ownerUserId,
-        },
-      }),
-    catch: (error: unknown) => error,
-  });
-
-  if (updated.isErr()) {
-    return Result.err(
-      new HandlerError({
-        status: 500,
-        message: "Could not revoke the API key",
-        cause: updated.error,
-      }),
-    );
-  }
-
-  return Result.ok(undefined);
 };

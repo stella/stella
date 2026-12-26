@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apikey } from "@/api/db/auth-schema";
@@ -15,7 +15,11 @@ import { auditLogs } from "@/api/db/schema";
 import { apiKeysRoute } from "@/api/handlers/api-keys/routes";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { getAuth } from "@/api/lib/auth";
-import { parseMachineApiKeyPermissions } from "@/api/lib/machine-api-key-config";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  MACHINE_API_KEY_PREFIX,
+  parseMachineApiKeyPermissions,
+} from "@/api/lib/machine-api-key-config";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import { signInHuman } from "@/api/tests/helpers/human-session";
@@ -278,6 +282,118 @@ describe("rotating a machine key", () => {
 
     expect(await opens(key)).toBeNull();
     expect(await listed(owner)).toEqual([{ id, enabled: false }]);
+  });
+});
+
+/** Every record of a machine key in the organization, in no fixed order. */
+const recordsOf = async (organizationId: SafeId<"organization">) =>
+  (
+    await db
+      .select({
+        action: auditLogs.action,
+        keyId: auditLogs.resourceId,
+        metadata: auditLogs.metadata,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.organizationId, organizationId),
+          eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.MACHINE_API_KEY),
+        ),
+      )
+  ).map(({ action, keyId, metadata }) => ({
+    action,
+    keyId,
+    reason: metadata?.["reason"] ?? null,
+  }));
+
+/** The writes that end a key; the database refuses one of them in turn. */
+const ENDING_WRITES = {
+  "the record of the key's end": sql`CREATE TRIGGER refuse_key_end BEFORE INSERT ON audit_logs FOR EACH ROW WHEN (NEW.resource_type = 'machine_api_key' AND NEW.action = 'delete') EXECUTE FUNCTION refuse_key_end()`,
+  "switching the key off": sql`CREATE TRIGGER refuse_key_end BEFORE UPDATE ON apikey FOR EACH ROW WHEN (OLD.enabled AND NOT NEW.enabled) EXECUTE FUNCTION refuse_key_end()`,
+};
+
+const whileRefused = async <T>(
+  write: keyof typeof ENDING_WRITES,
+  run: () => Promise<T>,
+) => {
+  await db.execute(
+    sql`CREATE FUNCTION refuse_key_end() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'key end refused'; END $$`,
+  );
+  await db.execute(ENDING_WRITES[write]);
+  try {
+    return await run();
+  } finally {
+    await db.execute(sql`DROP FUNCTION refuse_key_end() CASCADE`);
+  }
+};
+
+describe.each([
+  "the record of the key's end",
+  "switching the key off",
+] as const)("when %s cannot be saved", (write) => {
+  test("a rotation changes nothing, shows no secret and can be repeated", async () => {
+    const { owner, admin, organizationId } = await createFirm();
+    const old = await mint(admin);
+    const recordsBefore = await recordsOf(organizationId);
+
+    const failed = await whileRefused(
+      write,
+      async () => await call(owner, "/rotate", { keyId: old.id }),
+    );
+
+    // Every secret starts with the prefix, whichever field might carry it.
+    expect(old.key).toStartWith(MACHINE_API_KEY_PREFIX);
+    expect(await failed.clone().text()).not.toContain(MACHINE_API_KEY_PREFIX);
+    expect(await refusal(failed)).toEqual({
+      status: 500,
+      message: "Could not manage API keys",
+    });
+    expect(await listed(owner)).toEqual([{ id: old.id, enabled: true }]);
+    expect(await opens(old.key)).toEqual({
+      userId: admin.userId,
+      organizationId,
+    });
+    expect(await recordsOf(organizationId)).toEqual(recordsBefore);
+
+    const repeated = await call(owner, "/rotate", { keyId: old.id });
+    expect(repeated.status, await repeated.clone().text()).toBe(200);
+    const next = v.parse(mintedSchema, await repeated.json());
+    expect(await opens(old.key)).toBeNull();
+    expect(await opens(next.key)).toEqual({
+      userId: owner.userId,
+      organizationId,
+    });
+    const records = await recordsOf(organizationId);
+    expect(records).toHaveLength(3);
+    expect(records).toEqual(
+      expect.arrayContaining([
+        ...recordsBefore,
+        { action: AUDIT_ACTION.CREATE, keyId: next.id, reason: null },
+        { action: AUDIT_ACTION.DELETE, keyId: old.id, reason: "rotated" },
+      ]),
+    );
+  });
+
+  test("a revocation changes nothing and can be repeated", async () => {
+    const { owner, admin, organizationId } = await createFirm();
+    const { id, key } = await mint(admin);
+
+    const failed = await whileRefused(
+      write,
+      async () => await call(owner, "/revoke", { keyId: id }),
+    );
+
+    expect(await refusal(failed)).toEqual({
+      status: 500,
+      message: "Could not manage API keys",
+    });
+    expect(await opens(key)).toEqual({ userId: admin.userId, organizationId });
+    expect(await revocationsOf(id)).toEqual([]);
+
+    expect((await call(owner, "/revoke", { keyId: id })).status).toBe(200);
+    expect(await opens(key)).toBeNull();
+    expect(await revocationsOf(id)).toEqual([{ userId: owner.userId }]);
   });
 });
 

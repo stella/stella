@@ -938,7 +938,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Esta factura se ha abonado en su totalidad; no hay importe pendiente.",
+    "credited": "Esta factura se ha abonado en su totalidad",
+    "creditedDescription": "No hay importe pendiente.",
     "downloadEInvoice": {
       "isdoc": "Descargar ISDOC",
       "peppol_sk": "Descargar factura electrónica (Peppol)",
@@ -959,8 +960,9 @@
         "title": "Este enlace ya no está disponible"
       }
     },
-    "overpaid": "Ha pagado {amount} más de lo debido; el remitente le debe ese importe.",
-    "paid": "Esta factura está pagada.",
+    "overpaid": "Has pagado {amount} más de lo debido",
+    "overpaidDescription": "El remitente te debe ese importe.",
+    "paid": "Esta factura está pagada",
     "paymentQr": "Código QR de pago",
     "validUntil": "Este enlace es válido hasta el {date}."
   }

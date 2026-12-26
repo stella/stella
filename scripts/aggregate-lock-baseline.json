@@ -2385,9 +2385,9 @@
   },
   {
     "file": "apps/api/src/lib/machine-api-keys/personal-lifecycle.ts",
-    "fingerprint": "ba59c9849c1f7b42515a4d446ee534601cad6cd63ed676df4736e5ed10c3ab11",
+    "fingerprint": "bb511801e3be157fa1fa196697889861a9cecf799d4309be0a3f21bfe3749ddf",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/machine-api-keys/personal-lifecycle.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The key row lock names the key's kind, so machine keys take the same lock as personal keys; the same row in the same order after the organization and member rows, no additional acquisition.",
     "holder": "owner"
   },
   {
