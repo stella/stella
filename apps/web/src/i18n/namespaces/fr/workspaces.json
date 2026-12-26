@@ -1390,7 +1390,6 @@
         "discardDescription": "Vos modifications de pages seront perdues.",
         "discardTitle": "Abandonner les modifications ?",
         "documentLimit": "L’organiseur prend en charge jusqu’à {maxSources} PDF ou {maxPages} pages.",
-        "downloadCopy": "Télécharger une copie",
         "downloadSelectedPages": "Télécharger les pages sélectionnées",
         "duplicate": "Dupliquer",
         "editPages": "Modifier les pages",

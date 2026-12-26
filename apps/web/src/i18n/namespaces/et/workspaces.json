@@ -1390,7 +1390,6 @@
         "discardDescription": "Lehtede muudatused lähevad kaotsi.",
         "discardTitle": "Kas loobuda muudatustest?",
         "documentLimit": "Korraldaja toetab kuni {maxSources} PDF-faili või {maxPages} lehekülge.",
-        "downloadCopy": "Laadi koopia alla",
         "downloadSelectedPages": "Laadi valitud lehed alla",
         "duplicate": "Loo duplikaat",
         "editPages": "Muuda lehti",

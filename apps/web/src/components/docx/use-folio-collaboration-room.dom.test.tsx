@@ -330,3 +330,24 @@ test("edits a stopped room never confirmed still hold a session change back", as
   act(() => report(0));
   expect(await outcome).toEqual({ type: "ran", result: "changed" });
 });
+
+test("a stopped room that never confirmed an edit keeps its document", async () => {
+  const { report, room } = await openRoom();
+  act(() => report(1));
+  act(() => stopRoom(room));
+  screen.getByText("kept");
+
+  // The person goes on from here; a new connection opens the room again.
+  await act(async () => await room.openCurrentVersion());
+  await screen.findByText("connecting");
+  expect(server.joins).toBe(2);
+});
+
+test("a room that failed to store its first state keeps an edit it never confirmed", async () => {
+  server.shouldSeed = true;
+  const { report, room } = await openRoom("readOnly");
+  jest.useFakeTimers();
+  act(() => report(1));
+  act(() => room.collaboration.onEvent?.({ type: "synced", rev: 0 }));
+  await passBackoffUntil("kept");
+});

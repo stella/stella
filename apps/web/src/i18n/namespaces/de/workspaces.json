@@ -1390,7 +1390,6 @@
         "discardDescription": "Ihre Seitenbearbeitungen gehen verloren.",
         "discardTitle": "Änderungen verwerfen?",
         "documentLimit": "Der Organizer unterstützt bis zu {maxSources} PDF-Dateien oder {maxPages} Seiten.",
-        "downloadCopy": "Kopie herunterladen",
         "downloadSelectedPages": "Ausgewählte Seiten herunterladen",
         "duplicate": "Duplizieren",
         "editPages": "Seiten bearbeiten",

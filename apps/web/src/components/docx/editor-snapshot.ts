@@ -13,6 +13,14 @@ export const holdsUnwrittenChanges = (
   editor: Pick<SnapshotEditor, "hasPendingChanges"> | null,
 ): boolean => editor?.hasPendingChanges() === true;
 
+/**
+ * The document as the editor shows it, for the person to keep. It is stored
+ * nowhere, so it changes nothing about what the server lacks.
+ */
+export const writeDocumentCopy = async (
+  editor: Pick<SnapshotEditor, "save"> | null,
+): Promise<ArrayBuffer | null> => (await editor?.save()) ?? null;
+
 type WatchedEditor = Pick<SnapshotEditor, "hasPendingChanges">;
 
 export type DocumentRecord = {

@@ -1390,7 +1390,6 @@
         "discardDescription": "Az oldalak módosításai elvesznek.",
         "discardTitle": "Elveti a módosításokat?",
         "documentLimit": "A rendező legfeljebb {maxSources} PDF-fájlt vagy {maxPages} oldalt támogat.",
-        "downloadCopy": "Másolat letöltése",
         "downloadSelectedPages": "Kijelölt oldalak letöltése",
         "duplicate": "Duplikálás",
         "editPages": "Oldalak szerkesztése",

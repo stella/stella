@@ -80,6 +80,10 @@ export const visualRegistry = {
     label: "Synthetic appeal review evidence",
     layout: "plain",
   },
+  "kept-document": {
+    label: "Shared document kept with unsent text",
+    layout: "plain",
+  },
   "mcp-reconnect": { label: "MCP reconnect notice", layout: "plain" },
   "organization-letterhead": {
     label: "Organization letterhead before and after setup",
