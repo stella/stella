@@ -3,6 +3,49 @@ import * as v from "valibot";
 
 export const MAX_REQUEST_TIMEOUT_MS = 600_000;
 
+type DiscriminatorSubcommand = {
+  command: string;
+  destructive?: boolean;
+  include?: readonly string[];
+  required?: readonly string[];
+};
+
+export type McpCliAnnotation<Scope extends string> = {
+  feature?: string;
+  featureId?: string;
+  command: readonly string[];
+  additionalScopes?: readonly Scope[];
+  downloadable?: true;
+  requestTimeoutMs?: number;
+  excluded?: true;
+  scope?: Scope;
+  itemsKey?: string;
+  columns?: readonly string[];
+  windowedText?: { textPath: string };
+  paginationless?: true;
+  perEntryCursor?: true;
+  inputOnly?: readonly string[];
+  discriminator?: {
+    prop: string;
+    subcommands: Record<string, DiscriminatorSubcommand>;
+  };
+  flagRename?: Record<string, string>;
+  localFileBase64Prop?: string;
+  confirmPassthrough?: true;
+  composite?: CompositeView;
+};
+
+type CompositeSection = {
+  title: string;
+  rows: string;
+  columns: readonly string[];
+};
+
+type CompositeView = {
+  summary: readonly string[];
+  sections: readonly [CompositeSection, ...CompositeSection[]];
+};
+
 const strings = v.pipe(v.array(v.string()), v.readonly());
 const feature = v.pipe(v.string(), v.minLength(1), v.maxLength(128));
 const path = v.pipe(v.string(), v.minLength(1));
@@ -25,7 +68,7 @@ const section = v.object({
 // Keep the field order stable because the parsed object is serialized directly.
 export const mcpCliAnnotationSchema = <Scope extends string>(
   scopes: readonly Scope[],
-) =>
+): v.GenericSchema<unknown, McpCliAnnotation<Scope>> =>
   v.strictObject({
     command: strings,
     additionalScopes: v.exactOptional(
@@ -70,8 +113,4 @@ export const mcpCliAnnotationSchema = <Scope extends string>(
         sections: v.pipe(v.tupleWithRest([section], section), v.readonly()),
       }),
     ),
-  });
-
-export type McpCliAnnotation<Scope extends string> = v.InferOutput<
-  ReturnType<typeof mcpCliAnnotationSchema<Scope>>
->;
+  } satisfies Record<keyof McpCliAnnotation<Scope>, v.GenericSchema>);

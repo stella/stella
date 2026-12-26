@@ -3,10 +3,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import type { CliActionAdmissionRefusal } from "./action-admission-refusal.js";
-import {
-  libraryImportPlanSchema,
-  metadataSource,
-} from "./generated/library-import-plan.js";
+import { libraryPreviewPlanSchema } from "./generated/library-import-plan.js";
 import {
   LIBRARY_IMPORT_MAX_FILES,
   LIBRARY_MARKDOWN_MAX_MEGABYTES,
@@ -93,17 +90,63 @@ type ImmutableResponse<T> = T extends string
   : T extends object
     ? { readonly [K in keyof T]: ImmutableResponse<T[K]> }
     : T;
-type InspectLibraryResponse = ImmutableResponse<
-  v.InferOutput<typeof inspectLibraryResponseSchema>
->;
+type StatedLinkCounts = {
+  readonly stated: number;
+  readonly found: number;
+  readonly notChecked: number;
+  readonly notFound: number;
+};
+
+/** What was stored of the links to the law the files state. */
+type StoredStatedLinks =
+  | ({ readonly type: "stored" } & StatedLinkCounts)
+  | {
+      readonly type: "not_stored";
+    };
+
+/** What becomes of the links to the law a Markdown book states. */
+type StatedLinkReport =
+  | (StatedLinkCounts & {
+      readonly type: "checked";
+      readonly unconfirmed: readonly {
+        readonly line: number;
+        readonly text: string;
+        readonly address: string | null;
+        readonly reason: string;
+      }[];
+      readonly truncated: boolean;
+    })
+  | { readonly type: "unreadable"; readonly message: string }
+  | { readonly type: "unavailable" };
+
+type InspectLibraryResponse = {
+  readonly files: readonly {
+    readonly filename: string;
+    readonly frontMatterProblems: readonly {
+      readonly field: string;
+      readonly line: number;
+    }[];
+    readonly statedLinks: StatedLinkReport | null;
+  }[];
+  readonly plan: ImmutableResponse<
+    v.InferOutput<typeof libraryPreviewPlanSchema>
+  >;
+};
+
 type InspectGroupProposal = InspectLibraryResponse["plan"]["groups"][number];
 type InspectPlannedPart = InspectGroupProposal["parts"][number];
 
-type CommitLibraryImportResult = ImmutableResponse<
-  v.InferOutput<typeof commitLibraryImportResponseSchema>
-> & {
+type CommitLibraryImportResult = {
+  readonly workId: string;
+  readonly editionId: string;
+  readonly revisionId: string;
+  readonly partCount: number;
+  readonly parseStatus: (typeof LIBRARY_PARSE_STATUSES)[number];
+  readonly parseError: string | null;
+  readonly sectionCount: number;
   readonly mode: CliLibraryImportMode;
   readonly title?: string | undefined;
+  readonly statedLinks: StoredStatedLinks;
   readonly collectionIds?: readonly string[];
   readonly collectionError?: string | undefined;
 };
@@ -160,33 +203,6 @@ export const createImportLibraryDependencies = ({
   readLocalFile: readBoundedLocalFile,
 });
 
-// Older previews omit suggestedTarget. Dry-run has always exposed only the
-// warning kind and message, including kinds introduced by newer servers.
-const previewGroup = libraryImportPlanSchema.entries.groups.item;
-const previewPart = previewGroup.entries.parts.item;
-const warnings = previewGroup.entries.warnings.item.options;
-const inspectWarningSchema = v.object({
-  kind: v.union([
-    v.picklist(warnings.map((variant) => variant.entries.kind.literal)),
-    v.pipe(v.string(), v.brand("UnrecognizedWarningKind")),
-  ]),
-  message: warnings[0].entries.message,
-});
-const inspectGroupProposalSchema = v.object({
-  ...v.omit(previewGroup, ["suggestedTarget"]).entries,
-  titleSource: v.union([
-    metadataSource,
-    v.pipe(v.string(), v.brand("UnrecognizedMetadataSource")),
-  ]),
-  parts: v.array(
-    v.object({
-      ...previewPart.entries,
-      warnings: v.array(inspectWarningSchema),
-    }),
-  ),
-  warnings: v.array(inspectWarningSchema),
-});
-
 const statedLinkCountEntries = {
   stated: v.number(),
   found: v.number(),
@@ -227,10 +243,7 @@ const inspectLibraryResponseSchema = v.object({
       statedLinks: v.nullable(statedLinkReportSchema),
     }),
   ),
-  plan: v.object({
-    ...libraryImportPlanSchema.entries,
-    groups: v.array(inspectGroupProposalSchema),
-  }),
+  plan: libraryPreviewPlanSchema,
 });
 
 const commitLibraryImportResponseSchema = v.object({

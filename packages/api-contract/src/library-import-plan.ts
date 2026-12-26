@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-export const metadataSource = v.picklist([
+const sources = [
   "docx_properties",
   "epub_opf",
   "pdf_info",
@@ -8,10 +8,76 @@ export const metadataSource = v.picklist([
   "title_page",
   "citation_scan",
   "filename",
-]);
-export type LibraryMetadataSource = v.InferOutput<typeof metadataSource>;
-const confidence = v.picklist(["high", "medium", "low"]);
-export type LibraryMetadataConfidence = v.InferOutput<typeof confidence>;
+] as const;
+export type LibraryMetadataSource = (typeof sources)[number];
+const metadataSource = v.picklist(sources);
+const levels = ["high", "medium", "low"] as const;
+export type LibraryMetadataConfidence = (typeof levels)[number];
+const confidence = v.picklist(levels);
+
+type LibraryImportGroupingMode =
+  "one_book" | "separate_books" | "attach_existing_edition";
+
+export type LibraryImportWarning =
+  | { kind: "duplicate_number"; number: number; message: string }
+  | { kind: "duplicate_file"; existingWorkTitle: string; message: string }
+  | { kind: "missing_number"; number: number; message: string };
+
+export type LibraryImportPlannedPart = {
+  fileIndex: number;
+  logicalPartId: string;
+  ordinal: number;
+  filename: string;
+  partLabel: string;
+  volumeLabel: string | null;
+  sequenceNumber: number | null;
+  warnings: LibraryImportWarning[];
+};
+
+export type LibraryImportSuggestedTarget =
+  | { kind: "new_work" }
+  | {
+      kind: "new_edition";
+      workId: string;
+      workTitle: string;
+      reason: string;
+      confidence: LibraryMetadataConfidence;
+    }
+  | {
+      kind: "append_parts";
+      workId: string;
+      workTitle: string;
+      editionId: string;
+      editionLabel: string | null;
+      reason: string;
+      confidence: LibraryMetadataConfidence;
+    };
+
+export type LibraryImportGroupProposal = {
+  groupId: string;
+  suggestedTitle: string;
+  titleSource: LibraryMetadataSource;
+  authors: string[];
+  /** Null when no file states one. */
+  editionLabel: string | null;
+  publicationYear: number | null;
+  publisher: string | null;
+  isbn: string | null;
+  language: string | null;
+  jurisdiction: string | null;
+  primaryActEli: string | null;
+  /** The day of the law the book says it describes. */
+  editorialCutoffDate: string | null;
+  suggestedTarget: LibraryImportSuggestedTarget;
+  parts: LibraryImportPlannedPart[];
+  warnings: LibraryImportWarning[];
+};
+
+export type LibraryImportPlan = {
+  recommendedMode: LibraryImportGroupingMode;
+  totalFiles: number;
+  groups: LibraryImportGroupProposal[];
+};
 
 const numbered = { number: v.number(), message: v.string() };
 const warning = v.variant("kind", [
@@ -23,7 +89,6 @@ const warning = v.variant("kind", [
     message: v.string(),
   }),
 ]);
-export type LibraryImportWarning = v.InferOutput<typeof warning>;
 
 const part = v.object({
   fileIndex: v.number(),
@@ -35,7 +100,6 @@ const part = v.object({
   sequenceNumber: v.nullable(v.number()),
   warnings: v.array(warning),
 });
-export type LibraryImportPlannedPart = v.InferOutput<typeof part>;
 
 const match = {
   workId: v.string(),
@@ -53,7 +117,6 @@ const target = v.variant("kind", [
     editionLabel: v.nullable(v.string()),
   }),
 ]);
-export type LibraryImportSuggestedTarget = v.InferOutput<typeof target>;
 
 const group = v.object({
   groupId: v.string(),
@@ -72,9 +135,8 @@ const group = v.object({
   parts: v.array(part),
   warnings: v.array(warning),
 });
-export type LibraryImportGroupProposal = v.InferOutput<typeof group>;
 
-export const libraryImportPlanSchema = v.object({
+const plan = v.object({
   recommendedMode: v.picklist([
     "one_book",
     "separate_books",
@@ -83,4 +145,58 @@ export const libraryImportPlanSchema = v.object({
   totalFiles: v.number(),
   groups: v.array(group),
 });
-export type LibraryImportPlan = v.InferOutput<typeof libraryImportPlanSchema>;
+
+export const libraryImportPlanSchema: v.GenericSchema<
+  unknown,
+  LibraryImportPlan
+> = plan;
+
+type PreviewWarning = {
+  kind:
+    | LibraryImportWarning["kind"]
+    | (string & v.Brand<"UnrecognizedWarningKind">);
+  message: LibraryImportWarning["message"];
+};
+type PreviewPart = Omit<LibraryImportPlannedPart, "warnings"> & {
+  warnings: PreviewWarning[];
+};
+type PreviewGroup = Omit<
+  LibraryImportGroupProposal,
+  "suggestedTarget" | "titleSource" | "parts" | "warnings"
+> & {
+  titleSource:
+    LibraryMetadataSource | (string & v.Brand<"UnrecognizedMetadataSource">);
+  parts: PreviewPart[];
+  warnings: PreviewWarning[];
+};
+type PreviewPlan = Omit<LibraryImportPlan, "groups"> & {
+  groups: PreviewGroup[];
+};
+
+// Older previews omit suggestedTarget. Dry-run has always exposed only the
+// warning kind and message, including kinds introduced by newer servers.
+const warnings = warning.options;
+const inspectWarningSchema = v.object({
+  kind: v.union([
+    v.picklist(warnings.map((variant) => variant.entries.kind.literal)),
+    v.pipe(v.string(), v.brand("UnrecognizedWarningKind")),
+  ]),
+  message: warnings[0].entries.message,
+});
+const inspectGroupProposalSchema = v.object({
+  ...v.omit(group, ["suggestedTarget"]).entries,
+  titleSource: v.union([
+    metadataSource,
+    v.pipe(v.string(), v.brand("UnrecognizedMetadataSource")),
+  ]),
+  parts: v.array(
+    v.object({
+      ...part.entries,
+      warnings: v.array(inspectWarningSchema),
+    }),
+  ),
+  warnings: v.array(inspectWarningSchema),
+});
+
+export const libraryPreviewPlanSchema: v.GenericSchema<unknown, PreviewPlan> =
+  v.object({ ...plan.entries, groups: v.array(inspectGroupProposalSchema) });

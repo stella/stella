@@ -2116,6 +2116,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/scripts/generate-tool-reference.ts",
       "packages/cli/src/generated/route-map.ts",
       "packages/cli/src/generated/registry-snapshot.json",
+      "packages/cli/src/generated/mcp-cli-annotation.ts",
       "packages/cli/src/generated/mcp-contract.ts",
       "packages/cli/capabilities/**",
       "packages/cli/src/annotations.ts",

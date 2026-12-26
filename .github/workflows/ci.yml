@@ -2343,6 +2343,8 @@ jobs:
             packages/cli/src/generated/api-contract.ts \
             packages/cli/src/generated/cli-version.ts \
             packages/cli/src/generated/document-version-upload-transport.ts \
+            packages/cli/src/generated/library-import-plan.ts \
+            packages/cli/src/generated/mcp-cli-annotation.ts \
             packages/cli/src/generated/mcp-contract.ts \
             packages/cli/src/generated/registry-snapshot.json \
             packages/cli/src/generated/resource-tree.ts \
