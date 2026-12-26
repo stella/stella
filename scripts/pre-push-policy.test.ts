@@ -29,6 +29,11 @@ const assertLightweightPush = (config: unknown) => {
         glob: "{apps/api/drizzle/**,apps/api/src/lib/db/migration-alias-inventory.json,apps/api/src/lib/db/migration-ledger.ts,scripts/check-migration-order.ts}",
         run: "bun scripts/check-migration-order.ts origin/main",
       },
+      "parser-versions": {
+        files: pushFiles,
+        glob: "{apps/api/src/lib/legal-search/parser-entries/*.json,apps/api/src/handlers/case-law/ingestion/replay-declarations.json,apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints/*.json}",
+        run: "bun scripts/check-parser-versions.ts",
+      },
       secrets: { use_stdin: true, run: "bun run secrets:check:pushed" },
       // Reads one commit header per published commit; no compiler work.
       signatures: {

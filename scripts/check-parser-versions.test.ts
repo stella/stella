@@ -133,6 +133,17 @@ const fixture = ({
       ].join("\n"),
     );
     files.set(
+      `${ADAPTERS}replay-parser-fingerprints/test-${keyLower}.json`,
+      `${JSON.stringify(
+        {
+          version: versions[key] ?? 1,
+          fingerprint: "0".repeat(64),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    files.set(
       `${PARSERS}parser-${keyLower}.ts`,
       [
         'import { helper } from "./shared-helper";',
@@ -2934,5 +2945,54 @@ test("a base from before a derivation version declares nothing to compare", () =
   expect(derivedOutputOwners(base).owners.has("case-law-citations")).toBe(
     false,
   );
+  expect(checkParserVersions({ base, head })).toEqual([]);
+});
+
+test("parser version bump without declaration names replay-declarations.json and JSON shape", () => {
+  const base = fixture();
+  const head = fixture({ versions: { A: 2 } });
+  head.set(PARSER_REPLAY_DECLARATIONS_PATH, "[]");
+  const errors = checkParserVersions({ base, head });
+  expect(errors).toEqual([
+    expect.stringContaining(PARSER_REPLAY_DECLARATIONS_PATH),
+  ]);
+  expect(errors[0]).toContain('"parserVersion":2');
+});
+
+test("parser version bump without renewed fingerprint names fingerprint path and update command", () => {
+  const fpPath = `${ADAPTERS}replay-parser-fingerprints/test-a.json`;
+  const base = fixture();
+  const head = fixture({ versions: { A: 2 } });
+  head.set(fpPath, JSON.stringify({ version: 1, fingerprint: "0".repeat(64) }));
+  const errors = checkParserVersions({ base, head });
+  expect(errors).toEqual([expect.stringContaining(fpPath)]);
+  expect(errors[0]).toContain("update-parser-goldens.ts --source test-a");
+});
+
+test("parser version bump missing both declaration and fingerprint reports both messages in one run", () => {
+  const fpPath = `${ADAPTERS}replay-parser-fingerprints/test-a.json`;
+  const base = fixture();
+  const head = fixture({ versions: { A: 2 } });
+  head.set(PARSER_REPLAY_DECLARATIONS_PATH, "[]");
+  head.delete(fpPath);
+  const errors = checkParserVersions({ base, head });
+  expect(errors).toHaveLength(2);
+  expect(errors).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining(PARSER_REPLAY_DECLARATIONS_PATH),
+      expect.stringContaining(fpPath),
+    ]),
+  );
+});
+
+test("complete parser version bump (declaration and renewed fingerprint) passes", () => {
+  const base = fixture();
+  const head = fixture({ versions: { A: 2 } });
+  expect(checkParserVersions({ base, head })).toEqual([]);
+});
+
+test("no parser version bump passes", () => {
+  const base = fixture();
+  const head = fixture();
   expect(checkParserVersions({ base, head })).toEqual([]);
 });
