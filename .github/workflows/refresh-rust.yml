@@ -1,0 +1,139 @@
+name: Refresh Rust toolchain and PDF dependencies
+
+on:
+  schedule:
+    - cron: "19 7 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  refresh:
+    if: github.repository == 'stella/stella' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        input: [toolchain, pdf]
+    env:
+      GIT_CONFIG_COUNT: "3"
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: gc.auto
+      GIT_CONFIG_VALUE_1: "0"
+      GIT_CONFIG_KEY_2: gc.autoDetach
+      GIT_CONFIG_VALUE_2: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve stable Rust and the pinned container digest
+        if: matrix.input == 'toolchain'
+        timeout-minutes: 5
+        run: bash scripts/ci/refresh-rust-toolchain.sh
+
+      - name: Select the exact compiler
+        id: compiler
+        run: |
+          version=$(sed -n 's/^channel = "\([0-9.]*\)"/\1/p' apps/desktop/rust-toolchain.toml)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if ! git diff --quiet -- apps/desktop/rust-toolchain.toml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install compiler
+        if: matrix.input == 'pdf' || steps.compiler.outputs.changed == 'true'
+        timeout-minutes: 8
+        env:
+          VERSION: ${{ steps.compiler.outputs.version }}
+        run: |
+          bash scripts/retry.sh rustup toolchain install "$VERSION" --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+          rustup default "$VERSION"
+
+      - name: Resolve compatible Cargo releases for both PDF bindings
+        if: matrix.input == 'pdf'
+        timeout-minutes: 8
+        run: bash scripts/retry.sh bash scripts/ci/prepare-wasm-rust.sh update-pdf
+
+      - name: Check for updated inputs
+        id: inputs
+        run: |
+          if ! git diff --quiet -- apps/desktop/rust-toolchain.toml packages/pdf-engine/Cargo.lock packages/pdf-engine/editor/Cargo.lock; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No eligible update for this input." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Setup Bun
+        if: steps.inputs.outputs.changed == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
+
+      - name: Prepare dependencies
+        if: steps.inputs.outputs.changed == 'true'
+        timeout-minutes: 20
+        env:
+          NPM_TOKEN: ""
+        run: |
+          bash scripts/retry.sh bun ci --ignore-scripts
+          bash scripts/retry.sh bash packages/scan-engine/scripts/wasm-toolchain.sh
+          bash scripts/retry.sh bash scripts/ci/prepare-wasm-rust.sh
+
+      - name: Verify the pins and rebuild affected bindings
+        if: steps.inputs.outputs.changed == 'true'
+        timeout-minutes: 35
+        env:
+          CARGO_NET_OFFLINE: "true"
+          UPDATE_KIND: ${{ matrix.input }}
+        run: |
+          bun test scripts/rust-toolchain-pins.test.ts scripts/wasm-container-toolchain.test.ts
+          bash scripts/ci/wasm-rust.sh
+          if [[ "$UPDATE_KIND" == toolchain ]]; then
+            for package in scan-engine heic-decoder pst-reader recording-wasm; do
+              bash "packages/$package/scripts/build-wasm.sh"
+            done
+          fi
+          for binding in packages/pdf-engine packages/pdf-engine/editor; do
+            bash "$binding/build.sh"
+            bash "$binding/build.sh" --check
+          done
+          bun run --cwd packages/pdf-engine test
+
+      # A compiler update edits workflow files. Keep this job read-only and
+      # have the normal pull request process review the complete binary diff.
+      - name: Prepare review patch
+        if: steps.inputs.outputs.changed == 'true'
+        run: |
+          git diff --check
+          git diff --binary --full-index HEAD -- \
+            .github/workflows apps/desktop/rust-toolchain.toml packages/*/rust-toolchain.toml \
+            scripts/rust-toolchain-pins.test.ts scripts/build-wasm-container.sh scripts/ci-service-images.json \
+            docker/audit/Dockerfile packages/pdf-engine/{,editor/}{build.sh,Cargo.lock,generated} \
+            packages/{scan-engine,heic-decoder,pst-reader,recording-wasm}/generated > "$RUNNER_TEMP/update.patch"
+          test -s "$RUNNER_TEMP/update.patch"
+          git apply --reverse --check "$RUNNER_TEMP/update.patch"
+          git diff --stat >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload review patch
+        if: steps.inputs.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-${{ matrix.input }}-${{ github.sha }}
+          path: ${{ runner.temp }}/update.patch
+          if-no-files-found: error
+          retention-days: 14
