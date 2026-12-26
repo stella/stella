@@ -71,6 +71,7 @@ export const useDocxEditorBindings = ({
     },
   );
   const handleSaved = useLatestCallback((savedFieldId: string) => {
+    handleClose();
     if (savedFieldId === tabId) {
       return;
     }

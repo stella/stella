@@ -71,6 +71,7 @@ type UseDocxEditSessionOptions = {
   fieldId: string;
   finalizedBufferRef: RefObject<ArrayBuffer | null>;
   onClose: () => void;
+  /** The edit ended in this version; told instead of `onClose`. */
   onSaved: ((fieldId: string) => void) | undefined;
   optimisticPreviewRef: RefObject<OptimisticPreviewFile | null>;
   preservedLoadedBufferRef: RefObject<PreservedLoadedBuffer | null>;
@@ -131,10 +132,15 @@ export const useDocxEditSession = ({
         // The session has ended, so a refused push has no room to leave. The
         // push outlives the editor, which a save on leaving unmounts.
         sharepoint.pushPublishedVersion(result.versionId, () => undefined);
-        onSaved?.(result.fieldId);
       }
       finalizedBufferRef.current = null;
-      onClose();
+      // One of the two: whoever shows the saved version closes the edit on it,
+      // and a close of its own would move the address a second time.
+      if (result.outcome === "finalized" && onSaved !== undefined) {
+        onSaved(result.fieldId);
+      } else {
+        onClose();
+      }
     },
   });
 

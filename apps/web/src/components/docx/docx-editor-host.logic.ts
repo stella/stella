@@ -77,6 +77,7 @@ export type DocxEditorSlotBindings = {
   onCompatibilityChange?:
     ((compatibility: DocxCompatibility) => void) | undefined;
   onError?: ((error: Error) => void) | undefined;
+  /** The edit ended in a new version; told instead of `onClose`. */
   onSaved?: ((fieldId: string) => void) | undefined;
   onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   onUnlockedChange?: ((unlocked: boolean) => void) | undefined;
