@@ -39,7 +39,7 @@ test("every notification stored before the migration stays visible and writable,
     INSERT INTO notifications (id) VALUES ('${STORED}');
   `);
 
-  const comment = await statementsOf("20261226124728_notification_comment");
+  const comment = await statementsOf("20261226152059_notification_comment");
   await db.exec(`BEGIN;\n${comment.join("\n")}\nCOMMIT;`);
   await asRecipient(
     db,
@@ -49,7 +49,7 @@ test("every notification stored before the migration stays visible and writable,
   // The registry's own changes to the table; its triggers derive the gate of
   // later writes and are covered where the whole schema is installed.
   const registry = await statementsOf(
-    "20261226124730_entity_feature_gate_registry",
+    "20261226152101_entity_feature_gate_registry",
   );
   const onTable = registry.filter((statement) =>
     /ALTER TABLE public\."notifications"/u.test(statement),
