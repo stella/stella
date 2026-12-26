@@ -334,7 +334,7 @@ When a screen needs a look the components lack, add it once here and in
 | Action inside running text                                         | `Button size="inline"` (`variant="link"` underlined by default)                                                                                                                                                                    |
 | Long reference that wraps with running text                        | `ButtonTextRun`                                                                                                                                                                                                                    |
 | Current choice in a set                                            | `Button selected`, or a `ToggleGroup` for exclusive options                                                                                                                                                                        |
-| Filter tabs, view modes, density                                   | `ToggleGroup` + `ToggleGroupItem` (a segmented tray)                                                                                                                                                                               |
+| Filter tabs, view modes, density                                   | `ToggleGroup` + `ToggleGroupItem` (a segmented tray; `appearance="strip"` for a filter row over a list)                                                                                                                            |
 | Filter, sort and select chips in view toolbars                     | `ViewToolbarChip` with `ViewToolbarChipButton` for split actions, `ViewFilterChip` for filters, `ViewToolbarSelectTrigger` for selects and `ViewToolbarChipFace` while loading                                                     |
 | Full-width inspector action row                                    | `Button size="inspector-row" variant="ghost"`                                                                                                                                                                                      |
 | Quiet caption that opens a menu or popover                         | `MenuTrigger` / `PopoverTrigger` `appearance="caption"`                                                                                                                                                                            |
@@ -545,6 +545,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `TextMark` `weight`: `inherit`, `medium`
 - `ToastProvider` `position`: `bottom-center`, `bottom-left`, `bottom-right`, `top-center`, `top-left`, `top-right`
 - `Toggle`, `ToggleGroupItem` `variant`: `ghost`, `muted`, `outline`
+- `ToggleGroup` `appearance`: `strip`, `tray`
 - `ToolbarIconAction` `density`: `header`, `toolbar`
 
 ### Table First Lines

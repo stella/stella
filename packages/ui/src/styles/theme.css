@@ -1064,18 +1064,6 @@
   --auth-gradient-end: #2a2148;
 }
 
-/* A category's tile takes its hue from the category (`--cat-hue`, set inline);
- * the lightness and chroma are fixed per colour scheme. */
-@utility category-tile {
-  background-color: oklch(0.94 0.045 var(--cat-hue));
-  color: oklch(0.45 0.13 var(--cat-hue));
-
-  @variant dark {
-    background-color: oklch(0.32 0.05 var(--cat-hue));
-    color: oklch(0.85 0.11 var(--cat-hue));
-  }
-}
-
 /* A row of equal round items (faces, avatars, "+N") that overlap, each cut
  * out of the one before it. The cut is a mask on the earlier item where the
  * next one sits, plus a gap, so the gap shows whatever lies behind the row:

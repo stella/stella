@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   routePresentation,
+  routePresentationWithSearchOrigin,
   routePresentationWithSearchView,
 } from "@/routes/-route-presentation";
 
@@ -98,6 +99,42 @@ test("detail routes can restore the crumb for an escaped layout", () => {
       to: "/knowledge/tools",
     },
     { type: "knowledge-detail", detail: "skill" },
+  ]);
+});
+
+test("a page opened from a record elsewhere stands under that record", () => {
+  const trail = (search: unknown) =>
+    declaredBreadcrumbs([
+      {
+        routeId: "/knowledge",
+        staticData: {
+          presentation: routePresentation({
+            type: "label",
+            labelKey: "navigation.knowledge",
+            to: "/knowledge",
+          }),
+        },
+      },
+      {
+        routeId: "/knowledge/company-formats/$registry/$companyId",
+        search,
+        staticData: {
+          presentation: routePresentationWithSearchOrigin(
+            { type: "knowledge-detail", detail: "company" },
+            { origin: "contact", param: "contact" },
+          ),
+        },
+      },
+    ]).map(({ decision }) => decision);
+
+  expect(trail({})).toEqual([
+    { type: "label", labelKey: "navigation.knowledge", to: "/knowledge" },
+    { type: "knowledge-detail", detail: "company" },
+  ]);
+  expect(trail({ contact: "11111111-1111-4111-8111-111111111111" })).toEqual([
+    { type: "label", labelKey: "navigation.contacts", to: "/contacts" },
+    { type: "search-origin", origin: "contact" },
+    { type: "knowledge-detail", detail: "company" },
   ]);
 });
 

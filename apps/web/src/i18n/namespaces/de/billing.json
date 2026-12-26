@@ -661,6 +661,8 @@
     "writeOff": "Abschreiben"
   },
   "contacts": {
+    "addDetails": "Angaben hinzufügen",
+    "addNote": "Notiz hinzufügen",
     "alsoPartyIn": "Tritt auch als Partei in {count, plural, one {# weiteren Akte} other {# weiteren Akten}} auf",
     "attorneys": {
       "none": "Nicht zugewiesen",
@@ -671,6 +673,7 @@
     "billing": {
       "addBankAccount": "Bankkonto hinzufügen",
       "noBillingData": "Keine Rechnungsdaten hinterlegt.",
+      "ratePerHour": "{amount} pro Stunde",
       "removeBankAccount": "Bankkonto entfernen",
       "selectCurrencyForRate": "Wählen Sie eine Währung, um einen Stundensatz festzulegen.",
       "title": "Rechnungsdaten"
@@ -686,13 +689,10 @@
       "addresses": "Adressen",
       "alreadyExists": "Diese Kontaktangabe existiert bereits.",
       "dataBoxPlaceholder": "Databox-ID",
-      "dataBoxes": "Databoxen",
       "emailPlaceholder": "name@example.com",
-      "emails": "E-Mails",
       "invalidDataBox": "Die Databox-ID muss aus 7 Buchstaben oder Ziffern bestehen.",
       "invalidEmail": "Geben Sie eine gültige E-Mail-Adresse ein.",
       "phonePlaceholder": "+49…",
-      "phones": "Telefone",
       "title": "Kommunikation"
     },
     "create": {
@@ -712,7 +712,6 @@
     "createPerson": "\"{name}\" als Person erstellen",
     "customFields": {
       "addField": "Feld hinzufügen",
-      "empty": "Noch keine benutzerdefinierten Felder.",
       "label": "Feldname",
       "labelPlaceholder": "Feldname",
       "labelRequired": "Feldname ist erforderlich.",
@@ -802,7 +801,6 @@
         "semicolon": "Semikolongetrennt",
         "tab": "Tabulatorgetrennt"
       },
-      "description": "Ordnen Sie die Spalten den stella-Feldern zu, prüfen Sie jede Zeile und importieren Sie anschließend alle gültigen Kontakte.",
       "dropFile": "Kontaktdatei hier ablegen",
       "fields": {
         "address_line_1": "Adresszeile 1",
@@ -874,10 +872,9 @@
     },
     "invalidDateOfBirth": "Geben Sie ein gültiges Geburtsdatum ein.",
     "invalidNationalityCodes": "Geben Sie gültige Staatsangehörigkeitscodes ein.",
-    "mattersAsClient": "Akten als Klient",
     "newContact": "Neuer Klient",
+    "noActiveMatters": "Keine aktiven Akten",
     "noContactsFound": "Keine Klienten gefunden",
-    "noMattersAsClient": "Dieser Kontakt ist bei keiner Akte als Klient zugeordnet.",
     "personalDetails": "Persönliche Angaben",
     "phoneTypes": {
       "fax": "Fax",
