@@ -1064,6 +1064,10 @@
           "description": "Quando la tua organizzazione pubblica un annuncio.",
           "title": "Annunci"
         },
+        "comment": {
+          "description": "Quando qualcuno commenta una tua attività o una che hai commentato.",
+          "title": "Commenti alle attività"
+        },
         "flowRunAwaitingApproval": {
           "description": "Quando un workflow attende la tua approvazione.",
           "title": "Approvazioni"

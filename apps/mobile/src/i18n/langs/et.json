@@ -1064,6 +1064,10 @@
           "description": "Kui teie organisatsioon avaldab teadaande.",
           "title": "Teadaanded"
         },
+        "comment": {
+          "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",
+          "title": "Ülesannete kommentaarid"
+        },
         "flowRunAwaitingApproval": {
           "description": "Kui töövoog ootab teie kinnitust.",
           "title": "Kinnitused"

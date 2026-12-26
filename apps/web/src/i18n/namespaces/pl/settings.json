@@ -82,14 +82,15 @@
     "emptyUnread": "Brak nieprzeczytanych powiadomień",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi>: nowy komentarz do zadania",
       "flowRunAwaitingApproval": "Przepływ pracy <bdi>{flowName}</bdi> czeka na Twoje zatwierdzenie",
       "flowRunCompleted": "Przepływ pracy <bdi>{flowName}</bdi> został zakończony",
       "flowRunFailed": "Przepływ pracy <bdi>{flowName}</bdi> nie powiódł się",
       "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
-      "mention": "<bdi>{actorName}</bdi> wspomniał o Tobie w komentarzu",
+      "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
       "reportExportFailed": "Eksport raportu nie powiódł się",
       "reportExportSucceeded": "Twój raport jest gotowy",
-      "taskAssigned": "<bdi>{actorName}</bdi> przypisał Ci zadanie"
+      "taskAssigned": "<bdi>{actorName}</bdi>: nowe zadanie dla Ciebie"
     },
     "loadOlder": "Wczytaj starsze",
     "markAllRead": "Oznacz wszystkie jako przeczytane",
@@ -102,6 +103,10 @@
         "announcement": {
           "description": "Gdy Twoja organizacja opublikuje ogłoszenie.",
           "title": "Ogłoszenia"
+        },
+        "comment": {
+          "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",
+          "title": "Komentarze do zadań"
         },
         "flowRunAwaitingApproval": {
           "description": "Gdy przepływ pracy czeka na Twoje zatwierdzenie.",

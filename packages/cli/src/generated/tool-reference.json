@@ -4026,7 +4026,7 @@
   {
     "access": "write",
     "command": ["capability", "tasks", "comments-create"],
-    "description": "Comment on a task, for everyone who can open its matter. The body is plain text; each entry of mentions names a person by user id and the range of their written @name in the body (UTF-16 offsets), and tells them. Pick people from tasks.people.list.",
+    "description": "Comment on a task, for everyone who can open its matter. The body is plain text; each entry of mentions names a person by user id and the range of their written @name in the body (UTF-16 offsets), and tells them. Pick people from tasks.people.list. The people on the task and earlier commenters are told of the comment too.",
     "name": "capability:tasks.comments.create",
     "title": "tasks.comments.create"
   },
