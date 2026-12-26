@@ -513,6 +513,7 @@ describe("drawing an answer from its events", () => {
       contextNotice: null,
       localRunRequests: [],
       localRunNotices: [],
+      localRunSilent: false,
     });
     expect(answerEntry(answer, "2026-10-20T10:00:00.000Z")).toEqual({
       id: ANSWER_ID,
@@ -1691,6 +1692,8 @@ describe("recovering the current turn", () => {
       };
     });
     const events: ChatEvent[] = [];
+    /** How many events had come each time no stream was open. */
+    const unheardAfter: number[] = [];
     const options = {
       source: sourceFor(),
       threadId: THREAD_ID,
@@ -1699,6 +1702,9 @@ describe("recovering the current turn", () => {
       lastEventId: "4",
       onEvent: (event: ChatEvent) => {
         events.push(event);
+      },
+      onUnheard: () => {
+        unheardAfter.push(events.length);
       },
       active: () => true,
       streaming: () => reduce(events).status === "streaming",
@@ -1709,9 +1715,33 @@ describe("recovering the current turn", () => {
       options,
       pending,
       reader,
+      unheardAfter,
       waiting: waiting.promise,
     };
   };
+
+  test("every stream that breaks leaves the run unheard, not only the first", async () => {
+    const { events, options, reader, unheardAfter } = recovery();
+    let probes = 0;
+    let joins = 0;
+    const join = streamingFetch(() => {
+      joins += 1;
+      return new Response(
+        streamOf([sse(RUN_EVENTS.slice(3 + joins, 4 + joins), 4 + joins)]),
+      );
+    });
+    const resumed = await reader.resume({
+      ...options,
+      fetch: async () => {
+        probes += 1;
+        return Response.json({ type: probes < 3 ? "running" : "transcript" });
+      },
+      streamingFetch: join.fetch,
+    });
+    expect(resumed.isOk()).toBe(true);
+    expect(events).toHaveLength(2);
+    expect(unheardAfter).toEqual([0, 1, 2]);
+  });
 
   test("a network wake interrupts backoff once and resumes after the last delivered event", async () => {
     const { events, options, pending, reader, waiting } = recovery();
