@@ -4,9 +4,9 @@ export const REJOIN_BASE_DELAY_MS = 1000;
 export const REJOIN_MAX_DELAY_MS = 10_000;
 
 /**
- * Keeps the joins of one room apart until a connection has synced. A join that
- * was granted counts like one that failed: the connection it gave may be
- * refused again.
+ * Keeps the joins of one room apart until a connection has synced and the
+ * server holds the room's seed. A join that was granted counts like one that
+ * failed: the connection it gave, or its seed, may be refused again.
  */
 export const createRejoinBackoff = ({ now }: { now: () => number }) => {
   let answers = 0;
@@ -31,7 +31,7 @@ export const createRejoinBackoff = ({ now }: { now: () => number }) => {
       answers += 1;
       answeredAt = now();
     },
-    /** A connection synced: the next rejoin starts over. */
+    /** The room is in use: the next rejoin starts over. */
     reset: (): void => {
       answers = 0;
     },

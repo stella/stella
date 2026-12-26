@@ -379,15 +379,15 @@ export const useFolioCollaborationRoom = ({
   });
 
   useExternalSyncEffect(() => {
+    // A join is for the connection that comes right after it, or for none.
+    const pendingJoin = pendingGenerationJoin.current;
+    pendingGenerationJoin.current = null;
     if (!canConnect) {
       return undefined;
     }
 
     const cachedJoin =
-      pendingGenerationJoin.current?.targetKey === targetKey
-        ? pendingGenerationJoin.current
-        : null;
-    pendingGenerationJoin.current = null;
+      pendingJoin?.targetKey === targetKey ? pendingJoin : null;
     const rejoinBackoff =
       cachedJoin?.rejoinBackoff ??
       createRejoinBackoff({
@@ -414,7 +414,11 @@ export const useFolioCollaborationRoom = ({
         return next;
       }
       lifecycle = next;
-      if (next.phase === "synced") {
+      // A refused seed receipt asks for another join, synced or not.
+      if (
+        next.phase === "synced" &&
+        next.session.seedReceipt === "acknowledged"
+      ) {
         rejoinBackoff.reset();
       }
       const shown = publicRoomState(next);
