@@ -3,11 +3,12 @@ import { Result } from "better-result";
 import { Temporal } from "@stll/time";
 
 import type { HarnessFailure, HarnessNotice } from "../events";
-import type {
-  ClaudeRateLimitInfo,
-  ClaudeResultMessage,
-  ClaudeStartupResult,
-  ClaudeUsageWindows,
+import {
+  CLAUDE_MODEL_REQUIRES_CREDITS,
+  type ClaudeRateLimitInfo,
+  type ClaudeResultMessage,
+  type ClaudeStartupResult,
+  type ClaudeUsageWindows,
 } from "./protocol";
 
 /**
@@ -32,12 +33,6 @@ const AUTH_ERRORS: ReadonlySet<string> = new Set([
   "oauth_org_not_allowed",
 ]);
 const RATE_LIMIT_ERROR = "rate_limit";
-/**
- * The result's `api_error` when the member's plan runs the model only on
- * extra usage credits. The CLI reports it as a rate limit too, but no reset
- * lifts it: another model does.
- */
-const MODEL_REQUIRES_CREDITS = "model_requires_usage_credits";
 
 /**
  * The CLI words a missing or expired sign-in several ways ("Not logged in ·
@@ -222,7 +217,7 @@ export const classifyResultFailure = ({
   ) {
     return { type: "auth_required", message };
   }
-  if (result.api_error === MODEL_REQUIRES_CREDITS) {
+  if (result.api_error === CLAUDE_MODEL_REQUIRES_CREDITS) {
     return { type: "model_unavailable", message };
   }
   if (assistantError === RATE_LIMIT_ERROR) {
