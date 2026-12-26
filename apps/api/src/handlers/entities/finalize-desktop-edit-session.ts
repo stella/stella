@@ -516,15 +516,15 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
   /** The version the draft was opened on, and its file in that version. */
   const readBase = async (
     tx: Transaction,
-    session: Pick<
+    editSession: Pick<
       LockedEditSession,
       "baseVersionId" | "entityId" | "propertyId"
     >,
   ) => {
     const baseVersion = await tx.query.entityVersions.findFirst({
       where: {
-        entityId: { eq: session.entityId },
-        id: { eq: session.baseVersionId },
+        entityId: { eq: editSession.entityId },
+        id: { eq: editSession.baseVersionId },
         workspaceId: { eq: authorizedSession.value.workspaceId },
       },
       columns: {
@@ -539,7 +539,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         ? null
         : findDesktopEditableFileForProperty({
             fieldEntries: baseVersion.fields,
-            propertyId: session.propertyId,
+            propertyId: editSession.propertyId,
           });
     return { baseVersion, baseFileTarget };
   };
