@@ -4,8 +4,9 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
 -- A comment may also belong to a chat thread and sit on one of its messages. It
 -- goes with the thread, but outlives the message: a retry or an edit replaces
--- messages, and what people wrote about them stays. Such a row names no matter, so the matter policies never admit it; its own policies follow who
--- may read the thread. Every existing row keeps its matter and item.
+-- messages, and what people wrote about them stays. Such a row names no matter,
+-- so the matter policies never admit it; its own policies follow who may read
+-- the thread. Every existing row keeps its matter and item.
 ALTER TABLE "comments" ALTER COLUMN "workspace_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "comments" ALTER COLUMN "entity_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "comments" ADD COLUMN "thread_id" uuid;--> statement-breakpoint

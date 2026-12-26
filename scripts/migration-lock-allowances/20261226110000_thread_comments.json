@@ -2,5 +2,6 @@
   "add-column": "Two nullable columns without a default, so each statement changes only the catalog. The lock is awaited up to 1s and the statement runs up to 5s.",
   "add-constraint": "comments_parent_check, notifications_kind_check and owed_work_kind_check are added NOT VALID, so no row is scanned and the statements change only the catalog; online constraint entries validate them after deploy. Each lock is awaited up to 1s and each statement runs up to 5s.",
   "add-foreign-key": "Added NOT VALID, so no row is scanned; the online constraint entries validate them after deploy. Both table locks are awaited up to 1s.",
+  "alter-column": "Three DROP NOT NULL on comments and comment_mentions: each clears a catalog flag and scans or rewrites no row. Each lock is awaited up to 1s and each statement runs up to 5s.",
   "create-policy": "The row policies are catalog-only changes that scan no row, bounded by 1s lock_timeout and 5s statement_timeout."
 }
