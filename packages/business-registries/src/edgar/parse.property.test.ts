@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -93,8 +93,8 @@ const submission = fc
   .map((raw) => raw satisfies EdgarRawSubmission);
 const now = Date.parse("2026-09-30T00:00:00.000Z");
 
-test("submissions retain source names and zip bounded filings without losing column alignment", () => {
-  assertProperty(
+test("submissions retain source names and zip bounded filings without losing column alignment", async () => {
+  await assertProperty(
     "submissions retain source names and zip bounded filings without losing column alignment",
     fc.property(submission, (raw) => {
       const output = expectRegistryOutcome(() => parseSubmission(raw, { now }));
@@ -207,7 +207,7 @@ const expectTypedOutput = (output: EdgarCompany) => {
 test("submission response mutations retain typed nested filings or registry failures", async () => {
   await assertProperty(
     "submission response mutations retain typed nested filings or registry failures",
-    fc.asyncProperty(
+    fc.property(
       submission,
       fc.nat(),
       registryMutation,

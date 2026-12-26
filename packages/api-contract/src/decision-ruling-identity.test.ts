@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   DECISION_IDENTIFIER_TYPES,
@@ -262,8 +262,8 @@ describe("language-independent comparison", () => {
     expect(docketOf("Sygn. akt III KK 195/16")).toBe("sygnaktiiikk195/16");
   });
 
-  test("is a fixed point and produces keys on arbitrary Unicode and lone surrogates", () => {
-    assertProperty(
+  test("is a fixed point and produces keys on arbitrary Unicode and lone surrogates", async () => {
+    await assertProperty(
       "is a fixed point and produces keys on arbitrary Unicode and lone surrogates",
       fc.property(unicodeString, (input) => {
         const folded = foldRulingIdentity(input);
@@ -289,8 +289,8 @@ describe("language-independent comparison", () => {
     ).toHaveLength(1);
   });
 
-  test("canonical and compatibility input forms agree", () => {
-    assertProperty(
+  test("canonical and compatibility input forms agree", async () => {
+    await assertProperty(
       "canonical and compatibility input forms agree",
       fc.property(unicodeString, (input) => {
         for (const normalization of ["NFC", "NFD", "NFKC"] as const) {
@@ -306,8 +306,8 @@ describe("language-independent comparison", () => {
     );
   });
 
-  test("invisible characters and whitespace do not change court or kind folds", () => {
-    assertProperty(
+  test("invisible characters and whitespace do not change court or kind folds", async () => {
+    await assertProperty(
       "invisible characters and whitespace do not change court or kind folds",
       fc.property(unicodeString, gaps, (input, separator) => {
         expect(foldRulingIdentity(Array.from(input).join(separator))).toBe(
@@ -318,8 +318,8 @@ describe("language-independent comparison", () => {
     );
   });
 
-  test("inserting gaps except between digits preserves docket identity", () => {
-    assertProperty(
+  test("inserting gaps except between digits preserves docket identity", async () => {
+    await assertProperty(
       "inserting gaps except between digits preserves docket identity",
       fc.property(unicodeString, gaps, (input, separator) => {
         // Test after compatibility normalization: otherwise insertion can break
@@ -342,8 +342,8 @@ describe("language-independent comparison", () => {
     );
   });
 
-  test("invisible gaps between digits behave like a slash", () => {
-    assertProperty(
+  test("invisible gaps between digits behave like a slash", async () => {
+    await assertProperty(
       "invisible gaps between digits behave like a slash",
       fc.property(
         fc.integer({ min: 0, max: 999_999 }),
@@ -359,8 +359,8 @@ describe("language-independent comparison", () => {
     );
   });
 
-  test("decimal runs remain ordered without losing digits", () => {
-    assertProperty(
+  test("decimal runs remain ordered without losing digits", async () => {
+    await assertProperty(
       "decimal runs remain ordered without losing digits",
       fc.property(
         fc.array(fc.integer({ min: 0, max: 999_999 }), {

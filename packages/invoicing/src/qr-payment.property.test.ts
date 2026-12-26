@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -22,8 +22,8 @@ const parsePayload = (payload: string): Record<string, string> =>
     }),
   );
 
-test("Czech payment payload parses back to its payment fields", () => {
-  assertProperty(
+test("Czech payment payload parses back to its payment fields", async () => {
+  await assertProperty(
     "Czech payment payload parses back to its payment fields",
     fc.property(
       fc.integer({ min: 1, max: 100_000_000 }),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -28,8 +28,8 @@ const expectHalfUpRounding = (
 };
 
 describe("prorateHourlyCents invariants", () => {
-  test("prorateHourlyCents satisfies the exact half-up rational specification", () => {
-    assertProperty(
+  test("prorateHourlyCents satisfies the exact half-up rational specification", async () => {
+    await assertProperty(
       "prorateHourlyCents satisfies the exact half-up rational specification",
       fc.property(
         fc.integer({ min: 0, max: 1_000_000 }),
@@ -50,8 +50,8 @@ describe("prorateHourlyCents invariants", () => {
     );
   });
 
-  test("prorateHourlyCents is monotonic in minutes and rate and exact on whole hours", () => {
-    assertProperty(
+  test("prorateHourlyCents is monotonic in minutes and rate and exact on whole hours", async () => {
+    await assertProperty(
       "prorateHourlyCents is monotonic in minutes and rate and exact on whole hours",
       fc.property(
         fc.integer({ min: 0, max: 100_000 }),
@@ -90,8 +90,8 @@ describe("prorateHourlyCents invariants", () => {
     );
   });
 
-  test("timeEntryAmount zeroes no-charge entries and delegates chargeable ones", () => {
-    assertProperty(
+  test("timeEntryAmount zeroes no-charge entries and delegates chargeable ones", async () => {
+    await assertProperty(
       "timeEntryAmount zeroes no-charge entries and delegates chargeable ones",
       fc.property(
         fc.integer({ min: 0, max: 100_000 }),
@@ -114,8 +114,8 @@ describe("prorateHourlyCents invariants", () => {
 });
 
 describe("applyMarkupCents invariants", () => {
-  test("applyMarkupCents satisfies the exact half-up rational specification", () => {
-    assertProperty(
+  test("applyMarkupCents satisfies the exact half-up rational specification", async () => {
+    await assertProperty(
       "applyMarkupCents satisfies the exact half-up rational specification",
       fc.property(
         fc.integer({ min: 0, max: 100_000_000 }),
@@ -136,8 +136,8 @@ describe("applyMarkupCents invariants", () => {
     );
   });
 
-  test("applyMarkupCents is monotonic and exact at 0% and 100%", () => {
-    assertProperty(
+  test("applyMarkupCents is monotonic and exact at 0% and 100%", async () => {
+    await assertProperty(
       "applyMarkupCents is monotonic and exact at 0% and 100%",
       fc.property(
         fc.integer({ min: 0, max: 10_000_000 }),
@@ -182,8 +182,8 @@ describe("MoneyTotals invariants", () => {
     amount: fc.integer({ min: -10_000_000, max: 10_000_000 }),
   });
 
-  test("MoneyTotals is order-independent and keeps currencies isolated and sorted", () => {
-    assertProperty(
+  test("MoneyTotals is order-independent and keeps currencies isolated and sorted", async () => {
+    await assertProperty(
       "MoneyTotals is order-independent and keeps currencies isolated and sorted",
       fc.property(
         fc.array(entryArb, { maxLength: 40 }),
@@ -233,8 +233,8 @@ describe("MoneyTotals invariants", () => {
     );
   });
 
-  test("MoneyTotals is additive across partitions", () => {
-    assertProperty(
+  test("MoneyTotals is additive across partitions", async () => {
+    await assertProperty(
       "MoneyTotals is additive across partitions",
       fc.property(
         fc.array(entryArb, { maxLength: 25 }),

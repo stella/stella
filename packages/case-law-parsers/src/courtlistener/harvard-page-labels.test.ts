@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { conservesText } from "@stll/case-law-parsers/courtlistener/blocks";
 import { parseHarvardXml } from "@stll/case-law-parsers/courtlistener/harvard-xml";
@@ -74,7 +74,7 @@ describe("removed page labels preserve source word boundaries", () => {
     }
   }
 
-  test("source and AST words agree at arbitrary marker positions and boundary whitespace", () => {
+  test("source and AST words agree at arbitrary marker positions and boundary whitespace", async () => {
     const source = fc
       .array(fc.constantFrom("a", "b", "č", "é", "-", " ", "\n", "\u00a0"), {
         minLength: 1,
@@ -86,7 +86,7 @@ describe("removed page labels preserve source word boundaries", () => {
         maxLength: 4,
       })
       .map((characters) => characters.join(""));
-    assertProperty(
+    await assertProperty(
       "source and AST words agree at arbitrary marker positions and boundary whitespace",
       fc.property(
         source,

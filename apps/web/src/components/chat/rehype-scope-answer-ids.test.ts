@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Element, Root } from "hast";
 import { defaultRehypePlugins } from "streamdown";
 
@@ -46,8 +46,8 @@ describe("answer id scoping", () => {
     );
   });
 
-  test("encoded hash links resolve to every declared answer name", () => {
-    assertProperty(
+  test("encoded hash links resolve to every declared answer name", async () => {
+    await assertProperty(
       "encoded hash links resolve to every declared answer name",
       fc.property(answerName, (name) => {
         const tree: Root = {

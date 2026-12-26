@@ -1,7 +1,7 @@
 import { toolDefinition } from "@tanstack/ai";
 import { Result } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -2473,7 +2473,7 @@ describe("anonymization placeholders across a thread's requests", () => {
   test("one placeholder never names two originals in a thread", async () => {
     await assertProperty(
       "one placeholder never names two originals in a thread",
-      fc.asyncProperty(
+      fc.property(
         // Each request mentions some of the people in some order.
         fc.array(fc.shuffledSubarray([...PEOPLE], { minLength: 1 }), {
           minLength: 1,

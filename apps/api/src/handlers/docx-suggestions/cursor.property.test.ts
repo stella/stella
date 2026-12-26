@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -31,8 +31,8 @@ const microsecondTimestamp = fc
   );
 
 describe("docx suggestion cursor codec (properties)", () => {
-  test("INVARIANT: decode ∘ encode recovers the timestamp at full precision", () => {
-    assertProperty(
+  test("INVARIANT: decode ∘ encode recovers the timestamp at full precision", async () => {
+    await assertProperty(
       "INVARIANT: decode ∘ encode recovers the timestamp at full precision",
       fc.property(microsecondTimestamp, fc.uuid(), (timestamp, rawId) => {
         const id = brandPersistedDocxSuggestionId(rawId);
@@ -53,11 +53,11 @@ describe("docx suggestion cursor codec (properties)", () => {
     );
   });
 
-  test("INVARIANT: cursors issued before the fix still decode, tagged millisecond", () => {
+  test("INVARIANT: cursors issued before the fix still decode, tagged millisecond", async () => {
     // The old encoder was `encodePaginationCursor([createdAt.toISOString(), id])`.
     // Those cursors are in flight in clients; decoding one must never throw or
     // 400, it only resumes at the coarser precision it was cut with.
-    assertProperty(
+    await assertProperty(
       "INVARIANT: cursors issued before the fix still decode, tagged millisecond",
       fc.property(
         fc.date({
@@ -86,8 +86,8 @@ describe("docx suggestion cursor codec (properties)", () => {
     );
   });
 
-  test("decode never throws and yields a valid cursor or null for any string", () => {
-    assertProperty(
+  test("decode never throws and yields a valid cursor or null for any string", async () => {
+    await assertProperty(
       "decode never throws and yields a valid cursor or null for any string",
       fc.property(fc.string(), (raw) => {
         const decoded = docxSuggestionCursor.decode(raw);
@@ -101,7 +101,7 @@ describe("docx suggestion cursor codec (properties)", () => {
     );
   });
 
-  test("a well-formed but non-array payload decodes to null", () => {
+  test("a well-formed but non-array payload decodes to null", async () => {
     const nonArray = fc.oneof(
       fc.string(),
       fc.integer(),
@@ -109,7 +109,7 @@ describe("docx suggestion cursor codec (properties)", () => {
       fc.constant(null),
       fc.dictionary(fc.string(), fc.string()),
     );
-    assertProperty(
+    await assertProperty(
       "a well-formed but non-array payload decodes to null",
       fc.property(nonArray, (value) => {
         const encoded = Buffer.from(JSON.stringify(value)).toBase64({
@@ -122,11 +122,11 @@ describe("docx suggestion cursor codec (properties)", () => {
     );
   });
 
-  test("a payload that is not a 2-tuple decodes to null", () => {
+  test("a payload that is not a 2-tuple decodes to null", async () => {
     const wrongArity = fc
       .array(fc.oneof(fc.string(), fc.integer()))
       .filter((parts) => parts.length !== 2);
-    assertProperty(
+    await assertProperty(
       "a payload that is not a 2-tuple decodes to null",
       fc.property(wrongArity, (parts) => {
         expect(
@@ -139,8 +139,8 @@ describe("docx suggestion cursor codec (properties)", () => {
 
   // Both preconditions reuse the production predicates the codec itself
   // applies, so they cannot drift from what `decode` actually accepts.
-  test("a non-UUID id part decodes to null", () => {
-    assertProperty(
+  test("a non-UUID id part decodes to null", async () => {
+    await assertProperty(
       "a non-UUID id part decodes to null",
       fc.property(microsecondTimestamp, fc.string(), (timestamp, rawId) => {
         fc.pre(!isUuidPaginationCursorPart(rawId));
@@ -154,8 +154,8 @@ describe("docx suggestion cursor codec (properties)", () => {
     );
   });
 
-  test("a non-timestamp created-at part decodes to null", () => {
-    assertProperty(
+  test("a non-timestamp created-at part decodes to null", async () => {
+    await assertProperty(
       "a non-timestamp created-at part decodes to null",
       fc.property(fc.string(), fc.uuid(), (rawCreatedAt, rawId) => {
         fc.pre(parsePgTimestampCursorValue(rawCreatedAt) === null);

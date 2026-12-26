@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -55,8 +55,8 @@ const migrationHistory = localMigrations.chain((local) =>
 );
 
 describe("migration history invariant", () => {
-  test("requires a named receipt or an unnamed legacy hash for each bundled migration", () => {
-    assertProperty(
+  test("requires a named receipt or an unnamed legacy hash for each bundled migration", async () => {
+    await assertProperty(
       "requires a named receipt or an unnamed legacy hash for each bundled migration",
       fc.property(
         migrationHistory,

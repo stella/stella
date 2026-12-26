@@ -3,7 +3,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -538,7 +538,7 @@ test("a search admitting its candidates lazily answers the pages an eager one do
   try {
     await assertProperty(
       "a search admitting its candidates lazily answers the pages an eager one does, probing among its probes, at most three statements a round",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 1_000_000 }),
         // Small pages settle in the first round; large ones need a second.
         fc.oneof(
@@ -764,7 +764,7 @@ test("every projection answers the same passage pages of a generated search, cop
   let refreshedShown = 0;
   await assertProperty(
     "every projection answers the same passage pages of a generated search, copies refreshed after admission included",
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         seed: fc.integer({ min: 1, max: 1_000_000 }),
         limit: fc.integer({ min: 1, max: 12 }),
@@ -827,7 +827,7 @@ test("phrasings of one call admitting lazily through one call scope answer as ea
   try {
     await assertProperty(
       "phrasings of one call admitting lazily through one call scope answer as each alone, also when a sibling's shared read fails",
-      fc.asyncProperty(
+      fc.property(
         fc.uniqueArray(fc.integer({ min: 1, max: 1_000_000 }), {
           minLength: 2,
           maxLength: 5,

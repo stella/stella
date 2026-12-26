@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { isFillableTemplateInputField } from "@stll/api-contract/template-recipe";
 import { assertProperty } from "@stll/property-testing";
@@ -70,7 +70,7 @@ describe("template input contract", () => {
     ).toEqual([]);
   });
 
-  test("raw loops with item fields keep their array root recursion-only", () => {
+  test("raw loops with item fields keep their array root recursion-only", async () => {
     const sources = collectRawTemplateInputSources({
       fields: [
         {
@@ -99,7 +99,7 @@ describe("template input contract", () => {
         values: { "rows.name": "Ada" },
       }),
     ).toEqual(["rows.name"]);
-    assertProperty(
+    await assertProperty(
       "raw loops with item fields keep their array root recursion-only",
       fc.property(
         fc.jsonValue().filter((value) => !Array.isArray(value)),
@@ -113,7 +113,7 @@ describe("template input contract", () => {
     );
   });
 
-  test("raw value loops explicitly accept supported primitive rows", () => {
+  test("raw value loops explicitly accept supported primitive rows", async () => {
     const sources = collectRawTemplateInputSources({
       fields: [
         {
@@ -131,7 +131,7 @@ describe("template input contract", () => {
     });
     const contract = collectTemplateInputKeys({ type: "raw", ...sources });
 
-    assertProperty(
+    await assertProperty(
       "raw value loops explicitly accept supported primitive rows",
       fc.property(
         fc.array(fc.oneof(fc.string(), fc.integer(), fc.boolean())),
@@ -356,7 +356,7 @@ describe("template input contract", () => {
     ).toEqual(["company.namme"]);
   });
 
-  test("raw structural namespaces reject leaf values", () => {
+  test("raw structural namespaces reject leaf values", async () => {
     const contract = collectTemplateInputKeys({
       type: "raw",
       arrayPaths: [],
@@ -375,7 +375,7 @@ describe("template input contract", () => {
         values: { company: { name: "Acme" } },
       }),
     ).toEqual([]);
-    assertProperty(
+    await assertProperty(
       "raw structural namespaces reject leaf values",
       fc.property(fc.array(fc.jsonValue()), (company) => {
         expect(
@@ -490,8 +490,8 @@ describe("template input contract", () => {
     ).toEqual(["items"]);
   });
 
-  test("INVARIANT: loop descendants require their array container", () => {
-    assertProperty(
+  test("INVARIANT: loop descendants require their array container", async () => {
+    await assertProperty(
       "INVARIANT: loop descendants require their array container",
       fc.property(
         fc.constantFrom("name", "address.city", "value"),
@@ -515,8 +515,8 @@ describe("template input contract", () => {
     );
   });
 
-  test("INVARIANT: nested loop descendants cannot flatten inside an outer row", () => {
-    assertProperty(
+  test("INVARIANT: nested loop descendants cannot flatten inside an outer row", async () => {
+    await assertProperty(
       "INVARIANT: nested loop descendants cannot flatten inside an outer row",
       fc.property(fc.jsonValue(), (value) => {
         expect(
@@ -535,8 +535,8 @@ describe("template input contract", () => {
     );
   });
 
-  test("INVARIANT: value shape cannot change whether an unknown key is rejected", () => {
-    assertProperty(
+  test("INVARIANT: value shape cannot change whether an unknown key is rejected", async () => {
+    await assertProperty(
       "INVARIANT: value shape cannot change whether an unknown key is rejected",
       fc.property(fc.jsonValue(), (value) => {
         expect(
@@ -550,8 +550,8 @@ describe("template input contract", () => {
     );
   });
 
-  test("INVARIANT: terminal fields accept every JSON value shape", () => {
-    assertProperty(
+  test("INVARIANT: terminal fields accept every JSON value shape", async () => {
+    await assertProperty(
       "INVARIANT: terminal fields accept every JSON value shape",
       fc.property(fc.jsonValue(), (value) => {
         expect(

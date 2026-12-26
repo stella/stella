@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -35,8 +35,8 @@ const piece = fc.oneof(
 const text = fc.array(piece, { maxLength: 8 }).map((pieces) => pieces.join(""));
 
 describe("text a coding agent wrote", () => {
-  test("two different names never read the same", () => {
-    assertProperty(
+  test("two different names never read the same", async () => {
+    await assertProperty(
       "two different names never read the same",
       fc.property(text, text, (left, right) => {
         expect(spelledOutName(left) === spelledOutName(right)).toBe(

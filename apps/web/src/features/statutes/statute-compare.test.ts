@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
@@ -810,8 +810,8 @@ const numberedWithDrops = fc
   });
 
 describe("aligning a renumbered or extended subdivision", () => {
-  test("new letters anywhere in a list read as inserted, the rest as the same wording relabelled", () => {
-    assertProperty(
+  test("new letters anywhere in a list read as inserted, the rest as the same wording relabelled", async () => {
+    await assertProperty(
       "new letters anywhere in a list read as inserted, the rest as the same wording relabelled",
       fc.property(listInsertion, (edit) => {
         const { inserted, newer, older } = insertItems(edit);
@@ -839,8 +839,8 @@ describe("aligning a renumbered or extended subdivision", () => {
     );
   });
 
-  test("a sentence added to or dropped from a paragraph marks exactly that sentence", () => {
-    assertProperty(
+  test("a sentence added to or dropped from a paragraph marks exactly that sentence", async () => {
+    await assertProperty(
       "a sentence added to or dropped from a paragraph marks exactly that sentence",
       fc.property(sentences, fc.nat(), (wording, pick) => {
         const at = pick % wording.length;
@@ -940,7 +940,7 @@ describe("aligning a renumbered or extended subdivision", () => {
     ]);
   });
 
-  test("unchanged neighbouring provisions, even ones sharing its wording, never change how an amended provision pairs", () => {
+  test("unchanged neighbouring provisions, even ones sharing its wording, never change how an amended provision pairs", async () => {
     const AMENDED = "§ 1";
     const amendedRows = (older: Block[], newer: Block[]) =>
       groupCompareRows(rowsOf(older, newer))
@@ -983,7 +983,7 @@ describe("aligning a renumbered or extended subdivision", () => {
         ...bodies.map((body, item) => text(`${letter(item)}) ${body}`)),
       ]);
 
-    assertProperty(
+    await assertProperty(
       "unchanged neighbouring provisions, even ones sharing its wording, never change how an amended provision pairs",
       fc.property(
         amendment,
@@ -1007,8 +1007,8 @@ describe("aligning a renumbered or extended subdivision", () => {
     );
   });
 
-  test("paragraphs dropped or added among repeated wording keep every other paragraph paired with its own label", () => {
-    assertProperty(
+  test("paragraphs dropped or added among repeated wording keep every other paragraph paired with its own label", async () => {
+    await assertProperty(
       "paragraphs dropped or added among repeated wording keep every other paragraph paired with its own label",
       fc.property(numberedWithDrops, ({ bodies, dropped }) => {
         const all = bodies.map((body, index) =>
@@ -1044,8 +1044,8 @@ describe("aligning a renumbered or extended subdivision", () => {
     );
   });
 
-  test("identical consolidations have no changed row", () => {
-    assertProperty(
+  test("identical consolidations have no changed row", async () => {
+    await assertProperty(
       "identical consolidations have no changed row",
       fc.property(listInsertion, (edit) => {
         const { newer } = insertItems(edit);
@@ -1057,8 +1057,8 @@ describe("aligning a renumbered or extended subdivision", () => {
     );
   });
 
-  test("swapping the consolidations swaps insertions for deletions", () => {
-    assertProperty(
+  test("swapping the consolidations swaps insertions for deletions", async () => {
+    await assertProperty(
       "swapping the consolidations swaps insertions for deletions",
       fc.property(listInsertion, (edit) => {
         const { newer, older } = insertItems(edit);

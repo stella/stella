@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block, HeadingLevel } from "@stll/legal-ast/document-ast";
 import { withDesignatorHeadingLevels } from "@stll/legal-ast/heading-designator-levels";
@@ -170,8 +170,8 @@ const placedSections = ({
 };
 
 describe("reader contents", () => {
-  test("reader contents lists every heading as written, in reading order, with each placed section once", () => {
-    assertProperty(
+  test("reader contents lists every heading as written, in reading order, with each placed section once", async () => {
+    await assertProperty(
       "reader contents lists every heading as written, in reading order, with each placed section once",
       fc.property(documentArbitrary, ({ blocks, sections }) => {
         const { rows } = contentsOf({ blocks, sections });
@@ -234,8 +234,8 @@ describe("reader contents", () => {
     );
   });
 
-  test("reader contents without analysis is the headings alone", () => {
-    assertProperty(
+  test("reader contents without analysis is the headings alone", async () => {
+    await assertProperty(
       "reader contents without analysis is the headings alone",
       fc.property(documentArbitrary, fc.boolean(), ({ blocks }, absent) => {
         const { rows } = contentsOf({
@@ -253,8 +253,8 @@ describe("reader contents", () => {
     );
   });
 
-  test("reader contents keeps every shown row in place as sections arrive", () => {
-    assertProperty(
+  test("reader contents keeps every shown row in place as sections arrive", async () => {
+    await assertProperty(
       "reader contents keeps every shown row in place as sections arrive",
       fc.property(documentArbitrary, ({ blocks, sections }) => {
         for (let count = 0; count < sections.length; count += 1) {
@@ -298,8 +298,8 @@ describe("reader contents", () => {
     );
   });
 
-  test("reader contents gives a section the trail of the heading it is in, and marks a model's trail", () => {
-    assertProperty(
+  test("reader contents gives a section the trail of the heading it is in, and marks a model's trail", async () => {
+    await assertProperty(
       "reader contents gives a section the trail of the heading it is in, and marks a model's trail",
       fc.property(documentArbitrary, ({ blocks, sections }) => {
         const headings = readerBreadcrumbPaths(blocks);

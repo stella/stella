@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, inArray, not, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseCaseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 import {
@@ -236,7 +236,7 @@ test(
   async () => {
     await assertProperty(
       "the typed walk lists what the filtered walk lists, page by page, by cursor and by offset",
-      fc.asyncProperty(
+      fc.property(
         fc.array(decisionArbitrary, { minLength: 1, maxLength: 40 }),
         fc.constantFrom(...REQUESTED),
         fc.constantFrom(...DECISION_LIST_SORTS),

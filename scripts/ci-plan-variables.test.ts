@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import { assertProperty } from "@stll/property-testing";
@@ -277,8 +277,8 @@ test("generated mirrors reach a fixed point and cannot retain a removed variable
 const EXPRESSION_CENSUS_PROPERTY =
   "workflow expression census ignores arbitrary quoted literals and rejects truncation";
 
-test(EXPRESSION_CENSUS_PROPERTY, () => {
-  assertProperty(
+test(EXPRESSION_CENSUS_PROPERTY, async () => {
+  await assertProperty(
     EXPRESSION_CENSUS_PROPERTY,
     fc.property(
       fc.array(

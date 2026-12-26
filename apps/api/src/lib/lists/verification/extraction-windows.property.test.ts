@@ -8,7 +8,7 @@
 
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -78,8 +78,8 @@ const passages = fc
     }),
   );
 
-test("no window is over budget, and every piece is asked about exactly once", () => {
-  assertProperty(
+test("no window is over budget, and every piece is asked about exactly once", async () => {
+  await assertProperty(
     "no window is over budget, and every piece is asked about exactly once",
     fc.property(passages, (input) => {
       const pieces = extractionPieces(input);
@@ -100,8 +100,8 @@ test("no window is over budget, and every piece is asked about exactly once", ()
   );
 });
 
-test("pieces round-trip to the passage text in whole-block offsets", () => {
-  assertProperty(
+test("pieces round-trip to the passage text in whole-block offsets", async () => {
+  await assertProperty(
     "pieces round-trip to the passage text in whole-block offsets",
     fc.property(passages, (input) => {
       const pieces = extractionPieces(input);
@@ -133,8 +133,8 @@ test("pieces round-trip to the passage text in whole-block offsets", () => {
   );
 });
 
-test("context around a window is the nearest text, within its budget", () => {
-  assertProperty(
+test("context around a window is the nearest text, within its budget", async () => {
+  await assertProperty(
     "context around a window is the nearest text, within its budget",
     fc.property(passages, (input) => {
       const pieces = extractionPieces(input);

@@ -7,7 +7,7 @@
 
 import { Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -53,8 +53,8 @@ const compactSegmentArbitrary = fc
   .map((chars) => chars.join(""));
 
 describe("compact uuid properties", () => {
-  test("a compacted uuid decodes back to the uuid it was minted from", () => {
-    assertProperty(
+  test("a compacted uuid decodes back to the uuid it was minted from", async () => {
+    await assertProperty(
       "a compacted uuid decodes back to the uuid it was minted from",
       fc.property(uuidArbitrary, (uuid) => {
         const encoded = Result.unwrap(encodeCompactUuid(uuid));
@@ -65,8 +65,8 @@ describe("compact uuid properties", () => {
     );
   });
 
-  test("decoding a uuid written out in full is a fixed point", () => {
-    assertProperty(
+  test("decoding a uuid written out in full is a fixed point", async () => {
+    await assertProperty(
       "decoding a uuid written out in full is a fixed point",
       fc.property(uuidArbitrary, (uuid) => {
         expect(Result.unwrap(decodeCompactUuid(uuid))).toBe(uuid);
@@ -75,8 +75,8 @@ describe("compact uuid properties", () => {
     );
   });
 
-  test("a value that is neither spelling is reported, never thrown", () => {
-    assertProperty(
+  test("a value that is neither spelling is reported, never thrown", async () => {
+    await assertProperty(
       "a value that is neither spelling is reported, never thrown",
       fc.property(fc.string(), (value) => {
         const decoded = decodeCompactUuid(value);
@@ -93,11 +93,11 @@ describe("compact uuid properties", () => {
     );
   });
 
-  test("a compact segment that decodes is the one the encoder would mint", () => {
+  test("a compact segment that decodes is the one the encoder would mint", async () => {
     // One id, one address. A segment whose bytes are an id's but whose four
     // unused trailing bits are set is not a second spelling of that id: it
     // does not decode at all, so a row is never reachable sixteen ways.
-    assertProperty(
+    await assertProperty(
       "a compact segment that decodes is the one the encoder would mint",
       fc.property(compactSegmentArbitrary, (segment) => {
         const decoded = decodeCompactUuid(segment);
@@ -110,8 +110,8 @@ describe("compact uuid properties", () => {
     );
   });
 
-  test("a uuid the encoder rejects is not a uuid", () => {
-    assertProperty(
+  test("a uuid the encoder rejects is not a uuid", async () => {
+    await assertProperty(
       "a uuid the encoder rejects is not a uuid",
       fc.property(fc.string(), (value) => {
         const encoded = encodeCompactUuid(value);
@@ -128,10 +128,10 @@ describe("compact uuid properties", () => {
     );
   });
 
-  test("a suffixed uuid reads back whatever the prefix and compact spelling", () => {
+  test("a suffixed uuid reads back whatever the prefix and compact spelling", async () => {
     // The separator is drawn from the base64url alphabet on purpose: a
     // compact id starting with or containing it must not move the split.
-    assertProperty(
+    await assertProperty(
       "a suffixed uuid reads back whatever the prefix and compact spelling",
       fc.property(
         uuidArbitrary,
@@ -152,8 +152,8 @@ describe("compact uuid properties", () => {
   });
 });
 
-test("every digest gives a version 8 uuid that keeps its other digits", () => {
-  assertProperty(
+test("every digest gives a version 8 uuid that keeps its other digits", async () => {
+  await assertProperty(
     "every digest gives a version 8 uuid that keeps its other digits",
     fc.property(fc.uint8Array({ minLength: 32, maxLength: 32 }), (bytes) => {
       const digest = Array.from(bytes, hex).join("");

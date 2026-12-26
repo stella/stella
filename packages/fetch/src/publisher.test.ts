@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -13,7 +13,7 @@ import {
 import type { PublisherBypassableRefusal } from "./publisher";
 
 describe("RFC 9309 matching", () => {
-  test("linear wildcard matching agrees with a dynamic-programming reference", () => {
+  test("linear wildcard matching agrees with a dynamic-programming reference", async () => {
     const reference = (pattern: string, path: string) => {
       const anchored = pattern.endsWith("$");
       const source = anchored ? pattern.slice(0, -1) : pattern;
@@ -42,7 +42,7 @@ describe("RFC 9309 matching", () => {
       };
       return match(0, 0);
     };
-    assertProperty(
+    await assertProperty(
       "linear wildcard matching agrees with a dynamic-programming reference",
       fc.property(
         fc.stringMatching(/^[ab*]{0,12}\$?$/u),
@@ -89,8 +89,8 @@ describe("RFC 9309 matching", () => {
     ).toBe(true);
   });
 
-  test("a case-insensitive product-token group wins over wildcard", () => {
-    assertProperty(
+  test("a case-insensitive product-token group wins over wildcard", async () => {
+    await assertProperty(
       "a case-insensitive product-token group wins over wildcard",
       fc.property(
         fc.array(fc.constantFrom("Stella", "STELLA", "stella"), {
@@ -115,8 +115,8 @@ describe("RFC 9309 matching", () => {
     );
   });
 
-  test("a group for a different product token never matches", () => {
-    assertProperty(
+  test("a group for a different product token never matches", async () => {
+    await assertProperty(
       "a group for a different product token never matches",
       fc.property(
         fc.oneof(
@@ -144,8 +144,8 @@ describe("RFC 9309 matching", () => {
     );
   });
 
-  test("longest matching rule wins and Allow wins equal specificity", () => {
-    assertProperty(
+  test("longest matching rule wins and Allow wins equal specificity", async () => {
+    await assertProperty(
       "longest matching rule wins and Allow wins equal specificity",
       fc.property(fc.stringMatching(/^[a-z]{1,12}$/u), (suffix) => {
         const result = evaluatePublisherRobots(
@@ -185,8 +185,8 @@ describe("RFC 9309 matching", () => {
     );
   });
 
-  test("wildcards and end anchors apply to the path plus query", () => {
-    assertProperty(
+  test("wildcards and end anchors apply to the path plus query", async () => {
+    await assertProperty(
       "wildcards and end anchors apply to the path plus query",
       fc.property(fc.stringMatching(/^[a-z]{1,12}$/u), (value) => {
         const groups = [
@@ -212,8 +212,8 @@ describe("RFC 9309 matching", () => {
     );
   });
 
-  test("percent-encoded unreserved octets compare as their decoded form", () => {
-    assertProperty(
+  test("percent-encoded unreserved octets compare as their decoded form", async () => {
+    await assertProperty(
       "percent-encoded unreserved octets compare as their decoded form",
       fc.property(
         fc.constantFrom("41", "42", "43", "61", "62", "63"),

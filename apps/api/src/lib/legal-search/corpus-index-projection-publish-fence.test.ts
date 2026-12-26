@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -33,8 +33,8 @@ const acceptedBarrierBefore = (
 ) =>
   sql`(${acceptedAt}::timestamptz + ${commitWindowMs(manifest) + 5000}::double precision * interval '1 millisecond')`;
 
-test("an unknown append's barrier is unchanged for every generation", () => {
-  assertProperty(
+test("an unknown append's barrier is unchanged for every generation", async () => {
+  await assertProperty(
     "an unknown append's barrier is unchanged for every generation",
     fc.property(
       fc.constantFrom(...MANIFESTS),
@@ -61,8 +61,8 @@ test("an unknown append's barrier is unchanged for every generation", () => {
   );
 });
 
-test("an offline run has certainly ended five seconds after its kill deadline, before any unknown append's barrier", () => {
-  assertProperty(
+test("an offline run has certainly ended five seconds after its kill deadline, before any unknown append's barrier", async () => {
+  await assertProperty(
     "an offline run has certainly ended five seconds after its kill deadline, before any unknown append's barrier",
     fc.property(
       fc.constantFrom(...MANIFESTS),

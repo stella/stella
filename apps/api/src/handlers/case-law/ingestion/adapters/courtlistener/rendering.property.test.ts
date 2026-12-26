@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -57,8 +57,8 @@ const combined = opinionRow({
   xml_harvard: "",
   html_with_citations: `<p>${sentence}</p>`,
 });
-test("primary metadata follows selected opinions and identical versions remain whole", () => {
-  assertProperty(
+test("primary metadata follows selected opinions and identical versions remain whole", async () => {
+  await assertProperty(
     "primary metadata follows selected opinions and identical versions remain whole",
     fc.property(
       fc.shuffledSubarray([lead, dissent, combined], {
@@ -342,8 +342,8 @@ const cluster = fc
     }),
   );
 
-test("every source block survives edition selection independently of row order", () => {
-  assertProperty(
+test("every source block survives edition selection independently of row order", async () => {
+  await assertProperty(
     "every source block survives edition selection independently of row order",
     fc.property(cluster, fc.nat(), paragraph, (generated, offset, extra) => {
       // Exercise both identical and distinct alternate writings in every run.

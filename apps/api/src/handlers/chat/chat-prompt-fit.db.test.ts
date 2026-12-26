@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
@@ -922,7 +922,7 @@ const sizes: fc.Arbitrary<Sizes> = fc.record({
 
 /** One open document of any size, for any reader and with any stored content. */
 const instructionsFit = (open: OpenDocument) =>
-  fc.asyncProperty(
+  fc.property(
     place,
     sizes,
     fc.nat({ max: REQUESTED_SKILLS_PRELOAD_MAX }),

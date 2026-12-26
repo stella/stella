@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -44,8 +44,8 @@ const coveredJurisdictionYears = jurisdictions.flatMap((jurisdiction) => {
 
 const GENERATED_CASE_COUNT = 100;
 
-test("provider Easter Sunday is a Sunday between March 22 and April 25", () => {
-  assertProperty(
+test("provider Easter Sunday is a Sunday between March 22 and April 25", async () => {
+  await assertProperty(
     "provider Easter Sunday is a Sunday between March 22 and April 25",
     fc.property(jurisdictionYearArbitrary, ({ jurisdiction, year }) => {
       const calendar = createHolidayCalendar();

@@ -1,6 +1,6 @@
 import { panic, type Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/node";
@@ -179,7 +179,7 @@ describe("one response", () => {
         .stringMatching(/^[a-z]{3,8}$/u)
         .map((segment) => `/ias/content/${segment}`),
     );
-    assertProperty(
+    await assertProperty(
       "sbirka-redirect-cannot-leave-approved-download-route",
       fc.property(unapprovedRedirects, (location) => {
         expect(

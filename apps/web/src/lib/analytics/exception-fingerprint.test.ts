@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ApiProtocolFailure } from "@stll/api-client";
 import { declareFingerprintFields } from "@stll/errors";
@@ -28,8 +28,8 @@ const fixture = {
 };
 
 describe("stable exception identity", () => {
-  test("fingerprints survive line insertion and arbitrary chunk renames", () => {
-    assertProperty(
+  test("fingerprints survive line insertion and arbitrary chunk renames", async () => {
+    await assertProperty(
       "fingerprints survive line insertion and arbitrary chunk renames",
       fc.property(
         fc.nat(),
@@ -228,8 +228,8 @@ const automaticKey = ({
   return automaticExceptionKey(input);
 };
 
-test("automatic exception paths survive rebuilds and data substitutions", () => {
-  assertProperty(
+test("automatic exception paths survive rebuilds and data substitutions", async () => {
+  await assertProperty(
     "automatic exception paths survive rebuilds and data substitutions",
     fc.property(fc.uuid(), fc.uuid(), fc.nat(), (beforeId, afterId, shift) => {
       const before = {
@@ -293,7 +293,7 @@ test("automatic exceptions distinguish crash owners and stable message shapes", 
   );
 });
 
-test("distinct declared scopes split the same cause and owner", () => {
+test("distinct declared scopes split the same cause and owner", async () => {
   const scopes = [
     { type: "request", method: "GET", routeTemplate: "/v1/views/:viewId" },
     { type: "request", method: "PATCH", routeTemplate: "/v1/views/:viewId" },
@@ -301,7 +301,7 @@ test("distinct declared scopes split the same cause and owner", () => {
     { type: "handler", handlerId: "settings.members.invite" },
     { type: "handler", handlerId: "settings.members.remove" },
   ] as const;
-  assertProperty(
+  await assertProperty(
     "distinct declared scopes split the same cause and owner",
     fc.property(
       fc
@@ -324,12 +324,12 @@ test("distinct declared scopes split the same cause and owner", () => {
   );
 });
 
-test("every bounded causal class position participates in identity", () => {
+test("every bounded causal class position participates in identity", async () => {
   const chain = Array.from(
     { length: MAX_EXCEPTION_CAUSE_DEPTH },
     () => "Error",
   );
-  assertProperty(
+  await assertProperty(
     "every bounded causal class position participates in identity",
     fc.property(
       fc.constantFrom(...chain.keys()),
@@ -392,8 +392,8 @@ test("captured causal class sequences terminate at repeated error objects", () =
   ]);
 });
 
-test("declared reasons remain distinct at every repeated causal class position", () => {
-  assertProperty(
+test("declared reasons remain distinct at every repeated causal class position", async () => {
+  await assertProperty(
     "declared reasons remain distinct at every repeated causal class position",
     fc.property(fc.boolean(), (changeOuter) => {
       const identity = (
@@ -444,7 +444,7 @@ const originalAutomaticMessageHash = (message: string): string => {
   return hash.toString(16);
 };
 
-test("linear message redaction preserves existing quote and email fingerprints", () => {
+test("linear message redaction preserves existing quote and email fingerprints", async () => {
   const fragments = Array.from(
     "\"'`“”‘’«»\\\n\r\u2028\u2029a@a.bhttps://x.test/_- ",
   );
@@ -459,7 +459,7 @@ test("linear message redaction preserves existing quote and email fingerprints",
       "a@b@c.example xhttps://host.test p@https://host.test",
     ),
   );
-  assertProperty(
+  await assertProperty(
     "linear message redaction preserves existing quote and email fingerprints",
     fc.property(messages, (message) => {
       expect(

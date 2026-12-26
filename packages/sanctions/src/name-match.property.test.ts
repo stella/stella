@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -122,8 +122,8 @@ describe("name matching (properties)", () => {
 
   test(
     "matches every generated strong name with full coverage",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "matches every generated strong name with full coverage",
         fc.property(
           fc.array(fullName, { minLength: 1, maxLength: 5 }),
@@ -148,8 +148,8 @@ describe("name matching (properties)", () => {
 
   test(
     "an exact listed name always matches at the maximum score",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "an exact listed name always matches at the maximum score",
         fc.property(fullName, (name) => {
           expect(score(name, name)).toBe(1);
@@ -162,12 +162,12 @@ describe("name matching (properties)", () => {
 
   test(
     "clearly different generated names stay below the screening cutoff",
-    () => {
+    async () => {
       const differentNames = fc.tuple(
         fc.constantFrom("Anna Novak", "Petr Dvorak", "Lucia Horvath"),
         fc.constantFrom("Xerxes Quillon", "Zubair Wexford", "Yara Bexley"),
       );
-      assertProperty(
+      await assertProperty(
         "clearly different generated names stay below the screening cutoff",
         fc.property(differentNames, ([listed, query]) => {
           expect(score(listed, query)).toBeLessThan(0.8);
@@ -180,8 +180,8 @@ describe("name matching (properties)", () => {
 
   test(
     "keeps scores when query and list change case or whitespace",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "keeps scores when query and list change case or whitespace",
         fc.property(
           fc.array(fullName, { minLength: 1, maxLength: 5 }),
@@ -210,7 +210,7 @@ describe("name matching (properties)", () => {
 
   test(
     "keeps scores under composed, decomposed and unaccented Latin spelling",
-    () => {
+    async () => {
       const latinWord = fc.constantFrom(
         "Čapek",
         "Žák",
@@ -223,7 +223,7 @@ describe("name matching (properties)", () => {
       const latinName = fc
         .array(latinWord, { minLength: 1, maxLength: 4 })
         .map((parts) => parts.join(" "));
-      assertProperty(
+      await assertProperty(
         "keeps scores under composed, decomposed and unaccented Latin spelling",
         fc.property(
           fc.array(latinName, { minLength: 1, maxLength: 5 }),
@@ -260,8 +260,8 @@ describe("name matching (properties)", () => {
 
   test(
     "full-name coverage is independent of token order",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "full-name coverage is independent of token order",
         fc.property(words, (parts) => {
           const value = parts.join(" ");
@@ -277,8 +277,8 @@ describe("name matching (properties)", () => {
 
   test(
     "single-word strong-name scores are symmetric",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "single-word strong-name scores are symmetric",
         fc.property(
           word
@@ -312,8 +312,8 @@ describe("name matching (properties)", () => {
     propertyTestTimeout(5000),
   );
 
-  test("a shared vocabulary retains both query spellings at the exhaustive score cutoff", () => {
-    assertProperty(
+  test("a shared vocabulary retains both query spellings at the exhaustive score cutoff", async () => {
+    await assertProperty(
       "a shared vocabulary retains both query spellings at the exhaustive score cutoff",
       fc.property(
         fc.array(fc.constantFrom("ba", "de", "lo", "ma", "re", "no"), {
@@ -349,8 +349,8 @@ describe("name matching (properties)", () => {
 
   test(
     "initials-only queries remain unanchored",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "initials-only queries remain unanchored",
         fc.property(words, (parts) => {
           const listed = parts.join(" ");
@@ -373,8 +373,8 @@ describe("name matching (properties)", () => {
 
   test(
     "repeated equivalent aliases preserve the strongest quality",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "repeated equivalent aliases preserve the strongest quality",
         fc.property(fullName, fullName, (listed, query) => {
           const strong = entry(listed);
@@ -403,7 +403,7 @@ describe("name matching (properties)", () => {
 
 test(
   "indexed candidates contain every brute-force accepted generated name",
-  () => {
+  async () => {
     const inflectedWord = fc
       .tuple(word, fc.constantFrom("", "a", "u", "ovi", "ová", "em"))
       .map(([stem, ending]) => `${stem}${ending}`);
@@ -426,7 +426,7 @@ test(
           ),
       )
       .map((parts) => parts.join(" "));
-    assertProperty(
+    await assertProperty(
       "indexed candidates contain every brute-force accepted generated name",
       fc.property(
         fc.array(generatedName, { minLength: 1, maxLength: 8 }),

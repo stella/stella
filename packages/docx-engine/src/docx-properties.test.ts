@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty } from "@stll/property-testing";
@@ -22,7 +22,7 @@ import { createIdGenerator, W_NS } from "./ooxml";
 
 describe("property: ID generation", () => {
   test("generated IDs never collide with existing", async () => {
-    assertProperty(
+    await assertProperty(
       "generated IDs never collide with existing",
       fc.property(
         fc.uniqueArray(fc.nat({ max: 10_000 }), {
@@ -46,7 +46,7 @@ describe("property: ID generation", () => {
   });
 
   test("generated IDs are always unique", async () => {
-    assertProperty(
+    await assertProperty(
       "generated IDs are always unique",
       fc.property(
         fc.uniqueArray(fc.nat({ max: 10_000 }), {
@@ -90,7 +90,7 @@ describe("property: ID generation", () => {
 
 describe("property: tokenization roundtrip", () => {
   test("tokenize(text).join('') === text for any Unicode", async () => {
-    assertProperty(
+    await assertProperty(
       "tokenize(text).join('') === text for any Unicode",
       fc.property(
         fc.string({ minLength: 1, maxLength: 80, unit: "grapheme" }),
@@ -141,7 +141,7 @@ describe("property: placeholder roundtrip", () => {
   test("discoverPlaceholders finds all Unicode-named tags", async () => {
     await assertProperty(
       "discoverPlaceholders finds all Unicode-named tags",
-      fc.asyncProperty(
+      fc.property(
         fc.uniqueArray(placeholderName, {
           minLength: 1,
           maxLength: 6,

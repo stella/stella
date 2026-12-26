@@ -1,6 +1,6 @@
 import type { MCPToolSource, ServerTool } from "@tanstack/ai";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { WORKSPACES_PER_ORGANIZATION_MAX } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
@@ -109,8 +109,8 @@ const tenantOccurrencesOverlap = (text: string, ids: readonly string[]) => {
 };
 
 describe("literal tenant id matching", () => {
-  test("non-overlapping tenant redaction equals sequential replacement", () => {
-    assertProperty(
+  test("non-overlapping tenant redaction equals sequential replacement", async () => {
+    await assertProperty(
       "non-overlapping tenant redaction equals sequential replacement",
       fc.property(
         fc.array(fc.uuid(), {

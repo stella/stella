@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   COMPARE_OPS,
@@ -87,8 +87,8 @@ const nodeAtDepth = (depth: number): fc.Arbitrary<ConditionNode> => {
 
 test(
   "canonical template trees round-trip through expressions",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "canonical template trees round-trip through expressions",
       fc.property(nodeAtDepth(3), (node) => {
         expect(parseCondition(serializeCondition(node))).toEqual(node);
@@ -101,7 +101,7 @@ test(
 
 test(
   "arbitrary expressions return a condition or null",
-  () => {
+  async () => {
     const expression = fc.oneof(
       fc.string(),
       fc
@@ -121,7 +121,7 @@ test(
         )
         .map((parts) => parts.join("")),
     );
-    assertProperty(
+    await assertProperty(
       "arbitrary expressions return a condition or null",
       fc.property(expression, (value) => {
         const parsed = parseCondition(value);
@@ -160,8 +160,8 @@ test.each(["parentheses", "negation", "mixed"])(
 
 test(
   "template input limits are consistent across nesting shapes",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "template input limits are consistent across nesting shapes",
       fc.property(
         fc.integer({ min: MAX_CONDITION_NESTING + 1, max: 20_000 }),

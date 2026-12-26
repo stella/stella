@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import * as caseLawReader from "@stll/legal-ast/case-law-reader";
 import type {
@@ -705,8 +705,8 @@ const propertyReaderInput = fc
     return decision;
   });
 
-test("admitted generated reader inputs stay within the cap under the independent owner projection", () => {
-  assertProperty(
+test("admitted generated reader inputs stay within the cap under the independent owner projection", async () => {
+  await assertProperty(
     "admitted generated reader inputs stay within the cap under the independent owner projection",
     fc.property(propertyReaderInput, (decision) => {
       // All generated small controls must be admitted, preventing vacuous refusal.
@@ -716,7 +716,7 @@ test("admitted generated reader inputs stay within the cap under the independent
   );
 });
 
-test("admission bounds near-cap table cells with competing metadata and fallback sources", () => {
+test("admission bounds near-cap table cells with competing metadata and fallback sources", async () => {
   const control = readerDecision([
     propertyTable(1, REFERENCE_BLOB_LIMITS.pieces, "boundary"),
   ]);
@@ -729,7 +729,7 @@ test("admission bounds near-cap table cells with competing metadata and fallback
     REFERENCE_BLOB_LIMITS.pieces + 1,
   );
   expect(checkOwnerAdmission(oversized)).toBe(false);
-  assertProperty(
+  await assertProperty(
     "admission bounds near-cap table cells with competing metadata and fallback sources",
     fc.property(
       fc.record({

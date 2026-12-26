@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -53,8 +53,8 @@ const spelled = (parts: readonly string[], spaces: readonly string[]): string =>
   parts.map((part, index) => `${part}${spaces[index] ?? ""}`).join("");
 
 describe("reading an act number", () => {
-  test("every lenient spelling of a Czech number names the same act", () => {
-    assertProperty(
+  test("every lenient spelling of a Czech number names the same act", async () => {
+    await assertProperty(
       "every lenient spelling of a Czech number names the same act",
       fc.property(
         number,
@@ -78,8 +78,8 @@ describe("reading an act number", () => {
     );
   });
 
-  test("Slovak number spellings preserve the collection era", () => {
-    assertProperty(
+  test("Slovak number spellings preserve the collection era", async () => {
+    await assertProperty(
       "Slovak number spellings preserve the collection era",
       fc.property(
         number,
@@ -330,7 +330,7 @@ describe("reading act references inside a full-text query", () => {
     ).toEqual([]);
   });
 
-  test("ordinary Czech and Slovak prose never supplies alias pins", () => {
+  test("ordinary Czech and Slovak prose never supplies alias pins", async () => {
     const sentences = [
       "zakladatelská listina stanoví název spolku",
       "občanský průkaz musí mít každý občan",
@@ -344,7 +344,7 @@ describe("reading act references inside a full-text query", () => {
       "oz a zp jsou malá písmena v poznámce",
       "trz označuje položku v interním seznamu",
     ];
-    assertProperty(
+    await assertProperty(
       "ordinary Czech and Slovak prose never supplies alias pins",
       fc.property(
         fc.constantFrom(...countries),
@@ -493,8 +493,8 @@ describe("reading act references inside a full-text query", () => {
     ]);
   });
 
-  test("an alias embedded in another word never pins its act", () => {
-    assertProperty(
+  test("an alias embedded in another word never pins its act", async () => {
+    await assertProperty(
       "an alias embedded in another word never pins its act",
       fc.property(fc.constantFrom("a", "ž", "7"), (boundary) => {
         for (const country of countries) {
@@ -531,8 +531,8 @@ describe("reading act references inside a full-text query", () => {
     },
   );
 
-  test("case-law reporters never pin statutes across spacing and case variants", () => {
-    assertProperty(
+  test("case-law reporters never pin statutes across spacing and case variants", async () => {
+    await assertProperty(
       "case-law reporters never pin statutes across spacing and case variants",
       fc.property(number, year, (n, y) => {
         for (const gap of SPACES) {

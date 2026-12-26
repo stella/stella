@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -45,9 +45,9 @@ test.each([
   ).toEqual(expected);
 });
 
-test("reader copy menu keeps its margin on both sides of the viewport", () => {
+test("reader copy menu keeps its margin on both sides of the viewport", async () => {
   const TEST_MAX_PX = 2000;
-  assertProperty(
+  await assertProperty(
     "reader copy menu keeps its margin on both sides of the viewport",
     fc.property(
       fc.integer({ min: -TEST_MAX_PX, max: TEST_MAX_PX }),

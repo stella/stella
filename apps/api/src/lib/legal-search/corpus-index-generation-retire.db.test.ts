@@ -13,7 +13,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -127,7 +127,10 @@ const register = async (
 };
 
 const subjectOf = (n: number) =>
-  ({ family: "case_law", entityId: decisionId(n) }) as const;
+  ({
+    family: "case_law",
+    entityId: decisionId(n),
+  }) as const;
 
 /**
  * `count` decisions, each projected by the real writer into every active
@@ -648,7 +651,7 @@ test(
   async () => {
     await assertProperty(
       "canonical writes interleaved with retire and purge never leave a desired state the retired generation did not already hold",
-      fc.asyncProperty(
+      fc.property(
         fc.array(stepArb, { minLength: 1, maxLength: 10 }),
         async (steps) => {
           await reset();
@@ -821,14 +824,14 @@ test("the engine step deletes every index of the retired generation and no index
   expect(failing.deleted.every((indexId) => own.includes(indexId))).toBe(true);
 });
 
-test("a generation's index ids are never another registered generation's", () => {
+test("a generation's index ids are never another registered generation's", async () => {
   const generationArb = fc
     .tuple(
       fc.constantFrom("case_law", "legislation"),
       fc.integer({ min: 1, max: 2000 }),
     )
     .map(([family, version]) => `${family}_v${String(version)}`);
-  assertProperty(
+  await assertProperty(
     "a generation's index ids are never another registered generation's",
     fc.property(
       generationArb,

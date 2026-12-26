@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -136,7 +136,7 @@ const worldArb: fc.Arbitrary<World> = fc.record({
 test("the prune deletes every row below the live routes' horizon, and nothing at or above it", async () => {
   await assertProperty(
     "the prune deletes every row below the live routes' horizon, and nothing at or above it",
-    fc.asyncProperty(
+    fc.property(
       worldArb,
       fc.integer({ min: 1, max: 7 }),
       async (world, limit) => {

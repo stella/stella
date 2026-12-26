@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -66,8 +66,8 @@ describe("mergeGraphPages", () => {
 });
 
 describe("filterGraph", () => {
-  test("nothing is drawn without what it belongs to", () => {
-    assertProperty(
+  test("nothing is drawn without what it belongs to", async () => {
+    await assertProperty(
       "nothing is drawn without what it belongs to",
       fc.property(filtersArbitrary, (filters) => {
         const shown = filterGraph(model(), filters);
@@ -163,8 +163,8 @@ describe("neighbourhoodOf", () => {
 });
 
 describe("layoutGraph", () => {
-  test("the same graph is the same picture, and no column overlaps itself", () => {
-    assertProperty(
+  test("the same graph is the same picture, and no column overlaps itself", async () => {
+    await assertProperty(
       "the same graph is the same picture, and no column overlaps itself",
       fc.property(filtersArbitrary, (filters) => {
         const shown = filterGraph(model(), filters);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -159,8 +159,8 @@ describe("buildGridTemplate", () => {
     });
   });
 
-  test("the other columns yield to their minimum before the Name column does", () => {
-    assertProperty(
+  test("the other columns yield to their minimum before the Name column does", async () => {
+    await assertProperty(
       "the other columns yield to their minimum before the Name column does",
       fc.property(
         fc.array(fc.option(fc.integer({ min: 80, max: 400 })), {

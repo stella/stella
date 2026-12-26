@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -96,8 +96,8 @@ describe("cursor pagination — properties", () => {
     noInvalidDate: true,
   });
 
-  test("encode → decode round-trips any cursor primitive array", () => {
-    assertProperty(
+  test("encode → decode round-trips any cursor primitive array", async () => {
+    await assertProperty(
       "encode → decode round-trips any cursor primitive array",
       fc.property(fc.array(cursorPrimitive), (parts) => {
         expect(decodePaginationCursor(encodePaginationCursor(parts))).toEqual(
@@ -108,8 +108,8 @@ describe("cursor pagination — properties", () => {
     );
   });
 
-  test("decode is total on arbitrary input — never throws", () => {
-    assertProperty(
+  test("decode is total on arbitrary input — never throws", async () => {
+    await assertProperty(
       "decode is total on arbitrary input — never throws",
       fc.property(fc.string(), (input) => {
         const result = decodePaginationCursor(input);
@@ -119,8 +119,8 @@ describe("cursor pagination — properties", () => {
     );
   });
 
-  test("createCursorPage — items is the prefix slice of rows", () => {
-    assertProperty(
+  test("createCursorPage — items is the prefix slice of rows", async () => {
+    await assertProperty(
       "createCursorPage — items is the prefix slice of rows",
       fc.property(
         fc.array(fc.record({ id: fc.string() }), { maxLength: 50 }),
@@ -141,8 +141,8 @@ describe("cursor pagination — properties", () => {
     );
   });
 
-  test("createCursorPage — nextCursor is null iff rows fit within limit", () => {
-    assertProperty(
+  test("createCursorPage — nextCursor is null iff rows fit within limit", async () => {
+    await assertProperty(
       "createCursorPage — nextCursor is null iff rows fit within limit",
       fc.property(
         fc.array(fc.record({ id: fc.string() }), { maxLength: 50 }),
@@ -166,8 +166,8 @@ describe("cursor pagination — properties", () => {
     );
   });
 
-  test("isDateOnlyPaginationCursorPart accepts every canonical UTC date", () => {
-    assertProperty(
+  test("isDateOnlyPaginationCursorPart accepts every canonical UTC date", async () => {
+    await assertProperty(
       "isDateOnlyPaginationCursorPart accepts every canonical UTC date",
       fc.property(boundedDate, (d) => {
         expect(
@@ -178,8 +178,8 @@ describe("cursor pagination — properties", () => {
     );
   });
 
-  test("isDateOnlyPaginationCursorPart only accepts strings that round-trip through Date", () => {
-    assertProperty(
+  test("isDateOnlyPaginationCursorPart only accepts strings that round-trip through Date", async () => {
+    await assertProperty(
       "isDateOnlyPaginationCursorPart only accepts strings that round-trip through Date",
       fc.property(fc.string(), (s) => {
         if (!isDateOnlyPaginationCursorPart(s)) {
@@ -193,8 +193,8 @@ describe("cursor pagination — properties", () => {
     );
   });
 
-  test("isUuidPaginationCursorPart accepts every RFC-4122 UUID", () => {
-    assertProperty(
+  test("isUuidPaginationCursorPart accepts every RFC-4122 UUID", async () => {
+    await assertProperty(
       "isUuidPaginationCursorPart accepts every RFC-4122 UUID",
       fc.property(fc.uuid(), (id) => {
         expect(isUuidPaginationCursorPart(id)).toBe(true);

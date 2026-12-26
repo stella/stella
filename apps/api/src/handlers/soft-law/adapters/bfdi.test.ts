@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -229,7 +229,7 @@ test("BfDI refuses incomplete pages, ambiguous assets, changed identity and unsu
 test("blob counter changes preserve source identity without inventing an edition", async () => {
   const html = await fixtureText("bfdi-recommendation.html");
   const original = parseBfdiDocument({ html, ...admitted }).unwrap();
-  assertProperty(
+  await assertProperty(
     "blob counter changes preserve source identity without inventing an edition",
     fc.property(fc.integer({ min: 1, max: 9999 }), (counter) => {
       const documentUrl = ASSET.replace("v=5", () => `v=${counter}`);

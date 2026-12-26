@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CONTACT_BIRTH_DATE_DIGITS,
@@ -207,7 +207,7 @@ describe("nationality query filtering", () => {
   });
 });
 
-test("nationality filtering keeps exactly the options a field of which matches", () => {
+test("nationality filtering keeps exactly the options a field of which matches", async () => {
   const TEST_TEXT_LENGTH = 30;
   const TEST_COUNTRY_COUNT = 10;
   const text = fc
@@ -235,7 +235,7 @@ test("nationality filtering keeps exactly the options a field of which matches",
     foldSearchMatchText(field.toWellFormed()).includes(
       foldSearchMatchText(needle.trim().toWellFormed()),
     );
-  assertProperty(
+  await assertProperty(
     "nationality filtering keeps exactly the options a field of which matches",
     fc.property(
       fc.array(fc.record({ name: text, code: text }), {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -11,8 +11,8 @@ import {
   selectApiTestFiles,
 } from "./test-file-shards";
 
-test("partitions are complete, deterministic and bounded for every measured workload", () => {
-  assertProperty(
+test("partitions are complete, deterministic and bounded for every measured workload", async () => {
+  await assertProperty(
     "partitions are complete, deterministic and bounded for every measured workload",
     fc.property(
       fc.array(fc.nat({ max: 10_000 }), { maxLength: 100 }),

@@ -8,7 +8,7 @@
 import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { asc, eq, getTableName, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 import type { ReviewDecision } from "@stll/api-contract/review-decision";
@@ -810,7 +810,7 @@ describe("graph edge decisions", () => {
     const writes = writesOf(matter);
     await assertProperty(
       "writes in any order and number never change an edge, and the decision is the fold of the Spot's events",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { minLength: 1, maxLength: 8 }),
         async (steps) => {
           await scoped(matter.workspaceId, async (tx) => {

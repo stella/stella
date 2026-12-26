@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -166,8 +166,8 @@ const read = (blocks: readonly Block[], unit: Node) => {
 const ids = (blocks: readonly Block[]) => blocks.map((block) => block.id);
 
 describe("anchor spans over a provision outline", () => {
-  test("filed wording: a read returns exactly what the tree files under the anchor", () => {
-    assertProperty(
+  test("filed wording: a read returns exactly what the tree files under the anchor", async () => {
+    await assertProperty(
       "filed wording: a read returns exactly what the tree files under the anchor",
       fc.property(shape, (root) => {
         const { blocks, units } = outline(root, "filed");
@@ -181,8 +181,8 @@ describe("anchor spans over a provision outline", () => {
     );
   });
 
-  test("filed wording: every block has exactly one innermost span", () => {
-    assertProperty(
+  test("filed wording: every block has exactly one innermost span", async () => {
+    await assertProperty(
       "filed wording: every block has exactly one innermost span",
       fc.property(shape, (root) => {
         const { blocks, units } = outline(root, "filed");
@@ -204,8 +204,8 @@ describe("anchor spans over a provision outline", () => {
     );
   });
 
-  test("filed wording: an ancestor's wording comes back beside the unit, placed where it stands", () => {
-    assertProperty(
+  test("filed wording: an ancestor's wording comes back beside the unit, placed where it stands", async () => {
+    await assertProperty(
       "filed wording: an ancestor's wording comes back beside the unit, placed where it stands",
       fc.property(shape, (root) => {
         const { blocks, units } = outline(root, "filed");
@@ -234,8 +234,8 @@ describe("anchor spans over a provision outline", () => {
     );
   });
 
-  test("unfiled wording: a read never silently drops what governs the unit", () => {
-    assertProperty(
+  test("unfiled wording: a read never silently drops what governs the unit", async () => {
+    await assertProperty(
       "unfiled wording: a read never silently drops what governs the unit",
       fc.property(shape, (root) => {
         const { blocks, units } = outline(root, "unfiled");

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -69,8 +69,8 @@ const csvText = fc.oneof(
 );
 
 describe("escapeCSV (properties)", () => {
-  test("a flagged formula value always gets the tab guard", () => {
-    assertProperty(
+  test("a flagged formula value always gets the tab guard", async () => {
+    await assertProperty(
       "a flagged formula value always gets the tab guard",
       fc.property(csvText, (value) => {
         if (FORMULA_PREFIX_RE.test(value)) {
@@ -81,8 +81,8 @@ describe("escapeCSV (properties)", () => {
     );
   });
 
-  test("roundtrips through an RFC-4180 reader without data loss", () => {
-    assertProperty(
+  test("roundtrips through an RFC-4180 reader without data loss", async () => {
+    await assertProperty(
       "roundtrips through an RFC-4180 reader without data loss",
       fc.property(csvText, (value) => {
         // Formula values intentionally gain a leading tab (the neutralizer);
@@ -94,8 +94,8 @@ describe("escapeCSV (properties)", () => {
     );
   });
 
-  test("roundtrips exported cells through the import parser", () => {
-    assertProperty(
+  test("roundtrips exported cells through the import parser", async () => {
+    await assertProperty(
       "roundtrips exported cells through the import parser",
       fc.property(
         csvText.filter((value) => value.length > 0),
@@ -110,8 +110,8 @@ describe("escapeCSV (properties)", () => {
     );
   });
 
-  test("the decoded cell never begins with a live formula character", () => {
-    assertProperty(
+  test("the decoded cell never begins with a live formula character", async () => {
+    await assertProperty(
       "the decoded cell never begins with a live formula character",
       fc.property(csvText, (value) => {
         expect(LIVE_FORMULA_RE.test(readCsvField(escapeCSV(value)))).toBe(

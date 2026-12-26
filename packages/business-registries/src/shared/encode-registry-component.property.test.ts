@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -12,8 +12,8 @@ import { registryString } from "./tests/test-helpers.js";
 
 test(
   "URL components round-trip Unicode scalar values",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "URL components round-trip Unicode scalar values",
       fc.property(registryString, (source) => {
         const scalarText = Array.from(source, (character) => {

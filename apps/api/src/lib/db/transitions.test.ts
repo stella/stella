@@ -10,7 +10,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -273,8 +273,8 @@ describe("conditional status transitions", () => {
       }
     },
   );
-  test("status transition graph pairs", () => {
-    assertProperty(
+  test("status transition graph pairs", async () => {
+    await assertProperty(
       "status transition graph pairs",
       fc.property(
         fc.constantFrom(...states),

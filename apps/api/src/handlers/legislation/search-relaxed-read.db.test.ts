@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { dbClock } from "@stll/test-kit/db";
@@ -455,7 +455,7 @@ test(
     let laterPages = 0;
     await assertProperty(
       "a lazily read relaxed round answers every page as reading every row does",
-      fc.asyncProperty(scenarioArbitrary, async (scenario) => {
+      fc.property(scenarioArbitrary, async (scenario) => {
         const page = { limit: scenario.limit, projection: "preview" } as const;
         const eagerRows: number[] = [];
         const lazyRows: number[] = [];

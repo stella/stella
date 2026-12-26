@@ -1,7 +1,7 @@
 import { panic, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -134,7 +134,7 @@ describe.skipIf(!enabled)("the listing walk", () => {
         const { db } = openClient({ max: 1 });
         await assertProperty(
           "lists what the published walk lists once the mirror has settled, and never more",
-          fc.asyncProperty(
+          fc.property(
             fc.array(fc.boolean(), { minLength: 3, maxLength: 3 }),
             fc.array(operationArbitrary, { minLength: 1, maxLength: 10 }),
             async (initialPolicies, operations) => {

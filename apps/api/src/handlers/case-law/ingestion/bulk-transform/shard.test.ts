@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -726,7 +726,7 @@ test(
     }
     await assertProperty(
       "what the sealer calls done is what the loader's readers accept",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...sources),
         fc.oneof(
           fc.integer({ min: 1, max: 200 }),

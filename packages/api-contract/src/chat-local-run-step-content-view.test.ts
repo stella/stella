@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -46,8 +46,8 @@ const windowsOf = (text: string, limit: number, totalBytes: number) => {
 };
 
 describe("a step's content as its row shows it", () => {
-  test("windows read in order rejoin to the stored text, however small", () => {
-    assertProperty(
+  test("windows read in order rejoin to the stored text, however small", async () => {
+    await assertProperty(
       "windows read in order rejoin to the stored text, however small",
       fc.property(
         // A window as short as one byte up to the whole text.

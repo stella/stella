@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -382,7 +382,7 @@ describe("the work a text takes", () => {
 });
 
 describe("properties", () => {
-  test("any words said over and over cost the same each time", () => {
+  test("any words said over and over cost the same each time", async () => {
     const dictation = fc.constantFrom(...LANGUAGES).chain((language) =>
       fc.record({
         language: fc.constant(language),
@@ -396,7 +396,7 @@ describe("properties", () => {
           ),
       }),
     );
-    assertProperty(
+    await assertProperty(
       "any words said over and over cost the same each time",
       fc.property(dictation, ({ language, phrase }) => {
         fc.pre(phrase !== "");
@@ -405,8 +405,8 @@ describe("properties", () => {
     );
   });
 
-  test("writing one language's citations twice changes nothing more", () => {
-    assertProperty(
+  test("writing one language's citations twice changes nothing more", async () => {
+    await assertProperty(
       "writing one language's citations twice changes nothing more",
       fc.property(spoken, ({ text, chosen }) => {
         for (const language of chosen) {
@@ -417,7 +417,7 @@ describe("properties", () => {
     );
   });
 
-  test("a sentence of counted units never changes", () => {
+  test("a sentence of counted units never changes", async () => {
     const sentence = fc.constantFrom(...LABEL_FIRST).chain((language) => {
       const { units, joiners } = RULES.languages[language];
       const count = fc.tuple(
@@ -445,7 +445,7 @@ describe("properties", () => {
         chosen: languages.map((others) => [language, ...others]),
       });
     });
-    assertProperty(
+    await assertProperty(
       "a sentence of counted units never changes",
       fc.property(sentence, ({ text, chosen }) => {
         expect(writeCitations(text, chosen)).toBe(text);
@@ -453,7 +453,7 @@ describe("properties", () => {
     );
   });
 
-  test("a plural with one number after a division never changes", () => {
+  test("a plural with one number after a division never changes", async () => {
     const sentence = fc
       .constantFrom(
         ...LABEL_FIRST.filter((language) => pluralsOf(language).length > 0),
@@ -476,7 +476,7 @@ describe("properties", () => {
           language: fc.constant(language),
         }),
       );
-    assertProperty(
+    await assertProperty(
       "a plural with one number after a division never changes",
       fc.property(sentence, ({ text, language }) => {
         expect(writeCitations(text, [language])).toBe(text);
@@ -484,7 +484,7 @@ describe("properties", () => {
     );
   });
 
-  test("a division and its number change nothing after them", () => {
+  test("a division and its number change nothing after them", async () => {
     const dictation = fc.constantFrom(...LABEL_FIRST).chain((language) => {
       const number = fc.oneof(
         fc.integer({ min: 1, max: 3000 }).map(String),
@@ -506,7 +506,7 @@ describe("properties", () => {
         chosen: languages.map((others) => [language, ...others]),
       });
     });
-    assertProperty(
+    await assertProperty(
       "a division and its number change nothing after them",
       fc.property(dictation, ({ division, owned, cited, chosen }) => {
         // A French "section" is a unit to an English speaker.
@@ -520,7 +520,7 @@ describe("properties", () => {
 
   // With the numbers in digits: a number word one language turned into digits
   // is one the others can read on from in a second pass.
-  test("several languages write a dictation with digits alike twice", () => {
+  test("several languages write a dictation with digits alike twice", async () => {
     const dictation = fc
       .tuple(fc.constantFrom(...LANGUAGES), languages)
       .chain(([first, others]) =>
@@ -532,7 +532,7 @@ describe("properties", () => {
           chosen: fc.constant([first, ...others]),
         }),
       );
-    assertProperty(
+    await assertProperty(
       "several languages write a dictation with digits alike twice",
       fc.property(dictation, ({ text, chosen: [first, ...others] }) => {
         // A word two languages know may go on from a sign only one wrote:
@@ -553,7 +553,7 @@ describe("properties", () => {
     );
   });
 
-  test("text without a citation word stays as it is", () => {
+  test("text without a citation word stays as it is", async () => {
     const plain = joined(
       fc.oneof(
         fc.constantFrom(...numberWords, "podle", "smlouva", "a", "b)", "/"),
@@ -561,7 +561,7 @@ describe("properties", () => {
       ),
       separator,
     );
-    assertProperty(
+    await assertProperty(
       "text without a citation word stays as it is",
       fc.property(plain, languages, (text, chosen) => {
         expect(writeCitations(text, chosen)).toBe(text);
@@ -569,8 +569,8 @@ describe("properties", () => {
     );
   });
 
-  test("no digit or letter of the dictation is lost", () => {
-    assertProperty(
+  test("no digit or letter of the dictation is lost", async () => {
+    await assertProperty(
       "no digit or letter of the dictation is lost",
       fc.property(spoken, ({ text, chosen }) => {
         const written = keptTokens(writeCitations(text, chosen));
@@ -585,7 +585,7 @@ describe("properties", () => {
     );
   });
 
-  test("one more language changes nothing it does not read itself", () => {
+  test("one more language changes nothing it does not read itself", async () => {
     const dictation = fc
       .constantFrom(...LANGUAGES)
       .chain((first) =>
@@ -595,7 +595,7 @@ describe("properties", () => {
           joined(tokenOf(first), fc.constantFrom(" ", " ", ", ")),
         ),
       );
-    assertProperty(
+    await assertProperty(
       "one more language changes nothing it does not read itself",
       fc.property(dictation, ([first, second, text]) => {
         // A citation always holds a no-break space, so a language that leaves
@@ -621,7 +621,7 @@ describe("properties", () => {
     );
   });
 
-  test("a section, subsection and letter spoken in words read as written", () => {
+  test("a section, subsection and letter spoken in words read as written", async () => {
     const spokenNumber = (language: "cs" | "sk", value: number) => {
       const { units, tens, teens } = RULES.languages[language].numbers;
       const named = (table: Record<string, number>, wanted: number) =>
@@ -637,7 +637,7 @@ describe("properties", () => {
       const ten = named(tens, value - unit);
       return unit === 0 ? ten : `${ten} ${named(units, unit)}`;
     };
-    assertProperty(
+    await assertProperty(
       "a section, subsection and letter spoken in words read as written",
       fc.property(
         fc.constantFrom("cs", "sk"),

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -3199,7 +3199,7 @@ test("a failed planned safety guard prevents installation and every post-install
   }
 });
 
-test("continued guard conditions preserve every previously runnable plan outcome", () => {
+test("continued guard conditions preserve every previously runnable plan outcome", async () => {
   const scopeNames = [
     ...new Set(
       partitions.flatMap(({ steps }) =>
@@ -3241,7 +3241,7 @@ test("continued guard conditions preserve every previously runnable plan outcome
       assignment.concat(true),
     ]);
   }
-  assertProperty(
+  await assertProperty(
     "continued guard conditions preserve every previously runnable plan outcome",
     fc.property(
       fc.record({

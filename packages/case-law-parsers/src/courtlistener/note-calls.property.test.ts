@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseHarvardXml } from "@stll/case-law-parsers/courtlistener/harvard-xml";
 import { COURTLISTENER_HTML_PARSERS } from "@stll/case-law-parsers/courtlistener/html";
@@ -134,8 +134,8 @@ const assertCalls = (parsed: FormatParse, generated: Generated) => {
 
 test(
   "Harvard XML links each call that names exactly one note, and no other",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Harvard XML links each call that names exactly one note, and no other",
       fc.property(document, (generated) => {
         assertCalls(
@@ -155,8 +155,8 @@ test(
 
 test(
   "CourtListener HTML links each call that names exactly one note, and no other",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "CourtListener HTML links each call that names exactly one note, and no other",
       fc.property(document, (generated) => {
         assertCalls(

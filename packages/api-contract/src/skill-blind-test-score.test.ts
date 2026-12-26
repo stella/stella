@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -337,8 +337,8 @@ describe("a correction of the answer without the skill", () => {
     );
   });
 
-  test("api-contract.skill-blind-test.plain-correction-is-its-verdict", () => {
-    assertProperty(
+  test("api-contract.skill-blind-test.plain-correction-is-its-verdict", async () => {
+    await assertProperty(
       "api-contract.skill-blind-test.plain-correction-is-its-verdict",
       fc.property(
         results,
@@ -427,8 +427,8 @@ describe("the score of a blind test", () => {
     });
   });
 
-  test("api-contract.skill-blind-test.one-decision-moves-one-point", () => {
-    assertProperty(
+  test("api-contract.skill-blind-test.one-decision-moves-one-point", async () => {
+    await assertProperty(
       "api-contract.skill-blind-test.one-decision-moves-one-point",
       fc.property(
         results,

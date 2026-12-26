@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { escapeRegExp } from "@stll/text-normalize";
@@ -390,8 +390,8 @@ const phraseText = fc.string({
   size: "medium",
 });
 
-test("phrase engine agrees with scalar JavaScript regex oracle", () => {
-  assertProperty(
+test("phrase engine agrees with scalar JavaScript regex oracle", async () => {
+  await assertProperty(
     "phrase engine agrees with scalar JavaScript regex oracle",
     fc.property(phraseText, phraseText, (rawText, phrase) => {
       const text = rawText.toWellFormed();

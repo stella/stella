@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -312,8 +312,8 @@ const ALL_LEAVES = PROTOCOL_CHANNELS.flatMap((channel) =>
 );
 
 describe("protocol log redaction", () => {
-  test("content at any kept path never reaches the line", () => {
-    assertProperty(
+  test("content at any kept path never reaches the line", async () => {
+    await assertProperty(
       "content at any kept path never reaches the line",
       fc.property(contentSample, ({ value, needles }) => {
         for (const { channel, direction, leaf } of ALL_LEAVES) {
@@ -327,8 +327,8 @@ describe("protocol log redaction", () => {
     );
   });
 
-  test("no content string of any message reaches the line", () => {
-    assertProperty(
+  test("no content string of any message reaches the line", async () => {
+    await assertProperty(
       "no content string of any message reaches the line",
       fc.property(messageSample, ({ channel, direction, sample }) => {
         const line = redact({ channel, direction, message: sample.value });

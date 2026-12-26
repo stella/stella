@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
@@ -62,8 +62,8 @@ describe("a page with the named decisions pinned above it", () => {
     maxLength: 20,
   });
 
-  test("keeps every text result, shows each decision once, and the pinned first", () => {
-    assertProperty(
+  test("keeps every text result, shows each decision once, and the pinned first", async () => {
+    await assertProperty(
       "keeps every text result, shows each decision once, and the pinned first",
       fc.property(ids, ids, (pinnedNumbers, rankedNumbers) => {
         const hit = (number: number) => ({ id: `d${String(number)}` });

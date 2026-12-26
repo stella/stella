@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -127,8 +127,8 @@ const responseFailureLine = (error: unknown): string => {
   return lines.join("");
 };
 
-test("no free text of a failure reaches its diagnostic line", () => {
-  assertProperty(
+test("no free text of a failure reaches its diagnostic line", async () => {
+  await assertProperty(
     "no free text of a failure reaches its diagnostic line",
     fc.property(
       fc.record({

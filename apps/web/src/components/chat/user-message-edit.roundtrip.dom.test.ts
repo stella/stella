@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { JSONContent } from "@tiptap/core";
 import { afterAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -314,8 +314,8 @@ const chipCount = (doc: JSONContent): number =>
   ).length;
 
 describe("a sent message reopened in the composer", () => {
-  test("a sent message reopened and sent back unchanged keeps its paragraphs, lines, bold text and chips", () => {
-    assertProperty(
+  test("a sent message reopened and sent back unchanged keeps its paragraphs, lines, bold text and chips", async () => {
+    await assertProperty(
       "a sent message reopened and sent back unchanged keeps its paragraphs, lines, bold text and chips",
       fc.property(messageArbitrary, (message) => {
         const original = composerDocument(message);
@@ -330,8 +330,8 @@ describe("a sent message reopened in the composer", () => {
     );
   });
 
-  test("deleting one chip of a reopened message removes exactly that reference", () => {
-    assertProperty(
+  test("deleting one chip of a reopened message removes exactly that reference", async () => {
+    await assertProperty(
       "deleting one chip of a reopened message removes exactly that reference",
       fc.property(messageArbitrary, fc.nat(), (message, pick) => {
         const original = composerDocument(message);

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   DECISION_DOCKET_GRAMMARS,

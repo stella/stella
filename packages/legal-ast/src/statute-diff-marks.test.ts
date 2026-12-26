@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -63,8 +63,8 @@ describe("splitSurroundingWhitespace", () => {
     });
   });
 
-  test("rebuilds the run exactly for any mix of whitespace and text", () => {
-    assertProperty(
+  test("rebuilds the run exactly for any mix of whitespace and text", async () => {
+    await assertProperty(
       "rebuilds the run exactly for any mix of whitespace and text",
       fc.property(segmentText, (text) => {
         const { core, leading, trailing } = splitSurroundingWhitespace(text);
@@ -77,8 +77,8 @@ describe("splitSurroundingWhitespace", () => {
 });
 
 describe("diffMarkRanges", () => {
-  test("marks exactly the visible text of every changed run", () => {
-    assertProperty(
+  test("marks exactly the visible text of every changed run", async () => {
+    await assertProperty(
       "marks exactly the visible text of every changed run",
       fc.property(fc.array(segmentArbitrary, { maxLength: 12 }), (segments) => {
         const text = segments.map((segment) => segment.text).join("");
@@ -234,8 +234,8 @@ const sideDiff = (value: string): fc.Arbitrary<StatuteWordDiffSegment[]> =>
     });
 
 describe("compareText", () => {
-  test("is the reader's plain text for every block kind, piece by piece", () => {
-    assertProperty(
+  test("is the reader's plain text for every block kind, piece by piece", async () => {
+    await assertProperty(
       "is the reader's plain text for every block kind, piece by piece",
       fc.property(blockArbitrary("b"), (block) => {
         const expected =
@@ -257,8 +257,8 @@ describe("compareText", () => {
 });
 
 describe("markSide", () => {
-  test("puts every mark on the characters the side's diff marks", () => {
-    assertProperty(
+  test("puts every mark on the characters the side's diff marks", async () => {
+    await assertProperty(
       "puts every mark on the characters the side's diff marks",
       fc.property(
         blocksArbitrary.chain((blocks) =>

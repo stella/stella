@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
@@ -96,8 +96,8 @@ describe("record schema", () => {
     expect(v.is(schema, companyRecord)).toBe(false);
   });
 
-  test("canonical decimals survive a numeric round trip unchanged", () => {
-    assertProperty(
+  test("canonical decimals survive a numeric round trip unchanged", async () => {
+    await assertProperty(
       "canonical decimals survive a numeric round trip unchanged",
       fc.property(
         fc.integer({ min: -1_000_000_000, max: 1_000_000_000 }),
@@ -123,8 +123,8 @@ describe("record schema", () => {
 });
 
 describe("candidate policy", () => {
-  test("unselected candidates always need review for every select", () => {
-    assertProperty(
+  test("unselected candidates always need review for every select", async () => {
+    await assertProperty(
       "unselected candidates always need review for every select",
       fc.property(
         fc.integer({ min: 1, max: 20 }),

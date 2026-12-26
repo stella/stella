@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_ACTIVE_RUN_STATE,
@@ -76,8 +76,8 @@ describe("matterRunsByWorkspace", () => {
     expect(matterRunsByWorkspace([]).size).toBe(0);
   });
 
-  test("every chat in a matter is listed exactly once, under its own state, in list order", () => {
-    assertProperty(
+  test("every chat in a matter is listed exactly once, under its own state, in list order", async () => {
+    await assertProperty(
       "every chat in a matter is listed exactly once, under its own state, in list order",
       fc.property(fc.array(runArbitrary, { maxLength: 40 }), (runs) => {
         const grouped = matterRunsByWorkspace(runs);

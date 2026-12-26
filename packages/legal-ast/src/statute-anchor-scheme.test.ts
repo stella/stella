@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -169,8 +169,8 @@ describe("Slov-Lex anchors", () => {
     ).toEqual(blocks.slice(0, 3));
   });
 
-  test("publisher kinds cannot enter another scheme through a table-child suffix", () => {
-    assertProperty(
+  test("publisher kinds cannot enter another scheme through a table-child suffix", async () => {
+    await assertProperty(
       "publisher kinds cannot enter another scheme through a table-child suffix",
       fc.property(
         fc.stringMatching(/^[a-z]{1,12}$/u).filter((kind) => kind !== "table"),

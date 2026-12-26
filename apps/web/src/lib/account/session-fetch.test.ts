@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Scheduler } from "fast-check";
 
 import {
@@ -243,7 +243,7 @@ describe.each(["with Web Locks", "on plain HTTP"])(
       prepare();
       await assertProperty(
         "every write arrives once when the same member's session was replaced",
-        fc.asyncProperty(
+        fc.property(
           fc.scheduler(),
           fc.integer({ min: 1, max: 4 }),
           async (scheduler, writes) => {
@@ -275,7 +275,7 @@ describe.each(["with Web Locks", "on plain HTTP"])(
       prepare();
       await assertProperty(
         "a write runs for the page's member alone, and a refusal stands",
-        fc.asyncProperty(
+        fc.property(
           fc.scheduler(),
           fc.integer({ min: 1, max: 4 }),
           fc.constantFrom(

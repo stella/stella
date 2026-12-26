@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -127,7 +127,7 @@ describe("the restore guard", () => {
     await installProjectionDdl(true);
     await assertProperty(
       "corpus-projection.superseded-restore-guard-matches-claim",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           withdrawal: fc.constantFrom(
             "none" as const,

@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { FINALIZE_CLAIM_TIMEOUT_MS } from "@stll/api-contract";
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -689,7 +689,7 @@ test("upload names are free among exact current siblings", async () => {
     const other = await seedWorkspace(propertyTx);
     await assertProperty(
       "upload names are free among exact current siblings",
-      fc.asyncProperty(
+      fc.property(
         fc.string({ minLength: 1, maxLength: 80 }),
         fc.array(fc.string({ minLength: 1, maxLength: 80 }), { maxLength: 8 }),
         fc.boolean(),

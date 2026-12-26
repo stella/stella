@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { CompileContext } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
@@ -33,8 +33,8 @@ const words = fc
   })
   .map((characters) => characters.join(""));
 
-test("formatting toggles preserve every outside byte and round-trip Unicode spans", () => {
-  assertProperty(
+test("formatting toggles preserve every outside byte and round-trip Unicode spans", async () => {
+  await assertProperty(
     "formatting toggles preserve every outside byte and round-trip Unicode spans",
     fc.property(
       words,
@@ -235,8 +235,8 @@ test("existing links replace the whole destination while retaining nested label 
   });
 });
 
-test("explicit link removal round-trips label formatting", () => {
-  assertProperty(
+test("explicit link removal round-trips label formatting", async () => {
+  await assertProperty(
     "explicit link removal round-trips label formatting",
     fc.property(words, (text) => {
       const source = `Before ${text} after`;
@@ -473,7 +473,7 @@ test.each([
   }
 });
 
-test("heading conversion preserves rendered text for arbitrary single-line paragraphs", () => {
+test("heading conversion preserves rendered text for arbitrary single-line paragraphs", async () => {
   const paragraphs = fc
     .oneof(
       fc.string({
@@ -518,7 +518,7 @@ test("heading conversion preserves rendered text for arbitrary single-line parag
         tree.children.at(0)?.type === "paragraph"
       );
     });
-  assertProperty(
+  await assertProperty(
     "heading conversion preserves rendered text for arbitrary single-line paragraphs",
     fc.property(
       paragraphs,
@@ -843,7 +843,7 @@ const formattedParagraph = ({
 describe.each(Object.values(allFormatActions).flat())(
   "format action %j",
   (action) => {
-    test("formatting preserves document text and inline block structure", () => {
+    test("formatting preserves document text and inline block structure", async () => {
       const bodies = fc.oneof(
         fc
           .string({
@@ -875,7 +875,7 @@ describe.each(Object.values(allFormatActions).flat())(
       // Restyling a paragraph as a paragraph is the one action that can
       // only ever be unchanged here.
       let applied = false;
-      assertProperty(
+      await assertProperty(
         "formatting preserves document text and inline block structure",
         fc.property(paragraphs, (paragraph) => {
           let firstBlock: BlockTree = { type: "paragraph" };

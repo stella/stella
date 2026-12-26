@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -547,7 +547,7 @@ test(
     try {
       await assertProperty(
         "population scope equals the published-view probes on fresh counts and never refuses more on stale ones",
-        fc.asyncProperty(
+        fc.property(
           fc.array(stepArbitrary, { minLength: 1, maxLength: 24 }),
           async (steps) => {
             run += 1;

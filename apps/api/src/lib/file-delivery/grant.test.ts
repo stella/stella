@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { EDGE_REQUEST_LIMITS } from "@stll/api-contract/edge-request-limits";
 import { fileDeliveryLink } from "@stll/api-contract/storage-link";
@@ -442,7 +442,7 @@ describe("delivery link length", () => {
     const lengths = new Set<number>();
     await assertProperty(
       "every delivery link fits the edge and its route's parameter, whatever the file",
-      fc.asyncProperty(
+      fc.property(
         storageUrl,
         fc.option(ownedFile, { nil: undefined }),
         async (url, file) => {

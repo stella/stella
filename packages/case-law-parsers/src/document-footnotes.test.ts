@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Document, Paragraph } from "@stll/docx-core/model";
 import { assertProperty } from "@stll/property-testing";
@@ -28,8 +28,8 @@ test("a document without a footnote part still emits its body paragraph", () => 
   expect(readLines(paragraph)).toEqual([{ kind: "body", value: paragraph }]);
 });
 
-test("note placement follows paragraph reference order, independently of package order", () => {
-  assertProperty(
+test("note placement follows paragraph reference order, independently of package order", async () => {
+  await assertProperty(
     "note placement follows paragraph reference order, independently of package order",
     fc.property(
       fc.array(fc.array(fc.integer({ min: 1, max: 8 }), { maxLength: 8 }), {

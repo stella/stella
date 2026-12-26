@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import {
@@ -386,7 +386,7 @@ describe("a country a budget stopped", () => {
   test("keeps every later page from reading complete", async () => {
     await assertProperty(
       "keeps every later page from reading complete",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.array(fc.constantFrom(...ANSWERS), { maxLength: 4 }), {
           minLength: COUNTRIES.length,
           maxLength: COUNTRIES.length,

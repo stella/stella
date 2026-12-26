@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PUBLIC_LAW_PAGE_SIZES } from "@stll/api-contract/limits";
 import {
@@ -295,8 +295,8 @@ describe("the numbered page window", () => {
     ).toBe("[1]");
   });
 
-  test("the page window keeps both ends and the reader's neighbours and hides only runs of pages", () => {
-    assertProperty(
+  test("the page window keeps both ends and the reader's neighbours and hides only runs of pages", async () => {
+    await assertProperty(
       "the page window keeps both ends and the reader's neighbours and hides only runs of pages",
       fc.property(
         fc
@@ -475,8 +475,8 @@ describe("a pager over pages addressed by offset", () => {
     ).toMatchObject({ nextPage: null, beyondReach: true });
   });
 
-  test("no button leads past the deepest page", () => {
-    assertProperty(
+  test("no button leads past the deepest page", async () => {
+    await assertProperty(
       "no button leads past the deepest page",
       fc.property(
         fc.integer({ min: 1, max: DEEPEST_PAGE_CEILING }),
@@ -516,8 +516,8 @@ describe("a pager over pages addressed by offset", () => {
     );
   });
 
-  test("a page the search says ends the results is the last page offered", () => {
-    assertProperty(
+  test("a page the search says ends the results is the last page offered", async () => {
+    await assertProperty(
       "a page the search says ends the results is the last page offered",
       fc.property(
         fc.integer({ min: 1, max: DEEPEST_PAGE_CEILING }),

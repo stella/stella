@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -42,8 +42,8 @@ test("attested uneven chunks retain ordinary word boundaries", () => {
   expect(collapseLetterSpacing("vy l ú čen á", options)).toBe("vylúčená");
 });
 
-test("uneven attested spacing ignores chunk and Unicode boundaries", () => {
-  assertProperty(
+test("uneven attested spacing ignores chunk and Unicode boundaries", async () => {
+  await assertProperty(
     "uneven attested spacing ignores chunk and Unicode boundaries",
     fc.property(
       fc.array(fc.boolean(), { minLength: 6, maxLength: 6 }),
@@ -67,8 +67,8 @@ test("uneven attested spacing ignores chunk and Unicode boundaries", () => {
   );
 });
 
-test("ordinary one-letter words retain every separator and punctuation", () => {
-  assertProperty(
+test("ordinary one-letter words retain every separator and punctuation", async () => {
+  await assertProperty(
     "ordinary one-letter words retain every separator and punctuation",
     fc.property(
       // A row a sentence writes: conjunctions, then any one-letter word.
@@ -130,8 +130,8 @@ describe("letter-spaced emphasis", () => {
     expect(collapseLetterSpacing(spaced)).toBe(words);
   });
 
-  test("keeps every word boundary of a spaced phrase", () => {
-    assertProperty(
+  test("keeps every word boundary of a spaced phrase", async () => {
+    await assertProperty(
       "keeps every word boundary of a spaced phrase",
       fc.property(
         fc.array(czechWord, { minLength: 1, maxLength: 5 }),
@@ -167,8 +167,8 @@ describe("letter-spaced emphasis", () => {
     ).toBe("Soud rozhodoval   i o   nákladech; návrh se zamítá.");
   });
 
-  test("is idempotent", () => {
-    assertProperty(
+  test("is idempotent", async () => {
+    await assertProperty(
       "is idempotent",
       fc.property(
         fc.array(
@@ -346,8 +346,8 @@ describe("collapseLetterSpacing (properties)", () => {
       ),
     );
 
-  test("prose without spaced words is left byte for byte", () => {
-    assertProperty(
+  test("prose without spaced words is left byte for byte", async () => {
+    await assertProperty(
       "prose without spaced words is left byte for byte",
       fc.property(
         prose,
@@ -363,8 +363,8 @@ describe("collapseLetterSpacing (properties)", () => {
     );
   });
 
-  test("a spaced word in prose reads as the word, and nothing else changes", () => {
-    assertProperty(
+  test("a spaced word in prose reads as the word, and nothing else changes", async () => {
+    await assertProperty(
       "a spaced word in prose reads as the word, and nothing else changes",
       fc.property(
         prose,

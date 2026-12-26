@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -137,8 +137,8 @@ describe("@stll/env", () => {
     expect(Object.keys(env)).toEqual(["FEATURE"]);
   });
 
-  test("property: source record is never mutated for any input", () => {
-    assertProperty(
+  test("property: source record is never mutated for any input", async () => {
+    await assertProperty(
       "property: source record is never mutated for any input",
       fc.property(
         fc.dictionary(

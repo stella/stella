@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { INVOICE_STATUSES } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
@@ -25,8 +25,8 @@ const totalAmountArb = fc.integer({ min: -10_000_000, max: 10_000_000 });
 const nonNegativeCentsArb = fc.integer({ min: 0, max: 10_000_000 });
 
 describe("invoice payment amounts properties", () => {
-  test("conservation law: payable, credited, paid, outstanding, and refund always reconcile", () => {
-    assertProperty(
+  test("conservation law: payable, credited, paid, outstanding, and refund always reconcile", async () => {
+    await assertProperty(
       "conservation law: payable, credited, paid, outstanding, and refund always reconcile",
       fc.property(
         totalAmountArb,
@@ -60,8 +60,8 @@ describe("invoice payment amounts properties", () => {
     );
   });
 
-  test("credit notes alone never mark a nonzero invoice as paid or settled", () => {
-    assertProperty(
+  test("credit notes alone never mark a nonzero invoice as paid or settled", async () => {
+    await assertProperty(
       "credit notes alone never mark a nonzero invoice as paid or settled",
       fc.property(
         fc.integer({ min: 1, max: 10_000_000 }),
@@ -86,8 +86,8 @@ describe("invoice payment amounts properties", () => {
     );
   });
 
-  test("monotonicity: adding payments or credits never increases amount due", () => {
-    assertProperty(
+  test("monotonicity: adding payments or credits never increases amount due", async () => {
+    await assertProperty(
       "monotonicity: adding payments or credits never increases amount due",
       fc.property(
         totalAmountArb,
@@ -112,8 +112,8 @@ describe("invoice payment amounts properties", () => {
     );
   });
 
-  test("credit notes are never payable and due invoices always carry positive amountMinor", () => {
-    assertProperty(
+  test("credit notes are never payable and due invoices always carry positive amountMinor", async () => {
+    await assertProperty(
       "credit notes are never payable and due invoices always carry positive amountMinor",
       fc.property(
         totalAmountArb,
@@ -157,8 +157,8 @@ describe("invoice payment amounts properties", () => {
     );
   });
 
-  test("paidAmountOf ignores voided payments and is invariant under permutation", () => {
-    assertProperty(
+  test("paidAmountOf ignores voided payments and is invariant under permutation", async () => {
+    await assertProperty(
       "paidAmountOf ignores voided payments and is invariant under permutation",
       fc.property(
         fc.array(

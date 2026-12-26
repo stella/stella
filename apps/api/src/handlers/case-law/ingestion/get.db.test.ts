@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ADAPTER_SCHEDULE } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
@@ -1191,7 +1191,7 @@ test(
     });
     await assertProperty(
       "generated cycle histories: never up to date or complete while the last three attempts did not complete",
-      fc.asyncProperty(
+      fc.property(
         fc.array(event, { minLength: 1, maxLength: 9 }),
         async (generated) => {
           const events: SeededEvent[] = generated.map(

@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as mdast from "mdast-util-from-markdown";
 
 import { toChatDecisionPassageHref } from "@stll/api-contract";
@@ -160,8 +160,8 @@ test("only visible clarification analysis contributes Markdown and connector ide
   expect(chatAnswerMarkdownDocuments(external, true)).toEqual([]);
 });
 
-test("Markdown citation repetition and code wrapping preserve canonical identity ownership", () => {
-  assertProperty(
+test("Markdown citation repetition and code wrapping preserve canonical identity ownership", async () => {
+  await assertProperty(
     "Markdown citation repetition and code wrapping preserve canonical identity ownership",
     fc.property(fc.uuid(), fc.uuid(), (citedId, codeId) => {
       const citedHref = decisionHref(citedId);
@@ -232,7 +232,7 @@ const citation = {
   decisionDate: null,
 };
 
-test("URL and metadata indexes agree with ordered source searches", () => {
+test("URL and metadata indexes agree with ordered source searches", async () => {
   const alias = fc.constantFrom(...aliases);
   const source = fc.record({
     url: fc.oneof(alias, fc.constant(reader)),
@@ -247,7 +247,7 @@ test("URL and metadata indexes agree with ordered source searches", () => {
     ),
     title: fc.constant("Reasons"),
   });
-  assertProperty(
+  await assertProperty(
     "URL and metadata indexes agree with ordered source searches",
     fc.property(fc.array(source, { size: "small" }), (entries) => {
       for (const href of aliases) {

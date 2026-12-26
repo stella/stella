@@ -1,7 +1,7 @@
 import { EventType, type StreamChunk, type UIMessage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   HARNESS_QUESTION_TOOL,
@@ -556,7 +556,7 @@ describe("the messages of a local turn", () => {
   test("a local turn's messages are the paragraphs of its answer", async () => {
     await assertProperty(
       "a local turn's messages are the paragraphs of its answer",
-      fc.asyncProperty(
+      fc.property(
         fc.array(move, { maxLength: 16 }),
         fc.double({ min: 0, max: 0.999, noNaN: true }),
         async (moves, handOverAt) => {

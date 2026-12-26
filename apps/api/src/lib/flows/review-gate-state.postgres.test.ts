@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -156,7 +156,7 @@ if (!databaseUrl || !runPostgresTests) {
         const { db } = openClient();
         await assertProperty(
           "review gate first committed terminal action is immutable",
-          fc.asyncProperty(
+          fc.property(
             fc.array(fc.constantFrom(...ACTIONS), {
               minLength: 1,
               maxLength: 12,

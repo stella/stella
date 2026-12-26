@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -461,8 +461,8 @@ describe("bounded full jitter and publisher minimum waits", () => {
     expect(delay(20, 0.999)).toBe(299_700);
   });
 
-  test("every wait honors a bounded Retry-After and total waits remain bounded", () => {
-    assertProperty(
+  test("every wait honors a bounded Retry-After and total waits remain bounded", async () => {
+    await assertProperty(
       "every wait honors a bounded Retry-After and total waits remain bounded",
       fc.property(
         fc.array(
@@ -495,8 +495,8 @@ describe("bounded full jitter and publisher minimum waits", () => {
     );
   });
 
-  test("without Retry-After every jittered wait remains within the exponential cap", () => {
-    assertProperty(
+  test("without Retry-After every jittered wait remains within the exponential cap", async () => {
+    await assertProperty(
       "without Retry-After every jittered wait remains within the exponential cap",
       fc.property(
         fc.integer({ min: 0, max: 40 }),

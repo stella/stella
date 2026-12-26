@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   DECISION_INSTANCE,
@@ -933,7 +933,7 @@ test("phrasings sharing one call's reader rank as each would alone, and probe ea
   let excludedSeen = 0;
   await assertProperty(
     "phrasings sharing one call's reader rank as each would alone, and probe each copy once",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.record({
           body: fc.constantFrom(...PHRASING_BODIES),

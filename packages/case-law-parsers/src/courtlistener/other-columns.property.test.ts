@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { OpinionType } from "@stll/case-law-parsers/courtlistener/vocabulary";
 import { allDocumentBlocks, type Block } from "@stll/legal-ast/document-ast";
@@ -858,9 +858,9 @@ const notesAfter = (edit: StructureEdit): PrintedNotes => {
 
 test(
   "a fuller column never replaces the first and is counted by its structure",
-  () => {
+  async () => {
     const reached = new Set<StructureEdit>();
-    assertProperty(
+    await assertProperty(
       "a fuller column never replaces the first and is counted by its structure",
       fc.property(
         printedParts,
@@ -1019,9 +1019,9 @@ const OPINION_TYPES = ["020lead", "030concurrence", "040dissent"] as const;
 
 test(
   "the first column stays and no word of another is dropped unseen",
-  () => {
+  async () => {
     let reportedColumns = 0;
-    assertProperty(
+    await assertProperty(
       "the first column stays and no word of another is dropped unseen",
       fc.property(
         fc.array(heldColumns, { minLength: 1, maxLength: 3 }),

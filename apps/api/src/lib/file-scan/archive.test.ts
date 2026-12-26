@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   UNSCANNED_CONTENT_WARNING,
@@ -194,7 +194,7 @@ describe("createArchiveContentScanner", () => {
   test("windowed inspection reaches the same rules as scanning each entry whole", async () => {
     await assertProperty(
       "windowed inspection reaches the same rules as scanning each entry whole",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           entries: fc.array(entryArbitrary, { minLength: 1, maxLength: 4 }),
           step: fc.integer({ min: 32, max: 512 }),
@@ -421,7 +421,7 @@ describe("archives that cannot be inspected", () => {
   test("never accepts an archive carrying a refusal, whatever bytes it holds", async () => {
     await assertProperty(
       "never accepts an archive carrying a refusal, whatever bytes it holds",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           entries: fc.array(entryArbitrary, { minLength: 1, maxLength: 3 }),
           damage: fc.array(fc.record({ at: fc.nat(), value: fc.nat(255) }), {
@@ -589,7 +589,7 @@ describe("entries whose content cannot be read", () => {
   test("leave every readable entry inspected as if they were absent", async () => {
     await assertProperty(
       "leave every readable entry inspected as if they were absent",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           entries: fc.array(entryArbitrary, { minLength: 1, maxLength: 4 }),
           lockedEntries: fc.array(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -46,8 +46,8 @@ describe("commitIntFieldDraft", () => {
     });
   });
 
-  test("a safe integer's own string round-trips to that integer", () => {
-    assertProperty(
+  test("a safe integer's own string round-trips to that integer", async () => {
+    await assertProperty(
       "a safe integer's own string round-trips to that integer",
       fc.property(
         fc.maxSafeInteger().filter((value) => value !== 0),

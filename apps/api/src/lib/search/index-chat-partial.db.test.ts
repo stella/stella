@@ -9,7 +9,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -384,7 +384,7 @@ test(
   async () => {
     await assertProperty(
       "a partial chat index rebuild equals a full one and writes only changed messages",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           added: fc.array(bodyArbitrary, { maxLength: 3 }),
           length: fc.constantFrom("short", "short", "long"),

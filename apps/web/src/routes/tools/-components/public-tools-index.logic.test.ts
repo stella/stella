@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -172,8 +172,8 @@ describe("filterPublicToolEntries", () => {
     ).toEqual([]);
   });
 
-  test("public tool filtering matches the previous folded-word predicate for generated Unicode inputs", () => {
-    assertProperty(
+  test("public tool filtering matches the previous folded-word predicate for generated Unicode inputs", async () => {
+    await assertProperty(
       "public tool filtering matches the previous folded-word predicate for generated Unicode inputs",
       fc.property(
         publicToolEntriesArbitrary,

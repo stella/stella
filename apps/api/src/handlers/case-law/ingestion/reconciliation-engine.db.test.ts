@@ -13,7 +13,7 @@ import {
 } from "bun:test";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
 import { plSnAdapter } from "@stll/case-law-adapters/pl-sn";
@@ -6444,7 +6444,7 @@ test(
   async () => {
     await assertProperty(
       "a listed identity is held or accounted for before the source goes idle",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom("held", "available", "unavailable", "refused"),
           {
@@ -7583,7 +7583,7 @@ test(
   async () => {
     await assertProperty(
       "owed rows survive a crash between any two batches and at the settlement: nothing twice, nothing lost",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 40 }),
         fc.integer({ min: 1, max: 3 }),
         fc.integer({ min: 1, max: 12 }),
@@ -9212,7 +9212,7 @@ test(
     };
     await assertProperty(
       "over two workers' random hold, lapse, resume, sweep and restart sequences no walk outlives its maximum age, none expires while held, and no expired walk resumes",
-      fc.asyncProperty(holdSequence, async (steps) => {
+      fc.property(holdSequence, async (steps) => {
         const sourceId = await seedSource();
         await settleAllButNewestTip(sourceId);
         // Sixty rows, ten a turn: a walk spans several turns, so a resume
@@ -10005,7 +10005,7 @@ test(
   async () => {
     await assertProperty(
       "publisher holds silence every request and leave reachable listed items within a bounded drain",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.array(fc.constantFrom("ok", "missing", "once", "always", "slow"), {
             minLength: 1,
@@ -10720,7 +10720,7 @@ test(
   async () => {
     await assertProperty(
       "each owed candidate takes its turn, no request falls inside a hold and no owed work is lost",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 3 }),
         // Listed items per day, from the oldest tip upward: days past the
         // clock enter the window as it moves.

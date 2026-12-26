@@ -1,5 +1,5 @@
-import { panic } from "better-result";
-import fc from "fast-check";
+import { panic, Result } from "better-result";
+import * as fc from "fast-check";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -73,12 +73,15 @@ const isCi = (): boolean => {
   return raw !== undefined && raw !== "" && raw !== "false" && raw !== "0";
 };
 
+/** The values a property draws, one per arbitrary: a tuple, never a plain array. */
+export type Drawn = [unknown, ...unknown[]];
+
 type PropertyParameters<Ts> = Omit<fc.Parameters<Ts>, "seed"> & {
   seed?: number | undefined;
 };
 
 /**
- * Build low-level `fc.check` parameters: pass the per-test
+ * Build low-level `runDetails` parameters: pass the per-test
  * tuning you want in PR CI (typically just `numRuns`) and this scales it for
  * the nightly sweep and enables verbose reporting under CI. An omitted seed
  * defaults to propertySeed(): fixed in PR CI, exploratory in the nightly sweep.
@@ -86,10 +89,10 @@ type PropertyParameters<Ts> = Omit<fc.Parameters<Ts>, "seed"> & {
  * callers of that runner pass raw parameters instead.
  *
  * ```ts
- * fc.check(fc.property(arb, predicate), propertyConfig({ numRuns: 200 }));
+ * await runDetails(fc.property(arb, predicate), propertyConfig({ numRuns: 200 }));
  * ```
  */
-export const propertyConfig = <Ts>(
+export const propertyConfig = <Ts extends Drawn>(
   options: PropertyParameters<Ts> = {},
 ): fc.Parameters<Ts> => {
   const { seed: requestedSeed, ...params } = options;
@@ -187,20 +190,21 @@ type DrawPropertySamplesOptions = {
  * unset), so every label replays its batch:
  * `PROPERTY_TEST_SEED=<seed>` redraws the same samples in the same order.
  */
-export const drawPropertySamples = <T>(
+export const drawPropertySamples = async <T>(
   arbitrary: fc.Arbitrary<T>,
   { numRuns, seed: requestedSeed }: DrawPropertySamplesOptions,
-): PropertySample<T>[] => {
+): Promise<PropertySample<T>[]> => {
   const seed =
     requestedSeed ??
     propertySeed() ??
     Math.floor(Math.random() * MAX_GENERATED_SEED);
-  // PROPERTY_TEST_PATH walks one counterexample's shrink tree; fc.sample would
-  // follow it and renumber the batch, so batches replay by seed and index.
-  const { path: _path, ...params } = propertyConfig<T>({ numRuns, seed });
+  // Only the count: PROPERTY_TEST_PATH walks one counterexample's shrink tree,
+  // and a time limit cuts a batch short; both would renumber it.
+  const { numRuns: count = numRuns } = propertyConfig({ numRuns, seed });
   const factor = readNumRunsFactor(process.env[NUM_RUNS_FACTOR_ENV]);
   const factorEnv = factor === 1 ? "" : ` ${NUM_RUNS_FACTOR_ENV}=${factor}`;
-  return fc.sample(arbitrary, params).map((value, index) => ({
+  const values = await fc.sample(arbitrary, { seed, numRuns: count });
+  return values.map((value, index) => ({
     value,
     label: `${PROPERTY_TEST_SEED_ENV}=${seed}${factorEnv} sample ${index}: ${fc.stringify(value)}`,
   }));
@@ -299,9 +303,53 @@ export class PropertyAssertionError extends Error {
   }
 }
 
-const isSyncProperty = <Ts>(
-  property: fc.IRawProperty<Ts>,
-): property is fc.IProperty<Ts> => !property.isAsync();
+/** Run `property` and return how it went, failed or not. */
+export const runDetails = async <Ts extends Drawn>(
+  property: fc.Property<Ts>,
+  params: fc.Parameters<NoInfer<Ts>> = {},
+): Promise<fc.RunDetails<Ts>> => {
+  let details: fc.RunDetails<Ts> | undefined;
+  const collect: fc.Plugin<Ts> = () => ({
+    onAllRunsComplete: (result) => {
+      details = result;
+    },
+  });
+  await fc.assert(property, {
+    ...params,
+    noDefaultPlugins: true,
+    plugins: [...(params.plugins ?? []), collect],
+  });
+  return details ?? panic("fast-check completed a run without its details");
+};
+
+/** The failure text fast-check's own reporter gives for `details`. */
+const failureReport = async <Ts extends Drawn>(
+  details: fc.RunDetails<Ts>,
+): Promise<string> => {
+  const reported = await Result.tryPromise(
+    async () =>
+      await fc.assert(
+        fc.property(fc.constant(null), () => true),
+        {
+          numRuns: 1,
+          noDefaultPlugins: true,
+          noGlobalPlugins: true,
+          plugins: [
+            (index, store) => ({
+              onAllRunsComplete: async () => {
+                await fc
+                  .defaultReporter()<Ts>(index, store)
+                  .onAllRunsComplete?.(details);
+              },
+            }),
+          ],
+        },
+      ),
+  );
+  return reported.isErr() && reported.error.cause instanceof Error
+    ? reported.error.cause.message
+    : "Property failed";
+};
 
 /**
  * fast-check follows a shrunk path (`3:0:1`) to its value and then runs every
@@ -315,26 +363,18 @@ const endReplayAfter =
   () => {
     let tested = 0;
     let failed = false;
-    const count = <Outcome extends object | null>(outcome: Outcome) => {
-      if (!fc.PreconditionFailure.isFailure(outcome)) {
-        tested += 1;
-        failed ||= outcome !== null;
-      }
-      return outcome;
-    };
     return {
-      // Synchronous for a synchronous property, so not an async function.
-      decorateRun:
-        (run) =>
-        (value): ReturnType<typeof run> => {
-          if (!failed && tested >= limit) {
-            return new fc.PreconditionFailure(true);
-          }
-          const outcome = run(value);
-          return outcome instanceof Promise
-            ? outcome.then(count)
-            : count(outcome);
-        },
+      decorateRun: (run) => async (value, context) => {
+        if (!failed && tested >= limit) {
+          return new fc.PreconditionFailure(true);
+        }
+        const outcome = await run(value, context);
+        if (!fc.PreconditionFailure.isFailure(outcome)) {
+          tested += 1;
+          failed ||= outcome !== null;
+        }
+        return outcome;
+      },
     };
   };
 
@@ -363,38 +403,26 @@ const failedInputOf = <Ts>({
     : { type: "drawn", path: [index - examples.length, ...shrinks].join(":") };
 };
 
-type PropertyRunOptions<Ts> = {
+type PropertyRunOptions<Ts extends Drawn> = {
   file: string;
   id: string;
-  property: fc.IRawProperty<Ts>;
+  property: fc.Property<Ts>;
   params: PropertyParameters<Ts>;
   pinned: readonly PinnedSeed[];
 };
 
 /** Internal seam: identity and pins are supplied by the public boundary. */
-export function runProperty<Ts>(
-  options: PropertyRunOptions<Ts> & { property: fc.IAsyncProperty<Ts> },
-): Promise<void>;
-export function runProperty<Ts>(
-  options: PropertyRunOptions<Ts> & { property: fc.IProperty<Ts> },
-): void;
-export function runProperty<Ts>(
-  options: PropertyRunOptions<Ts>,
-): void | Promise<void>;
-export function runProperty<Ts>({
+export const runProperty = async <Ts extends Drawn>({
   file,
   id,
   property,
   params,
   pinned,
-}: PropertyRunOptions<Ts>): void | Promise<void> {
-  if ("reporter" in params || "asyncReporter" in params) {
-    throw new PropertyTestConfigError(
-      "assertProperty owns failure reporting; custom reporters are unsupported",
-    );
-  }
-  const report = (details: fc.RunDetails<Ts>): void => {
-    if (!details.failed) {
+}: PropertyRunOptions<Ts>): Promise<void> => {
+  const report = async (details: fc.RunDetails<Ts>): Promise<void> => {
+    // A time limit that ends a run before its first case has checked nothing.
+    const untested = details.interrupted && details.numRuns === 0;
+    if (!details.failed && !untested) {
       return;
     }
     const factor = readNumRunsFactor(
@@ -407,10 +435,13 @@ export function runProperty<Ts>({
     // Every run without a path starts with the examples.
     const replayPath = input.type === "drawn" ? input.path : "";
     const replay = `PROPERTY_TEST_SEED=${details.seed} PROPERTY_TEST_PATH=${shellQuote(replayPath)}${factorEnv} ${runnerCommand(runner)} ${shellQuote(runner.testFile)} -t ${shellQuote(testTitlePattern(id))}`;
+    const failure = untested
+      ? new PropertyTestConfigError(
+          "The property's time limit ended it before its first case",
+        )
+      : details.errorInstance;
     const error =
-      details.errorInstance instanceof Error
-        ? details.errorInstance.message
-        : fc.stringify(details.errorInstance);
+      failure instanceof Error ? failure.message : fc.stringify(failure);
     const ci = process.env["CI"];
     if (ci !== undefined && ci !== "" && ci !== "false" && ci !== "0") {
       console.error(
@@ -438,26 +469,31 @@ export function runProperty<Ts>({
         },
       ],
     };
-    const message =
-      fc.defaultReportMessage(
-        details.counterexamplePath === null
-          ? details
-          : { ...details, counterexamplePath: replayPath },
-      ) ?? "Property failed";
+    const message = untested
+      ? error
+      : await failureReport(
+          details.counterexamplePath === null
+            ? details
+            : { ...details, counterexamplePath: replayPath },
+        );
     const lasting =
       input.type === "example"
         ? `Example ${input.position} of the test's own fails: every run starts with it, so there is nothing to pin`
         : `Pin: ${JSON.stringify(hint)} in ${PROPERTY_SEEDS_FILE}`;
     throw new PropertyAssertionError(
       `${message}\n\nReplay: ${replay}\n${lasting}`,
-      { cause: details.errorInstance },
+      { cause: failure },
     );
   };
   // fast-check runs completion hooks inside the check and rethrows the first
   // error, so the report replaces fast-check's own failure.
   const reportPlugin: fc.Plugin<Ts> = () => ({ onAllRunsComplete: report });
   const plugins = [...(params.plugins ?? []), reportPlugin];
-  const config = propertyConfig({ ...params, plugins });
+  const config = propertyConfig<Ts>({
+    ...params,
+    noDefaultPlugins: true,
+    plugins,
+  });
   const generated =
     config.path === undefined || config.path === ""
       ? config
@@ -474,43 +510,25 @@ export function runProperty<Ts>({
       examples: [],
     };
   });
-  if (isSyncProperty(property)) {
-    for (const replay of replays) {
-      fc.assert(property, replay);
-    }
-    fc.assert(property, generated);
-    return;
+  for (const replay of replays) {
+    await fc.assert(property, replay);
   }
-  return (async () => {
-    for (const replay of replays) {
-      await fc.assert(property, replay);
-    }
-    await fc.assert(property, generated);
-  })();
-}
+  await fc.assert(property, generated);
+};
 
-export function assertProperty<Ts>(
+export const assertProperty = async <Ts extends Drawn>(
   id: string,
-  property: fc.IAsyncProperty<Ts>,
-  params?: PropertyParameters<Ts>,
-): Promise<void>;
-export function assertProperty<Ts>(
-  id: string,
-  property: fc.IProperty<Ts>,
-  params?: PropertyParameters<Ts>,
-): void;
-export function assertProperty<Ts>(
-  id: string,
-  property: fc.IRawProperty<Ts>,
+  property: fc.Property<Ts>,
   params: PropertyParameters<Ts> = {},
-): void | Promise<void> {
+): Promise<void> => {
   if (id.trim() === "") {
     throw new PropertyTestConfigError(
       "assertProperty requires a non-empty explicit id",
     );
   }
+  // Read before the first await, while the test is still on the stack.
   const file = callerFile();
-  return runProperty({
+  await runProperty({
     file,
     id,
     property,
@@ -520,4 +538,4 @@ export function assertProperty<Ts>(
         `${file}::${id}`
       ] ?? [],
   });
-}
+};

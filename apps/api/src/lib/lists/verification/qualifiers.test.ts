@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -52,8 +52,8 @@ const kindsOf = (args: Parameters<typeof claimQualifiers>[0]) =>
   claimQualifiers(args).map((qualifier) => qualifier.kind);
 
 describe("claimQualifiers", () => {
-  test("each kind at most once, in the declared order", () => {
-    assertProperty(
+  test("each kind at most once, in the declared order", async () => {
+    await assertProperty(
       "each kind at most once, in the declared order",
       fc.property(
         gradedArbitrary,
@@ -68,8 +68,8 @@ describe("claimQualifiers", () => {
     );
   });
 
-  test("the facts a verdict rests on count as a set, not a sequence", () => {
-    assertProperty(
+  test("the facts a verdict rests on count as a set, not a sequence", async () => {
+    await assertProperty(
       "the facts a verdict rests on count as a set, not a sequence",
       fc.property(
         gradedArbitrary,
@@ -89,8 +89,8 @@ describe("claimQualifiers", () => {
       FOOTING_QUALIFIERS.some((footing) => footing === kind),
     );
 
-  test("a verdict no record backs discloses its footing exactly once", () => {
-    assertProperty(
+  test("a verdict no record backs discloses its footing exactly once", async () => {
+    await assertProperty(
       "a verdict no record backs discloses its footing exactly once",
       fc.property(fc.array(standingArbitrary, { maxLength: 6 }), (resting) => {
         const footing = footingOf(resting);
@@ -110,8 +110,8 @@ describe("claimQualifiers", () => {
     );
   });
 
-  test("one document record among the resting facts lifts the disclosure", () => {
-    assertProperty(
+  test("one document record among the resting facts lifts the disclosure", async () => {
+    await assertProperty(
       "one document record among the resting facts lifts the disclosure",
       fc.property(
         fc.array(standingArbitrary, { minLength: 1, maxLength: 6 }),
@@ -134,8 +134,8 @@ describe("claimQualifiers", () => {
     ).toEqual(["testimony-only"]);
   });
 
-  test("holding any one resting fact marks the verdict, releasing all clears it", () => {
-    assertProperty(
+  test("holding any one resting fact marks the verdict, releasing all clears it", async () => {
+    await assertProperty(
       "holding any one resting fact marks the verdict, releasing all clears it",
       fc.property(
         fc.array(standingArbitrary, { minLength: 1, maxLength: 6 }),

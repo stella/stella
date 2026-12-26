@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block, DecisionDocumentAst } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -120,8 +120,8 @@ const rawDecision = {
 };
 
 describe("Word's hyphen codes at the plain-text boundary", () => {
-  test("plain text reads Word's hyphen codes, raw or as entities, and nothing else changes", () => {
-    assertProperty(
+  test("plain text reads Word's hyphen codes, raw or as entities, and nothing else changes", async () => {
+    await assertProperty(
       "plain text reads Word's hyphen codes, raw or as entities, and nothing else changes",
       fc.property(fc.array(piece, { maxLength: 12 }), (pieces) => {
         const { published, read } = texts(pieces);
@@ -144,8 +144,8 @@ describe("Word's hyphen codes at the plain-text boundary", () => {
     );
   });
 
-  test("plain text still refuses every other control, raw or as an entity", () => {
-    assertProperty(
+  test("plain text still refuses every other control, raw or as an entity", async () => {
+    await assertProperty(
       "plain text still refuses every other control, raw or as an entity",
       fc.property(
         fc.array(piece, { maxLength: 8 }),
@@ -172,8 +172,8 @@ describe("Word's hyphen codes at the plain-text boundary", () => {
     );
   });
 
-  test("a decision's body, AST and metadata read Word's hyphen codes at the ingestion boundary", () => {
-    assertProperty(
+  test("a decision's body, AST and metadata read Word's hyphen codes at the ingestion boundary", async () => {
+    await assertProperty(
       "a decision's body, AST and metadata read Word's hyphen codes at the ingestion boundary",
       fc.property(
         fc.array(rawPiece, { maxLength: 12 }),
@@ -213,8 +213,8 @@ describe("Word's hyphen codes at the plain-text boundary", () => {
     );
   });
 
-  test("a decision whose body holds any other control is still refused", () => {
-    assertProperty(
+  test("a decision whose body holds any other control is still refused", async () => {
+    await assertProperty(
       "a decision whose body holds any other control is still refused",
       fc.property(
         fc.array(rawPiece, { maxLength: 8 }),

@@ -2,7 +2,7 @@ import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AdapterYieldChunk, UIMessage } from "@tanstack/ai";
 import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { type HarnessEvent, harnessSessionId } from "@stll/agent-engine";
@@ -651,7 +651,7 @@ describe("the web app's chat page during a turn", () => {
     async () => {
       await assertProperty(
         "an open page follows a cloud turn as the store holds it",
-        fc.asyncProperty(turnArb, async (moves) => {
+        fc.property(turnArb, async (moves) => {
           await expectPageToFollow(await cloudTurn(moves), moves);
         }),
         {
@@ -667,7 +667,7 @@ describe("the web app's chat page during a turn", () => {
     async () => {
       await assertProperty(
         "an open page follows a resumed cloud turn as the store holds it",
-        fc.asyncProperty(turnArb, fc.boolean(), async (moves, approved) => {
+        fc.property(turnArb, fc.boolean(), async (moves, approved) => {
           await expectPageToFollow(await cloudTurn(moves, { approved }), moves);
         }),
         {
@@ -686,7 +686,7 @@ describe("the web app's chat page during a turn", () => {
     async () => {
       await assertProperty(
         "an open page follows a local turn as the store holds it",
-        fc.asyncProperty(turnArb, async (moves) => {
+        fc.property(turnArb, async (moves) => {
           await expectPageToFollow(await localTurn(moves), moves);
         }),
         {
@@ -702,7 +702,7 @@ describe("the web app's chat page during a turn", () => {
     async () => {
       await assertProperty(
         "an open page follows a handed-over turn as the store holds it",
-        fc.asyncProperty(
+        fc.property(
           turnArb,
           fc.double({ min: 0, max: 0.999, noNaN: true }),
           async (moves, handOverAt) => {

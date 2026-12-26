@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -80,8 +80,8 @@ const previewText = fc.string({
   size: "medium",
 });
 
-test("preview retains the first scalar substring and bounded context", () => {
-  assertProperty(
+test("preview retains the first scalar substring and bounded context", async () => {
+  await assertProperty(
     "preview retains the first scalar substring and bounded context",
     fc.property(
       previewText,

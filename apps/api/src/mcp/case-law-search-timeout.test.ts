@@ -1,6 +1,6 @@
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET } from "@stll/api-contract/search";
 import { assertProperty, propertySeed } from "@stll/property-testing";
@@ -232,7 +232,7 @@ test("any mix of finished and timed-out phrasings answers one documented shape i
   });
   await assertProperty(
     "any mix of finished and timed-out phrasings answers one documented shape inside the call",
-    fc.asyncProperty(scenario, async (outcomes) => {
+    fc.property(scenario, async (outcomes) => {
       const queries = outcomes.map((_, index) => `smlouva ${String(index)}`);
       const outcomeOf = new Map<string, PhrasingOutcome>(
         queries.map((query, index) => [query, outcomes[index] ?? "complete"]),

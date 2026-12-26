@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   type ChatLocalRunStepContent,
@@ -142,7 +142,7 @@ describe("a coding agent's step content on the phone", () => {
   test("a text read window by window, each asked for after the last, rejoins to what is stored", async () => {
     await assertProperty(
       "a text read window by window, each asked for after the last, rejoins to what is stored",
-      fc.asyncProperty(
+      fc.property(
         fc.string({ unit: "grapheme", minLength: 1 }),
         fc.integer({ min: 1, max: 64 }),
         async (text, limit) => {

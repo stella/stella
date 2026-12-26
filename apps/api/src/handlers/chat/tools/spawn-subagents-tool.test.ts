@@ -1,7 +1,7 @@
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -1451,7 +1451,7 @@ describe("pricing a batch by its first steps", () => {
   test("parallel runs admit exactly the steps the starting balance covers", async () => {
     await assertProperty(
       "parallel runs admit exactly the steps the starting balance covers",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             steps: fc.integer({ min: 1, max: 8 }),

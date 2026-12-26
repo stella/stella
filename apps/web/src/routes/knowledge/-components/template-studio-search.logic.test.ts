@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { isSafeFieldPath } from "@stll/template-conditions";
@@ -192,14 +192,14 @@ describe("template studio slash search", () => {
     expect(matchingSlashFields("\ude00", [field("😀")])).toEqual([]);
   });
 
-  test("template studio menu outputs match the reference algorithms for generated Unicode inputs", () => {
+  test("template studio menu outputs match the reference algorithms for generated Unicode inputs", async () => {
     const generatedFields = fc
       .array(
         fc.record({ path: searchTextArbitrary, label: searchTextArbitrary }),
         { maxLength: PROPERTY_MAX_FIELDS },
       )
       .map((fields) => fields.map(({ path, label }) => field(path, label)));
-    assertProperty(
+    await assertProperty(
       "template studio menu outputs match the reference algorithms for generated Unicode inputs",
       fc.property(generatedFields, searchTextArbitrary, (fields, query) => {
         expect(matchingSlashFields(query, fields)).toEqual(
@@ -231,8 +231,8 @@ describe("template tag suggestions", () => {
     ]);
   });
 
-  test("tag suggestions keep the folded matches and cap for generated Unicode inputs", () => {
-    assertProperty(
+  test("tag suggestions keep the folded matches and cap for generated Unicode inputs", async () => {
+    await assertProperty(
       "tag suggestions keep the folded matches and cap for generated Unicode inputs",
       fc.property(
         fc.array(searchTextArbitrary, { maxLength: PROPERTY_MAX_TAGS }),

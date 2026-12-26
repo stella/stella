@@ -51,7 +51,7 @@ test("the repository config activates native syntax, JSX and test rules in one p
       file,
       [
         'import {test, expect} from "bun:test";',
-        'import fc from "fast-check";',
+        'import * as fc from "fast-check";',
         'import {spawn} from "node:child_process";',
         "fc.assert(fc.property(fc.integer(), n => n < Math.random()));",
         'const padding = " ".repeat(width - label.length);',

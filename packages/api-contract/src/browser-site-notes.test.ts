@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -74,8 +74,8 @@ describe("site note content", () => {
     }
   });
 
-  test("refuses any text that carries an e-mail address, wherever it sits", () => {
-    assertProperty(
+  test("refuses any text that carries an e-mail address, wherever it sits", async () => {
+    await assertProperty(
       "refuses any text that carries an e-mail address, wherever it sits",
       fc.property(
         fc.string({ maxLength: 60 }),
@@ -90,8 +90,8 @@ describe("site note content", () => {
     );
   });
 
-  test("refuses any address that carries a query string", () => {
-    assertProperty(
+  test("refuses any address that carries a query string", async () => {
+    await assertProperty(
       "refuses any address that carries a query string",
       fc.property(
         fc.webUrl({ withQueryParameters: true }),

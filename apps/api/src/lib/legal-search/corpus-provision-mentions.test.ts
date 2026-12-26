@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PROFILED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import { assertProperty } from "@stll/property-testing";
@@ -180,7 +180,7 @@ describe("required provision tokens", () => {
   });
 });
 
-test("corpus-provision-mentions/profile-title-normalization", () => {
+test("corpus-provision-mentions/profile-title-normalization", async () => {
   const titles = Object.values(PROFILED_PROVISION_PROFILES).flatMap((profile) =>
     profile.titles.flatMap((entry) =>
       "unit" in entry && entry.unit === "article"
@@ -192,7 +192,7 @@ test("corpus-provision-mentions/profile-title-normalization", () => {
           })),
     ),
   );
-  assertProperty(
+  await assertProperty(
     "corpus-provision-mentions/profile-title-normalization",
     fc.property(
       fc.constantFrom(...titles),

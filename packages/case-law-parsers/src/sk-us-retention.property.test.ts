@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { parseSkUsDocumentXhtml as uncheckedParseSkUsDocumentXhtml } from "@stll/case-law-parsers/sk-us";
@@ -36,8 +36,8 @@ const wrappers = fc.array(fc.constantFrom("div", "section", "blockquote"), {
 
 test(
   "Slovak constitutional body markers retain their source order",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Slovak constitutional body markers retain their source order",
       fc.property(
         markerPlan,

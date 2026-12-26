@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { truncateEntityName } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
@@ -25,8 +25,8 @@ const nameArbitrary = fc.oneof(
   ),
 );
 
-test("sibling names retain free originals and select the lowest free bounded suffix", () => {
-  assertProperty(
+test("sibling names retain free originals and select the lowest free bounded suffix", async () => {
+  await assertProperty(
     "sibling names retain free originals and select the lowest free bounded suffix",
     fc.property(
       nameArbitrary,
@@ -177,7 +177,7 @@ test("numbering continues after a large occupied suffix range", () => {
   ).toBe("brief_129.docx");
 });
 
-test("long Unicode names remain bounded and free for arbitrary siblings", () => {
+test("long Unicode names remain bounded and free for arbitrary siblings", async () => {
   const longName = fc
     .tuple(
       fc.constantFrom("a", "😀", "é", "文"),
@@ -187,7 +187,7 @@ test("long Unicode names remain bounded and free for arbitrary siblings", () => 
     .map(
       ([character, length, ending]) => `${character.repeat(length)}${ending}`,
     );
-  assertProperty(
+  await assertProperty(
     "long Unicode names remain bounded and free for arbitrary siblings",
     fc.property(
       longName,
@@ -217,14 +217,14 @@ test("long Unicode names remain bounded and free for arbitrary siblings", () => 
   );
 });
 
-test("bounded Unicode document and folder names select gaps without moving extensions", () => {
+test("bounded Unicode document and folder names select gaps without moving extensions", async () => {
   const prefix = fc
     .array(fc.constantFrom("😀", "é", "文", "é", "7", "_"), {
       minLength: 1,
       maxLength: 30,
     })
     .map((parts) => parts.join(""));
-  assertProperty(
+  await assertProperty(
     "bounded Unicode document and folder names select gaps without moving extensions",
     fc.property(
       prefix,

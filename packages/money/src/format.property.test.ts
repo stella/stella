@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -39,8 +39,8 @@ const safeIntArb = fc.oneof(
 );
 
 describe("minor/major conversion invariants", () => {
-  test("toMajorUnitsText and toMinorUnits round-trip every safe integer including boundaries", () => {
-    assertProperty(
+  test("toMajorUnitsText and toMinorUnits round-trip every safe integer including boundaries", async () => {
+    await assertProperty(
       "toMajorUnitsText and toMinorUnits round-trip every safe integer including boundaries",
       fc.property(
         safeIntArb,
@@ -54,8 +54,8 @@ describe("minor/major conversion invariants", () => {
     );
   });
 
-  test("tryToMinorUnits rounds half away from zero, is odd-symmetric, and ignores trailing zeros", () => {
-    assertProperty(
+  test("tryToMinorUnits rounds half away from zero, is odd-symmetric, and ignores trailing zeros", async () => {
+    await assertProperty(
       "tryToMinorUnits rounds half away from zero, is odd-symmetric, and ignores trailing zeros",
       fc.property(
         fc.integer({ min: 0, max: 1_000_000 }),
@@ -105,8 +105,8 @@ describe("minor/major conversion invariants", () => {
 });
 
 describe("locale minor-unit formatting invariants", () => {
-  test("formatLocaleMinorUnitsInput and parseLocaleMinorUnits round-trip across locales and currencies", () => {
-    assertProperty(
+  test("formatLocaleMinorUnitsInput and parseLocaleMinorUnits round-trip across locales and currencies", async () => {
+    await assertProperty(
       "formatLocaleMinorUnitsInput and parseLocaleMinorUnits round-trip across locales and currencies",
       fc.property(
         safeIntArb,
@@ -133,8 +133,8 @@ describe("locale minor-unit formatting invariants", () => {
     );
   });
 
-  test("formatMoneyCents preserves sign distinction even for negative subunit amounts", () => {
-    assertProperty(
+  test("formatMoneyCents preserves sign distinction even for negative subunit amounts", async () => {
+    await assertProperty(
       "formatMoneyCents preserves sign distinction even for negative subunit amounts",
       fc.property(
         fc.integer({ min: 1, max: 100_000 }),

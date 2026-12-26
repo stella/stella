@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -248,9 +248,9 @@ describe("flake evidence", () => {
     expect(jobFamily("ci-tests (api-1)")).toBe("ci-tests");
   });
 
-  test("a test is proposed only from commits it failed and later passed on", () => {
+  test("a test is proposed only from commits it failed and later passed on", async () => {
     const commit = fc.integer({ min: 1, max: 9 });
-    assertProperty(
+    await assertProperty(
       "a test is proposed only from commits it failed and later passed on",
       fc.property(
         fc.uniqueArray(commit),

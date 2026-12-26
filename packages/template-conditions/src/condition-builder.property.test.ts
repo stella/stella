@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { evaluateCondition as evaluateAst } from "@stll/conditions";
 import type { ConditionNode, Operand } from "@stll/conditions";
@@ -109,8 +109,8 @@ const conditionNode: fc.Arbitrary<ConditionNode> = fc.letrec<{
 })).node;
 
 describe("condition round-trip", () => {
-  test("the serialized expression decides every case the AST does", () => {
-    assertProperty(
+  test("the serialized expression decides every case the AST does", async () => {
+    await assertProperty(
       "the serialized expression decides every case the AST does",
       fc.property(conditionNode, conditionData, (node, data) => {
         const expression = serializeCondition(node);

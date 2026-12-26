@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -41,8 +41,8 @@ const fingerprintOf = (
     .fingerprint;
 
 describe("analysisInputOf", () => {
-  test("the fingerprint is a function of the model input alone", () => {
-    assertProperty(
+  test("the fingerprint is a function of the model input alone", async () => {
+    await assertProperty(
       "the fingerprint is a function of the model input alone",
       fc.property(blocks, decision, systemPrompt, (input, meta, system) => {
         expect(fingerprintOf(input, meta, system)).toBe(
@@ -54,8 +54,8 @@ describe("analysisInputOf", () => {
     );
   });
 
-  test("changes when a re-parse renumbers the anchors and leaves the words alone", () => {
-    assertProperty(
+  test("changes when a re-parse renumbers the anchors and leaves the words alone", async () => {
+    await assertProperty(
       "changes when a re-parse renumbers the anchors and leaves the words alone",
       fc.property(blocks, decision, (input, meta) => {
         const renumbered = input.map((b, index) => ({
@@ -70,8 +70,8 @@ describe("analysisInputOf", () => {
     );
   });
 
-  test("changes when the text changes", () => {
-    assertProperty(
+  test("changes when the text changes", async () => {
+    await assertProperty(
       "changes when the text changes",
       fc.property(
         blocks,
@@ -95,8 +95,8 @@ describe("analysisInputOf", () => {
     );
   });
 
-  test("changes when the court or type the header is built from changes", () => {
-    assertProperty(
+  test("changes when the court or type the header is built from changes", async () => {
+    await assertProperty(
       "changes when the court or type the header is built from changes",
       fc.property(blocks, decision, (input, meta) => {
         const base = fingerprintOf(input, meta);
@@ -114,8 +114,8 @@ describe("analysisInputOf", () => {
     );
   });
 
-  test("changes when the system prompt changes", () => {
-    assertProperty(
+  test("changes when the system prompt changes", async () => {
+    await assertProperty(
       "changes when the system prompt changes",
       fc.property(blocks, decision, systemPrompt, (input, meta, system) => {
         expect(fingerprintOf(input, meta, system)).not.toBe(
@@ -163,8 +163,8 @@ describe("analysisInputOf", () => {
     expect(fingerprintOf(padded, meta)).toBe(fingerprintOf(input, meta));
   });
 
-  test("changes when a paragraph gains or changes its court number", () => {
-    assertProperty(
+  test("changes when a paragraph gains or changes its court number", async () => {
+    await assertProperty(
       "changes when a paragraph gains or changes its court number",
       fc.property(
         blocks,

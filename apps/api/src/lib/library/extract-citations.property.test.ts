@@ -4,7 +4,7 @@
  */
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { LibraryCitationEvidence } from "@stll/api-contract/library";
 import { ADMITTED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
@@ -323,7 +323,7 @@ describe("the act a bare provision reference is linked to", () => {
   test("library reference beside another act is not the book's", async () => {
     await assertProperty(
       "library reference beside another act is not the book's",
-      fc.asyncProperty(
+      fc.property(
         locale.chain((chosen) =>
           fc.record({
             chosen: fc.constant(chosen),
@@ -363,7 +363,7 @@ describe("the act a bare provision reference is linked to", () => {
   test("library reference naming no other act is the book's", async () => {
     await assertProperty(
       "library reference naming no other act is the book's",
-      fc.asyncProperty(
+      fc.property(
         locale.chain((chosen) =>
           fc.record({
             chosen: fc.constant(chosen),
@@ -393,7 +393,7 @@ describe("the act a bare provision reference is linked to", () => {
   test("library reference directly before an act number is that act's", async () => {
     await assertProperty(
       "library reference directly before an act number is that act's",
-      fc.asyncProperty(
+      fc.property(
         locale.chain((chosen) =>
           fc.record({
             chosen: fc.constant(chosen),
@@ -463,7 +463,7 @@ describe("the act a bare provision reference is linked to", () => {
   test("library list before an act number is that act's, item by item", async () => {
     await assertProperty(
       "library list before an act number is that act's, item by item",
-      fc.asyncProperty(
+      fc.property(
         locale.chain((chosen) =>
           fc.record({
             chosen: fc.constant(chosen),
@@ -530,7 +530,7 @@ describe("the act a bare provision reference is linked to", () => {
   test("library reference recognised is kept", async () => {
     await assertProperty(
       "library reference recognised is kept",
-      fc.asyncProperty(
+      fc.property(
         locale.chain((chosen) =>
           fc.record({
             chosen: fc.constant(chosen),
@@ -581,7 +581,7 @@ describe("the act a bare provision reference is linked to", () => {
   test("library resolved provision exists in the act read", async () => {
     await assertProperty(
       "library resolved provision exists in the act read",
-      fc.asyncProperty(
+      fc.property(
         locale.chain((chosen) =>
           fc.record({
             chosen: fc.constant(chosen),
@@ -785,7 +785,7 @@ describe("the act a bare provision reference is linked to", () => {
   test("library provision is never linked to the act that changed it", async () => {
     await assertProperty(
       "library provision is never linked to the act that changed it",
-      fc.asyncProperty(
+      fc.property(
         locale.chain((chosen) =>
           fc.record({
             chosen: fc.constant(chosen),
@@ -936,7 +936,7 @@ describe("a name with the number of its act", () => {
   test("library link by a numbered name goes to that number", async () => {
     await assertProperty(
       "library link by a numbered name goes to that number",
-      fc.asyncProperty(
+      fc.property(
         fc
           .constantFrom(
             {
@@ -1122,7 +1122,7 @@ describe("a name an older act bore before the book's", () => {
   test("library list by a shared name is read as its one reference is", async () => {
     await assertProperty(
       "library list by a shared name is read as its one reference is",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...SHARED_NAMES).chain((law) =>
           fc.record({
             law: fc.constant(law),
@@ -1174,7 +1174,7 @@ describe("a name an older act bore before the book's", () => {
   test("library source is as old in every spelling of its docket", async () => {
     await assertProperty(
       "library source is as old in every spelling of its docket",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...SHARED_NAMES),
         fc.integer({ min: 1, max: 9 }),
         fc.constantFrom("Cdo", "Tdo", "Obdo"),
@@ -1200,7 +1200,7 @@ describe("a name an older act bore before the book's", () => {
   test("library link by a shared name stays with a later source", async () => {
     await assertProperty(
       "library link by a shared name stays with a later source",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...SHARED_NAMES).chain((law) =>
           fc.record({
             law: fc.constant(law),
@@ -1358,7 +1358,7 @@ describe("a name one act bears in a book on another", () => {
     );
     await assertProperty(
       "library link by one act's name is open beside an older wording",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...NAMES_OF_ONE_ACT),
         wording,
         fc.boolean(),
@@ -1440,7 +1440,7 @@ describe("a name one act bears in a book on another", () => {
     );
     await assertProperty(
       "library link by one act's name needs it to stand alone",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...NAMES_OF_ONE_ACT),
         fc.oneof(
           narrowing.map((words) => ({ words, isOpen: true })),
@@ -1519,7 +1519,7 @@ describe("a name one act bears in a book on another", () => {
   test("library link by one act's name needs the name directly after", async () => {
     await assertProperty(
       "library link by one act's name needs the name directly after",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...NAMES_OF_ONE_ACT),
         fc.array(fc.constantFrom("mlžného", "cizího", "dávného", "lučního"), {
           maxLength: 2,

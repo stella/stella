@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { SaxesParser } from "saxes";
 import * as slimdom from "slimdom";
 
@@ -107,8 +107,8 @@ const { element } = fc.letrec<{ element: string }>((tie) => ({
 }));
 
 describe("reading a part", () => {
-  test("elements, their attributes and their text match another XML reader", () => {
-    assertProperty(
+  test("elements, their attributes and their text match another XML reader", async () => {
+    await assertProperty(
       "elements, their attributes and their text match another XML reader",
       fc.property(element, (xml) => {
         const elements = readAll(xml);
@@ -129,8 +129,8 @@ describe("reading a part", () => {
     );
   });
 
-  test("an element's range holds the element and its content", () => {
-    assertProperty(
+  test("an element's range holds the element and its content", async () => {
+    await assertProperty(
       "an element's range holds the element and its content",
       fc.property(element, (xml) => {
         for (const read of readAll(xml)) {
@@ -206,8 +206,8 @@ describe("namespaces of a part", () => {
   const words: ReadonlySet<string> = new Set([WORD]);
   const links: ReadonlySet<string> = new Set([LINK]);
 
-  test("elements and attributes have the namespace another XML reader gives them", () => {
-    assertProperty(
+  test("elements and attributes have the namespace another XML reader gives them", async () => {
+    await assertProperty(
       "elements and attributes have the namespace another XML reader gives them",
       fc.property(namespacedPart, (xml) => {
         expect(
@@ -234,8 +234,8 @@ describe("namespaces of a part", () => {
     );
   });
 
-  test("containers read alone are what the whole part has in them", () => {
-    assertProperty(
+  test("containers read alone are what the whole part has in them", async () => {
+    await assertProperty(
       "containers read alone are what the whole part has in them",
       fc.property(namespacedPart, (xml) => {
         const all = readAll(xml);
@@ -294,8 +294,8 @@ describe("namespaces of a part", () => {
 });
 
 describe("editing a part", () => {
-  test("text added to an element is its content, whatever tag it has", () => {
-    assertProperty(
+  test("text added to an element is its content, whatever tag it has", async () => {
+    await assertProperty(
       "text added to an element is its content, whatever tag it has",
       fc.property(
         element,

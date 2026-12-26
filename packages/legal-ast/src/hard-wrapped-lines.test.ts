@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -81,8 +81,8 @@ const paragraphOfLength = (min: number, max: number) =>
 const ordinaryParagraph = paragraphOfLength(40, 100);
 
 describe("printed lines of a typescript", () => {
-  test("wrapped at one margin are read back as the paragraphs printed", () => {
-    assertProperty(
+  test("wrapped at one margin are read back as the paragraphs printed", async () => {
+    await assertProperty(
       "wrapped at one margin are read back as the paragraphs printed",
       fc.property(
         fc.array(sentence, { minLength: 2, maxLength: 6 }),
@@ -101,8 +101,8 @@ describe("printed lines of a typescript", () => {
     );
   });
 
-  test("of ordinary paragraphs of similar length stay as printed", () => {
-    assertProperty(
+  test("of ordinary paragraphs of similar length stay as printed", async () => {
+    await assertProperty(
       "of ordinary paragraphs of similar length stay as printed",
       fc.property(
         fc.array(
@@ -135,8 +135,8 @@ describe("printed lines of a typescript", () => {
     expect(reflowPrintedText(lines)).toEqual(lines);
   });
 
-  test("that do not share a margin stay as printed", () => {
-    assertProperty(
+  test("that do not share a margin stay as printed", async () => {
+    await assertProperty(
       "that do not share a margin stay as printed",
       fc.property(
         fc.array(paragraphOfLength(101, 400), { minLength: 1, maxLength: 30 }),

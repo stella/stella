@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -41,8 +41,8 @@ describe("clampSearchQueryParam", () => {
     );
   });
 
-  test("the clamp is the longest valid prefix of any text", () => {
-    assertProperty(
+  test("the clamp is the longest valid prefix of any text", async () => {
+    await assertProperty(
       "the clamp is the longest valid prefix of any text",
       fc.property(text, (input) => {
         const clamped = clampSearchQueryParam(input);

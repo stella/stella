@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -9,8 +9,8 @@ const delays = fc.integer({ min: 0, max: 1_000_000 });
 const attempts = fc.integer({ min: 0, max: 30 });
 const samples = fc.double({ min: 0, max: 1, noNaN: true });
 
-test("bounded backoff grows monotonically and saturates at its ceiling", () => {
-  assertProperty(
+test("bounded backoff grows monotonically and saturates at its ceiling", async () => {
+  await assertProperty(
     "bounded backoff grows monotonically and saturates at its ceiling",
     fc.property(delays, delays, attempts, (baseMs, maxMs, attempt) => {
       const delay = backoffDelay(attempt, { baseMs, maxMs });
@@ -25,8 +25,8 @@ test("bounded backoff grows monotonically and saturates at its ceiling", () => {
   );
 });
 
-test("full jitter stays within the capped range and preserves its endpoints", () => {
-  assertProperty(
+test("full jitter stays within the capped range and preserves its endpoints", async () => {
+  await assertProperty(
     "full jitter stays within the capped range and preserves its endpoints",
     fc.property(
       delays,
@@ -123,8 +123,8 @@ test("custom factors and zero bases keep their delay semantics", () => {
 // Math.random samples have at most 53 random fraction bits. Multiplying by a
 // bounded power of two changes only the exponent, so the S3 policy retains
 // identical IEEE-754 results when its scale is computed before its sample.
-test("power-of-two full jitter preserves writer delays bit for bit", () => {
-  assertProperty(
+test("power-of-two full jitter preserves writer delays bit for bit", async () => {
+  await assertProperty(
     "power-of-two full jitter preserves writer delays bit for bit",
     fc.property(
       fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER }),

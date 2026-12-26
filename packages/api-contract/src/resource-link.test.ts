@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -146,8 +146,8 @@ describe("chat resource links", () => {
     ).toBeNull();
   });
 
-  test("keeps opaque IDs separate from trailing prose punctuation", () => {
-    assertProperty(
+  test("keeps opaque IDs separate from trailing prose punctuation", async () => {
+    await assertProperty(
       "keeps opaque IDs separate from trailing prose punctuation",
       fc.property(
         fc.string({ minLength: 1, maxLength: 64, unit: "binary" }),
@@ -174,8 +174,8 @@ describe("chat resource links", () => {
     );
   });
 
-  test("treats Unicode punctuation as a bare-link boundary", () => {
-    assertProperty(
+  test("treats Unicode punctuation as a bare-link boundary", async () => {
+    await assertProperty(
       "treats Unicode punctuation as a bare-link boundary",
       fc.property(
         fc.string({ minLength: 1, maxLength: 64, unit: "binary" }),
@@ -203,8 +203,8 @@ describe("chat resource links", () => {
     );
   });
 
-  test("treats opening citation delimiters as bare-link boundaries", () => {
-    assertProperty(
+  test("treats opening citation delimiters as bare-link boundaries", async () => {
+    await assertProperty(
       "treats opening citation delimiters as bare-link boundaries",
       fc.property(
         fc.string({ minLength: 1, maxLength: 64, unit: "binary" }),

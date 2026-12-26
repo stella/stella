@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { markupResidueIn } from "@stll/case-law-parsers/courtlistener/markup-residue";
 import { entityResidueIn } from "@stll/case-law-parsers/entity-residue";
@@ -25,8 +25,8 @@ test("backslashed prose and paths are not RTF controls", () => {
   }
 });
 
-test("backslashed OCR fragments and publisher paths remain literal", () => {
-  assertProperty(
+test("backslashed OCR fragments and publisher paths remain literal", async () => {
+  await assertProperty(
     "backslashed OCR fragments and publisher paths remain literal",
     fc.property(LETTERS, LETTERS, (first, second) => {
       // One known word after an unknown one is not a chain of known words.
@@ -73,8 +73,8 @@ test("real RTF groups and control sequences are detected", () => {
   }
 });
 
-test("RTF controls remain detectable across parameters and group separators", () => {
-  assertProperty(
+test("RTF controls remain detectable across parameters and group separators", async () => {
+  await assertProperty(
     "RTF controls remain detectable across parameters and group separators",
     fc.property(
       fc.integer({ min: -32_768, max: 32_767 }),
@@ -112,8 +112,8 @@ test.each([
   expect(markupResidueIn(text)).toBeUndefined();
 });
 
-test("markup entity detection shares the complete HTML5 token grammar", () => {
-  assertProperty(
+test("markup entity detection shares the complete HTML5 token grammar", async () => {
+  await assertProperty(
     "markup entity detection shares the complete HTML5 token grammar",
     fc.property(
       fc.constantFrom(
@@ -172,8 +172,8 @@ test("identifier context does not hide later binary payloads", () => {
   }
 });
 
-test("hex identifiers remain literal only inside citation or wallet syntax", () => {
-  assertProperty(
+test("hex identifiers remain literal only inside citation or wallet syntax", async () => {
+  await assertProperty(
     "hex identifiers remain literal only inside citation or wallet syntax",
     fc.property(
       fc.array(fc.constantFrom("a", "b", "c", "d", "e", "f", "1", "2"), {

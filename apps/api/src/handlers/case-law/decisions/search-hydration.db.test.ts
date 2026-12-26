@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   DEFAULT_CASE_LAW_SEARCH_FACETS,
@@ -1753,7 +1753,7 @@ test("both search paths end the partial phase the same way for every set of matc
   try {
     await assertProperty(
       "both search paths end the partial phase the same way for every set of matches",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 8 }),
         fc.integer({ min: 1, max: 3 }),
         async (count, limit) => {

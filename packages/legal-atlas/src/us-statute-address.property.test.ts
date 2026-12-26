@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { normalizeEli } from "@stll/agent-input";
 import { assertProperty } from "@stll/property-testing";
@@ -125,8 +125,8 @@ const SPELLINGS = [
 ] as const;
 
 describe("US statute addresses as work identifiers", () => {
-  test("a stored US address is a fixed point with nothing to report", () => {
-    assertProperty(
+  test("a stored US address is a fixed point with nothing to report", async () => {
+    await assertProperty(
       "a stored US address is a fixed point with nothing to report",
       fc.property(storedAddress, (address) => {
         expect(read(address)).toEqual({ ok: true, value: address });
@@ -138,8 +138,8 @@ describe("US statute addresses as work identifiers", () => {
     );
   });
 
-  test("every spelling of a US address reads back to the stored one", () => {
-    assertProperty(
+  test("every spelling of a US address reads back to the stored one", async () => {
+    await assertProperty(
       "every spelling of a US address reads back to the stored one",
       fc.property(
         storedAddress,
@@ -155,8 +155,8 @@ describe("US statute addresses as work identifiers", () => {
     );
   });
 
-  test("a US citation reads to the address its section is stored under", () => {
-    assertProperty(
+  test("a US citation reads to the address its section is stored under", async () => {
+    await assertProperty(
       "a US citation reads to the address its section is stored under",
       fc.property(
         fc.oneof(

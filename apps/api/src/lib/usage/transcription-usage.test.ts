@@ -103,8 +103,8 @@ test("transcription refuses every region without a confirmed rate", () => {
   }
 });
 
-test("transcription usage remains monotone and organization keys preserve attribution", () => {
-  assertProperty(
+test("transcription usage remains monotone and organization keys preserve attribution", async () => {
+  await assertProperty(
     "transcription usage remains monotone and organization keys preserve attribution",
     fc.property(
       fc.integer({ min: 0, max: 86_400_000 }),

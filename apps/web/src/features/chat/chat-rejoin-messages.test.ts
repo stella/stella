@@ -2,7 +2,7 @@ import { ChatClient, fetchServerSentEvents } from "@tanstack/ai-client";
 import type { UIMessage } from "@tanstack/ai-client";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BROWSE_WEB_TOOL_NAME,
@@ -517,8 +517,8 @@ const settledResult = (content: string): UIMessage["parts"] => [
   { type: "tool-result", toolCallId: "search", content, state: "complete" },
 ];
 
-test("a settled result has caught up exactly when it holds the shown value, whatever the order of its keys", () => {
-  assertProperty(
+test("a settled result has caught up exactly when it holds the shown value, whatever the order of its keys", async () => {
+  await assertProperty(
     "a settled result has caught up exactly when it holds the shown value, whatever the order of its keys",
     fc.property(
       fc.dictionary(fc.string(), fc.jsonValue(), { minKeys: 1 }),

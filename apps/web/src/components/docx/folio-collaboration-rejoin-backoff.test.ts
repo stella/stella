@@ -16,8 +16,8 @@ const step = fc.record({
   synced: fc.boolean(),
 });
 
-test("joins without a synced connection keep further and further apart", () => {
-  assertProperty(
+test("joins without a synced connection keep further and further apart", async () => {
+  await assertProperty(
     "joins without a synced connection keep further and further apart",
     fc.property(fc.array(step, { maxLength: 60 }), (steps) => {
       let clock = 0;

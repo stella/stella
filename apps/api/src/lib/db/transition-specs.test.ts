@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -74,8 +74,8 @@ test("closed exchanges remain closed for every declared target", () => {
   }
 });
 
-test("obligation graph covers exactly the stored status domain", () => {
-  assertProperty(
+test("obligation graph covers exactly the stored status domain", async () => {
+  await assertProperty(
     "obligation graph covers exactly the stored status domain",
     fc.property(fc.constantFrom(...WORK_OBLIGATION_STATUSES), (status) => {
       expect(

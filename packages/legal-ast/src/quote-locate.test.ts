@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -14,8 +14,8 @@ const words = fc.array(
 );
 
 describe("quote offsets", () => {
-  test("exact quote offsets round-trip UTF-16 text", () => {
-    assertProperty(
+  test("exact quote offsets round-trip UTF-16 text", async () => {
+    await assertProperty(
       "exact quote offsets round-trip UTF-16 text",
       fc.property(words, (parts) => {
         const quote = parts.join(" ");
@@ -37,8 +37,8 @@ describe("quote offsets", () => {
     );
   });
 
-  test("equivalent quotes round-trip original whitespace and punctuation", () => {
-    assertProperty(
+  test("equivalent quotes round-trip original whitespace and punctuation", async () => {
+    await assertProperty(
       "equivalent quotes round-trip original whitespace and punctuation",
       fc.property(
         words,
@@ -74,8 +74,8 @@ describe("quote offsets", () => {
     });
   });
 
-  test("mixed quote spellings advance in original reading order", () => {
-    assertProperty(
+  test("mixed quote spellings advance in original reading order", async () => {
+    await assertProperty(
       "mixed quote spellings advance in original reading order",
       fc.property(
         words,

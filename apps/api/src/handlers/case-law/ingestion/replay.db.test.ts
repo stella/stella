@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
@@ -238,7 +238,7 @@ describe("replay walk boundary", () => {
     async () => {
       await assertProperty(
         "every stored decision is served exactly once, at any page size",
-        fc.asyncProperty(
+        fc.property(
           fc.uniqueArray(fc.integer({ min: 0, max: 999 }), {
             minLength: 2,
             maxLength: 6,

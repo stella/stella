@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -8,8 +8,8 @@ import { normalizeExternalMcpToolsForChat } from "@/api/handlers/chat/tools/exte
 import { isRecord } from "@/api/lib/type-guards";
 import { ownJsonKey, ownKeyJsonObject } from "@/api/tests/helpers/own-key-json";
 
-test("external tool normalization retains every schema property name", () => {
-  assertProperty(
+test("external tool normalization retains every schema property name", async () => {
+  await assertProperty(
     "external tool normalization retains every schema property name",
     fc.property(
       fc.uniqueArray(ownJsonKey, { maxLength: 8 }),
@@ -57,7 +57,7 @@ test("external tool normalization retains every schema property name", () => {
 test("external tool normalization retains every execution input entry", async () => {
   await assertProperty(
     "external tool normalization retains every execution input entry",
-    fc.asyncProperty(ownKeyJsonObject({ nulls: true }), async (input) => {
+    fc.property(ownKeyJsonObject({ nulls: true }), async (input) => {
       const args = Object.fromEntries([
         ...Object.entries(input),
         ["__proto__", input],

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -399,7 +399,7 @@ describe("an answer its run went on with", () => {
   test("is stored as it was, but for what the run did itself", async () => {
     await assertProperty(
       "is stored as it was, but for what the run did itself",
-      fc.asyncProperty(
+      fc.property(
         fc.array(handedPart, { maxLength: 6 }),
         fc.array(partName, { maxLength: 2 }),
         fc.boolean(),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -215,8 +215,8 @@ describe("a matter's timer action", () => {
     { maxLength: 6 },
   );
 
-  test("pauses the matter's running timer, else resumes its paused one, else starts", () => {
-    assertProperty(
+  test("pauses the matter's running timer, else resumes its paused one, else starts", async () => {
+    await assertProperty(
       "pauses the matter's running timer, else resumes its paused one, else starts",
       fc.property(timers, (drawn) => {
         const all = drawn.map((timer): Timer => ({ ...TIMER, ...timer }));

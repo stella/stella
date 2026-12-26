@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -67,8 +67,8 @@ describe("escapeLike", () => {
     expect<string>(escapeLike("\\%")).toBe("\\\\\\%");
   });
 
-  test("invariant: output never contains an unescaped metacharacter", () => {
-    assertProperty(
+  test("invariant: output never contains an unescaped metacharacter", async () => {
+    await assertProperty(
       "invariant: output never contains an unescaped metacharacter",
       fc.property(fc.string(), (input) => {
         expect(hasNoUnescapedSpecial(escapeLike(input))).toBe(true);
@@ -77,8 +77,8 @@ describe("escapeLike", () => {
     );
   });
 
-  test("invariant: stripping escapes recovers the original input", () => {
-    assertProperty(
+  test("invariant: stripping escapes recovers the original input", async () => {
+    await assertProperty(
       "invariant: stripping escapes recovers the original input",
       fc.property(fc.string(), (input) => {
         const escaped = escapeLike(input);
@@ -112,8 +112,8 @@ describe("escapeLike", () => {
     }
   });
 
-  test("invariant: escaped length equals input length plus metachar count", () => {
-    assertProperty(
+  test("invariant: escaped length equals input length plus metachar count", async () => {
+    await assertProperty(
       "invariant: escaped length equals input length plus metachar count",
       fc.property(fc.string(), (input) => {
         const metaCount = Array.from(input).filter((char) =>

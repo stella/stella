@@ -1,6 +1,6 @@
 import { convertSchemaToJsonSchema } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
@@ -233,7 +233,7 @@ describe("projectToProviderSafeJsonSchema", () => {
     }
   });
 
-  test("preserves every omitted bound as guidance without changing authored descriptions", () => {
+  test("preserves every omitted bound as guidance without changing authored descriptions", async () => {
     const boundCases = {
       minimum: { type: "number", guidance: "Minimum value (inclusive)" },
       maximum: { type: "number", guidance: "Maximum value (inclusive)" },
@@ -252,7 +252,7 @@ describe("projectToProviderSafeJsonSchema", () => {
       { type: string; guidance: string }
     >;
 
-    assertProperty(
+    await assertProperty(
       "preserves every omitted bound as guidance without changing authored descriptions",
       fc.property(
         fc.integer({ min: 0, max: 100_000 }),
@@ -520,8 +520,8 @@ describe("projectToProviderSafeJsonSchema", () => {
     expect(droppedKeywords).toEqual(["enum[0]"]);
   });
 
-  test("property: empty string enums remain admissible for Google-compatible providers", () => {
-    assertProperty(
+  test("property: empty string enums remain admissible for Google-compatible providers", async () => {
+    await assertProperty(
       "property: empty string enums remain admissible for Google-compatible providers",
       fc.property(
         fc.array(fc.string({ minLength: 1, maxLength: 12 }), { maxLength: 4 }),
@@ -1221,8 +1221,8 @@ describe("projectToProviderSafeJsonSchema", () => {
     expect(collectKeywords(serialized).has("propertyNames")).toBe(false);
   });
 
-  test("property: projection only emits provider-safe schema keywords", () => {
-    assertProperty(
+  test("property: projection only emits provider-safe schema keywords", async () => {
+    await assertProperty(
       "property: projection only emits provider-safe schema keywords",
       fc.property(
         projectableSchema,
@@ -1252,10 +1252,10 @@ describe("projectToProviderSafeJsonSchema", () => {
     }
   });
 
-  test("property: no projected root is left holding only annotations", () => {
+  test("property: no projected root is left holding only annotations", async () => {
     const annotations = new Set<string>(ANNOTATION_JSON_SCHEMA_KEYWORDS);
 
-    assertProperty(
+    await assertProperty(
       "property: no projected root is left holding only annotations",
       fc.property(
         projectableSchema,
@@ -1274,8 +1274,8 @@ describe("projectToProviderSafeJsonSchema", () => {
     );
   });
 
-  test("property: projecting an already projected schema is stable", () => {
-    assertProperty(
+  test("property: projecting an already projected schema is stable", async () => {
+    await assertProperty(
       "property: projecting an already projected schema is stable",
       fc.property(
         projectableSchema,
@@ -1296,8 +1296,8 @@ describe("projectToProviderSafeJsonSchema", () => {
     );
   });
 
-  test("property: a union with a branch that accepts everything projects as its siblings alone", () => {
-    assertProperty(
+  test("property: a union with a branch that accepts everything projects as its siblings alone", async () => {
+    await assertProperty(
       "property: a union with a branch that accepts everything projects as its siblings alone",
       fc.property(
         objectSchema,
@@ -1356,8 +1356,8 @@ describe("projectToProviderSafeJsonSchema", () => {
     expect(JSON.stringify(schema)).toContain('"required":["x"]');
   });
 
-  test("property: OpenAPI enum nulls become nullable instead of disappearing", () => {
-    assertProperty(
+  test("property: OpenAPI enum nulls become nullable instead of disappearing", async () => {
+    await assertProperty(
       "property: OpenAPI enum nulls become nullable instead of disappearing",
       fc.property(
         fc.array(fc.oneof(fc.string({ maxLength: 8 }), fc.integer()), {
@@ -1389,8 +1389,8 @@ describe("projectToProviderSafeJsonSchema", () => {
     );
   });
 
-  test("property: compatible allOf property refinements survive projection", () => {
-    assertProperty(
+  test("property: compatible allOf property refinements survive projection", async () => {
+    await assertProperty(
       "property: compatible allOf property refinements survive projection",
       fc.property(
         schemaPropertyName,
@@ -1428,8 +1428,8 @@ describe("projectToProviderSafeJsonSchema", () => {
     );
   });
 
-  test("property: OpenAPI nullable allOf object wrappers keep property contracts", () => {
-    assertProperty(
+  test("property: OpenAPI nullable allOf object wrappers keep property contracts", async () => {
+    await assertProperty(
       "property: OpenAPI nullable allOf object wrappers keep property contracts",
       fc.property(
         schemaPropertyName,
@@ -1465,8 +1465,8 @@ describe("projectToProviderSafeJsonSchema", () => {
     );
   });
 
-  test("property: OpenAPI nullable oneOf branches collapse to nullable schemas", () => {
-    assertProperty(
+  test("property: OpenAPI nullable oneOf branches collapse to nullable schemas", async () => {
+    await assertProperty(
       "property: OpenAPI nullable oneOf branches collapse to nullable schemas",
       fc.property(
         fc.constantFrom("string", "number", "boolean" as const),

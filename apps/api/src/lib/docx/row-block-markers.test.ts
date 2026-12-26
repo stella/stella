@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as slimdom from "slimdom";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -443,8 +443,8 @@ describe("row form and own-paragraph form agree", () => {
     fee: fc.string({ maxLength: 8 }).filter((s) => !s.includes("{")),
   });
 
-  test("the two placements render the same rows for the same values", () => {
-    assertProperty(
+  test("the two placements render the same rows for the same values", async () => {
+    await assertProperty(
       "the two placements render the same rows for the same values",
       fc.property(
         fc.array(item, { maxLength: 5 }),

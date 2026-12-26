@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { createTextBudget } from "@stll/case-law-parsers/courtlistener/outcome";
 import { plainTextStructureOf } from "@stll/case-law-parsers/courtlistener/plain-text-structure";
@@ -58,8 +58,8 @@ test("literal and escaped markup in plain text keeps its source characters", () 
   }
 });
 
-test("structural HTML in plain columns conserves generated text", () => {
-  assertProperty(
+test("structural HTML in plain columns conserves generated text", async () => {
+  await assertProperty(
     "structural HTML in plain columns conserves generated text",
     fc.property(
       fc.array(fc.stringMatching(/^[a-z]{4,30}$/u), {

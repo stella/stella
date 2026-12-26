@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { printedAnchor } from "@stll/legal-ast/provision-wording";
@@ -53,8 +53,8 @@ const typeset = (parts: readonly string[], gaps: readonly string[]) =>
   (gaps.at(-1) ?? "");
 
 describe("provision wording comparison", () => {
-  test("the same words typeset with other spaces and line breaks read as one wording", () => {
-    assertProperty(
+  test("the same words typeset with other spaces and line breaks read as one wording", async () => {
+    await assertProperty(
       "the same words typeset with other spaces and line breaks read as one wording",
       fc.property(
         words,
@@ -69,8 +69,8 @@ describe("provision wording comparison", () => {
     );
   });
 
-  test("a changed character always reads as another wording", () => {
-    assertProperty(
+  test("a changed character always reads as another wording", async () => {
+    await assertProperty(
       "a changed character always reads as another wording",
       fc.property(
         words,
@@ -109,8 +109,8 @@ describe("provision wording comparison", () => {
     ).toBeTrue();
   });
 
-  test("normalizing a wording twice changes nothing more", () => {
-    assertProperty(
+  test("normalizing a wording twice changes nothing more", async () => {
+    await assertProperty(
       "normalizing a wording twice changes nothing more",
       fc.property(fc.string(), (text) => {
         const once = normalizeProvisionWording(text);

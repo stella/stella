@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 /* oxlint-disable no-untranslated-jsx-literal/no-untranslated-jsx-literal -- Static reader fixture, never user-facing copy. */
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ReaderMessages } from "@stll/decision-reader/reader-adapters";
 import {
@@ -408,8 +408,8 @@ const renderParagraph = (
   return root;
 };
 
-test("a reference chip over the decision's text keeps every character the court printed", () => {
-  assertProperty(
+test("a reference chip over the decision's text keeps every character the court printed", async () => {
+  await assertProperty(
     "a reference chip over the decision's text keeps every character the court printed",
     fc.property(
       paragraphText.chain((text) =>

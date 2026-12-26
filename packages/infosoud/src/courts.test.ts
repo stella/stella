@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -126,12 +126,12 @@ describe("court lookup ranking and literal matching", () => {
   });
 });
 
-test("court name ranking agrees with the literal prefix and containment oracle", () => {
+test("court name ranking agrees with the literal prefix and containment oracle", async () => {
   const character = fc.constantFrom("a", "b", "ř", "𐍈", ".");
   const name = fc
     .array(character, { minLength: 1, maxLength: 12 })
     .map((parts) => parts.join(""));
-  assertProperty(
+  await assertProperty(
     "court name ranking agrees with the literal prefix and containment oracle",
     fc.property(
       character,

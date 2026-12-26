@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -223,7 +223,7 @@ test("source page walks partition tied microsecond rows without skips or duplica
 
   await assertProperty(
     "source page walks partition tied microsecond rows without skips or duplicates",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.integer({ min: 1, max: 200 }), {
         minLength: 1,
         maxLength: 8,

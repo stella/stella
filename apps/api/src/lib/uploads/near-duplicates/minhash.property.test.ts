@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -31,8 +31,8 @@ const signatureOf = (value: string): Uint32Array => {
 };
 
 describe("near-duplicate MinHash (properties)", () => {
-  test("identical text has similarity 1 and identical band keys", () => {
-    assertProperty(
+  test("identical text has similarity 1 and identical band keys", async () => {
+    await assertProperty(
       "identical text has similarity 1 and identical band keys",
       fc.property(text, (value) => {
         const left = signatureOf(value);
@@ -44,8 +44,8 @@ describe("near-duplicate MinHash (properties)", () => {
     );
   });
 
-  test("case, accents and whitespace do not change the signature", () => {
-    assertProperty(
+  test("case, accents and whitespace do not change the signature", async () => {
+    await assertProperty(
       "case, accents and whitespace do not change the signature",
       fc.property(text, (value) => {
         const reformatted = value
@@ -58,8 +58,8 @@ describe("near-duplicate MinHash (properties)", () => {
     );
   });
 
-  test("a signature survives its byte encoding", () => {
-    assertProperty(
+  test("a signature survives its byte encoding", async () => {
+    await assertProperty(
       "a signature survives its byte encoding",
       fc.property(text, (value) => {
         const signature = signatureOf(value);
@@ -71,8 +71,8 @@ describe("near-duplicate MinHash (properties)", () => {
     );
   });
 
-  test("the estimate does not depend on comparison order", () => {
-    assertProperty(
+  test("the estimate does not depend on comparison order", async () => {
+    await assertProperty(
       "the estimate does not depend on comparison order",
       fc.property(text, text, (first, second) => {
         const left = signatureOf(first);
@@ -85,8 +85,8 @@ describe("near-duplicate MinHash (properties)", () => {
     );
   });
 
-  test("unrelated random texts stay below the threshold", () => {
-    assertProperty(
+  test("unrelated random texts stay below the threshold", async () => {
+    await assertProperty(
       "unrelated random texts stay below the threshold",
       fc.property(text, text, (first, second) => {
         fc.pre(first !== second);

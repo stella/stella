@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { STATED_DATE_RELATIONS } from "@stll/api-contract/provision-applied-version";
 import { provisionVersionAsOf } from "@stll/api-contract/provision-version-basis";
@@ -27,8 +27,8 @@ const legacy = {
   versionValidFrom: "2020-01-01",
 } satisfies VersionRow;
 
-test("applied version selection never inherits the inferred decision-date candidate", () => {
-  assertProperty(
+test("applied version selection never inherits the inferred decision-date candidate", async () => {
+  await assertProperty(
     "applied version selection never inherits the inferred decision-date candidate",
     fc.property(fc.integer({ min: 2000, max: 2099 }), (year) => {
       const versionValidFrom = `${year}-01-01`;

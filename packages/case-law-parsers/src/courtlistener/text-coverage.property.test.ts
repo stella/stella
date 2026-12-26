@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -341,8 +341,8 @@ const tokens = fc.array(token, { minLength: 1, maxLength: 60 });
 
 test(
   "a text that lost tokens never holds the one that has them",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a text that lost tokens never holds the one that has them",
       fc.property(
         tokens,
@@ -366,8 +366,8 @@ test(
 
 test(
   "tokens inserted anywhere are all that is missing",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "tokens inserted anywhere are all that is missing",
       fc.property(
         tokens,
@@ -412,8 +412,8 @@ const commonWord = fc.constantFrom(...COMMON_WORDS);
 
 test(
   "common words two unlike passages share change nothing that is measured",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "common words two unlike passages share change nothing that is measured",
       fc.property(
         fc.array(fc.array(commonWord, { maxLength: 2 }), {
@@ -469,12 +469,12 @@ test(
 
 test(
   "a passage is held once for each time the holder prints it, in any order",
-  () => {
+  async () => {
     const words = fc.array(
       fc.oneof(commonWord, fc.integer({ min: 0, max: 400 }).map(uniqueWord)),
       { minLength: 8, maxLength: 30 },
     );
-    assertProperty(
+    await assertProperty(
       "a passage is held once for each time the holder prints it, in any order",
       fc.property(words, words, (one, other) => {
         const first = one.join(" ");
@@ -562,8 +562,8 @@ describe("words matched between unlike passages", () => {
 
 test(
   "a comparison within its work answers in full and one unit less not at all",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a comparison within its work answers in full and one unit less not at all",
       fc.property(tokens, tokens, tokens, (held, printed, other) => {
         const texts = [held, printed, other].map((words) => words.join(" "));
@@ -592,8 +592,8 @@ const printedRun = fc.record({
 
 test(
   "a block only one text prints leaves every other difference as it was",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a block only one text prints leaves every other difference as it was",
       fc.property(
         fc.array(printedRun, { minLength: 1, maxLength: 6 }),
@@ -647,8 +647,8 @@ test(
 
 test(
   "counting words alone never finds more missing than an alignment does",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "counting words alone never finds more missing than an alignment does",
       fc.property(tokens, tokens, tokens, (held, printed, other) => {
         const [holder, text, elsewhere] = [held, printed, other].map((words) =>
@@ -694,8 +694,8 @@ test(
 
 test(
   "one changed token is missing from each of the two texts",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "one changed token is missing from each of the two texts",
       fc.property(tokens, fc.nat(), token, (whole, from, other) => {
         const at = from % whole.length;

@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { expect } from "bun:test";
 import { eq, getColumns, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { defaultConfig } from "@stll/db-load-gate/health";
 

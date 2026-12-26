@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -199,8 +199,8 @@ const acceptedOf = (history: ReturnType<typeof playHistory>) => {
     : (history.delivered.get(revision) ?? panic("A copy nobody delivered"));
 };
 
-test("the accepted copy holds the decision's current text, whole, whatever was delivered around it", () => {
-  assertProperty(
+test("the accepted copy holds the decision's current text, whole, whatever was delivered around it", async () => {
+  await assertProperty(
     "the accepted copy holds the decision's current text, whole, whatever was delivered around it",
     fc.property(
       fc.array(stepArbitrary, { maxLength: 14 }),

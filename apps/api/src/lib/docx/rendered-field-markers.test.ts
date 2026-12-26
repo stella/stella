@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as slimdom from "slimdom";
 
 import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract";
@@ -196,8 +196,8 @@ test("inconsistent marker counts produce a typed template refusal", () => {
   expect(result.error.retryable).toBe(false);
 });
 
-test("paragraph marker ownership is independent of text-box nesting depth", () => {
-  assertProperty(
+test("paragraph marker ownership is independent of text-box nesting depth", async () => {
+  await assertProperty(
     "paragraph marker ownership is independent of text-box nesting depth",
     fc.property(fc.integer({ min: 1, max: 6 }), (depth) => {
       let xml = "";

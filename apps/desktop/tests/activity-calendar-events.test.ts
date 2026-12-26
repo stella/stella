@@ -171,7 +171,7 @@ describe("calendar events beside recorded time", () => {
     }
   });
 
-  test("recorded time inside an event never exceeds the event", () => {
+  test("recorded time inside an event never exceeds the event", async () => {
     const minuteOfDay = fc.integer({ min: 0, max: 24 * 60 });
     const range = fc
       .tuple(minuteOfDay, minuteOfDay)
@@ -180,7 +180,7 @@ describe("calendar events beside recorded time", () => {
         endMs: dayRange.startMs + Math.max(left, right) * MINUTE,
       }))
       .filter(({ startMs, endMs }) => endMs > startMs);
-    assertProperty(
+    await assertProperty(
       "recorded time inside an event never exceeds the event",
       fc.property(
         fc.array(range, { maxLength: 6 }),

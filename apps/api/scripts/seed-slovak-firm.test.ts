@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { safeIdSchema } from "@stll/api-contract/safe-id";
@@ -62,8 +62,8 @@ describe("Slovak firm rehearsal seed", () => {
     assertCalendar(new Date(instant)),
   );
 
-  test("Slovak seed dates remain in the current and previous weeks", () => {
-    assertProperty(
+  test("Slovak seed dates remain in the current and previous weeks", async () => {
+    await assertProperty(
       "Slovak seed dates remain in the current and previous weeks",
       fc.property(
         fc.integer({

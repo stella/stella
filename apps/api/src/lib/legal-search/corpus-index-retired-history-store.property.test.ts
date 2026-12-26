@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -47,8 +47,8 @@ const bookkeepingKeyset = fc.record({
 });
 
 describe("retired history keysets", () => {
-  test("a stored entity keyset reads back as the keyset the page returned", () => {
-    assertProperty(
+  test("a stored entity keyset reads back as the keyset the page returned", async () => {
+    await assertProperty(
       "a stored entity keyset reads back as the keyset the page returned",
       fc.property(entityKeyset, (keyset) => {
         expect(
@@ -58,8 +58,8 @@ describe("retired history keysets", () => {
     );
   });
 
-  test("a stored bookkeeping keyset reads back as the keyset the page returned", () => {
-    assertProperty(
+  test("a stored bookkeeping keyset reads back as the keyset the page returned", async () => {
+    await assertProperty(
       "a stored bookkeeping keyset reads back as the keyset the page returned",
       fc.property(bookkeepingKeyset, (keyset) => {
         expect(
@@ -69,8 +69,8 @@ describe("retired history keysets", () => {
     );
   });
 
-  test("an entity cursor from the entity-bounded pages resumes after every row of that entity", () => {
-    assertProperty(
+  test("an entity cursor from the entity-bounded pages resumes after every row of that entity", async () => {
+    await assertProperty(
       "an entity cursor from the entity-bounded pages resumes after every row of that entity",
       fc.property(uuid, (entity) => {
         expect(parseRetiredEntityKeyset(entity)).toEqual({

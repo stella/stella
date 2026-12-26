@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
@@ -427,8 +427,8 @@ describe("registry tool input ref hydration", () => {
       return { entityContexts, persisted, unresolvedInputRefs };
     };
 
-    test("save, persist, and replay on a later turn dehydrate to the same document ids", () => {
-      assertProperty(
+    test("save, persist, and replay on a later turn dehydrate to the same document ids", async () => {
+      await assertProperty(
         "save, persist, and replay on a later turn dehydrate to the same document ids",
         fc.property(
           // Each position's sources, as indexes into TARGETS; null leaves the

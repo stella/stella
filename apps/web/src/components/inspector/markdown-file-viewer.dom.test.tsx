@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { assertProperty } from "@stll/property-testing";
@@ -566,7 +566,7 @@ test("publication settlement preserves metadata confirmed while it was pending",
 test("editor resets are fixed points for source and pending notifications", async () => {
   await assertProperty(
     "editor resets are fixed points for source and pending notifications",
-    fc.asyncProperty(fc.string(), async (source) => {
+    fc.property(fc.string(), async (source) => {
       const handle = React.createRef<MarkdownHybridEditorHandle>();
       const changes: string[] = [];
       const view = render(

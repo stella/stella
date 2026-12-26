@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -368,7 +368,7 @@ test(
   async () => {
     await assertProperty(
       "any mix of revisions and page sizes keeps exactly the rows that are not old cancellations",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom<Kind>("cancelled_old", "cancelled_recent", "applied"),
           { minLength: 0, maxLength: 120 },

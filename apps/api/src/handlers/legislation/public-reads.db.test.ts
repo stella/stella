@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   PUBLIC_COUNTRY_UNAVAILABLE_STATUS,
@@ -1272,7 +1272,7 @@ describe("public statute list", () => {
     });
     await assertProperty(
       "the title fold agrees with the client-side fold",
-      fc.asyncProperty(latinText, async (text) => {
+      fc.property(latinText, async (text) => {
         const folded = await legislationDb(async (tx) => {
           const [row] = await tx
             .select({ folded: sql<string>`legislation_title_fold(${text})` })

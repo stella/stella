@@ -1,5 +1,5 @@
 import { beforeEach, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { runInNewContext } from "node:vm";
 import { createFormatter, createTranslator } from "use-intl";
 
@@ -566,7 +566,7 @@ test("loading domains is idempotent in any order and overlap", async () => {
   const firstResults = new Map<string, object>();
   await assertProperty(
     "loading domains is idempotent in any order and overlap",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.array(fc.constantFrom(...MESSAGE_DOMAINS))),
       async (waves) => {
         for (const wave of waves) {

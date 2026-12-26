@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -298,78 +298,75 @@ describe("a ranked page's words", () => {
   test("ranked page words read in one batch equal the serial read in one wait fewer", async () => {
     await assertProperty(
       "ranked page words read in one batch equal the serial read in one wait fewer",
-      fc.asyncProperty(
-        caseArbitrary,
-        async ({ wordCount, holdings, failing }) => {
-          const plan = planOf(wordCount);
-          const byId = new Map(
-            holdings.map((holding, index) => [`d${String(index)}`, holding]),
-          );
-          const copies: Copy[] = [...byId.keys()].map((id) => ({
-            id,
-            revision: REVISION,
-          }));
-          const run = async (read: typeof readRankedPageWords) => {
-            const engine = holdingsEngine({
+      fc.property(caseArbitrary, async ({ wordCount, holdings, failing }) => {
+        const plan = planOf(wordCount);
+        const byId = new Map(
+          holdings.map((holding, index) => [`d${String(index)}`, holding]),
+        );
+        const copies: Copy[] = [...byId.keys()].map((id) => ({
+          id,
+          revision: REVISION,
+        }));
+        const run = async (read: typeof readRankedPageWords) => {
+          const engine = holdingsEngine({
+            plan,
+            holdings: byId,
+            failing: failing === null ? null : failingQueryOf(plan, failing),
+            abortAfter: failing?.type === "abort" ? failing.afterSent : null,
+          });
+          const outcome = outcomeOf(
+            await read({
+              aggregateBatch: engine.aggregateBatch,
+              observer: "unobserved",
+              signal: engine.signal,
+              indexId: "fixture-index",
               plan,
-              holdings: byId,
-              failing: failing === null ? null : failingQueryOf(plan, failing),
-              abortAfter: failing?.type === "abort" ? failing.afterSent : null,
-            });
-            const outcome = outcomeOf(
-              await read({
-                aggregateBatch: engine.aggregateBatch,
-                observer: "unobserved",
-                signal: engine.signal,
-                indexId: "fixture-index",
-                plan,
-                revisionField:
-                  CORPUS_INDEX_MANIFESTS.case_law_v11.projection
-                    .projectionRevisionField,
-                copies,
-              }),
-            );
-            // Nothing the read started is still running once it answers,
-            // and it starts nothing afterwards.
-            const startedBy = engine.started();
-            expect(engine.inFlight()).toBe(0);
-            await Promise.resolve();
-            expect(engine.started()).toBe(startedBy);
-            return { outcome, asked: engine.asked, depth: engine.depth() };
-          };
-          const batched = await run(readRankedPageWords);
-          const serial = await run(readRankedPageWordsSerially);
+              revisionField:
+                CORPUS_INDEX_MANIFESTS.case_law_v11.projection
+                  .projectionRevisionField,
+              copies,
+            }),
+          );
+          // Nothing the read started is still running once it answers,
+          // and it starts nothing afterwards.
+          const startedBy = engine.started();
+          expect(engine.inFlight()).toBe(0);
+          await Promise.resolve();
+          expect(engine.started()).toBe(startedBy);
+          return { outcome, asked: engine.asked, depth: engine.depth() };
+        };
+        const batched = await run(readRankedPageWords);
+        const serial = await run(readRankedPageWordsSerially);
 
-          expect(batched.outcome).toEqual(serial.outcome);
-          if (batched.outcome.type === "refused") {
-            // A refused word read: the serial read stopped before the cut
-            // mark, the batch had already sent it. Nothing else differs.
-            // An abort ends each at a different request, so only the
-            // outcome is compared.
-            if (failing?.type === "abort") {
-              return;
-            }
-            expect(beyond(serial.asked, batched.asked)).toEqual([]);
-            expect(
-              beyond(batched.asked, serial.asked).map((query) =>
-                query.startsWith(`((${plan.partialQuery}) AND (`),
-              ),
-            ).toEqual(failing?.type === "field" ? [true] : []);
+        expect(batched.outcome).toEqual(serial.outcome);
+        if (batched.outcome.type === "refused") {
+          // A refused word read: the serial read stopped before the cut
+          // mark, the batch had already sent it. Nothing else differs.
+          // An abort ends each at a different request, so only the
+          // outcome is compared.
+          if (failing?.type === "abort") {
             return;
           }
-          // The same requests, so the same engine work.
-          expect(batched.asked.toSorted()).toEqual(serial.asked.toSorted());
-          if (copies.length === 0) {
-            expect(batched.depth).toBe(0);
-            return;
-          }
-          // One request per batch: the words and the cut mark share one
-          // wait, the cut decisions' passages one more.
-          const passageWaits = holdings.some(({ cut }) => cut) ? 1 : 0;
-          expect(batched.depth).toBe(1 + passageWaits);
-          expect(serial.depth).toBe(2 + passageWaits);
-        },
-      ),
+          expect(beyond(serial.asked, batched.asked)).toEqual([]);
+          expect(
+            beyond(batched.asked, serial.asked).map((query) =>
+              query.startsWith(`((${plan.partialQuery}) AND (`),
+            ),
+          ).toEqual(failing?.type === "field" ? [true] : []);
+          return;
+        }
+        // The same requests, so the same engine work.
+        expect(batched.asked.toSorted()).toEqual(serial.asked.toSorted());
+        if (copies.length === 0) {
+          expect(batched.depth).toBe(0);
+          return;
+        }
+        // One request per batch: the words and the cut mark share one
+        // wait, the cut decisions' passages one more.
+        const passageWaits = holdings.some(({ cut }) => cut) ? 1 : 0;
+        expect(batched.depth).toBe(1 + passageWaits);
+        expect(serial.depth).toBe(2 + passageWaits);
+      }),
     );
   });
 });
@@ -394,7 +391,7 @@ describe("a page proving that enough decisions hold every word", () => {
     const seen = { proven: 0, read: 0 };
     await assertProperty(
       "a ranked page holding every word: a proven page's count answers nothing",
-      fc.asyncProperty(
+      fc.property(
         fc.array(decisionArbitrary, { maxLength: 12 }),
         fc.integer({ min: 1, max: 6 }),
         fc.integer({ min: 2, max: 3 }),

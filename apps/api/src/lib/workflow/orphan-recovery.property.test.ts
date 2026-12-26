@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -24,7 +24,7 @@ const claimedCell = fc.record({
 test("scheduled workflow reconciliation drives claimed cells to a terminal fixed point", async () => {
   await assertProperty(
     "scheduled workflow reconciliation drives claimed cells to a terminal fixed point",
-    fc.asyncProperty(
+    fc.property(
       fc.array(claimedCell, { minLength: 1, maxLength: 100 }),
       async (cells) => {
         const now = new Date("2026-01-01T00:00:00.000Z");

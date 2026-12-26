@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type {
   IngestionResult,
@@ -143,12 +143,12 @@ describe("unread listed items", () => {
 
   const ITEM_IDS = ["a", "b", "c"] as const;
 
-  test("page holds exactly while an item is unavailable for fewer consecutive cycles than the bound", () => {
+  test("page holds exactly while an item is unavailable for fewer consecutive cycles than the bound", async () => {
     // Model: each cycle, each listed item is read or unavailable. The page
     // holds while any unavailable item's consecutive run is under the bound,
     // and advances (ending the model) on the first cycle where none is. A
     // read resets an item's run; two items cannot take turns holding it.
-    assertProperty(
+    await assertProperty(
       "page holds exactly while an item is unavailable for fewer consecutive cycles than the bound",
       fc.property(
         fc.array(fc.subarray([...ITEM_IDS]), { minLength: 1, maxLength: 12 }),

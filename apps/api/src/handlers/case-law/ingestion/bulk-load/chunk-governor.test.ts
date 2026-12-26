@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { defaultConfig, type VerdictKind } from "@stll/db-load-gate/health";
 import { assertProperty } from "@stll/property-testing";
@@ -51,7 +51,7 @@ const admittedSize = async ({
 test("a survey's chunks are back at their first size once the load is calm", async () => {
   await assertProperty(
     "a survey's chunks are back at their first size once the load is calm",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("normal" as const, "degraded" as const), {
         maxLength: 30,
       }),

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
@@ -34,9 +34,9 @@ const joinedDockets = fc
     ),
   );
 
-test("generated joined dockets retain every exact spelling and fit their citation rows", () => {
+test("generated joined dockets retain every exact spelling and fit their citation rows", async () => {
   const citingDecisionId = createSafeId<"caseLawDecision">();
-  assertProperty(
+  await assertProperty(
     "generated joined dockets retain every exact spelling and fit their citation rows",
     fc.property(
       joinedDockets,

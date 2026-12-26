@@ -10,7 +10,7 @@ import {
   test,
 } from "bun:test";
 import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { dbClock } from "@stll/test-kit/db";
@@ -688,39 +688,36 @@ describe("duplicate name collisions", () => {
   test("insertion plans preserve arbitrary display labels and derive both file names", async () => {
     await assertProperty(
       "insertion plans preserve arbitrary display labels and derive both file names",
-      fc.asyncProperty(
-        fc.string({ minLength: 1, maxLength: 80 }),
-        async (label) => {
-          await withNameTransaction(async (tx) => {
-            const scope = await seedNameScope(tx);
-            // Copy/move/duplicate submit display labels; uploads normalize before this owner.
-            for (const requested of [
-              `${label}:?.docx`,
-              sanitizeFilename(`${label}:?.docx`),
-            ]) {
-              const plan = await createSiblingNamePlan({
-                tx: testTransaction(tx),
-                workspaceId: scope.targetWorkspaceId,
-              });
-              const first = plan({
-                parentId: scope.targetParentId,
-                name: requested,
-                kind: "document",
-              });
-              const second = plan({
-                parentId: scope.targetParentId,
-                name: requested,
-                kind: "document",
-              });
-              expect(String(first.name)).toBe(requested);
-              expect(second.name).not.toBe(first.name);
-              expect(first.fileName).toBe(sanitizeFilename(first.name));
-              expect(second.fileName).toBe(sanitizeFilename(second.name));
-              expect(second.fileName).not.toBe(first.fileName);
-            }
-          });
-        },
-      ),
+      fc.property(fc.string({ minLength: 1, maxLength: 80 }), async (label) => {
+        await withNameTransaction(async (tx) => {
+          const scope = await seedNameScope(tx);
+          // Copy/move/duplicate submit display labels; uploads normalize before this owner.
+          for (const requested of [
+            `${label}:?.docx`,
+            sanitizeFilename(`${label}:?.docx`),
+          ]) {
+            const plan = await createSiblingNamePlan({
+              tx: testTransaction(tx),
+              workspaceId: scope.targetWorkspaceId,
+            });
+            const first = plan({
+              parentId: scope.targetParentId,
+              name: requested,
+              kind: "document",
+            });
+            const second = plan({
+              parentId: scope.targetParentId,
+              name: requested,
+              kind: "document",
+            });
+            expect(String(first.name)).toBe(requested);
+            expect(second.name).not.toBe(first.name);
+            expect(first.fileName).toBe(sanitizeFilename(first.name));
+            expect(second.fileName).toBe(sanitizeFilename(second.name));
+            expect(second.fileName).not.toBe(first.fileName);
+          }
+        });
+      }),
       propertyConfig({ numRuns: 24 }),
     );
   });

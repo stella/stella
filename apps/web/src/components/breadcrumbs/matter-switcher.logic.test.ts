@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
@@ -72,8 +72,8 @@ describe("sibling matter selection", () => {
   });
 });
 
-it("sibling selection is the same-client subset in activity order, independent of input order", () => {
-  assertProperty(
+it("sibling selection is the same-client subset in activity order, independent of input order", async () => {
+  await assertProperty(
     "sibling selection is the same-client subset in activity order, independent of input order",
     fc.property(
       fc.uniqueArray(matterArbitrary, {

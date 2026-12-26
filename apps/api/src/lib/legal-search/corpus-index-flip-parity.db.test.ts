@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -812,7 +812,7 @@ describe("corpus index flip parity", () => {
     async () => {
       await assertProperty(
         "corpus-index.flip-parity-matches-oracle",
-        fc.asyncProperty(
+        fc.property(
           fc.array(entityArbitrary, {
             minLength: 1,
             maxLength: ENTITY_COUNT,
@@ -833,7 +833,7 @@ describe("corpus index flip parity", () => {
     async () => {
       await assertProperty(
         "corpus-index.legislation-flip-parity-exempts-nothing",
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...LEGISLATION_PAIRS),
           fc.array(entityArbitrary, {
             minLength: 1,
@@ -857,7 +857,7 @@ describe("corpus index flip parity", () => {
       await registerLegislationPair(FLIP_BACK);
       await assertProperty(
         "corpus-index.flip-back-accepts-only-the-given-up-country",
-        fc.asyncProperty(
+        fc.property(
           fc.array(givingUpEntityArbitrary, {
             minLength: 1,
             maxLength: ENTITY_COUNT,

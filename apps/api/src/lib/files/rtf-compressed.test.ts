@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -75,8 +75,8 @@ describe("compressed RTF", () => {
     expect(decompressRtf(stream.subarray(0, 10), MAX).isErr()).toBe(true);
   });
 
-  test("any RTF reads back from its compressed form", () => {
-    assertProperty(
+  test("any RTF reads back from its compressed form", async () => {
+    await assertProperty(
       "any RTF reads back from its compressed form",
       fc.property(
         fc.oneof(
@@ -106,8 +106,8 @@ describe("compressed RTF", () => {
     );
   });
 
-  test("any bytes read as RTF or are refused, never more than the bound", () => {
-    assertProperty(
+  test("any bytes read as RTF or are refused, never more than the bound", async () => {
+    await assertProperty(
       "any bytes read as RTF or are refused, never more than the bound",
       fc.property(fc.uint8Array({ minLength: 0, maxLength: 200 }), (bytes) => {
         const read = decompressRtf(bytes, { maxBytes: 64 });

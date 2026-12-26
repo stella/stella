@@ -255,14 +255,6 @@
       "date": "2026-12-22"
     }
   ],
-  "packages/agent-engine/src/harness/codex/turn.test.ts::an item of any kind and shape on a subagent's thread is a step of the subagent or an unsupported one, and the turn completes": [
-    {
-      "seed": 943168198,
-      "path": "956:1:6:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:5:5",
-      "note": "Subagent command results with a fractional exit status",
-      "date": "2026-12-21"
-    }
-  ],
   "packages/agent-engine/src/harness/transcript-handoff.test.ts::history stays within budget, keeps the newest turn and the request": [
     {
       "seed": 2081011965,

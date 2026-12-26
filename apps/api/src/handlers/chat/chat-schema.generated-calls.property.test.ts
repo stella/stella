@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
@@ -109,8 +109,8 @@ const textsOf = (parts: readonly ChatPart[]) =>
   parts.filter(({ type }) => type === "text");
 
 describe("the parts a run produced, as stored", () => {
-  test("a run's answer is stored whatever its tool calls are", () => {
-    assertProperty(
+  test("a run's answer is stored whatever its tool calls are", async () => {
+    await assertProperty(
       "a run's answer is stored whatever its tool calls are",
       fc.property(
         fc.array(part, { maxLength: 8 }),

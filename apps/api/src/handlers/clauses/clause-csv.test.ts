@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -36,8 +36,8 @@ describe("clause CSV tags", () => {
     expect(parseClauseTags(serializeClauseTags(tags))).toEqual(tags);
   });
 
-  test("roundtrips trimmed non-empty tag lists without data loss", () => {
-    assertProperty(
+  test("roundtrips trimmed non-empty tag lists without data loss", async () => {
+    await assertProperty(
       "roundtrips trimmed non-empty tag lists without data loss",
       fc.property(
         fc.array(

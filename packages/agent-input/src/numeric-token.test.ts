@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -60,8 +60,8 @@ describe("whole numeric tokens", () => {
     expect(parseDecimalToken("2.5", { max: 2 }).isErr()).toBe(true);
   });
 
-  test("safe integer tokens round-trip", () => {
-    assertProperty(
+  test("safe integer tokens round-trip", async () => {
+    await assertProperty(
       "safe integer tokens round-trip",
       fc.property(
         fc.integer({
@@ -73,8 +73,8 @@ describe("whole numeric tokens", () => {
     );
   });
 
-  test("unsigned integer tokens reject every non-digit spelling", () => {
-    assertProperty(
+  test("unsigned integer tokens reject every non-digit spelling", async () => {
+    await assertProperty(
       "unsigned integer tokens reject every non-digit spelling",
       fc.property(
         fc.string().filter((token) => /[^0-9]/u.test(token)),

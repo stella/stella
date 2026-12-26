@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -549,7 +549,7 @@ describe("SSR admission", () => {
   test("every interleaving keeps the bound and returns each slot exactly when its work stops", async () => {
     await assertProperty(
       "every interleaving keeps the bound and returns each slot exactly when its work stops",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 2, max: LARGEST_BOUND }),
         fc.array(stepArbitrary, { maxLength: MOST_STEPS, size: "max" }),
         async (bound, steps) => {

@@ -2,7 +2,7 @@ import { EventType } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   type ChatSourceCitationTarget,
@@ -378,7 +378,7 @@ describe("released answer ref resolution properties", () => {
     );
   });
 
-  test("resolving a grown part preserves canonical links in its prefix and resolves new refs once", () => {
+  test("resolving a grown part preserves canonical links in its prefix and resolves new refs once", async () => {
     const setup = setupRegistry();
     const canonicalLinkArb = fc.constantFrom(
       `[M1](${setup.canonical.matter1})`,
@@ -392,7 +392,7 @@ describe("released answer ref resolution properties", () => {
       `[S1](${CHAT_SOURCE_CITATION_REF_PREFIX}${setup.src1})`,
       `[C1](${CHAT_CELL_CITATION_REF_PREFIX}${setup.ent1}:${setup.prop1})`,
     );
-    assertProperty(
+    await assertProperty(
       "resolving a grown part preserves canonical links in its prefix and resolves new refs once",
       fc.property(
         fc.array(canonicalLinkArb, { minLength: 1, maxLength: 4 }),
@@ -692,7 +692,7 @@ describe("released answer ref resolution properties", () => {
 
     await assertProperty(
       "random splits through the real read with releaseGate at one to three releases equal the unsplit answer, refContext, live stream, and reload",
-      fc.asyncProperty(
+      fc.property(
         stepsArb,
         // After how many of its chunks each read is asked to release.
         fc.array(fc.integer({ min: 1, max: 9 }), {

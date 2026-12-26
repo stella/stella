@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -51,8 +51,8 @@ const formatCpf = (value: string): string =>
 describe("Brazilian personal identifiers", () => {
   test(
     "numeric and punctuated values agree with independent check digits",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "numeric and punctuated values agree with independent check digits",
         fc.property(numericCpf, (value) => {
           const valid =
@@ -74,8 +74,8 @@ describe("Brazilian personal identifiers", () => {
 
   test(
     "normalization reaches a fixed point for hostile strings",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "normalization reaches a fixed point for hostile strings",
         fc.property(registryString, (value) => {
           const normalized = normalizeCpf(value);

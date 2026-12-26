@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { STATED_DATE_RELATIONS } from "@stll/api-contract/provision-applied-version";
 import { assertProperty } from "@stll/property-testing";
@@ -42,8 +42,8 @@ test("every registered profile requires an explicit version grammar", () => {
   }
 });
 
-test("version dates preserve calendar values relations and exact evidence in every profile", () => {
-  assertProperty(
+test("version dates preserve calendar values relations and exact evidence in every profile", async () => {
+  await assertProperty(
     "version dates preserve calendar values relations and exact evidence in every profile",
     fc.property(
       date,
@@ -95,8 +95,8 @@ test("version dates preserve calendar values relations and exact evidence in eve
   );
 });
 
-test("amendment versions preserve work identity and exact evidence in every profile", () => {
-  assertProperty(
+test("amendment versions preserve work identity and exact evidence in every profile", async () => {
+  await assertProperty(
     "amendment versions preserve work identity and exact evidence in every profile",
     fc.property(
       fc.integer({ min: 1, max: 999_999 }),
@@ -132,8 +132,8 @@ test("amendment versions preserve work identity and exact evidence in every prof
   );
 });
 
-test("invalid and unrelated dates never select a version in every profile", () => {
-  assertProperty(
+test("invalid and unrelated dates never select a version in every profile", async () => {
+  await assertProperty(
     "invalid and unrelated dates never select a version in every profile",
     fc.property(fc.integer({ min: 1918, max: 9999 }), gap, (year, space) => {
       for (const profile of profiles) {

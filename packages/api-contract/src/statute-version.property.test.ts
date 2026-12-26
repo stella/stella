@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -26,8 +26,8 @@ const readOn = (
     asked,
   );
 
-test("version window: the day read lies in the window and is the asked one inside it", () => {
-  assertProperty(
+test("version window: the day read lies in the window and is the asked one inside it", async () => {
+  await assertProperty(
     "version window: the day read lies in the window and is the asked one inside it",
     fc.property(window, day, (version, asked) => {
       const { opens, closes } = version;
@@ -45,8 +45,8 @@ test("version window: the day read lies in the window and is the asked one insid
   );
 });
 
-test("version window: the day read is a fixed point and keeps the order of days", () => {
-  assertProperty(
+test("version window: the day read is a fixed point and keeps the order of days", async () => {
+  await assertProperty(
     "version window: the day read is a fixed point and keeps the order of days",
     fc.property(window, day, day, (version, one, other) => {
       const read = (asked: string) => readOn(version, asked);
@@ -57,8 +57,8 @@ test("version window: the day read is a fixed point and keeps the order of days"
   );
 });
 
-test("version window: a version that ended on no stated day is read as it opened", () => {
-  assertProperty(
+test("version window: a version that ended on no stated day is read as it opened", async () => {
+  await assertProperty(
     "version window: a version that ended on no stated day is read as it opened",
     fc.property(day, day, (opens, asked) => {
       expect(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -160,8 +160,8 @@ describe("VAT currency", () => {
     expect(convert(-100, "1")).toBe(-100);
   });
 
-  test("each home VAT bucket is the exact conversion rounded half away from zero", () => {
-    assertProperty(
+  test("each home VAT bucket is the exact conversion rounded half away from zero", async () => {
+    await assertProperty(
       "each home VAT bucket is the exact conversion rounded half away from zero",
       fc.property(
         fc.array(fc.integer({ min: -1_000_000, max: 1_000_000 }), {

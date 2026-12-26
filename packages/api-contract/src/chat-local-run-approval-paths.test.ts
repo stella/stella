@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -35,8 +35,8 @@ const scopeOf = (
 });
 
 describe("the paths an approval names", () => {
-  test("an approval's paths are shown whole or counted", () => {
-    assertProperty(
+  test("an approval's paths are shown whole or counted", async () => {
+    await assertProperty(
       "an approval's paths are shown whole or counted",
       fc.property(fc.array(fc.string({ minLength: 1 })), (paths) => {
         const first = localRunApprovalPathsView(paths, "first");
@@ -68,7 +68,7 @@ describe("the paths an approval names", () => {
 });
 
 describe("all an approval allows", () => {
-  test("what fits on the computer is what its reader takes", () => {
+  test("what fits on the computer is what its reader takes", async () => {
     const text = fc.string({ maxLength: 3 });
     const change = fc.record({
       type: fc.constant("change" as const),
@@ -97,7 +97,7 @@ describe("all an approval allows", () => {
         .map(([items, count]) =>
           Array.from({ length: count }, () => items).flat(),
         );
-    assertProperty(
+    await assertProperty(
       "what fits on the computer is what its reader takes",
       fc.property(
         repeated(text),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -35,7 +35,7 @@ const standardRateArb = fc.option(fc.constantFrom(1900, 2000, 2100, 2300), {
 });
 
 describe("invoice prefill VAT and tax-identifier properties", () => {
-  test("contactTaxIdentifiers is idempotent for every taxId/vatId pair", () => {
+  test("contactTaxIdentifiers is idempotent for every taxId/vatId pair", async () => {
     const nullableIdArb = fc.option(
       fc.oneof(
         fc.constantFrom("SK2020123456", "DE123456789", "HRB123456", "", "   "),
@@ -43,7 +43,7 @@ describe("invoice prefill VAT and tax-identifier properties", () => {
       ),
       { nil: null },
     );
-    assertProperty(
+    await assertProperty(
       "contactTaxIdentifiers is idempotent for every taxId/vatId pair",
       fc.property(nullableIdArb, nullableIdArb, (taxId, vatId) => {
         const once = contactTaxIdentifiers({ taxId, vatId });
@@ -53,8 +53,8 @@ describe("invoice prefill VAT and tax-identifier properties", () => {
     );
   });
 
-  test("patchContactTaxIdentifiers preserves explicit vatId clear when taxId is not rewritten", () => {
-    assertProperty(
+  test("patchContactTaxIdentifiers preserves explicit vatId clear when taxId is not rewritten", async () => {
+    await assertProperty(
       "patchContactTaxIdentifiers preserves explicit vatId clear when taxId is not rewritten",
       fc.property(
         fc.constantFrom(...WELL_FORMED_EU_VAT_IDS).map((x) => x.vatId),
@@ -70,8 +70,8 @@ describe("invoice prefill VAT and tax-identifier properties", () => {
     );
   });
 
-  test("without a seller profile VAT is always 0 with no_seller_profile", () => {
-    assertProperty(
+  test("without a seller profile VAT is always 0 with no_seller_profile", async () => {
+    await assertProperty(
       "without a seller profile VAT is always 0 with no_seller_profile",
       fc.property(
         fc.option(fc.string({ maxLength: 20 }), { nil: null }),
@@ -97,8 +97,8 @@ describe("invoice prefill VAT and tax-identifier properties", () => {
     );
   });
 
-  test("EU seller billing a client established outside the EU is always outside_scope with 0 VAT", () => {
-    assertProperty(
+  test("EU seller billing a client established outside the EU is always outside_scope with 0 VAT", async () => {
+    await assertProperty(
       "EU seller billing a client established outside the EU is always outside_scope with 0 VAT",
       fc.property(
         fc.constantFrom(...EU_SELLERS),
@@ -133,8 +133,8 @@ describe("invoice prefill VAT and tax-identifier properties", () => {
     );
   });
 
-  test("EU seller billing a confirmed cross-border EU VAT ID always produces reverse_charge at 0 VAT", () => {
-    assertProperty(
+  test("EU seller billing a confirmed cross-border EU VAT ID always produces reverse_charge at 0 VAT", async () => {
+    await assertProperty(
       "EU seller billing a confirmed cross-border EU VAT ID always produces reverse_charge at 0 VAT",
       fc.property(
         fc.constantFrom(...EU_SELLERS),
@@ -166,8 +166,8 @@ describe("invoice prefill VAT and tax-identifier properties", () => {
     );
   });
 
-  test("non-domestic VAT treatments always carry 0 vatRateBps", () => {
-    assertProperty(
+  test("non-domestic VAT treatments always carry 0 vatRateBps", async () => {
+    await assertProperty(
       "non-domestic VAT treatments always carry 0 vatRateBps",
       fc.property(
         fc.option(

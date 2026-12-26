@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -15,8 +15,8 @@ const formatQuantity = (whole: number, fraction: string): string =>
   fraction.length === 0 ? String(whole) : `${whole}.${fraction}`;
 
 describe("calculateLineNetAmount invariants", () => {
-  test("calculateLineNetAmount satisfies the exact half-up rational specification", () => {
-    assertProperty(
+  test("calculateLineNetAmount satisfies the exact half-up rational specification", async () => {
+    await assertProperty(
       "calculateLineNetAmount satisfies the exact half-up rational specification",
       fc.property(
         quantityPartsArb,
@@ -41,8 +41,8 @@ describe("calculateLineNetAmount invariants", () => {
     );
   });
 
-  test("calculateLineNetAmount is monotonic, ignores trailing zeros, and respects 0 and 1 identities", () => {
-    assertProperty(
+  test("calculateLineNetAmount is monotonic, ignores trailing zeros, and respects 0 and 1 identities", async () => {
+    await assertProperty(
       "calculateLineNetAmount is monotonic, ignores trailing zeros, and respects 0 and 1 identities",
       fc.property(
         quantityPartsArb,
@@ -101,8 +101,8 @@ describe("calculateLineNetAmount invariants", () => {
     );
   });
 
-  test("calculateLineNetAmount returns an error rather than losing precision past MAX_SAFE_INTEGER", () => {
-    assertProperty(
+  test("calculateLineNetAmount returns an error rather than losing precision past MAX_SAFE_INTEGER", async () => {
+    await assertProperty(
       "calculateLineNetAmount returns an error rather than losing precision past MAX_SAFE_INTEGER",
       fc.property(
         fc.integer({ min: 2, max: 1000 }),

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import nodePath from "node:path";
 import * as v from "valibot";
 
@@ -778,7 +778,7 @@ describe("public case-law route boundary", () => {
     }
   });
 
-  test("public cursor decoders reject invalid IDs and round-trip issued cursors", () => {
+  test("public cursor decoders reject invalid IDs and round-trip issued cursors", async () => {
     const invalidId = fc.constantFrom(
       "",
       "' OR 1=1 --",
@@ -786,7 +786,7 @@ describe("public case-law route boundary", () => {
       "v2:00000000-0000-4000-8000-000000000001",
     );
 
-    assertProperty(
+    await assertProperty(
       "public cursor decoders reject invalid IDs and round-trip issued cursors",
       fc.property(invalidId, (id) => {
         const invalidCursors = [

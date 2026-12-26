@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -118,8 +118,8 @@ const oracle = (
 };
 
 describe("rate table precedence across owners", () => {
-  test("the resolved line equals a brute-force oracle over all candidate lines", () => {
-    assertProperty(
+  test("the resolved line equals a brute-force oracle over all candidate lines", async () => {
+    await assertProperty(
       "the resolved line equals a brute-force oracle over all candidate lines",
       fc.property(
         fc.array(entryArb(OWNER_TABLES), { maxLength: 40 }),
@@ -137,8 +137,8 @@ describe("rate table precedence across owners", () => {
     );
   });
 
-  test("adding a less specific table never changes a lookup a more specific table prices", () => {
-    assertProperty(
+  test("adding a less specific table never changes a lookup a more specific table prices", async () => {
+    await assertProperty(
       "adding a less specific table never changes a lookup a more specific table prices",
       fc.property(
         fc.array(entryArb(["matter", "client"]), { maxLength: 30 }),

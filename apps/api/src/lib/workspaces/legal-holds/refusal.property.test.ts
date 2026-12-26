@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   LEGAL_HOLD_ACTIVE,
@@ -63,8 +63,8 @@ const viewerArb: fc.Arbitrary<LegalHoldViewer> = fc.oneof(
 );
 
 describe("legal hold refusal projection properties", () => {
-  test("unidentified viewers never receive any hold reason issue or reason text", () => {
-    assertProperty(
+  test("unidentified viewers never receive any hold reason issue or reason text", async () => {
+    await assertProperty(
       "unidentified viewers never receive any hold reason issue or reason text",
       fc.property(
         fc.array(holdArb, { minLength: 1, maxLength: 6 }),
@@ -90,8 +90,8 @@ describe("legal hold refusal projection properties", () => {
     );
   });
 
-  test("member viewer sees reason issues if and only if they manage holds or placed that hold", () => {
-    assertProperty(
+  test("member viewer sees reason issues if and only if they manage holds or placed that hold", async () => {
+    await assertProperty(
       "member viewer sees reason issues if and only if they manage holds or placed that hold",
       fc.property(
         fc.array(holdArb, { minLength: 1, maxLength: 6 }),
@@ -136,8 +136,8 @@ describe("legal hold refusal projection properties", () => {
     );
   });
 
-  test("re-projecting a refusal for a different viewer never leaks prior viewer reasons", () => {
-    assertProperty(
+  test("re-projecting a refusal for a different viewer never leaks prior viewer reasons", async () => {
+    await assertProperty(
       "re-projecting a refusal for a different viewer never leaks prior viewer reasons",
       fc.property(
         fc.array(holdArb, { minLength: 1, maxLength: 5 }),
@@ -159,8 +159,8 @@ describe("legal hold refusal projection properties", () => {
     );
   });
 
-  test("legalHoldRefusalForViewer leaves non-legal-hold HandlerErrors untouched", () => {
-    assertProperty(
+  test("legalHoldRefusalForViewer leaves non-legal-hold HandlerErrors untouched", async () => {
+    await assertProperty(
       "legalHoldRefusalForViewer leaves non-legal-hold HandlerErrors untouched",
       fc.property(
         fc.constantFrom(

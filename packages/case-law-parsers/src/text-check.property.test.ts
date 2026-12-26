@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -25,8 +25,8 @@ test("decoded markup and unresolved repetition are held", () => {
   });
 });
 
-test("repeated apparatus and sustained body copies are held without suppressing quotations", () => {
-  assertProperty(
+test("repeated apparatus and sustained body copies are held without suppressing quotations", async () => {
+  await assertProperty(
     "repeated apparatus and sustained body copies are held without suppressing quotations",
     fc.property(fc.integer({ min: 3, max: 10 }), (n) => {
       const rows = Array.from({ length: n }, (_, i) => ({

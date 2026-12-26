@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldToAscii } from "@stll/text-normalize";
@@ -85,7 +85,7 @@ describe("language picker typeahead", () => {
   });
 });
 
-test("language picker matching preserves the previous folded substring behavior", () => {
+test("language picker matching preserves the previous folded substring behavior", async () => {
   const text = fc
     .array(
       fc.constantFrom(
@@ -109,7 +109,7 @@ test("language picker matching preserves the previous folded substring behavior"
     )
     .map((parts) => parts.join(""));
 
-  assertProperty(
+  await assertProperty(
     "language picker matching preserves the previous folded substring behavior",
     fc.property(
       fc.record({ code: text, label: text }),

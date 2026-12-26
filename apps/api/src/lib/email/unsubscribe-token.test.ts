@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createHmac } from "node:crypto";
 import * as v from "valibot";
 
@@ -106,7 +106,7 @@ describe("email unsubscribe tokens", () => {
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.";
     await assertProperty(
       "changing any character of a token makes it invalid",
-      fc.asyncProperty(
+      fc.property(
         fc.nat({ max: token.length - 1 }),
         fc.constantFrom(...Array.from(alphabet)),
         async (index, replacement) => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -98,8 +98,8 @@ describe("connection search", () => {
     expect(matchesConnectionQuery("\ude00", ["😀"])).toBe(false);
   });
 
-  test("connection search requires every folded word for generated Unicode inputs", () => {
-    assertProperty(
+  test("connection search requires every folded word for generated Unicode inputs", async () => {
+    await assertProperty(
       "connection search requires every folded word for generated Unicode inputs",
       fc.property(
         searchTextArbitrary,

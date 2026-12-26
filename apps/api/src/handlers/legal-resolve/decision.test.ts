@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
@@ -329,7 +329,7 @@ describe("decision legal resolution", () => {
   test("legal-resolve.decision-identity-carries-no-text", async () => {
     await assertProperty(
       "legal-resolve.decision-identity-carries-no-text",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.string({ minLength: 1, maxLength: MCP_CONTENT_MAX_CHARS + 20 }),
           {

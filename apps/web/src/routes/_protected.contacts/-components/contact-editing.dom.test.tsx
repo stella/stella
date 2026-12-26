@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { QueryClient as Client } from "@tanstack/react-query";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { CONTACT_TYPES } from "@stll/api-contract";
@@ -687,7 +687,7 @@ test("contact drafts belong to the current route identity", async () => {
   const notes = fc.option(fc.stringMatching(/^[a-zA-Z0-9 ]{0,24}$/u));
   await assertProperty(
     "contact drafts belong to the current route identity",
-    fc.asyncProperty(
+    fc.property(
       notes,
       notes,
       fc.boolean(),

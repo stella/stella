@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block, ParagraphRole } from "@stll/legal-ast/document-ast";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -204,8 +204,8 @@ const oracle = (
 
 test(
   "the shown date is the one clean printed date that fits date_filed, else date_filed",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "the shown date is the one clean printed date that fits date_filed, else date_filed",
       fc.property(
         fc.array(line, { maxLength: 4 }).chain((lines) => {

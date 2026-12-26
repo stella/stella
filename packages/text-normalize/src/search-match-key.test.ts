@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import {
@@ -136,7 +136,7 @@ describe("literal search match-key ranges", () => {
     ).toEqual([]);
   });
 
-  test("literal ranges agree with bounded string partitioning", () => {
+  test("literal ranges agree with bounded string partitioning", async () => {
     const TEXT_PARTS_MAX = 30;
     const QUERY_PARTS_MAX = 6;
     const OFFSET_BOUND = 40;
@@ -163,7 +163,7 @@ describe("literal search match-key ranges", () => {
     const query = fc
       .array(part, { maxLength: QUERY_PARTS_MAX })
       .map((parts) => parts.join(""));
-    assertProperty(
+    await assertProperty(
       "literal ranges agree with bounded string partitioning",
       fc.property(
         text,

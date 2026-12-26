@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { inlinesToPlainText } from "@stll/case-law-parsers/shared-inlines";
 import { type Inline, plainTextOf } from "@stll/legal-ast/document-ast";
@@ -60,8 +60,8 @@ const inlineTree: fc.Arbitrary<Inline> = fc.letrec<{ node: Inline }>((tie) => ({
 
 const inlines = fc.array(inlineTree, { maxLength: 5 });
 
-test("normalized inline lines preserve a single text axis and reach a fixed point", () => {
-  assertProperty(
+test("normalized inline lines preserve a single text axis and reach a fixed point", async () => {
+  await assertProperty(
     "normalized inline lines preserve a single text axis and reach a fixed point",
     fc.property(inlines, (tree) => {
       const normalized = normalizeInlineLine(tree);
@@ -87,8 +87,8 @@ describe("inlinesToPlainText (properties)", () => {
    * Rendered offsets distribute over concatenation. Search projection
    * additionally reads a superscript's numeric base across list boundaries.
    */
-  test("rendered text distributes over concatenation", () => {
-    assertProperty(
+  test("rendered text distributes over concatenation", async () => {
+    await assertProperty(
       "rendered text distributes over concatenation",
       fc.property(inlines, inlines, (left, right) => {
         expect(plainTextOf([...left, ...right])).toBe(
@@ -104,8 +104,8 @@ describe("inlinesToPlainText (properties)", () => {
    * bold, italic or a link must not change a single character of the
    * text a reader or the search index sees.
    */
-  test("is unchanged by wrapping in emphasis or a link", () => {
-    assertProperty(
+  test("is unchanged by wrapping in emphasis or a link", async () => {
+    await assertProperty(
       "is unchanged by wrapping in emphasis or a link",
       fc.property(inlines, (tree) => {
         const flat = inlinesToPlainText(tree);
@@ -135,8 +135,8 @@ describe("stripInlinePrefix (properties)", () => {
    * the function also drops whitespace left at the head — see the
    * skipped property below for where it fails to.
    */
-  test("removes exactly the first k characters of the plain text", () => {
-    assertProperty(
+  test("removes exactly the first k characters of the plain text", async () => {
+    await assertProperty(
       "removes exactly the first k characters of the plain text",
       fc.property(treeAndPrefix, ([tree, k]) => {
         const stripped = plainTextOf(stripInlinePrefix(tree, k));
@@ -150,8 +150,8 @@ describe("stripInlinePrefix (properties)", () => {
   });
 
   /** A non-positive prefix is documented to change nothing. */
-  test("is a no-op for a non-positive prefix", () => {
-    assertProperty(
+  test("is a no-op for a non-positive prefix", async () => {
+    await assertProperty(
       "is a no-op for a non-positive prefix",
       fc.property(inlines, fc.integer({ min: -5, max: 0 }), (tree, k) => {
         expect(plainTextOf(stripInlinePrefix(tree, k))).toBe(plainTextOf(tree));
@@ -161,8 +161,8 @@ describe("stripInlinePrefix (properties)", () => {
   });
 
   /** Stripping at least the whole text leaves nothing behind. */
-  test("empties the tree when the prefix covers all of it", () => {
-    assertProperty(
+  test("empties the tree when the prefix covers all of it", async () => {
+    await assertProperty(
       "empties the tree when the prefix covers all of it",
       fc.property(inlines, fc.nat({ max: 5 }), (tree, extra) => {
         const all = plainTextOf(tree).length + extra;
@@ -178,8 +178,8 @@ describe("stripInlinePrefix (properties)", () => {
    * reached only a top-level text node, so a paragraph's plain text
    * depended on where the publisher opened an emphasis tag.
    */
-  test("trims exposed leading whitespace regardless of nesting", () => {
-    assertProperty(
+  test("trims exposed leading whitespace regardless of nesting", async () => {
+    await assertProperty(
       "trims exposed leading whitespace regardless of nesting",
       fc.property(treeAndPrefix, ([tree, k]) => {
         expect(plainTextOf(stripInlinePrefix(tree, k))).toBe(
