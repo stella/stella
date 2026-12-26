@@ -517,28 +517,41 @@ const probedSignatureFile = async (
     : null;
 };
 
-/** The current file of one document in a matter, ready to open. */
+type ReadDocumentFileOptions = {
+  readonly fetch: Fetch;
+  readonly source: AccessTokenSource;
+  readonly workspaceId: string;
+  readonly entityId: string;
+  /** Which of the document's files to open; its main one without. */
+  readonly propertyId?: string | undefined;
+};
+
+/**
+ * The current file of one document in a matter, ready to open. A named file
+ * the document no longer has leaves the main one.
+ */
 export const readDocumentFile = async ({
   fetch,
   source,
   workspaceId,
   entityId,
-}: {
-  readonly fetch: Fetch;
-  readonly source: AccessTokenSource;
-  readonly workspaceId: string;
-  readonly entityId: string;
-}): Promise<Result<DocumentFile, DocumentFileError>> =>
+  propertyId,
+}: ReadDocumentFileOptions): Promise<Result<DocumentFile, DocumentFileError>> =>
   await Result.gen(async function* () {
-    const history = yield* Result.await(
-      requestApi({
-        fetch,
-        source,
-        path: versionsPath(workspaceId, entityId),
-        schema: versionsSchema,
-      }),
-    );
-    const file = currentVersionFile(history);
+    const readHistory = async (path: string) =>
+      await requestApi({ fetch, source, path, schema: versionsSchema });
+    const path = versionsPath(workspaceId, entityId);
+    let file: VersionFile | null = null;
+    if (propertyId !== undefined) {
+      const { currentVersionId, versions } = yield* Result.await(
+        readHistory(`${path}?filePropertyId=${encodeURIComponent(propertyId)}`),
+      );
+      file = currentVersionFile({
+        currentVersionId,
+        versions: versions.filter(({ id }) => id === currentVersionId),
+      });
+    }
+    file ??= currentVersionFile(yield* Result.await(readHistory(path)));
     if (file === null) {
       return Result.err(
         new NoFileError({ message: `Document ${entityId} has no file` }),

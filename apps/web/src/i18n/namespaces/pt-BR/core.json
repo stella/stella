@@ -658,6 +658,7 @@
       "clauseDirectivesInvalid": "Uma cláusula vinculada contém diretivas inválidas. Corrija a cláusula antes de preencher o modelo.",
       "clauseDirectivesInvalidDetails": "A cláusula {clauseName} no campo {slotName} contém diretivas inválidas. Abra o editor de cláusulas, corrija os parágrafos indicados e preencha o modelo novamente.",
       "clauseDirectivesOverrideInvalidDetails": "O texto substituto da cláusula {clauseName} no campo {slotName} contém diretivas inválidas. Corrija o texto substituto deste preenchimento antes de tentar novamente.",
+      "commentMentionDocumentClosed": "O documento não está mais aberto para edição, por isso as pessoas mencionadas não foram avisadas. Abra-o novamente e mencione-as em um novo comentário.",
       "commentMentionNoAccess": "Uma das pessoas mencionadas não consegue abrir este caso. Remova o nome dela ou dê acesso a ela e tente novamente.",
       "correspondenceSourceChanged": "Esta correspondência mudou nesse meio-tempo. Recarregue a página e tente novamente.",
       "deeplKeyRejected": "A chave do DeepL salva foi rejeitada. Substitua-a nas configurações da organização.",

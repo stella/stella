@@ -627,6 +627,9 @@ export const ENUM_COLUMN_ROLES = {
   comment_mentions: {
     entity_feature_gate: ATTRIBUTE,
   },
+  document_comment_mentions: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   comments: {
     entity_feature_gate: ATTRIBUTE,
   },

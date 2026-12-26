@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import type { CommentContent } from "@stll/api-contract/comments";
-
 import {
+  commentFieldActions,
+  EMPTY_COMMENT_FIELD,
   personQuery,
+  readCommentField,
   settledDraft,
   withBody,
   withPerson,
 } from "./comment-draft";
+import type { CommentFieldState } from "./comment-draft";
+import type { CommentContent } from "./comments";
 
 const EVA = { userId: "eva", name: "Eva Nová" };
 const JAN = { userId: "jan", name: "Jan" };
@@ -93,4 +96,73 @@ describe("a comment being written on a phone", () => {
     expect(draft.body).toBe("@Eva");
     expect(named(draft)).toEqual([["eva", "@Eva"]]);
   });
+});
+
+test("the open list of people takes the keys that work it, and leaves the rest", () => {
+  const typed: CommentContent = { body: "Ask @", mentions: [] };
+  const press = (
+    key: string,
+    {
+      shiftKey = false,
+      ...list
+    }: {
+      active?: number;
+      composing?: boolean;
+      pending?: boolean;
+      shiftKey?: boolean;
+      shown?: (typeof EVA)[];
+    } = {},
+  ) => {
+    let state: CommentFieldState = {
+      ...EMPTY_COMMENT_FIELD,
+      held: typed,
+      caret: 5,
+      active: list.active ?? 0,
+    };
+    let kept = 0;
+    const { asked, draft } = readCommentField(state, typed.body);
+    const { takeKey } = commentFieldActions({
+      active: state.active,
+      asked,
+      draft,
+      flush: (change) => change(),
+      onWrite: () => undefined,
+      pending: list.pending ?? false,
+      readField: () => null,
+      setState: (change) => {
+        state = change(state);
+      },
+      shown: list.shown ?? [EVA, JAN, { userId: "ota", name: "Ota" }],
+    });
+    const taken = takeKey({
+      key,
+      nativeEvent: { isComposing: list.composing ?? false },
+      preventDefault: () => {
+        kept += 1;
+      },
+      shiftKey,
+      stopPropagation: () => {
+        kept += 1;
+      },
+    });
+    // A key the list took neither reaches the words nor sends the comment.
+    expect(kept).toBe(taken ? 2 : 0);
+    const { active, dismissedAt, held } = state;
+    return { taken, active, dismissedAt, body: held.body };
+  };
+  const same = { active: 0, dismissedAt: null, body: typed.body };
+  expect(press("ArrowDown", { active: 2 })).toEqual({ ...same, taken: true });
+  expect(press("ArrowUp")).toEqual({ ...same, taken: true, active: 2 });
+  expect(press("Enter")).toMatchObject({ taken: true, body: "Ask @Eva Nová " });
+  expect(press("Tab", { active: 1 })).toMatchObject({ body: "Ask @Jan " });
+  expect(press("Escape", { shown: [] })).toMatchObject({ dismissedAt: 4 });
+  expect(press("Enter", { pending: true, shown: [] })).toEqual({
+    ...same,
+    taken: true,
+  });
+  const left = { ...same, taken: false };
+  expect(press("Enter", { shiftKey: true })).toEqual(left);
+  expect(press("Enter", { composing: true })).toEqual(left);
+  expect(press("Enter", { shown: [] })).toEqual(left);
+  expect(press("a")).toEqual(left);
 });

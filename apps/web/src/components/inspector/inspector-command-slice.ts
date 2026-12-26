@@ -11,6 +11,7 @@ export const createInspectorCommandSlice = (
   pendingRenameTabId: null,
   pendingComposerFocus: null,
   pendingBlockScroll: null,
+  pendingDocxComment: null,
   blockScrollSeq: 0,
   pendingPdfPageScroll: null,
   pdfPassage: null,
@@ -116,6 +117,22 @@ export const createInspectorCommandSlice = (
         : state,
     ),
 
+  requestDocxComment: ({ tabId, commentKey }) =>
+    set((state) => {
+      const seq = state.blockScrollSeq + 1;
+      return {
+        blockScrollSeq: seq,
+        pendingDocxComment: { tabId, commentKey, seq },
+      };
+    }),
+
+  clearPendingDocxComment: (seq) =>
+    set((state) =>
+      state.pendingDocxComment?.seq === seq
+        ? { pendingDocxComment: null }
+        : state,
+    ),
+
   requestPdfPageScroll: ({ tabId, pageNumber }) =>
     set((state) => ({
       pendingPdfPageScroll: { tabId, pageNumber },
@@ -158,6 +175,13 @@ export const createInspectorCommandSlice = (
         !tabIds.has(state.pendingBlockScroll.tabId)
       ) {
         patch.pendingBlockScroll = null;
+        changed = true;
+      }
+      if (
+        state.pendingDocxComment !== null &&
+        !tabIds.has(state.pendingDocxComment.tabId)
+      ) {
+        patch.pendingDocxComment = null;
         changed = true;
       }
       if (

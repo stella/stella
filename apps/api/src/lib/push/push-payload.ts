@@ -1,9 +1,11 @@
+import { documentCommentKey } from "@stll/api-contract/document-comment";
 import {
   MOBILE_PUSH_DATA_KEY,
   MOBILE_PUSH_DATA_VERSION,
 } from "@stll/api-contract/mobile-push";
 import type { MobilePushPayload } from "@stll/api-contract/mobile-push";
 import type {
+  DocumentCommentRef,
   NotificationEntityType,
   NotificationKind,
 } from "@stll/api-contract/notifications";
@@ -23,6 +25,7 @@ export type PushNotificationPointer = {
   workspaceId: string | null;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  documentComment: DocumentCommentRef | null;
   details: NotificationDetails;
 };
 
@@ -63,5 +66,10 @@ export const buildMobilePushPayload = ({
     workspaceId: notification.workspaceId,
     entityType: notification.entityType,
     entityId: notification.entityId,
+    documentCommentId:
+      notification.documentComment === null
+        ? null
+        : documentCommentKey(notification.documentComment),
+    documentPropertyId: notification.documentComment?.propertyId ?? null,
   },
 });

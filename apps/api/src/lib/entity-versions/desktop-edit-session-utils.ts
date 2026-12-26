@@ -271,7 +271,7 @@ export const readVersionDocxTarget = async ({
 }: {
   entityVersionId: SafeId<"entityVersion">;
   propertyId: SafeId<"property">;
-  tx: DatabaseTransaction;
+  tx: Pick<DatabaseTransaction, "select">;
   workspaceId: SafeId<"workspace">;
 }) => {
   // Class guard: join to entity_versions and require a live (non-tombstoned)

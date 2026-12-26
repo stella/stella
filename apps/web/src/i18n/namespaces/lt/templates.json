@@ -364,7 +364,9 @@
     "comments": {
       "addPlaceholder": "Pridėti komentarą…",
       "cancel": "Atšaukti",
+      "gone": "Šio komentaro dokumente nebėra.",
       "hideAll": "Slėpti komentarus",
+      "mentionsNotSent": "Nepavyko pranešti komentare paminėtiems asmenims.",
       "moreReplies": "{count, plural, one {Dar # atsakymas} few {Dar # atsakymai} many {Dar # atsakymo} other {Dar # atsakymų}}",
       "noComments": "Komentarų kol kas nėra.",
       "reply": "Atsakyti",

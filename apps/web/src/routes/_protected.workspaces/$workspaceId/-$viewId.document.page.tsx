@@ -311,17 +311,27 @@ function RouteComponentInner({
   const pageNumber = routeApi.useSearch({ select: (s) => s.pdfPage ?? 1 });
   const pdfMode = routeApi.useSearch({ select: (s) => s.pdfMode });
   const initialBlockId = routeApi.useSearch({ select: (s) => s.block });
+  const initialCommentId = routeApi.useSearch({ select: (s) => s.comment });
   const pane = routeApi.useSearch({
     select: (s) => s.pane ?? DOCUMENT_PANE.document,
   });
   const requestBlockScroll = useInspectorCommandStore(
     (s) => s.requestBlockScroll,
   );
+  const requestDocxComment = useInspectorCommandStore(
+    (s) => s.requestDocxComment,
+  );
   // A `block` deep link scrolls the DOCX editor once it mounts; the editor's
   // block-scroll hook retries until the block resolves and then clears it.
   useMountEffect(() => {
     if (initialBlockId) {
       requestBlockScroll({ tabId: initialFieldId, blockId: initialBlockId });
+    }
+    if (initialCommentId) {
+      requestDocxComment({
+        tabId: initialFieldId,
+        commentKey: initialCommentId,
+      });
     }
   });
   const { data: entity, error: entityError } = useSuspenseQuery(

@@ -19,6 +19,7 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
+import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
 import {
   loadPublicationPreliminary,
   matchesFolioCollabCheckpointCut,
@@ -388,6 +389,9 @@ const startPublicationFollowUps = async ({
     }),
   });
   startOwedWork(versionDiffWork, { sourceId: publication.versionId });
+  startOwedWork(documentCommentMentionWork, {
+    sourceId: publication.versionId,
+  });
 };
 
 const publicationRejection = (

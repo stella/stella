@@ -4,7 +4,10 @@ import {
   NOTIFICATION_ENTITY_TYPES,
   NOTIFICATION_KINDS,
 } from "@stll/api-contract/notifications";
-import type { NotificationMetadataValue } from "@stll/api-contract/notifications";
+import type {
+  DocumentCommentRef,
+  NotificationMetadataValue,
+} from "@stll/api-contract/notifications";
 
 import {
   jsonb,
@@ -72,6 +75,11 @@ export const notifications = p.pgTable(
     metadata: jsonb().$type<NotificationMetadataValue>().notNull(),
     entityType: p.text("entity_type", { enum: NOTIFICATION_ENTITY_TYPES }),
     entityId: p.text("entity_id"),
+    /**
+     * The comment of the document pointed at; null where the notification is
+     * not about one.
+     */
+    documentComment: jsonb("document_comment").$type<DocumentCommentRef>(),
     idempotencyKey: p.text("idempotency_key").notNull(),
     /**
      * Whether the row shows in its recipient's inbox. False when they turned

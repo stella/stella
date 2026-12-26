@@ -658,6 +658,7 @@
       "clauseDirectivesInvalid": "Prepojené ustanovenie obsahuje neplatné direktívy. Pred vyplnením vzoru ustanovenie opravte.",
       "clauseDirectivesInvalidDetails": "Ustanovenie {clauseName} na pozícii {slotName} obsahuje neplatné direktívy. Otvorte editor ustanovenia, opravte uvedené odseky a znova vyplňte vzor.",
       "clauseDirectivesOverrideInvalidDetails": "Prepísané ustanovenie {clauseName} na pozícii {slotName} obsahuje neplatné direktívy. Pred ďalším vyplnením opravte prepísané znenie v tomto vyplnení.",
+      "commentMentionDocumentClosed": "Dokument už nie je otvorený na úpravy, takže sa označení ľudia o komentári nedozvedeli. Otvorte ho znova a označte ich v novom komentári.",
       "commentMentionNoAccess": "Niekto z označených ľudí nemôže otvoriť tento spis. Odstráňte jeho meno alebo mu dajte prístup a skúste to znova.",
       "correspondenceSourceChanged": "Táto korešpondencia sa medzitým zmenila. Načítajte stránku znova a akciu zopakujte.",
       "deeplKeyRejected": "Uložený kľúč DeepL bol odmietnutý. Nahraďte ho v nastaveniach organizácie.",

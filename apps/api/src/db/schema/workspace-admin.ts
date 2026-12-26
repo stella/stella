@@ -247,6 +247,7 @@ export const OWED_WORK_KINDS = [
   "task_assigned",
   "task_comment_mention",
   "task_comment",
+  "document_comment_mention",
 ] as const;
 export type OwedWorkKind = (typeof OWED_WORK_KINDS)[number];
 

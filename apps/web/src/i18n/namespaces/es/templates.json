@@ -364,7 +364,9 @@
     "comments": {
       "addPlaceholder": "Añadir comentario…",
       "cancel": "Cancelar",
+      "gone": "Este comentario ya no está en el documento.",
       "hideAll": "Ocultar comentarios",
+      "mentionsNotSent": "No se pudo avisar a las personas mencionadas en el comentario.",
       "moreReplies": "{count, plural, one {# respuesta más} many {# respuestas más} other {# respuestas más}}",
       "noComments": "Aún no hay comentarios.",
       "reply": "Responder",

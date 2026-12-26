@@ -617,6 +617,10 @@
       "light": "Apparence : claire",
       "system": "Apparence : automatique"
     },
+    "comments": {
+      "gone": "Ce commentaire n’est plus dans le document.",
+      "notTold": "Les personnes mentionnées dans le commentaire n’ont pas pu être prévenues."
+    },
     "details": "Détails",
     "edit": {
       "cancel": "Conserver le mode actuel",

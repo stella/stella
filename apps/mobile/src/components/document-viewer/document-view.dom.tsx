@@ -12,7 +12,9 @@ import type { DomAppearance } from "@/components/dom-theme";
 
 import type { ReadAsset } from "./chunks";
 import { readViewerFile } from "./chunks";
+import type { CommentPeople, CommentPeopleWords } from "./comment-people";
 import { DocxPages } from "./docx-pages";
+import type { DocumentCommentHost } from "./docx-pages";
 import { deliverViewerEdit } from "./edit-transfer";
 import type {
   DocumentMode,
@@ -49,6 +51,14 @@ type DocumentViewProps = {
   draftSource?: string | undefined;
   /** The title a draft without one of its own takes. */
   draftTitle?: string | undefined;
+  /** Absent where the document is only read, as in a chat. */
+  commentWords?: CommentPeopleWords | undefined;
+  listCommentPeople?: () => Promise<CommentPeople>;
+  onCommentNamed?: (commentId: number, userIds: string[]) => void;
+  /** The comment to show first, by its `documentCommentKey`. */
+  shownComment?: string | undefined;
+  /** That comment is on screen, or the document no longer has it. */
+  onCommentPlaced?: (found: boolean) => void;
   mode: DocumentMode;
   find: FindRequest;
   onFound: ReportFind;
@@ -133,6 +143,11 @@ const DocumentView = ({
   readChunk,
   draftSource,
   draftTitle,
+  commentWords,
+  listCommentPeople,
+  onCommentNamed,
+  shownComment,
+  onCommentPlaced,
   mode,
   find,
   onFound,
@@ -211,6 +226,20 @@ const DocumentView = ({
       async (receipt) => await onEditSaved(receipt, final, generation),
     );
 
+  const comments: DocumentCommentHost | null =
+    commentWords && listCommentPeople && onCommentNamed && onCommentPlaced
+      ? {
+          words: commentWords,
+          listPeople: async () => await listCommentPeople(),
+          onNamed: (commentId, userIds) => {
+            onCommentNamed(commentId, userIds);
+          },
+          shown: shownComment ?? null,
+          onPlaced: (found) => {
+            onCommentPlaced(found);
+          },
+        }
+      : null;
   let pages = null;
   if (bytes !== null) {
     pages =
@@ -233,6 +262,7 @@ const DocumentView = ({
           onFound={onFound}
           bytes={bytes}
           clearance={clearance}
+          comments={comments}
           mode={mode}
           fileName={fileName}
           locale={locale}

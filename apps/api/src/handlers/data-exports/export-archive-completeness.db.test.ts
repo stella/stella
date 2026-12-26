@@ -395,6 +395,7 @@ const TABLE_CLASSIFICATIONS = {
   legalListGenerationRuns: FORMAT_SCOPE_EXCLUSION,
   legalListGenerationSources: FORMAT_SCOPE_EXCLUSION,
   commentMentions: FORMAT_SCOPE_EXCLUSION,
+  documentCommentMentions: FORMAT_SCOPE_EXCLUSION,
   comments: FORMAT_SCOPE_EXCLUSION,
   legalListItemComments: FORMAT_SCOPE_EXCLUSION,
   legalListItemReviews: FORMAT_SCOPE_EXCLUSION,

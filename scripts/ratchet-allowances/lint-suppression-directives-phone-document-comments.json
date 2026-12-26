@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 3,
+  "reason": "The phone draws a document in a web page inside the app. There @stll/ui resolves to React Native controls, which such a page cannot render, so the comment field and its list of people use the page's own elements."
+}

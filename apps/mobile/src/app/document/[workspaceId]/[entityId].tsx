@@ -28,6 +28,7 @@ import {
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
+import type { CommentPeople } from "@/components/document-viewer/comment-people";
 import { DocumentView } from "@/components/document-viewer/document-view";
 import type { DocumentMode } from "@/components/document-viewer/edit-transfer";
 import { useDocumentFind } from "@/components/document-viewer/find-bar";
@@ -70,6 +71,7 @@ import {
 } from "@/native/document-files";
 import type { OpenedFile } from "@/native/document-files";
 import { readPdfEngine } from "@/native/pdf-engine";
+import { sendCommentMentions } from "@/state/document-comments";
 import {
   isOffline,
   readDocumentEmailPart,
@@ -83,6 +85,7 @@ import type {
   LegalDocumentFile,
   UnscannedContent,
 } from "@/state/document-file";
+import { listTaskPeople } from "@/state/task-comments";
 import { useAppColors } from "@/theme";
 
 /** The key the original's control is busy under; part addresses are others. */
@@ -116,12 +119,20 @@ const openDocument = async ({
   source,
   workspaceId,
   entityId,
+  propertyId,
 }: {
   source: AccessTokenSource;
   workspaceId: string;
   entityId: string;
+  propertyId: string | undefined;
 }): Promise<Phase> => {
-  const file = await readDocumentFile({ fetch, source, workspaceId, entityId });
+  const file = await readDocumentFile({
+    fetch,
+    source,
+    workspaceId,
+    entityId,
+    propertyId,
+  });
   if (Result.isError(file)) {
     if (file.error._tag === "NoFileError") {
       return { status: "failed", failure: "noFile" };
@@ -181,7 +192,17 @@ const UNANSWERED = new Promise<never>(() => {
  * text. Other files open in Quick Look. Downloaded files are temporary.
  */
 const DocumentScreen = () => {
-  const { workspaceId, entityId, name } = useLocalSearchParams<{
+  const {
+    comment,
+    file: propertyId,
+    workspaceId,
+    entityId,
+    name,
+  } = useLocalSearchParams<{
+    /** The comment a notification points at, by its `documentCommentKey`. */
+    comment?: string;
+    /** Which of the document's files that comment is in. */
+    file?: string;
     workspaceId: string;
     entityId: string;
     name?: string;
@@ -193,9 +214,18 @@ const DocumentScreen = () => {
   const [attempt, setAttempt] = useState(0);
   return (
     <OpenedDocument
+      comment={comment}
       entityId={entityId}
-      key={JSON.stringify([workspaceId, entityId, signInId, attempt])}
+      key={JSON.stringify([
+        workspaceId,
+        entityId,
+        propertyId,
+        comment,
+        signInId,
+        attempt,
+      ])}
       name={name}
+      propertyId={propertyId}
       onRetry={() => {
         setAttempt((count) => count + 1);
       }}
@@ -237,17 +267,134 @@ const DocumentPreviewFallback = ({
   );
 };
 
-const OpenedDocument = ({
+type UseDocumentCommentsOptions = {
+  /** The comment to show first, if the document was opened for one. */
+  comment: string | undefined;
+  sessionId: () => string | null;
+  source: AccessTokenSource | null;
+  workspaceId: string;
+};
+
+/** The people a document's comments name, and the comment it was opened for. */
+const useDocumentComments = ({
+  comment,
+  sessionId,
+  source,
   workspaceId,
-  entityId,
-  name,
-  onRetry,
-}: {
+}: UseDocumentCommentsOptions) => {
+  const t = useTranslations("document");
+  const tasks = useTranslations("tasks");
+  const { end } = useSession();
+  const [shown, setShown] = useState(comment);
+
+  const tell = async (names: CommentNames) => {
+    if (source === null) {
+      return;
+    }
+    const sent = await sendCommentMentions({
+      ...names,
+      fetch,
+      source,
+      workspaceId,
+    });
+    if (Result.isOk(sent)) {
+      return;
+    }
+    if (sent.error._tag === "SignedOutError") {
+      end(source);
+      return;
+    }
+    // Said even after the screen has gone: the comment is saved without it.
+    Alert.alert(
+      t("comments.notTold"),
+      sent.error._tag === "ApiRequestError" ? sent.error.detail : undefined,
+      [
+        { style: "cancel", text: tasks("cancel") },
+        {
+          text: t("retry"),
+          onPress: () => {
+            void tell(names);
+          },
+        },
+      ],
+    );
+  };
+
+  return {
+    commentWords: {
+      failed: tasks("comments.peopleFailed"),
+      nobody: tasks("comments.noPerson"),
+      retry: t("retry"),
+    },
+    listCommentPeople: async (): Promise<CommentPeople> => {
+      if (source === null) {
+        return { type: "failed" };
+      }
+      const read = await listTaskPeople({
+        fetch,
+        matterId: workspaceId,
+        source,
+      });
+      return Result.isOk(read)
+        ? { type: "people", people: read.value }
+        : { type: "failed" };
+    },
+    onCommentNamed: (commentId: number, userIds: string[]) => {
+      const owner = sessionId();
+      if (owner === null) {
+        Alert.alert(t("comments.notTold"));
+        return;
+      }
+      void tell({ commentId, sessionId: owner, userIds });
+    },
+    shownComment: shown,
+    onCommentPlaced: (found: boolean) => {
+      setShown(undefined);
+      if (!found) {
+        Alert.alert(t("comments.gone"));
+      }
+    },
+  };
+};
+
+type CommentNames = {
+  commentId: number;
+  sessionId: string;
+  userIds: string[];
+};
+
+/**
+ * The viewer's web view may still ask for bytes, or be answered, after this
+ * screen has gone; an answer sent to a removed web view throws, so none is.
+ */
+const useMountedRef = () => {
+  const mounted = useRef(true);
+  useMountEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  });
+  return mounted;
+};
+
+type OpenedDocumentProps = {
+  comment: string | undefined;
   workspaceId: string;
   entityId: string;
   name: string | undefined;
   onRetry: () => void;
-}) => {
+  propertyId: string | undefined;
+};
+
+const OpenedDocument = ({
+  comment,
+  workspaceId,
+  entityId,
+  name,
+  onRetry,
+  propertyId,
+}: OpenedDocumentProps) => {
   const colors = useAppColors();
   const scheme = useColorScheme();
   const t = useTranslations("document");
@@ -261,16 +408,7 @@ const OpenedDocument = ({
   const search = useDocumentFind();
   const [zoom, setZoom] = useState(FIT_ZOOM);
   const [appearance, setAppearance] = useState<ViewerAppearance>("system");
-  // The viewer's web view may still ask for bytes, or be answered, after this
-  // screen has gone; an answer sent to a removed web view throws, so none is.
-  const mounted = useRef(true);
-
-  useMountEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  });
+  const mounted = useMountedRef();
 
   useExternalSyncEffect(() => {
     if (source === null) {
@@ -280,7 +418,8 @@ const OpenedDocument = ({
     let opened: OpenedFile | null = null;
     const open = async () => {
       const result = await Result.tryPromise(
-        async () => await openDocument({ source, workspaceId, entityId }),
+        async () =>
+          await openDocument({ source, workspaceId, entityId, propertyId }),
       );
       if (result.isErr()) {
         if (current) {
@@ -305,7 +444,7 @@ const OpenedDocument = ({
         discardOpenedFile(opened);
       }
     };
-  }, [source, workspaceId, entityId]);
+  }, [source, workspaceId, entityId, propertyId]);
 
   const showPreview = async (opened: OpenedFile) => {
     const shown = await previewOpenedFile(opened);
@@ -346,6 +485,12 @@ const OpenedDocument = ({
     viewedVersion: phase.status === "open" ? phase.file.versionNumber : null,
     // The edit is the document's new version: open it afresh.
     onFinished: onRetry,
+  });
+  const comments = useDocumentComments({
+    comment,
+    sessionId: editing.sessionId,
+    source,
+    workspaceId,
   });
   const mode = editing.canEdit ? editMode : "viewing";
   const chooseMode = (next: DocumentMode) => {
@@ -433,6 +578,7 @@ const OpenedDocument = ({
     return (
       <View style={screenStyles.screen}>
         <DocumentView
+          {...comments}
           find={search.find}
           onFound={search.onFound}
           appearance={pageAppearance(

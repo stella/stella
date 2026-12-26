@@ -37,6 +37,7 @@ import {
   entityVersions,
   fields,
   folioCollabRooms,
+  notifications,
   properties,
   workspaceMembers,
   workspaces,
@@ -50,8 +51,10 @@ import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import * as auditInsertionOwner from "@/api/lib/db/audit-recording";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import * as enqueueOwner from "@/api/lib/document-processing-enqueue";
+import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
+import { runOwedWork } from "@/api/lib/idempotency/owed-work";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   createBullMqConnection,
@@ -71,10 +74,12 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { commentedDocx } from "@/api/tests/helpers/commented-docx";
 import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { observeFinishTails } from "@/api/tests/helpers/finish-tails";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
   responseByteFile,
@@ -1279,6 +1284,95 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
       }
     });
   }
+
+  test("a finished edit tells whom its comments name, once, and a comment undone before it tells nobody", async () => {
+    const fixture = await prepareDesktopClose("finalized");
+    const enqueues = observeDesktopEnqueues(fixture);
+    const { f, checkpointKey, propertyId, sessionId, store } = fixture;
+    const colleagueId = mintAuthProviderId<"user">();
+    try {
+      await rootDb.insert(user).values({
+        id: colleagueId,
+        name: "Bob",
+        email: `${colleagueId}@example.test`,
+      });
+      await rootDb.insert(member).values({
+        id: mintAuthProviderIdValue(),
+        organizationId: f.organizationId,
+        userId: colleagueId,
+        role: "member",
+        createdAt: new Date(clock.now()),
+      });
+      await rootDb.insert(workspaceMembers).values({
+        id: createSafeId<"workspaceMember">(),
+        workspaceId: f.workspaceId,
+        userId: colleagueId,
+      });
+      const bytes = await commentedDocx([
+        { id: 7, paraId: "5A3B1C2D", text: "Please check, @Bob" },
+      ]);
+      store.put(envBase.S3_BUCKET, checkpointKey, bytes, DOCX_MIME_TYPE);
+      const named = (commentId: number) => ({
+        authorId: f.userId,
+        commentId,
+        id: createSafeId<"documentCommentMention">(),
+        label: "@Bob",
+        userId: colleagueId,
+        writtenAs: null,
+      });
+      await rootDb
+        .update(desktopEditSessions)
+        .set({
+          checkpointSha256Hex: sha256Hex(bytes),
+          checkpointSizeBytes: bytes.byteLength,
+          commentMentionIntents: [named(7), named(8)],
+        })
+        .where(eq(desktopEditSessions.id, sessionId));
+      const told = async () =>
+        await rootDb
+          .select({
+            userId: notifications.userId,
+            documentComment: notifications.documentComment,
+          })
+          .from(notifications)
+          .where(eq(notifications.entityId, fixture.document.entityId));
+
+      const finished = await withLostCommitEffects(
+        async () => await fixture.finalize(),
+      );
+      expect(finished).toMatchObject({ outcome: "finalized" });
+      expect(await told()).toEqual([]);
+      const { entity, session } = await fixture.read();
+      expect(session.commentMentionIntents).toBeNull();
+      const sourceId =
+        entity.currentVersionId ?? panic("The edit stored no version");
+
+      expect(
+        await runOwedWork(rootDb, documentCommentMentionWork, { sourceId }),
+      ).toBe("done");
+      await fixture.finalize();
+      expect(
+        await runOwedWork(rootDb, documentCommentMentionWork, { sourceId }),
+      ).toBe("taken");
+      expect(await told()).toEqual([
+        {
+          userId: colleagueId,
+          documentComment: {
+            date: "2026-12-01T09:00:00Z",
+            paraId: "5A3B1C2D",
+            propertyId,
+          },
+        },
+      ]);
+    } finally {
+      try {
+        await enqueues.close();
+      } finally {
+        await fixture.dispose();
+        await rootDb.delete(user).where(eq(user.id, colleagueId));
+      }
+    }
+  });
 
   test("a failed finalized audit rolls back the real close and its published object", async () => {
     const fixture = await prepareDesktopClose("finalized");

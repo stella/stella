@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/entities/comments/document-mention-work.ts",
+  "delta": 1,
+  "reason": "Whom an author may name depends on that author's own access, so a stored version is told per author. There is one author unless a shared edit was saved."
+}
