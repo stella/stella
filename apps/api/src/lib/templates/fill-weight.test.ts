@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import { MAX_BLOCK_NESTING } from "@stll/docx-engine/block-directives";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { STORE_RESERVE_MS } from "@/api/lib/load/request-budget";
@@ -68,6 +69,53 @@ describe("the weight of a fill's document", () => {
   const line = "The tenant pays the rent.";
   const lineWeight = async () =>
     (await weightOf([line])) - (await weightOf([]));
+
+  /** Rows without items, counting how often the items of one are read. */
+  const countingRows = (length: number) => {
+    let reads = 0;
+    const rows = Array.from({ length }, () => ({
+      get items(): readonly string[] {
+        reads += 1;
+        return [];
+      },
+    }));
+    return { values: { rows }, reads: () => reads };
+  };
+
+  test("many loops over a long list end the weighing at a large document", async () => {
+    const { values, reads } = countingRows(5000);
+    const loops = Array.from({ length: 2000 }, () => [
+      "{% for item in row.items %}",
+      "{% endfor %}",
+    ]).flat();
+    const weight = await weightOf(
+      ["{% for row in rows %}", ...loops, "{% endfor %}"],
+      values,
+    );
+    expect(weight).toBeGreaterThan(0.99 * LARGE_DOCUMENT_WEIGHT);
+    // Every loop reading every row would be ten million reads.
+    expect(reads()).toBeLessThanOrEqual(LARGE_DOCUMENT_WEIGHT + 2 * 5000);
+  });
+
+  test.each(["paragraphs of their own", "one paragraph"] as const)(
+    "loops nested deeper than they render end the weighing, in %s",
+    async (form) => {
+      const { values, reads } = countingRows(100);
+      const nested = Array.from(
+        { length: 2000 },
+        (_, index) => `{% for item${index} in row.items %}`,
+      );
+      const weight = await weightOf(
+        [
+          "{% for row in rows %}",
+          ...(form === "one paragraph" ? [nested.join(" ")] : nested),
+        ],
+        values,
+      );
+      expect(weight).toBeGreaterThan(0.99 * LARGE_DOCUMENT_WEIGHT);
+      expect(reads()).toBeLessThanOrEqual((MAX_BLOCK_NESTING + 1) * 100);
+    },
+  );
 
   test("a paragraph counts once per row of the loops around it", async () => {
     const values = {

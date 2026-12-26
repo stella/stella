@@ -1,6 +1,10 @@
 import * as slimdom from "slimdom";
 
-import { scanBlockDirectives } from "@stll/docx-engine/block-directives";
+import {
+  MAX_BLOCK_NESTING,
+  scanBlockDirectives,
+} from "@stll/docx-engine/block-directives";
+import { MAX_INLINE_NESTING } from "@stll/docx-engine/inline-conditions";
 import {
   paragraphText,
   templateContentPartPaths,
@@ -17,6 +21,7 @@ import { clauseDirectiveContainer } from "@/api/lib/clauses/clause-directives";
 import type { ClauseBody } from "@/api/lib/clauses/types";
 import { loadDocx } from "@/api/lib/docx-archive";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
+import { LARGE_DOCUMENT_WEIGHT } from "@/api/lib/templates/fill-request-time";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
 /** What a paragraph weighs beside its text, in characters. */
@@ -37,7 +42,7 @@ const openLoop = (
   { alias, path }: { alias: string; path: string },
   loops: readonly Loop[],
   values: Record<string, unknown>,
-): Loop => {
+): { loop: Loop; rowsRead: number } => {
   const times = timesIn(loops);
   const owner = loops.findLast((loop) => path.startsWith(`${loop.alias}.`));
   if (owner !== undefined) {
@@ -47,15 +52,21 @@ const openLoop = (
       return isUnknownArray(nested) ? nested : [];
     });
     return {
-      alias,
-      rows,
-      times: (times * rows.length) / Math.max(1, owner.rows.length),
+      loop: {
+        alias,
+        rows,
+        times: (times * rows.length) / Math.max(1, owner.rows.length),
+      },
+      rowsRead: owner.rows.length + rows.length,
     };
   }
   const found = resolvePath(path, values);
   // Rows the fill has no values for are counted once.
   const rows: readonly unknown[] = isUnknownArray(found) ? found : [undefined];
-  return { alias, rows, times: times * rows.length };
+  return {
+    loop: { alias, rows, times: times * rows.length },
+    rowsRead: 0,
+  };
 };
 
 type Paragraph = {
@@ -84,7 +95,23 @@ type Clauses = ReadonlyMap<string, readonly Paragraph[]>;
 
 const NO_CLAUSES: Clauses = new Map();
 
-type RenderedWeightOptions = {
+/**
+ * What was weighed so far. A fill is weighed before any of its time limits
+ * runs, so the weighing ends where it can no longer change what is reserved.
+ */
+type Scale = {
+  weight: number;
+  /** Characters and rows read, which weigh nothing in a loop without rows. */
+  read: number;
+  /** Loops nest deeper than a rendering resolves them. */
+  tooDeep: boolean;
+};
+
+const isFull = ({ weight, read, tooDeep }: Scale) =>
+  tooDeep || weight >= LARGE_DOCUMENT_WEIGHT || read >= LARGE_DOCUMENT_WEIGHT;
+
+type WeighOptions = {
+  scale: Scale;
   paragraphs: readonly Paragraph[];
   values: Record<string, unknown>;
   clauses: Clauses;
@@ -92,38 +119,58 @@ type RenderedWeightOptions = {
   around: readonly Loop[];
 };
 
-const renderedWeight = ({
+const weighParagraphs = ({
+  scale,
   paragraphs,
   values,
   clauses,
   around,
-}: RenderedWeightOptions): number => {
-  let weight = 0;
+}: WeighOptions): void => {
+  const enter = (
+    loops: Loop[],
+    opener: { alias: string; path: string },
+    maxLoops: number,
+  ) => {
+    if (loops.length >= maxLoops) {
+      scale.tooDeep = true;
+      return;
+    }
+    const { loop, rowsRead } = openLoop(opener, loops, values);
+    scale.read += rowsRead;
+    loops.push(loop);
+  };
   const blocks = [...around];
   for (const { text, directive } of paragraphs) {
+    if (isFull(scale)) {
+      return;
+    }
+    scale.read += text.length + 1;
     if (directive?.kind === "for") {
-      blocks.push(
-        openLoop(
-          { alias: directive.alias ?? "", path: directive.expression },
-          blocks,
-          values,
-        ),
+      enter(
+        blocks,
+        { alias: directive.alias ?? "", path: directive.expression },
+        around.length + MAX_BLOCK_NESTING,
       );
       continue;
     }
     if (directive?.kind === "endfor") {
-      blocks.pop();
+      if (blocks.length > around.length) {
+        blocks.pop();
+      }
       continue;
     }
-    weight += PARAGRAPH_WEIGHT * timesIn(blocks);
+    scale.weight += PARAGRAPH_WEIGHT * timesIn(blocks);
     // Loops inside the paragraph repeat the text between their markers.
     const loops = [...blocks];
-    let read = 0;
+    let weighed = 0;
     for (const { start, end, meta } of scanMarkers(text)) {
-      weight += (start - read) * timesIn(loops);
-      read = end;
+      if (isFull(scale)) {
+        return;
+      }
+      scale.weight += (start - weighed) * timesIn(loops);
+      weighed = end;
       if (meta.kind === "for") {
-        loops.push(openLoop(meta, loops, values));
+        enter(loops, meta, blocks.length + MAX_INLINE_NESTING);
         continue;
       }
       if (meta.kind === "endfor") {
@@ -132,13 +179,14 @@ const renderedWeight = ({
         }
         continue;
       }
-      weight += (end - start) * timesIn(loops);
+      scale.weight += (end - start) * timesIn(loops);
       const clause =
         meta.kind === "clause"
           ? clauses.get(clauseSlotKey(meta.name, meta.version))
           : undefined;
       if (clause !== undefined) {
-        weight += renderedWeight({
+        weighParagraphs({
+          scale,
           paragraphs: clause,
           values,
           clauses: NO_CLAUSES,
@@ -146,9 +194,8 @@ const renderedWeight = ({
         });
       }
     }
-    weight += (text.length - read) * timesIn(loops);
+    scale.weight += (text.length - weighed) * timesIn(loops);
   }
-  return weight;
 };
 
 type FillWeightOptions = {
@@ -163,7 +210,8 @@ type FillWeightOptions = {
  * the loops around them, the values, and the file itself, whose size is that
  * of its images. Both sides of a condition count, as the fill may still
  * decide it. The letterhead is read with the finished document and is not
- * counted.
+ * counted. The result is at most {@link LARGE_DOCUMENT_WEIGHT}, which is also
+ * what a template that takes too long to weigh weighs.
  */
 export const fillWeight = async ({
   file,
@@ -176,15 +224,24 @@ export const fillWeight = async ({
       paragraphsOf(clauseDirectiveContainer(body)),
     ]),
   );
-  let weight =
-    JSON.stringify(values).length + file.bytes.byteLength / BYTES_PER_CHARACTER;
+  const scale: Scale = {
+    weight:
+      JSON.stringify(values).length +
+      file.bytes.byteLength / BYTES_PER_CHARACTER,
+    read: 0,
+    tooDeep: false,
+  };
   const zip = await loadDocx(Buffer.from(file.bytes));
   for (const path of await templateContentPartPaths(zip)) {
+    if (isFull(scale)) {
+      break;
+    }
     const root = slimdom.parseXmlDocument(
       (await zip.entry(path)?.text()) ?? "<empty/>",
     ).documentElement;
     if (root !== null) {
-      weight += renderedWeight({
+      weighParagraphs({
+        scale,
         paragraphs: paragraphsOf(root),
         values,
         clauses,
@@ -192,5 +249,5 @@ export const fillWeight = async ({
       });
     }
   }
-  return weight;
+  return isFull(scale) ? LARGE_DOCUMENT_WEIGHT : scale.weight;
 };
