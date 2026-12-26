@@ -1398,10 +1398,8 @@
   "webSearch": {
     "settings": {
       "description": "Użyj własnych kluczy API wyszukiwania w internecie, aby czat mógł przeszukiwać sieć i czytać strony przez Twoje konto u dostawcy. Bez nich czat korzysta ze współdzielonych kluczy platformy, jeśli są dostępne. Czytanie stron działa bez klucza; dodaj klucz, aby zwiększyć limity zapytań.",
-      "fetchTitle": "Klucz czytnika stron (Jina)",
-      "platformFallback": "Używany jest współdzielony klucz platformy. Dodaj własny klucz, aby korzystać ze swojego konta i limitu u dostawcy.",
-      "searchTitle": "Klucz dostawcy wyszukiwania (Tavily)",
-      "title": "Klucze wyszukiwania w internecie"
+      "fetchDescription": "Czyta strony internetowe na potrzeby czatu. Działa bez klucza; własny klucz zwiększa limity.",
+      "searchDescription": "Wyszukuje w internecie na potrzeby czatu."
     }
   }
 }

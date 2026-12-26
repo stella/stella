@@ -125,7 +125,7 @@ export const DocumentDesignControls = ({
       />
       {showChoice && (
         <DesignChoice
-          label={t("styleSets.compose.letterhead")}
+          label={t("common.letterhead.name")}
           value={stationery.type === "named" ? stationery.id : stationery.type}
           items={[
             { id: "none", name: t("common.none") },

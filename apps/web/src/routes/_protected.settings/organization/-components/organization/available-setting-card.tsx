@@ -1,8 +1,6 @@
-import { useId } from "react";
-
 import { useTranslations } from "use-intl";
 
-import { Label } from "@stll/ui/label";
+import { settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
 import {
@@ -11,7 +9,10 @@ import {
   type VERIFICATION_DECISION_MODEL_COPY,
 } from "@/routes/_protected.settings/organization/-components/organization/available-setting-card.pending";
 
-import { availableSettingSwitch } from "./available-setting.logic";
+import {
+  availableSettingSwitch,
+  offersAvailableSetting,
+} from "./available-setting.logic";
 import type { AvailableSettingDisabledBy } from "./available-setting.logic";
 
 type AvailableSettingControlProps = {
@@ -24,7 +25,7 @@ type AvailableSettingControlProps = {
   onChange: (enabled: boolean) => void;
 };
 
-/** The switch with its title, description and why it cannot be turned on. */
+/** The switch with its title, quiet line and why it cannot be turned on. */
 export const AvailableSettingControl = ({
   copy,
   setting,
@@ -34,7 +35,10 @@ export const AvailableSettingControl = ({
   onChange,
 }: AvailableSettingControlProps) => {
   const t = useTranslations();
-  const switchId = useId();
+  const ids = settingsRowIds(copy.id);
+  if (copy.whileUnavailable === "leftOut" && !offersAvailableSetting(setting)) {
+    return null;
+  }
   const view = availableSettingSwitch({ setting, canEdit, pending });
   const line = view.unavailable ? t(copy.unavailable) : notice;
   const disabledReasonKeys = {
@@ -46,7 +50,9 @@ export const AvailableSettingControl = ({
     <AvailableSettingFrame
       control={
         <Switch
-          id={switchId}
+          aria-describedby={ids.description}
+          aria-labelledby={ids.label}
+          id={ids.control}
           checked={view.checked}
           disabled={view.disabledBy !== null}
           disabledReason={
@@ -57,17 +63,15 @@ export const AvailableSettingControl = ({
           onCheckedChange={onChange}
         />
       }
-      description={t(copy.description)}
-      label={
-        <Label className="text-sm font-medium" htmlFor={switchId}>
-          {t(copy.title)}
-        </Label>
-      }
+      id={copy.id}
       notice={
         line === undefined ? undefined : (
-          <p className="text-muted-foreground text-2xs text-pretty">{line}</p>
+          <p className="text-muted-foreground text-xs text-pretty">{line}</p>
         )
       }
+      section={copy.section}
+      summary={copy.summary}
+      title={copy.title}
     />
   );
 };

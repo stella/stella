@@ -8,7 +8,7 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, REPORTS_OWN_FAILURE } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
-import type { SettingsSaveOrder } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
+import type { SettingsSaveOrder } from "@/lib/organization/settings-save-order.logic";
 
 type SuccessToast = { title: string; description?: string };
 

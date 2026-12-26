@@ -1,3 +1,10 @@
+import {
+  AUDIT_ACTION,
+  AUDIT_CHANGES_STATUS,
+} from "@stll/api-contract/audit-log";
+
+import { auditFieldLabelKey } from "./audit-display-projection";
+
 /** One changed field of an audit entry, as a reader compares it. */
 export type AuditChangeRow =
   | { type: "diff"; field: string; before: unknown; after: unknown }
@@ -108,10 +115,64 @@ export const formatAuditValue = (value: unknown): string | null => {
   return JSON.stringify(value);
 };
 
-/** A value squeezed onto one line for the table's summary. */
-export const formatAuditValueInline = (value: unknown): string | null => {
-  if (isStructuredAuditValue(value)) {
-    return JSON.stringify(value);
+type AuditChangeEntry = {
+  action: string;
+  changes: unknown;
+  changesStatus: (typeof AUDIT_CHANGES_STATUS)[keyof typeof AUDIT_CHANGES_STATUS];
+};
+
+/**
+ * What a closed row says about an entry's changes: the first field with a name
+ * of its own that went from one plain value to another, and how many further
+ * fields the opened row lists. A record created or deleted as a whole has no
+ * such change; its values are in the opened row.
+ */
+export const auditChangeHighlight = ({
+  action,
+  changes,
+  changesStatus,
+}: AuditChangeEntry) => {
+  if (
+    changesStatus !== AUDIT_CHANGES_STATUS.visible ||
+    action === AUDIT_ACTION.CREATE ||
+    action === AUDIT_ACTION.DELETE
+  ) {
+    return null;
   }
-  return formatAuditValue(value);
+  const rows = auditChangeRows(changes);
+  for (const row of rows) {
+    const label = auditFieldLabelKey(row.field);
+    if (
+      row.type === "diff" &&
+      label !== null &&
+      !isStructuredAuditValue(row.before) &&
+      !isStructuredAuditValue(row.after)
+    ) {
+      return {
+        label,
+        before: formatAuditValue(row.before),
+        after: formatAuditValue(row.after),
+        more: rows.length - 1,
+      };
+    }
+  }
+  return null;
+};
+
+const RECORDED_NAME_FIELDS = ["name", "title"];
+
+/** The name the entry itself recorded: the new one, or a deleted item's last. */
+export const auditRecordedName = (changes: unknown): string | null => {
+  const rows = auditChangeRows(changes);
+  for (const field of RECORDED_NAME_FIELDS) {
+    const row = rows.find((candidate) => candidate.field === field);
+    if (row === undefined) {
+      continue;
+    }
+    const value = row.type === "diff" ? (row.after ?? row.before) : row.value;
+    if (typeof value === "string" && value.trim() !== "") {
+      return value;
+    }
+  }
+  return null;
 };

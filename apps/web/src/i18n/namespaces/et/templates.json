@@ -532,11 +532,9 @@
       "example": "Näita näidisteksti ainult eelvaates",
       "heading": "Jaotise pealkiri",
       "inUse": "Eemalda esmalt salvestatud kujundus, mis seda üksust kasutab.",
-      "letterhead": "Kirjaplank",
       "letterheadName": "Kirjaplangi nimi",
       "letterheads": "Kirjaplangid",
       "library": "Dokumendi kujundus",
-      "manageDefault": "Halda organisatsiooni kirjaplanki",
       "missing": "Stiil või kirjaplank pole enam saadaval. Vali muu variant.",
       "none": "Kirjaplangita",
       "organizationDefault": "Kasuta selle organisatsiooni uute dokumentide vaikevalikuna",
@@ -1034,13 +1032,10 @@
       "title": "Tõlkimine ebaõnnestus"
     },
     "settings": {
-      "apiKeyLabel": "API-võti",
       "apiKeyPlaceholder": "00000000-0000-0000-0000-000000000000:fx",
-      "currentKey": "Salvestatud võti",
-      "description": "Seadistage DeepL-i API-võti, et lubada dokumentide tõlkimine. Toetatud on nii Free- kui ka Pro-võtmed.",
+      "description": "Tõlgib dokumente. Sobivad nii Free- kui ka Pro-võtmed.",
       "tierFree": "Free",
-      "tierPro": "Pro",
-      "title": "DeepL-i tõlge"
+      "tierPro": "Pro"
     },
     "success": {
       "description": "Salvestatud kui „{fileName}“",

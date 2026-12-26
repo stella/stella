@@ -8,6 +8,7 @@ import {
   type DatePickerPopoverProps,
 } from "./date-picker-popover";
 import { fieldBoxClassName } from "./field-classes";
+import { LABEL_VARIANT_CLASS_NAME } from "./label-classes";
 
 type DateRangeFilterProps = Omit<
   DatePickerPopoverProps,
@@ -68,7 +69,7 @@ const DateRangeFilter = ({
       <div className={cn(fieldBoxClassName({}), "min-w-0")}>
         <span
           id={`${id}-from-label`}
-          className="text-muted-foreground text-xs font-medium"
+          className={LABEL_VARIANT_CLASS_NAME.muted}
         >
           {fromLabel}
         </span>
@@ -99,10 +100,7 @@ const DateRangeFilter = ({
         />
       </div>
       <div className={cn(fieldBoxClassName({}), "min-w-0")}>
-        <span
-          id={`${id}-to-label`}
-          className="text-muted-foreground text-xs font-medium"
-        >
+        <span id={`${id}-to-label`} className={LABEL_VARIANT_CLASS_NAME.muted}>
           {toLabel}
         </span>
         <DatePickerPopover

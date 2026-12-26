@@ -11,6 +11,7 @@ GlobalRegistrator.register({
 const { cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AvailableSettingControl } = await import("./available-setting-card");
 const { LawSuggestionsControl } = await import("./law-suggestions-card");
@@ -52,19 +53,23 @@ describe.each([
     const changes: boolean[] = [];
     render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <AvailableSettingControl
-          copy={keys}
-          setting={{ enabled, available }}
-          canEdit={canEdit}
-          pending={pending}
-          onChange={(next) => {
-            changes.push(next);
-          }}
-        />
+        <PendingTextIntlScope formattingLocale="en">
+          <AvailableSettingControl
+            copy={keys}
+            setting={{ enabled, available }}
+            canEdit={canEdit}
+            pending={pending}
+            onChange={(next) => {
+              changes.push(next);
+            }}
+          />
+        </PendingTextIntlScope>
       </IntlProvider>,
     );
-    const control = screen.getByRole("switch", { name: copy.title });
-    return { control, changes };
+    return {
+      changes,
+      readControl: () => screen.getByRole("switch", { name: copy.title }),
+    };
   };
 
   const isDisabled = (control: HTMLElement) =>
@@ -73,7 +78,8 @@ describe.each([
     Object.hasOwn(control.dataset, "disabled");
 
   test("off with what it needs, it can be turned on", () => {
-    const { control, changes } = mount({ enabled: false, available: true });
+    const { readControl, changes } = mount({ enabled: false, available: true });
+    const control = readControl();
     expect(control.getAttribute("aria-checked")).toBe("false");
     expect(isDisabled(control)).toBe(false);
     expect(screen.queryByText(copy.unavailable)).toBeNull();
@@ -81,8 +87,18 @@ describe.each([
     expect(changes).toEqual([true]);
   });
 
-  test("off without what it needs, it is disabled and says why", () => {
-    const { control, changes } = mount({ enabled: false, available: false });
+  test("off without what it needs, it cannot be turned on", () => {
+    if (keys.whileUnavailable === "leftOut") {
+      mount({ enabled: false, available: false });
+      expect(screen.queryByRole("switch")).toBeNull();
+      expect(screen.queryByRole("heading")).toBeNull();
+      return;
+    }
+    const { readControl, changes } = mount({
+      enabled: false,
+      available: false,
+    });
+    const control = readControl();
     expect(control.getAttribute("aria-checked")).toBe("false");
     expect(isDisabled(control)).toBe(true);
     expect(screen.getByText(copy.unavailable)).toBeDefined();
@@ -91,7 +107,8 @@ describe.each([
   });
 
   test("left on after what it needs went away, it can still be turned off", () => {
-    const { control, changes } = mount({ enabled: true, available: false });
+    const { readControl, changes } = mount({ enabled: true, available: false });
+    const control = readControl();
     expect(control.getAttribute("aria-checked")).toBe("true");
     expect(isDisabled(control)).toBe(false);
     expect(screen.getByText(copy.unavailable)).toBeDefined();
@@ -105,13 +122,13 @@ describe.each([
   ])(
     "a member who cannot edit, or a save in flight, disables it ($canEdit, $pending)",
     ({ canEdit, pending }) => {
-      const { control } = mount({
+      const { readControl } = mount({
         enabled: true,
         available: true,
         canEdit,
         pending,
       });
-      expect(isDisabled(control)).toBe(true);
+      expect(isDisabled(readControl())).toBe(true);
     },
   );
 });
@@ -129,12 +146,14 @@ test.each([
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
-        <LawSuggestionsControl
-          setting={{ enabled, available: true, usedUpToday }}
-          canEdit
-          pending={false}
-          onChange={() => {}}
-        />
+        <PendingTextIntlScope formattingLocale="en">
+          <LawSuggestionsControl
+            setting={{ enabled, available: true, usedUpToday }}
+            canEdit
+            pending={false}
+            onChange={() => {}}
+          />
+        </PendingTextIntlScope>
       </FormattingProvider>
     </IntlProvider>,
   );
