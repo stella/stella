@@ -18,20 +18,27 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 class DictationMeterModule : Module() {
-  override fun definition() = ModuleDefinition {
-    Name("DictationMeter")
-    View(DictationMeterView::class) {
-      Prop("level") { view: DictationMeterView, level: Double ->
-        view.update(level)
+  override fun definition() =
+    ModuleDefinition {
+      Name("DictationMeter")
+      View(DictationMeterView::class) {
+        Prop("level") { view: DictationMeterView, level: Double ->
+          view.update(level)
+        }
       }
     }
-  }
 }
 
-class DictationMeterView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+// The numbers are the proportions and timing of the drawing.
+@Suppress("MagicNumber")
+class DictationMeterView(
+  context: Context,
+  appContext: AppContext,
+) : ExpoView(context, appContext) {
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val history = FloatArray(16)
   private val sampleMs = 32L
+
   // Allow for one unchanged reading from the app's 250 ms recorder poll.
   private val holdMs = 500L
   private var lastSample = 0L
@@ -59,9 +66,14 @@ class DictationMeterView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private fun motionEnabled(): Boolean =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ValueAnimator.areAnimatorsEnabled()
-    else Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      ValueAnimator.areAnimatorsEnabled()
+    } else {
+      Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }
 
+  // One frame is drawn in one pass.
+  @Suppress("CyclomaticComplexMethod")
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     if (width == 0 || height == 0) return
@@ -86,8 +98,9 @@ class DictationMeterView(context: Context, appContext: AppContext) : ExpoView(co
     val mid = height * 0.5f
     val extent = minOf(5f * pitch, mid * 0.85f)
     val edge = minOf(width * 0.45f, 24f * density)
-    val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-      Configuration.UI_MODE_NIGHT_YES
+    val dark =
+      (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
     paint.color = if (dark) Color.WHITE else Color.BLACK
     val glow = if (motion) history[0] else level
     val phase = (now % 1000L) * 2.0 * PI / 1000.0

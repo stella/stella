@@ -45,9 +45,11 @@ const GLASS_PLACEMENT = {
   clauses: 7,
   contacts: 6,
   documents: 3,
+  expenses: 8,
   invoices: 4,
   matters: 1,
   templates: 2,
+  time: 9,
   workflows: 5,
 } as const;
 
@@ -559,6 +561,130 @@ export const InvoicesPreview = () => {
               </span>
             </Label>
           ))}
+        </div>
+      </SetupSurface>
+    </Stage>
+  );
+};
+
+const CALL_HOURS = { half: 0.5, one: 1, two: 2 } as const;
+type CallLength = keyof typeof CALL_HOURS;
+const CALL_LENGTHS = keysOf(CALL_HOURS);
+/** Everything else logged in the sample month. */
+const OTHER_HOURS = SAMPLE_ENTRIES.filter(({ id }) => id !== "call");
+
+/** A month of work on one matter, as one call is added to it. */
+export const TimePreview = () => {
+  const t = useSceneText();
+  const words = useTranslations("billing");
+  const { hours } = useSampleFormat();
+  const [length, setLength] = useState<CallLength>("one");
+  const call = CALL_HOURS[length];
+  let total = call;
+  for (const entry of OTHER_HOURS) {
+    total += entry.hours;
+  }
+  const line = (id: EntryId, entryHours: number) => (
+    <span className="flex justify-between gap-3" key={id}>
+      <PictureText>{t(`invoices.${id}`)}</PictureText>
+      <span className="shrink-0 tabular-nums">{hours(entryHours)}</span>
+    </span>
+  );
+  return (
+    <Stage answer={CALL_LENGTHS.indexOf(length)} name="time">
+      <SetupSurface className="absolute inset-x-4 top-12 sm:inset-x-auto sm:start-12 sm:top-14 sm:w-96">
+        <div className="flex flex-col px-6 py-5 sm:px-8 sm:py-6">
+          <span className="text-muted-foreground text-sm">
+            {t("matters.timeThisMonth")}
+          </span>
+          <span
+            aria-live="polite"
+            className="mt-1 text-4xl font-light tracking-tight tabular-nums"
+          >
+            {hours(total)}
+          </span>
+          <span className="mt-6 flex flex-col gap-3 border-t pt-4 text-sm">
+            {line("call", call)}
+            {OTHER_HOURS.map((entry) => line(entry.id, entry.hours))}
+          </span>
+        </div>
+      </SetupSurface>
+      <SetupSurface className="absolute inset-x-8 bottom-8 sm:inset-x-auto sm:end-10 sm:bottom-10 sm:w-80">
+        <div className="flex flex-col gap-3 p-4">
+          <PictureText className="text-sm font-medium">
+            {t("invoices.call")}
+          </PictureText>
+          <Choice
+            label={words("duration")}
+            onChange={setLength}
+            options={CALL_LENGTHS.map((value) => ({
+              label: hours(CALL_HOURS[value]),
+              value,
+            }))}
+            value={length}
+          />
+        </div>
+      </SetupSurface>
+    </Stage>
+  );
+};
+
+const SAMPLE_EXPENSES = [
+  { amount: 200, id: "filing_fee" },
+  { amount: 64, id: "travel" },
+  { amount: 18, id: "courier" },
+] as const;
+type ExpenseId = (typeof SAMPLE_EXPENSES)[number]["id"];
+
+/** What was paid for a matter, and how much of it the client is charged. */
+export const ExpensesPreview = () => {
+  const words = useTranslations("billing");
+  const { amount } = useSampleFormat();
+  const [charged, setCharged] = useState<readonly ExpenseId[]>([
+    "filing_fee",
+    "travel",
+  ]);
+  let total = 0;
+  for (const expense of SAMPLE_EXPENSES) {
+    total += charged.includes(expense.id) ? expense.amount : 0;
+  }
+  return (
+    <Stage answer={charged.length} name="expenses">
+      <SetupSurface className="absolute inset-x-4 top-14 sm:inset-x-24 sm:top-16">
+        <div className="flex flex-col p-4 sm:p-6">
+          <span className="flex flex-col px-2">
+            <span className="text-muted-foreground text-sm">
+              {words("billable")}
+            </span>
+            <span
+              aria-live="polite"
+              className="mt-1 text-4xl font-light tracking-tight tabular-nums"
+            >
+              {amount(total)}
+            </span>
+          </span>
+          <span className="mt-5 flex flex-col border-t pt-3">
+            {SAMPLE_EXPENSES.map((expense) => (
+              <Label key={expense.id} variant="choice">
+                <Checkbox
+                  checked={charged.includes(expense.id)}
+                  onCheckedChange={(checked) =>
+                    setCharged((current) =>
+                      checked
+                        ? [...current, expense.id]
+                        : current.filter((id) => id !== expense.id),
+                    )
+                  }
+                />
+                <PictureText className="flex-1 font-medium">
+                  {words(`expenses.categories.${expense.id}`)}
+                </PictureText>
+                <span className="text-muted-foreground tabular-nums">
+                  {amount(expense.amount)}
+                </span>
+              </Label>
+            ))}
+          </span>
         </div>
       </SetupSurface>
     </Stage>

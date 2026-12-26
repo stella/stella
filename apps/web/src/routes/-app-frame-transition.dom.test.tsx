@@ -197,3 +197,28 @@ test("frame replacement completes cleanup after a delayed route update", async (
     queryClient.clear();
   }
 });
+
+test("knowledge open to everyone is not sure to keep the member's frame", async () => {
+  const { leavesAppFrame } = await import("@/routes/-route-pending-view");
+  const rootRoute = router.createRootRoute();
+  const matters = router.createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/matters",
+    staticData: { appFrame: APP_FRAME_SCOPE.member },
+  });
+  const knowledge = router.createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/knowledge",
+    staticData: { appFrame: APP_FRAME_SCOPE.knowledge },
+  });
+  const { routesById } = router.createRouter({
+    routeTree: rootRoute.addChildren([matters, knowledge]),
+  });
+  const leaves = (current: string, next: string) =>
+    leavesAppFrame(routesById, {
+      current: { routeId: current },
+      next: { routeId: next },
+    });
+  expect(leaves("/matters", "/knowledge")).toBe(true);
+  expect(leaves("/knowledge", "/matters")).toBe(false);
+});

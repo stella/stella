@@ -116,8 +116,6 @@
     "connect": "Connecter",
     "connected": "Connecté",
     "connecting": "Connexion en cours…",
-    "connectionLost": "Connexion perdue",
-    "connectionLostDescription": "La connexion au serveur a été perdue. Nouvelle tentative automatique.",
     "contactUs": "Contactez-nous",
     "convertTo": "Convertir en",
     "copied": "Copié",
@@ -181,6 +179,7 @@
     "done": "Terminé",
     "doubleClickToRename": "Double-cliquez pour renommer",
     "download": "Télécharger",
+    "downloadCopy": "Télécharger une copie",
     "downloadOriginal": "Télécharger l’original",
     "downloading": "Téléchargement en cours…",
     "dragAndDrop": {
@@ -407,6 +406,7 @@
     "nextMatch": "Occurrence suivante",
     "noAuthor": "Sans auteur",
     "noChangesToSave": "Aucune modification à enregistrer.",
+    "noConnection": "Aucune connexion à stella",
     "noDateToClear": "Aucune date à effacer.",
     "noFileChosen": "Aucun fichier sélectionné",
     "noFiltersToClear": "Aucun filtre à effacer.",
@@ -455,6 +455,7 @@
     "reason": "Motif",
     "recommended": "Recommandés",
     "reconnect": "Reconnecter",
+    "reconnectFailed": "Plusieurs tentatives de reconnexion ont échoué.",
     "reconnecting": "Reconnexion…",
     "reference": "Référence",
     "refresh": "Actualiser",
@@ -508,6 +509,7 @@
     "selectTimeEntry": "Sélectionnez une saisie de temps.",
     "selected": "Sélectionné",
     "selectedCount": "{count, plural, one {# élément sélectionné} other {# éléments sélectionnés} many {# éléments sélectionnés}}",
+    "sendAgain": "Renvoyer",
     "sending": "Envoi en cours…",
     "settings": "Paramètres",
     "showAll": "Tout afficher",
@@ -907,10 +909,12 @@
   "routeError": {
     "backToMatters": "Retourner aux dossiers",
     "copyReference": "Copier la référence de l’erreur",
-    "descriptionAdministrator": "Réessayez. Si le problème persiste, retournez à vos dossiers ou contactez votre administrateur avec la référence ci-dessous.",
-    "descriptionNone": "Réessayez. Si le problème persiste, retournez à vos dossiers.",
-    "descriptionReport": "Réessayez. Si le problème persiste, retournez à vos dossiers ou signalez-le avec la référence ci-dessous.",
+    "descriptionAdministrator": "Réessayez dans un instant. Si cela se reproduit, envoyez à votre administrateur la référence indiquée sous Détails.",
+    "descriptionNone": "Réessayez dans un instant.",
+    "descriptionReport": "Réessayez dans un instant. Si cela se reproduit, signalez-le sous Détails.",
     "errorReferencePending": "Attendez que la référence de l’erreur s’affiche.",
+    "notAvailable": "Cette page n’est pas disponible",
+    "notAvailableDescription": "Elle a été déplacée ou supprimée, ou n’a pas été partagée avec vous.",
     "reference": "Référence de l’erreur",
     "reportProblem": "Signaler un problème",
     "title": "Cette page n’a pas pu être ouverte"
@@ -1036,6 +1040,8 @@
     }
   },
   "session": {
+    "ended": "Votre session est terminée",
+    "endedDescription": "Après la connexion, vous reviendrez à cette page.",
     "expired": "Votre session a expiré",
     "expiredDescription": "Reconnectez-vous dans un nouvel onglet. Votre saisie reste sur cette page.",
     "noOrganization": {

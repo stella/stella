@@ -170,6 +170,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DOCUMENT_PROCESSING_CLAIM_MODE",
   "DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES",
   "E2E_DISABLE_AUTH_RATE_LIMIT",
+  "E2E_NOTIFICATION_EMAIL_DELAY_SECONDS",
   "E2E_PDF_SIGNING_HANDOFF_SECONDS",
   "SCHEDULED_JOBS_MODE",
   "EXTENSION_ORIGIN",
@@ -975,6 +976,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DOCUMENT_PROCESSING_CLAIM_MODE: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   E2E_DISABLE_AUTH_RATE_LIMIT: ENV_CREDENTIAL_KIND.notCredential,
+  E2E_NOTIFICATION_EMAIL_DELAY_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
   E2E_PDF_SIGNING_HANDOFF_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
   SCHEDULED_JOBS_MODE: ENV_CREDENTIAL_KIND.notCredential,
   EDGAR_USER_AGENT: ENV_CREDENTIAL_KIND.notCredential,
@@ -1728,6 +1730,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "JOB_SERVICES",
   // Workflow lint resolves the checksum-verified actionlint executable.
   "ACTIONLINT_BIN",
+  // An installed Hadolint for local Dockerfile lint runs; CI refuses it.
+  "HADOLINT_BIN",
   // Optional compiler project paths from the manual type cost workflow.
   "TYPE_COST_PROJECTS",
   // CI verification steps set it; workspace hygiene then requires prepared

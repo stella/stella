@@ -1528,6 +1528,12 @@ describe("harness holder over its socket", () => {
         claudeRunStart(client, at, "background_command_waits"),
       stopped: { stoppedTask: "task-serve" },
     },
+    {
+      harness: "Claude Code (sub-agent)",
+      start: (client: Client, at: Place) =>
+        claudeRunStart(client, at, "background_agent"),
+      stopped: { stoppedTask: "task-agent" },
+    },
   ])(
     "a stop of a run's background work ends it and its $harness process, and says 0 only once both are gone",
     async ({ start, stopped }) => {
@@ -2378,6 +2384,75 @@ describe("harness holder over its socket", () => {
     // One refusal, and nothing of the run after it but its end.
     expect(refusedAt).toHaveLength(1);
     expect(written.slice(refusedAt[0])).toEqual([await finished]);
+    await host.shutdown();
+  });
+
+  test("a kept sub-agent is stopped, and its process ended, at the idle limit", async () => {
+    const at = place();
+    const configDir = path.join(at.root, "claude-home");
+    const workspaceDir = path.join(at.root, "workspace");
+    mkdirSync(configDir, { recursive: true });
+    mkdirSync(workspaceDir, { recursive: true });
+    const counts: number[] = [];
+    const ended = Promise.withResolvers<undefined>();
+    const host = new SidecarHost({
+      send: (message) => {
+        if (message.type === "background.tasks") {
+          counts.push(message.count);
+          if (message.count === 0) {
+            ended.resolve(undefined);
+          }
+        }
+        return true;
+      },
+      log: () => {},
+      protocolLog: PROTOCOL_LOG_OFF,
+      environment: {
+        PATH: process.env["PATH"] ?? "",
+        FAKE_HARNESS_LOG: at.fakeLog,
+      },
+      processGrantTimeoutMs: WAIT_MS,
+      liveSessionIdleMs: 1,
+      browser: null,
+    });
+    host.configure("1.4.0", API_ORIGIN);
+    host.handle({
+      type: "run.start",
+      runId: crypto.randomUUID(),
+      threadId: "thread-1",
+      harness: "claude-code",
+      executable: fakeClaude(at.root, "background_agent"),
+      configDir,
+      launch: PLAIN_LAUNCH,
+      workspaceDir,
+      cacheDir: path.join(at.root, "agent-package-cache"),
+      stepOutputDir: path.join(at.root, "runs", "chat.step-outputs"),
+      model: "sonnet",
+      reasoningEffort: null,
+      instructions: "Use the stella MCP server.",
+      messages: [{ role: "user", content: "Check the annexes." }],
+      attachments: [],
+      skillFolders: [],
+      toolPath: [],
+      unreadablePaths: [],
+      session: { type: "fresh" },
+      policy: { network: "open", fs: "workspace", approvals: "ask" },
+      mcp: {
+        serverName: "stella",
+        url: `${API_ORIGIN}/mcp`,
+        token: RUN_TOKEN,
+        expiresAt: "2026-10-28T12:00:00.000Z",
+      },
+    });
+    await settledWithin(ended.promise, {
+      description: "the idle limit to end the kept process",
+      timeoutMs: WAIT_MS,
+    });
+    expect(counts).toEqual([1, 0]);
+    // Asked by itself: the CLI spares a sub-agent when it is interrupted.
+    expect(fakeEntries(at.fakeLog)).toContainEqual({
+      stoppedTask: "task-agent",
+    });
     await host.shutdown();
   });
 

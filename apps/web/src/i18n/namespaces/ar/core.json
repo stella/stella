@@ -116,8 +116,6 @@
     "connect": "ربط",
     "connected": "متصل",
     "connecting": "جارٍ الاتصال…",
-    "connectionLost": "انقطع الاتصال",
-    "connectionLostDescription": "فقدنا الاتصال بالخادم. جارٍ إعادة المحاولة تلقائيًا.",
     "contactUs": "تواصل معنا",
     "convertTo": "تحويل إلى",
     "copied": "تم النسخ",
@@ -181,6 +179,7 @@
     "done": "تم",
     "doubleClickToRename": "انقر نقرًا مزدوجًا لإعادة التسمية",
     "download": "تنزيل",
+    "downloadCopy": "تنزيل نسخة",
     "downloadOriginal": "تنزيل الملف الأصلي",
     "downloading": "جارٍ التنزيل…",
     "dragAndDrop": {
@@ -407,6 +406,7 @@
     "nextMatch": "النتيجة التالية",
     "noAuthor": "بلا مؤلف",
     "noChangesToSave": "لا توجد تغييرات لحفظها.",
+    "noConnection": "لا يوجد اتصال بـ stella",
     "noDateToClear": "لا يوجد تاريخ لمسحه.",
     "noFileChosen": "لم يتم اختيار أي ملف",
     "noFiltersToClear": "لا توجد عوامل تصفية لمسحها.",
@@ -455,6 +455,7 @@
     "reason": "السبب",
     "recommended": "موصى به",
     "reconnect": "إعادة الاتصال",
+    "reconnectFailed": "فشلت عدة محاولات لإعادة الاتصال.",
     "reconnecting": "جارٍ إعادة الاتصال…",
     "reference": "المرجع",
     "refresh": "تحديث",
@@ -508,6 +509,7 @@
     "selectTimeEntry": "يرجى اختيار قيد زمني.",
     "selected": "محدد",
     "selectedCount": "{count, plural, zero {لا شيء محدد} one {محدد واحد} two {محددان} few {# محددة} many {# محددًا} other {# محدد}}",
+    "sendAgain": "إرسال مرة أخرى",
     "sending": "جارٍ الإرسال…",
     "settings": "الإعدادات",
     "showAll": "عرض الكل",
@@ -907,10 +909,12 @@
   "routeError": {
     "backToMatters": "العودة إلى الملفات القانونية",
     "copyReference": "نسخ مرجع الخطأ",
-    "descriptionAdministrator": "حاول مرة أخرى. إذا استمرت المشكلة، فارجع إلى ملفاتك القانونية أو تواصل مع مسؤولك باستخدام المرجع أدناه.",
-    "descriptionNone": "حاول مرة أخرى. إذا استمرت المشكلة، فارجع إلى ملفاتك القانونية.",
-    "descriptionReport": "حاول مرة أخرى. إذا استمرت المشكلة، فارجع إلى ملفاتك القانونية أو أبلغ عنها باستخدام المرجع أدناه.",
+    "descriptionAdministrator": "حاول مرة أخرى بعد قليل. إذا تكرر ذلك، فأرسل إلى مسؤولك المرجع الموجود ضمن «التفاصيل».",
+    "descriptionNone": "حاول مرة أخرى بعد قليل.",
+    "descriptionReport": "حاول مرة أخرى بعد قليل. إذا تكرر ذلك، فأبلغ عنه ضمن «التفاصيل».",
     "errorReferencePending": "انتظر حتى يظهر مرجع الخطأ.",
+    "notAvailable": "هذه الصفحة غير متاحة",
+    "notAvailableDescription": "نُقلت أو حُذفت، أو لم تتم مشاركتها معك.",
     "reference": "مرجع الخطأ",
     "reportProblem": "الإبلاغ عن مشكلة",
     "title": "تعذر فتح هذه الصفحة"
@@ -1036,6 +1040,8 @@
     }
   },
   "session": {
+    "ended": "انتهت جلستك",
+    "endedDescription": "بعد تسجيل الدخول تعود إلى هذه الصفحة.",
     "expired": "انتهت جلستك",
     "expiredDescription": "سجّل الدخول من علامة تبويب جديدة. يبقى ما كتبته في هذه الصفحة.",
     "noOrganization": {

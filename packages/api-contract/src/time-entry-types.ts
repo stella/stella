@@ -46,6 +46,9 @@ export type TimeEntrySummary =
   | {
       billedMinutes: number;
       entryCount: number;
+      /** The member's latest day in the matter, whatever range was asked for;
+       *  null when they never logged time there. */
+      latestDateWorked: string | null;
       scope: "personal";
       totalMinutes: number;
     }

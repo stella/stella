@@ -2,23 +2,22 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as v from "valibot";
 
 import { memberHasPermissions } from "@stll/permissions";
-import { Temporal } from "@stll/time";
+import { Temporal, todayFor } from "@stll/time";
 
+import { monthOf } from "@/components/billing/month.logic";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
+import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { routeLoadMode } from "@/lib/query-view.logic";
+import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
 import {
-  ensureRouteInfiniteQueryData,
-  ensureRouteQueryData,
-} from "@/lib/react-query";
-import {
-  timeEntriesInfiniteOptions,
+  timeEntriesOptions,
   timeEntrySuggestionsOptions,
-  timeEntrySummaryOptions,
 } from "@/lib/workspaces/queries/time-entries";
 import { routeSearchSchema } from "@/route-search-params";
+import { routePresentation } from "@/routes/-route-presentation";
 
 import {
   approvedMatterExpensesOptions,
@@ -27,6 +26,7 @@ import {
   submittedMatterTimeOptions,
 } from "./-components/billing/matter-approval-queries";
 import { ensureMatterExpensesReviewGrant } from "./-components/billing/matter-expense-review-access";
+import { personalMonthFilters } from "./-components/billing/personal-timesheet.logic";
 import { TimesheetsPage } from "./-timesheets.page";
 import { MatterTimesheetsPending } from "./-timesheets.pending";
 
@@ -37,11 +37,19 @@ import { MatterTimesheetsPending } from "./-timesheets.pending";
 const timesheetsSearchSchema = routeSearchSchema({
   view: v.optional(v.picklist(["approvals"])),
   rates: v.optional(v.literal("manage")),
+  codes: v.optional(v.literal("manage")),
 });
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/timesheets",
 )({
+  staticData: {
+    presentation: routePresentation({
+      type: "label",
+      labelKey: "billing.timeAndExpenses",
+      to: "/workspaces/$workspaceId/timesheets",
+    }),
+  },
   validateSearch: timesheetsSearchSchema,
   loaderDeps: ({ search }) => ({ view: search.view }),
   beforeLoad: async ({ context, params }) => {
@@ -92,18 +100,15 @@ export const Route = createFileRoute(
           })
         : null;
     const opensLeadExpenses = !opensApprovals && expensesGrant !== null;
-    const today = Temporal.Now.instant()
-      .toZonedDateTimeISO(Temporal.Now.timeZoneId())
-      .toPlainDate()
-      .toString();
-    const entries = timeEntriesInfiniteOptions(workspaceId, user.id, {
-      dateFrom: today,
-      dateTo: today,
-      scope: "me",
-    });
+    // The month the page opens on, under the key the page reads.
+    const today = todayFor(Temporal.Now.timeZoneId()).toString();
+    const entries = timeEntriesOptions(
+      workspaceId,
+      user.id,
+      personalMonthFilters(monthOf(today)),
+    );
     const submitted = submittedMatterTimeOptions(workspaceId, user.id);
     const approved = approvedMatterTimeOptions(workspaceId, user.id);
-    const summary = timeEntrySummaryOptions(workspaceId, user.id, today, today);
     const suggestions = timeEntrySuggestionsOptions(
       workspaceId,
       user.id,
@@ -122,7 +127,7 @@ export const Route = createFileRoute(
           ];
     const personalOrExpenseQueries = opensLeadExpenses
       ? expenseQueries
-      : [entries, summary, suggestions];
+      : [entries, suggestions];
     const queries = opensApprovals
       ? [submitted, approved, ...expenseQueries]
       : personalOrExpenseQueries;
@@ -137,22 +142,35 @@ export const Route = createFileRoute(
     if (hasCachedPages && mode === "background") {
       return;
     }
+    // The page itself says what could not be read.
+    const onError = (error: unknown) => {
+      getAnalytics().captureError(error, {
+        fingerprintKey: "workspaces.workspaceId.timesheets.loader:failure",
+        scope: {
+          type: "request",
+          method: "GET",
+          routeTemplate: "/_protected/workspaces/$workspaceId/timesheets",
+        },
+      });
+    };
     const loadExpenses = async (grant: BillingReadGrant) =>
       await Promise.all([
-        ensureRouteQueryData(
+        prefetchRouteQuery(
           queryClient,
           draftMatterExpensesOptions({ grant, workspaceId }),
+          onError,
         ),
-        ensureRouteQueryData(
+        prefetchRouteQuery(
           queryClient,
           approvedMatterExpensesOptions({ grant, workspaceId }),
+          onError,
         ),
       ]);
     const load = async () => {
       if (opensApprovals) {
         await Promise.all([
-          ensureRouteQueryData(queryClient, submitted),
-          ensureRouteQueryData(queryClient, approved),
+          prefetchRouteQuery(queryClient, submitted, onError),
+          prefetchRouteQuery(queryClient, approved, onError),
           expensesGrant === null ? undefined : loadExpenses(expensesGrant),
         ]);
         return;
@@ -162,9 +180,8 @@ export const Route = createFileRoute(
         return;
       }
       await Promise.all([
-        ensureRouteInfiniteQueryData(queryClient, entries),
-        ensureRouteQueryData(queryClient, summary),
-        ensureRouteQueryData(queryClient, suggestions),
+        prefetchRouteQuery(queryClient, entries, onError),
+        prefetchRouteQuery(queryClient, suggestions, onError),
       ]);
     };
     const loading = load();
