@@ -484,4 +484,77 @@ describe("positioned lines", () => {
       ),
     ).toBe(true);
   });
+
+  test("a full line listing cited points runs on into the next label", () => {
+    const full = (above: string, line: string) => ({
+      previous: at(above),
+      line: at(line, 72, 300),
+      indented: false,
+      rightEdge: RIGHT_EDGE,
+    });
+    expect(
+      opensBlockParagraph(
+        full(
+          "povolil provozování sázkových her vymezených v § 2 písm. e), i), l),",
+          "m) a n) a loterií a jiných podobných her",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      opensBlockParagraph(
+        full("podle § 2 písm. a), c) a", "g) přestupkového zákona"),
+      ),
+    ).toBe(false);
+  });
+
+  test("a list point closing on a cited label still ends its point", () => {
+    expect(
+      opensBlockParagraph({
+        previous: at("a) podle § 2 písm. b),", 72, 200),
+        line: at("c) pro elektronickou aukci,", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+    // A one-line point that fills the measure still ends at the next label.
+    expect(
+      opensBlockParagraph({
+        previous: at("a) podle § 2 písm. b),"),
+        line: at("c) pro elektronickou aukci,", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+    // In a hanging list a point's wrapped last line sits right of the
+    // markers; a label back at the marker margin opens the next point.
+    expect(
+      opensBlockParagraph({
+        previous: at(
+          "kdy zadavatel postupuje podle ustanovení uvedených v § 2 písm. b),",
+          90,
+        ),
+        line: at("c) pro elektronickou aukci,", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+    // A list goes on in its own kind of label: a number after a cited letter
+    // opens a point.
+    expect(
+      opensBlockParagraph({
+        previous: at("podle § 2 písm. b),"),
+        line: at("2) další bod", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+    expect(
+      opensBlockParagraph({
+        previous: at("je-li to vzhledem k jejich povaze vhodné, a"),
+        line: at("f) informace týkající se použitého nástroje", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+  });
 });

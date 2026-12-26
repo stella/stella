@@ -477,6 +477,22 @@ describe("ÚOHS JSON-LD", () => {
         "č. j. ÚOHS-S0595/2016/VS-37308/2017/830/ESk ze dne 20. 12. 2017 podalo statutární město Karlovy Vary,",
       );
     });
+
+    test("a sentence listing cited points runs on past a line-initial label", async () => {
+      const body = bodyOf(await read("cz-uohs-2018-R0003.pdf"));
+      // The printed line ends "písm. e), i), l)," and the next opens "m) a n)":
+      // one sentence citing points of § 2, not a point of its own.
+      expect(
+        body.filter(({ plainText }) =>
+          plainText.startsWith("m) a n) a loterií"),
+        ),
+      ).toEqual([]);
+      expect(
+        body.some(({ plainText }) =>
+          plainText.includes("v § 2 písm. e), i), l), m) a n) a loterií"),
+        ),
+      ).toBe(true);
+    });
   });
 
   test("keeps a raised reference immediately after its claim inside a line", async () => {
