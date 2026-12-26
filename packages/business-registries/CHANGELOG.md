@@ -1,5 +1,16 @@
 # @stll/business-registries
 
+## 0.19.0
+
+### Minor Changes
+
+- [#12426](https://github.com/stella/stella/pull/12426) [`feda794`](https://github.com/stella/stella/commit/feda794b57f7dc6b53a9c9fe2d01d754e00b1167) Thanks [@emmanuelboniface](https://github.com/emmanuelboniface)! - Add BODACC registration-change notices to the French company lookup.
+
+### Patch Changes
+
+- Updated dependencies [[`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f), [`8ec8b7f`](https://github.com/stella/stella/commit/8ec8b7f690746ec373417b7343ab5b60201afcbc)]:
+  - @stll/agent-input@0.8.0
+
 ## 0.18.0
 
 ### Minor Changes

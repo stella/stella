@@ -1,47 +1,38 @@
 import type { ReactNode } from "react";
 
 import { FileTextIcon } from "@stll/ui/icons";
+import { LIST_ITEM_ROW_CLASS, ListItemMedia } from "@stll/ui/list-shell";
 import { cn } from "@stll/ui/utils";
-
-/** The list of style sets. */
-export const StyleSetList = ({ children }: { children: ReactNode }) => (
-  <ul className="divide-y" data-slot="style-set-list">
-    {children}
-  </ul>
-);
 
 /** A style set's row: its document tile, name, the line under it and its
  *  actions. */
 export const StyleSetRow = ({
   description,
   name,
-  placeholder = false,
   trailing,
   trailingLine = "shared",
 }: {
   description: ReactNode;
   name: ReactNode;
-  /** A row standing in for one that loads: hidden from assistive tech. */
-  placeholder?: boolean | undefined;
   trailing: ReactNode;
   /** Where a phone puts the actions: beside the words, or on a line of their
    *  own under them. */
   trailingLine?: "own" | "shared" | undefined;
 }) => (
   <li
-    aria-hidden={placeholder || undefined}
     className={cn(
-      "flex items-center gap-3 px-6 py-4",
+      LIST_ITEM_ROW_CLASS,
       trailingLine === "own" && "max-sm:flex-wrap",
     )}
   >
-    <div className="bg-muted hidden size-10 shrink-0 items-center justify-center rounded-lg sm:flex">
-      <FileTextIcon className="text-muted-foreground size-5" />
-    </div>
+    <ListItemMedia>
+      <FileTextIcon />
+    </ListItemMedia>
     <div
       className={cn(
         "flex min-w-0 flex-1 flex-col",
-        trailingLine === "own" && "max-sm:basis-full",
+        // The line beside the 32px tile and the row's 12px gap.
+        trailingLine === "own" && "max-sm:basis-[calc(100%-2.75rem)]",
       )}
     >
       {name}

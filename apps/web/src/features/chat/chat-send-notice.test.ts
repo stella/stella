@@ -33,6 +33,11 @@ const FAILURES = [
   { name: "failed for an unknown reason", error: new TypeError("Failed") },
 ];
 
+const NOT_ENABLED = toAPIError({
+  status: 403,
+  value: { code: "action_not_enabled", message: "private detail" },
+});
+
 describe("the notice of a message that was not sent", () => {
   const noticeOf = (
     options: Omit<Parameters<typeof notifyChatNotSent>[0], "refusalAction">,
@@ -54,6 +59,20 @@ describe("the notice of a message that was not sent", () => {
       const unsent = noticeOf({ error, undelivered: "not_sent" });
       expect(unsent?.title).toBe(unconfirmed?.title);
       expect(unsent?.description).not.toBe(mayHaveArrived);
+    });
+  }
+
+  for (const { error, name } of [
+    ...FAILURES,
+    { name: "refused because the action is not enabled", error: NOT_ENABLED },
+  ]) {
+    test(`leads back to the chat of one ${name}`, () => {
+      const openChat = () => undefined;
+      const notice = noticeOf({ error, openChat, undelivered: "not_sent" });
+      expect(notice?.action).toEqual({
+        label: getTranslator()("inspector.openChat"),
+        onClick: openChat,
+      });
     });
   }
 });

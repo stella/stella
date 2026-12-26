@@ -5,6 +5,7 @@ import * as React from "react";
 import { Toast } from "@base-ui/react/toast";
 import type { ToastManagerAddOptions, ToastObject } from "@base-ui/react/toast";
 
+import { useLayoutSyncEffect } from "../effects/effects";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -12,6 +13,18 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "../icons";
+import {
+  NOTICE_ROOM_VAR,
+  NOTICE_STACK_CLASS_NAME,
+  noticeRoom,
+  noticeStackRef,
+  readDialogOpen,
+  readScreenHeight,
+  readServerDialogOpen,
+  readServerScreenHeight,
+  subscribeDialogOpen,
+  subscribeScreenHeight,
+} from "../lib/notice-room";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { TOAST_MOTION } from "../lib/overlay-motion-toast";
 import { SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME } from "../lib/safe-area";
@@ -259,14 +272,66 @@ const ToastProvider = ({
   </Toast.Provider>
 );
 
+const TOP_POSITION = {
+  "top-left": "top-left",
+  "top-center": "top-center",
+  "top-right": "top-right",
+  "bottom-left": "top-left",
+  "bottom-center": "top-center",
+  "bottom-right": "top-right",
+} as const satisfies Record<ToastPosition, ToastPosition>;
+
+const shownToasts = (
+  toasts: readonly Pick<
+    ToastObject<ToastData>,
+    "height" | "limited" | "transitionStatus"
+  >[],
+) =>
+  toasts.filter(
+    ({ limited, transitionStatus }) =>
+      limited !== true && transitionStatus !== "ending",
+  );
+
 const Toasts = ({
   closeLabel,
-  position,
+  position: restingPosition,
 }: {
   closeLabel: string;
   position: ToastPosition;
 }) => {
   const { toasts } = Toast.useToastManager<ToastData>();
+  const besideDialog = React.useSyncExternalStore(
+    subscribeDialogOpen,
+    readDialogOpen,
+    readServerDialogOpen,
+  );
+  const position = besideDialog
+    ? TOP_POSITION[restingPosition]
+    : restingPosition;
+  const screen = React.useSyncExternalStore(
+    subscribeScreenHeight,
+    readScreenHeight,
+    readServerScreenHeight,
+  );
+  const shown = shownToasts(toasts);
+  const room =
+    besideDialog && shown.length > 0
+      ? noticeRoom({
+          count: shown.length,
+          height: shown.reduce((sum, { height }) => sum + (height ?? 0), 0),
+          screen,
+        })
+      : undefined;
+  useLayoutSyncEffect(() => {
+    if (room === undefined) {
+      return undefined;
+    }
+    const { style } = document.documentElement;
+    style.setProperty(NOTICE_ROOM_VAR, room);
+    return () => {
+      style.removeProperty(NOTICE_ROOM_VAR);
+    };
+  }, [room]);
   const isTop = position.startsWith("top");
   const windowFocused = React.useSyncExternalStore(
     subscribeWindowFocus,
@@ -283,7 +348,12 @@ const Toasts = ({
           // glass, and above dialogs (z-[85]) so a toast raised by a dialog's
           // own action stays readable; still below actively-open context
           // menus (z-[100]). See @stll/ui/overlay-layer for the ladder.
-          "fixed z-[90] mx-auto flex max-w-90 [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
+          "fixed z-[90] mx-auto flex max-w-90 [--toast-inset:--spacing(4)]",
+          besideDialog
+            ? NOTICE_STACK_CLASS_NAME
+            : "sm:[--toast-inset:--spacing(8)]",
+          // Empty, or with its last notice leaving, the stack holds no room.
+          besideDialog && room === undefined && "pointer-events-none",
           SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME,
           // Vertical positioning, clear of the status bar and home indicator
           "data-[position*=top]:top-[calc(var(--toast-inset)+var(--safe-area-top))]",
@@ -292,6 +362,7 @@ const Toasts = ({
         data-position={position}
         data-slot="toast-viewport"
         data-window-blurred={windowFocused ? undefined : ""}
+        ref={noticeStackRef}
       >
         {toasts.map((toastItem) => (
           <Toast.Root
@@ -318,6 +389,10 @@ const Toasts = ({
               "data-[position*=bottom]:transform-[translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--toast-peek))-(var(--toast-shrink)*var(--toast-calc-height))))_scale(var(--toast-scale))]",
               // Limited state
               "data-limited:opacity-0",
+              // The stack's own box catches the pointer between two notices,
+              // and only what is shown may make it scroll.
+              besideDialog &&
+                "overflow-clip after:hidden focus-visible:-outline-offset-2 data-limited:transform-none!",
               // Expanded state
               "data-expanded:h-(--toast-height)",
               "data-position:data-expanded:transform-[translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-calc-offset-y))]",
@@ -346,7 +421,13 @@ const Toasts = ({
 
                 <ScrollArea
                   axis="vertical"
-                  className="h-auto min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]]:max-h-[60dvh]"
+                  className={cn(
+                    "h-auto min-w-0 flex-1",
+                    // A long notice scrolls sooner, so the dialog keeps room.
+                    besideDialog
+                      ? "[&_[data-slot=scroll-area-viewport]]:max-h-[20dvh]"
+                      : "[&_[data-slot=scroll-area-viewport]]:max-h-[60dvh]",
+                  )}
                 >
                   <div className="flex min-w-0 flex-col gap-0.5 select-text">
                     <Toast.Title

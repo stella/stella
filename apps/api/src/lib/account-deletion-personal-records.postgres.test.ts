@@ -14,6 +14,7 @@ import {
 import { rootDb } from "@/api/db/root";
 import {
   billingDraftUserSettings,
+  chatRunOnUserChoices,
   citationStyleUserChoices,
   feedbackReports,
   legalReaderAnnotations,
@@ -142,6 +143,11 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
           userId: targetUserId,
           preference: "Personal billing preference",
         });
+        await tx.insert(chatRunOnUserChoices).values({
+          organizationId,
+          userId: targetUserId,
+          lastRunOn: { kind: "cloud" },
+        });
         await tx.insert(citationStyleUserChoices).values({
           organizationId,
           userId: targetUserId,
@@ -263,6 +269,10 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
             .select({ userId: billingDraftUserSettings.userId })
             .from(billingDraftUserSettings)
             .where(eq(billingDraftUserSettings.userId, targetUserId)),
+          chatRunOn: await tx
+            .select({ lastRunOn: chatRunOnUserChoices.lastRunOn })
+            .from(chatRunOnUserChoices)
+            .where(eq(chatRunOnUserChoices.userId, targetUserId)),
           citationStyles: await tx
             .select({ style: citationStyleUserChoices.style })
             .from(citationStyleUserChoices)
@@ -273,6 +283,7 @@ describe.skipIf(!enabled)("account deletion personal records", () => {
         notes: [{ id: sharedNoteId, visibility: "shared" }],
         narratives: [],
         billingSettings: [],
+        chatRunOn: [],
         citationStyles: [],
       });
       expect(

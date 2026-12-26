@@ -292,6 +292,9 @@ export const WORKSPACE_STORAGE_REFERENCE_DISPOSITION = {
   // agent_skill_original_cleanup_requests whatever removed the row.
   "agent_skill_resources.original_s3_key": "cleanup-request",
   "buffer_object_cleanup_intents.object_key": "recovery-tombstone",
+  // Only says where a chat's file was saved: the chat keeps its file when the
+  // matter goes, and the matter's document has bytes of its own.
+  "chat_file_documents.user_file_id": "user-file-alias",
   // Names a `user_files` row, whose own key is cleaned up; the step's row
   // cascades when that row goes.
   "chat_local_run_step_contents.user_file_id": "user-file-alias",

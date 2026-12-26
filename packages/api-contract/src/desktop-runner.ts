@@ -772,6 +772,14 @@ const harnessReportSchema = v.variant("state", [
 export type DesktopRunnerHarnessReport = v.InferOutput<
   typeof harnessReportSchema
 >;
+/** The model a ready harness runs when none is named: the marked one, else its first. */
+export const defaultModelOf = <
+  TModel extends { isDefault?: boolean | undefined },
+>(
+  models: readonly TModel[],
+): TModel | undefined =>
+  models.find(({ isDefault }) => isDefault === true) ?? models.at(0);
+
 /** One harness report, for a consumer reading back reports it stored. */
 export const desktopRunnerHarnessReportSchema = harnessReportSchema;
 

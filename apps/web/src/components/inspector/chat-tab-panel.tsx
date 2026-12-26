@@ -23,7 +23,6 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/react/shallow";
 
@@ -153,6 +152,7 @@ import {
   useSuggestedSkills,
 } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
+import { holdQueryRead } from "@/lib/react-query";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
@@ -317,7 +317,7 @@ const LoadedChatTabPanel = ({
     threadRef,
     stored: { type: "items", items: data },
     queryKey: threadQueryOptions.queryKey,
-    opensNewChats: true,
+    holdRead: (client) => holdQueryRead(threadQueryOptions, client),
   });
   const { getRunTarget } = composerModels;
   const sendGate = useChatSendGate(composerModels);
@@ -411,12 +411,11 @@ const LoadedChatTabPanel = ({
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
       try {
-        if (!(await sendGate.ensureAvailable())) {
-          return CHAT_SEND_KEPT;
-        }
-        // A model or Run on choice may still be landing; the send waits so
-        // it never runs on the previous one. A failure was already toasted.
-        if (Result.isError(await composerModels.awaitPendingSelection())) {
+        // A model or Run on choice may still be landing; the gate waits so
+        // the send never runs on the previous one. A failure was already
+        // toasted.
+        const runTarget = await sendGate.ensureAvailable();
+        if (runTarget === null) {
           return CHAT_SEND_KEPT;
         }
 
@@ -427,7 +426,9 @@ const LoadedChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value, destination);
+        return await sendMessage(message.value, destination, {
+          body: { runTarget },
+        });
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -700,10 +701,8 @@ const LoadedChatTabPanel = ({
       }
       // `/new` with a message starts a new thread's turn.
       composerModels.openDesktopForSend(CHAT_SEND_INTENT.start);
-      if (!(await sendGate.ensureAvailable())) {
-        return CHAT_SEND_KEPT;
-      }
-      if (Result.isError(await composerModels.awaitPendingSelection())) {
+      const runTarget = await sendGate.ensureAvailable();
+      if (runTarget === null) {
         return CHAT_SEND_KEPT;
       }
       const newThreadId = createChatThreadId();
@@ -719,14 +718,14 @@ const LoadedChatTabPanel = ({
         activeOrganizationId,
         context: {
           ...chatThreadContext,
-          // The new thread starts where this chat's turns run, as the chat
-          // page's `/new` does.
-          getRunTarget: composerModels.getRunTarget,
           getSendMode: () => getChatSendMode(newThreadRef),
         },
         files,
         html: newThreadMessage,
         queryClient,
+        // The new thread starts where this chat's turns run, as the chat
+        // page's `/new` does.
+        runTarget,
         threadRef: newThreadRef,
       });
       if (handoff.isErr()) {
@@ -832,7 +831,8 @@ const LoadedChatTabPanel = ({
                             CHAT_MEMBER_SEND_ACTION.send,
                           );
                           composerModels.openDesktopForSend(destination.intent);
-                          if (!(await sendGate.ensureAvailable())) {
+                          const runTarget = await sendGate.ensureAvailable();
+                          if (runTarget === null) {
                             return CHAT_SEND_KEPT;
                           }
                           const message = await buildChatRequestMessage(draft);
@@ -843,7 +843,9 @@ const LoadedChatTabPanel = ({
                             );
                             return CHAT_SEND_KEPT;
                           }
-                          return await sendMessage(message.value, destination);
+                          return await sendMessage(message.value, destination, {
+                            body: { runTarget },
+                          });
                         }),
                         "chat-tab-panel.submit",
                       );

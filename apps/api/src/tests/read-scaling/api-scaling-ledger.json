@@ -3018,6 +3018,12 @@
       }
     },
     {
+      "id": "POST /v1/chat/threads/:threadId/files/:fileId/document",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/chat/threads/:threadId/fork",
       "reason": {
         "type": "awaits-write-harness"
@@ -4043,6 +4049,12 @@
     },
     {
       "id": "POST /v1/organization-settings/local-runs/network",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/my-chat-run-on",
       "reason": {
         "type": "awaits-write-harness"
       }

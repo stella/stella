@@ -7,6 +7,7 @@ import { IntlProvider } from "use-intl";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
+import { ChatComposerDockPending } from "@/components/chat/chat-composer-dock.pending";
 import { ChatMatterPickerPending } from "@/components/chat/chat-matter-picker.pending";
 import { PromptBarPending } from "@/components/chat/docked-composer";
 import { FormattingProvider } from "@/i18n/formatting-context";
@@ -45,7 +46,7 @@ describe("chat composer dock", () => {
   });
 
   const dockFor = (
-    runTarget: ChatRunTarget,
+    runTarget: ChatRunTarget | null,
     state: "loading" | "ready" = "ready",
   ) =>
     renderToStaticMarkup(
@@ -63,12 +64,15 @@ describe("chat composer dock", () => {
                 selectedModel: null,
                 selectedReasoningEffort: null,
                 selectModel: () => undefined,
-                runTarget: {
-                  type: "choice",
-                  selected: runTarget,
-                  select: () => undefined,
-                  startedInCloud: null,
-                },
+                runTarget:
+                  runTarget === null
+                    ? { type: "unread", select: () => undefined }
+                    : {
+                        type: "choice",
+                        selected: runTarget,
+                        select: () => undefined,
+                        startedInCloud: null,
+                      },
               }}
               status="pending"
               threadRef={{
@@ -96,6 +100,25 @@ describe("chat composer dock", () => {
     ).not.toContain("lucide-globe");
   });
 
+  test("the web search switch holds its room unseen until the chat's place is read", () => {
+    const HIDDEN_GLOBE =
+      /class="[^"]*\binvisible\b[^"]*"(?:(?!<\/span>).)*lucide-globe/u;
+    const skeleton = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlProvider locale="en" messages={en} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <ChatComposerDockPending leadingContext={null} />
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+    expect(skeleton).toMatch(HIDDEN_GLOBE);
+    expect(dockFor(null, "loading")).toMatch(HIDDEN_GLOBE);
+    const inCloud = dockFor({ kind: "cloud", approvals: "ask" });
+    expect(inCloud).toContain("lucide-globe");
+    expect(inCloud).not.toMatch(HIDDEN_GLOBE);
+  });
+
   const AUTO_LABEL = `>${en.chat.modelSelector.autoLabel}<`;
   const PENDING_CHIP = 'data-composer-chip="pending"';
   const CODEX = {
@@ -107,7 +130,7 @@ describe("chat composer dock", () => {
   } as const satisfies ChatRunTarget;
 
   test("a model chip whose stored choice is not read yet holds a bar, never Auto", () => {
-    const pending = dockFor({ kind: "cloud", approvals: "ask" }, "loading");
+    const pending = dockFor(null, "loading");
     expect(pending).toContain(PENDING_CHIP);
     expect(pending).not.toContain(AUTO_LABEL);
     // Once read, a chat on stella with no model chosen says Auto.

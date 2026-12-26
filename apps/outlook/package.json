@@ -35,7 +35,7 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@stll/typescript-config": "workspace:*",
     "@tailwindcss/cli": "4.3.5",
     "@types/office-js": "^1.0.618",

@@ -19,7 +19,7 @@ import {
 } from "@stll/ui/dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { FileInput } from "@stll/ui/file-input";
-import { CogIcon, PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
+import { PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -31,7 +31,6 @@ import {
 import { OrganizationLetterheadRow } from "@/components/letterhead/organization-letterhead-row";
 import {
   StyleSetDefaultBadge,
-  StyleSetList,
   StyleSetRow,
 } from "@/components/letterhead/style-set-list.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -44,7 +43,10 @@ import { isDocxFile } from "@/lib/consts";
 import { APIError } from "@/lib/errors/api";
 import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
-import { StyleSetSection } from "@/routes/knowledge/-member/styles.pending";
+import {
+  StyleSetsBody,
+  StyleSetSection,
+} from "@/routes/knowledge/-member/styles.pending";
 
 type NamedItem = { id: string; name: string };
 type Removal = NamedItem & { type: "letterhead" | "design" };
@@ -208,38 +210,24 @@ export const DocumentDesignLibrary = ({
         )
       }
     >
-      <StyleSetList>
-        <StyleSetRow
-          description={
-            <TruncatedText className="text-muted-foreground text-xs">
-              {t("styleSets.stellaDescription")}
-            </TruncatedText>
-          }
-          name={
-            <TruncatedText className="text-sm font-medium">
-              {t("styleSets.stellaStyle")}
-            </TruncatedText>
-          }
-          trailing={
-            <div className="flex items-center gap-2">
-              <StyleSetDefaultBadge>
-                {t("styleSets.compose.defaultStyle")}
-              </StyleSetDefaultBadge>
-              {styleActions && (
-                <Button
-                  aria-label={t("styleSets.editor.createFromStella")}
-                  onClick={styleActions.onCreate}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <CogIcon />
-                </Button>
-              )}
-            </div>
-          }
-        />
-        {children}
-      </StyleSetList>
+      <StyleSetRow
+        description={
+          <TruncatedText className="text-muted-foreground text-xs">
+            {t("styleSets.stellaDescription")}
+          </TruncatedText>
+        }
+        name={
+          <TruncatedText className="text-sm font-medium">
+            {t("styleSets.stellaStyle")}
+          </TruncatedText>
+        }
+        trailing={
+          <StyleSetDefaultBadge>
+            {t("styleSets.compose.defaultStyle")}
+          </StyleSetDefaultBadge>
+        }
+      />
+      {children}
     </StyleSetSection>
   );
   // The organization's letterhead has a read of its own, so it stays in reach
@@ -263,23 +251,21 @@ export const DocumentDesignLibrary = ({
         )
       }
     >
-      <StyleSetList>
-        {(catalog.canManage || catalog.configured) && (
-          <OrganizationLetterheadRow />
-        )}
-        {catalog.letterheads.map(({ id, name }) => (
-          <StyleSetRow
-            key={id}
-            name={
-              <TruncatedText className="text-sm font-medium">
-                {name}
-              </TruncatedText>
-            }
-            description={null}
-            trailing={removeButton({ type: "letterhead", id, name })}
-          />
-        ))}
-      </StyleSetList>
+      {(catalog.canManage || catalog.configured) && (
+        <OrganizationLetterheadRow />
+      )}
+      {catalog.letterheads.map(({ id, name }) => (
+        <StyleSetRow
+          key={id}
+          name={
+            <TruncatedText className="text-sm font-medium">
+              {name}
+            </TruncatedText>
+          }
+          description={null}
+          trailing={removeButton({ type: "letterhead", id, name })}
+        />
+      ))}
     </StyleSetSection>
   );
   const uploadDialog = catalog.canManage && adding && (
@@ -319,30 +305,23 @@ export const DocumentDesignLibrary = ({
   );
   if (catalog.failed || catalog.pending) {
     return (
-      <>
-        <div className="p-6">
-          {catalog.roleFailed ? (
-            <QueryViewFeedback view={catalog.roleView} />
-          ) : (
-            <QueryViewFeedback view={catalog.view} />
-          )}
-        </div>
+      <StyleSetsBody>
+        {catalog.roleFailed ? (
+          <QueryViewFeedback view={catalog.roleView} />
+        ) : (
+          <QueryViewFeedback view={catalog.view} />
+        )}
         {styleSets}
         {letterheads}
         {uploadDialog}
         {removeDialog}
-      </>
+      </StyleSetsBody>
     );
   }
   return (
-    <>
-      <StyleSetSection title={t("styleSets.compose.saved")}>
-        {catalog.designs.length === 0 && (
-          <p className="text-muted-foreground px-6 pt-2 text-sm">
-            {t("styleSets.compose.empty")}
-          </p>
-        )}
-        <StyleSetList>
+    <StyleSetsBody>
+      {catalog.designs.length > 0 && (
+        <StyleSetSection title={t("styleSets.compose.saved")}>
           {catalog.designs.map((design) => (
             <StyleSetRow
               key={design.id}
@@ -375,12 +354,12 @@ export const DocumentDesignLibrary = ({
               }
             />
           ))}
-        </StyleSetList>
-      </StyleSetSection>
+        </StyleSetSection>
+      )}
       {styleSets}
       {letterheads}
       {uploadDialog}
       {removeDialog}
-    </>
+    </StyleSetsBody>
   );
 };

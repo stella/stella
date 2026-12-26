@@ -1975,8 +1975,12 @@
     "./run-state-mark": ["RunStateMark"],
     "./scroll-area": ["ScrollArea", "ScrollAreaContent", "ScrollBar"],
     "./scroll-edge-fade": [
+      "SCROLL_BLOCK_FADE_CLASS",
       "SCROLL_EDGE_FADE_CLASS",
+      "fadeScrollBlock",
       "fadeScrollEdges",
+      "inTransition",
+      "writeScrollBlockFade",
       "writeScrollEdgeFade"
     ],
     "./scroll-to-top": ["ScrollToTop"],
@@ -2746,6 +2750,7 @@
       "xs"
     ],
     "Toggle.variant": ["ghost", "muted", "outline"],
+    "ToggleGroup.appearance": ["strip", "tray"],
     "ToggleGroup.size": [
       "chip",
       "default",

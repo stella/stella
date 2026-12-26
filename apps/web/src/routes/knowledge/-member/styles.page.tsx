@@ -19,6 +19,8 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
+import type { EntityAction } from "@stll/ui/entity-actions";
 import { FileInput } from "@stll/ui/file-input";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
@@ -188,6 +190,50 @@ const MemberStyleSetsPage = () => {
     return "done";
   };
 
+  const styleSetActions = (styleSet: StyleSetItem): EntityAction[] => [
+    ...(canUpdate
+      ? [
+          {
+            icon: <CogIcon />,
+            label: t("common.edit"),
+            onClick: () =>
+              setEditorTarget({ type: "saved", styleSetId: styleSet.id }),
+          },
+          {
+            icon: <PencilIcon />,
+            label: t("common.rename"),
+            onClick: () => setRenameTarget(styleSet),
+          },
+          {
+            disabled: busy,
+            icon: <RefreshCwIcon />,
+            label: t("styleSets.replace"),
+            onClick: () =>
+              openFilePicker({
+                accept: ".docx",
+                onPick: ([file]) => handleReplace(styleSet, file),
+              }),
+          },
+        ]
+      : []),
+    {
+      icon: <DownloadIcon />,
+      label: t("common.download"),
+      onClick: downloadHandler(styleSet),
+    },
+    ...(canDelete
+      ? [
+          {
+            icon: <Trash2Icon />,
+            label: t("common.delete"),
+            onClick: () => setDeleteTarget(styleSet),
+            separatorBefore: true,
+            variant: "destructive" as const,
+          },
+        ]
+      : []),
+  ];
+
   if (isError) {
     return <PageMessage>{t("styleSets.loadFailed")}</PageMessage>;
   }
@@ -196,10 +242,7 @@ const MemberStyleSetsPage = () => {
   }
 
   return (
-    <StyleSetsShell
-      description={t("styleSets.compose.description")}
-      title={t("styleSets.compose.library")}
-    >
+    <StyleSetsShell>
       <ScrollArea axis="vertical" className="min-h-0 flex-1">
         <DocumentDesignLibrary
           key={organizationId}
@@ -214,83 +257,23 @@ const MemberStyleSetsPage = () => {
           }
         >
           {data.items.map((styleSet) => (
-            <StyleSetRow
-              description={
-                <RowDescription
-                  text={format.dateTime(new Date(styleSet.updatedAt), {
-                    dateStyle: "medium",
-                  })}
-                />
-              }
+            <EntityActions
+              actions={styleSetActions(styleSet)}
               key={styleSet.id}
-              name={<RowName text={styleSet.name} />}
-              trailing={
-                <div className="flex items-center gap-1">
-                  <Button
-                    aria-label={t("common.download")}
-                    onClick={downloadHandler(styleSet)}
-                    size="icon-xs"
-                    variant="ghost"
-                  >
-                    <DownloadIcon />
-                  </Button>
-                  {canUpdate && (
-                    <>
-                      <Button
-                        aria-label={t("common.edit")}
-                        onClick={() =>
-                          setEditorTarget({
-                            type: "saved",
-                            styleSetId: styleSet.id,
-                          })
-                        }
-                        size="icon-xs"
-                        variant="ghost"
-                      >
-                        <CogIcon />
-                      </Button>
-                      <Button
-                        aria-label={t("common.rename")}
-                        onClick={() => setRenameTarget(styleSet)}
-                        size="icon-xs"
-                        variant="ghost"
-                      >
-                        <PencilIcon />
-                      </Button>
-                      <Button
-                        aria-label={t("styleSets.replace")}
-                        disabled={busy}
-                        disabledReason={t(
-                          pendingAction === "deleting"
-                            ? "common.deleting"
-                            : "common.uploading",
-                        )}
-                        onClick={() =>
-                          openFilePicker({
-                            accept: ".docx",
-                            onPick: ([file]) => handleReplace(styleSet, file),
-                          })
-                        }
-                        size="icon-xs"
-                        variant="ghost"
-                      >
-                        <RefreshCwIcon />
-                      </Button>
-                    </>
-                  )}
-                  {canDelete && (
-                    <Button
-                      aria-label={t("common.delete")}
-                      onClick={() => setDeleteTarget(styleSet)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <Trash2Icon />
-                    </Button>
-                  )}
-                </div>
-              }
-            />
+              label={t("common.actions")}
+            >
+              <StyleSetRow
+                description={
+                  <RowDescription
+                    text={format.dateTime(new Date(styleSet.updatedAt), {
+                      dateStyle: "medium",
+                    })}
+                  />
+                }
+                name={<RowName text={styleSet.name} />}
+                trailing={<EntityActionsButton size="sm" />}
+              />
+            </EntityActions>
           ))}
         </DocumentDesignLibrary>
       </ScrollArea>

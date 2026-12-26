@@ -99,6 +99,30 @@ const withQueryReadObserver = async <TData>(
   }
 };
 
+/**
+ * Keeps a read its page shows in the cache, and under way, until released,
+ * also when the page shows another one meanwhile: a read nobody observes is
+ * cancelled. It starts no read of its own.
+ */
+export const holdQueryRead = <
+  TQueryFnData,
+  TError = Error,
+  TData = TQueryFnData,
+  TQueryKey extends QueryKey = QueryKey,
+>(
+  options: QueryExecuteOptions<
+    TQueryFnData,
+    TError,
+    TData,
+    TQueryFnData,
+    TQueryKey
+  >,
+  queryClient: QueryClient,
+): (() => void) =>
+  new QueryObserver(queryClient, { ...options, enabled: false }).subscribe(
+    () => undefined,
+  );
+
 const formatQueryKey = (queryKey: QueryKey): string => {
   try {
     return JSON.stringify(queryKey);

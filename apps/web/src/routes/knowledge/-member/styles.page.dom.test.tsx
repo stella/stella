@@ -125,7 +125,12 @@ const mountPage = async () => {
 
 const openDelete = async () => {
   await screen.findByText(STYLE.name);
-  fireEvent.click(screen.getByRole("button", { name: messages.common.delete }));
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.delete }),
+  );
   const dialog = within(await screen.findByRole("alertdialog"));
   fireEvent.change(dialog.getByRole("textbox"), {
     target: { value: STYLE.name },

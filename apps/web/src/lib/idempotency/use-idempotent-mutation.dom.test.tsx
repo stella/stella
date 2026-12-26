@@ -202,7 +202,7 @@ test("mutation state observers see original submitted variables through pending 
     () => ({
       create: useIdempotentMutation({
         mutationKey: ["observed-create"],
-        mutationFn: async (_variables: typeof variables) =>
+        mutationFn: async (_variables: typeof variables, _request) =>
           await response.promise,
       }),
       states: useObservedMutationState({
@@ -356,7 +356,7 @@ test.each([
         useIdempotentMutation({
           mutationKey: ["create-task"],
           idempotencyScope: matter,
-          mutationFn: async (name: string) => {
+          mutationFn: async (name: string, _request) => {
             events.push(`send ${name} in ${matter}`);
             return name;
           },
@@ -408,7 +408,7 @@ test.each([true, false])(
       ({ matter }: { matter: string }) =>
         useIdempotentMutation({
           idempotencyScope: matter,
-          mutationFn: async (name: string) => {
+          mutationFn: async (name: string, _request) => {
             started.resolve(undefined);
             await release.promise;
             if (!succeeds) {

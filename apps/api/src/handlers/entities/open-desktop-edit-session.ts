@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, not, sql } from "drizzle-orm";
+import { eq, not, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -11,7 +11,6 @@ import {
   bufferObjectCleanupIntents,
   desktopEditSessions,
   entityVersions,
-  folioCollabRooms,
 } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -21,7 +20,10 @@ import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { lockDesktopEditSession } from "@/api/lib/db/aggregate-lock";
+import {
+  lockDesktopEditSession,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
 import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import {
@@ -37,15 +39,19 @@ import {
   hashDesktopEditSessionToken,
 } from "@/api/lib/desktop-edit-sessions";
 import { readHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { SHARED_EDIT_REFUSAL_MESSAGES } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import {
-  lockDesktopEditTarget,
   presignDesktopEditDownloadFromFileId,
   presignDesktopEditFileDownload,
   readCurrentDesktopEditTarget,
   readVersionDesktopEditTarget,
 } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS } from "@/api/lib/folio-collab-room-contract";
+import {
+  decideFolioCollabRoomsOnReplace,
+  lockDocumentFolioCollabRooms,
+  readSavedFolioCollabRooms,
+} from "@/api/lib/folio-collab-rooms";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
@@ -196,31 +202,56 @@ const expireStaleOwnDesktopEditSessions = async ({
   );
 };
 
-const hasActiveFolioCollabRoom = async ({
-  entityId,
-  propertyId,
-  tx,
-  workspaceId,
-}: {
+type EditTarget = {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   propertyId: SafeId<"property">;
-  tx: Transaction;
-  workspaceId: SafeId<"workspace">;
-}) => {
-  const rooms = await tx
-    .select({ id: folioCollabRooms.id })
-    .from(folioCollabRooms)
-    .where(
-      and(
-        eq(folioCollabRooms.entityId, entityId),
-        eq(folioCollabRooms.propertyId, propertyId),
-        eq(folioCollabRooms.workspaceId, workspaceId),
-        sql`${folioCollabRooms.lastActivityAt} > now() - (${FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS} * interval '1 millisecond')`,
-      ),
-    )
-    .limit(1);
+};
 
-  return rooms.at(0) !== undefined;
+/**
+ * Locks what an edit session opens over, in the order of a version writer:
+ * the matter's key, which the new session's row needs anyway, then the edit
+ * locks and the document's rooms.
+ */
+const lockEditTarget = async (
+  tx: Transaction,
+  { organizationId, workspaceId, entityId, propertyId }: EditTarget,
+) => {
+  await withAggregateLock({
+    tx,
+    aggregate: "workspace",
+    id: { id: workspaceId, organizationId },
+    mode: "key share",
+  });
+  return await lockDocumentFolioCollabRooms(tx, {
+    workspaceId,
+    entityId,
+    filePropertyId: propertyId,
+  });
+};
+
+const SHARED_EDIT_REFUSALS = {
+  editing: SHARED_EDIT_REFUSAL_MESSAGES["edit-session-open"],
+  unsaved: SHARED_EDIT_REFUSAL_MESSAGES["unsaved-shared-edit"],
+};
+
+type SharedEditRefusalOptions = Parameters<
+  typeof decideFolioCollabRoomsOnReplace
+>[0];
+
+/** The version a session ends with must not leave a shared edit's text behind. */
+const sharedEditRefusal = (options: SharedEditRefusalOptions) => {
+  const outcome = decideFolioCollabRoomsOnReplace(options);
+  return outcome.type === "replaceable"
+    ? null
+    : ({
+        error: {
+          code: "edit_session_open",
+          message: SHARED_EDIT_REFUSALS[outcome.type],
+          statusCode: 409,
+        },
+      } as const);
 };
 
 type ExistingOpenDesktopEditSession = NonNullable<
@@ -402,6 +433,7 @@ export const openDesktopEditSessionHandler = async function* ({
     organizationId,
   });
   const sessionTokenHash = hashDesktopEditSessionToken(sessionToken);
+  const target = { organizationId, workspaceId, entityId, propertyId };
 
   // Force-takeover: reassign one open session to the current user by
   // updating createdBy + session token. The previous user's next
@@ -412,12 +444,7 @@ export const openDesktopEditSessionHandler = async function* ({
   if (force && onExpiry === "expire") {
     const takenOverSessionId = yield* Result.await(
       safeDb(async (tx) => {
-        await lockDesktopEditTarget({
-          entityId,
-          propertyId,
-          tx,
-          workspaceId,
-        });
+        await lockEditTarget(tx, target);
 
         const takeoverDecisionAt = new Date();
         const existing = await tx
@@ -438,8 +465,8 @@ export const openDesktopEditSessionHandler = async function* ({
           .orderBy(desktopEditSessions.createdAt)
           .limit(1);
 
-        const target = existing.at(0);
-        if (!target) {
+        const takenOver = existing.at(0);
+        if (!takenOver) {
           return null;
         }
 
@@ -455,7 +482,7 @@ export const openDesktopEditSessionHandler = async function* ({
           })
           .where(
             allOf([
-              eq(desktopEditSessions.id, target.id),
+              eq(desktopEditSessions.id, takenOver.id),
               eq(desktopEditSessions.onExpiry, "expire"),
               ...liveDesktopEditSessionPredicates(takeoverDecisionAt),
             ]),
@@ -468,14 +495,14 @@ export const openDesktopEditSessionHandler = async function* ({
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
-          resourceId: target.id,
+          resourceId: takenOver.id,
           changes: {
-            createdBy: { old: target.createdBy, new: userId },
+            createdBy: { old: takenOver.createdBy, new: userId },
           },
           metadata: { reason: "force_takeover" },
         });
 
-        return target.id;
+        return takenOver.id;
       }),
     );
     if (takenOverSessionId !== null) {
@@ -483,10 +510,25 @@ export const openDesktopEditSessionHandler = async function* ({
     }
   }
 
+  const savedRooms = yield* Result.await(
+    readSavedFolioCollabRooms({
+      safeDb,
+      organizationId,
+      workspaceId,
+      entityId,
+    }),
+  );
+
   type RunOpenSessionResult = Result<
     | OpenDesktopEditSessionResponse
     | null
-    | { error: { message: string; statusCode: 400 | 409 } },
+    | {
+        error: {
+          code?: "edit_session_open";
+          message: string;
+          statusCode: 400 | 409;
+        };
+      },
     SafeDbError | HandlerError<409>
   >;
 
@@ -496,12 +538,7 @@ export const openDesktopEditSessionHandler = async function* ({
     allowInsert: boolean;
   }): Promise<RunOpenSessionResult> => {
     const result = await safeDb(async (tx) => {
-      await lockDesktopEditTarget({
-        entityId,
-        propertyId,
-        tx,
-        workspaceId,
-      });
+      const rooms = await lockEditTarget(tx, target);
 
       const now = new Date();
       await expireStaleOwnDesktopEditSessions({
@@ -525,6 +562,19 @@ export const openDesktopEditSessionHandler = async function* ({
       });
 
       if (existingSession) {
+        // While a session is live nobody types in the shared edit. Once it
+        // lapsed they may, and that text is theirs to save first.
+        const refusal =
+          existingSession.tokenExpiresAt > now
+            ? null
+            : sharedEditRefusal({
+                rooms,
+                saved: savedRooms,
+                currentVersionId: existingSession.baseVersionId,
+              });
+        if (refusal !== null) {
+          return { value: refusal };
+        }
         return {
           value: await buildExistingOpenDesktopEditSessionResponse({
             userId,
@@ -568,22 +618,13 @@ export const openDesktopEditSessionHandler = async function* ({
         } as const;
       }
 
-      if (
-        await hasActiveFolioCollabRoom({
-          entityId,
-          propertyId,
-          tx,
-          workspaceId,
-        })
-      ) {
-        return {
-          value: {
-            error: {
-              message: "This document has active browser collaborators.",
-              statusCode: 409 as const,
-            },
-          },
-        } as const;
+      const refusal = sharedEditRefusal({
+        rooms,
+        saved: savedRooms,
+        currentVersionId: currentTarget.baseVersionId,
+      });
+      if (refusal !== null) {
+        return { value: refusal };
       }
 
       const sessionId = createSafeId<"desktopEditSession">();
@@ -722,6 +763,7 @@ export const openDesktopEditSessionHandler = async function* ({
     return Result.err(
       new HandlerError({
         status: result.error.statusCode,
+        code: result.error.code,
         message: result.error.message,
       }),
     );

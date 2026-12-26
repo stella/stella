@@ -3,13 +3,18 @@
 // from the same classes, so the strip in a pending view and the tabs that
 // replace it share one box.
 
+import {
+  STRIP_CHIP_CLASS,
+  STRIP_ITEM_HEIGHT_CLASS,
+  STRIP_WELL_CLASS,
+} from "./strip-look-classes";
+
 /** The strip's layout, for every variant. */
 export const TABS_LIST_BASE_CLASS =
   "text-muted-foreground relative z-0 flex w-fit max-w-full items-center justify-center-safe gap-x-0.5";
 
 /** The `default` strip's well. */
-export const TABS_LIST_DEFAULT_CLASS =
-  "bg-muted text-foreground-label rounded-lg p-0.5";
+export const TABS_LIST_DEFAULT_CLASS = STRIP_WELL_CLASS;
 
 /** One tab's box, type and states, at every size. */
 export const TABS_TAB_CLASS =
@@ -20,13 +25,12 @@ export type TabsSize = "default" | "sm";
 /**
  * A tab's height, padding and type per size. `sm` sits in a toolbar row
  * beside the `xs` buttons and the `sm` search field: its strip, the well
- * around the tabs included, is as tall as the field.
+ * around the tabs included, is as tall as the field at every width.
  */
 export const TABS_TAB_SIZE_CLASS = {
   default: "h-9 px-[calc(--spacing(2.5)-1px)] text-base sm:h-8 sm:text-sm",
-  sm: "h-7 px-[calc(--spacing(2)-1px)] text-sm sm:h-6 sm:text-xs",
+  sm: `${STRIP_ITEM_HEIGHT_CLASS} px-[calc(--spacing(2)-1px)] text-sm sm:text-xs`,
 } as const satisfies Record<TabsSize, string>;
 
 /** The `default` strip's raised chip under the active tab. */
-export const TABS_INDICATOR_DEFAULT_CLASS =
-  "bg-background dark:bg-input -z-1 rounded-md shadow-sm/5";
+export const TABS_INDICATOR_DEFAULT_CLASS = `${STRIP_CHIP_CLASS} -z-1`;

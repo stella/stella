@@ -180,6 +180,7 @@ const recordAuditEvent = asTestRaw<AuditRecorder>(async () => undefined);
 const dependencies = {
   allocateFileObject,
   createFileKey: () => OBJECT_KEY,
+  readSavedFolioCollabRooms: async () => Result.ok([]),
   writeFileVersion: writeFileVersionMock,
   processExtraction: processExtractionMock,
   requestNativeExtractionRun: requestNativeExtractionRunMock,

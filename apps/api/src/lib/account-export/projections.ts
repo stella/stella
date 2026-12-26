@@ -10,6 +10,7 @@ import type {
   chatMessageRevisions,
   chatMessages,
   chatQueuedMessages,
+  chatRunOnUserChoices,
   chatThreads,
   citationStyleUserChoices,
   dictationLearnedFixes,
@@ -93,6 +94,9 @@ type AccountExportProjectionSignatures = {
     organizationId: SafeId<"organization">,
     row: typeof dictationLearnedFixes.$inferSelect,
   ) => Promise<unknown>;
+  chat_run_on_user_choices: (
+    row: typeof chatRunOnUserChoices.$inferSelect,
+  ) => unknown;
   citation_style_user_choices: (
     row: typeof citationStyleUserChoices.$inferSelect,
   ) => unknown;

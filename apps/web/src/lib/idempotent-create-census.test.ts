@@ -80,6 +80,10 @@ const topLevelStatements = (program: Program): Node[] =>
 const importedName = (imported: ModuleExportName) =>
   imported.type === "Literal" ? imported.value : imported.name;
 
+/** A file that sends a create, or sends through one of the submit owners. */
+const REQUEST_SENDS =
+  /\.(?:put|post)\b|use(?:Idempotent(?:Submit|Mutation)|CategoryOps)\b/u;
+
 /** The submit owner's methods, by whether they send or only prepare headers. */
 const SUBMIT_METHODS = {
   send: ["run", "runDated"],
@@ -456,7 +460,7 @@ const createMutationViolations = ({
   };
   const factories = new Map<
     string,
-    "submit" | "mutation" | "intent" | "category"
+    "submit" | "mutation" | "wrapped-mutation" | "intent" | "category"
   >();
   const requestTypes = new Set<string>();
   const capabilityInvokers = new Set<string>();
@@ -538,11 +542,15 @@ const createMutationViolations = ({
         }
       }
       if (
-        (isModule({
+        isModule({
           module,
           owner: "lib/idempotency/use-idempotent-mutation",
         }) &&
-          name === "useIdempotentMutation") ||
+        name === "useIdempotentMutation"
+      ) {
+        factories.set(local, "mutation");
+      }
+      if (
         (isModule({
           module,
           owner: "lib/organization/use-settings-mutation",
@@ -554,7 +562,7 @@ const createMutationViolations = ({
         }) &&
           name === "useCapabilityMutation")
       ) {
-        factories.set(local, "mutation");
+        factories.set(local, "wrapped-mutation");
       }
     }
   }
@@ -643,7 +651,8 @@ const createMutationViolations = ({
     }
     return false;
   };
-  const ownedCallback = (node: PlainFunction): boolean => {
+  type OwnedCallback = "send" | "wrapped-send";
+  const ownedCallback = (node: PlainFunction): OwnedCallback | undefined => {
     const assignment = parents.get(node);
     const object = assignment && parents.get(assignment);
     if (
@@ -651,24 +660,27 @@ const createMutationViolations = ({
       !isKeyValueProperty(assignment, object) ||
       assignment.value !== node
     ) {
-      return false;
+      return undefined;
     }
     const key = identifierKeyName(assignment);
     const call = object && parents.get(object);
     if (key === undefined || call?.type !== "CallExpression") {
-      return false;
+      return undefined;
     }
     if (key === "send") {
-      return ownedSubmitCall(call);
+      return ownedSubmitCall(call) ? "send" : undefined;
     }
     if (call.callee.type !== "Identifier") {
-      return false;
+      return undefined;
     }
     const factory = factories.get(call.callee.name);
-    return (
-      (key === "mutationFn" && factory === "mutation") ||
+    if (key === "mutationFn" && factory === "wrapped-mutation") {
+      return "wrapped-send";
+    }
+    return (key === "mutationFn" && factory === "mutation") ||
       (key === "create" && factory === "category")
-    );
+      ? "send"
+      : undefined;
   };
   const requestType = (type: TSType | undefined): boolean =>
     type?.type === "TSTypeReference" &&
@@ -713,7 +725,7 @@ const createMutationViolations = ({
           return (
             ancestor.params.at(1) === parameter &&
             !isFunctionDeclaration(ancestor) &&
-            ownedCallback(ancestor)
+            ownedCallback(ancestor) !== undefined
           );
         }
       }
@@ -914,6 +926,48 @@ const createMutationViolations = ({
     isTypeSyntax(node, parents.get(node));
   const violations: string[] = [];
   let createCalls = 0;
+  /** Whether the function reads what its second parameter binds. */
+  const readsRequest = (callback: PlainFunction) => {
+    const parameter = callback.params.at(1);
+    const { body } = callback;
+    if (parameter === undefined || !body) {
+      return false;
+    }
+    let reads = false;
+    walk(body, (node) => {
+      const parent = parents.get(node);
+      const isKey =
+        (parent?.type === "MemberExpression" &&
+          parent.property === node &&
+          !parent.computed) ||
+        (parent?.type === "Property" &&
+          parent.key === node &&
+          !parent.shorthand &&
+          !parent.computed);
+      if (
+        node.type === "Identifier" &&
+        !isKey &&
+        parameterBindsName(parameter, node.name, text)
+      ) {
+        reads = true;
+      }
+    });
+    return reads;
+  };
+  // A send that ignores its request keeps a key the server never sees. Not
+  // seen here: a send named by reference, which its type covers, and the
+  // settings and capability wrappers, whose writes store a state.
+  walk(program, (node) => {
+    if (
+      isPlainFunction(node, parents) &&
+      ownedCallback(node) === "send" &&
+      !readsRequest(node)
+    ) {
+      violations.push(
+        `${file}:${locate(node.start).line}: a repeat-safe send ignores its request`,
+      );
+    }
+  });
   walk(program, (node) => {
     if (
       node.type !== "MemberExpression" &&
@@ -1037,7 +1091,7 @@ test(
       if (/\.(?:test|type-test)\./u.test(file)) {
         continue;
       }
-      if (!/\.(?:put|post)\b/u.test(text)) {
+      if (!REQUEST_SENDS.test(text)) {
         continue;
       }
       const result = createMutationViolations({
@@ -1085,6 +1139,43 @@ test("create census rejects unrelated options and includes unnamed component act
       creates: routes,
     }).violations,
   ).toHaveLength(2);
+});
+
+test("create census rejects a repeat-safe send that ignores its request", () => {
+  const sends = (call: string) =>
+    createMutationViolations({
+      file: "component.tsx",
+      text: `
+        import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+        import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+        const submit = useIdempotentSubmit();
+        ${call}
+      `,
+      creates: new Set(),
+    }).violations;
+  for (const ignoring of [
+    'submit.run({ body, operation: "create", send: (values) => api.things.post(values) });',
+    'submit.run({ body, operation: "create", send: () => createThing() });',
+    'submit.run({ body, operation: "create", send: (values, _request) => createThing(values) });',
+    'submit.run({ body, operation: "create", send: (values, request) => createThing({ request: values }) });',
+    'submit.run({ body, operation: "create", send: (values) => invokeCapability("things.create", (request) => createThing(values, request)) });',
+    'submit.runDated({ body, day, operation: "create", send: (values) => createThing(values) });',
+    "useIdempotentMutation({ mutationFn: (values) => createThing(values) });",
+  ]) {
+    expect(sends(ignoring)).toEqual([
+      expect.stringContaining("a repeat-safe send ignores its request"),
+    ]);
+  }
+  for (const forwarding of [
+    'submit.run({ body, operation: "create", send: (values, request) => createThing(values, request) });',
+    'submit.run({ body, operation: "create", send: (values, { headers }) => createThing(values, { headers }) });',
+    'submit.run({ body, operation: "create", send: (values, request) => createThing({ ...values, id: request.headers["Idempotency-Key"] }) });',
+    'submit.run({ body, operation: "create", send: createThing });',
+    "useIdempotentMutation({ mutationFn: (values, request) => createThing(values, request) });",
+    'other.run({ body, operation: "create", send: (values) => createThing(values) });',
+  ]) {
+    expect(sends(forwarding)).toEqual([]);
+  }
 });
 
 test("create census follows a dated submit of the owner and no other", () => {
@@ -1232,8 +1323,11 @@ test.each([
     creates: new Set(["put:things"]),
   });
   expect(result.createCalls).toBe(1);
-  expect(result.violations).toHaveLength(1);
-  expect(result.violations.at(0)).toContain("needs submit-intent headers");
+  expect(
+    result.violations.filter((violation) =>
+      violation.includes("needs submit-intent headers"),
+    ),
+  ).toHaveLength(1);
 });
 
 test("create census resolves contract header constants used as computed keys", () => {

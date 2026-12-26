@@ -9,11 +9,15 @@ import {
   chatCloudRunTarget,
   type ChatHarnessContextUsage,
   chatLocalRunContextSchema,
+  type ChatLocalRunHarness,
   type ChatLocalRunTarget,
   chatLocalRunTargetSchema,
+  type ChatRunPlace,
+  chatRunPlaceOf,
   type ChatRunTarget,
   cloudRunTargetWithinThread,
   isApprovalModeWithin,
+  runsInPlace,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_RUN_MODE,
@@ -21,8 +25,8 @@ import {
 } from "@stll/api-contract/chat-turn-request";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
-  DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,
+  type DesktopRunnerHarnessReport,
 } from "@stll/api-contract/desktop-runner";
 
 /** A thread's two run-target columns, as a row holds them. */
@@ -41,8 +45,9 @@ export const NO_STORED_CHAT_RUN_TARGET = {
 
 /**
  * The thread columns' values for a run target: the local target as the
- * contract's schema shapes it, or stella's own models at a permission level
- * (null for the default one).
+ * contract's schema shapes it, or stella's own models at a permission level.
+ * The level is stored at Ask too, so a chat whose member chose the cloud is
+ * told from one nobody chose a place for (`hasStoredRunTarget`).
  */
 export const storedChatRunTarget = (
   target: ChatRunTarget,
@@ -52,13 +57,14 @@ export const storedChatRunTarget = (
 } =>
   target.kind === "local"
     ? { chatLocalRunTarget: target, chatCloudApprovals: null }
-    : {
-        chatLocalRunTarget: null,
-        chatCloudApprovals:
-          target.approvals === DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE
-            ? null
-            : target.approvals,
-      };
+    : { chatLocalRunTarget: null, chatCloudApprovals: target.approvals };
+
+/** Whether the member chose where the thread runs its turns. */
+export const hasStoredRunTarget = ({
+  chatCloudApprovals,
+  chatLocalRunTarget,
+}: StoredChatRunTarget): boolean =>
+  chatLocalRunTarget !== null || chatCloudApprovals !== null;
 
 const storedCloudApprovalsSchema = v.picklist(DESKTOP_RUNNER_APPROVAL_MODES);
 
@@ -93,6 +99,21 @@ type SendPlacement = {
 
 type ThreadPlacementBasis = "thread" | "cloud-within-thread";
 
+/** Where a turn that names no target of its own takes its place from. */
+const threadPlacementBasis = ({
+  consult,
+  runMode,
+}: SendPlacement): ThreadPlacementBasis =>
+  consult === undefined && runMode !== CHAT_RUN_MODE.agent
+    ? "thread"
+    : "cloud-within-thread";
+
+/**
+ * What a turn's place rests on: its thread, the place its member was shown
+ * when they queued it and the thread has left since, or the send alone.
+ */
+type TurnPlacementBasis = ThreadPlacementBasis | "shown-place" | "named";
+
 const threadPlacementTarget = (
   basis: ThreadPlacementBasis,
   thread: ChatRunTarget,
@@ -100,17 +121,17 @@ const threadPlacementTarget = (
   basis === "thread" ? thread : cloudRunTargetWithinThread(thread);
 
 /**
- * Where `turnRunTarget` placed a turn. Only that rule builds one: a turn the
- * server starts carries it, so none starts at its thread's level without the
- * organization's ceiling, and acceptance under the thread lock can verify it
- * against the thread's current target when the send took its place from the
- * thread.
+ * Where `turnRunTarget` or `queuedTurnRunTarget` placed a turn. Only those
+ * rules build one: a turn the server starts carries it, so none starts at its
+ * thread's level without the organization's ceiling, and acceptance under the
+ * thread lock can verify it against the thread's current target when the send
+ * took its place from the thread.
  */
 class TurnPlacement {
   readonly #target: ChatRunTarget;
-  readonly #basis: ThreadPlacementBasis | null;
+  readonly #basis: TurnPlacementBasis;
 
-  constructor(target: ChatRunTarget, basis: ThreadPlacementBasis | null) {
+  constructor(target: ChatRunTarget, basis: TurnPlacementBasis) {
     this.#target = target;
     this.#basis = basis;
   }
@@ -123,11 +144,19 @@ class TurnPlacement {
    * Whether a turn prepared for this placement still matches a thread now
    * running at `thread`. A turn that named its own target is unaffected; one
    * that took its place from the thread must still land in the same place and
-   * no wider than the thread's current approval level.
+   * no wider than the thread's current approval level. One placed where its
+   * member was shown it, off the thread's place, holds to that level too, and
+   * is placed again once the thread is back there.
    */
   matchesThread(thread: ChatRunTarget): boolean {
-    if (this.#basis === null) {
+    if (this.#basis === "named") {
       return true;
+    }
+    if (this.#basis === "shown-place") {
+      return (
+        !runsInPlace(thread, chatRunPlaceOf(this.#target)) &&
+        isApprovalModeWithin(this.#target.approvals, thread.approvals)
+      );
     }
     const current = threadPlacementTarget(this.#basis, thread);
     if (!isApprovalModeWithin(this.#target.approvals, current.approvals)) {
@@ -150,11 +179,11 @@ export type { TurnPlacement };
 
 /**
  * Where a turn runs: the target its send names, otherwise where its thread
- * runs, so every client that leaves the target out (the phone, a queued
- * message, a script) gets the thread's computer rather than stella's models.
- * A consult names its own participants and a send that asks for the agent
- * sandbox its place, neither of which is the thread's computer: both run on
- * stella's models, never above the thread's level.
+ * runs, so every client that leaves the target out (the phone, a script) gets
+ * the thread's computer rather than stella's models. A consult names its own
+ * participants and a send that asks for the agent sandbox its place, neither of
+ * which is the thread's computer: both run on stella's models, never above the
+ * thread's level.
  *
  * The thread's permission level was picked under the ceiling of its day. A
  * send that names no level cannot lower it, so the turn runs at the most the
@@ -164,7 +193,7 @@ export type { TurnPlacement };
 export const turnRunTarget = async <E>({
   serverStarted,
   readApprovalCeiling,
-  send: { consult, runMode, runTarget },
+  send,
   thread,
 }: {
   /** A turn the server starts itself, placed by this rule before the send. */
@@ -178,13 +207,10 @@ export const turnRunTarget = async <E>({
   if (serverStarted !== undefined) {
     return Result.ok(serverStarted.placement);
   }
-  if (runTarget !== undefined) {
-    return Result.ok(new TurnPlacement(runTarget, null));
+  if (send.runTarget !== undefined) {
+    return Result.ok(new TurnPlacement(send.runTarget, "named"));
   }
-  const basis: ThreadPlacementBasis =
-    consult === undefined && runMode !== CHAT_RUN_MODE.agent
-      ? "thread"
-      : "cloud-within-thread";
+  const basis = threadPlacementBasis(send);
   const runsOn = threadPlacementTarget(basis, thread);
   if (isApprovalModeWithin(runsOn.approvals, CHAT_LOWEST_APPROVAL_CEILING)) {
     return Result.ok(new TurnPlacement(runsOn, basis));
@@ -199,6 +225,92 @@ export const turnRunTarget = async <E>({
         basis,
       ),
   );
+};
+
+/** An agent on the member's computer, for a turn that names only the agent. */
+export type AgentOnComputer =
+  | {
+      type: "found";
+      agent: Omit<ChatLocalRunTarget, "approvals" | "folder">;
+      /** The levels it runs at; null while no computer reports it ready. */
+      approvalModes: readonly DesktopRunnerApprovalMode[] | null;
+    }
+  /** A connected computer reports it, but not ready, and no model is known. */
+  | { type: "not-ready"; report: DesktopRunnerHarnessReport }
+  /** No connected computer reports it, and no model is known. */
+  | { type: "not-reported" };
+
+type QueuedTurnPlace =
+  | { type: "placed"; placement: TurnPlacement }
+  | Exclude<AgentOnComputer, { type: "found" }>
+  /** The agent runs at no level the thread allows. */
+  | { type: "no-level" };
+
+/**
+ * Where a queued message runs once its turn comes. One that names a target,
+ * and one shown the place its thread still runs in, is placed as a send now
+ * (`turnRunTarget`): with the thread's settings of now, not those of when it
+ * was queued. A thread that moved since leaves the message where its member
+ * was shown it, at a level the agent there runs at: Ask at most, and never
+ * above the thread's. Otherwise it says why that place takes no turn.
+ */
+export const queuedTurnRunTarget = async <E>({
+  readAgentOnComputer,
+  readApprovalCeiling,
+  send,
+  shownPlace,
+  thread,
+}: {
+  readAgentOnComputer: (
+    harness: ChatLocalRunHarness,
+  ) => Promise<Result<AgentOnComputer, E>>;
+  readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
+  send: SendPlacement;
+  /** Where the client showed that the message goes, if it said so. */
+  shownPlace: ChatRunPlace | undefined;
+  /** The thread's stored target. */
+  thread: ChatRunTarget;
+}): Promise<Result<QueuedTurnPlace, E>> => {
+  if (
+    shownPlace === undefined ||
+    send.runTarget !== undefined ||
+    threadPlacementBasis(send) !== "thread" ||
+    runsInPlace(thread, shownPlace)
+  ) {
+    return (await turnRunTarget({ readApprovalCeiling, send, thread })).map(
+      (placement) => ({ type: "placed", placement }),
+    );
+  }
+  // Every organization allows this level, so no ceiling is read for it.
+  const most = approvalModeWithin({
+    mode: CHAT_LOWEST_APPROVAL_CEILING,
+    ceiling: thread.approvals,
+  });
+  if (shownPlace.kind === "cloud") {
+    return Result.ok({
+      type: "placed",
+      placement: new TurnPlacement(chatCloudRunTarget(most), "shown-place"),
+    });
+  }
+  return (await readAgentOnComputer(shownPlace.harness)).map((found) => {
+    if (found.type !== "found") {
+      return found;
+    }
+    const { agent, approvalModes } = found;
+    const approvals =
+      approvalModes === null
+        ? most
+        : DESKTOP_RUNNER_APPROVAL_MODES.findLast(
+            (mode) =>
+              approvalModes.includes(mode) && isApprovalModeWithin(mode, most),
+          );
+    return approvals === undefined
+      ? { type: "no-level" }
+      : {
+          type: "placed",
+          placement: new TurnPlacement({ ...agent, approvals }, "shown-place"),
+        };
+  });
 };
 
 /**

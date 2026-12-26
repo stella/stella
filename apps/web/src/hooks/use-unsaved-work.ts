@@ -33,6 +33,7 @@ type UnsavedWorkSurface =
   | "ai-provider-settings"
   | "chat-draft"
   | "chat-message-edit"
+  | "contact-field"
   | "contact-notes"
   | "contact-person-details"
   | "docx-edit-session"
@@ -68,6 +69,7 @@ const HOLDS_TYPED_TEXT = {
   "ai-provider-settings": true,
   "chat-draft": true,
   "chat-message-edit": true,
+  "contact-field": true,
   "contact-notes": true,
   "contact-person-details": true,
   "docx-edit-session": true,

@@ -873,6 +873,16 @@
     --safe-area-inline-start: env(safe-area-inset-right, 0px);
     --safe-area-inline-end: env(safe-area-inset-left, 0px);
   }
+  /* What a dialog's title and buttons need of a low screen, the gutter
+   * included; its buttons stand in one row from `sm` up. */
+  :root {
+    --stella-dialog-floor: 11rem;
+  }
+  @media (width >= 40rem) {
+    :root {
+      --stella-dialog-floor: 9.5rem;
+    }
+  }
   /* An iPhone browser tab: Safari's toolbar already sits over the home
    * indicator, yet the inset is still reported, so padding by it leaves an
    * empty band above the toolbar. A home-screen app (`standalone`) and wider
@@ -1052,18 +1062,6 @@
 
 .dark[data-sky="dusk"] {
   --auth-gradient-end: #2a2148;
-}
-
-/* A category's tile takes its hue from the category (`--cat-hue`, set inline);
- * the lightness and chroma are fixed per colour scheme. */
-@utility category-tile {
-  background-color: oklch(0.94 0.045 var(--cat-hue));
-  color: oklch(0.45 0.13 var(--cat-hue));
-
-  @variant dark {
-    background-color: oklch(0.32 0.05 var(--cat-hue));
-    color: oklch(0.85 0.11 var(--cat-hue));
-  }
 }
 
 /* A row of equal round items (faces, avatars, "+N") that overlap, each cut

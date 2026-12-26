@@ -1,8 +1,8 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { normalizeCountry } from "@stll/agent-input/country";
@@ -11,9 +11,13 @@ import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
+import type { EntityAction } from "@stll/ui/entity-actions";
+import { BanknoteIcon, PlusIcon, Trash2Icon } from "@stll/ui/icons";
+import { List, ListEmpty, ListGroupCount } from "@stll/ui/list";
 import { stellaToast } from "@stll/ui/toast";
 
-import { MatterRef } from "@/components/matter-ref";
+import { CappedItems } from "@/components/capped-items";
 import { usePendingTextLabel } from "@/components/pending-text";
 import { RouteDocumentTitle } from "@/components/route-document-title";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
@@ -28,6 +32,7 @@ import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import { ContactCommunicationEditor } from "@/routes/_protected.contacts/-components/contact-communication-editor";
 import { ContactCustomFieldsEditor } from "@/routes/_protected.contacts/-components/contact-custom-fields-editor";
+import { ContactMatterRow } from "@/routes/_protected.contacts/-components/contact-matter-row";
 import { ContactNotesEditor } from "@/routes/_protected.contacts/-components/contact-notes-editor";
 import { ContactOwnersEditor } from "@/routes/_protected.contacts/-components/contact-owners-editor";
 import { ContactPersonDetailsEditor } from "@/routes/_protected.contacts/-components/contact-person-details-editor";
@@ -36,23 +41,24 @@ import {
   DetailSection,
 } from "@/routes/_protected.contacts/-components/detail-section.pending";
 import { EditableRow } from "@/routes/_protected.contacts/-components/editable-row";
+import { HourlyRateRows } from "@/routes/_protected.contacts/-components/hourly-rate-rows";
 import { InfoRow } from "@/routes/_protected.contacts/-components/info-row";
-import { PartyMatterRow } from "@/routes/_protected.contacts/-components/party-matter-row";
-import type { ContactData } from "@/routes/_protected.contacts/-components/types";
+import type {
+  ContactData,
+  PartyMatter,
+} from "@/routes/_protected.contacts/-components/types";
+import { useContactRecord } from "@/routes/_protected.contacts/-components/use-contact-record";
+import type { ContactRecord } from "@/routes/_protected.contacts/-components/use-contact-record";
 import { VatPayerSelect } from "@/routes/_protected.contacts/-components/vat-payer-select";
 
 import {
   CONTACT_IDENTITY_FIELDS,
   CONTACT_TYPE_LABEL_KEYS,
-  CONTACT_WIDE_SECTION_CLASS,
   ContactDetailHeader,
-  contactDetailSections,
   ContactDetailShell,
-  DELETE_CONTACT_BUTTON,
   NEW_MATTER_BUTTON,
   NewMatterButtonContent,
 } from "./-contact-detail.pending";
-import type { ContactDetailSection } from "./-contact-detail.pending";
 
 const CONTACT_ROUTE_ID = "/_protected/contacts/$contactId";
 
@@ -70,22 +76,90 @@ const RateManagementDialog = lazy(async () => {
 const routeApi = getRouteApi(CONTACT_ROUTE_ID);
 const protectedRouteApi = getRouteApi("/_protected");
 
-const IdentitySection = ({ contact }: { contact: ContactData }) => {
+const PLAUSIBLE_ICO = /^\d{8}$/u;
+
+/** The Czech company number the ARES register can be asked for, or `null`. */
+const aresCompanyId = (contact: ContactData): string | null => {
+  const country = normalizeCountry(contact.billingAddress?.country);
+  const ico = (contact.registrationNumber ?? "").replaceAll(/[\s-]/gu, "");
+  return contact.type === "organization" &&
+    country.ok &&
+    country.value.alpha2 === "CZ" &&
+    PLAUSIBLE_ICO.test(ico)
+    ? ico
+    : null;
+};
+
+type RecordSectionProps = {
+  contact: ContactData;
+  stands: ContactRecord["stands"];
+};
+
+/** Who the contact is on paper: the names and the register numbers. */
+const IdentitySection = ({ contact, stands }: RecordSectionProps) => {
   const t = useTranslations();
   // The row labels are the pending view's, named the way it names them.
   const label = usePendingTextLabel();
+  const companyId = aresCompanyId(contact);
   return (
-    <DetailSection title={t(CONTACT_TYPE_LABEL_KEYS[contact.type])}>
+    <DetailSection
+      action={
+        companyId === null ? undefined : (
+          <Button
+            render={
+              <Link
+                to="/knowledge/company-formats/$registry/$companyId"
+                params={{ registry: "ares", companyId }}
+                search={{ contact: contact.id }}
+              />
+            }
+            size="sm"
+            variant="ghost"
+          >
+            {t("contacts.create.aresTitle")}
+          </Button>
+        )
+      }
+      title={t("common.details")}
+    >
       <DetailRows>
-        {CONTACT_IDENTITY_FIELDS[contact.type].map(({ field, labelKey }) => (
+        {CONTACT_IDENTITY_FIELDS[contact.type].map(
+          ({ field, labelKey }) =>
+            stands(field) && (
+              <EditableRow
+                contact={contact}
+                field={field}
+                key={field}
+                label={label(labelKey)}
+                value={contact[field]}
+              />
+            ),
+        )}
+        {stands("registrationNumber") && (
           <EditableRow
             contact={contact}
-            field={field}
-            key={field}
-            label={label(labelKey)}
-            value={contact[field]}
+            field="registrationNumber"
+            label={t("contacts.fields.registrationNumber")}
+            value={contact.registrationNumber}
           />
-        ))}
+        )}
+        {stands("taxId") && (
+          <EditableRow
+            contact={contact}
+            field="taxId"
+            label={t("common.taxId")}
+            value={contact.taxId}
+          />
+        )}
+        {stands("vatId") && (
+          <EditableRow
+            contact={contact}
+            field="vatId"
+            label={t("common.vatId")}
+            value={contact.vatId}
+          />
+        )}
+        {stands("vatPayer") && <VatPayerSelect contact={contact} />}
       </DetailRows>
     </DetailSection>
   );
@@ -97,11 +171,17 @@ const BillingAddress = ({
   address: NonNullable<ContactData["billingAddress"]>;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
+  // Stored as it was written or imported; shown by its name in the reader's
+  // language wherever it names one country.
+  const country = normalizeCountry(address.country);
+  const alpha2 = country.ok ? country.value.alpha2 : null;
+  const countryName =
+    alpha2 === null
+      ? address.country
+      : format.displayName(alpha2, { type: "region" });
   return (
-    <div className="min-w-0 rounded-md border p-2">
-      <p className="text-muted-foreground mb-1 text-xs font-medium">
-        {t("contacts.fields.billingAddress")}
-      </p>
+    <DetailRows>
       {address.line1 && (
         <InfoRow
           label={t("contacts.fields.billingAddressLine1")}
@@ -132,98 +212,23 @@ const BillingAddress = ({
           value={address.state}
         />
       )}
-      {address.country && (
-        <InfoRow label={t("common.country")} value={address.country} />
+      {countryName && (
+        <InfoRow label={t("common.country")} value={countryName} />
       )}
-    </div>
+    </DetailRows>
   );
 };
 
-const PLAUSIBLE_ICO = /^\d{8}$/u;
-
-const BillingSection = ({ contact }: { contact: ContactData }) => {
+const BillingSection = ({ contact, stands }: RecordSectionProps) => {
   const t = useTranslations();
-  const canReadBilling = usePermissions({ billing: ["read"] });
-  const billingCountry = normalizeCountry(contact.billingAddress?.country);
-  const ico = (contact.registrationNumber ?? "").replaceAll(/[\s-]/gu, "");
-  const hasCzechRegistration =
-    contact.type === "organization" &&
-    billingCountry.ok &&
-    billingCountry.value.alpha2 === "CZ" &&
-    PLAUSIBLE_ICO.test(ico);
   return (
     <DetailSection title={t("contacts.billing.title")}>
-      <DetailRows>
-        <EditableRow
-          contact={contact}
-          field="registrationNumber"
-          label={t("contacts.fields.registrationNumber")}
-          value={contact.registrationNumber}
-        />
-        {hasCzechRegistration ? (
-          <Button
-            className="self-start"
-            render={
-              <Link
-                to="/knowledge/company-formats/$registry/$companyId"
-                params={{ registry: "ares", companyId: ico }}
-              />
-            }
-            size="sm"
-            variant="outline"
-          >
-            {t("contacts.create.aresTitle")}
-          </Button>
-        ) : null}
-        <EditableRow
-          contact={contact}
-          field="taxId"
-          label={t("common.taxId")}
-          value={contact.taxId}
-        />
-        <EditableRow
-          contact={contact}
-          field="vatId"
-          label={t("common.vatId")}
-          value={contact.vatId}
-        />
-        <VatPayerSelect contact={contact} />
-        {canReadBilling && (
-          <EditableRow
-            // A draft is typed in one currency's units; a currency change
-            // remounts the row; its commit guard discards the old draft.
-            key={`default-hourly-rate-${contact.currency ?? "none"}`}
-            contact={contact}
-            field="defaultHourlyRate"
-            label={t("contacts.fields.defaultHourlyRate")}
-          />
-        )}
-        {canReadBilling && (
-          <EditableRow
-            contact={contact}
-            field="currency"
-            label={t("common.currency")}
-            value={contact.currency}
-          />
-        )}
-        <EditableRow
-          contact={contact}
-          field="paymentTermDays"
-          label={t("contacts.fields.paymentTermDays")}
-          value={
-            contact.paymentTermDays !== null
-              ? String(contact.paymentTermDays)
-              : null
-          }
-        />
+      <div className="space-y-3">
         {contact.billingAddress && (
           <BillingAddress address={contact.billingAddress} />
         )}
         {contact.bankAccounts?.map((account, i) => (
-          <div
-            className="min-w-0 rounded-md border p-2"
-            key={account.iban ?? account.accountNumber ?? i}
-          >
+          <DetailRows key={account.iban ?? account.accountNumber ?? i}>
             {account.bankName && (
               <InfoRow
                 label={t("contacts.fields.bankAccountBankName")}
@@ -248,107 +253,145 @@ const BillingSection = ({ contact }: { contact: ContactData }) => {
                 value={account.accountNumber}
               />
             )}
-          </div>
+          </DetailRows>
         ))}
-      </DetailRows>
+        <DetailRows>
+          {(stands("defaultHourlyRate") || stands("currency")) && (
+            <HourlyRateRows contact={contact} stands={stands} />
+          )}
+          {stands("paymentTermDays") && (
+            <EditableRow
+              contact={contact}
+              field="paymentTermDays"
+              label={t("contacts.fields.paymentTermDays")}
+              value={
+                contact.paymentTermDays !== null
+                  ? String(contact.paymentTermDays)
+                  : null
+              }
+            />
+          )}
+        </DetailRows>
+      </div>
     </DetailSection>
   );
+};
+
+/** How many of a contact's matters stand on the page before the rest is
+ *  asked for. */
+const MATTERS_SHOWN = 8;
+
+type ContactMatter = PartyMatter & { isClient: boolean };
+
+const asClientMatter = (
+  matter: ContactData["clientMatters"][number],
+): ContactMatter => ({
+  ...matter,
+  isClient: true,
+  roles: [],
+});
+
+/** The contact's matters, each once: the ones it is the client on, then the
+ *  ones it is a party to. */
+const contactMatters = ({
+  clientMatters,
+  partyMatters,
+}: ContactData): ContactMatter[] => {
+  const matters = new Map(
+    clientMatters.map((matter) => [matter.id, asClientMatter(matter)]),
+  );
+  for (const matter of partyMatters) {
+    // Client and party on one matter is one row that says both.
+    matters.set(matter.id, { ...matter, isClient: matters.has(matter.id) });
+  }
+  return [...matters.values()];
 };
 
 const MattersSection = ({ contact }: { contact: ContactData }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const activeClientMatters = contact.clientMatters;
+  const matters = contactMatters(contact);
   return (
     <DetailSection
-      className={CONTACT_WIDE_SECTION_CLASS}
-      title={t("contacts.mattersAsClient")}
+      surface="bare"
+      title={
+        <>
+          {t("common.matters")}
+          {matters.length > 0 && (
+            <ListGroupCount count={format.number(matters.length)} />
+          )}
+        </>
+      }
     >
-      {activeClientMatters.length > 0 ? (
-        <ul className="space-y-2">
-          {activeClientMatters.map((matter) => (
-            <li
-              className="hover:bg-muted flex items-center gap-2 rounded-md px-3 py-2"
-              key={matter.id}
-            >
-              <MatterRef
-                className="flex-1 text-sm font-medium"
-                matter={matter}
-              />
-              <span className="text-muted-foreground text-xs">
-                {t("common.createdAt", {
-                  date: format.dateTime(new Date(matter.createdAt).getTime()),
-                })}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-muted-foreground text-sm">
-          {t("contacts.noMattersAsClient")}
+      <List>
+        <CappedItems items={matters} limit={MATTERS_SHOWN} placement="list">
+          {(matter) => <ContactMatterRow key={matter.id} matter={matter} />}
+        </CappedItems>
+        {matters.length === 0 && (
+          <ListEmpty>{t("contacts.noActiveMatters")}</ListEmpty>
+        )}
+      </List>
+      {contact.partyCount > contact.partyMatters.length && (
+        <p className="text-muted-foreground px-1 text-xs">
+          {t("contacts.alsoPartyIn", {
+            count: contact.partyCount - contact.partyMatters.length,
+          })}
         </p>
-      )}
-      {contact.partyCount > 0 && (
-        <div className="mt-3 space-y-2">
-          <p className="text-muted-foreground text-xs">
-            {t("contacts.alsoPartyIn", {
-              count: contact.partyCount,
-            })}
-          </p>
-          <ul className="space-y-2">
-            {contact.partyMatters.map((matter) => (
-              <li key={matter.id}>
-                <PartyMatterRow matter={matter} />
-              </li>
-            ))}
-          </ul>
-        </div>
       )}
     </DetailSection>
   );
 };
 
-/** One of the contact's sections, in the place the shared order gives it. */
-const ContactSection = ({
-  contact,
-  section,
-}: {
-  contact: ContactData;
-  section: ContactDetailSection;
-}) => {
+/** What takes the focus in the record: a value to press, or its field. */
+const RECORD_CONTROLS = "button, input, textarea";
+
+/** The contact on record, with one button for everything still empty. */
+const ContactRecordSections = ({ contact }: { contact: ContactData }) => {
   const t = useTranslations();
-  switch (section) {
-    case "identity":
-      return <IdentitySection contact={contact} />;
-    case "personalDetails":
-      return <ContactPersonDetailsEditor contact={contact} />;
-    case "communication":
-      return (
-        <DetailSection title={t("contacts.communication.title")}>
-          <ContactCommunicationEditor contact={contact} />
-        </DetailSection>
-      );
-    case "billing":
-      return <BillingSection contact={contact} />;
-    case "owners":
-      return <ContactOwnersEditor contact={contact} />;
-    case "customFields":
-      return <ContactCustomFieldsEditor contact={contact} />;
-    case "notes":
-      return (
-        <DetailSection
-          className={CONTACT_WIDE_SECTION_CLASS}
-          title={t("common.notes")}
+  const { addDetails, stands } = useContactRecord(contact);
+  const recordRef = useRef<HTMLDivElement>(null);
+  const controls = () => [
+    ...(recordRef.current?.querySelectorAll<HTMLElement>(RECORD_CONTROLS) ??
+      []),
+  ];
+  // The button leaves once pressed; the first field it brings takes over.
+  const showEmpty = (add: () => void) => {
+    const before = new Set(controls());
+    flushSync(add);
+    controls()
+      .find((control) => !before.has(control))
+      ?.focus();
+  };
+  const showsBilling =
+    stands("billingAddress") ||
+    stands("bankAccounts") ||
+    stands("defaultHourlyRate") ||
+    stands("currency") ||
+    stands("paymentTermDays");
+  return (
+    <div className="contents" ref={recordRef}>
+      <IdentitySection contact={contact} stands={stands} />
+      {stands("personalDetails") && (
+        <ContactPersonDetailsEditor contact={contact} />
+      )}
+      {stands("owners") && <ContactOwnersEditor contact={contact} />}
+      {showsBilling && <BillingSection contact={contact} stands={stands} />}
+      {stands("customFields") && (
+        <ContactCustomFieldsEditor contact={contact} />
+      )}
+      {addDetails && (
+        <Button
+          className="self-start"
+          onClick={() => showEmpty(addDetails)}
+          size="sm"
+          variant="ghost"
         >
-          <ContactNotesEditor contact={contact} />
-        </DetailSection>
-      );
-    case "matters":
-      return <MattersSection contact={contact} />;
-    default:
-      section satisfies never;
-      return panic(`Unhandled contact section: ${String(section)}`);
-  }
+          <PlusIcon />
+          {t("contacts.addDetails")}
+        </Button>
+      )}
+    </div>
+  );
 };
 
 /** /contacts/$contactId: one contact, edited in place. */
@@ -412,6 +455,24 @@ export function ContactDetailPage() {
     setIsDeleteOpen(true);
   };
 
+  const menuActions: EntityAction[] = [];
+  if (canManageRateCard) {
+    menuActions.push({
+      icon: <BanknoteIcon />,
+      label: t("billing.rates.rateCard"),
+      onClick: () => setRateCardOpen(true),
+    });
+  }
+  if (canDeleteContact) {
+    menuActions.push({
+      icon: <Trash2Icon />,
+      label: t("contacts.deleteContact"),
+      onClick: handleDeleteOpen,
+      separatorBefore: menuActions.length > 0,
+      variant: "destructive",
+    });
+  }
+
   return (
     <>
       <RouteDocumentTitle
@@ -420,73 +481,70 @@ export function ContactDetailPage() {
       />
       <ContactDetailShell
         header={
-          <ContactDetailHeader
-            actions={
-              <>
-                {canCreateInvoice && contact.clientMatters.length > 0 && (
-                  <Button
-                    size="sm"
-                    onClick={() => setInvoiceComposerOpen(true)}
-                  >
-                    {t("billing.clientComposer.title")}
-                  </Button>
-                )}
-                {canManageRateCard && (
-                  <Button
-                    onClick={() => setRateCardOpen(true)}
-                    size="sm"
-                    variant="outline"
-                  >
-                    {t("billing.rates.rateCard")}
-                  </Button>
-                )}
-                {canCreateMatter && (
-                  <Button
-                    onClick={(event) =>
-                      openCreateMatter({
-                        opener: event.currentTarget,
-                        client: {
-                          id: contact.id,
-                          displayName: contact.displayName,
-                          type: contact.type,
-                        },
-                      })
+          <EntityActions actions={menuActions} label={t("common.actions")}>
+            <ContactDetailHeader
+              actions={
+                <>
+                  <EntityActionsButton
+                    disabledReason={
+                      deleteContact.isPending ? t("common.deleting") : undefined
                     }
-                    size={NEW_MATTER_BUTTON.size}
-                    variant={NEW_MATTER_BUTTON.variant}
-                  >
-                    <NewMatterButtonContent label={t("common.newMatter")} />
-                  </Button>
-                )}
-                {canDeleteContact && (
-                  <Button
-                    disabled={deleteContact.isPending}
-                    disabledReason={t("common.deleting")}
-                    onClick={handleDeleteOpen}
-                    size={DELETE_CONTACT_BUTTON.size}
-                    variant={DELETE_CONTACT_BUTTON.variant}
-                  >
-                    {t("contacts.deleteContact")}
-                  </Button>
-                )}
-              </>
-            }
-            badge={t(CONTACT_TYPE_LABEL_KEYS[contact.type])}
-            icon={
-              <ContactMark
-                className="size-7"
-                name={contact.displayName}
-                type={contact.type}
-              />
-            }
-            name={<BidiText>{contact.displayName}</BidiText>}
-          />
+                    size="sm"
+                  />
+                  {canCreateInvoice && contact.clientMatters.length > 0 && (
+                    <Button
+                      onClick={() => setInvoiceComposerOpen(true)}
+                      size="sm"
+                      variant="outline"
+                    >
+                      {t("billing.clientComposer.title")}
+                    </Button>
+                  )}
+                  {canCreateMatter && (
+                    <Button
+                      onClick={(event) =>
+                        openCreateMatter({
+                          opener: event.currentTarget,
+                          client: {
+                            id: contact.id,
+                            displayName: contact.displayName,
+                            type: contact.type,
+                          },
+                        })
+                      }
+                      size={NEW_MATTER_BUTTON.size}
+                      variant={NEW_MATTER_BUTTON.variant}
+                    >
+                      <NewMatterButtonContent label={t("common.newMatter")} />
+                    </Button>
+                  )}
+                </>
+              }
+              icon={
+                <ContactMark
+                  className="size-10 shrink-0"
+                  name={contact.displayName}
+                  type={contact.type}
+                />
+              }
+              kind={t(CONTACT_TYPE_LABEL_KEYS[contact.type])}
+              name={<BidiText>{contact.displayName}</BidiText>}
+            />
+          </EntityActions>
         }
-      >
-        {contactDetailSections(contact.type).map((section) => (
-          <ContactSection contact={contact} key={section} section={section} />
-        ))}
-      </ContactDetailShell>
+        record={
+          <>
+            <ContactCommunicationEditor contact={contact} />
+            <ContactRecordSections contact={contact} />
+          </>
+        }
+        work={
+          <>
+            <MattersSection contact={contact} />
+            <ContactNotesEditor contact={contact} />
+          </>
+        }
+      />
 
       {prefillAccess.type === "granted" && invoiceComposerOpen && (
         <Suspense fallback={null}>

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, TransactionRollbackError } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -51,6 +51,11 @@ let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
 beforeAll(async () => {
   fixture = await getRlsFixture();
 });
+// The sweep reads every receipt, and the tests name their request keys.
+beforeEach(async () => {
+  await fixture.testDb.delete(receipts);
+});
+
 afterAll(releaseRlsFixture);
 
 test("state-specific retention drains bounded mixed expiry batches and leaves the replay window intact", async () => {
@@ -373,6 +378,43 @@ test("a handler either completes its receipt or skips it", async () => {
     contacts: [],
   });
 });
+
+test.each([
+  { by: "the route", route: 201, answer: { created: true } },
+  { by: "the answer", route: 200, answer: status(201, { created: true }) },
+])(
+  "a handler's own receipt repeats the status set by $by",
+  async ({ by, route, answer }) => {
+    const { testDb, ids } = fixture;
+    const send = async () =>
+      await runWithRequestReceipt({
+        scopedDb: createOrganizationScopedTestDb(testDb, {
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+        }),
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        key: `status set by ${by}`,
+        route: "/created",
+        fingerprint: "a".repeat(64),
+        commit: "handler",
+        responseStatus: () => route,
+        run: async (db, owned) => {
+          await db(async (tx) => (await owned?.complete(tx, answer))?.unwrap());
+          return answer;
+        },
+      });
+    const first: unknown = (await send()).unwrap();
+    expect(first).toEqual(answer);
+    const repeated: unknown = (await send()).unwrap();
+    if (!(repeated instanceof Response)) {
+      return panic("The repeated request must answer from its receipt");
+    }
+    expect(repeated.status).toBe(201);
+    expect(await repeated.json()).toEqual({ created: true });
+    return undefined;
+  },
+);
 
 test("HTTP monetary responses recheck current authority for fresh requests and stored receipts", async () => {
   const { testDb, ids } = fixture;

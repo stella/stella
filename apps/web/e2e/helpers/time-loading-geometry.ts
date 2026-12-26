@@ -134,11 +134,13 @@ const contactSurfaces = (contactId: string): readonly LoadingSurface[] => [
     path: `/contacts/${contactId}`,
     busy: ":is(h1, section) [data-slot=face-label-skeleton]",
     // A field to edit: the loading view may know the name, never a field.
-    loaded: `div:has(> div h1:has-text("${CONTACT_NAME}")) > div > section button`,
+    loaded: `main:has(h1:has-text("${CONTACT_NAME}")) section button`,
     landmarks: {
       heading: "h1",
       firstSection: "section",
-      secondSection: "section ~ section",
+      // The record beside the work: how many matters stand above the notes
+      // only the read says, so the section under them has no fixed place.
+      secondSection: "div:has(> section) + div > section",
     },
   },
   {
