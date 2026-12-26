@@ -602,8 +602,8 @@ const beginTurn = async ({
 
 /**
  * The next turn in the process a completed turn kept for its background
- * terminals: the thread is loaded there with them, so the turn starts on it
- * without resuming. A session that ended meanwhile is resumed from its
+ * work: the thread is loaded there with its terminals and its subagents'
+ * reports, so the turn starts on it without resuming. A session that ended meanwhile is resumed from its
  * rollout like any other.
  */
 const continueTurn = async (
@@ -613,7 +613,11 @@ const continueTurn = async (
 ): Promise<Result<HarnessTurn, HarnessStartError>> => {
   const appServer = CodexProcess.of(live);
   const threadId = appServer?.threadId ?? null;
-  if (appServer === undefined || threadId === null || !appServer.take(live)) {
+  if (
+    appServer === undefined ||
+    threadId === null ||
+    !(await appServer.take(live))
+  ) {
     await live.end();
     return startTurn(options, {
       ...input,

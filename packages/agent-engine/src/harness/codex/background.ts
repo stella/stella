@@ -10,12 +10,22 @@ import {
   keepLiveSession,
   type KeptSession,
 } from "../live-session";
-import type { Detached, HarnessTurnBackground } from "../turn-lifecycle";
+import {
+  type Detached,
+  type HarnessTurnBackground,
+  settlesWithin,
+} from "../turn-lifecycle";
 import type { AppServerClient, AppServerHandlers } from "./app-server-client";
 import {
   BackgroundTerminalsListResponseSchema,
-  ItemCompletedSchema,
-  ItemStartedSchema,
+  CODEX_AGENT_STATES,
+  CODEX_CURRENT_TURN,
+  CODEX_NOTIFICATIONS,
+  CODEX_SPAWN_AGENT_TOOL,
+  CODEX_SPAWNED_ACTIVITY,
+  type CodexItem,
+  CodexItemSchema,
+  type CodexTurnStatus,
   METHOD_NOT_FOUND,
 } from "./protocol";
 
@@ -30,6 +40,16 @@ import {
  * one running keeps the process (`keepLiveSession`) and the chat's next turn
  * starts in it. `thread/backgroundTerminals/clean` ends them before the
  * process closes, whatever process group or session a terminal runs in.
+ *
+ * A subagent works on a thread of its own in the same process, and goes on
+ * when the turn that spawned it completes, so a turn that leaves one at work
+ * keeps the process too. How it ended is queued in the process for the
+ * parent's next turn and starts none; Codex may not save the queue, so the
+ * process then stays, with nothing running, until that turn takes it.
+ *
+ * Nobody reads a turn the parent starts itself between stella's turns (a
+ * setting of the member's can make a subagent's report start one), so it is
+ * interrupted. What a subagent asks for meanwhile is refused.
  */
 
 /** Pages of background terminals read at most; each holds many. */
@@ -94,6 +114,51 @@ const listTerminals = async (
   return Result.ok(items);
 };
 
+/**
+ * How a subagent stands, by its thread's turns: once one `ended`, its report
+ * waits for the parent. Codex adds the reports queued when a response of the
+ * parent's turn is complete (`offered`) to that turn's next request, so the
+ * next response has `read` them. A turn's first request may leave them out.
+ */
+type SubagentStanding = "working" | "ended" | "offered" | "read";
+
+const ItemNotificationSchema = v.object({ item: CodexItemSchema });
+
+type SubagentItem = Extract<
+  CodexItem,
+  { type: "collabAgentToolCall" | "subAgentActivity" }
+>;
+
+/** An interrupted turn leaves no report for the parent. */
+const standingAfter = (
+  method: "turn/started" | "turn/completed",
+  status: CodexTurnStatus,
+): SubagentStanding => {
+  if (method === "turn/started") {
+    return "working";
+  }
+  return status === "interrupted" ? "read" : "ended";
+};
+
+const addressedAgents = (item: SubagentItem): readonly string[] =>
+  item.type === "subAgentActivity"
+    ? [item.agentThreadId]
+    : item.receiverThreadIds;
+
+/** The agents `item` says were started and are at work. */
+const spawnedAgents = (item: SubagentItem): readonly string[] => {
+  if (item.type === "subAgentActivity") {
+    return item.kind === CODEX_SPAWNED_ACTIVITY ? [item.agentThreadId] : [];
+  }
+  return item.tool === CODEX_SPAWN_AGENT_TOOL && item.status === "completed"
+    ? item.receiverThreadIds.filter(
+        (agent) =>
+          CODEX_AGENT_STATES.get(item.agentsStates[agent]?.status ?? "") ===
+          "working",
+      )
+    : [];
+};
+
 const IGNORED: AppServerHandlers = {
   notification: () => undefined,
   request: () => undefined,
@@ -101,12 +166,6 @@ const IGNORED: AppServerHandlers = {
   exit: () => undefined,
 };
 
-/**
- * One app-server process across the turns it hosts. Its messages go to the
- * turn that holds it. Between turns, while it is kept for work a turn left in
- * the background, requests are refused and notifications only count that
- * work down as its commands exit.
- */
 /**
  * What a turn of the process ran at. The model and a set effort carry over
  * to later turns through `turn/start`; the approval mode is fixed with the
@@ -119,6 +178,12 @@ export type CodexProcessSettings = {
   fileScope: string;
 };
 
+/**
+ * One app-server process across the turns it hosts. Its messages go to the
+ * turn that holds it. Between turns, while it is kept for work a turn left in
+ * the background, requests are refused and notifications only keep count of
+ * that work.
+ */
 export class CodexProcess {
   readonly background = new BackgroundTasks();
   /** The thread the process's turns run on, once it is open. */
@@ -136,7 +201,21 @@ export class CodexProcess {
    * them: the inventory when the harness fails to list its terminals.
    */
   private readonly runningCommands = new Set<string>();
+  /** The threads a spawn started, or a later call to an agent addressed. */
+  private readonly subagents = new Set<string>();
+  /** Every thread but the main one that ran a turn or was spawned to. */
+  private readonly standings = new Map<string, SubagentStanding>();
+  /** The main thread's turn has shown some of a response of its model. */
+  private responding = false;
   private kept: KeptSession | null = null;
+  /**
+   * A turn the main thread started itself between turns, being interrupted:
+   * settles once it ended. `null` while none runs.
+   */
+  private ownTurn: {
+    id: string;
+    ended: PromiseWithResolvers<undefined>;
+  } | null = null;
   private readonly gracePeriodMs: number;
   private readonly detached: Detached;
   private readonly reportError: DetachedRejectionSink;
@@ -196,34 +275,72 @@ export class CodexProcess {
 
   /**
    * The next turn takes the process `session` keeps; `false` once that
-   * session is ending or ended.
+   * session is ending or ended. A turn the main thread started itself is let
+   * end first: Codex would add the next turn's prompt to it. One that does
+   * not end within the grace period leaves the process to be ended instead.
    */
-  take(session: HarnessLiveSession): boolean {
+  async take(session: HarnessLiveSession): Promise<boolean> {
+    const ownTurn = this.ownTurn;
+    if (ownTurn !== null) {
+      await settlesWithin(ownTurn.ended.promise, this.gracePeriodMs);
+    }
     const kept = this.kept;
-    if (kept?.session !== session || !kept.take()) {
+    if (this.ownTurn !== null || kept?.session !== session || !kept.take()) {
       return false;
     }
     this.kept = null;
     return true;
   }
 
-  /** Ends every background terminal of the thread. */
+  /** Ends every background terminal of the thread, and every subagent. */
   async stop(client: AppServerClient) {
-    const threadId = this.threadId;
+    const { threadId } = this;
     if (threadId === null) {
       return;
     }
-    // A harness without it (an older release) still ends with its process.
+    await Promise.all([
+      this.cleanTerminals(client, threadId),
+      ...[...this.subagents]
+        .filter((agent) => agent !== threadId)
+        .map(async (agent) => {
+          if (this.standings.get(agent) === "working") {
+            await this.interruptTurn(client, agent);
+          }
+          await this.cleanTerminals(client, agent);
+        }),
+    ]);
+  }
+
+  /** A harness without it (an older release) still ends with its process. */
+  private async cleanTerminals(client: AppServerClient, threadId: string) {
     (
       await client.request("thread/backgroundTerminals/clean", { threadId })
+    ).unwrapOr(undefined);
+  }
+
+  /** One that is refused ran no turn any more, or ends with the process. */
+  private async interruptTurn(client: AppServerClient, threadId: string) {
+    (
+      await client.request("turn/interrupt", {
+        threadId,
+        turnId: CODEX_CURRENT_TURN,
+      })
     ).unwrapOr(undefined);
   }
 
   private async keep(
     client: AppServerClient,
   ): Promise<HarnessLiveSession | null> {
-    const threadId = this.threadId;
-    if (threadId === null || (await this.refresh(client, threadId)) === 0) {
+    const { threadId } = this;
+    if (threadId === null) {
+      return null;
+    }
+    // Between turns from here on, before the first wait: a subagent may ask
+    // for something while the terminals are listed.
+    this.ownTurn = null;
+    this.route(this.betweenTurns(client, threadId));
+    await this.refresh(client, threadId);
+    if (this.background.done) {
       return null;
     }
     const kept = keepLiveSession({
@@ -239,8 +356,21 @@ export class CodexProcess {
     });
     this.kept = kept;
     KEPT.set(kept.session, this);
-    this.route({
-      notification: () => undefined,
+    return kept.session;
+  }
+
+  /** The process's messages between stella's turns. */
+  private betweenTurns(
+    client: AppServerClient,
+    threadId: string,
+  ): AppServerHandlers {
+    return {
+      notification: (method, params) => {
+        if (method === "turn/started" || method === "turn/completed") {
+          this.watchOwnTurn({ client, threadId, method, params });
+        }
+      },
+      // Codex takes the error as a refusal, and the subagent goes on.
       request: (id, method) => {
         client.respondError(
           id,
@@ -250,15 +380,45 @@ export class CodexProcess {
       },
       // A process that breaks the protocol between turns is not kept.
       violation: () => {
-        this.detached(kept.session.end(), "codex-live.violation");
+        const { kept } = this;
+        if (kept !== null) {
+          this.detached(kept.session.end(), "codex-live.violation");
+        }
       },
       exit: () => undefined,
-    });
-    return kept.session;
+    };
+  }
+
+  /** A turn the main thread starts itself between turns is interrupted. */
+  private watchOwnTurn({
+    client,
+    threadId,
+    method,
+    params,
+  }: {
+    client: AppServerClient;
+    threadId: string;
+    method: "turn/started" | "turn/completed";
+    params: unknown;
+  }) {
+    const parsed = v.safeParse(CODEX_NOTIFICATIONS[method], params);
+    if (!parsed.success || parsed.output.threadId !== threadId) {
+      return;
+    }
+    const { id } = parsed.output.turn;
+    if (method === "turn/completed") {
+      if (this.ownTurn?.id === id) {
+        this.ownTurn.ended.resolve(undefined);
+        this.ownTurn = null;
+      }
+      return;
+    }
+    this.ownTurn = { id, ended: Promise.withResolvers<undefined>() };
+    this.detached(this.interruptTurn(client, threadId), "codex-live.interrupt");
   }
 
   /**
-   * How many background terminals run now, read from the harness. A harness
+   * Which background terminals run now, read from the harness. A harness
    * without the list (an older release) keeps none past a turn. One that
    * fails to list them is reported, and the commands its notifications show
    * started and not completed stand in: a failed read is not an empty one,
@@ -276,8 +436,21 @@ export class CodexProcess {
     this.terminals = new Set(
       [...inventory].filter((itemId) => !completed.has(itemId)),
     );
-    this.background.set(this.terminals.size);
-    return this.terminals.size;
+    this.count();
+  }
+
+  /** Count what runs in the background now, and the reports still unread. */
+  private count() {
+    const agents = [...this.subagents].map((agent) =>
+      this.standings.get(agent),
+    );
+    this.background.set(
+      this.terminals.size +
+        agents.filter((standing) => standing === "working").length,
+      agents.filter(
+        (standing) => standing === "ended" || standing === "offered",
+      ).length,
+    );
   }
 
   /** What runs in the background when the harness did not list it. */
@@ -289,35 +462,157 @@ export class CodexProcess {
     return new Set(this.runningCommands);
   }
 
-  /** A background terminal's item completes once its command exits. */
+  /**
+   * Keep count of the background work from the process's notifications,
+   * whichever turn holds it. One that does not have its shape says nothing
+   * here; the turn that holds the process answers for it.
+   */
   private observe(method: string, params: unknown) {
-    if (method === "item/started") {
-      const started = v.safeParse(ItemStartedSchema, params);
-      if (
-        started.success &&
-        started.output.item.type === "commandExecution" &&
-        started.output.item.id !== undefined
-      ) {
-        this.runningCommands.add(started.output.item.id);
+    switch (method) {
+      case "turn/started":
+      case "turn/completed": {
+        const parsed = v.safeParse(CODEX_NOTIFICATIONS[method], params);
+        if (!parsed.success) {
+          return;
+        }
+        if (parsed.output.threadId === this.threadId) {
+          this.withdrawReports();
+        } else {
+          this.standings.set(
+            parsed.output.threadId,
+            standingAfter(method, parsed.output.turn.status),
+          );
+          this.count();
+        }
+        return;
       }
-      return;
+      case "thread/tokenUsage/updated": {
+        const parsed = v.safeParse(CODEX_NOTIFICATIONS[method], params);
+        if (
+          parsed.success &&
+          parsed.output.threadId === this.threadId &&
+          this.responding
+        ) {
+          this.moveReports("ended", "offered");
+        }
+        return;
+      }
+      case "item/started":
+      case "item/completed": {
+        const envelope = v.safeParse(CODEX_NOTIFICATIONS[method], params);
+        if (!envelope.success) {
+          return;
+        }
+        const onMain = envelope.output.threadId === this.threadId;
+        if (onMain && method === "item/started") {
+          this.observeResponse(envelope.output.item.type);
+        }
+        const parsed = v.safeParse(ItemNotificationSchema, params);
+        if (parsed.success) {
+          this.observeItem({
+            phase: method,
+            onMain,
+            item: parsed.output.item,
+          });
+        }
+        return;
+      }
+      default:
     }
-    if (method !== "item/completed") {
-      return;
+  }
+
+  private observeItem({
+    phase,
+    onMain,
+    item,
+  }: {
+    phase: "item/started" | "item/completed";
+    onMain: boolean;
+    item: CodexItem;
+  }) {
+    switch (item.type) {
+      case "commandExecution":
+        if (phase === "item/started") {
+          if (onMain) {
+            this.runningCommands.add(item.id);
+          }
+          return;
+        }
+        this.commandExited(item.id);
+        return;
+      case "collabAgentToolCall":
+      case "subAgentActivity":
+        this.observeSubagents(item);
+        return;
+      default:
     }
-    const parsed = v.safeParse(ItemCompletedSchema, params);
-    const itemId = parsed.success ? parsed.output.item.id : undefined;
-    if (itemId === undefined) {
-      return;
+  }
+
+  /** What a started item of the main thread's turn says of its responses. */
+  private observeResponse(itemType: string) {
+    switch (itemType) {
+      case "userMessage":
+      case "hookPrompt":
+      case "subAgentActivity":
+        // Not the model's own.
+        return;
+      case "contextCompaction":
+        // The request after it may leave the reports out, as a first one may.
+        this.withdrawReports();
+        return;
+      case "agentMessage":
+      case "reasoning":
+        // Only these start a response; a tool's item may trail the last one.
+        this.moveReports("offered", "read");
+        this.responding = true;
+        return;
+      default:
+        this.responding = true;
     }
+  }
+
+  /** A background terminal's item completes once its command exits. */
+  private commandExited(itemId: string) {
     this.runningCommands.delete(itemId);
     this.completedWhileListing?.add(itemId);
     if (!this.terminals.has(itemId)) {
       return;
     }
-    const left = new Set(this.terminals);
-    left.delete(itemId);
-    this.terminals = left;
-    this.background.set(left.size);
+    this.terminals = new Set(
+      [...this.terminals].filter((terminal) => terminal !== itemId),
+    );
+    this.count();
+  }
+
+  /**
+   * The agents a call started or addressed, on whichever thread it ran: a
+   * subagent may start its own. One just spawned works from then on, unless
+   * its turn already said how it stands: its thread's notifications may come
+   * ahead of the spawn's own.
+   */
+  private observeSubagents(item: SubagentItem) {
+    for (const agent of addressedAgents(item)) {
+      this.subagents.add(agent);
+    }
+    for (const agent of spawnedAgents(item)) {
+      if (!this.standings.has(agent)) {
+        this.standings.set(agent, "working");
+      }
+    }
+    this.count();
+  }
+
+  private withdrawReports() {
+    this.responding = false;
+    this.moveReports("offered", "ended");
+  }
+
+  private moveReports(from: SubagentStanding, to: SubagentStanding) {
+    for (const [agent, standing] of this.standings) {
+      if (standing === from) {
+        this.standings.set(agent, to);
+      }
+    }
+    this.count();
   }
 }

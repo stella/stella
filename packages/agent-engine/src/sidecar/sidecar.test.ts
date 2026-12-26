@@ -1424,6 +1424,30 @@ describe("harness holder over its socket", () => {
     expect(methods).not.toContain("thread/resume");
   });
 
+  test("keeps the process of a finished subagent for the chat's next run, which continues in it", async () => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const first = runStart(client, holder, "subagent_activity_outlives_turn");
+    await client.waitFor(is("run.finished", first));
+    await client.waitFor(
+      (
+        message,
+      ): message is Extract<SidecarMessage, { type: "background.tasks" }> =>
+        message.type === "background.tasks" && message.count === 0,
+    );
+    const second = runStart(client, holder, "subagent_activity_outlives_turn", {
+      session: { type: "resume", sessionId: FAKE_THREAD_ID },
+    });
+    expect(await client.waitFor(is("run.finished", second))).toMatchObject({
+      outcome: "completed",
+      harnessSessionId: FAKE_THREAD_ID,
+    });
+    expect(holder.startups()).toHaveLength(1);
+    expect(holder.received().map(({ method }) => method)).not.toContain(
+      "thread/resume",
+    );
+  });
+
   test("a stop after the turn completed keeps nothing running", async () => {
     const holder = await spawnHolder();
     const { client } = await desktop(holder);

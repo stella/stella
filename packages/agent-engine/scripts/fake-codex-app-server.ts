@@ -109,7 +109,10 @@ const ALWAYS_ANSWERED: ReadonlySet<string> = new Set([
   "thread/backgroundTerminals/clean",
   "account/rateLimits/read",
   "skills/list",
+  "turn/interrupt",
 ]);
+
+const InterruptedThreadSchema = v.object({ threadId: v.string() });
 
 /** Unix seconds well after any test runs. */
 export const FAKE_FUTURE_RESET = 1_893_456_000;
@@ -255,7 +258,7 @@ export const FAKE_PRIVATE_TEXT = {
 } as const;
 
 /** The thread and turn the subagent of the subagent scenario works on. */
-const FAKE_SUBAGENT_THREAD_ID = "thread-subagent";
+export const FAKE_SUBAGENT_THREAD_ID = "thread-subagent";
 const FAKE_SUBAGENT_TURN_ID = "turn-subagent";
 
 /** An item of the subagent's own thread. */
@@ -524,13 +527,234 @@ const steeredMidMessage = (): FakeStep[] => [
 const devServer = (status: string, extra: object = {}) =>
   command("call-serve", status, { command: "bun run dev", ...extra });
 
-/** The next turn's message, on the same thread. */
-const nextTurnItem = (body: object): FakeStep => ({
-  notify: "item/completed",
+/** An item of the next turn, on the same thread. */
+const nextTurnItem = (
+  body: object,
+  phase: "started" | "completed" = "completed",
+): FakeStep => ({
+  notify: `item/${phase}`,
   params: { threadId: FAKE_THREAD_ID, turnId: CONTINUED_TURN_ID, item: body },
 });
 
+const RESPONSE_COUNTS = usageBreakdown({
+  inputTokens: 900,
+  cachedInputTokens: 0,
+  outputTokens: 20,
+  reasoningOutputTokens: 0,
+});
+/** What Codex reports once a response is complete. */
+const RESPONSE_USAGE = {
+  last: RESPONSE_COUNTS,
+  total: RESPONSE_COUNTS,
+  modelContextWindow: FAKE_CONTEXT_WINDOW,
+};
+
+const nextTurnUsage: FakeStep = {
+  notify: "thread/tokenUsage/updated",
+  params: {
+    threadId: FAKE_THREAD_ID,
+    turnId: CONTINUED_TURN_ID,
+    tokenUsage: RESPONSE_USAGE,
+  },
+};
+
+const nextTurnCompleted: FakeStep = {
+  notify: "turn/completed",
+  params: { threadId: FAKE_THREAD_ID, turn: continuedTurn("completed") },
+};
+
+/** A next turn of one model request, which carries no queued report. */
+const nextTurnOfOneRequest: FakeStep[] = [
+  { expect: "turn/start", result: { turn: continuedTurn("inProgress") } },
+  nextTurnItem(agentMessage("m-one", ""), "started"),
+  nextTurnItem(agentMessage("m-one", "The agent is done.")),
+  nextTurnUsage,
+  nextTurnCompleted,
+];
+
+/** A next turn of two: the second carries the reports queued before it. */
+const nextTurnOfTwoRequests: FakeStep[] = [
+  { expect: "turn/start", result: { turn: continuedTurn("inProgress") } },
+  nextTurnItem(command("call-look", "inProgress"), "started"),
+  nextTurnUsage,
+  nextTurnItem(command("call-look", "completed", { exitCode: 0 })),
+  nextTurnItem(agentMessage("m-two", ""), "started"),
+  nextTurnItem(agentMessage("m-two", "Clause 4 caps the arrears.")),
+  nextTurnUsage,
+  nextTurnCompleted,
+];
+
+/** A turn of a subagent's thread. */
+const agentTurn = (
+  threadId: string,
+  status: "inProgress" | "completed",
+): FakeStep => ({
+  notify: status === "inProgress" ? "turn/started" : "turn/completed",
+  params: {
+    threadId,
+    turn: { ...turn(status), id: FAKE_SUBAGENT_TURN_ID },
+  },
+});
+
+/** A subagent put to work through the first version of Codex's tools. */
+const spawnedByCall: FakeStep[] = [
+  item(
+    "started",
+    subagentToolCall("call-spawn", "spawnAgent", "inProgress", {}),
+  ),
+  item(
+    "completed",
+    subagentToolCall("call-spawn", "spawnAgent", "completed", {
+      [FAKE_SUBAGENT_THREAD_ID]: "pendingInit",
+    }),
+  ),
+];
+
+/** The same through the second, which reports an activity and no call. */
+const spawnedByActivity: FakeStep[] = [
+  item("completed", {
+    type: "subAgentActivity",
+    id: "call-spawn",
+    kind: "started",
+    agentThreadId: FAKE_SUBAGENT_THREAD_ID,
+    agentPath: "/root/annex",
+  }),
+];
+
+/** A turn that ends with its subagent at work, which ends between turns. */
+const subagentOutlivesTurn = (spawned: FakeStep[]): FakeStep[] => [
+  ...freshTurn(),
+  // Its thread may be heard of ahead of the spawn.
+  agentTurn(FAKE_SUBAGENT_THREAD_ID, "inProgress"),
+  ...spawned,
+  item("completed", agentMessage("m-spawn", "An agent reads the lease.")),
+  completed(),
+  {
+    expect: "thread/backgroundTerminals/list",
+    result: { data: [], nextCursor: null },
+  },
+  // Once the process is kept, not while its terminals are listed.
+  { sleep: 200 },
+  agentTurn(FAKE_SUBAGENT_THREAD_ID, "completed"),
+];
+
+/** A subagent's request to run a command, left unanswered by the script. */
+const subagentAsks = (id: number): FakeStep => ({
+  request: "item/commandExecution/requestApproval",
+  id,
+  wait: false,
+  params: {
+    kind: "command",
+    threadId: FAKE_SUBAGENT_THREAD_ID,
+    turnId: FAKE_SUBAGENT_TURN_ID,
+    itemId: `sub-rm-${String(id)}`,
+    startedAtMs: 1,
+    environmentId: null,
+    reason: null,
+    command: "rm draft.md",
+  },
+});
+
+/** The ids of the requests `subagent_asks_past_turn` makes. */
+export const FAKE_SUBAGENT_REQUESTS = {
+  duringTurn: 2001,
+  withTurnEnd: 2002,
+  betweenTurns: 2003,
+} as const;
+
+/** A subagent of the subagent. */
+export const FAKE_NESTED_THREAD_ID = "thread-nested";
+const FAKE_OWN_TURN_ID = "turn-own";
+
+/** The main thread starts a turn itself while no turn of the client runs. */
+const ownTurn: FakeStep[] = [
+  ...subagentOutlivesTurn(spawnedByActivity),
+  {
+    notify: "turn/started",
+    params: {
+      threadId: FAKE_THREAD_ID,
+      turn: { ...turn("inProgress"), id: FAKE_OWN_TURN_ID },
+    },
+  },
+  { expect: "turn/interrupt", result: {} },
+];
+
 export const FAKE_SCENARIOS = {
+  /**
+   * A subagent still at work when the turn completes ends between turns;
+   * then a turn that cannot have read its report, and one that has.
+   */
+  subagent_outlives_turn: [
+    ...subagentOutlivesTurn(spawnedByCall),
+    ...nextTurnOfOneRequest,
+    ...nextTurnOfTwoRequests,
+  ],
+  subagent_activity_outlives_turn: [
+    ...subagentOutlivesTurn(spawnedByActivity),
+    ...nextTurnOfOneRequest,
+    ...nextTurnOfTwoRequests,
+  ],
+  /** A subagent ends while the client asks what the turn left running. */
+  subagent_ends_with_turn: [
+    ...freshTurn(),
+    ...spawnedByActivity,
+    completed(),
+    { sleep: 200 },
+    agentTurn(FAKE_SUBAGENT_THREAD_ID, "completed"),
+  ],
+  /** A subagent whose report the turn that started it reads. */
+  subagent_report_read: [
+    ...freshTurn(),
+    ...spawnedByActivity,
+    item("started", command("call-wait", "inProgress")),
+    agentTurn(FAKE_SUBAGENT_THREAD_ID, "completed"),
+    tokenUsage(RESPONSE_USAGE),
+    item("completed", command("call-wait", "completed", { exitCode: 0 })),
+    item("started", agentMessage("m-read", "")),
+    item("completed", agentMessage("m-read", "Clause 4 caps the arrears.")),
+    completed(),
+  ],
+  /** A subagent asks as the turn runs, as it ends, and after it. */
+  subagent_asks_past_turn: [
+    ...freshTurn(),
+    ...spawnedByActivity,
+    subagentAsks(FAKE_SUBAGENT_REQUESTS.duringTurn),
+    completed(),
+    subagentAsks(FAKE_SUBAGENT_REQUESTS.withTurnEnd),
+    {
+      expect: "thread/backgroundTerminals/list",
+      result: { data: [], nextCursor: null },
+    },
+    { sleep: 200 },
+    subagentAsks(FAKE_SUBAGENT_REQUESTS.betweenTurns),
+  ],
+  /** A subagent ends with one of its own at work, and one of its terminals. */
+  nested_subagent_outlives_turn: [
+    ...freshTurn(),
+    ...spawnedByCall,
+    subagentItem(
+      "completed",
+      subagentToolCall("sub-spawn", "spawnAgent", "completed", {
+        [FAKE_NESTED_THREAD_ID]: "running",
+      }),
+    ),
+    agentTurn(FAKE_SUBAGENT_THREAD_ID, "completed"),
+    completed(),
+  ],
+  /** The main thread's own turn ends once interrupted; the next one runs. */
+  own_turn_ends: [
+    ...ownTurn,
+    {
+      notify: "turn/completed",
+      params: {
+        threadId: FAKE_THREAD_ID,
+        turn: { ...turn("interrupted"), id: FAKE_OWN_TURN_ID },
+      },
+    },
+    ...nextTurnOfTwoRequests,
+  ],
+  /** The main thread's own turn goes on whatever it is asked. */
+  own_turn_goes_on: [...ownTurn, ...nextTurnOfTwoRequests],
   /** A streamed answer and nothing else. */
   text: [
     ...freshTurn(),
@@ -2093,11 +2317,11 @@ const answerUntilClosed = async (
     if (message === null) {
       return;
     }
-    if (ALWAYS_ANSWERED.has(message.method ?? "")) {
-      write({
-        id: message.id,
-        result: answer(message.method, message["params"]),
-      });
+    const result = ALWAYS_ANSWERED.has(message.method ?? "")
+      ? answer(message.method, message["params"])
+      : null;
+    if (result !== null) {
+      write({ id: message.id, result });
     }
   }
 };
@@ -2303,8 +2527,8 @@ export const run = async (
   /** The thread's background terminals, by item id, as the script set them. */
   let terminals: string[] = [];
   /**
-   * Model listing, skill discovery and the background terminals answer
-   * whenever they are asked.
+   * Model listing, skill discovery, the background terminals and an
+   * interrupt of a subagent answer whenever they are asked.
    */
   const unscriptedAnswer = (
     method: string | undefined,
@@ -2323,6 +2547,10 @@ export const run = async (
     }
     if (method === "account/rateLimits/read") {
       return rateLimitsRead(planLimits(10));
+    }
+    if (method === "turn/interrupt") {
+      const { threadId } = v.parse(InterruptedThreadSchema, params);
+      return threadId === FAKE_THREAD_ID ? null : {};
     }
     return skills.answer(method, params);
   };
