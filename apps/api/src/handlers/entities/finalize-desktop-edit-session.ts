@@ -133,18 +133,22 @@ const FINALIZE_FAILED = failureSink({
   expected: [],
 });
 
-const HELD_BY_SHARED_EDIT = {
-  closeReason: "shared_edit_unsaved",
-  retained:
-    "The shared edit of this file has changes that are in no version. Your draft was retained.",
-  closed:
-    "The shared edit of this file has changes that are in no version. Your local copy is preserved. Save the shared edit as a version in stella, then add your changes to it.",
-};
-
 /** Why a draft cannot become the next version, by the shared edits' state. */
 const DIVERGED_BY = {
-  editing: HELD_BY_SHARED_EDIT,
-  unsaved: HELD_BY_SHARED_EDIT,
+  editing: {
+    closeReason: "shared_edit_open",
+    retained:
+      "Someone is working in the shared edit of this file. Your draft was retained.",
+    closed:
+      "Someone is working in the shared edit of this file. Your local copy is preserved. Add your changes to the shared edit, or open the file again once everyone has left it.",
+  },
+  unsaved: {
+    closeReason: "shared_edit_unsaved",
+    retained:
+      "The shared edit of this file has changes that are in no version. Your draft was retained.",
+    closed:
+      "The shared edit of this file has changes that are in no version. Your local copy is preserved. Save the shared edit as a version in stella, then add your changes to it.",
+  },
   replaceable: {
     closeReason: "base_version_diverged",
     retained: "The file changed while editing. Your draft was retained.",
@@ -153,7 +157,7 @@ const DIVERGED_BY = {
   },
 } satisfies Record<
   FolioCollabRoomsOnReplace["type"],
-  typeof HELD_BY_SHARED_EDIT
+  { closeReason: string; retained: string; closed: string }
 >;
 
 export const hashFinalizedDesktopEditBytes = (
@@ -953,15 +957,6 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           })
           .where(eq(entities.id, editSession.entityId));
 
-        await moveSavedFolioCollabRooms({
-          tx: auditTx,
-          rooms: roomOutcome.move,
-          versionId: nextVersionId,
-          organizationId: authorizedSession.value.organizationId,
-          workspaceId: authorizedSession.value.workspaceId,
-          recordAuditEvent,
-        });
-
         await auditTx
           .update(workspaces)
           .set({ lastActivityAt: new Date() })
@@ -1034,6 +1029,14 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           workspaceId: authorizedSession.value.workspaceId,
           entityId: editSession.entityId,
           previousVersionId: editSession.baseVersionId,
+          recordAuditEvent,
+        });
+        await moveSavedFolioCollabRooms({
+          tx: auditTx,
+          rooms: roomOutcome.move,
+          versionId: nextVersionId,
+          organizationId: authorizedSession.value.organizationId,
+          workspaceId: authorizedSession.value.workspaceId,
           recordAuditEvent,
         });
 

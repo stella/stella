@@ -291,15 +291,6 @@ export default createSafeHandler(
           })
           .where(eq(entities.id, params.entityId));
 
-        await moveSavedFolioCollabRooms({
-          tx,
-          rooms: roomOutcome.move,
-          versionId: nextVersionId,
-          organizationId,
-          workspaceId,
-          recordAuditEvent,
-        });
-
         await tx
           .update(workspaces)
           .set({ lastActivityAt: new Date() })
@@ -342,6 +333,14 @@ export default createSafeHandler(
           workspaceId,
           entityId: params.entityId,
           previousVersionId: previousCurrentVersionId,
+          recordAuditEvent,
+        });
+        await moveSavedFolioCollabRooms({
+          tx,
+          rooms: roomOutcome.move,
+          versionId: nextVersionId,
+          organizationId,
+          workspaceId,
           recordAuditEvent,
         });
 

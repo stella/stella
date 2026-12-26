@@ -877,14 +877,6 @@ export const writeFileVersion = async ({
         and(eq(entities.id, entityId), eq(entities.workspaceId, workspaceId)),
       );
   }
-  await moveSavedFolioCollabRooms({
-    tx,
-    rooms: roomOutcome.move,
-    versionId: entityVersionId,
-    organizationId,
-    workspaceId,
-    recordAuditEvent,
-  });
   if (writePolicy.type === "automatic-docx-edit") {
     await writePolicy.linkedWrite.settle({ tx, workspaceId, entityVersionId });
     // File-chat identity follows the logical document across automatic edits.
@@ -958,6 +950,14 @@ export const writeFileVersion = async ({
     writePolicy,
     fieldId,
     fileName,
+  });
+  await moveSavedFolioCollabRooms({
+    tx,
+    rooms: roomOutcome.move,
+    versionId: entityVersionId,
+    organizationId,
+    workspaceId,
+    recordAuditEvent,
   });
 
   const result = {

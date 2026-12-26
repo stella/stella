@@ -425,6 +425,10 @@ describe("restoring an older version of a document edited together", () => {
   test("a saved room nobody is in goes on from the restored version", async () => {
     const room = await openRoom();
     await publish(room, Bun.randomUUIDv7());
+    await testDb
+      .update(entities)
+      .set({ name: "Nájemní smlouva 2026" })
+      .where(eq(entities.id, room.entityId));
 
     expect(await restore(room, room.versionId)).toMatchObject({
       versionNumber: 3,
@@ -435,6 +439,8 @@ describe("restoring an older version of a document edited together", () => {
     const moved = await readRoom(room);
     expect(moved).toMatchObject({
       baseVersionId: restored.current,
+      // The name of the document now, not of the version restored.
+      fileName: "Nájemní smlouva 2026.docx",
       sourceVersionId: restored.current,
       seedState: "empty",
       yjsSnapshotUpdatedAt: null,
@@ -603,7 +609,7 @@ describe("restoring an older version of a document edited together", () => {
   });
 });
 
-const UPLOADED_NAME = "Nájemní smlouva.docx";
+const UPLOADED_NAME = "Nájem - finální (3).docx";
 
 const memberOf = ({ workspaceId }: Room) => {
   const scopedDb = driverScopedDb(
@@ -917,6 +923,8 @@ describe("a new version of a document edited together", () => {
       const moved = await readRoom(room);
       expect(moved).toMatchObject({
         baseVersionId: written.current,
+        // The document keeps its name, whatever the new file was called.
+        fileName: "Nájemní smlouva.docx",
         generation: GENERATION + 1,
         seedState: "empty",
         sourceVersionId: written.current,

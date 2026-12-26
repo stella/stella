@@ -1381,7 +1381,11 @@ const moveSavedFolioCollabRoom = async ({
   return changed > 0;
 };
 
-/** Moves the rooms `decideFolioCollabRoomsOnReplace` found saved and idle. */
+/**
+ * Moves the rooms `decideFolioCollabRoomsOnReplace` found saved and idle.
+ * Called once the version's file has its final name (`keepDocumentName`),
+ * which the rooms take over.
+ */
 export const moveSavedFolioCollabRooms = async ({
   rooms,
   ...move

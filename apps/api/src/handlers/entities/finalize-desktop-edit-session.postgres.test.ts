@@ -1085,6 +1085,10 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
         });
         await addSharedEdit(fixture, neighbour, "saved");
         const neighbourRoom = await readSharedEdit(neighbour.entityId);
+        await rootDb
+          .update(entities)
+          .set({ name: "Agreement 2026" })
+          .where(eq(entities.id, fixture.document.entityId));
 
         await finalizeWithObservedTails(fixture);
 
@@ -1093,6 +1097,7 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
         expect(state.versions).toHaveLength(2);
         expect(await readSharedEdit(fixture.document.entityId)).toMatchObject({
           baseVersionId: state.entity.currentVersionId,
+          fileName: "Agreement 2026.docx",
           generation: 1,
           seedState: "empty",
           sourceVersionId: state.entity.currentVersionId,
@@ -1108,33 +1113,57 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
     },
   );
 
-  test("a Word draft saved over unsaved shared text keeps both", async () => {
-    const fixture = await prepareDesktopClose("finalized");
-    try {
-      await addSharedEdit(fixture, fixture.document, "unsaved");
-      const room = await readSharedEdit(fixture.document.entityId);
+  test.each([
+    {
+      state: "holds unsaved text",
+      text: "unsaved",
+      lastActivityAt: sql`now() - interval '1 hour'`,
+      message: "has changes that are in no version",
+      reason: "shared_edit_unsaved",
+    },
+    {
+      state: "is saved but in use",
+      text: "saved",
+      lastActivityAt: sql`now()`,
+      message: "Someone is working in the shared edit",
+      reason: "shared_edit_open",
+    },
+  ] as const)(
+    "a Word draft saved while the shared edit $state keeps both",
+    async ({ text, lastActivityAt, message, reason }) => {
+      const fixture = await prepareDesktopClose("finalized");
+      try {
+        await addSharedEdit(fixture, fixture.document, text);
+        await rootDb
+          .update(folioCollabRooms)
+          .set({ lastActivityAt })
+          .where(eq(folioCollabRooms.entityId, fixture.document.entityId));
+        const room = await readSharedEdit(fixture.document.entityId);
 
-      expect(await fixture.finalize()).toMatchObject({
-        code: 409,
-        response: {
-          message: expect.stringContaining("Your local copy is preserved."),
-        },
-      });
+        const refused = await fixture.finalize();
+        expect(refused).toMatchObject({
+          code: 409,
+          response: { message: expect.stringContaining(message) },
+        });
+        expect(refused).toMatchObject({
+          response: {
+            message: expect.stringContaining("Your local copy is preserved."),
+          },
+        });
 
-      const state = await fixture.read();
-      // Closed, so the shared edit can be opened and saved.
-      expect(state.session.status).toBe("cancelled");
-      expect(state.audits.at(-1)?.metadata).toMatchObject({
-        reason: "shared_edit_unsaved",
-      });
-      expect(state.versions).toEqual([
-        { id: fixture.document.entityVersionId },
-      ]);
-      expect(await readSharedEdit(fixture.document.entityId)).toEqual(room);
-    } finally {
-      await fixture.dispose();
-    }
-  });
+        const state = await fixture.read();
+        // Closed, so the shared edit can be opened and saved.
+        expect(state.session.status).toBe("cancelled");
+        expect(state.audits.at(-1)?.metadata).toMatchObject({ reason });
+        expect(state.versions).toEqual([
+          { id: fixture.document.entityVersionId },
+        ]);
+        expect(await readSharedEdit(fixture.document.entityId)).toEqual(room);
+      } finally {
+        await fixture.dispose();
+      }
+    },
+  );
 
   test.each(["browser", "expiry"] as const)(
     "a %s draft is retained while the shared edit holds unsaved text",
