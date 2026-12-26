@@ -13,12 +13,15 @@ import type {
 } from "@stll/docx-engine/types";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
+import type { MemberCallsDeps } from "@/api/lib/ai-execution/member-action";
+import type { MemberCaller } from "@/api/lib/auth/member-caller";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ClauseDirectiveWarning } from "@/api/lib/clauses/clause-directives";
 import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import type { AiFieldError } from "@/api/lib/docx/resolve-ai-fields";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { FillModelTimeOf } from "@/api/lib/templates/fill-request-time";
 import { containsNull } from "@/api/lib/templates/template-data";
 import {
   fillTemplateDocx,
@@ -33,6 +36,12 @@ export type FillPreviewLogicProps = {
   userId: SafeId<"user">;
   templateId: SafeId<"template">;
   body: { values: Record<string, unknown>; applyLetterhead?: boolean };
+  /** The request's own settings read, where it has one. */
+  getOrgAISettings?: MemberCaller["getOrgAISettings"] | undefined;
+  /** The AI action owner's collaborators; the running service's when omitted. */
+  completionDeps?: ((safeDb: SafeDb) => MemberCallsDeps) | undefined;
+  /** What the fill's model work has of its request. */
+  modelTime?: FillModelTimeOf | undefined;
 };
 
 /** What the preview renders: the filled text plus the same diagnostics a
@@ -64,11 +73,11 @@ export const fillPreviewLogic = async ({
   userId,
   templateId,
   body: { values: parsed, applyLetterhead },
+  getOrgAISettings,
+  completionDeps,
+  modelTime,
 }: FillPreviewLogicProps): Promise<
-  ResultType<
-    FillPreviewResult,
-    HandlerError<400 | 402 | 403 | 404 | 422 | 428 | 429 | 500 | 503>
-  >
+  ResultType<FillPreviewResult, HandlerError>
 > => {
   if (Object.values(parsed).some(containsNull)) {
     return Result.err(
@@ -110,6 +119,9 @@ export const fillPreviewLogic = async ({
       scopedDb,
       feature: "templates.fill_preview",
       documentLanguages: source.documentLanguages,
+      modelTime,
+      getOrgAISettings,
+      completionDeps,
     }),
   });
 

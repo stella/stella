@@ -11,6 +11,7 @@
  * Pure: no model, no provider, no org config.
  */
 
+import type { ComputerSide } from "@/api/lib/ai-execution/action-place";
 import { noul } from "@/api/lib/workflow/decisions/system-one";
 import type { NoulQuestion } from "@/api/lib/workflow/decisions/system-one";
 
@@ -65,3 +66,18 @@ export const conditionState = ({
 export const conditionsState = (values: ConditionValues) => ({
   details: conditionDetails(values),
 });
+
+/**
+ * Who decides an AI condition: the one order a fill and the preview before it
+ * keep. The computer that takes the action goes first, then the decision model
+ * and the generative model of the cloud. A computer that is only full now can
+ * be free by the time of the fill, so nothing says yet which of them it asks.
+ */
+export const conditionPlace = (
+  side: ComputerSide,
+): "computer" | "undetermined" | "cloud" => {
+  if (side.type === "computer") {
+    return "computer";
+  }
+  return side.gap.type === "busy" ? "undetermined" : "cloud";
+};

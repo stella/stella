@@ -3,7 +3,7 @@ import type { TemplateWarning } from "@stll/docx-engine/template-warnings";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DescribeTemplateResult } from "@/api/lib/templates/template-fill-service";
-import type { TemplateConditionDecisionOutput } from "@/api/mcp/template-condition-decisions";
+import type { TemplateConditionPreviewOutput } from "@/api/mcp/template-condition-decisions";
 import type { DescribedTemplateField } from "@/api/mcp/template-field-input";
 import {
   PERSON_FIELD_SOURCE,
@@ -445,7 +445,7 @@ const buildTemplateDetailTextFieldSpecs = (
  * path and label. Booleans and probabilities are structural.
  */
 type PreviewConditionsPayload = {
-  conditions: readonly TemplateConditionDecisionOutput[];
+  conditions: readonly TemplateConditionPreviewOutput[];
 };
 
 export const buildPreviewConditionsTextFieldSpecs = (
@@ -461,8 +461,8 @@ export const buildPreviewConditionsTextFieldSpecs = (
     path: "conditions[].label",
     items: (payload: PreviewConditionsPayload) => payload.conditions,
     scope: () => organizationId,
-    read: (condition: TemplateConditionDecisionOutput) => condition.label,
-    apply: (condition: TemplateConditionDecisionOutput, value) => {
+    read: (condition: TemplateConditionPreviewOutput) => condition.label,
+    apply: (condition: TemplateConditionPreviewOutput, value) => {
       condition.label = value;
     },
   }),

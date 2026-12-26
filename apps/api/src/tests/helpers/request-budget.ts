@@ -7,3 +7,25 @@ export const testRequestBudget = () =>
     workMs: REQUEST_WORK_LIMIT_MS,
     signal: new AbortController().signal,
   });
+
+/** A request's time that passes only as the test says. */
+export const manualRequestBudget = (workMs = REQUEST_WORK_LIMIT_MS) => {
+  let elapsed = 0;
+  const expiry = new AbortController();
+  const caller = new AbortController();
+  const budget = createRequestBudget({
+    workMs,
+    signal: caller.signal,
+    clock: { now: () => elapsed, expiry: () => expiry.signal },
+  });
+  return {
+    budget,
+    caller,
+    advance: (ms: number) => {
+      elapsed += ms;
+      if (elapsed >= workMs) {
+        expiry.abort();
+      }
+    },
+  };
+};
