@@ -55,6 +55,7 @@ import {
   type TextUnit,
 } from "./outcome";
 import { escapeStrayMarks } from "./stray-marks";
+import { WalkRanges } from "./walk-ranges";
 
 export const COURTLISTENER_HTML_FORMATS = [
   "html_with_citations",
@@ -259,7 +260,11 @@ const isNote = (element: Element): boolean => {
 };
 
 /** Only reciprocal links with a printed mark are removable note furniture. */
-const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
+const prepareNotes = (
+  $: cheerio.CheerioAPI,
+  notes: readonly Element[],
+  ranges?: WalkRanges,
+) => {
   const labels = new WeakMap<Element, string>();
   const callouts = new Map<string, { label: string; returnIds: Set<string> }>();
   const insideNote = (element: Element): boolean => {
@@ -334,6 +339,13 @@ const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
       ) {
         continue;
       }
+      ranges?.remove({
+        note,
+        anchor,
+        sourceId:
+          ids.find((id) => id !== undefined && callouts.get(id) === callout) ??
+          "",
+      });
       removed += printed.length;
       $(anchor).remove();
     }
@@ -733,30 +745,30 @@ const loadDocument = (budget: TextBudget, html: string) => {
     : (spendDomNodes(budget, rootOf(tree.$)) ?? tree);
 };
 
-const chromeRecord = (
-  budget: TextBudget,
-  excluded: readonly Element[],
-  wrapped: string | null,
-  unchanged: boolean,
-) => {
-  if (
-    !budget.recordChrome ||
-    excluded.length === 0 ||
-    wrapped !== null ||
-    !unchanged
-  ) {
-    return {};
-  }
-  const chrome = new Map<number, number>();
-  for (const element of excluded) {
-    const location = element.sourceCodeLocation;
-    if (location?.endTag) {
-      chrome.set(location.startOffset, location.endOffset);
+const captureRanges = ({
+  budget,
+  wrapped,
+  published,
+  text,
+  excludedElements,
+}: {
+  budget: TextBudget;
+  wrapped: string | null;
+  published: string;
+  text: string;
+  excludedElements: readonly Element[];
+}) => {
+  const ranges =
+    budget.recordRanges && wrapped === null
+      ? new WalkRanges(published, text)
+      : undefined;
+  if (ranges) {
+    for (const element of excludedElements) {
+      ranges.add(element, { kind: "chrome" });
     }
   }
-  return { chrome };
+  return ranges;
 };
-
 const parseHtml =
   (
     format: CourtListenerHtmlFormat,
@@ -842,7 +854,14 @@ const parseHtml =
             .some((parent) => excluded.has(parent)),
       );
     const spanDefects = noteSpanDefects(wrapped ?? text, notes);
-    const preparedNotes = prepareNotes($, notes);
+    const ranges = captureRanges({
+      budget,
+      wrapped,
+      published,
+      text,
+      excludedElements,
+    });
+    const preparedNotes = prepareNotes($, notes, ranges);
     const baseVocabulary = vocabularyFor(preparedNotes, captionElements(body));
     const documentVocabulary =
       context === "headmatter"
@@ -862,6 +881,7 @@ const parseHtml =
     const links = publisherLinks($, body);
 
     const builder = createUnitBuilder({
+      ranges,
       rootOpinionPolicy: "single",
       prefix,
       bodyRole: (domType, position) =>
@@ -914,7 +934,7 @@ const parseHtml =
     return {
       status: "parsed",
       text: {
-        ...chromeRecord(budget, excludedElements, wrapped, published === text),
+        ...(ranges ? { ranges } : {}),
         units,
         counts: {
           pageAnchors,

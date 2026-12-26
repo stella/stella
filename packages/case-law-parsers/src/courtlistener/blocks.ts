@@ -50,6 +50,7 @@ import {
 
 import type { UnitPosition } from "./opinion-class";
 import type { NoteCallCounts, TextUnit } from "./outcome";
+import type { WalkRanges } from "./walk-ranges";
 
 export type PageAnchor = Extract<Inline, { type: "page-anchor" }>;
 
@@ -288,13 +289,8 @@ const buildTextUnits = (
  * label. Page anchors met between blocks open the next inline block; a
  * paragraph holding nothing but anchors hands them on the same way.
  */
-export const createUnitBuilder = ({
-  blockAllowance,
-  bodyRole,
-  boundaries,
-  prefix,
-  rootOpinionPolicy,
-}: {
+type BuilderOptions = {
+  readonly ranges?: WalkRanges | undefined;
   readonly prefix: string;
   /** XML declares separate root opinions; extra HTML wrappers cannot inherit the row class. */
   readonly rootOpinionPolicy: "single" | "multiple";
@@ -306,7 +302,15 @@ export const createUnitBuilder = ({
   /** Blocks this row may still emit; past it the row is over the limit. */
   readonly blockAllowance: number;
   readonly boundaries: TextUnit["boundaries"];
-}) => {
+};
+export const createUnitBuilder = ({
+  ranges,
+  blockAllowance,
+  bodyRole,
+  boundaries,
+  prefix,
+  rootOpinionPolicy,
+}: BuilderOptions) => {
   const units: { frame: Frame; blocks: Block[] }[] = [];
   const captionFrame = outsideFrame(-1);
   const frames: Frame[] = [];
@@ -333,6 +337,7 @@ export const createUnitBuilder = ({
   };
 
   const push = (block: Block) => {
+    ranges?.commit(block.id);
     const caption =
       block.type === "paragraph" &&
       block.note === undefined &&
@@ -404,6 +409,7 @@ export const createUnitBuilder = ({
   };
 
   return {
+    ranges,
     enterOpinion: (domType: string | null) => {
       nextFrame += 1;
       if (frames.length === 0) {
@@ -500,6 +506,7 @@ export const createUnitBuilder = ({
         counts.pageAnchors += pending.length;
         pending = [];
       }
+      ranges?.finish(last?.id);
       // Only the row's own first opinion can open with its root title.
       return {
         units: buildTextUnits(units, boundaries),
@@ -1003,6 +1010,7 @@ const createTableWalker = ({
 
   const cellOf = (cell: AnyNode): TableCell | null => {
     if (isText(cell)) {
+      builder.ranges?.visit([cell], vocabulary.pageAnchor);
       const inlines = collapseMarkupWhitespace([
         { type: "text", text: cell.data },
       ]);
@@ -1061,6 +1069,9 @@ const createTableWalker = ({
           rows.push(
             child.children.flatMap((cell) => {
               const read = cellOf(cell);
+              if (read) {
+                builder.ranges?.finishCell();
+              }
               return read === null ? [] : [read];
             }),
           );
@@ -1098,6 +1109,29 @@ type WalkedBody = {
  * container when it holds blocks and read as an `unknown` paragraph when it
  * does not, and counted either way.
  */
+const preformatted = (nodes: readonly Inline[]): Inline[] =>
+  nodes.flatMap((node): Inline[] => {
+    if (hasInlineChildren(node)) {
+      return [{ ...node, children: preformatted(node.children) }];
+    }
+    if (node.type !== "text") {
+      return [node];
+    }
+    return node.text
+      .replace(/\r\n?/gu, "\n")
+      .split("\n")
+      .flatMap((text, index): Inline[] => {
+        const result: Inline[] = [];
+        if (index > 0) {
+          result.push({ type: "line-break" });
+        }
+        if (text !== "") {
+          result.push({ ...node, text });
+        }
+        return result;
+      });
+  });
+
 export const walkBody = ({
   $,
   builder,
@@ -1170,29 +1204,11 @@ export const walkBody = ({
     unknownConstructs.set(name, (unknownConstructs.get(name) ?? 0) + 1);
   };
 
-  const preformatted = (nodes: readonly Inline[]): Inline[] =>
-    nodes.flatMap((node): Inline[] => {
-      if (hasInlineChildren(node)) {
-        return [{ ...node, children: preformatted(node.children) }];
-      }
-      if (node.type !== "text") {
-        return [node];
-      }
-      return node.text
-        .replace(/\r\n?/gu, "\n")
-        .split("\n")
-        .flatMap((text, index): Inline[] => {
-          const result: Inline[] = [];
-          if (index > 0) {
-            result.push({ type: "line-break" });
-          }
-          if (text !== "") {
-            result.push({ ...node, text });
-          }
-          return result;
-        });
-    });
-  const readInlines = (element: Element): Inline[] => {
+  const readInlines = (
+    element: Element,
+    original?: readonly AnyNode[],
+  ): Inline[] => {
+    builder.ranges?.visit(original ?? element.children, vocabulary.pageAnchor);
     const inlines = walkInlines($, $(element), inlineOptions);
     return nameOf(element) === "pre"
       ? preformatted(inlines)
@@ -1205,7 +1221,9 @@ export const walkBody = ({
       wrapper.append($(node).clone());
     }
     const [element] = wrapper.toArray();
-    return element !== undefined && isTag(element) ? readInlines(element) : [];
+    return element !== undefined && isTag(element)
+      ? readInlines(element, nodes)
+      : [];
   };
 
   const countInlineUnknowns = (element: Element) => {
@@ -1252,7 +1270,19 @@ export const walkBody = ({
 
   const walkNote = (element: Element, label: string, inherited: DraftRole) => {
     const noteId = builder.beginNote(label);
-    walkContainer(element, inherited, vocabulary.backlink);
+    builder.ranges?.begin(element);
+    walkContainer(element, inherited, (child) => {
+      if (!vocabulary.backlink(child)) {
+        return false;
+      }
+      builder.ranges?.add(child, {
+        kind: "return",
+        sourceId: element.attribs["id"] ?? "",
+        call: child.attribs["href"]?.slice(1) ?? "",
+        label: courtListenerNodeText(child).trim(),
+      });
+      return true;
+    });
     if (builder.endNote()) {
       noteAnchors.set(element, { noteId, labelled: noteMarkOf(label) !== "" });
     }

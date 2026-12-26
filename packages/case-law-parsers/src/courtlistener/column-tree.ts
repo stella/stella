@@ -138,7 +138,7 @@ export const xmlNodesWithin = (xml: string, most: number): number | null => {
 };
 
 export const loadXml = (
-  { work }: TextBudget,
+  { work, recordRanges }: TextBudget,
   xml: string,
 ): LoadedTree | typeof OVER_NODES => {
   if (work !== null) {
@@ -149,7 +149,14 @@ export const loadXml = (
     }
     spendWork(work, nodes);
   }
-  return { status: "loaded", $: load(xml, { xml: true }) };
+  return {
+    status: "loaded",
+    $: load(xml, {
+      xml: recordRanges
+        ? { xmlMode: true, withStartIndices: true, withEndIndices: true }
+        : true,
+    }),
+  };
 };
 
 export const rootOf = ($: CheerioAPI) =>

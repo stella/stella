@@ -38,6 +38,7 @@ import {
   TEXT_CANDIDATE_UNUSABLE,
   type TextBudget,
 } from "./outcome";
+import { WalkRanges } from "./walk-ranges";
 
 export type FormatInput = {
   readonly text: string;
@@ -237,7 +238,11 @@ export const parseHarvardXml = ({
   }
   cdataAsText(root);
 
+  const ranges = budget.recordRanges
+    ? new WalkRanges(body, body, text.length - body.length)
+    : undefined;
   const builder = createUnitBuilder({
+    ranges,
     rootOpinionPolicy: "multiple",
     prefix,
     bodyRole: (domType, position) => unitClass(rowType, domType, position).body,
@@ -272,6 +277,7 @@ export const parseHarvardXml = ({
   return {
     status: "parsed",
     text: {
+      ...(ranges ? { ranges } : {}),
       units,
       counts: {
         noteSpanDefects: 0,

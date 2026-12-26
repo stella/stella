@@ -413,6 +413,21 @@ const choicesFor = (selected: readonly SelectedOpinion<ParsedSelection>[]) =>
     })),
   );
 
+const chooseRows = (
+  opinions: readonly CourtListenerTextOpinion[],
+  record: boolean,
+) =>
+  opinions.toSorted(compareOpinionOrder).map((opinion): SelectedOpinion => {
+    const spent = createTextBudget();
+    if (record) {
+      spent.recordRanges = true;
+    }
+    return {
+      opinion,
+      spent,
+      selection: selectOpinionText({ ...opinion, budget: spent }),
+    };
+  });
 /**
  * Parses and composes a cluster's opinion rows. Pure: every candidate is a
  * string already in the rows.
@@ -422,19 +437,7 @@ export const composeCourtListenerText = (
   frontMatter: CourtListenerFrontMatter = {},
   onRecord?: (record: ReturnType<typeof readingRecord>) => void,
 ): CourtListenerTextOutcome => {
-  const chosen = opinions
-    .toSorted(compareOpinionOrder)
-    .map((opinion): SelectedOpinion => {
-      const spent = createTextBudget();
-      if (onRecord) {
-        spent.recordChrome = true;
-      }
-      return {
-        opinion,
-        spent,
-        selection: selectOpinionText({ ...opinion, budget: spent }),
-      };
-    });
+  const chosen = chooseRows(opinions, !!onRecord);
   const hold = (reason: HeldReason): CourtListenerTextOutcome => ({
     status: "held",
     reason,
@@ -465,6 +468,9 @@ export const composeCourtListenerText = (
   const existing = shown.flatMap(({ selection }) =>
     selection.text.units.flatMap((unit) => [...unit.blocks]),
   );
+  if (onRecord) {
+    budget.recordRanges = true;
+  }
   const front = composeFrontMatter({
     budget,
     source: frontMatter,
@@ -568,7 +574,14 @@ export const composeCourtListenerText = (
   }
 
   if (onRecord && originalHeader) {
-    onRecord(readingRecord(frontMatter, originalHeader, composed));
+    onRecord(
+      readingRecord({
+        front: frontMatter,
+        header: originalHeader,
+        rows: composed,
+        fields: front.recorded,
+      }),
+    );
   }
   const bodyBlocks = principal
     .flatMap((unit) => unit.blocks)

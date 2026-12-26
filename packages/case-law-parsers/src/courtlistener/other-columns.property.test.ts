@@ -112,10 +112,82 @@ const letterCount = (text: string): number =>
 
 /** The shapes in which the columns of one opinion differ, on invented text. */
 describe("columns of one opinion", () => {
+  test("every text format retains the note body and accounts for its printed mark", () => {
+    for (const format of COURTLISTENER_TEXT_FORMATS) {
+      const source =
+        format === "plain_text"
+          ? `${FACTS} [1]\n\n[1] ${NOTE}`
+          : `<opinion type="majority"><p>${FACTS}<a class="footnote" id="r" href="#n">[1]</a></p><div class="footnote" id="n" label="[1]"><a class="footnote" href="#r">[1]</a><p>${NOTE}</p></div></opinion>`;
+      const row = opinionRow({
+        [format]:
+          format === "xml_harvard" || format === "plain_text"
+            ? source
+            : `<div>${source}</div>`,
+      });
+      const opinions = [{ row, type: "020lead" }] as const;
+      const ordinary = composeCourtListenerText(opinions);
+      if (ordinary.status !== "parsed") {
+        return panic("Expected a visible note");
+      }
+      expect(textOf(ordinary.blocks)).toContain(NOTE);
+      const recorded = composeCourtListenerText(opinions, {}, (fields) => {
+        const field = fields[0] ?? panic("Missing source");
+        expect(field.field).toBe(format);
+        const returns = field.entries.filter(
+          (entry) => entry.kind === "note-return",
+        );
+        expect(returns).toHaveLength(format === "plain_text" ? 0 : 1);
+        for (const entry of returns) {
+          expect(entry.label).toBe("[1]");
+          expect(
+            ordinary.blocks.some(
+              (block) =>
+                block.type === "paragraph" &&
+                block.note?.noteId === entry.target &&
+                block.plainText === NOTE,
+            ),
+          ).toBe(true);
+        }
+      });
+      expect(recorded).toEqual(ordinary);
+    }
+  });
+
+  test("equal publisher fields point to the surviving run", () => {
+    for (const field of ["summary", "syllabus", "headnotes"] as const) {
+      const row = opinionRow({ html: html(FACTS, ORDER) });
+      const front = {
+        headmatter: `<${field}>${NOTE}</${field}>`,
+        [field]: NOTE,
+      };
+      const result = composeCourtListenerText(
+        [{ row, type: "020lead" }],
+        front,
+        (fields) => {
+          expect(fields.find((item) => item.field === field)?.shared).toEqual([
+            "cl-headmatter-b1",
+          ]);
+        },
+      );
+      if (result.status !== "parsed") {
+        return panic("Expected publisher text");
+      }
+      expect(result.textFields[field]).toBe(NOTE);
+      expect(
+        result.blocks
+          .filter((block) => block.plainText === NOTE)
+          .map((block) => block.id),
+      ).toEqual(["cl-headmatter-b1"]);
+    }
+  });
+
   test("recording is separate and partitions each selected field in bytes", () => {
     for (const columns of [
       { html: html("§ 2 &amp; 3", FACTS, ORDER) },
       { xml_harvard: xml("§ 2 &amp; 3", FACTS, ORDER) },
+      {
+        html_with_citations: `<pre>${FACTS}</pre><a href="/reference">§ 2</a><pre>\n &amp; 3\n\n${ORDER}</pre>`,
+      },
       { plain_text: ["§ 2 & 3", FACTS, ORDER].join("\n\n") },
     ]) {
       const row = opinionRow(columns);

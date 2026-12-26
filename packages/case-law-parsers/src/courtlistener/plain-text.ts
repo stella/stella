@@ -38,6 +38,7 @@ import {
   TEXT_CANDIDATE_UNUSABLE,
 } from "./outcome";
 import { escapeStrayMarks } from "./stray-marks";
+import { WalkRanges } from "./walk-ranges";
 
 /**
  * Text with at least as many single blank lines between lines as lines
@@ -139,7 +140,12 @@ const parseLayoutText = (
   {
     publisherLinks,
     visibleText,
-  }: { publisherLinks: number; visibleText: string },
+    ranges,
+  }: {
+    publisherLinks: number;
+    visibleText: string;
+    ranges?: WalkRanges | undefined;
+  },
 ): FormatParse => {
   const text = source.replace(/\r\n?/gu, "\n");
   const paginationCharacters = text.match(FORM_FEED)?.length ?? 0;
@@ -149,7 +155,9 @@ const parseLayoutText = (
       reason: TEXT_CANDIDATE_UNUSABLE.NO_VISIBLE_TEXT,
     };
   }
+  const layout = ranges?.layoutBlocks();
   const builder = createUnitBuilder({
+    ranges,
     rootOpinionPolicy: "single",
     prefix,
     bodyRole: (domType, position) => unitClass(rowType, domType, position).body,
@@ -158,6 +166,7 @@ const parseLayoutText = (
   });
   builder.enterOpinion(null);
   for (const lines of paragraphsOf(text)) {
+    layout?.(lines.length);
     builder.paragraph(inlinesOf(lines), "body");
   }
   builder.exitOpinion();
@@ -174,6 +183,7 @@ const parseLayoutText = (
   return {
     status: "parsed",
     text: {
+      ...(ranges ? { ranges } : {}),
       units,
       counts: {
         noteSpanDefects: 0,
@@ -192,28 +202,36 @@ const parseLayoutText = (
   };
 };
 
-export const parsePlainText = (input: FormatInput): FormatParse =>
-  input.text.trim() === ""
+export const parsePlainText = (input: FormatInput): FormatParse => {
+  const ranges = input.budget.recordRanges
+    ? new WalkRanges(input.text, input.text)
+    : undefined;
+  ranges?.layout(input.text);
+  return input.text.trim() === ""
     ? { status: "unusable", reason: TEXT_CANDIDATE_UNUSABLE.BLANK }
     : parseLayoutText(input, input.text, {
+        ranges,
         publisherLinks: 0,
         visibleText: input.text,
       });
+};
 
 /** The elements a preformatted body is made of: text runs and citation links. */
 const PREFORMATTED_PARTS = new Set(["pre", "span", "a"]);
 
-const textOf = (node: AnyNode): string => {
+const textOf = (node: AnyNode, record?: (node: AnyNode) => void): string => {
   if (isText(node)) {
+    record?.(node);
     return node.data;
   }
   if (!isTag(node) || isExcludedHtmlTag(node.name.toLowerCase())) {
     return "";
   }
   if (node.name.toLowerCase() === "br") {
+    record?.(node);
     return "\n";
   }
-  return node.children.map(textOf).join("");
+  return node.children.map((child) => textOf(child, record)).join("");
 };
 
 /**
@@ -236,6 +254,9 @@ export const parsePreformatted = (input: FormatInput): FormatParse | null => {
     budget: input.budget,
     html: escaped.markup,
     isDocument: false,
+    ...(input.budget.recordRanges
+      ? { options: { sourceCodeLocationInfo: true } }
+      : {}),
   });
   if (tree.status === "over-limit") {
     return tree;
@@ -264,10 +285,21 @@ export const parsePreformatted = (input: FormatInput): FormatParse | null => {
   }
   // The retention check reads the source through cheerio's own text, not
   // through the walk above.
+  const ranges = input.budget.recordRanges
+    ? new WalkRanges(input.text, escaped.markup)
+    : undefined;
+  const record = ranges
+    ? (node: AnyNode) => ranges.layout(input.text, node)
+    : undefined;
   return parseLayoutText(
     input,
-    $.root().contents().toArray().map(textOf).join(""),
+    $.root()
+      .contents()
+      .toArray()
+      .map((node) => textOf(node, record))
+      .join(""),
     {
+      ranges,
       publisherLinks: $("a[href]").length,
       visibleText: visibleHtmlText($.root()),
     },
