@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
@@ -25,46 +27,28 @@ type ReturnFormProps = {
 };
 
 /**
- * Why the entry goes back: its timekeeper reads the reason beside it. The
- * reason is about the version it was begun on; another one has to be looked at
- * before it can be sent.
+ * Why the entry goes back: its timekeeper reads the reason beside it. An entry
+ * that changed meanwhile says what it was and what it is, and one press
+ * returns it as it stands.
  */
 export const ReturnForm = ({ draft, review, row }: ReturnFormProps) => {
   const t = useTranslations();
   const busy = review.isPending(row.id);
-  // While a decision is on its way, the version on screen is its own doing.
-  const outdated = isOutdated(draft, row) && !busy;
+  // While a return is on its way, the version on screen is its own doing.
+  const now = busy ? (draft.sent ?? draft.about) : row;
   return (
-    <div className="mt-2 flex flex-col gap-2">
-      {outdated && (
-        <ChangedMeanwhile
-          before={draft.about}
-          now={row}
-          onContinue={() => review.returns.continueWith(row)}
-        />
+    <div className="flex flex-col gap-3 pt-1">
+      {isOutdated(draft, now) && (
+        <ChangedMeanwhile before={draft.about} now={now} />
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          aria-label={t("billing.approval.returnComment")}
-          autoFocus
-          className="max-w-72"
-          onChange={(event) => review.returns.write(row.id, event.target.value)}
-          placeholder={t("billing.approval.returnComment")}
-          value={draft.comment}
-        />
-        <DecisionButton
-          disabled={outdated || draft.comment.trim() === ""}
-          disabledReason={t(
-            outdated
-              ? "billing.approval.returnRefusals.changed"
-              : "billing.approval.returnCommentRequired",
-          )}
-          loading={busy}
-          onDecide={() => review.returnToDraft([draft.about], draft.comment)}
-          variant="outline"
-        >
-          {t("billing.revertToDraft")}
-        </DecisionButton>
+      <Input
+        aria-label={t("billing.approval.returnComment")}
+        autoFocus
+        onChange={(event) => review.returns.write(row.id, event.target.value)}
+        placeholder={t("billing.approval.returnComment")}
+        value={draft.comment}
+      />
+      <div className="flex justify-end gap-2">
         <Button
           disabled={busy}
           disabledReason={t("common.saving")}
@@ -74,6 +58,15 @@ export const ReturnForm = ({ draft, review, row }: ReturnFormProps) => {
         >
           {t("common.cancel")}
         </Button>
+        <DecisionButton
+          disabled={draft.comment.trim() === ""}
+          disabledReason={t("billing.approval.returnCommentRequired")}
+          loading={busy}
+          onDecide={() => review.returns.send(row, draft.comment)}
+          variant="outline"
+        >
+          {t("billing.approval.return")}
+        </DecisionButton>
       </div>
     </div>
   );
@@ -82,82 +75,85 @@ export const ReturnForm = ({ draft, review, row }: ReturnFormProps) => {
 type ChangedMeanwhileProps = {
   before: TimeReviewRowData;
   now: TimeReviewRowData;
-  onContinue: () => void;
 };
 
-/** What the entry was when the reason was begun; the row shows what it is. */
-const ChangedMeanwhile = ({
-  before,
-  now,
-  onContinue,
-}: ChangedMeanwhileProps) => {
+/** What the entry was when the reason was begun, and what it is. */
+const ChangedMeanwhile = ({ before, now }: ChangedMeanwhileProps) => {
   const t = useTranslations();
   const listDate = useListDate();
-  const amount = reviewAmount(before);
   const isLoggedTimeChanged = before.durationMinutes !== now.durationMinutes;
-  const was = [
+  const pairOf = (read: (entry: TimeReviewRowData) => string | null) => ({
+    before: read(before),
+    now: read(now),
+  });
+  const changes = [
+    { field: "matter", ...pairOf(({ matterName }) => matterName) },
+    { field: "date", ...pairOf(({ dateWorked }) => listDate(dateWorked)) },
     {
-      changed: before.workspaceId !== now.workspaceId,
-      label: t("common.matter"),
-      value: before.matterName,
+      field: "logged",
+      ...pairOf(({ durationMinutes }) => formatMinutes(durationMinutes)),
     },
     {
-      changed: before.dateWorked !== now.dateWorked,
-      label: t("common.date"),
-      value: listDate(before.dateWorked),
+      field: "billed",
+      ...pairOf(({ billedMinutes }) =>
+        // Billed time follows the logged one, which is said already.
+        isLoggedTimeChanged
+          ? null
+          : t("billing.approval.billedTotal", {
+              duration: formatMinutes(billedMinutes),
+            }),
+      ),
     },
     {
-      changed: before.narrative !== now.narrative,
-      label: t("common.description"),
-      value: before.narrative,
+      field: "billable",
+      ...pairOf(({ billable }) =>
+        t(billable ? "billing.billable" : "billing.nonBillable"),
+      ),
     },
     {
-      changed: isLoggedTimeChanged,
-      label: t("billing.duration"),
-      value: formatMinutes(before.durationMinutes),
-    },
-    {
-      // Billed time follows the logged one, which is said already.
-      changed:
-        !isLoggedTimeChanged && before.billedMinutes !== now.billedMinutes,
-      label: t("billing.duration"),
-      value: t("billing.approval.billedTotal", {
-        duration: formatMinutes(before.billedMinutes),
+      field: "amount",
+      ...pairOf((entry) => {
+        const amount = reviewAmount(entry);
+        return amount === null
+          ? null
+          : formatCurrencyAmount(amount, entry.currency);
       }),
     },
-    {
-      changed: before.billable !== now.billable,
-      label: t(now.billable ? "billing.billable" : "billing.nonBillable"),
-      value: t(before.billable ? "billing.billable" : "billing.nonBillable"),
-    },
-    {
-      changed: amount !== reviewAmount(now) || before.currency !== now.currency,
-      label: t("billing.amount"),
-      value:
-        amount === null ? null : formatCurrencyAmount(amount, before.currency),
-    },
-  ].filter(({ changed }) => changed);
+  ].flatMap((change) =>
+    change.before === null ||
+    change.now === null ||
+    change.before === change.now
+      ? []
+      : [{ field: change.field, before: change.before, now: change.now }],
+  );
+  const bdi = (chunks: ReactNode) => <BidiText>{chunks}</BidiText>;
   return (
-    <div className="flex flex-col items-start gap-1 text-sm" role="status">
-      <p>{t("billing.approval.returnRefusals.changed")}</p>
-      {was.map(
-        ({ label, value }) =>
-          value !== null && (
-            <p
-              className="text-muted-foreground min-w-0 wrap-anywhere"
-              key={label}
-            >
-              {t.rich("billing.approval.changedFrom", {
-                field: label,
-                value,
-                bdi: (chunks) => <BidiText>{chunks}</BidiText>,
-              })}
-            </p>
-          ),
+    <div className="text-muted-foreground text-sm wrap-anywhere" role="status">
+      {/* Each change keeps together; on a phone it takes a line of its own. */}
+      <div className="flex flex-wrap gap-x-4">
+        <span className="text-foreground font-medium">
+          {t("billing.approval.entryChanged")}
+        </span>
+        {changes.map(({ field, before: was, now: is }) => (
+          <span key={field}>
+            {t.rich("billing.approval.changedTo", {
+              before: was,
+              now: is,
+              bdi,
+            })}
+          </span>
+        ))}
+      </div>
+      {before.narrative !== now.narrative && (
+        // The row above shows the new words.
+        <p>
+          {t.rich("billing.approval.changedFrom", {
+            field: t("common.description"),
+            value: before.narrative,
+            bdi,
+          })}
+        </p>
       )}
-      <Button onClick={onContinue} size="sm" variant="ghost">
-        {t("billing.approval.goOnWithChange")}
-      </Button>
     </div>
   );
 };

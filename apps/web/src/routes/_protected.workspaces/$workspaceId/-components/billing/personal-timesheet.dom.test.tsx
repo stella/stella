@@ -561,13 +561,54 @@ test.each(CLOSED_DAYS)(
       role,
       settings: () => Response.json(settings),
     });
-    expect(await screen.findByText(says)).toBeTruthy();
+    // It holds for the whole month: said once, under its total.
+    expect(await screen.findByText(`Logged by you · ${says}`)).toBeTruthy();
     const row =
       screen.getByText("Review lease schedule").closest("li") ??
       panic("No row for the entry");
     expect(within(row).queryAllByRole("button")).toEqual([]);
+    expect(within(row).queryByText(says)).toBeNull();
   },
 );
+
+test("a month that is open in part says which of its entries are too old", async () => {
+  setSystemTime(new Date("2026-10-31T12:00:00.000Z"));
+  try {
+    mountTimesheet(
+      [
+        draftTimeEntry({ id: "a", dateWorked: "2026-10-01", narrative: "Old" }),
+        draftTimeEntry({ id: "b", dateWorked: "2026-10-30", narrative: "New" }),
+        // Fixed by its status, which says so by itself.
+        draftTimeEntry({
+          id: "c",
+          dateWorked: "2026-10-01",
+          narrative: "Billed",
+          status: "billed",
+        }),
+      ],
+      {
+        date: "2026-10-31",
+        role: "member",
+        settings: () =>
+          Response.json({
+            ...citationCheckSettings("hidden"),
+            timeEditWindowDays: 14,
+            timeLockedThroughMonth: null,
+          }),
+      },
+    );
+    expect(await screen.findByText(messages.billing.month.tooOld)).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .map(({ textContent }) => textContent)
+        .filter((text) => text.includes(messages.billing.month.tooOld)),
+    ).toEqual(["OldToo old to change30 min"]);
+    expect(screen.getByText(messages.billing.month.loggedByYou)).toBeTruthy();
+  } finally {
+    setSystemTime();
+  }
+});
 
 test("an entry on an open day keeps its actions while an earlier month is closed", async () => {
   const settings = {
@@ -648,52 +689,19 @@ describe("the month", () => {
     ).toHaveLength(1);
   });
 
-  test("of a matter without any time still reaches what an earlier day suggests", async () => {
-    setSystemTime(new Date("2026-10-24T12:00:00.000Z"));
-    try {
-      mountTimesheet([], {
-        date: "2026-10-24",
-        suggestionsOf: (date) =>
-          date === "2026-10-23"
-            ? [
-                {
-                  fingerprint: "yesterday",
-                  startedAt: "2026-10-23T09:00:00.000Z",
-                  endedAt: "2026-10-23T09:30:00.000Z",
-                  durationMinutes: 30,
-                  engagedMinutes: 30,
-                  alreadyCovered: false,
-                  billableByDefault: true,
-                  signalCount: 1,
-                  evidence: [],
-                },
-              ]
-            : [],
-      });
-      expect(
-        await screen.findByText(messages.billing.month.timeDescription),
-      ).toBeTruthy();
-      await press(
-        screen.getByRole("button", {
-          name: new RegExp(messages.common.today, "u"),
-        }),
-      );
-      // The floating calendar is not laid out here, so it has no visible roles.
-      const day = await waitFor(
-        () =>
-          document.querySelector<HTMLElement>(
-            'button[data-date="2026-10-23"]',
-          ) ?? panic("The calendar shows no such day"),
-      );
-      await press(day);
-      expect(
-        await screen.findByRole("button", {
-          name: new RegExp(`^${messages.common.edit}`, "u"),
-        }),
-      ).toBeTruthy();
-    } finally {
-      setSystemTime();
-    }
+  test("of a matter without any time has no part for suggestions that are not there", async () => {
+    mountTimesheet([]);
+    expect(
+      await screen.findByText(messages.billing.month.timeDescription),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: new RegExp(`^${messages.common.today}`, "u"),
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByText(messages.billing.suggestions.noneThisDay),
+    ).toBeNull();
   });
 
   test("without any time asks no one to log it who may not", async () => {

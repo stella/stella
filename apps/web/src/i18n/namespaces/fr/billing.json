@@ -22,11 +22,12 @@
       "approveSelected": "Approuver {count, plural, one {# saisie sélectionnée} other {# saisies sélectionnées} many {# saisies sélectionnées}}",
       "billedTotal": "{duration} facturé",
       "changedFrom": "{field}, avant : <bdi>{value}</bdi>",
+      "changedTo": "avant <bdi>{before}</bdi>, maintenant <bdi>{now}</bdi>",
       "choiceLeft": "Les saisies sélectionnées ne figurent plus dans cette liste.",
       "empty": "Rien n’attend d’approbation dans ce dossier",
       "emptyWeek": "Rien n’attend d’approbation cette semaine. Le temps soumis apparaît ici.",
+      "entryChanged": "Cette saisie a changé",
       "everyone": "Tout le monde",
-      "goOnWithChange": "Continuer avec la nouvelle version",
       "loggedDuration": "{duration} saisis",
       "myTime": "Mon temps",
       "pending": "{count, plural, one {# entrée à approuver} other {# entrées à approuver} many {# entrées à approuver}}",
@@ -40,6 +41,7 @@
         "unpriced": "Cette saisie n’a pas de tarif. Définissez un tarif pour ce dossier, puis approuvez-la.",
         "wrongStatus": "Cette saisie n’est plus un brouillon. Actualisez la liste."
       },
+      "return": "Renvoyer",
       "returnComment": "Motif du renvoi",
       "returnCommentRequired": "Indiquez le motif du renvoi de la saisie de temps.",
       "returnRefusals": {

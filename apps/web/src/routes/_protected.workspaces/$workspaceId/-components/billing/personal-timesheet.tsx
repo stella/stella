@@ -355,8 +355,8 @@ export const PersonalTimesheet = ({
             }
             search={null}
           />
-          {/* Today suggests nothing, but an earlier day may. */}
-          {suggestionsLane}
+          {/* Nothing is suggested here; only a failed read has to say so. */}
+          {suggestions.type === "error" && suggestionsLane}
         </>
       ) : (
         <PersonalMonth
