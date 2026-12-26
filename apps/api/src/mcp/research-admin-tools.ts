@@ -773,7 +773,9 @@ const removeMatterMemberArgsSchema = nullAsAbsent(
       v.pipe(
         v.string(),
         v.nonEmpty(),
-        v.description("Reassign work to this member; omit to unassign"),
+        v.description(
+          "User ID of anyone who can open the matter, to take over the work; omit to unassign",
+        ),
       ),
     ),
     confirm: v.optional(

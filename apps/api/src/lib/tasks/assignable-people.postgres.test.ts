@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -10,10 +11,12 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import { reassignActiveTaskAssignmentsAndDropMemberships } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import {
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
   lockAssignablePeople,
   writeTaskAssignments,
 } from "@/api/lib/tasks/assignment-membership";
@@ -169,6 +172,44 @@ if (!databaseUrl || !runPostgresTests) {
             .from(taskAssignees)
             .where(eq(taskAssignees.entityId, taskId)),
         ).toEqual([{ userId: people.colleague }]);
+
+        // Someone deleting their account hands the task over by the same rule.
+        await setVisibility("all_members");
+        const handOver = async (reassignedUserId: SafeId<"user">) =>
+          await db.transaction(
+            async (tx) =>
+              await reassignActiveTaskAssignmentsAndDropMemberships({
+                tx: testTransaction(tx),
+                currentUserId: people.colleague,
+                deletionRequestId: createSafeId<"accountDeletionRequest">(),
+                reassignments: [{ entityId: taskId, reassignedUserId }],
+              }),
+          );
+        const refusal = await rejectionOf(handOver(people.external));
+        expect(refusal).toMatchObject({
+          message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+        });
+
+        // A membership being changed elsewhere refuses the hand-over at once.
+        await db.transaction(async (other) => {
+          await other
+            .select({ id: member.id })
+            .from(member)
+            .where(eq(member.userId, people.admin))
+            .for("update");
+          expect(await rejectionOf(handOver(people.admin))).toMatchObject({
+            status: 409,
+            retryable: true,
+          });
+        });
+
+        expect(await handOver(people.admin)).toBe(1);
+        expect(
+          await db
+            .select({ userId: taskAssignees.userId })
+            .from(taskAssignees)
+            .where(eq(taskAssignees.entityId, taskId)),
+        ).toEqual([{ userId: people.admin }]);
       } finally {
         await deleteOrganizationsForTest(db, [organizationId]);
         await db.delete(user).where(inArray(user.id, everyone));

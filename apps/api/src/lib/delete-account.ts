@@ -1,10 +1,10 @@
 import { Result } from "better-result";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, exists, inArray, ne, not, sql } from "drizzle-orm";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 
-import { member, organization, user } from "@/api/db/auth-schema";
+import { member, organization } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
 import {
@@ -60,6 +60,7 @@ import {
   announceSignalSetChanged,
   broadcastOrganizationResourceSetUpdated,
 } from "@/api/lib/resource-realtime";
+import { selectTaskRecipients } from "@/api/lib/tasks/assignment-membership";
 import { heldMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
 
 export { ACCOUNT_DELETION_ERROR_CODE };
@@ -173,7 +174,7 @@ export type WorkspaceMemberInfo = {
 };
 
 /**
- * Fetches active tasks assigned to the user along with other workspace members for reassignment.
+ * Fetches the active tasks assigned to the user and who can take each of them over.
  */
 export const getPendingTasksAndMembers = async (
   currentUserId: string,
@@ -211,46 +212,47 @@ export const getPendingTasksAndMembers = async (
         ...new Set(userAssignments.map((a) => a.workspaceId)),
       ];
 
-      const otherMembers =
+      const onTeam = exists(
+        rootDb
+          .select({ one: sql`1` })
+          .from(workspaceMembers)
+          .where(
+            and(
+              eq(workspaceMembers.workspaceId, workspaces.id),
+              eq(workspaceMembers.userId, member.userId),
+            ),
+          ),
+      );
+      const candidatesMax = LIMITS.accountDeletionTaskReassignmentCandidatesMax;
+      const team =
         workspaceIds.length > 0
-          ? await rootDb
-              .select({
-                workspaceId: workspaceMembers.workspaceId,
-                userId: user.id,
-                userName: user.name,
-              })
-              .from(workspaceMembers)
-              .innerJoin(
-                workspaces,
-                eq(workspaces.id, workspaceMembers.workspaceId),
-              )
-              .innerJoin(
-                member,
-                and(
-                  eq(member.organizationId, workspaces.organizationId),
-                  eq(member.userId, workspaceMembers.userId),
-                ),
-              )
-              .innerJoin(user, eq(user.id, workspaceMembers.userId))
-              .where(
-                and(
-                  inArray(workspaceMembers.workspaceId, workspaceIds),
-                  ne(workspaceMembers.userId, currentUserId),
-                ),
-              )
-              .limit(LIMITS.accountDeletionTaskReassignmentCandidatesMax + 1)
+          ? await selectTaskRecipients(rootDb, {
+              workspaceIds,
+              where: and(ne(member.userId, currentUserId), onTeam),
+              limit: candidatesMax + 1,
+            })
           : [];
 
-      if (
-        otherMembers.length >
-        LIMITS.accountDeletionTaskReassignmentCandidatesMax
-      ) {
+      if (team.length > candidatesMax) {
         throw new HandlerError({
           status: 400,
           message:
             "Too many workspace members to load for account deletion task reassignment.",
         });
       }
+
+      // People who reach a matter by role fill the room the teams leave: a
+      // matter open to a large firm must not stop anyone deleting an account.
+      const room = candidatesMax - team.length;
+      const byRole =
+        workspaceIds.length > 0 && room > 0
+          ? await selectTaskRecipients(rootDb, {
+              workspaceIds,
+              where: and(ne(member.userId, currentUserId), not(onTeam)),
+              limit: room,
+            })
+          : [];
+      const otherMembers = [...team, ...byRole];
 
       return {
         tasks,

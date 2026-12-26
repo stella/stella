@@ -14,6 +14,7 @@ import {
   timeEntries,
   workObligations,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import calendarTasks from "@/api/handlers/tasks/calendar/list";
@@ -58,17 +59,25 @@ const dependencies = {
 test.each([
   "unassigned",
   "replacement",
+  "replacement-by-role",
   "existing-assignee",
   "invalid",
 ] as const)(
   "matter removal preserves tasks with %s disposition",
   async (disposition) => {
     const { testDb, ids } = fixture;
-    const nextAssignee = disposition === "unassigned" ? null : ids.userA2;
+    // An organization owner who is not on the matter's team opens it by role.
+    const replacement =
+      disposition === "replacement-by-role" ? ids.userAdmin : ids.userA2;
+    const nextAssignee = disposition === "unassigned" ? null : replacement;
     const result = await Result.tryPromise(async () => {
       await testDb.transaction(async (tx) => {
         const taskId = createSafeId<"entity">();
         const otherTaskId = createSafeId<"entity">();
+        await tx
+          .update(workspaces)
+          .set({ visibility: "admins_and_assigned" })
+          .where(eq(workspaces.id, ids.wsA2));
         await tx.insert(entities).values([
           {
             id: taskId,
@@ -140,7 +149,7 @@ test.each([
               ? {}
               : {
                   reassignTo:
-                    disposition === "invalid" ? ids.userB1 : ids.userA2,
+                    disposition === "invalid" ? ids.userB1 : replacement,
                 }),
           }),
         );
@@ -167,8 +176,9 @@ test.each([
         } else {
           expectedAssignees = [
             {
-              userId: ids.userA2,
-              role: disposition === "replacement" ? "assignee" : "reviewer",
+              userId: replacement,
+              role:
+                disposition === "existing-assignee" ? "reviewer" : "assignee",
             },
           ];
         }
@@ -269,7 +279,7 @@ test.each([
                   changes: expect.objectContaining({
                     assigneeUserId: {
                       old: ids.userA1,
-                      new: disposition === "unassigned" ? null : ids.userA2,
+                      new: nextAssignee,
                     },
                   }),
                 }),

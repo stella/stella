@@ -1364,12 +1364,6 @@
   },
   {
     "file": "apps/api/src/lib/account-deletion-steps.ts",
-    "fingerprint": "bbe1f8af6ad3d6ae5baaba61845c26cddab88a22dc3bafae92f44d62a510ce4f",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/account-deletion-steps.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/account-deletion-steps.ts",
     "fingerprint": "ef3a1d4b8a6a76db80faf1dc7ff03073f9bbc147f72ff3fe3dde443b796fc0cb",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/account-deletion-steps.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."

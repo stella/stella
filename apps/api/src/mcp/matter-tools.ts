@@ -1988,7 +1988,7 @@ const saveTaskArgsSchema = nullAsAbsent(
         v.pipe(
           organizationMemberSelectorSchema,
           v.description(
-            "Organization member ID or email; must belong to the matter",
+            "Organization member ID or email; must be able to open the matter",
           ),
         ),
       ),
@@ -3125,7 +3125,7 @@ const MATTER_TOOL_DEFINITIONS = [
       "Create or update a task and its assignees and links. " +
       "Omit task_id to create (matter_id and name required). Pass task_id to " +
       "update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; " +
-      "null clears). Assign a matter member by ID or email (assignee), or " +
+      "null clears). Assign anyone who can open the matter by ID or email (assignee), or " +
       "unassign by remove_assignee_user_id. Link with link_entity_id; unlink " +
       "with unlink_link_id. Returns the task ID.",
     featureInput: {
@@ -3133,7 +3133,7 @@ const MATTER_TOOL_DEFINITIONS = [
       usesFeature: nativeTaskInputUsesLegalLists,
       projectInputSchema: projectNativeTaskListInput,
       unavailableDescription:
-        "Create or update an ordinary task, manage its assignees and entity links. Omit task_id to create (matter_id and name required). Pass task_id to update name, status, priority or due_date, add or remove an assignee, or manage entity links. The assignee must be a member of the matter. Returns the task ID.",
+        "Create or update an ordinary task, manage its assignees and entity links. Omit task_id to create (matter_id and name required). Pass task_id to update name, status, priority or due_date, add or remove an assignee, or manage entity links. The assignee must be able to open the matter. Returns the task ID.",
     },
     inputSchema: saveTaskArgsSchema,
     jsonSchemaProjectionWaiver: {

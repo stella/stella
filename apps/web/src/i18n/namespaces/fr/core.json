@@ -608,7 +608,7 @@
       "accountDeletionOtpExpired": "Le code de vérification a expiré. Demandez un nouveau code.",
       "accountDeletionOtpInvalid": "Code de vérification invalide.",
       "accountDeletionSoleOwner": "Transférez la propriété ou supprimez les organisations dont vous êtes l’unique propriétaire avant de supprimer votre compte.",
-      "accountDeletionTaskReassignmentInvalid": "Vérifiez chaque réaffectation de tâche active. Chaque destinataire doit être un autre membre du dossier qui n’est pas déjà affecté à la tâche.",
+      "accountDeletionTaskReassignmentInvalid": "Vérifiez chaque réaffectation de tâche active. Chaque destinataire doit être une autre personne qui peut ouvrir le dossier de la tâche et qui n’y est pas déjà affectée.",
       "accountDeletionTaskReassignmentLimitExceeded": "Trop de tâches actives doivent être réaffectées. Terminez ou réaffectez certaines tâches avant de supprimer votre compte.",
       "agentRunAnonymizedRefusal": "L’agent lit vos documents tels quels : un message qui lui est destiné ne peut donc pas être anonymisé. Envoyez-le sans anonymisation.",
       "aiConfigDecisionInvalid": "La configuration du modèle de décision est invalide. Vérifiez le fournisseur et le modèle.",

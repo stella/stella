@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
-import { member } from "@/api/db/auth-schema";
+import { member, user } from "@/api/db/auth-schema";
 import { abortTransaction } from "@/api/db/safe-db";
 import { taskAssignees, workspaceMembers, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -94,6 +95,39 @@ export const lockAssignablePeople = async ({
     .limit(uniqueIds.length);
   return new Set(people.map((row) => row.userId));
 };
+
+type SelectTaskRecipientsOptions = {
+  workspaceIds: readonly SafeId<"workspace">[];
+  /** Further conditions on `member` and `workspaces`. */
+  where: SQL | undefined;
+  limit: number;
+};
+
+/** Who can open each of these matters, one row per person and matter. */
+export const selectTaskRecipients = async (
+  db: Pick<Transaction, "select">,
+  { workspaceIds, where, limit }: SelectTaskRecipientsOptions,
+) =>
+  await db
+    .select({
+      workspaceId: workspaces.id,
+      userId: user.id,
+      userName: user.name,
+    })
+    .from(workspaces)
+    .innerJoin(member, eq(member.organizationId, workspaces.organizationId))
+    .innerJoin(user, eq(user.id, member.userId))
+    .where(
+      and(
+        inArray(workspaces.id, [...workspaceIds]),
+        where,
+        memberReachesMatterSql(
+          { organizationId: member.organizationId, userId: member.userId },
+          workspaces.id,
+        ),
+      ),
+    )
+    .limit(limit);
 
 type WriteTaskAssignmentsOptions = {
   tx: Transaction;

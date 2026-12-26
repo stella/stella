@@ -163,6 +163,7 @@ import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal"
 import {
   clearMemberAssignments,
   clearPersonalDesktopData,
+  tryHoldTaskRecipients,
   tryLockAccountMemberCleanup,
 } from "@/api/lib/member-assignment-offboarding";
 import { pendingUploadS3KeysForDeletion } from "@/api/lib/pending-upload-keys";
@@ -173,7 +174,9 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { selectTaskRecipients } from "@/api/lib/tasks/assignment-membership";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 import {
   aiMemoryHeld,
   chatSubagentRunHeld,
@@ -466,8 +469,7 @@ export type ReassignActiveTaskAssignmentsParams = {
 };
 
 /**
- * The user's active task assignments in matters they still belong to, through
- * an organization they are still a member of. Reads one row past
+ * The user's active task assignments in matters they can still open. Reads one row past
  * `LIMITS.accountDeletionTaskAssignmentsMax` so callers can refuse an
  * over-limit handoff.
  */
@@ -489,13 +491,6 @@ export const selectActiveTaskAssignments = async (
     .innerJoin(entities, eq(entities.id, taskAssignees.entityId))
     .innerJoin(workspaces, eq(workspaces.id, taskAssignees.workspaceId))
     .innerJoin(
-      workspaceMembers,
-      and(
-        eq(workspaceMembers.workspaceId, taskAssignees.workspaceId),
-        eq(workspaceMembers.userId, currentUserId),
-      ),
-    )
-    .innerJoin(
       member,
       and(
         eq(member.organizationId, workspaces.organizationId),
@@ -506,6 +501,10 @@ export const selectActiveTaskAssignments = async (
       and(
         eq(taskAssignees.userId, currentUserId),
         eq(entities.kind, "task"),
+        memberReachesMatterSql(
+          { organizationId: member.organizationId, userId: member.userId },
+          workspaces.id,
+        ),
         or(
           isNull(entities.status),
           inArray(entities.status, ACTIVE_TASK_REASSIGNMENT_STATUSES),
@@ -578,33 +577,39 @@ export const reassignActiveTaskAssignmentsAndDropMemberships = async ({
     const taskWorkspaceIds = currentTaskAssignments.map(
       (assignment) => assignment.workspaceId,
     );
-    const validMembershipKeys = new Set(
-      (
-        await tx
-          .select({
-            userId: workspaceMembers.userId,
-            workspaceId: workspaceMembers.workspaceId,
-          })
-          .from(workspaceMembers)
-          .innerJoin(
-            workspaces,
-            eq(workspaces.id, workspaceMembers.workspaceId),
-          )
-          .innerJoin(
-            member,
-            and(
-              eq(member.organizationId, workspaces.organizationId),
-              eq(member.userId, workspaceMembers.userId),
-            ),
-          )
-          .where(
-            and(
-              inArray(workspaceMembers.workspaceId, taskWorkspaceIds),
-              inArray(workspaceMembers.userId, reassignmentUserIds),
-            ),
-          )
-          .for("update", { of: workspaceMembers })
-      ).map((row) => `${row.workspaceId}:${row.userId}`),
+    const recipientByEntityId = new Map(
+      reassignmentTargets.map((target) => [
+        target.entityId,
+        target.reassignedUserId,
+      ]),
+    );
+    const assignmentsByOrganization = Map.groupBy(
+      currentTaskAssignments,
+      (assignment) => assignment.organizationId,
+    );
+    for (const [organizationId, assignments] of assignmentsByOrganization) {
+      const userIds = [
+        ...new Set(
+          assignments.flatMap(
+            ({ entityId }) => recipientByEntityId.get(entityId) ?? [],
+          ),
+        ),
+      ];
+      if (userIds.length > 0) {
+        // db-await-in-loop: one hold per organization the account belongs to.
+        await tryHoldTaskRecipients({ tx, organizationId, userIds });
+      }
+    }
+    const recipientKeys = new Set(
+      reassignmentUserIds.length === 0
+        ? []
+        : (
+            await selectTaskRecipients(tx, {
+              workspaceIds: [...new Set(taskWorkspaceIds)],
+              where: inArray(member.userId, reassignmentUserIds),
+              limit: currentTaskAssignments.length * reassignmentUserIds.length,
+            })
+          ).map((row) => `${row.workspaceId}:${row.userId}`),
     );
     const existingReassignmentKeys = new Set(
       (
@@ -629,7 +634,7 @@ export const reassignActiveTaskAssignmentsAndDropMemberships = async ({
     const updates = validateAccountDeletionTaskReassignmentTargets({
       existingReassignmentKeys,
       targets: reassignmentTargets,
-      validMembershipKeys,
+      recipientKeys,
     });
     for (const update of updates) {
       obligationOwnerByEntityId.set(update.entityId, update.reassignedUserId);

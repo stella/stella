@@ -5490,6 +5490,8 @@ type HoldOrganizationMembersOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
   userIds: readonly string[];
+  /** Fail with a lock error instead of waiting for a membership being changed. */
+  noWait?: boolean;
 };
 
 /**
@@ -5501,6 +5503,7 @@ export const holdOrganizationMembers = async ({
   tx,
   organizationId,
   userIds,
+  noWait = false,
 }: HoldOrganizationMembersOptions) =>
   await tx
     .select({ userId: member.userId })
@@ -5513,7 +5516,7 @@ export const holdOrganizationMembers = async ({
     )
     .orderBy(member.userId)
     .limit(userIds.length)
-    .for("key share");
+    .for("key share", noWait ? { noWait } : {});
 
 /** Capture the value the next settings change will replace, including after a wait. */
 export const lockChatThreadSettings = async (

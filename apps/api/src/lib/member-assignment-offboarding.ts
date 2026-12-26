@@ -94,6 +94,7 @@ import {
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
   desktopEditClosureColumns,
+  holdOrganizationMembers,
   lockMemberDesktopEditPage,
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
@@ -247,6 +248,35 @@ export const tryLockMemberCleanupWorkspace = async (
       isPgError(locked.error, PG_ERROR.LOCK_NOT_AVAILABLE)
         ? removalBusy()
         : locked.error,
+    );
+  }
+};
+
+type TryHoldTaskRecipientsOptions = {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  userIds: readonly string[];
+};
+
+/**
+ * Holds the memberships of the people who take over tasks during account
+ * erasure, so none of them leaves the organization unseen. Erasure already
+ * holds a membership and its matters, so it never waits here: two people
+ * handing work to each other would wait for one another.
+ */
+export const tryHoldTaskRecipients = async (
+  options: TryHoldTaskRecipientsOptions,
+) => {
+  const held = await Result.tryPromise({
+    try: async () =>
+      await holdOrganizationMembers({ ...options, noWait: true }),
+    catch: (error) => error,
+  });
+  if (Result.isError(held)) {
+    abortTransaction(
+      isPgError(held.error, PG_ERROR.LOCK_NOT_AVAILABLE)
+        ? removalBusy()
+        : held.error,
     );
   }
 };

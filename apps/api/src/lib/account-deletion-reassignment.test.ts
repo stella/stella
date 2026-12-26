@@ -12,6 +12,7 @@ import type {
 } from "@/api/lib/account-deletion-reassignment";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { ASSIGNEE_WITHOUT_ACCESS_MESSAGE } from "@/api/lib/tasks/assignment-membership";
 
 const currentUserId = "user_deleted";
 const replacementUserId = "user_replacement";
@@ -65,7 +66,7 @@ describe("account deletion task handoff rules", () => {
     const updates = validateAccountDeletionTaskReassignmentTargets({
       existingReassignmentKeys: new Set(),
       targets,
-      validMembershipKeys: new Set([
+      recipientKeys: new Set([
         `${workspaceOneId}:${replacementUserId}`,
         `${workspaceTwoId}:${otherReplacementUserId}`,
       ]),
@@ -134,11 +135,11 @@ describe("account deletion task handoff rules", () => {
     expect(error.status).toBe(400);
     expect(error.code).toBe("account_deletion_task_reassignment_invalid");
     expect(error.message).toBe(
-      "Task reassignment target must be another workspace member.",
+      "Task reassignment target must be another person.",
     );
   });
 
-  test("rejects handoff to a user outside the task workspace", () => {
+  test("rejects handoff to a user who cannot open the matter", () => {
     const targets = buildAccountDeletionTaskReassignmentTargets({
       currentTaskAssignments: [
         { entityId: taskOneId, workspaceId: workspaceOneId },
@@ -153,17 +154,13 @@ describe("account deletion task handoff rules", () => {
       validateAccountDeletionTaskReassignmentTargets({
         existingReassignmentKeys: new Set(),
         targets,
-        validMembershipKeys: new Set([
-          `${workspaceTwoId}:${replacementUserId}`,
-        ]),
+        recipientKeys: new Set([`${workspaceTwoId}:${replacementUserId}`]),
       }),
     );
 
     expect(error.status).toBe(400);
     expect(error.code).toBe("account_deletion_task_reassignment_invalid");
-    expect(error.message).toBe(
-      "Task reassignment target must be a member of the task workspace.",
-    );
+    expect(error.message).toBe(ASSIGNEE_WITHOUT_ACCESS_MESSAGE);
   });
 
   test("rejects handoff to a user already assigned to the task", () => {
@@ -183,9 +180,7 @@ describe("account deletion task handoff rules", () => {
           `${taskOneId}:${replacementUserId}`,
         ]),
         targets,
-        validMembershipKeys: new Set([
-          `${workspaceOneId}:${replacementUserId}`,
-        ]),
+        recipientKeys: new Set([`${workspaceOneId}:${replacementUserId}`]),
       }),
     );
 

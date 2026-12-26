@@ -2,8 +2,8 @@
   "name": "remove_matter_member",
   "nameChars": 20,
   "descriptionChars": 107,
-  "inputSchemaChars": 423,
-  "totalChars": 550,
-  "estimatedTokens": 219,
-  "modelVisibleTokens": 219
+  "inputSchemaChars": 459,
+  "totalChars": 586,
+  "estimatedTokens": 234,
+  "modelVisibleTokens": 234
 }
