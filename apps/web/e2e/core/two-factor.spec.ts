@@ -72,7 +72,7 @@ test(
     await expect(turnOn).toHaveCount(0);
 
     await page.goto("/workspaces", { waitUntil: "commit" });
-    await signOutOnScreen({ browserErrors, email, page });
+    await signOutOnScreen(page, email);
 
     // The mailed code alone opens nothing.
     await page.goto(signInPath, { waitUntil: "commit" });

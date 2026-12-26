@@ -27,7 +27,7 @@ const MATTER = "Lease of the mill house";
 test(
   "a new person signs up, opens a first matter and finds it after signing in again",
   { tag: CORE_WORKFLOW.signUp },
-  async ({ browserErrors, newcomer: { email }, page }) => {
+  async ({ newcomer: { email }, page }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const statement = page.getByText(
       "By creating an account, you confirm that you use stella for professional purposes and understand that stella is a tool for legal professionals and not a substitute for legal advice.",
@@ -105,7 +105,7 @@ test(
     ).toBeVisible(ready);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
-    await signOutOnScreen({ browserErrors, email, page });
+    await signOutOnScreen(page, email);
     await expect(page.getByText(MATTER)).toHaveCount(0);
     const signedOut = await apiAnswer(page.request, {
       method: "GET",

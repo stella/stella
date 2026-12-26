@@ -139,6 +139,19 @@ export const verifyDocumentSave = async ({
       .getByRole("button", { exact: true, name: "Close" })
       .click(ready);
   };
+  const waitForFinish = async () =>
+    await page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().includes("/desktop-edit-sessions/") &&
+        response.url().endsWith("/finalize"),
+      ready,
+    );
+  /** Closes the panel; the page has the answer to its save before it goes on. */
+  const closePanelAndSave = async () => {
+    const [finished] = await Promise.all([waitForFinish(), closePanel()]);
+    expect(finished.ok()).toBe(true);
+  };
   const openInInspector = async () => {
     await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
       waitUntil: "domcontentloaded",
@@ -167,15 +180,7 @@ export const verifyDocumentSave = async ({
   await paragraph.click();
   await expect(editor()).toBeVisible(ready);
   if (surface === "unchanged") {
-    const released = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url().includes("/desktop-edit-sessions/") &&
-        response.url().endsWith("/finalize"),
-      ready,
-    );
-    await closePanel();
-    expect((await released).ok()).toBe(true);
+    await closePanelAndSave();
     expect(await readDocumentVersionIds(request, entityPath)).toEqual(
       previousVersions,
     );
@@ -341,13 +346,7 @@ export const verifyDocumentSave = async ({
   }
   const leaveDocument = async () => {
     const [finalized] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          response.url().includes("/desktop-edit-sessions/") &&
-          response.url().endsWith("/finalize"),
-        ready,
-      ),
+      waitForFinish(),
       page.locator(`a[href="/workspaces/${workspace.id}"]`).click(),
     ]);
     expect(finalized.ok()).toBe(true);
@@ -372,8 +371,11 @@ export const verifyDocumentSave = async ({
           .filter({ hasText: secondFile })
           .click(ready);
         await expect(paragraph).toBeVisible(ready);
-      } else {
+      } else if (lostFinish) {
+        // Its reply never reaches the page.
         await closePanel();
+      } else {
+        await closePanelAndSave();
       }
       await expect(edited()).toBeHidden(ready);
     }

@@ -6,15 +6,17 @@ import {
 } from "@playwright/test";
 import * as v from "valibot";
 
+import { LIVE_REFRESH_INTERVAL_MS } from "@/lib/workspaces/live-refresh-interval";
+
 import {
   API_REQUEST_TIMEOUT_MS,
   E2E_API_ORIGIN,
   withStaleSocketRetry,
 } from "./api";
 import { e2eEnv } from "./env";
+import { watchApiActivity } from "./network";
 import { signInWithEmailOtp } from "./sign-in";
 import { deleteTemporaryUser } from "./temporary-organization";
-import type { BrowserErrorCollector } from "./test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "./wait-budgets";
 
 const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
@@ -51,30 +53,32 @@ export const enterMailedCode = async (page: Page, email: string) => {
   await codeInput(page).fill(await readMailedCode(page.request, email));
 };
 
-type SignOutOnScreenOptions = {
-  browserErrors: BrowserErrorCollector;
-  email: string;
-  page: Page;
-};
-
-/** Signs out from the account menu and waits for the sign-in page. */
-export const signOutOnScreen = async ({
-  browserErrors,
-  email,
-  page,
-}: SignOutOnScreenOptions) => {
-  browserErrors.tolerate({
-    pattern: /status of 401 \(Unauthorized\) \([^)]*\/v1\/signals\/count\)/u,
-    reason:
-      "The sidebar refreshes its inbox count on its own clock. A refresh that leaves as the session ends is refused, as it should be.",
-    removedBy: "A page that starts no reads while its session ends",
-  });
-  await page
+/**
+ * Signs out from the account menu and waits for the sign-in page. A live
+ * change refreshes its lists up to one interval later: once the page has been
+ * quiet for longer, no read is still due that the ended session would refuse.
+ */
+export const signOutOnScreen = async (page: Page, email: string) => {
+  const account = page
     .locator('[data-slot="sidebar"]')
     .first()
     .getByRole("button")
-    .filter({ hasText: email })
-    .click(ready);
+    .filter({ hasText: email });
+  await expect(account).toBeVisible(ready);
+  const activity = watchApiActivity(page);
+  try {
+    expect(
+      await activity.waitForQuiet({
+        idleMs: LIVE_REFRESH_INTERVAL_MS + 500,
+        minimumObservationMs: 0,
+        timeoutMs: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      }),
+      "the page goes quiet before the sign-out",
+    ).toBe("idle");
+  } finally {
+    activity.detach();
+  }
+  await account.click(ready);
   await page
     .getByRole("menuitem", { name: "Sign out", exact: true })
     .click(ready);
