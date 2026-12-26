@@ -257,8 +257,17 @@ const triggerPiece = (
   create: () => string,
 ): GatePiece => {
   const key = `${table}.${name}`;
-  if (effective.triggers.has(key)) {
-    return piece(`trigger:${key}`, "present", () => []);
+  const stored = effective.triggers.get(key);
+  if (stored !== undefined) {
+    // A trigger scoped to columns follows the table's references. One without
+    // a list fires on every update: right for any columns, if more often.
+    const stale =
+      stored.includes(" UPDATE OF ") &&
+      normalizeSql(stored) !== normalizeSql(create());
+    return piece(`trigger:${key}`, stale ? "stale" : "present", () => [
+      `DROP TRIGGER ${name} ON public.${quote(table)};`,
+      create(),
+    ]);
   }
   // A disabled trigger still exists under its name: CREATE would fail.
   return effective.disabledTriggers.has(key)
@@ -267,6 +276,12 @@ const triggerPiece = (
       ])
     : piece(`trigger:${key}`, "absent", () => [create()]);
 };
+
+const normalizeSql = (sql: string): string =>
+  sql
+    .replace(/\s+/gu, " ")
+    .replace(/;?\s*$/u, "")
+    .trim();
 
 const routineState = (
   stored: string | undefined,
@@ -313,14 +328,15 @@ const routinePieces = (
   return pieces;
 };
 
+/** The columns the graph reads of a row: its scope, references and gate. */
+const projectedColumns = ({ projection }: EntityFeatureGateDescriptor) =>
+  [...projection.matchAll(/'([^']+)', p\."([^"]+)"/gu)].map(
+    (match) => match[2] ?? "",
+  );
+
 const grantStatement = (descriptor: EntityFeatureGateDescriptor) => {
   const selected = [
-    ...new Set([
-      ...[...descriptor.projection.matchAll(/'([^']+)', p\."([^"]+)"/gu)].map(
-        (match) => match[2] ?? "",
-      ),
-      ...descriptor.primaryKey,
-    ]),
+    ...new Set([...projectedColumns(descriptor), ...descriptor.primaryKey]),
   ];
   const updated = [
     "entity_feature_gate",
@@ -333,9 +349,21 @@ const grantStatement = (descriptor: EntityFeatureGateDescriptor) => {
 };
 
 const ROW_TRIGGERS = [
-  ["entity_feature_gate_write", "BEFORE INSERT OR UPDATE"],
-  ["entity_feature_gate_repair_missing", "AFTER INSERT OR UPDATE"],
+  ["entity_feature_gate_write", "BEFORE"],
+  ["entity_feature_gate_repair_missing", "AFTER"],
 ] as const;
+
+/**
+ * The writes that can change a row's gate: an insert, and an update that names
+ * a column the gate is derived from or stored in. Deriving locks the parent,
+ * while deleting a parent locks it before its children; an update of anything
+ * else must therefore not derive, or the two wait for each other.
+ */
+const gateDecidingWrites = (descriptor: EntityFeatureGateDescriptor) =>
+  `INSERT OR UPDATE OF ${projectedColumns(descriptor)
+    .filter((column) => column !== "id")
+    .map(quote)
+    .join(", ")}`;
 
 /** Each gated table's own pieces: checks, policies, row triggers, grant. */
 const tablePieces = (
@@ -366,7 +394,7 @@ const tablePieces = (
       name === "entity_feature_gate_write" || descriptor.refs.length > 0,
   ).map(([name, timing]) =>
     triggerPiece(effective, tableName, name, () =>
-      trigger(tableName, name, timing),
+      trigger(tableName, name, `${timing} ${gateDecidingWrites(descriptor)}`),
     ),
   );
   // A table whose reference columns changed is granted them again; GRANT
