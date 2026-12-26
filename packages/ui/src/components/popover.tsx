@@ -27,7 +27,7 @@ const PopoverCreateHandle = PopoverPrimitive.createHandle;
 /** Whether this popover's own surface is already around the content. */
 const PopoverSurfaceContext = createContext(false);
 
-const Popover = <Payload,>(props: PopoverPrimitive.Root.Props<Payload>) => (
+const Popover: typeof PopoverPrimitive.Root = (props) => (
   <PopoverSurfaceContext value={false}>
     <PopoverPrimitive.Root {...props} />
   </PopoverSurfaceContext>
@@ -98,9 +98,9 @@ type PopoverPopupProps = PopoverPrimitive.Popup.Props & {
  * `PopoverPanel` inside it adds only its content, because the primitive would
  * register the popup as its own parent and never finish walking its children.
  */
-const PopoverPopup = (props: PopoverPopupProps): React.ReactNode =>
+const PopoverPopup = (props: PopoverPopupProps) =>
   useContext(PopoverSurfaceContext) ? (
-    props.children
+    <PopoverSurfaceContext value>{props.children}</PopoverSurfaceContext>
   ) : (
     <PopoverSurface {...props} />
   );
