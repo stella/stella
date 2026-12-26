@@ -447,6 +447,28 @@ describe("PDF conversion routes", () => {
     expect(Result.isError(result)).toBe(true);
     expect(urls).toHaveLength(1);
   });
+
+  test("a limited conversion starts no retry it has no time for", async () => {
+    const calls = spyOn(AbortSignal, "timeout");
+    try {
+      const { result, urls } = await withConverterFetch(
+        () => new Response("busy", { status: 503 }),
+        async () =>
+          await convertToPdf(
+            fileOf(legacyWordFile(["ordinary text"]), "application/msword"),
+            { limitMs: 3000 },
+          ),
+      );
+
+      expect(Result.isError(result)).toBe(true);
+      expect(urls).toHaveLength(1);
+      const [[callMs] = []] = calls.mock.calls;
+      expect(callMs).toBeGreaterThan(0);
+      expect(callMs).toBeLessThanOrEqual(3000);
+    } finally {
+      calls.mockRestore();
+    }
+  });
 });
 
 const EMBED_FAILED_EVENT = "file_conversion.image_embed_failed";

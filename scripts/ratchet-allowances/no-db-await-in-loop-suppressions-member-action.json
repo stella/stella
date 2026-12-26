@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/ai-execution/member-action.ts",
+  "delta": 1,
+  "reason": "A call that found the member's computer full tries again after a wait. Each try reads the member's access again, so the reads cannot be batched."
+}

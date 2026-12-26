@@ -213,6 +213,7 @@ const WEB_FAILURE_KEYS = {
   errorTurnedOff: ["chat", "localRun", "errorTurnedOff"],
   errorUnavailable: ["chat", "localRun", "errorUnavailable"],
   errorUnlinked: ["chat", "localRun", "errorUnlinked"],
+  errorAccessEnded: ["chat", "localRun", "errorAccessEnded"],
   refusalFolderNotApproved: ["chat", "localRun", "refusalFolderNotApproved"],
   refusalHarnessUnavailable: ["chat", "localRun", "refusalHarnessUnavailable"],
   refusalModelUnavailable: ["chat", "localRun", "refusalModelUnavailable"],

@@ -548,6 +548,7 @@
       "approvalScopeUnknown": "No se sabe a qué archivos afecta ni qué más permite.",
       "backgroundTasks": "{count, plural, one {# tarea en segundo plano en curso} other {# tareas en segundo plano en curso} many {# tareas en segundo plano en curso}}",
       "desktopSettingsSteps": "En stella desktop, en tu ordenador, abre Configuración › General › Suscripciones de IA.",
+      "errorAccessEnded": "Tu acceso a un asunto de este chat o a los agentes en tu ordenador ha terminado, así que el agente se detuvo. Consulta a un administrador si todavía lo necesitas.",
       "errorActionsUnchecked": "El agente de programación de tu ordenador no pudo comprobar algunas de sus acciones, así que no se ejecutaron. Elige otra opción en Permisos para que te pregunte por ellas y vuelve a enviarlo.",
       "errorFailed": "El agente de tu ordenador terminó esta respuesta sin indicar el motivo. Vuelve a intentarlo.",
       "errorFolderUnavailable": "La carpeta vinculada a este chat no está disponible en tu ordenador. Revísala en stella desktop y vuelve a enviarlo.",

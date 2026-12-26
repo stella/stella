@@ -25,7 +25,9 @@ import {
 } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { cellsOfEveryType } from "@/api/tests/helpers/document-cells";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
@@ -129,9 +131,7 @@ const readWorkspaceContactsHandlerMock = mock();
 const readWorkspaceMembersHandlerMock = mock();
 const describeStoredTemplateMock = mock();
 const templateDecideConditionsLogicMock = mock();
-const loadOrgAIConfigMock = mock(
-  async () => await Promise.resolve(Result.ok(null)),
-);
+const loadOrgSettingsMock = mock(createTestOrgAISettingsGetter());
 
 const { finalizeToolEgress } = await import("@/api/mcp/egress");
 const { serializeToolResult, wordToolResponse } =
@@ -334,8 +334,8 @@ const buildContext = ({
       readWorkspaceMembersHandler: readWorkspaceMembersHandlerMock,
       describeStoredTemplate: describeStoredTemplateMock,
       templateDecideConditionsLogic: templateDecideConditionsLogicMock,
-      loadOrgAIConfig: loadOrgAIConfigMock,
-      loadManagedAIResidency: async () => "eu",
+      loadOrgSettingsForAuth: loadOrgSettingsMock,
+      completionDeps: cloudOnlyCompletionDeps,
       // The corpus gate has its own tests; here the document is reachable.
       resolveAnnotationTarget: async () =>
         await Promise.resolve({
@@ -416,7 +416,7 @@ const expectSeedsQueuedForAnonymization = (seeds: readonly string[]): void => {
 
 beforeEach(() => {
   anonymizeTextFieldsMock.mockClear();
-  loadOrgAIConfigMock.mockClear();
+  loadOrgSettingsMock.mockClear();
   anonymizeTextFieldsMock.mockClear();
   searchProviderSearchMock.mockReset();
   searchProviderSearchMock.mockResolvedValue({
@@ -430,7 +430,7 @@ beforeEach(() => {
   readWorkspaceMembersHandlerMock.mockReset();
   describeStoredTemplateMock.mockReset();
   templateDecideConditionsLogicMock.mockReset();
-  loadOrgAIConfigMock.mockClear();
+  loadOrgSettingsMock.mockClear();
 });
 
 afterAll(() => {

@@ -27,6 +27,7 @@ import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-trans
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isOrganizationVerifiedDomain } from "@/api/lib/db/sso-management";
+import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
@@ -421,6 +422,7 @@ export const createScimProvisioningPlugin = ({
     // has committed, as the organization plugin's `afterRemoveMember` does.
     await queueAfterTransactionHook(async () => {
       await revokeUserSseAccess(userId, organizationId);
+      endRunsWithoutAccessSoon({ organizationId, userId });
     });
   };
 
