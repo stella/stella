@@ -1,8 +1,5 @@
-import type {
-  CommentContent,
-  CommentMention,
-} from "@stll/api-contract/comments";
-import { commentContent, commentParts } from "@stll/api-contract/comments";
+import type { CommentContent, CommentMention } from "./comments";
+import { commentContent, commentParts } from "./comments";
 
 /** The `@` being typed at the caret, with what follows it so far. */
 const QUERY_AT_CARET = /(?:^|\s)@(?<query>[^\s@]*)$/u;

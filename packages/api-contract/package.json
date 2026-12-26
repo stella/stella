@@ -325,6 +325,8 @@
     "./legislation-publication": "./src/legislation-publication.ts",
     "./matter-activity": "./src/matter-activity.ts",
     "./notification-preferences": "./src/notification-preferences.ts",
+    "./comment-draft": "./src/comment-draft.ts",
+    "./document-comment": "./src/document-comment.ts",
     "./comments": "./src/comments.ts",
     "./notifications": "./src/notifications.ts",
     "./provision-key": "./src/provision-key.ts",

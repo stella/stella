@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import type { CommentContent } from "@stll/api-contract/comments";
-
 import {
   personQuery,
   settledDraft,
   withBody,
   withPerson,
 } from "./comment-draft";
+import type { CommentContent } from "./comments";
 
 const EVA = { userId: "eva", name: "Eva Nová" };
 const JAN = { userId: "jan", name: "Jan" };
