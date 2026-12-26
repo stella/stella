@@ -123,6 +123,16 @@ const paragraphOnlyAst = {
           30,
         ),
     })),
+    // Text below the last section, so its note can scroll out of the margin.
+    {
+      id: "closing",
+      anchorId: "closing",
+      type: "paragraph" as const,
+      inlines: [
+        { type: "text" as const, text: "Závěrečné poučení. ".repeat(80) },
+      ],
+      plainText: "Závěrečné poučení. ".repeat(80),
+    },
   ],
 } satisfies DocumentAst;
 const paragraphOnlyDecision = {
@@ -195,6 +205,7 @@ const views = [
       introduction: "introduction",
       first: "heading-0",
       active: "heading-4",
+      afterHeading: "text-4",
     },
     analysis: null,
   },
@@ -225,6 +236,7 @@ const views = [
       introduction: "introduction",
       first: "heading-0",
       active: "heading-4",
+      afterHeading: "text-4",
     },
     analysis: null,
   },
@@ -238,6 +250,7 @@ const views = [
       introduction: "introduction",
       first: "paragraph-0",
       active: "paragraph-4",
+      afterHeading: "closing",
     },
     analysis: paragraphOnlyAnalysis,
   },
@@ -248,8 +261,8 @@ const sessionSchema = v.object({
 });
 
 /** Scrolls a block's reader until the block has passed the reading line. */
-const scrollPastTop = async (block: Locator, past = 0) => {
-  await block.evaluate((heading, distance) => {
+const scrollPastTop = async (block: Locator) => {
+  await block.evaluate((heading, clearance) => {
     let viewport = heading.parentElement;
     while (
       viewport !== null &&
@@ -264,9 +277,9 @@ const scrollPastTop = async (block: Locator, past = 0) => {
     viewport.scrollTop +=
       heading.getBoundingClientRect().top -
       viewport.getBoundingClientRect().top -
-      distance +
+      clearance +
       1;
-  }, READER_BREADCRUMB_CLEARANCE - past);
+  }, READER_BREADCRUMB_CLEARANCE);
 };
 
 for (const view of views) {
@@ -644,8 +657,9 @@ for (const view of views) {
       await expect(rail.getByRole("button", { name }).first()).toBeAttached();
     }
 
-    // At the start no section is named; once its heading has passed the top
-    // it is, and pressing it leads back to where the section starts.
+    // At the start no section is named; once its heading and any note beside
+    // it have passed the top it is, and pressing it leads back to where the
+    // section starts.
     const section =
       view.kind === "statute"
         ? topRow.locator('[data-slot="header-current-section"]')
@@ -654,14 +668,18 @@ for (const view of views) {
             '[data-slot="reader-current-section"][aria-hidden="false"] button:not([data-slot="ai-label"])',
           );
     await expect(section).toHaveCount(0);
-    await scrollPastTop(active, READER_BREADCRUMB_CLEARANCE);
+    await scrollPastTop(
+      text.locator(`[data-anchor="${view.anchors.afterHeading}"]`),
+    );
     await expect(section).toContainText(headings[4].title);
     if (view.kind !== "statute") {
-      await expect(
-        page.locator(
-          '[data-slot="reader-current-section"] [data-slot="ai-label"]',
-        ),
-      ).toHaveCount(view.analysis === null ? 0 : 1);
+      const heldSection = page.locator('[data-slot="reader-current-section"]');
+      await expect(heldSection.locator('[data-slot="ai-label"]')).toHaveCount(
+        view.analysis === null ? 0 : 1,
+      );
+      // It takes no press while a note in view shows the same name, and a
+      // press that has to be retried scrolls the reader to another section.
+      await expect(heldSection).toHaveCSS("opacity", "1");
     }
     await section.click();
     await expect(active).toHaveAttribute("data-highlight", "");
