@@ -217,7 +217,7 @@ const BenchPane = ({ width }: { width: number }) => (
     />
     <div className="relative min-h-0 min-w-0 flex-1">
       <ScrollArea axis="vertical" className="h-full">
-        <main className="reader-paper min-h-full px-4 py-6">
+        <div className="reader-paper min-h-full px-4 py-6">
           <div className="reader-chrome text-muted-foreground mb-3 flex text-xs">
             <CitationYearStrip
               byYear={BENCH_CITATION_YEARS}
@@ -230,7 +230,7 @@ const BenchPane = ({ width }: { width: number }) => (
             decision={BENCH_DECISION}
             decisionId={BENCH_DECISION.id}
           />
-        </main>
+        </div>
       </ScrollArea>
       {/* The bar's geometry is what the bench measures; its controls have
           nothing to drive, so they stay at rest. */}

@@ -119,17 +119,19 @@ describe("selectAppFrame", () => {
     expect(frame("member")).toBe("member");
   });
 
-  test("routes with their own shell get no frame", () => {
+  test("routes with their own shell or page get no frame", () => {
     for (const publicKnowledge of [true, false]) {
-      expect(
-        selectAppFrame({
-          scope: APP_FRAME_SCOPE.none,
-          routeIds: PUBLIC_LAW,
-          hasRouteUser: false,
-          publicKnowledge,
-          audience: "member",
-        }),
-      ).toBe("none");
+      for (const scope of [APP_FRAME_SCOPE.none, APP_FRAME_SCOPE.shell]) {
+        expect(
+          selectAppFrame({
+            scope,
+            routeIds: PUBLIC_LAW,
+            hasRouteUser: false,
+            publicKnowledge,
+            audience: "member",
+          }),
+        ).toBe(scope);
+      }
     }
   });
 });
@@ -150,7 +152,7 @@ describe("frameVisitor", () => {
     expect(frameVisitor("member", undefined)).toBeNull();
   });
 
-  test.each(["checking", "unresolved", "none"])(
+  test.each(["checking", "unresolved", "none", "shell"])(
     "names nobody for a %s frame",
     (frame) => {
       expect(frameVisitor(frame, MEMBER_A)).toBeNull();

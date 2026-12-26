@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
 import { apiDelete, apiPut } from "../helpers/api";
+import { LOADED_MAIN } from "../helpers/app-shell";
 import { seedSidebarState } from "../helpers/sidebar-state";
 import { expect, test } from "../helpers/test";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -260,7 +261,7 @@ for (const scope of ["matters", "matter", "settings"] as const) {
       };
       await page.goto(paths[scope], { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("main")).toHaveCount(1);
-      await expect(page.getByRole("main")).toBeVisible();
+      await expect(page.locator(LOADED_MAIN)).toBeVisible();
       expect(await semanticStructure(page)).toEqual(validStructure);
       await assertVisibleTabTargets(page);
     } finally {
