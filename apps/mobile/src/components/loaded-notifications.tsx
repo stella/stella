@@ -15,19 +15,19 @@ import { Button } from "@stll/ui/button";
 import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
-import { useChanged } from "@/components/changes";
 import { EmptyCard } from "@/components/empty-state-screen";
 import { LoadFailedCard } from "@/components/load-failure";
 import { PagingFooter } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
 import { listContentStyle } from "@/components/screen-content";
+import { useSettleNotificationRead } from "@/components/settle-notification-read";
 import { useTaskMute } from "@/components/task-mute";
 import { UserAvatar } from "@/components/user-avatar";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { BellIcon, BellOffIcon } from "@/icons.gen";
-import type { ApiError, Load } from "@/state/api-request";
+import type { Load } from "@/state/api-request";
 import {
   appendNotifications,
   listNotifications,
@@ -67,7 +67,7 @@ export const LoadedNotifications = ({
   const errors = useTranslations("errors");
   const colors = useAppColors();
   const { end } = useSession();
-  const changed = useChanged();
+  const settle = useSettleNotificationRead();
   const { loadedAt, result } = use(load);
   const firstPage = Result.isOk(result) ? result.value : undefined;
   // The pages read past the first belong to its load, as in the chats list.
@@ -120,16 +120,6 @@ export const LoadedNotifications = ({
     update((current) => ({ ...current, more: "failed" }));
   };
 
-  /** Runs a read, then reads the list again: it shows what the server holds. */
-  const settle = async (write: Promise<Result<unknown, ApiError>>) => {
-    const written = await write;
-    if (Result.isError(written) && written.error._tag === "SignedOutError") {
-      end(source);
-      return;
-    }
-    changed("notifications");
-  };
-
   return (
     <FlatList
       contentContainerStyle={listContentStyle(timeline.items.length === 0)}
@@ -165,7 +155,10 @@ export const LoadedNotifications = ({
             loading={markingAll}
             onPress={() => {
               startMarkingAll(async () => {
-                await settle(markAllNotificationsRead({ fetch, source }));
+                await settle(
+                  source,
+                  markAllNotificationsRead({ fetch, source }),
+                );
               });
             }}
             size="sm"
@@ -192,6 +185,7 @@ export const LoadedNotifications = ({
           notification={item}
           onRead={() => {
             void settle(
+              source,
               markNotificationRead({ fetch, notificationId: item.id, source }),
             );
           }}
