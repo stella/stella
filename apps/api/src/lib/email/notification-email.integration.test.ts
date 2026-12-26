@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { createTestState } from "@stll/test-state";
 import { Temporal } from "@stll/time";
 import { NOTIFICATION_DETAIL_FIELD } from "@stll/transactional/push/notification-details";
 
@@ -26,6 +27,7 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import { env } from "@/api/env";
 import { createUnsubscribeFromEmail } from "@/api/handlers/email-unsubscribe/unsubscribe";
 import { readUnreadCountInTx } from "@/api/handlers/notifications/read-model";
 import { createHttpApp } from "@/api/http/app";
@@ -50,6 +52,7 @@ import {
   EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS,
 } from "@/api/lib/email/unsubscribe-token";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
+import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import {
   NOTIFICATION_DETAIL_MAX_LENGTH,
   readNotificationDetails,
@@ -94,6 +97,8 @@ const FRONTEND = "https://app.example.test";
 const key = deriveSigningKey("emailUnsubscribe");
 const now = Temporal.Now.instant().epochMilliseconds;
 
+const testState = createTestState({ file: import.meta.path, config: env });
+
 let testDb: TestDatabase;
 let ids: TestIds;
 let server: TestServer;
@@ -114,7 +119,7 @@ const changeOverrides = async (
     change,
   );
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   server = serveForTest(
@@ -767,8 +772,9 @@ describe("notification channels", () => {
 });
 
 /** One task userA2 can open, with a comment by userA1 that mentions them. */
-const mentionInComment = async () => {
-  const taskId = await newTask();
+const mentionInComment = async () => await mentionOnItem(await newTask());
+
+const mentionOnItem = async (taskId: SafeId<"entity">) => {
   const commentId = createSafeId<"comment">();
   await testDb.insert(comments).values({
     id: commentId,
@@ -822,6 +828,37 @@ describe("an email that waited", () => {
     expect(await deliver([...standing.email, ...deleted.email])).toEqual([
       { status: "sent", outcome: ACCEPTED },
       { status: "skipped", reason: "not_found" },
+    ]);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a mention on an item whose feature is off by then sends nothing", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const setListsEnabled = (enabled: boolean) => {
+      testState.setConfig("FEATURE_LEGAL_LISTS", true);
+      testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
+        [LEGAL_LISTS_FEATURE_ID]: enabled
+          ? [{ type: "organization", organizationId: ids.orgA }]
+          : [],
+      });
+    };
+    const listItem = async () => {
+      const itemId = await newTask();
+      await testDb
+        .update(entities)
+        .set({ listItemType: "fact" })
+        .where(eq(entities.id, itemId));
+      return itemId;
+    };
+    const { email } = await mentionOnItem(await listItem());
+    setListsEnabled(false);
+    expect(await deliver(email)).toEqual([
+      { status: "skipped", reason: "not_unread" },
+    ]);
+    setListsEnabled(true);
+    expect(await deliver(email)).toEqual([
+      { status: "sent", outcome: ACCEPTED },
     ]);
     expect(sent).toHaveLength(1);
   });
