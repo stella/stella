@@ -85,7 +85,7 @@ test.describe("Template Studio", () => {
       await page.getByRole("button", { name: "More formatting" }).click();
       await page.getByRole("button", { name: "Contents", exact: true }).click();
       await expect(
-        page.getByTestId("folio-outline").locator("select"),
+        page.getByTestId("folio-outline").getByRole("combobox"),
       ).toBeVisible();
       await expect
         .poll(async () => (await viewport.boundingBox())?.width)
