@@ -18,9 +18,14 @@ import updateLawSuggestions from "@/api/handlers/organization-settings/law-sugge
 import getMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/get";
 import stopMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/stop/create";
 import updateMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/update";
-import { readLawComputer } from "@/api/lib/agent-skills/law-member-computers";
+import {
+  endOrganizationLawRuns,
+  readLawComputer,
+} from "@/api/lib/agent-skills/law-member-computers";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -118,20 +123,47 @@ test("nobody is agreed until they say so, and a member reads their own answer al
   ).toMatchObject({ answer: "never_asked" });
 });
 
+/** The organization's switch, as an administrator left it. */
+const turn = async (lawSuggestionsEnabledAt: Date | null) => {
+  await testDb
+    .insert(organizationSettings)
+    .values({
+      id: toSafeId<"organizationSettings">(Bun.randomUUIDv7()),
+      organizationId: ids.orgA,
+      lawSuggestionsEnabledAt,
+    })
+    .onConflictDoUpdate({
+      target: organizationSettings.organizationId,
+      set: { lawSuggestionsEnabledAt },
+    });
+};
+
+test("turning suggestions off ends the runs, unless they are on again by then", async () => {
+  await answer(ids.userA1, { answer: "agreed", revision: null });
+  const runId = Bun.randomUUIDv7();
+  await testDb
+    .update(agentSkillLawMemberSettings)
+    .set({
+      runningRunId: runId,
+      runningUntil: new Date("2098-01-01T00:00:00Z"),
+    })
+    .where(eq(agentSkillLawMemberSettings.userId, ids.userA1));
+  const ownerDb = asTestRaw<SchedulerDb>(testDb);
+  try {
+    await turn(new Date("2026-01-01T00:00:00Z"));
+    expect(await endOrganizationLawRuns(ownerDb, ids.orgA)).toEqual([]);
+    expect(await read(ids.userA1)).toMatchObject({ running: "running" });
+    await turn(null);
+    expect(await endOrganizationLawRuns(ownerDb, ids.orgA)).toEqual([
+      { member: { organizationId: ids.orgA, userId: ids.userA1 }, runId },
+    ]);
+    expect(await read(ids.userA1)).toMatchObject({ running: "idle" });
+  } finally {
+    await turn(null);
+  }
+});
+
 test("every member reads the organization's switch, before and after their own answer", async () => {
-  const turn = async (lawSuggestionsEnabledAt: Date | null) => {
-    await testDb
-      .insert(organizationSettings)
-      .values({
-        id: toSafeId<"organizationSettings">(Bun.randomUUIDv7()),
-        organizationId: ids.orgA,
-        lawSuggestionsEnabledAt,
-      })
-      .onConflictDoUpdate({
-        target: organizationSettings.organizationId,
-        set: { lawSuggestionsEnabledAt },
-      });
-  };
   try {
     await turn(new Date("2026-01-01T00:00:00Z"));
     expect(await read(ids.userA1)).toMatchObject({

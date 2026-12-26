@@ -8,6 +8,7 @@ import {
   isNull,
   lte,
   min,
+  not,
   notInArray,
   or,
   sql,
@@ -405,6 +406,20 @@ export const readMembersToAsk = async (
 
 type RunHold = { member: LawMember; runId: string };
 
+/** The organization's switch is on, as a condition of a write. */
+const switchedOn = (tx: Reader, organizationId: SafeId<"organization">) =>
+  exists(
+    tx
+      .select({ organizationId: settings.organizationId })
+      .from(settings)
+      .where(
+        and(
+          eq(settings.organizationId, organizationId),
+          isNotNull(settings.lawSuggestionsEnabledAt),
+        ),
+      ),
+  );
+
 /**
  * Hold the member's computer for a run about to start, under an id of its own
  * until the computer names the run. False when they do not take runs now, or
@@ -448,17 +463,7 @@ export const replaceLawRun = async (
         and(
           rowOf(member),
           eq(members.runningRunId, runId),
-          exists(
-            tx
-              .select({ organizationId: settings.organizationId })
-              .from(settings)
-              .where(
-                and(
-                  eq(settings.organizationId, member.organizationId),
-                  isNotNull(settings.lawSuggestionsEnabledAt),
-                ),
-              ),
-          ),
+          switchedOn(tx, member.organizationId),
         ),
       )
       .returning({ userId: members.userId });
@@ -483,25 +488,35 @@ export const endLawRun = async (
 };
 
 /**
- * End every run that writes an organization's suggestions, and name them. Row
- * security keeps an administrator from their colleagues' rows, so this takes
- * the owner's connection.
+ * End every run that writes an organization's suggestions, and name them; none
+ * once suggestions are on again, whose runs these may be. The lock keeps the
+ * switch as it is read. Row security keeps an administrator from their
+ * colleagues' rows, so this takes the owner's connection.
  */
 export const endOrganizationLawRuns = async (
-  db: Writer,
+  db: Pick<SchedulerDb, "transaction">,
   organizationId: SafeId<"organization">,
 ): Promise<RunHold[]> => {
-  // audit: skip - bookkeeping of a run; turning suggestions off is audited.
-  const ended = await db
-    .update(members)
-    .set(NO_RUN)
-    .where(
-      and(
-        eq(members.organizationId, organizationId),
-        isNotNull(members.runningRunId),
-      ),
-    )
-    .returning({ userId: members.userId, runId: endedRunId });
+  const ended = await withAggregateTransaction(db, async (tx) => {
+    await withAggregateLock({
+      aggregate: "organizationSettings",
+      id: organizationId,
+      mode: "share",
+      tx,
+    });
+    // audit: skip - bookkeeping of a run; turning suggestions off is audited.
+    return await tx
+      .update(members)
+      .set(NO_RUN)
+      .where(
+        and(
+          eq(members.organizationId, organizationId),
+          isNotNull(members.runningRunId),
+          not(switchedOn(tx, organizationId)),
+        ),
+      )
+      .returning({ userId: members.userId, runId: endedRunId });
+  });
   return ended.flatMap((row) =>
     row.runId === null
       ? []

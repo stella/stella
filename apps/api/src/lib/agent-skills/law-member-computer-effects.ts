@@ -60,8 +60,8 @@ export const lawComputerEnded = (
 
 /**
  * The organization turned suggestions off: the runs of its members' computers
- * end, as a member's own stop ends one. A run held but not yet named by its
- * computer finds the switch off when it is.
+ * end, as a member's own stop ends one, unless they are on again by then. A run
+ * held but not yet named by its computer finds the switch off when it is.
  */
 export const lawSuggestionsTurnedOff = (
   organizationId: SafeId<"organization">,
