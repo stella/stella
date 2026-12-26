@@ -138,6 +138,7 @@
       "durationSummary": "Töötatud {elapsed} · arveldatav {billedMinutes} min",
       "matterInaccessible": "Valige toimik, millele teil on juurdepääs.",
       "narrativeRequired": "Enne aja kinnitamist lisage kirjeldus.",
+      "originalEntryChanged": "Selle taimeriga seotud ajakanne on muutunud. Vaadake kanne üle ja seejärel loobuge taimerist.",
       "pause": "Peata",
       "periodLocked": "See kuu on lukustatud. Paluge administraatoril see avada.",
       "resume": "Jätka",

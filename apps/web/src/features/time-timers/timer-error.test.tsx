@@ -23,6 +23,8 @@ describe("timer inline refusal alerts", () => {
     for (const [code, messageKey] of [
       ["narrative_required", "narrativeRequired"],
       ["time_period_locked", "periodLocked"],
+      ["timer_original_entry_changed", "originalEntryChanged"],
+      ["time_timer_not_found", "timerUnavailable"],
     ] as const) {
       test(`${code} shows a localized actionable alert`, () => {
         const markup = renderError(

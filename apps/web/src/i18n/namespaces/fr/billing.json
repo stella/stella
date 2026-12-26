@@ -138,6 +138,7 @@
       "durationSummary": "Travaillé {elapsed} · {billedMinutes} min facturées",
       "matterInaccessible": "Choisissez un dossier auquel vous avez accès.",
       "narrativeRequired": "Ajoutez une description avant de confirmer le temps.",
+      "originalEntryChanged": "La saisie de temps liée à ce chronomètre a changé. Vérifiez cette saisie, puis abandonnez le chronomètre.",
       "pause": "Mettre en pause",
       "periodLocked": "Ce mois est verrouillé. Demandez à un administrateur de le déverrouiller.",
       "resume": "Reprendre",

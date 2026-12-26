@@ -138,6 +138,7 @@
       "durationSummary": "Przepracowano {elapsed} · {billedMinutes} min do rozliczenia",
       "matterInaccessible": "Wybierz sprawę, do której masz dostęp.",
       "narrativeRequired": "Dodaj opis przed potwierdzeniem czasu.",
+      "originalEntryChanged": "Wpis czasu powiązany z tym stoperem się zmienił. Sprawdź ten wpis, a następnie odrzuć stoper.",
       "pause": "Wstrzymaj",
       "periodLocked": "Ten miesiąc jest zablokowany. Poproś administratora o jego odblokowanie.",
       "resume": "Wznów",

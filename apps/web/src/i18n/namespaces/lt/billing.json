@@ -138,6 +138,7 @@
       "durationSummary": "Dirbta {elapsed} · apmokestinama {billedMinutes} min.",
       "matterInaccessible": "Pasirinkite bylą, prie kurios turite prieigą.",
       "narrativeRequired": "Prieš patvirtindami laiką pridėkite aprašymą.",
+      "originalEntryChanged": "Su šiuo laikmačiu susietas laiko įrašas pasikeitė. Peržiūrėkite tą įrašą, tada atmeskite laikmatį.",
       "pause": "Pristabdyti",
       "periodLocked": "Šis mėnuo užrakintas. Paprašykite administratoriaus jį atrakinti.",
       "resume": "Tęsti",

@@ -138,6 +138,7 @@
       "durationSummary": "Lavorato {elapsed} · {billedMinutes} min fatturati",
       "matterInaccessible": "Scegli una pratica a cui hai accesso.",
       "narrativeRequired": "Aggiungi una descrizione prima di confermare il tempo.",
+      "originalEntryChanged": "La registrazione del tempo collegata a questo timer è cambiata. Controlla la registrazione, poi scarta il timer.",
       "pause": "Pausa",
       "periodLocked": "Questo mese è bloccato. Chiedi a un amministratore di sbloccarlo.",
       "resume": "Riprendi",

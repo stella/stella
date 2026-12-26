@@ -138,6 +138,7 @@
       "durationSummary": "Erfasst {elapsed} · {billedMinutes} Min. abrechenbar",
       "matterInaccessible": "Wählen Sie eine Akte, auf die Sie zugreifen können.",
       "narrativeRequired": "Fügen Sie eine Beschreibung hinzu, bevor Sie die Zeit bestätigen.",
+      "originalEntryChanged": "Der mit diesem Timer verknüpfte Zeiteintrag wurde geändert. Prüfen Sie den Eintrag und verwerfen Sie dann den Timer.",
       "pause": "Pausieren",
       "periodLocked": "Dieser Monat ist gesperrt. Bitten Sie einen Administrator, ihn zu entsperren.",
       "resume": "Fortsetzen",
