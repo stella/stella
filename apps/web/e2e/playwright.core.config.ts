@@ -7,6 +7,8 @@ import base from "./playwright.config";
 // The journeys read English texts and numbers, whatever the machine's locale.
 const LOCALE = "en-US";
 
+const FLAGGED = "**/core/flagged/**/*.@(spec|test).ts";
+
 // Spread, not `defineConfig(base, …)`: that merges projects by name, so the
 // other projects of the base would run here as well.
 export default defineConfig({
@@ -30,6 +32,14 @@ export default defineConfig({
       // registered tag, and a filter would hide that test from it.
       name: "core",
       testMatch: "**/core/**/*.@(spec|test).ts",
+      testIgnore: FLAGGED,
+      use: { ...devices["Desktop Chrome"], locale: LOCALE },
+    },
+    {
+      // These need parts of the stack that core-journeys.yml starts only for
+      // them.
+      name: "core-flagged",
+      testMatch: FLAGGED,
       use: { ...devices["Desktop Chrome"], locale: LOCALE },
     },
   ],

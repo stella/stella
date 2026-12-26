@@ -878,6 +878,11 @@ export const ENUM_COLUMN_ROLES = {
     reason: ATTRIBUTE,
     resolution: ATTRIBUTE,
   },
+  sharepoint_write_runs: {
+    entity_feature_gate: ATTRIBUTE,
+    kind: ATTRIBUTE,
+    outcome: ATTRIBUTE,
+  },
   signal_events: {
     type: ATTRIBUTE,
   },

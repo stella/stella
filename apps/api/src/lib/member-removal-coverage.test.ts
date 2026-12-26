@@ -677,6 +677,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "sharepoint_sync_conflicts.user_id":
     "Retained attribution or request history; this column grants no matter membership.",
+  "sharepoint_write_runs.requested_by":
+    "Names whose connection performs the write; the run holds that member's current organization and matter access before it starts, so this column grants no matter membership.",
   "signal_events.actor_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "signals.assignee_user_id":

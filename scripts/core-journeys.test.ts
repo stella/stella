@@ -682,7 +682,16 @@ const partJobSchema = v.object({ name: v.string(), steps: stepsSchema });
 const { jobs } = v.parse(
   v.object({
     jobs: v.object({
-      journeys: partJobSchema,
+      journeys: v.object({
+        ...partJobSchema.entries,
+        strategy: v.object({
+          matrix: v.object({
+            include: v.array(
+              v.object({ part: v.number(), select: v.string() }),
+            ),
+          }),
+        }),
+      }),
       "local-runs": v.object({
         name: v.string(),
         uses: v.string(),
@@ -721,8 +730,17 @@ test("the workflow keeps every journey failure visible", () => {
   const { steps } = jobs.journeys;
   const first = steps.find(({ id }) => id === "first-run");
   expect(first?.["continue-on-error"]).toBeUndefined();
-  expect(first?.run).toMatch(
-    /--shard=\$\{\{ matrix\.part \}\}\/\$\{\{ strategy\.job-total \}\}/u,
+  expect(first?.run).toContain(`\${{ matrix.select }}`);
+  // Every part has its own number, and the shards leave no journey out.
+  const parts = jobs.journeys.strategy.matrix.include;
+  expect(parts.map(({ part }) => part)).toEqual(
+    parts.map((_part, index) => index + 1),
+  );
+  const shards = parts.flatMap(
+    ({ select }) => /--shard=(\S+)/u.exec(select)?.[1] ?? [],
+  );
+  expect(shards).toEqual(
+    shards.map((_shard, index) => `${index + 1}/${shards.length}`),
   );
   // The verdict finds a part by its job name, and its reports by attempt.
   expect(partsNamed(jobs.journeys.name, PART_SUITES.journeys)).toEqual(

@@ -128,6 +128,7 @@ const ENTITY_VERSION_TARGET_HANDLER_CODES = {
   "missing-file-field": "missing_file_field",
   "source-version-not-found": "source_version_not_found",
   "target-file-not-found": "target_file_not_found",
+  "unsaved-shared-edit": "edit_session_open",
   "workspace-not-active": "workspace_not_active",
 } as const satisfies Record<EntityVersionTargetErrorCode, HandlerErrorCode>;
 

@@ -6,7 +6,7 @@
  * and a repeated request never adds a second one.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -23,30 +23,47 @@ import { eq, sql } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createDocx, createEmptyDocument } from "@stll/folio-core/server";
 import { sha256Hex } from "@stll/sha256/node";
-import { settledWithin } from "@stll/test-kit";
+import { createTestClock, settledWithin } from "@stll/test-kit";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
+  desktopEditSessions,
   entities,
   entityVersions,
   fields,
+  fileComparisonUploads,
   folioCollabPublications,
   folioCollabRooms,
+  pendingUploads,
   properties,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
+import { updateDocumentProperties } from "@/api/handlers/files/update-document-properties";
+import { clearLinkedAgentWrite } from "@/api/handlers/sharepoint/sync/agent-write";
+import { finalizeEntityVersion } from "@/api/handlers/uploads/entity-version";
+import * as capture from "@/api/lib/analytics/capture";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { reserveObjectCleanupIntent } from "@/api/lib/buffer-intent-reconciliation";
+import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
+import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { createFileKey } from "@/api/lib/file-key";
+import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import * as roomOwner from "@/api/lib/folio-collab-rooms";
 import * as extractionOwner from "@/api/lib/search/process-extraction";
+import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
+import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
+import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -58,12 +75,16 @@ import type {
   TestDatabaseTransaction,
 } from "@/api/tests/security/test-utils";
 
+import { openDesktopEditSessionHandler } from "./open-desktop-edit-session";
 import publishFolioCollabVersion from "./publish-folio-collab-version";
 import restoreVersion from "./versions/restore";
+import uploadVersion from "./versions/upload";
 
 const GENERATION = 3;
 /** The file every document starts with. */
 const ORIGINAL_SHA256 = "a".repeat(64);
+
+const testClock = createTestClock();
 
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
 let testDb: TestDatabase;
@@ -72,6 +93,8 @@ let store: FakeS3;
 let checkpointBytes: Uint8Array<ArrayBuffer>;
 /** What the room holds after one more edit. */
 let laterBytes: Uint8Array<ArrayBuffer>;
+/** A file written elsewhere. */
+let uploadedBytes: Uint8Array<ArrayBuffer>;
 
 const docxOf = async (initialText: string) =>
   new Uint8Array(await createDocx(createEmptyDocument({ initialText })));
@@ -79,6 +102,7 @@ const docxOf = async (initialText: string) =>
 const seed = async () => {
   checkpointBytes = await docxOf("Nájemné činí 24 000 Kč měsíčně.");
   laterBytes = await docxOf("Nájemné činí 25 000 Kč měsíčně.");
+  uploadedBytes = await docxOf("Nájemné činí 26 000 Kč měsíčně.");
 };
 
 // timeout: starting the test database initializes the PGlite schema
@@ -182,7 +206,7 @@ const openRoom = async () => {
     checkpointBytes,
     DOCX_MIME_TYPE,
   );
-  return { entityId, roomId, versionId, workspaceId };
+  return { entityId, propertyId, roomId, versionId, workspaceId };
 };
 
 type Room = Awaited<ReturnType<typeof openRoom>>;
@@ -277,7 +301,11 @@ const readDocument = async ({ entityId, workspaceId }: Room) => {
     .where(eq(entityVersions.entityId, entityId))
     .orderBy(entityVersions.versionNumber);
   const rows = await testDb
-    .select({ content: fields.content, versionId: fields.entityVersionId })
+    .select({
+      content: fields.content,
+      fieldId: fields.id,
+      versionId: fields.entityVersionId,
+    })
     .from(entities)
     .innerJoin(fields, eq(fields.entityVersionId, entities.currentVersionId))
     .where(eq(entities.id, entityId));
@@ -288,6 +316,7 @@ const readDocument = async ({ entityId, workspaceId }: Room) => {
       : panic("The current version holds a file");
   return {
     current: current.versionId,
+    fieldId: current.fieldId,
     object: store.objects.get(
       `${envBase.S3_BUCKET}/${createFileKey({
         fileId: file.id,
@@ -396,6 +425,10 @@ describe("restoring an older version of a document edited together", () => {
   test("a saved room nobody is in goes on from the restored version", async () => {
     const room = await openRoom();
     await publish(room, Bun.randomUUIDv7());
+    await testDb
+      .update(entities)
+      .set({ name: "Nájemní smlouva 2026" })
+      .where(eq(entities.id, room.entityId));
 
     expect(await restore(room, room.versionId)).toMatchObject({
       versionNumber: 3,
@@ -406,6 +439,8 @@ describe("restoring an older version of a document edited together", () => {
     const moved = await readRoom(room);
     expect(moved).toMatchObject({
       baseVersionId: restored.current,
+      // The name of the document now, not of the version restored.
+      fileName: "Nájemní smlouva 2026.docx",
       sourceVersionId: restored.current,
       seedState: "empty",
       yjsSnapshotUpdatedAt: null,
@@ -571,6 +606,491 @@ describe("restoring an older version of a document edited together", () => {
     });
 
     expect(await readRoom(room)).toEqual(before);
+  });
+});
+
+const UPLOADED_NAME = "Nájem - finální (3).docx";
+
+const memberOf = ({ workspaceId }: Room) => {
+  const scopedDb = driverScopedDb(
+    async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
+      await fixture.scopedQuery([workspaceId], ids.orgA, run, ids.userA1),
+  );
+  return {
+    organizationId: ids.orgA,
+    recordAuditEvent: async () => await Promise.resolve(),
+    safeDb: safeDbFromScoped(scopedDb),
+    scopedDb,
+    userId: ids.userA1,
+    workspaceId,
+  };
+};
+
+/** Every way a file becomes the document's next version outside its room. */
+const VERSION_WRITERS = {
+  "an uploaded version": async (room) => {
+    const { safeDb, scopedDb } = memberOf(room);
+    return await uploadVersion.handler(
+      createTestHandlerContext<Parameters<typeof uploadVersion.handler>[0]>({
+        audit: async () => undefined,
+        body: {
+          entityId: room.entityId,
+          file: new File([uploadedBytes], UPLOADED_NAME, {
+            type: DOCX_MIME_TYPE,
+          }),
+        },
+        getWorkspaceAccess: async (id) => ({ id, status: "active" }),
+        safeDb,
+        scopedDb,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        workspaceId: room.workspaceId,
+      }),
+    );
+  },
+  "a file replaced from the browser": async (room) => {
+    const member = memberOf(room);
+    const uploadId = createSafeId<"pendingUpload">();
+    const claimRequestId = Bun.randomUUIDv7();
+    const declaredSha256Hex = sha256Hex(uploadedBytes);
+    await testDb.insert(pendingUploads).values({
+      id: uploadId,
+      workspaceId: room.workspaceId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      purpose: "entity_version",
+      purposeData: { type: "entity_version", entityId: room.entityId },
+      declaredName: UPLOADED_NAME,
+      declaredMime: DOCX_MIME_TYPE,
+      declaredSize: uploadedBytes.byteLength,
+      declaredSha256: declaredSha256Hex,
+      status: "scanning",
+      claimedByRequestId: claimRequestId,
+      expiresAt: new Date("2099-01-01T00:00:00Z"),
+    });
+    const fileBuffer = uploadedBytes.slice().buffer;
+    return await Result.gen(() =>
+      finalizeEntityVersion({
+        ...member,
+        claimRequestId,
+        declaredMime: DOCX_MIME_TYPE,
+        declaredName: UPLOADED_NAME,
+        declaredSha256Hex,
+        declaredSize: uploadedBytes.byteLength,
+        fileBuffer,
+        promoteTmpObject: async (objectKey) => {
+          store.put(
+            envBase.S3_BUCKET,
+            objectKey,
+            uploadedBytes,
+            DOCX_MIME_TYPE,
+          );
+          const intent = await reserveObjectCleanupIntent({
+            ...member,
+            objectKey,
+          });
+          return Result.ok({
+            cleanup: async () => undefined,
+            intentId: intent.unwrap(),
+          });
+        },
+        purposeData: { type: "entity_version", entityId: room.entityId },
+        scanned: testScannedFile({
+          bytes: fileBuffer,
+          mimeType: DOCX_MIME_TYPE,
+        }),
+        scanWarnings: undefined,
+        uploadId,
+      }),
+    );
+  },
+  "a file an agent saves": async (room) => {
+    const member = memberOf(room);
+    const uploadId = createSafeId<"fileComparisonUpload">();
+    await testDb.insert(fileComparisonUploads).values({
+      id: uploadId,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      kind: "delivery",
+      declaredName: UPLOADED_NAME,
+      declaredSize: uploadedBytes.byteLength,
+      status: "ready",
+      expiresAt: new Date("2099-01-01T00:00:00Z"),
+    });
+    store.put(
+      envBase.S3_BUCKET,
+      fileComparisonObjectKey({ organizationId: ids.orgA, uploadId }),
+      uploadedBytes,
+    );
+    const delivery = (
+      await deliverFile({
+        bytes: uploadedBytes,
+        contentType: DOCX_MIME_TYPE,
+        downloadUrl: "https://storage.example.test/file",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        fileName: UPLOADED_NAME,
+        owner: {
+          organizationId: ids.orgA,
+          source: { type: "temporary", uploadId },
+          userId: ids.userA1,
+        },
+      })
+    ).unwrap();
+    const { workspaceId } = room;
+    return await mcpToolHandler(
+      DOCUMENT_TOOL_SET,
+      "save_document",
+    )({
+      args: { document_id: room.entityId, download_url: delivery.downloadUrl },
+      context: authorizedMcpContextForTest({
+        ...member,
+        accessibleWorkspaceIds: [workspaceId],
+        accessibleWorkspaceIdSet: new Set([workspaceId]),
+        accessibleWorkspaceStatusById: new Map([[workspaceId, "active"]]),
+        accessibleWorkspaces: [{ id: workspaceId, status: "active" }],
+        grantedScopes: [],
+        memberRole: "owner",
+        userEmail: "member@example.test",
+      }),
+    });
+  },
+  "a filled template or a SharePoint import": async (room) =>
+    await createEntityVersionFromBuffer({
+      ...memberOf(room),
+      authority: CALLER_AUTHORIZED,
+      buffer: uploadedBytes.slice(),
+      encryption: serverBuiltFileEncryption(),
+      entityId: room.entityId,
+      fileName: UPLOADED_NAME,
+      mimeType: DOCX_MIME_TYPE,
+      source: null,
+      writePolicy: { type: "replace-current-file" },
+    }),
+  "changed document properties": async (room) =>
+    await updateDocumentProperties({
+      ...memberOf(room),
+      fieldId: (await readDocument(room)).fieldId,
+      values: { title: "Nájemní smlouva" },
+    }),
+  "an edit the assistant applies": async (room) => {
+    const writer = { ...memberOf(room), authority: CALLER_AUTHORIZED };
+    const { current, fieldId } = await readDocument(room);
+    const cleared = await clearLinkedAgentWrite({
+      bytes: uploadedBytes,
+      entityId: room.entityId,
+      expectedCurrentVersionId: current,
+      filePropertyId: room.propertyId,
+      now: new Date(testClock.now()),
+      writer,
+    });
+    return await createEntityVersionFromBuffer({
+      ...writer,
+      buffer: uploadedBytes.slice(),
+      encryption: serverBuiltFileEncryption(),
+      entityId: room.entityId,
+      fileName: UPLOADED_NAME,
+      mimeType: DOCX_MIME_TYPE,
+      source: null,
+      writePolicy: {
+        type: "automatic-docx-edit",
+        expectedCurrentVersionId: current,
+        filePropertyId: room.propertyId,
+        linkedWrite: cleared.unwrap(),
+        replacedFileFieldId: fieldId,
+      },
+    });
+  },
+} satisfies Record<string, (room: Room) => Promise<unknown>>;
+
+const refusedRequest = (message: unknown) => ({
+  code: 409,
+  response: { code: "edit_session_open", message },
+});
+const refusedResult = (message: unknown) => ({
+  status: "error",
+  error: { message },
+});
+
+/** How each caller hears that the version was not written. */
+const REFUSALS = {
+  "an uploaded version": refusedRequest,
+  "a file replaced from the browser": (message: unknown) => ({
+    status: "error",
+    error: { code: "edit_session_open", message, status: 409 },
+  }),
+  "a file an agent saves": (message: unknown) => ({
+    status: "error",
+    error: { code: "conflict", message },
+  }),
+  "a filled template or a SharePoint import": refusedResult,
+  "changed document properties": refusedRequest,
+  "an edit the assistant applies": refusedResult,
+} satisfies Record<keyof typeof VERSION_WRITERS, unknown>;
+
+const writers = [
+  "an uploaded version",
+  "a file replaced from the browser",
+  "a file an agent saves",
+  "a filled template or a SharePoint import",
+  "changed document properties",
+  "an edit the assistant applies",
+] as const satisfies (keyof typeof VERSION_WRITERS)[];
+const writerCases = writers.map((writer) => ({
+  refusal: REFUSALS[writer],
+  write: VERSION_WRITERS[writer],
+  writer,
+}));
+
+/** A shared edit whose stored text is the text of the current version. */
+const saveUnchangedText = async (room: Room) => {
+  const snapshotSha256Hex = await leaveUnsavedText(room);
+  await saveCheckpoint(room, checkpointBytes);
+  await testDb
+    .update(folioCollabRooms)
+    .set({ docxCheckpointSnapshotSha256Hex: snapshotSha256Hex })
+    .where(eq(folioCollabRooms.id, room.roomId));
+  await publish(room, Bun.randomUUIDv7());
+};
+
+describe("a new version of a document edited together", () => {
+  beforeEach(() => {
+    // The work a stored version starts afterwards runs in other queues.
+    spyOn(capture, "detached").mockImplementation(() => undefined);
+    spyOn(extractionOwner, "processExtraction").mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    mock.restore();
+  });
+
+  test.each(
+    writerCases.flatMap((entry) => [
+      {
+        ...entry,
+        message: expect.stringMatching(/active edit session|open for editing/u),
+        prepare: async (room: Room) => {
+          await leaveUnsavedText(room);
+          await testDb
+            .update(folioCollabRooms)
+            .set({ lastActivityAt: sql`now()` })
+            .where(eq(folioCollabRooms.id, room.roomId));
+        },
+        state: "someone is typing in",
+      },
+      {
+        ...entry,
+        message: expect.stringContaining("unsaved changes"),
+        prepare: leaveUnsavedText,
+        state: "holds unsaved text",
+      },
+    ]),
+  )(
+    "$writer is refused while the shared edit $state, which can still save",
+    async ({ message, prepare, refusal, write }) => {
+      const room = await openRoom();
+      await publish(room, Bun.randomUUIDv7());
+      await saveCheckpoint(room, laterBytes);
+      await prepare(room);
+      const before = {
+        document: await readDocument(room),
+        room: await readRoom(room),
+      };
+
+      expect(await write(room)).toMatchObject(refusal(message));
+
+      expect({
+        document: await readDocument(room),
+        room: await readRoom(room),
+      }).toEqual(before);
+      expect(
+        await publish(room, Bun.randomUUIDv7(), {
+          expectedSha256Hex: sha256Hex(laterBytes),
+        }),
+      ).toMatchObject({ versionNumber: 3 });
+    },
+  );
+
+  test.each(writerCases)(
+    "$writer moves a saved shared edit on, whose next save follows it",
+    async ({ write }) => {
+      const room = await openRoom();
+      await publish(room, Bun.randomUUIDv7());
+      await saveUnchangedText(room);
+
+      await write(room);
+
+      const written = await readDocument(room);
+      expect(written.versions).toHaveLength(3);
+      const moved = await readRoom(room);
+      expect(moved).toMatchObject({
+        baseVersionId: written.current,
+        // The document keeps its name, whatever the new file was called.
+        fileName: "Nájemní smlouva.docx",
+        generation: GENERATION + 1,
+        seedState: "empty",
+        sourceVersionId: written.current,
+        yjsSnapshotUpdatedAt: null,
+      });
+      await saveCheckpoint(room, laterBytes);
+      expect(
+        await publish(room, Bun.randomUUIDv7(), {
+          expectedGeneration: moved.generation,
+          expectedSha256Hex: sha256Hex(laterBytes),
+        }),
+      ).toMatchObject({ versionNumber: 4 });
+    },
+  );
+
+  test("text stored after the upload read the shared edit refuses the upload", async () => {
+    const room = await openRoom();
+    await publish(room, Bun.randomUUIDv7());
+    await saveUnchangedText(room);
+    const read = roomOwner.readSavedFolioCollabRooms;
+    const reading = spyOn(
+      roomOwner,
+      "readSavedFolioCollabRooms",
+    ).mockImplementation(async (options) => {
+      const saved = await read(options);
+      reading.mockImplementation(read);
+      await leaveUnsavedText(room);
+      return saved;
+    });
+
+    expect(
+      await VERSION_WRITERS["a file replaced from the browser"](room),
+    ).toMatchObject({ error: { code: "edit_session_open", status: 409 } });
+
+    expect((await readDocument(room)).versions).toHaveLength(2);
+    expect((await readRoom(room)).generation).toBe(GENERATION);
+  });
+});
+
+const openDraft = async (room: Room, onExpiry?: "finalize") =>
+  await Result.gen(() =>
+    openDesktopEditSessionHandler({
+      ...memberOf(room),
+      body: {
+        entityId: room.entityId,
+        onExpiry,
+        propertyId: room.propertyId,
+      },
+      source: { kind: "background", reason: "shared edit test" },
+    }),
+  );
+
+const openInWord = async (room: Room) => await openDraft(room);
+
+const readSessions = async ({ entityId }: Room) =>
+  await testDb
+    .select({
+      baseVersionId: desktopEditSessions.baseVersionId,
+      status: desktopEditSessions.status,
+    })
+    .from(desktopEditSessions)
+    .where(eq(desktopEditSessions.entityId, entityId));
+
+const joinNow = async ({ roomId }: Room) => {
+  await testDb
+    .update(folioCollabRooms)
+    .set({ lastActivityAt: sql`now()` })
+    .where(eq(folioCollabRooms.id, roomId));
+};
+
+describe("opening in Word a document edited together", () => {
+  test.each([
+    {
+      message: expect.stringContaining("active edit session"),
+      prepare: async (room: Room) => {
+        await leaveUnsavedText(room);
+        await joinNow(room);
+      },
+      state: "someone is typing in",
+    },
+    {
+      message: expect.stringContaining("unsaved changes"),
+      prepare: leaveUnsavedText,
+      state: "holds unsaved text",
+    },
+  ])(
+    "is refused while the shared edit $state, which can still save",
+    async ({ message, prepare }) => {
+      const room = await openRoom();
+      const neighbour = await openRoom();
+      await publish(room, Bun.randomUUIDv7());
+      await saveCheckpoint(room, laterBytes);
+      await prepare(room);
+      const before = await readRoom(room);
+
+      expect(await openInWord(room)).toMatchObject({
+        error: { code: "edit_session_open", message, status: 409 },
+      });
+
+      expect(await readSessions(room)).toEqual([]);
+      expect(await readRoom(room)).toEqual(before);
+      expect(await openInWord(neighbour)).toMatchObject({ status: "ok" });
+      expect(
+        await publish(room, Bun.randomUUIDv7(), {
+          expectedSha256Hex: sha256Hex(laterBytes),
+        }),
+      ).toMatchObject({ versionNumber: 3 });
+    },
+  );
+
+  test("goes ahead over a saved shared edit, which stays as it is until the draft is saved", async () => {
+    const room = await openRoom();
+    await publish(room, Bun.randomUUIDv7());
+    await saveUnchangedText(room);
+    const before = await readRoom(room);
+
+    expect(await openInWord(room)).toMatchObject({
+      status: "ok",
+      value: { baseVersionNumber: 2 },
+    });
+
+    expect(await readSessions(room)).toEqual([
+      { baseVersionId: (await readDocument(room)).current, status: "open" },
+    ]);
+    expect(await readRoom(room)).toEqual(before);
+  });
+
+  test("a draft left open is picked up again only once the shared edit is saved", async () => {
+    const room = await openRoom();
+    await publish(room, Bun.randomUUIDv7());
+    const { current } = await readDocument(room);
+    const draftId = createSafeId<"desktopEditSession">();
+    await testDb.insert(desktopEditSessions).values({
+      id: draftId,
+      workspaceId: room.workspaceId,
+      entityId: room.entityId,
+      propertyId: room.propertyId,
+      baseVersionId: current,
+      createdBy: ids.userA1,
+      fileType: "docx",
+      fileName: UPLOADED_NAME,
+      checkpointFileId: createSafeId<"userFile">(),
+      checkpointSha256Hex: sha256Hex(uploadedBytes),
+      checkpointSizeBytes: uploadedBytes.byteLength,
+      checkpointUpdatedAt: new Date("2026-11-01T00:00:00Z"),
+      onExpiry: "finalize",
+      sessionTokenHash: "0".repeat(64),
+      tokenExpiresAt: new Date("2026-11-01T00:02:00Z"),
+    });
+    const text = await leaveUnsavedText(room);
+
+    expect(await openDraft(room, "finalize")).toMatchObject({
+      error: { code: "edit_session_open", status: 409 },
+    });
+    expect(await readSessions(room)).toEqual([
+      { baseVersionId: current, status: "open" },
+    ]);
+
+    await testDb
+      .update(folioCollabRooms)
+      .set({ savedSnapshotCut: { versionId: current, sha256Hex: text } })
+      .where(eq(folioCollabRooms.id, room.roomId));
+    expect(await openDraft(room, "finalize")).toMatchObject({
+      status: "ok",
+      value: { resumedFromCheckpoint: true, sessionId: draftId },
+    });
   });
 });
 

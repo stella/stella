@@ -467,6 +467,7 @@
       "compare_versions": "Comparaison des versions",
       "configure_template_fields": "Configurer les champs du modèle",
       "connect_connector": "Demande de connexion d’un connecteur",
+      "copy_documents_to_folder": "Copie des fichiers d’origine",
       "counterparty_check": "Vérification de la contrepartie",
       "create-document": "Préparation du document",
       "create_matter_document": "Création du document",

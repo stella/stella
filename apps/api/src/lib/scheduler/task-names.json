@@ -87,6 +87,7 @@
     "search.repairChatIndex",
     "search.repairProjections",
     "search.repairSemanticTimestamps",
+    "sharepoint.reconcileWriteRuns",
     "sharepoint.syncPoll",
     "skillBlindTests.reconcileQueuedRuns",
     "skillBlindTests.sweepExpired",

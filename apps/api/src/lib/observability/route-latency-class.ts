@@ -486,6 +486,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/sharepoint/oauth/callback": "crud",
   "GET /v1/sharepoint/readers/:workspaceId": "crud",
   "GET /v1/sharepoint/sites": "crud",
+  "GET /v1/sharepoint/write-runs/:workspaceId/:runId": "crud",
   "GET /v1/signals": "crud",
   "GET /v1/signals/:signalId": "crud",
   "GET /v1/signals/count": "crud",

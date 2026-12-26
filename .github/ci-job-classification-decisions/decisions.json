@@ -123,6 +123,10 @@
     "kind": "ordinary",
     "qualifier": "Cancels a merge group after ci-browser fails; no publication or deployment."
   },
+  "candidate:.github/workflows/ci.yml/ci-checks-generated": {
+    "kind": "support",
+    "qualifier": "Prerequisites follow the workflow's execution conditions."
+  },
   "candidate:.github/workflows/ci.yml/ci-checks-generated-cancel": {
     "kind": "ordinary",
     "qualifier": "Cancels a merge group after ci-checks-generated fails; no publication or deployment."
@@ -959,27 +963,27 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier20:.github/workflows/audit-branch-protection.yml/audit": {
+  "supplier21:.github/workflows/audit-branch-protection.yml/audit": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier20:.github/workflows/changeset-release-pr.yml/version": {
+  "supplier21:.github/workflows/changeset-release-pr.yml/version": {
     "kind": "priority",
     "qualifier": "Publishes the shared changeset release pull request."
   },
-  "supplier20:.github/workflows/label-sync.yml/sync": {
+  "supplier21:.github/workflows/label-sync.yml/sync": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier20:.github/workflows/npm-independent-release.yml/release": {
+  "supplier21:.github/workflows/npm-independent-release.yml/release": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
   },
-  "supplier20:.github/workflows/pr-lint.yml/pr-lint": {
+  "supplier21:.github/workflows/pr-lint.yml/pr-lint": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier20:.github/workflows/provenance-update.yml/update": {
+  "supplier21:.github/workflows/provenance-update.yml/update": {
     "kind": "priority",
     "qualifier": "Publishes provenance updates with contents write."
   }

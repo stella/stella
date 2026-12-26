@@ -154,6 +154,10 @@ export const brandPersistedSharepointSyncConflictId = (
 ): SafeId<"sharepointSyncConflict"> =>
   toSafeId<"sharepointSyncConflict">(conflictId);
 
+export const brandPersistedSharepointWriteRunId = (
+  runId: string,
+): SafeId<"sharepointWriteRun"> => toSafeId<"sharepointWriteRun">(runId);
+
 export const brandPersistedBilingualTranslationRunId = (
   runId: string,
 ): SafeId<"bilingualTranslationRun"> =>

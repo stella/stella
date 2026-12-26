@@ -62,10 +62,7 @@ import {
 } from "@/api/lib/entities/buffer-write-authority";
 import { hasOpenDocxEditSession } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import {
-  moveSavedFolioCollabRoom,
-  readSavedFolioCollabRoom,
-} from "@/api/lib/folio-collab-rooms";
+import { readFolioCollabRoomsOnReplace } from "@/api/lib/folio-collab-rooms";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 
 /** The link as the pull read it; every write is fenced on `generation`. */
@@ -449,10 +446,11 @@ const storeRefusalOutcome = async (
         SHAREPOINT_FILE_LINK_FAILURE.documentUnavailable,
         handlerError,
       );
-    // An editor opened it, it changed or became read-only, its matter was
-    // archived, or it was deleted (its link goes with it) since the
-    // pre-check.
+    // An editor opened it or left unsaved text, it changed or became
+    // read-only, its matter was archived, or it was deleted (its link goes
+    // with it) since the pre-check.
     case "edit-session-open":
+    case "unsaved-shared-edit":
     case "current-version-changed":
     case "external-link-changed":
     case "entity-read-only":
@@ -509,48 +507,35 @@ const settleUnchanged = async (
   );
 };
 
-/**
- * A collaboration room idle on the version a pull replaces moves on with
- * it, so its next editor starts from SharePoint's file and can publish
- * again. The room is read before the write; the step this returns runs in
- * the version's transaction.
- */
-type ReadRoomMoveOptions = {
+type HoldsSharedEditOptions = {
   writer: PullWriter;
   link: PullableLink;
-  writable: { filePropertyId: SafeId<"property"> };
+  writable: Extract<DocumentTarget, { type: "writable" | "edited" }>;
   signal: AbortSignal | undefined;
 };
 
-const readRoomMove = async ({
+/**
+ * Whether a shared edit of the document holds text that is in no version: the
+ * version writer would refuse the pull until someone saves it.
+ */
+const holdsSharedEdit = async ({
   writer,
   link,
   writable,
   signal,
-}: ReadRoomMoveOptions) => {
-  const room = await readSavedFolioCollabRoom({
+}: HoldsSharedEditOptions): Promise<Result<boolean, SafeDbError>> => {
+  if (writable.type === "edited") {
+    return Result.ok(true);
+  }
+  const rooms = await readFolioCollabRoomsOnReplace({
     safeDb: writer.safeDb,
     organizationId: writer.organizationId,
     workspaceId: writer.workspaceId,
     entityId: link.entityId,
-    propertyId: writable.filePropertyId,
+    currentVersionId: writable.expectedCurrentVersionId,
     signal,
   });
-  return room.map(
-    (saved) => async (tx: Transaction, versionId: SafeId<"entityVersion">) => {
-      if (saved === null) {
-        return;
-      }
-      await moveSavedFolioCollabRoom({
-        tx,
-        room: saved,
-        versionId,
-        organizationId: writer.organizationId,
-        workspaceId: writer.workspaceId,
-        recordAuditEvent: writer.recordAuditEvent,
-      });
-    },
-  );
+  return rooms.map(({ type }) => type !== "replaceable");
 };
 
 /** The version's transaction was rolled back: the link moved meanwhile. */
@@ -623,11 +608,6 @@ type StorePulledVersionOptions = Pick<
   remote: RemoteRecord;
   source: SharepointSource;
   writable: Extract<DocumentTarget, { type: "writable" }>;
-  /** Moves an idle collaboration room to the version; see `readRoomMove`. */
-  moveRoom: (
-    tx: Transaction,
-    versionId: SafeId<"entityVersion">,
-  ) => Promise<void>;
   refuseWith: RefuseWith;
 };
 
@@ -640,7 +620,6 @@ const storePulledVersion = async ({
   name,
   inspected,
   writable,
-  moveRoom,
   refuseWith,
 }: StorePulledVersionOptions): Promise<Result<PullOutcome, SafeDbError>> => {
   const settlement: { superseded: boolean; revision: LinkRevision | null } = {
@@ -684,7 +663,6 @@ const storePulledVersion = async ({
             localVersionId: writable.expectedCurrentVersionId,
             remoteVersionId: entityVersionId,
           });
-          await moveRoom(tx, entityVersionId);
         },
       }),
     // The writer's safeDb reports the hook's rollback as an unhandled
@@ -809,6 +787,14 @@ export const pullLink = async ({
   if (link.syncedVersionId !== null && sameContentTag(link.remoteCtag, cTag)) {
     return await settleUnchanged(writer, link, remote);
   }
+  const sharedEdit = await holdsSharedEdit({ writer, link, writable, signal });
+  if (Result.isError(sharedEdit)) {
+    return Result.err(sharedEdit.error);
+  }
+  // A check spares the download.
+  if (signal?.aborted || (sharedEdit.value && trigger.type === "refresh")) {
+    return Result.ok(DEFERRED_BEFORE_DOWNLOAD);
+  }
   const bytes = await downloadSharepointFile({
     graphAccess,
     ...ref,
@@ -839,8 +825,9 @@ export const pullLink = async ({
   if (signal?.aborted) {
     return Result.ok(DEFERRED_AFTER_DOWNLOAD);
   }
-  // Changed content waits until nobody edits the document.
-  if (writable.type === "edited") {
+  // Changed content waits until nobody edits the document and its shared
+  // edit is saved.
+  if (writable.type === "edited" || sharedEdit.value) {
     return Result.ok(DEFERRED_AFTER_DOWNLOAD);
   }
 
@@ -852,13 +839,6 @@ export const pullLink = async ({
     webUrl,
     contentHash,
   } satisfies SharepointSource;
-  const moveRoom = await readRoomMove({ writer, link, writable, signal });
-  if (Result.isError(moveRoom)) {
-    return Result.err(moveRoom.error);
-  }
-  if (signal?.aborted) {
-    return Result.ok(DEFERRED_AFTER_DOWNLOAD);
-  }
   return await storePulledVersion({
     writer,
     link,
@@ -867,7 +847,6 @@ export const pullLink = async ({
     name,
     inspected: inspected.value,
     writable,
-    moveRoom: moveRoom.value,
     refuseWith,
   });
 };

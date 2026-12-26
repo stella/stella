@@ -42,15 +42,32 @@ import {
 } from "./utils.ts";
 import type { AstNode } from "./utils.ts";
 
-const OUTBOUND_REQUEST_CALLERS = new Map([
+/**
+ * A preload of the test stack that sends requests for Microsoft to a stand-in
+ * on this computer. It may use the raw requests because nothing may import it:
+ * only a `--preload` argument loads it.
+ */
+const LOCAL_MICROSOFT_NAME = "register-local-microsoft";
+const LOCAL_MICROSOFT_PRELOAD = `apps/api/src/dev/${LOCAL_MICROSOFT_NAME}.ts`;
+
+const OUTBOUND_REQUEST_CALLERS: ReadonlyMap<
+  string,
+  ReadonlySet<string>
+> = new Map([
   [
     "fetchPublicReadRequest",
-    "apps/api/src/lib/legal-search/public-read-timeout-context.ts",
+    new Set(["apps/api/src/lib/legal-search/public-read-timeout-context.ts"]),
   ],
-  ["outboundRequests", "apps/api/src/lib/auth/authorized-outbound-fetch.ts"],
+  [
+    "outboundRequests",
+    new Set([
+      "apps/api/src/lib/auth/authorized-outbound-fetch.ts",
+      LOCAL_MICROSOFT_PRELOAD,
+    ]),
+  ],
   [
     "fetchRuntimeCredentialEndpoint",
-    "apps/api/src/lib/aws/runtime-credentials.ts",
+    new Set(["apps/api/src/lib/aws/runtime-credentials.ts"]),
   ],
 ]);
 
@@ -448,6 +465,8 @@ export default {
             "The registered {{transport}} transport must invoke its canonical withPublicReadIo() scope.",
           confinedRequest:
             "Raw outbound request primitives may only be used by their canonical scope, permit facade or credential reader.",
+          importedPreload:
+            "The local Microsoft stand-in is a preload of the test stack; no module may import it.",
           wrongOwner:
             "This transport owner must use its registered {{transport}} kind.",
         },
@@ -462,8 +481,9 @@ export default {
           if (
             imported?.moduleId === "apps/api/src/lib/safe-outbound-fetch" &&
             OUTBOUND_REQUEST_CALLERS.has(imported.imported) &&
-            (OUTBOUND_REQUEST_CALLERS.get(imported.imported) !==
-              repoRelativeFilename(context) ||
+            (OUTBOUND_REQUEST_CALLERS.get(imported.imported)?.has(
+              repoRelativeFilename(context),
+            ) !== true ||
               isRawExportReference(node))
           ) {
             context.report({ node, messageId: "confinedRequest" });
@@ -484,8 +504,19 @@ export default {
                 ));
             return (
               checksTransport ||
+              context.sourceCode.text.includes(LOCAL_MICROSOFT_NAME) ||
               /safe-outbound-fetch/u.test(context.sourceCode.text)
             );
+          },
+          // Every way to name a module: import, export from, import(),
+          // require(), import.meta.resolve() and a worker or child's path.
+          "Literal, TemplateElement"(node) {
+            if (
+              isAstNode(node) &&
+              context.sourceCode.getText(node).includes(LOCAL_MICROSOFT_NAME)
+            ) {
+              context.report({ node, messageId: "importedPreload" });
+            }
           },
           "ExportNamedDeclaration, ExportAllDeclaration"(node) {
             if (
