@@ -21,6 +21,7 @@
       "approveAll": "{count, plural, one {Approuver # entrée} other {Approuver les # entrées} many {Approuver les # entrées}}",
       "approveSelected": "Approuver {count, plural, one {# saisie sélectionnée} other {# saisies sélectionnées} many {# saisies sélectionnées}}",
       "billedTotal": "{duration} facturé",
+      "choiceLeft": "Les saisies sélectionnées ne figurent plus dans cette liste.",
       "empty": "Rien n’attend d’approbation dans ce dossier.",
       "emptyWeek": "Rien n’attend d’approbation cette semaine. Le temps soumis apparaît ici.",
       "everyone": "Tout le monde",
@@ -28,6 +29,7 @@
       "myTime": "Mon temps",
       "pending": "{count, plural, one {# entrée à approuver} other {# entrées à approuver} many {# entrées à approuver}}",
       "refusals": {
+        "changed": "Cette saisie a changé. Vérifiez-la et approuvez-la à nouveau.",
         "invalidEntry": "Ajoutez une description et vérifiez la date de travail, puis approuvez la saisie.",
         "notApprover": "Seul l’approbateur désigné ou un administrateur peut approuver cette saisie.",
         "notFound": "Cette saisie n’existe plus. Actualisez la liste.",
@@ -39,6 +41,7 @@
       "returnComment": "Motif du renvoi",
       "returnCommentRequired": "Indiquez le motif du renvoi de la saisie de temps.",
       "returnRefusals": {
+        "changed": "Cette saisie a changé. Vérifiez-la et renvoyez-la à nouveau.",
         "invalidEntry": "Vérifiez la date de travail de la saisie, puis renvoyez-la.",
         "notApprover": "Seul l’approbateur désigné ou un administrateur peut renvoyer cette saisie.",
         "notFound": "Cette saisie n’existe plus et ne peut donc pas être renvoyée. Actualisez la liste.",
@@ -431,15 +434,19 @@
       "title": "Séries de numérotation"
     },
     "quickEntry": {
+      "changed": "Cette saisie a changé. Vérifiez-la et réessayez.",
       "editWindowLimit": "Le temps peut être saisi jusqu’à {days, plural, one {# jour} many {# jours} other {# jours}} en arrière, à partir du {date}. Pour une date antérieure, adressez-vous à un administrateur.",
       "entrySaved": "Entrée de temps enregistrée",
       "expenseSaved": "Dépense enregistrée",
       "expenseTitle": "Ajouter une dépense",
       "futureDate": "Choisissez aujourd’hui ou une date antérieure.",
+      "gone": "Cette saisie a été supprimée ou déplacée. Ce que vous avez saisi reste ici pour être copié.",
       "invalidDate": "Choisissez une date de travail valide.",
       "lockedThroughLimit": "Le temps est verrouillé jusqu’au {date} inclus. Choisissez une date ultérieure.",
       "minimumUnit": "Le temps est arrondi au supérieur selon l’unité minimale de facturation.",
       "narrativeRequired": "Ajoutez une description avant d’enregistrer le temps.",
+      "noLongerDraft": "Cette saisie ne peut plus être modifiée. Ce que vous avez saisi reste ici pour être copié.",
+      "notReadAgain": "La saisie modifiée n’a pas pu être lue. Ce que vous avez saisi reste ici. Enregistrez à nouveau.",
       "outsideEditWindow": "Cette date est hors du délai de modification. Demandez à un administrateur de faire la modification.",
       "periodLocked": "Ce mois est verrouillé.",
       "positiveDurationRequired": "Saisissez une durée supérieure à zéro.",
@@ -448,6 +455,9 @@
       "recordedOutsideWindow": "Cette saisie date de plus de {days, plural, one {# jour} many {# jours} other {# jours}} : vous ne pouvez ni la modifier ni la déplacer à un autre jour. Demandez à un administrateur de le faire.",
       "saveAndAddExpense": "Enregistrer et ajouter une dépense",
       "saveAndNew": "Enregistrer et ajouter une entrée",
+      "storedNow": "Modifié entre-temps : <bdi>{value}</bdi>",
+      "unopenedItem": "un élément que vous ne pouvez pas ouvrir",
+      "useStored": "Utiliser cette valeur",
       "viewDay": "Voir la journée"
     },
     "rates": {

@@ -24,6 +24,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionBatch } from "@/api/lib/db/transitions";
+import { assertUnchangedSince } from "@/api/lib/optimistic-concurrency";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { formatTodayInTimeZone } from "@/api/lib/timezone";
 
@@ -44,6 +45,7 @@ const approvalEntryProjection = {
   returnComment: timeEntries.returnComment,
   returnedByUserId: timeEntries.returnedByUserId,
   returnedAt: timeEntries.returnedAt,
+  updatedAt: timeEntries.updatedAt,
 } as const;
 
 type ApprovalEntry = Pick<
@@ -280,10 +282,31 @@ const lockReviewedEntries = async (
   return new Map(rows.map((row) => [row.id, row]));
 };
 
+/** What the reviewer read of an entry before deciding on it. */
+type ReviewedVersion = {
+  id: SafeId<"timeEntry">;
+  updatedAt: string | null;
+};
+
+/**
+ * Whether the entry changed since the reviewer read it. An entry without a
+ * version is decided on as it stands: agents and older clients send none.
+ */
+const changedSince = (versions: readonly ReviewedVersion[] = []) => {
+  const byId = new Map(versions.map(({ id, updatedAt }) => [id, updatedAt]));
+  return ({ id, updatedAt }: ApprovalEntry) =>
+    assertUnchangedSince({
+      storedUpdatedAt: updatedAt,
+      expectedUpdatedAt: byId.get(id),
+      resource: "Time entry",
+    }) !== null;
+};
+
 type ApproveTimeEntryBatchOptions = ApprovalActor & {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   ids: SafeId<"timeEntry">[];
+  expectedVersions?: readonly ReviewedVersion[] | undefined;
   recordAuditEvent: AuditRecorder;
 };
 type TimeApprovalOutcome =
@@ -298,11 +321,13 @@ export const approveTimeEntryBatch = async ({
   safeDb,
   organizationId,
   ids,
+  expectedVersions,
   recordAuditEvent,
   memberRole,
   currentUserId,
 }: ApproveTimeEntryBatchOptions) => {
   const now = new Date();
+  const isChanged = changedSince(expectedVersions);
   const uniqueIds = [...new Set(ids)];
   return await safeDb(async (tx) => {
     const policy = await lockTimePolicy(tx, organizationId);
@@ -333,10 +358,15 @@ export const approveTimeEntryBatch = async ({
         results.push({ id, status: "refused", reason });
         continue;
       }
-      results.push({ id, status: "approved" });
+      // An approved entry is not written again, so its version is moot.
       if (entry && entry.status !== BILLING_STATUS.APPROVED) {
+        if (isChanged(entry)) {
+          results.push({ id, status: "refused", reason: "version_conflict" });
+          continue;
+        }
         approved.push(entry);
       }
+      results.push({ id, status: "approved" });
     }
     if (approved.length > 0) {
       await transitionBatch({
@@ -353,7 +383,6 @@ export const approveTimeEntryBatch = async ({
             returnedAt: null,
             returnedByUserId: null,
             returnComment: null,
-            updatedAt: now,
           },
         },
         recordTransitionAuditEvent: auditReviewMoves(
@@ -416,12 +445,14 @@ export const returnTimeEntryBatch = async ({
   safeDb,
   organizationId,
   ids,
+  expectedVersions,
   comment,
   recordAuditEvent,
   memberRole,
   currentUserId,
 }: ReturnTimeEntryBatchOptions) => {
   const now = new Date();
+  const isChanged = changedSince(expectedVersions);
   const uniqueIds = [...new Set(ids)];
   return await safeDb(async (tx) => {
     const policy = await lockTimePolicy(tx, organizationId);
@@ -455,11 +486,16 @@ export const returnTimeEntryBatch = async ({
         results.push({ id, status: "refused", reason });
         continue;
       }
+      const isRepeat = alreadyReturned(entry, comment, currentUserId);
+      if (!isRepeat && isChanged(entry)) {
+        results.push({ id, status: "refused", reason: "version_conflict" });
+        continue;
+      }
       results.push({ id, status: "returned" });
       if (entry.workspaceId !== null) {
         matters.add(entry.workspaceId);
       }
-      if (!alreadyReturned(entry, comment, currentUserId)) {
+      if (!isRepeat) {
         changed.push(entry);
       }
     }
@@ -478,7 +514,6 @@ export const returnTimeEntryBatch = async ({
             returnedAt: now,
             returnedByUserId: currentUserId,
             returnComment: comment,
-            updatedAt: now,
           },
         },
         recordTransitionAuditEvent: auditReviewMoves(

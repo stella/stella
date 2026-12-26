@@ -1,8 +1,10 @@
 /**
  * Re-records the body-resolution oracle's full reader outputs
  * (`src/tests/fixtures/body-resolution-reference/full-output-snapshot.json`)
- * from the current reader, then pins the new digest in
- * `src/tests/helpers/body-resolution-full-reference.ts` and the fixture README.
+ * and the web views of its review outputs (`review-output-snapshot.json`)
+ * from the current reader, then pins the new digests in
+ * `src/tests/helpers/body-resolution-{full,review}-reference.ts` and the
+ * fixture README.
  *
  * Run it only with a deliberate change to what the reader renders, and give
  * the reason in the same PR; never to make a failing oracle pass:
@@ -33,10 +35,21 @@ import {
 } from "@/api/tests/helpers/body-resolution-oracle-run";
 import { BODY_ORACLE_SHARD_COUNT } from "@/api/tests/helpers/body-resolution-oracle-snapshot";
 import type { BodyResolutionOracleRow } from "@/api/tests/helpers/body-resolution-oracle-worker";
+import {
+  encodeReviewReference,
+  readBodyResolutionReviewReference,
+  rerecordReviewFrames,
+  REVIEW_REFERENCE_FILE,
+  REVIEW_REFERENCE_SHA256,
+} from "@/api/tests/helpers/body-resolution-review-reference";
 
-const PIN_FILE = path.resolve(
+const FULL_PIN_FILE = path.resolve(
   import.meta.dir,
   "../src/tests/helpers/body-resolution-full-reference.ts",
+);
+const REVIEW_PIN_FILE = path.resolve(
+  import.meta.dir,
+  "../src/tests/helpers/body-resolution-review-reference.ts",
 );
 const README_FILE = path.resolve(
   import.meta.dir,
@@ -91,29 +104,57 @@ if (changedHydrations.length > 0) {
   );
 }
 
+const review = await readBodyResolutionReviewReference();
+const encodedReview = encodeReviewReference(
+  rerecordReviewFrames(review.frames, (cell, phase) => {
+    const current = rowOf(cell).result[phase];
+    return "fullOutput" in current ? current.fullOutput : null;
+  }),
+);
+
 const encoded = encodeFullOutputReference(frames, reference.hydrations);
-const digest = sha256Hex(new TextEncoder().encode(encoded));
-if (digest === FULL_OUTPUT_REFERENCE_SHA256) {
-  console.log(`full outputs unchanged (${digest})`);
-} else {
-  // Every replacement is checked before any file is written, so a missing or
-  // repeated pin leaves the snapshot, the pin and the README as they were.
-  const pin = replaceOnce(
-    await Bun.file(PIN_FILE).text(),
-    FULL_OUTPUT_REFERENCE_SHA256,
-    digest,
-    PIN_FILE,
+/** A recorded file, its pinned digest, and the content the replay gives it. */
+const recordings = [
+  {
+    name: "full outputs",
+    file: FULL_OUTPUT_REFERENCE_FILE,
+    pinFile: FULL_PIN_FILE,
+    before: FULL_OUTPUT_REFERENCE_SHA256,
+    encoded,
+  },
+  {
+    name: "review outputs",
+    file: REVIEW_REFERENCE_FILE,
+    pinFile: REVIEW_PIN_FILE,
+    before: REVIEW_REFERENCE_SHA256,
+    encoded: encodedReview,
+  },
+].map((recording) => ({
+  ...recording,
+  digest: sha256Hex(new TextEncoder().encode(recording.encoded)),
+}));
+const changed = recordings.filter(({ before, digest }) => before !== digest);
+
+// Every replacement is checked before any file is written, so a missing or
+// repeated pin leaves the snapshots, the pins and the README as they were.
+let readme = await Bun.file(README_FILE).text();
+const writes: { file: string; text: string }[] = [];
+for (const { before, digest, encoded: text, file, pinFile } of changed) {
+  const pinned = await Bun.file(pinFile).text();
+  readme = replaceOnce(readme, before, digest, README_FILE);
+  writes.push(
+    { file, text },
+    { file: pinFile, text: replaceOnce(pinned, before, digest, pinFile) },
   );
-  const readme = replaceOnce(
-    await Bun.file(README_FILE).text(),
-    FULL_OUTPUT_REFERENCE_SHA256,
-    digest,
-    README_FILE,
-  );
-  await Bun.write(FULL_OUTPUT_REFERENCE_FILE, encoded);
-  await Bun.write(PIN_FILE, pin);
-  await Bun.write(README_FILE, readme);
+}
+for (const { file, text } of writes) {
+  await Bun.write(file, text);
+}
+await Bun.write(README_FILE, readme);
+for (const { before, digest, name } of recordings) {
   console.log(
-    `re-recorded ${frames.length} frames: ${FULL_OUTPUT_REFERENCE_SHA256} -> ${digest}`,
+    before === digest
+      ? `${name} unchanged (${digest})`
+      : `re-recorded ${name}: ${before} -> ${digest}`,
   );
 }

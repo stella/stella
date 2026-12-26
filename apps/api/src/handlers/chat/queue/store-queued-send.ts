@@ -104,38 +104,6 @@ type StoreQueuedSendOptions = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
-/**
- * Admit a message the member sent and let it wait for their computer. It does
- * to the queue what its turn would (`admitMemberMessageOnTx`) and joins it at
- * the end, waiting with the others. A refusal leaves the queue as it is.
- */
-const admitAndHoldSendOnTx = async (
-  message: Parameters<typeof insertQueuedChatMessageOnTx>[0],
-): Promise<
-  | { type: "stored"; item: ChatQueueItem }
-  | {
-      type: "not-admitted";
-      admission: Exclude<MemberMessageAdmission, "admitted">;
-    }
-> => {
-  const { id, threadId, tx } = message;
-  const admission = await admitMemberMessageOnTx({
-    messageId: id,
-    threadId,
-    tx,
-  });
-  if (admission !== "admitted") {
-    return { type: "not-admitted", admission };
-  }
-  const item = await insertQueuedChatMessageOnTx(message);
-  await holdChatQueueOnTx({
-    hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
-    threadId,
-    tx,
-  });
-  return { type: "stored", item };
-};
-
 const refusalOfEnqueue = (
   outcome: Exclude<EnqueueRefusal, { item: ChatQueueItem }>,
 ): HandlerError<403 | 409> => {
@@ -212,6 +180,16 @@ const isFirstMessageOnTx = async ({
   return queued.length === 0;
 };
 
+/** What a queued message that starts its thread stores there. Its turn stores
+ *  no place (`queuedSendBody`), and settles the rest. */
+const startedThreadSettings = ({
+  runTarget,
+}: QueuedChatSend): SendThreadSettings => ({
+  adoption: null,
+  matters: { type: "created" },
+  runTarget: { requested: runTarget, resumed: false },
+});
+
 /**
  * Store a member's message in the thread's queue: the one way a message gets
  * there, whether the member queued it or sent it while their computer was
@@ -254,42 +232,44 @@ export const storeQueuedSendOnTx = async ({
   if (checked.type !== "free") {
     return { type: "refused", refusal: checked };
   }
-  const startsThread =
-    heldSend === undefined && (await isFirstMessageOnTx({ threadId, tx }));
-  const queued = { ...message, position: checked.position };
-  const stored =
-    heldSend === undefined
-      ? ({
-          type: "stored",
-          item: await insertQueuedChatMessageOnTx(queued),
-        } as const)
-      : await admitAndHoldSendOnTx(queued);
-  if (stored.type === "not-admitted") {
-    return stored;
-  }
+  // A message the member sent does to the queue what its turn would, or is
+  // refused and leaves the queue as it is.
   if (heldSend !== undefined) {
+    const admission = await admitMemberMessageOnTx({
+      messageId: message.id,
+      threadId,
+      tx,
+    });
+    if (admission !== "admitted") {
+      return { type: "not-admitted", admission };
+    }
+  }
+  const settings =
+    heldSend?.threadSettings ??
+    ((await isFirstMessageOnTx({ threadId, tx }))
+      ? startedThreadSettings(send)
+      : null);
+  // Before the message is stored: it is accepted at the level its chat has
+  // once the send changed it.
+  if (settings !== null) {
     await applySendThreadSettingsOnTx({
       recordAuditEvent,
-      settings: heldSend.threadSettings,
+      settings,
       threadId,
       tx,
       userId,
       workspaceId: thread.workspaceId,
     });
   }
-  if (startsThread) {
-    // The turn stores no place (`queuedSendBody`), and settles the rest.
-    await applySendThreadSettingsOnTx({
-      recordAuditEvent,
-      settings: {
-        adoption: null,
-        matters: { type: "created" },
-        runTarget: { requested: send.runTarget, resumed: false },
-      },
+  const item = await insertQueuedChatMessageOnTx({
+    ...message,
+    position: checked.position,
+  });
+  if (heldSend !== undefined) {
+    await holdChatQueueOnTx({
+      hold: { reason: CHAT_QUEUE_HOLD_REASON.computerAway },
       threadId,
       tx,
-      userId,
-      workspaceId: thread.workspaceId,
     });
   }
   await recordAuditEvent(tx, {
@@ -302,7 +282,7 @@ export const storeQueuedSendOnTx = async ({
   return {
     type: "stored",
     created: true,
-    item: stored.item,
+    item,
     hold: await readChatQueueHoldOnTx({ threadId, tx }),
   };
 };

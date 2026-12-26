@@ -252,6 +252,10 @@ export const ENUM_COLUMN_ROLES = {
   chat_queue_holds: {
     reason: ATTRIBUTE,
   },
+  // The level a message was accepted at; an edit may lower it.
+  chat_queued_messages: {
+    accepted_approvals: ATTRIBUTE,
+  },
   chat_secrets: {
     decision: ATTRIBUTE,
   },
@@ -276,6 +280,7 @@ export const ENUM_COLUMN_ROLES = {
     failure_code: ATTRIBUTE,
     interaction_type: ATTRIBUTE,
     interruption_reason: ATTRIBUTE,
+    placed_approvals: ATTRIBUTE,
   },
   // Any recorded decision may replace another (a conflict later waived); the
   // decision path still moves it through the transition owner, with a

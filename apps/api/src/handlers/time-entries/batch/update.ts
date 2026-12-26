@@ -279,7 +279,6 @@ const batchUpdate = createSafeHandler(
                   returnedAt: null,
                   returnedByUserId: null,
                   returnComment: null,
-                  updatedAt: now,
                 },
               },
               recordTransitionAuditEvent: async (auditTx, changed) => {
@@ -373,7 +372,6 @@ const batchUpdate = createSafeHandler(
                 set: {
                   approvedByUserId: null,
                   approvedAt: null,
-                  updatedAt: now,
                 },
               },
               recordTransitionAuditEvent: async (auditTx, changed) => {
@@ -529,7 +527,6 @@ const batchUpdate = createSafeHandler(
                       billable: true,
                       ...(rateAtEntry === undefined ? {} : { rateAtEntry }),
                       ...(currency === undefined ? {} : { currency }),
-                      updatedAt: new Date(),
                     })
                     .where(
                       locked.where(
@@ -603,7 +600,7 @@ const batchUpdate = createSafeHandler(
                 ? []
                 : await tx
                     .update(timeEntries)
-                    .set({ billable: false, updatedAt: new Date() })
+                    .set({ billable: false })
                     .where(
                       locked.where(
                         and(

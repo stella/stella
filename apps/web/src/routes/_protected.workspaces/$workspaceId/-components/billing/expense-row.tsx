@@ -1,6 +1,9 @@
+import { useState } from "react";
+
 import { useRouteContext } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import type { ExpenseCategory } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
@@ -10,16 +13,17 @@ import { cn } from "@stll/ui/utils";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { usePermissions } from "@/hooks/use-permissions";
-import { describeUserError } from "@/lib/errors/user-toast";
+import { writtenUnlessChanged } from "@/lib/errors/api";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import type { SeenExpense } from "@/lib/workspaces/mutations/expenses";
 
 import { ExpenseRowFrame } from "./expense-row.pending";
 
-type Expense = {
-  id: string;
+type Expense = SeenExpense & {
   dateIncurred: string;
   amount: number;
   currency: string;
-  category: string;
+  category: ExpenseCategory;
   description: string;
   billable: boolean;
   markup: number;
@@ -31,8 +35,8 @@ type Expense = {
 type ExpenseRowProps = {
   expense: Expense;
   matterName: string;
-  onEdit: (id: string) => void;
-  onDelete: (id: string) => Promise<unknown>;
+  onEdit: () => void;
+  onDelete: (seen: SeenExpense) => Promise<unknown>;
 };
 
 type ExpenseStatusStyleKey = "draft" | "approved" | "billed" | "written_off";
@@ -64,14 +68,10 @@ export const ExpenseRow = ({
   // The API deletes a draft for whoever recorded it or an approver.
   const canDeleteExpense =
     mayDeleteExpenses && (approvesExpenses || expense.userId === userId);
-  const categoryLabel = {
-    filing_fee: t("billing.expenses.categories.filing_fee"),
-    expert_witness: t("billing.expenses.categories.expert_witness"),
-    travel: t("billing.expenses.categories.travel"),
-    printing: t("billing.expenses.categories.printing"),
-    courier: t("billing.expenses.categories.courier"),
-    other: t("billing.expenses.categories.other"),
-  }[expense.category];
+  // The question is about the expense it named, whatever changes meanwhile.
+  const [asked, setAsked] = useState(expense);
+  const categoryLabel = (category: ExpenseCategory) =>
+    t(`billing.expenses.categories.${category}`);
 
   return (
     <ExpenseRowFrame
@@ -86,7 +86,7 @@ export const ExpenseRow = ({
             <Button
               aria-label={t("common.edit")}
               className="size-7"
-              onClick={() => onEdit(expense.id)}
+              onClick={onEdit}
               size="icon"
               variant="ghost"
             >
@@ -98,22 +98,32 @@ export const ExpenseRow = ({
               cancelLabel={t("common.cancel")}
               confirmLabel={t("billing.expenses.deleteExpense")}
               description={t("billing.expenses.deleteConsequence", {
-                amount: formatCurrencyAmount(expense.amount, expense.currency),
+                amount: formatCurrencyAmount(asked.amount, asked.currency),
               })}
               describeFailure={(error) =>
                 describeUserError(error, t("errors.actionFailed"))
               }
               onConfirm={async () => {
-                await onDelete(expense.id);
+                const outcome = await writtenUnlessChanged(
+                  async () => await onDelete(asked),
+                );
+                if (outcome === "changed") {
+                  // The question was about the old values; the row shows the new.
+                  notifyUserProblem(
+                    "expected",
+                    t("billing.quickEntry.changed"),
+                  );
+                }
                 return "done";
               }}
               title={t("common.deleteNamedTitle", {
-                name: expense.description || (categoryLabel ?? matterName),
+                name: asked.description || categoryLabel(asked.category),
               })}
               trigger={
                 <Button
                   aria-label={t("billing.expenses.deleteExpense")}
                   className="size-7"
+                  onClick={() => setAsked(expense)}
                   size="icon"
                   variant="destructive-ghost"
                 >
@@ -134,7 +144,7 @@ export const ExpenseRow = ({
             {matterName}
           </TruncatedText>
           <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">
-            {categoryLabel}
+            {categoryLabel(expense.category)}
           </span>
           {!expense.billable && (
             <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">

@@ -124,6 +124,29 @@ const server: Server = {
   listReads: 0,
 };
 
+/** The API's comparison of what the caller read with what is stored. */
+const isStale = (
+  current: { updatedAt: string | null } | undefined,
+  expected: string | null | undefined,
+) =>
+  current !== undefined &&
+  expected !== undefined &&
+  current.updatedAt !== expected;
+
+const reviewBody = v.object({
+  ids: v.array(v.string()),
+  comment: v.optional(v.string()),
+  expectedVersions: v.optional(
+    v.array(v.object({ id: v.string(), updatedAt: v.nullable(v.string()) })),
+  ),
+});
+
+const versionConflict = () =>
+  Response.json(
+    { code: "version_conflict", message: "Changed; reload and try again" },
+    { status: 409 },
+  );
+
 /** One page of a status-filtered list, resuming at the cursor it was sent. */
 const listPage = (
   list: ListRequest["list"],
@@ -204,8 +227,8 @@ globalThis.fetch = Object.assign(
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname.endsWith("/approve")) {
-      const { ids } = v.parse(
-        v.object({ ids: v.array(v.string()) }),
+      const { ids, expectedVersions } = v.parse(
+        reviewBody,
         await request.json(),
       );
       server.approveCalls.push(ids);
@@ -226,6 +249,10 @@ globalThis.fetch = Object.assign(
           return { id, status: "refused", reason };
         }
         const current = server.entries.get(id);
+        const seen = expectedVersions?.find((version) => version.id === id);
+        if (isStale(current, seen?.updatedAt)) {
+          return { id, status: "refused", reason: "version_conflict" };
+        }
         if (current) {
           server.entries.set(id, { ...current, status: "approved" });
         }
@@ -263,8 +290,12 @@ globalThis.fetch = Object.assign(
     ) {
       const body: unknown = await request.json();
       server.expenseCalls.push(body);
-      const { id, status } = v.parse(
-        v.object({ id: v.string(), status: v.picklist(["draft", "approved"]) }),
+      const { expectedUpdatedAt, id, status } = v.parse(
+        v.object({
+          expectedUpdatedAt: v.optional(v.nullable(v.string())),
+          id: v.string(),
+          status: v.picklist(["draft", "approved"]),
+        }),
         body,
       );
       await holdIfAsked();
@@ -275,6 +306,9 @@ globalThis.fetch = Object.assign(
         );
       }
       const current = server.expenses.get(id);
+      if (isStale(current, expectedUpdatedAt)) {
+        return versionConflict();
+      }
       if (current) {
         server.expenses.set(id, { ...current, status });
       }
@@ -641,6 +675,57 @@ describe("matter approval view", () => {
     expect(rowOf("Narrative entry-unpriced").contains(alert)).toBe(true);
     expect(testing.screen.getAllByRole("alert")).toHaveLength(1);
     expect(server.approveCalls).toEqual([["entry-unpriced", "entry-priced"]]);
+
+    // The refused entry stays chosen beside its reason, so the button still
+    // means this choice and not every entry of the list.
+    await testing.waitFor(() =>
+      expect(
+        testing.screen.getByRole("button", {
+          name: "Approve 1 selected entry",
+        }),
+      ).toBeTruthy(),
+    );
+    expect(
+      testing
+        .within(rowOf("Narrative entry-unpriced"))
+        .getByRole("checkbox")
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(
+      testing.screen.queryByRole("button", {
+        name: /^Approve all|^Approve \d+ entr/u,
+      }),
+    ).toBeNull();
+  });
+
+  test("an entry changed since it was shown is refused, shown anew and approved on the second look", async () => {
+    resetServer([entry("entry-a"), entry("entry-b")]);
+    await mount("owner", approvalPage);
+    await testing.screen.findByText("Narrative entry-a");
+    server.entries.set(
+      "entry-a",
+      entry("entry-a", {
+        durationMinutes: 480,
+        billedMinutes: 480,
+        updatedAt: "2026-10-09T10:00:00.000Z",
+      }),
+    );
+
+    await clickIn(rowOf("Narrative entry-a"), messages.billing.approve);
+    expect((await testing.screen.findByRole("alert")).textContent).toBe(
+      messages.billing.approval.refusals.changed,
+    );
+    expect(server.entries.get("entry-a")?.status).toBe("submitted");
+    await testing.waitFor(() =>
+      expect(
+        testing.within(rowOf("Narrative entry-a")).getByText("8 hr"),
+      ).toBeTruthy(),
+    );
+
+    await clickIn(rowOf("Narrative entry-a"), messages.billing.approve);
+    await testing.waitFor(() =>
+      expect(server.entries.get("entry-a")?.status).toBe("approved"),
+    );
   });
 });
 
@@ -692,7 +777,7 @@ describe("returning approved time to its timekeeper", () => {
     await clickIn(row, messages.billing.revertToDraft);
 
     await testing.waitFor(() =>
-      expect(server.returnCalls).toEqual([{ ids: ["entry-a"], comment }]),
+      expect(server.returnCalls).toMatchObject([{ ids: ["entry-a"], comment }]),
     );
     // Back with its timekeeper as a draft, so it leaves the review lists
     // until it is submitted again.
@@ -725,7 +810,7 @@ describe("returning approved time to its timekeeper", () => {
     );
     expect(rowOf("Narrative entry-locked").contains(alert)).toBe(true);
     expect(testing.screen.getAllByRole("alert")).toHaveLength(1);
-    expect(server.returnCalls).toEqual([
+    expect(server.returnCalls).toMatchObject([
       { ids: ["entry-locked"], comment: "Wrong matter" },
     ]);
     // Still approved, and nothing billable changed.
@@ -761,7 +846,7 @@ describe("returning approved time to its timekeeper", () => {
     }
     // Both requests are in flight before either answers.
     await testing.waitFor(() => expect(server.held).toHaveLength(2));
-    expect(server.returnCalls).toEqual([
+    expect(server.returnCalls).toMatchObject([
       { ids: ["entry-locked"], comment: "Wrong matter" },
       { ids: ["entry-open"], comment: "Wrong date" },
     ]);
@@ -822,7 +907,7 @@ describe("returning checked time together", () => {
     });
 
     await testing.waitFor(() =>
-      expect(server.returnCalls).toEqual([
+      expect(server.returnCalls).toMatchObject([
         { ids: ["entry-a", "entry-c"], comment: "Name the hearing" },
       ]),
     );
@@ -868,7 +953,9 @@ describe("expense approval", () => {
       await clickIn(rowOf("Timekeeper One: Expense expense-a"), action);
 
       await testing.waitFor(() =>
-        expect(server.expenseCalls).toEqual([{ id: "expense-a", status: to }]),
+        expect(server.expenseCalls).toMatchObject([
+          { id: "expense-a", expectedUpdatedAt: null, status: to },
+        ]),
       );
       await testing.waitFor(() =>
         expect(
@@ -906,7 +993,7 @@ describe("expense approval", () => {
       rowOf("Timekeeper One: Expense expense-billed").contains(alert),
     ).toBe(true);
     expect(testing.screen.getAllByRole("alert")).toHaveLength(1);
-    expect(server.expenseCalls).toEqual([
+    expect(server.expenseCalls).toMatchObject([
       { id: "expense-billed", status: "approved" },
     ]);
     expect(
@@ -932,7 +1019,7 @@ describe("expense approval", () => {
     }
     // Both requests are in flight before either answers.
     await testing.waitFor(() => expect(server.held).toHaveLength(2));
-    expect(server.expenseCalls).toEqual([
+    expect(server.expenseCalls).toMatchObject([
       { id: "expense-billed", status: "approved" },
       { id: "expense-open", status: "approved" },
     ]);
@@ -958,6 +1045,41 @@ describe("expense approval", () => {
         .within(rowOf("Timekeeper One: Expense expense-open"))
         .queryByRole("alert"),
     ).toBeNull();
+  });
+
+  test("an expense changed since it was shown is refused and shows its new amount", async () => {
+    resetServer([], [expense("expense-a")]);
+    await mount("owner", approvalPage);
+    await testing.screen.findByText("Timekeeper One: Expense expense-a");
+    server.expenses.set(
+      "expense-a",
+      expense("expense-a", {
+        amount: cents(450_000),
+        updatedAt: "2026-10-09T10:00:00.000Z",
+      }),
+    );
+
+    await clickIn(
+      rowOf("Timekeeper One: Expense expense-a"),
+      messages.billing.approve,
+    );
+    expect((await testing.screen.findByRole("alert")).textContent).toBe(
+      messages.billing.approval.refusals.changed,
+    );
+    expect(server.expenses.get("expense-a")?.status).toBe("draft");
+    await testing.waitFor(() =>
+      expect(rowOf("Timekeeper One: Expense expense-a").textContent).toContain(
+        "4,500",
+      ),
+    );
+
+    await clickIn(
+      rowOf("Timekeeper One: Expense expense-a"),
+      messages.billing.approve,
+    );
+    await testing.waitFor(() =>
+      expect(server.expenses.get("expense-a")?.status).toBe("approved"),
+    );
   });
 });
 

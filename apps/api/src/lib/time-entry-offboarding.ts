@@ -181,7 +181,6 @@ export const closeRemovedMemberActiveTimer = async ({
               billedMinutes,
               timerStartedAt: null,
               timerStoppedAt: now,
-              updatedAt: now,
             })
             .where(eq(timeEntries.id, timer.id));
 

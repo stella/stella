@@ -144,7 +144,6 @@ export const decisionPage = ({
   };
   const body = decisionBodyContent({
     ast: decision.documentAst,
-    caseNumberType: decision.caseNumberType,
     textFields: decision.textFields,
     fulltext: decision.fulltext,
   });

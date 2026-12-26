@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
+import { documentLanguageProps } from "@stll/decision-reader/document-language";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import {
   parseDocumentAst,
@@ -141,7 +142,7 @@ export const ProvisionWording = ({
           LEGAL_TEXT_CLASS_NAME,
           "reader-paper reader-statute text-card-foreground text-start",
         )}
-        lang={statute.language}
+        {...documentLanguageProps(statute.language)}
         ref={containerRef}
         style={READER_STYLE}
       >

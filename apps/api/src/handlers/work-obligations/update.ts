@@ -13,7 +13,6 @@ import {
   WORK_OBLIGATION_TYPE,
   workObligationEvents,
   workObligations,
-  workspaceMembers,
 } from "@/api/db/schema";
 import type { WorkObligationSource } from "@/api/db/schema";
 import { workObligationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -28,6 +27,10 @@ import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { reviewGateForTask } from "@/api/lib/flows/review-gate-task";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
+import {
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+  lockAssignablePeople,
+} from "@/api/lib/tasks/assignment-membership";
 import { workTask } from "@/api/lib/tasks/work-task";
 import { ensureLegacyWorkObligation } from "@/api/lib/work-obligations/legacy-work-obligation";
 import { lockWorkObligation } from "@/api/lib/work-obligations/lock-work-obligation";
@@ -225,22 +228,16 @@ const updateWorkObligation = createSafeHandler(
       safeDb(async (tx) => {
         await lockWorkspacesForEntityCap(tx, [workspaceId]);
 
-        // Membership removal locks workspace-member rows before obligations.
+        // Membership removal locks its membership rows before obligations.
         // Lock a requested owner in the same order so removal either observes
         // and clears this delegation, or commits first and makes it invalid.
         if (body.ownerUserId !== undefined && body.ownerUserId !== null) {
-          const ownerMembership = await tx
-            .select({ userId: workspaceMembers.userId })
-            .from(workspaceMembers)
-            .where(
-              and(
-                eq(workspaceMembers.workspaceId, workspaceId),
-                eq(workspaceMembers.userId, body.ownerUserId),
-              ),
-            )
-            .limit(1)
-            .for("update");
-          if (!ownerMembership.at(0)) {
+          const assignable = await lockAssignablePeople({
+            tx,
+            workspaceId,
+            userIds: [body.ownerUserId],
+          });
+          if (!assignable.has(body.ownerUserId)) {
             return { status: "invalid_owner" as const };
           }
         }
@@ -608,7 +605,7 @@ const updateWorkObligation = createSafeHandler(
         return Result.err(
           new HandlerError({
             status: 400,
-            message: "Owner must be a workspace member",
+            message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
           }),
         );
       case "invalid_source":

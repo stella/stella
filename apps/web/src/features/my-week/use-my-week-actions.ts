@@ -185,7 +185,7 @@ export const useMyWeekActions = ({
       async () =>
         await updateEntry.mutateAsync({
           workspaceId: from,
-          id: entry.id,
+          seen: { id: entry.id, updatedAt: entry.updatedAt },
           timezoneId,
           ...changed,
           ...(to === null ? {} : { moveTo: to }),

@@ -1,6 +1,8 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import * as v from "valibot";
+
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { approvalScope } from "../approval-paths";
 import type { HarnessEvent } from "../events";
@@ -859,6 +861,29 @@ describe("AcpTurnSession stop reasons, compaction and notices", () => {
       ["reasoning.completed", "The annex"],
       ["text.completed", "It ends in 2027."],
     ]);
+  });
+
+  test("an agent that thinks on is not silent, though the thought is told only once it ends", async () => {
+    jest.useFakeTimers();
+    try {
+      const { update, stop } = plainSession();
+      // Longer than any wait on a silent agent, in steps shorter than each.
+      for (let minute = 0; minute < 15; minute += 1) {
+        update({
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text: "Still reading. " },
+        });
+        jest.advanceTimersByTime(60_000);
+      }
+      const events = await stop("end_turn");
+      expect(events.map(({ type }) => type)).toEqual([
+        "session.started",
+        "reasoning.completed",
+        "turn.completed",
+      ]);
+    } finally {
+      restoreRealTimers();
+    }
   });
 
   test("a context compaction is bookkeeping: none of it becomes answer text", async () => {

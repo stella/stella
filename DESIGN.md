@@ -374,6 +374,7 @@ When a screen needs a look the components lack, add it once here and in
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                                          |
 | A small control renders small type itself; do not add `text-xs` to |
 | a `sm` button, select, or input.                                   |
+| Name of a section a model may have written                         | `AttributedName` (the words only together with their author), `nameWithAuthor` where a name is plain text                                                                                                                          |
 
 `DialogPopup` includes the portal, backdrop and viewport. Use
 `DialogPopupSurface` only when the host already supplies those layers and

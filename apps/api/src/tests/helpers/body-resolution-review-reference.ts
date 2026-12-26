@@ -11,6 +11,7 @@ import {
   withCurrentAppealReviews,
   withCurrentMcpAppealReviews,
 } from "./body-resolution-appeal-reviews";
+import { withCurrentWebViews } from "./body-resolution-full-reference";
 import {
   canonicalOracleJson,
   oracleComparableSurface,
@@ -36,16 +37,53 @@ const reviewFrameSchema = v.object({
 
 type ReviewFrame = v.InferOutput<typeof reviewFrameSchema>;
 
-export const readBodyResolutionReviewReference = async () => {
-  const file = path.resolve(
-    import.meta.dir,
-    "../fixtures/body-resolution-reference/review-output-snapshot.json",
+export const REVIEW_REFERENCE_FILE = path.resolve(
+  import.meta.dir,
+  "../fixtures/body-resolution-reference/review-output-snapshot.json",
+);
+/** Pinned digest of `REVIEW_REFERENCE_FILE`; the recorder rewrites it. */
+export const REVIEW_REFERENCE_SHA256 =
+  "d39342978749341d445f63b9a2b0430ff32761f864e26baefac8b0f5aa67b04e";
+
+/** The file's own form: each frame's fields by name, and every recorded value
+ *  with its keys as they were written, so an unchanged frame keeps its bytes. */
+export const encodeReviewReference = (frames: readonly ReviewFrame[]) =>
+  `${JSON.stringify(
+    frames.map((frame) =>
+      Object.fromEntries(
+        Object.entries(frame).toSorted(([a], [b]) => (a < b ? -1 : 1)),
+      ),
+    ),
+  )}\n`;
+
+/** The scopes whose recorded output is compared whole, its web views too. */
+const isComparedWhole = ({ scope }: ReviewFrame): boolean =>
+  scope === "preserve" || scope === "before-withdrawal";
+
+/**
+ * The review frames a re-record writes: the recorded ones, with nothing but
+ * the web views taken from the current output, and those only where the oracle
+ * compares them. Every response, mobile and MCP field stays an expectation.
+ */
+export const rerecordReviewFrames = (
+  frames: readonly ReviewFrame[],
+  currentOutputOf: (cell: number, phase: ReviewFrame["phase"]) => unknown,
+): ReviewFrame[] =>
+  frames.map((frame) =>
+    isComparedWhole(frame)
+      ? {
+          ...frame,
+          output: withCurrentWebViews(
+            frame.output,
+            currentOutputOf(frame.cell, frame.phase),
+          ),
+        }
+      : frame,
   );
-  const bytes = await Bun.file(file).bytes();
-  if (
-    sha256Hex(bytes) !==
-    "237819d83866132a5de62e1fd7218eb04286971c7b5d8ed1552746cbc6f2a501"
-  ) {
+
+export const readBodyResolutionReviewReference = async () => {
+  const bytes = await Bun.file(REVIEW_REFERENCE_FILE).bytes();
+  if (sha256Hex(bytes) !== REVIEW_REFERENCE_SHA256) {
     panic(
       "Recorded body resolution review output changed without a capture update",
     );

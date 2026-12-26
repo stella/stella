@@ -7,6 +7,10 @@ import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { cents } from "@/api/lib/money";
 import { withExpenseWorkflow } from "@/api/tests/helpers/expense-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  refusesStaleWrite,
+  storesOneOfTwo,
+} from "@/api/tests/helpers/stale-write";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
@@ -24,6 +28,7 @@ testPostgresWriteWorkflow(
         memberId,
         draft,
         makeMemberLead,
+        versionOf,
       }) => {
         const input = (change: { amount?: number }) =>
           createTestHandlerContext<Parameters<typeof updateExpense.handler>[0]>(
@@ -177,6 +182,41 @@ testPostgresWriteWorkflow(
         await refuses("member", { amount: 2500, ...approved });
         await refuses("member", { amount: 2500, ...returned });
         await accepts("member", returned, { audited: memberId });
+
+        // The approver decides on what they saw: an amount changed meanwhile
+        // is shown first, and the decision is asked for again.
+        const seenBy =
+          (expectedUpdatedAt: string | null) =>
+          async (role: "member" | "owner", change: Change) =>
+            await updateExpense.handler(
+              createTestHandlerContext<
+                Parameters<typeof updateExpense.handler>[0]
+              >({
+                ...context("PATCH", role),
+                body: { id: expenseId, expectedUpdatedAt, ...change },
+              }),
+            );
+        const first = seenBy(await versionOf(expenseId));
+        await accepts("member", { amount: 4000 }, { audited: memberId });
+        await refusesStaleWrite({
+          read: stored,
+          write: async () => await first("owner", approved),
+        });
+        await refusesStaleWrite({
+          read: stored,
+          write: async () => await first("owner", { description: "Copies" }),
+        });
+        const second = seenBy(await versionOf(expenseId));
+        await storesOneOfTwo([
+          second("owner", { markup: 5 }),
+          second("member", { amount: 4100 }),
+        ]);
+        deepStrictEqual(
+          unwrapStatus(
+            await seenBy(await versionOf(expenseId))("owner", approved),
+          ),
+          { code: undefined, value: { id: expenseId } },
+        );
       },
     );
   },

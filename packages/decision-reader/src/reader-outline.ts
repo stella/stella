@@ -1,5 +1,10 @@
-import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
+import type {
+  Block,
+  HeadingBlock,
+  ParagraphBlock,
+} from "@stll/legal-ast/document-ast";
 import { flattenInlineText } from "@stll/legal-ast/inline";
+import type { Inline } from "@stll/legal-ast/inline";
 import {
   PROVISION_NUMBER_SOURCE,
   provisionNumberText,
@@ -150,6 +155,102 @@ export const outlineFromHeadings = (
   }
 
   return items;
+};
+
+const DEEPEST_HEADING_LEVEL = 6;
+const HEADING_LEVELS = [1, 2, 3, 4, 5, DEEPEST_HEADING_LEVEL] as const;
+
+/** `II.`, `4)`, `3.1`: a bare numeral with no mark is a word or a number. */
+const ENUMERATOR_SOURCE = String.raw`(?:[IVXLC]+[.)]|\d{1,2}[.)]|\d{1,2}(?:\.\d{1,2})+\.?)`;
+const ENUMERATOR_RE = new RegExp(`^${ENUMERATOR_SOURCE}$`, "u");
+/** The title opens with a capital and does not run out in a year, as a date. */
+const ENUMERATED_TITLE_RE = new RegExp(
+  String.raw`^(?<enumerator>${ENUMERATOR_SOURCE})\s*\p{Lu}(?!.*\b\d{4}$)`,
+  "u",
+);
+const SENTENCE_END_RE = /[.,;:]$/u;
+const ENUMERATED_TITLE_MAX_LENGTH = 120;
+
+/**
+ * The words a paragraph opens with in bold or italics, after its enumerator:
+ * the title, when a paragraph is one. Ends at the first plain words.
+ */
+const emphasisedOpening = (inlines: readonly Inline[]): string => {
+  let opening = "";
+  for (const inline of inlines) {
+    if (inline.type === "bold" || inline.type === "italic") {
+      opening += inlinesToPlainText(inline.children);
+      continue;
+    }
+    if (inline.type !== "text") {
+      break;
+    }
+    const isEnumerator =
+      opening.trim().length === 0 && ENUMERATOR_RE.test(inline.text.trim());
+    if (!isEnumerator && inline.text.trim().length > 0) {
+      break;
+    }
+    opening += inline.text;
+  }
+  return opening.replaceAll(/\s+/gu, " ").trim();
+};
+
+/**
+ * The heading a paragraph is, when the publisher prints a section's title as
+ * an unnumbered paragraph in bold or italics. Null for everything else: a
+ * paragraph the court numbered is a paragraph, however it is set, and one
+ * that ends as a sentence does is a numbered verdict.
+ */
+const enumeratedHeading = (
+  block: ParagraphBlock,
+  parentLevel: number,
+): HeadingBlock | null => {
+  if (block.number !== undefined || block.note !== undefined) {
+    return null;
+  }
+  const text = inlinesToPlainText(block.inlines).trim();
+  if (text.length > ENUMERATED_TITLE_MAX_LENGTH || SENTENCE_END_RE.test(text)) {
+    return null;
+  }
+  const title = emphasisedOpening(block.inlines);
+  const enumerator = ENUMERATED_TITLE_RE.exec(title)?.groups?.["enumerator"];
+  if (enumerator === undefined) {
+    return null;
+  }
+  const depth = enumerator.split(/[.)]/u).filter(Boolean).length;
+  const level = HEADING_LEVELS.find(
+    (candidate) => candidate === parentLevel + depth,
+  );
+  return {
+    anchorId: block.anchorId,
+    id: block.id,
+    inlines: [{ type: "text", text: title }],
+    level: level ?? DEEPEST_HEADING_LEVEL,
+    plainText: title,
+    type: "heading",
+  };
+};
+
+/**
+ * A decision's outline: its headings, and the enumerated titles printed as
+ * paragraphs, each nested under the heading it stands below.
+ */
+export const decisionOutlineFromBlocks = (
+  blocks: readonly Block[],
+): OutlineItem[] => {
+  let parentLevel = 0;
+  const headings = blocks.flatMap((block) => {
+    if (block.type === "heading") {
+      parentLevel = block.level;
+      return [block];
+    }
+    if (block.type !== "paragraph") {
+      return [];
+    }
+    const heading = enumeratedHeading(block, parentLevel);
+    return heading === null ? [] : [heading];
+  });
+  return outlineFromHeadings(headings);
 };
 
 /**

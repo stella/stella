@@ -20,6 +20,8 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import { SavedTimeNarratives } from "@/components/billing/saved-time-narratives";
+import { StoredNow } from "@/components/billing/stored-now";
+import type { StoredChange } from "@/components/billing/stored-now.logic";
 import type { useBlockingSubmission } from "@/components/blocking-form";
 import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic";
 import {
@@ -46,6 +48,9 @@ type TimeEntryNarrativeFieldProps = {
   narrativeLanguage: string | null;
   rows?: number | undefined;
   required?: boolean;
+  /** What someone else stored in a field changed here too. */
+  storedLanguage?: StoredChange | undefined;
+  storedNarrative?: StoredChange | undefined;
   value: string;
   workspaceId: string;
 };
@@ -59,6 +64,8 @@ export const TimeEntryNarrativeField = ({
   narrativeLanguage,
   rows = 4,
   required = true,
+  storedLanguage,
+  storedNarrative,
   value,
   workspaceId,
 }: TimeEntryNarrativeFieldProps) => {
@@ -130,49 +137,52 @@ export const TimeEntryNarrativeField = ({
   };
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex min-h-8 items-center justify-between gap-2">
-        <Label htmlFor={id}>{tCommon("description")}</Label>
-        <div className="flex items-center gap-1">
-          <SavedTimeNarratives
-            narrative={value}
-            narrativeLanguage={narrativeLanguage}
-            onSelect={(selectedNarrative, language) => {
-              setPolishedOn(null);
-              onChange(selectedNarrative);
-              onLanguageChange(language);
-            }}
-          />
-          <AiRewriteControl
-            disabled={value.trim().length === 0}
-            disabledReason={tBilling("enterNarrative")}
-            isPending={isPolishing}
-            onRewrite={(instruction) => {
-              detached(
-                polishNarrative(instruction),
-                "time-entry-narrative-field.polish-narrative",
-              );
-            }}
-          />
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex min-h-8 items-center justify-between gap-2">
+          <Label htmlFor={id}>{tCommon("description")}</Label>
+          <div className="flex items-center gap-1">
+            <SavedTimeNarratives
+              narrative={value}
+              narrativeLanguage={narrativeLanguage}
+              onSelect={(selectedNarrative, language) => {
+                setPolishedOn(null);
+                onChange(selectedNarrative);
+                onLanguageChange(language);
+              }}
+            />
+            <AiRewriteControl
+              disabled={value.trim().length === 0}
+              disabledReason={tBilling("enterNarrative")}
+              isPending={isPolishing}
+              onRewrite={(instruction) => {
+                detached(
+                  polishNarrative(instruction),
+                  "time-entry-narrative-field.polish-narrative",
+                );
+              }}
+            />
+          </div>
         </div>
+        <Textarea
+          id={id}
+          maxLength={TIME_ENTRY_NARRATIVE_MAX_LENGTH}
+          onChange={(event) => {
+            setPolishedOn(null);
+            onChange(event.currentTarget.value);
+          }}
+          placeholder={tBilling("narrativePlaceholder")}
+          required={required}
+          rows={rows}
+          value={value}
+        />
+        <StoredNow change={storedNarrative} />
+        {polishedOn === null ? null : (
+          <p className="text-muted-foreground text-2xs">
+            {tAi("ranOnYourComputer", { harness: harnessName(polishedOn) })}
+          </p>
+        )}
       </div>
-      <Textarea
-        id={id}
-        maxLength={TIME_ENTRY_NARRATIVE_MAX_LENGTH}
-        onChange={(event) => {
-          setPolishedOn(null);
-          onChange(event.currentTarget.value);
-        }}
-        placeholder={tBilling("narrativePlaceholder")}
-        required={required}
-        rows={rows}
-        value={value}
-      />
-      {polishedOn === null ? null : (
-        <p className="text-muted-foreground text-2xs">
-          {tAi("ranOnYourComputer", { harness: harnessName(polishedOn) })}
-        </p>
-      )}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-language`}>{tCommon("language")}</Label>
         <Combobox<LanguagePickerOption>
@@ -208,6 +218,7 @@ export const TimeEntryNarrativeField = ({
             </ComboboxEmpty>
           </ComboboxPopup>
         </Combobox>
+        <StoredNow change={storedLanguage} />
       </div>
     </div>
   );
