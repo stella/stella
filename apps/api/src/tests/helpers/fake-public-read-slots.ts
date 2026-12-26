@@ -11,7 +11,7 @@ import {
 type Timer = { dueAt: number; order: number; run: () => void };
 
 /** A clock only the test moves, for `AdmissionTiming`. */
-export const createManualTiming = () => {
+export const createManualTiming = (drain?: () => Promise<void>) => {
   let now = 0;
   let order = 0;
   const timers = new Set<Timer>();
@@ -28,6 +28,7 @@ export const createManualTiming = () => {
   /** Let every promise chain started so far run to its next timer. */
   const settle = async () => {
     await setImmediate();
+    await drain?.();
     await setImmediate();
   };
   const advance = async (ms: number) => {

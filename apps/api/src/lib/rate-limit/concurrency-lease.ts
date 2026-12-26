@@ -190,10 +190,16 @@ export const QUEUED_ACQUIRE_SCRIPT = `
 local clock = redis.call("TIME")
 local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
 redis.call("ZREMRANGEBYSCORE", KEYS[1], "-inf", now)
-redis.call("ZREMRANGEBYSCORE", KEYS[3], "-inf", now)
-for _, id in ipairs(redis.call("ZRANGE", KEYS[2], 0, -1)) do
-  if not redis.call("ZSCORE", KEYS[3], id) then
-    redis.call("ZREM", KEYS[2], id)
+for _, id in ipairs(redis.call("ZRANGEBYSCORE", KEYS[3], "-inf", now)) do
+  redis.call("ZREM", KEYS[2], id)
+  redis.call("ZREM", KEYS[3], id)
+end
+-- A place is written first and removed last. Recover a lost expiry key.
+if redis.call("ZCARD", KEYS[3]) ~= redis.call("ZCARD", KEYS[2]) then
+  for _, id in ipairs(redis.call("ZRANGE", KEYS[2], 0, -1)) do
+    if not redis.call("ZSCORE", KEYS[3], id) then
+      redis.call("ZREM", KEYS[2], id)
+    end
   end
 end
 local active = redis.call("ZCARD", KEYS[1])

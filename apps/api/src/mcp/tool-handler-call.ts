@@ -10,6 +10,7 @@ import { runAsCorpusSearchCaller } from "@/api/lib/legal-search/corpus-index-adm
 import { runWithPublicReadScope } from "@/api/lib/legal-search/public-read-timeout-context";
 import {
   remainingRequestBudgetMs,
+  runAfterSlotWait,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
 import {
@@ -85,7 +86,7 @@ export const runToolHandlerCall = async <R>({
               async () =>
                 await runWithPublicReadScope(
                   { budgetMs: statementBudgetMs, signal: slotSignal },
-                  run,
+                  async () => await runAfterSlotWait(waitedMs, run),
                 ),
             ),
         ),

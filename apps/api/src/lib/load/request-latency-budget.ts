@@ -96,6 +96,23 @@ export const runWithinRequestLatencyBudget = <T>(
     fn,
   );
 
+/** Pause only the work clock for caller admission. Keep prior work charged. */
+export const runAfterSlotWait = <T>(waitedMs: number, fn: () => T): T => {
+  const scope = requestLatencyScope.getStore();
+  if (scope === undefined || waitedMs === 0) {
+    return fn();
+  }
+  const { deadlineAtMs, answerAtMs } = scope;
+  return requestLatencyScope.run(
+    {
+      ...scope,
+      deadlineAtMs: deadlineAtMs + waitedMs,
+      answerAtMs: answerAtMs === undefined ? undefined : answerAtMs + waitedMs,
+    },
+    fn,
+  );
+};
+
 /**
  * Run `fn` with at most `budgetMs` from now: under a scope of that budget, or
  * under the open one when it ends sooner, so an entry that bounds its own work

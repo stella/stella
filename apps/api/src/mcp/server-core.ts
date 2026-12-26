@@ -2,6 +2,7 @@ import {
   createMcpHandler,
   isInitializeRequest,
   isJsonContentType,
+  isJSONRPCNotification,
   isLegacyRequest,
   ProtocolError,
   ProtocolErrorCode,
@@ -26,6 +27,7 @@ import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import type { HandlerExceptionScope } from "@stll/errors";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { hasRequestBody, reframeBoundedRequest } from "@/api/http/request-body";
 import type { BoundedRequest } from "@/api/http/request-body";
@@ -35,6 +37,7 @@ import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
+import { combinedPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import { runWithinRequestLatencyBudget } from "@/api/lib/load/request-latency-budget";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
@@ -55,6 +58,7 @@ import {
   recordActionResponseOversize,
   withTenantActionSizePolicy,
 } from "@/api/lib/rate-limit/action-size-limits";
+import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { chargeMcpReadBytes } from "@/api/lib/rate-limit/mcp-read-fence";
 import { isEventStreamResponse, withSseHeartbeat } from "@/api/lib/sse";
 import type { SseStreamBinding } from "@/api/lib/sse";
@@ -133,6 +137,7 @@ import {
 import {
   getServedMcpToolDefinition,
   listServedMcpToolDefinitions,
+  MCP_PUBLIC_CORPUS_CLASS,
   type RegisteredMcpToolName,
   resolveMcpToolName,
   type UncheckedMcpToolName,
@@ -141,6 +146,7 @@ import { scopeHintToSurface } from "@/api/mcp/surface-tool-mentions";
 import { withToolAuthChallenge } from "@/api/mcp/tool-auth-challenge";
 import { getMcpToolFreshnessRegistry } from "@/api/mcp/tool-freshness";
 import { withMcpRegistryVersionHeader } from "@/api/mcp/tool-freshness-response";
+import { runToolHandlerCall } from "@/api/mcp/tool-handler-call";
 import { mcpToolLatencyBudgetMs } from "@/api/mcp/tool-latency-budgets";
 import { resolveMcpReadClass } from "@/api/mcp/tool-types";
 import type {
@@ -273,6 +279,7 @@ type McpServerDependencies = {
     args: Record<string, unknown>;
     context: McpRequestResources;
     mode?: McpMode;
+    runHandler?: typeof runToolHandlerCall;
     /** A name read from the request, through `resolveMcpToolName`. */
     toolName: RegisteredMcpToolName | UncheckedMcpToolName;
   }) => Promise<CallToolResult>;
@@ -705,6 +712,7 @@ const withCappedRequestBody = async (
  * instance.
  */
 type McpFactoryState = {
+  signal: AbortSignal;
   context: McpRequestResources;
   registryVersion?: string;
   session: AdmittedMcpSession;
@@ -1164,6 +1172,7 @@ export const createMcpHttpRequestHandler = ({
   recordMcpSessionInitialized,
   resolveMcpSessionContext,
 }: McpServerDependencies) => {
+  const calls = new Map<string, AbortController>();
   type ToolsCallRequestOptions = {
     toolRequest: CallToolRequest;
     requestContext: ServerContext;
@@ -1297,24 +1306,16 @@ export const createMcpHttpRequestHandler = ({
       // Everything the tool waits on gives up inside the tool's budget, counted
       // from the request's start as the metric and the canary count it: the
       // corpus client and public-law transaction deadline use what is left of it.
-      const result = await measureMcpPhase(
-        "dispatch",
-        async () =>
-          await runWithinRequestLatencyBudget(
-            {
-              label: metricToolName,
-              budgetMs: mcpToolLatencyBudgetMs(metricToolName),
-              startedAtMs: mcpRequestStartedAt(),
-            },
-            async () =>
-              await handleMcpToolCall({
-                args: toolRequest.params.arguments ?? {},
-                context,
-                mode,
-                toolName: resolveMcpToolName(toolName),
-              }),
-          ),
-      );
+      const result = await handleMcpToolCall({
+        args: toolRequest.params.arguments ?? {},
+        context,
+        mode,
+        toolName: resolveMcpToolName(toolName),
+        // The HTTP entry point already owns the public-read scope.
+        ...(Object.hasOwn(MCP_PUBLIC_CORPUS_CLASS, toolName)
+          ? { runHandler: async ({ run: execute }) => await execute() }
+          : {}),
+      });
       const decoratedResult =
         toolName === MCP_WEB_HANDOFF_TOOL || mode === "anonymized"
           ? result
@@ -1359,15 +1360,46 @@ export const createMcpHttpRequestHandler = ({
         toolRequest.params.arguments ?? {},
       );
     }
-    const admitted = await admitAction({
-      organizationId: context.organizationId,
-      userId: context.userId,
-      organizationStateDb: context.scopedDb,
-      periodIdentity: mcpActionPeriodIdentity(consumesServices),
-      run,
-    });
+    const action = async () =>
+      await admitAction({
+        organizationId: context.organizationId,
+        userId: context.userId,
+        organizationStateDb: context.scopedDb,
+        periodIdentity: mcpActionPeriodIdentity(consumesServices),
+        run,
+      });
+    const signal = combinedPublicReadSignal(
+      mcpReq.signal,
+      readFactoryState().signal,
+    );
+    const dispatch = async () =>
+      runToolHandlerCall({
+        toolName,
+        caller: context,
+        signal,
+        admit:
+          context.testDependencies?.admitPublicRead ??
+          withMcpPublicReadAdmission,
+        failed: (error) => Result.err(error),
+        run: action,
+      });
+    const admitted = await measureMcpPhase(
+      "dispatch",
+      async () =>
+        await runWithinRequestLatencyBudget(
+          {
+            label: metricToolName,
+            budgetMs: mcpToolLatencyBudgetMs(metricToolName),
+            startedAtMs: mcpRequestStartedAt(),
+          },
+          dispatch,
+        ),
+    );
     if (Result.isOk(admitted)) {
       return admitted.value;
+    }
+    if (signal?.aborted) {
+      return { isError: true, content: [] };
     }
     if (ActionAdmissionError.is(admitted.error)) {
       observeLimiterAdmissionFailure(admitted.error, "mcp");
@@ -1954,7 +1986,25 @@ export const createMcpHttpRequestHandler = ({
               };
               const legacyRequest = await isLegacyRequest(request, parsedBody);
               setMcpMetricProtocolPath(legacyRequest ? "legacy" : "modern");
-              const requestFactoryState: McpFactoryState = { context, session };
+              // Each POST has a fresh SDK server. Match cancellation only within
+              // this handler, mode and credential, never by RPC id alone.
+              const key = (id: RequestId) =>
+                sha256Hex(token) + JSON.stringify([mode, id]);
+              if (
+                isJSONRPCNotification(parsedBody) &&
+                parsedBody.method === "notifications/cancelled"
+              ) {
+                const id = parsedBody.params?.["requestId"];
+                if (typeof id === "string" || typeof id === "number") {
+                  calls.get(key(id))?.abort();
+                }
+              }
+              const controller = new AbortController();
+              const requestFactoryState: McpFactoryState = {
+                context,
+                session,
+                signal: AbortSignal.any([request.signal, controller.signal]),
+              };
               const dispatch = async () =>
                 factoryState.run(requestFactoryState, async () =>
                   responseDisposition.run(envelopeDisposition, async () =>
@@ -1973,10 +2023,21 @@ export const createMcpHttpRequestHandler = ({
                         }),
                   ),
                 );
-              const response =
-                policy === undefined
-                  ? await dispatch()
-                  : await withTenantActionSizePolicy(policy, dispatch);
+              const id = requestId === null ? undefined : key(requestId);
+              if (id !== undefined) {
+                calls.set(id, controller);
+              }
+              let response: Response;
+              try {
+                response =
+                  policy === undefined
+                    ? await dispatch()
+                    : await withTenantActionSizePolicy(policy, dispatch);
+              } finally {
+                if (id !== undefined && calls.get(id) === controller) {
+                  calls.delete(id);
+                }
+              }
 
               const versionedResponse = withMcpRegistryVersionHeader(
                 response,

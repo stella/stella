@@ -125,8 +125,9 @@ describe("the call envelope", () => {
       toolName: "search_legislation",
       caller,
       signal: undefined,
-      admit: async ({ run }) => {
+      admit: async ({ run, onWaited }) => {
         admissions += 1;
+        onWaited?.(3000);
         return Result.ok({ status: "leased", value: await run(slot.signal) });
       },
       run: async () => {
@@ -142,7 +143,7 @@ describe("the call envelope", () => {
     expect(answered).toBe("page");
     expect(admissions).toBe(1);
     const budgetMs = mcpToolLatencyBudgetMs("search_legislation");
-    expect(seen.at(0)?.leftMs).toBeGreaterThan(budgetMs - 1000);
+    expect(seen.at(0)?.leftMs).toBeGreaterThan(budgetMs + 2000);
     expect(seen.at(0)?.statementBudgetMs).toBeDefined();
     expect(seen.at(0)?.slotSignal?.aborted).toBe(false);
     slot.abort(new Error("Slot lost"));
