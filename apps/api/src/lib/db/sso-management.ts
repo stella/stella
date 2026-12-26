@@ -1098,6 +1098,14 @@ export const recordOrganizationSsoDomainCheck = async (
         },
       );
       return await withAggregateTransaction(db, async (tx) => {
+        // Before the domain's row, as every other settings change takes them:
+        // the audit entry refers to the organization.
+        await withAggregateLock({
+          tx,
+          aggregate: "organization",
+          id: params.organizationId,
+          mode: "update",
+        });
         const [checked] = await tx
           .update(organizationSsoDomain)
           .set(write.set)

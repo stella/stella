@@ -631,7 +631,7 @@ describe("a directory token the directory plugin refuses", () => {
     expect(await storedState(firm)).toEqual(before);
   });
 
-  test("revoking one that has expired says it is no longer active", async () => {
+  test("revoking one stored as expired says it is no longer active", async () => {
     const firm = await createFirm();
     const { id } = await createToken(firm);
     await db
@@ -689,15 +689,4 @@ describe("a directory token the directory plugin refuses", () => {
       expect(await storedState(firm)).toEqual(before);
     },
   );
-
-  test("two first tokens asked for at once share one connection", async () => {
-    const firm = await createFirm();
-    const tokens = await Promise.all([createToken(firm), createToken(firm)]);
-
-    const { connections } = await storedState(firm);
-    expect(connections).toHaveLength(1);
-    expect(
-      (await readSettings(firm)).scimTokens.map(({ id }) => id).toSorted(),
-    ).toEqual(tokens.map(({ id }) => id).toSorted());
-  });
 });

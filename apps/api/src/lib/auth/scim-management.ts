@@ -52,7 +52,7 @@ const toSummary = (
   revokedAt: credential.revokedAt ? credential.revokedAt.toISOString() : null,
 });
 
-/** The conflicts the plugin raises, which it tells apart only by message. */
+/** The conflicts a person can act on; the plugin gives them no code, only text. */
 const PLUGIN_CONFLICT = {
   tokenLimit:
     "Managed SCIM connection has the maximum number of active credentials",
