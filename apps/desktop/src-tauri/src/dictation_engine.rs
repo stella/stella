@@ -1643,6 +1643,7 @@ impl Signals {
     }
     match self.receiver.recv_timeout(wait) {
       Ok(CaptureSignal::Stop) | Err(RecvTimeoutError::Disconnected) => {
+        self.stopped.set(true);
         Some(CaptureSignal::Stop)
       }
       Ok(error @ CaptureSignal::StreamError { .. }) => Some(error),

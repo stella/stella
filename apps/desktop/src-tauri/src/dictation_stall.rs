@@ -84,7 +84,11 @@ impl StallWatch {
     if arrived || gap >= MISSED_LOOKS {
       self.waiting_since = now.monotonic;
     }
-    Flow::Alive
+    if now.monotonic.saturating_sub(self.waiting_since) >= self.patience {
+      Flow::Stalled
+    } else {
+      Flow::Alive
+    }
   }
 }
 

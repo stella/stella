@@ -1634,7 +1634,8 @@ impl LiveEnding {
   const fn of(lost: bool, recorded: bool) -> Self {
     match (lost, recorded) {
       (false, _) => Self::Complete,
-      (true, _) => Self::Unreadable,
+      (true, true) => Self::CutShort,
+      (true, false) => Self::Unreadable,
     }
   }
 }
