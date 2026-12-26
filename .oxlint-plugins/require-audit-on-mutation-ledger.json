@@ -1445,14 +1445,6 @@
     "reason": "Search projection derived from a write that is audited at its source."
   },
   {
-    "id": "apps/api/src/lib/search/index-chat.ts::upsertChatThreadSearchDocument",
-    "writes": {
-      "insert:chat_thread_search_documents": 1,
-      "update:chat_thread_search_documents": 1
-    },
-    "reason": "Search projection derived from a write that is audited at its source."
-  },
-  {
     "id": "apps/api/src/lib/search/index-global.ts::syncWorkspaceSearchActivity",
     "writes": {
       "update:workspace_search_documents": 1
