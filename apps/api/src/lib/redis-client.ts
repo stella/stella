@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { type BunRedisRawClient, createBunRedisClient } from "bullmq";
 import { RedisClient, type RedisOptions, sleep } from "bun";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { redisConnectionConfig } from "@stll/redis-config";
 import type { ValkeyChannel } from "@stll/redis-config/channels";
 import type {
@@ -22,10 +23,7 @@ import { RedisClientClosedError } from "@/api/lib/errors/tagged-errors";
 import { connectionErrorFields } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import { emitAdmissionStorePolicyMetric } from "@/api/lib/observability/request-metrics";
-import {
-  type ScheduleTimeout,
-  withCommandTimeout,
-} from "@/api/lib/rate-limit/redis-command-timeout";
+import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
 import { redisConnectionOptions } from "@/api/lib/redis-options";
 
 // Re-exported so existing consumers keep one import site for "is this Valkey

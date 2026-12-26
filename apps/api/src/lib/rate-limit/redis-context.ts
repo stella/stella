@@ -1,6 +1,10 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
+import {
+  type ScheduleTimeout,
+  scheduleTimeout as startTimeout,
+} from "@stll/concurrency/schedule-timeout";
 import type { ValkeySend, ValkeySendCall } from "@stll/redis-config/commands";
 import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
@@ -20,11 +24,7 @@ import {
   InMemoryRateLimitContext,
   scopedGenerator,
 } from "@/api/lib/rate-limit/rate-limit";
-import {
-  defaultScheduleTimeout,
-  type ScheduleTimeout,
-  withCommandTimeout,
-} from "@/api/lib/rate-limit/redis-command-timeout";
+import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import { createRedisClient } from "@/api/lib/redis-client";
 import { isUnknownArray } from "@/api/lib/type-guards";
@@ -343,7 +343,7 @@ const getProcessStore = (): RateLimitStore =>
       reportRedisFailure(error, { operation: "connect" });
     },
     replaceClosedAfterMs: REDIS_REPLACE_CLOSED_AFTER_MS,
-    scheduleTimeout: defaultScheduleTimeout,
+    scheduleTimeout: startTimeout,
   }));
 
 /** Open the process's limiter store connection; at server startup. */
@@ -417,7 +417,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     onLocalFallback,
     onRedisError,
     replaceClosedAfterMs = REDIS_REPLACE_CLOSED_AFTER_MS,
-    scheduleTimeout = defaultScheduleTimeout,
+    scheduleTimeout = startTimeout,
   }: RedisRateLimitContextOptions) {
     this.commandTimeoutMs = commandTimeoutMs;
     this.localMax = localMax;

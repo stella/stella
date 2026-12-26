@@ -1,15 +1,13 @@
 import { Result } from "better-result";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { coordinationKey } from "@stll/redis-config/keys";
 
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AuthRateLimitRedisClient } from "@/api/lib/rate-limit/auth-storage";
-import {
-  type ScheduleTimeout,
-  withCommandTimeout,
-} from "@/api/lib/rate-limit/redis-command-timeout";
+import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
 
 const FALLBACK_CLEANUP_INTERVAL_MS = 60_000;
 const REDIS_ADMISSION_FAILURE_SINK = failureSink({

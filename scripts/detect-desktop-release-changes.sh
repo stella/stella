@@ -175,6 +175,7 @@ rebuild_paths=(
   "packages/api-contract/src/mcp-tool-names.gen.ts"
   "packages/api-contract/src/transcription.ts"
   "packages/api-contract/src/user-file-url.ts"
+  "packages/concurrency/src/schedule-timeout.ts"
   "packages/concurrency/src/ttl-flight-cache.ts"
   "scripts/rename-desktop-artifacts.sh"
   "scripts/build-updater-manifest.sh"
@@ -203,8 +204,8 @@ while IFS= read -r tag; do
   # Only consider a tag whose GitHub Release actually carries a
   # latest.json asset: that is the marker of a release a desktop
   # client on this channel would have received (built or carried).
-  if asset_names="$(bash "$gh_retry_script" release view "$tag" --json assets --jq '.assets[].name')" \
-    && grep -Fqx 'latest.json' <<<"$asset_names"; then
+  if asset_names="$(bash "$gh_retry_script" release view "$tag" --json assets --jq '.assets[].name')" &&
+    grep -Fqx 'latest.json' <<<"$asset_names"; then
     previous_tag="$tag"
     break
   fi
