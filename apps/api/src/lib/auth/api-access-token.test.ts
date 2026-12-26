@@ -507,6 +507,27 @@ describe("which routes an API access token opens", () => {
     }
   });
 
+  test("whether the member's computer writes law suggestions opens for the phone app's token alone", () => {
+    for (const [method, route] of [
+      ["GET", "/v1/organization-settings/my-law-suggestions"],
+      ["POST", "/v1/organization-settings/my-law-suggestions"],
+      ["POST", "/v1/organization-settings/my-law-suggestions/stop"],
+    ] as const) {
+      expect(
+        admitApiAccessTokenRoute({
+          client: "mobile",
+          method,
+          route,
+          scopes: MOBILE_SCOPES,
+        }),
+      ).toEqual({ admitted: true });
+      // Any other app's token, even one holding every scope the phone has.
+      expect(
+        admitApiAccessTokenRoute({ method, route, scopes: MOBILE_SCOPES }),
+      ).toEqual({ admitted: false, reason: "client" });
+    }
+  });
+
   test("answering what the member's computer asks opens for the phone app's token alone", () => {
     const answer = {
       method: "POST",

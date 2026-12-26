@@ -613,6 +613,30 @@ export const API_OAUTH_ROUTES = {
     uncataloged: "auth_plumbing",
     client: "mobile",
   },
+  // Whether the person's own computer writes law change suggestions, and
+  // stopping one, in the phone app's settings. Only the person answers, so the
+  // handlers stay internal and the routes open for the phone app's token alone.
+  "GET /v1/organization-settings/my-law-suggestions": {
+    scope: "stella:read",
+    handler:
+      "apps/api/src/handlers/organization-settings/my-law-suggestions/get.ts",
+    uncataloged: "agent_autonomy_ceiling",
+    client: "mobile",
+  },
+  "POST /v1/organization-settings/my-law-suggestions": {
+    scope: "stella:chat",
+    handler:
+      "apps/api/src/handlers/organization-settings/my-law-suggestions/update.ts",
+    uncataloged: "agent_autonomy_ceiling",
+    client: "mobile",
+  },
+  "POST /v1/organization-settings/my-law-suggestions/stop": {
+    scope: "stella:chat",
+    handler:
+      "apps/api/src/handlers/organization-settings/my-law-suggestions/stop/create.ts",
+    uncataloged: "agent_autonomy_ceiling",
+    client: "mobile",
+  },
   // The phone that shows the person's timer on its Lock Screen: the same
   // reasoning, for the person's own phone rows.
   "PUT /v1/me/timer-activity-devices/:deviceId": {
