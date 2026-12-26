@@ -22,7 +22,14 @@ type TaskPaneOptions = {
   session?: Session;
 };
 
-export type SampleMessage = { body: string; id: string; subject: string };
+/** `draft`: a message being written, which Outlook gives no id; `id` names it
+ *  to the test alone. */
+export type SampleMessage = {
+  body: string;
+  id: string;
+  kind: "draft" | "received";
+  subject: string;
+};
 
 type Session = {
   /** Answers a call to stella's API, sign-in apart. */
@@ -42,17 +49,17 @@ export const answerJson = async (route: Route, json: unknown, status = 200) => {
   await route.fulfill({ headers: CORS, json, status });
 };
 
-/** Outlook moves to another message. `unheard`: the pane has not been told
+/** Outlook moves to another message, or to none. `unheard`: the pane has not been told
  *  yet, as in the moment before Outlook's event reaches it. */
 export const selectMessage = async (
   page: Page,
-  id: string,
+  id: string | null,
   event: "heard" | "unheard",
 ) => {
   await page.evaluate((selected) => {
     document.documentElement.dataset["selected"] = selected;
     window.dispatchEvent(new Event("test:select-message"));
-  }, id);
+  }, id ?? "");
   if (event === "heard") {
     await page.evaluate(() => {
       window.dispatchEvent(new Event("test:item-changed"));
@@ -174,7 +181,25 @@ const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
       callback({ status: "succeeded", value });
     }, 0);
   };
-  const readItem = ({ body, id, subject }: SampleMessage) => ({
+  const later = (value: unknown) => ({
+    getAsync: (callback: Callback) => read(value, callback),
+  });
+  const draftItem = ({ body, id, subject }: SampleMessage) => ({
+    bcc: later([]),
+    body: {
+      getAsync: (_type: string, callback: Callback) => read(body, callback),
+      prependAsync: (_text: string, _options: unknown, callback: Callback) => {
+        document.documentElement.dataset["insertedInto"] = id;
+        read(undefined, callback);
+      },
+    },
+    cc: later([]),
+    from: later(undefined),
+    getAttachmentsAsync: (callback: Callback) => read([], callback),
+    subject: later(subject),
+    to: later([]),
+  });
+  const receivedItem = ({ body, id, subject }: SampleMessage) => ({
     attachments: [],
     body: {
       getAsync: (_type: string, callback: Callback) => read(body, callback),
@@ -194,9 +219,16 @@ const installOffice = ({ dialogsSupported, messages }: OfficeOptions) => {
     subject,
     to: [],
   });
+  const readItem = (message: SampleMessage) =>
+    message.kind === "draft" ? draftItem(message) : receivedItem(message);
   const [first] = messages;
   let itemChanged: () => void = noop;
-  const mailbox = {
+  const mailbox: {
+    addHandlerAsync: (type: string, handler: () => void) => void;
+    item: ReturnType<typeof readItem> | null;
+    removeHandlerAsync: () => void;
+    userProfile: { displayName: string; emailAddress: string };
+  } = {
     addHandlerAsync: (_type: string, handler: () => void) => {
       itemChanged = handler;
     },

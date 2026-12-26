@@ -58,6 +58,8 @@ const messages = {
     copy: "Copy",
     dialogOriginUnsupported:
       "This version of Outlook cannot open stella's secure sign-in window. Update Outlook, then reopen the add-in.",
+    draftChanged:
+      "This draft had changed, so nothing was done. Look at it and press again.",
     draftDates: "Dates in the draft",
     draftDefaultIntent: "Write a reply that answers everything the email asks.",
     draftLabel: "Draft",

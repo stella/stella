@@ -201,25 +201,63 @@ const idsDiffer = (
   shown: string | null,
 ): boolean => !!selected && shown !== null && selected !== shown;
 
+type MessageFields = Pick<MailSnapshot, "bcc" | "cc" | "subject" | "to">;
+
+const readMessageFields = async (item: OfficeItem): Promise<MessageFields> => {
+  const [subject, to, cc, bcc] = await Promise.all([
+    readMaybeAsync(item.subject, item.normalizedSubject ?? ""),
+    readAddressList(item.to),
+    readAddressList(item.cc),
+    readAddressList(item.bcc),
+  ]);
+  return { bcc, cc, subject: subject.trim() || "(No subject)", to };
+};
+
+/** What the fields say, without the names Outlook looks up for addresses. */
+const fieldsKey = ({ bcc, cc, subject, to }: MessageFields): string =>
+  JSON.stringify([
+    subject,
+    ...[to, cc, bcc].map((recipients) => recipients.map(({ email }) => email)),
+  ]);
+
 /**
- * Whether Outlook still has the message of `snapshot` selected. A pinned pane
- * hears of a switch only through `ItemChanged`, which arrives after the
- * mailbox already points at the next message. Two new drafts carry no ids, so
- * only the event tells them apart. With nothing selected there is no other
- * message to act on by mistake.
+ * How the message Outlook has selected compares with one the pane shows.
+ * - `edited`: a draft whose subject or recipients are no longer those shown,
+ *   by its author's hand or because it is another draft.
+ * - `other`: another message, or none.
  */
-export const isSelectedMessage = (
-  snapshot: Pick<MailSnapshot, "conversationId" | "itemId" | "mode">,
-): boolean => {
-  const item = getCurrentOfficeItem();
-  if (!item) {
-    return true;
+export type SelectedMessage = "edited" | "other" | "same";
+
+/**
+ * Compares the selected message with `snapshot`. A pinned pane hears of a
+ * switch only through `ItemChanged`, which arrives after the mailbox already
+ * points at the next message. A draft has no item id, and Office does not say
+ * whether a switch replaces the item object, so a draft is known by its
+ * fields: two with the same subject and recipients are told apart by the
+ * event alone.
+ */
+export const compareSelectedMessage = async (
+  snapshot: MessageFields &
+    Pick<MailSnapshot, "conversationId" | "itemId" | "mode">,
+): Promise<SelectedMessage> => {
+  if (snapshot.mode === "browser") {
+    // The sample email of the browser preview; no Outlook to select in.
+    return "same";
   }
-  return (
-    getMode(item) === snapshot.mode &&
-    !idsDiffer(item.itemId, snapshot.itemId) &&
-    !idsDiffer(item.conversationId, snapshot.conversationId)
-  );
+  const item = getCurrentOfficeItem();
+  if (
+    !item ||
+    getMode(item) !== snapshot.mode ||
+    idsDiffer(item.itemId, snapshot.itemId) ||
+    idsDiffer(item.conversationId, snapshot.conversationId)
+  ) {
+    return "other";
+  }
+  if (item.itemId && snapshot.itemId !== null) {
+    return "same";
+  }
+  const fields = await readMessageFields(item);
+  return fieldsKey(fields) === fieldsKey(snapshot) ? "same" : "edited";
 };
 
 export const loadMailSnapshot = async (
@@ -246,10 +284,6 @@ export const loadMailSnapshot = async (
   const mode = getMode(item);
   const attachmentCapabilities = getOfficeAttachmentCapabilities(item);
 
-  const subject = await readMaybeAsync(
-    item.subject,
-    item.normalizedSubject ?? "",
-  );
   // A draft's sender is readable from Mailbox 1.7; office.js defines
   // `from.getAsync` on older hosts too, where the call would fail.
   const canReadFrom =
@@ -262,17 +296,15 @@ export const loadMailSnapshot = async (
         ),
       )
     : null;
-  const [to, cc, bcc, body, attachments] = await Promise.all([
-    readAddressList(item.to),
-    readAddressList(item.cc),
-    readAddressList(item.bcc),
+  const [fields, body, attachments] = await Promise.all([
+    readMessageFields(item),
     readBody(item),
     readAttachments(attachmentCapabilities.list),
   ]);
 
   return {
+    ...fields,
     attachments,
-    bcc,
     fileSupport: resolveMessageFileSupport({
       attachmentContent: attachmentCapabilities.content,
       attachments,
@@ -281,7 +313,6 @@ export const loadMailSnapshot = async (
     }),
     bodyHtml: body.bodyHtml,
     bodyText: body.bodyText,
-    cc,
     conversationId: item.conversationId ?? null,
     from,
     internetMessageId: item.internetMessageId ?? null,
@@ -289,8 +320,6 @@ export const loadMailSnapshot = async (
     itemId: item.itemId ?? null,
     mode,
     sentAt: toIsoString(item.dateTimeCreated ?? item.dateTimeModified),
-    subject: subject.trim() || "(No subject)",
-    to,
     userEmail: office.context.mailbox.userProfile.emailAddress,
   };
 };

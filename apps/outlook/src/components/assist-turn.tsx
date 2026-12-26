@@ -66,7 +66,7 @@ export const AssistTurnView = ({
   t,
   turn,
 }: {
-  confirmSelected: () => boolean;
+  confirmSelected: () => Promise<boolean>;
   onRetry: () => void;
   snapshot: MailSnapshot;
   t: Translate;
@@ -102,7 +102,7 @@ const TurnBody = ({
   t,
   turn,
 }: {
-  confirmSelected: () => boolean;
+  confirmSelected: () => Promise<boolean>;
   onRetry: () => void;
   snapshot: MailSnapshot;
   t: Translate;
@@ -247,7 +247,7 @@ const DraftBody = ({
   snapshot,
   t,
 }: {
-  confirmSelected: () => boolean;
+  confirmSelected: () => Promise<boolean>;
   draft: string;
   ranOn: AIRanOn;
   snapshot: MailSnapshot;
@@ -276,7 +276,7 @@ const DraftBody = ({
   const disabledReason = placementDisabledReason();
 
   const place = () => {
-    if (placing || alreadyInBody || !confirmSelected()) {
+    if (placing || alreadyInBody) {
       return;
     }
     setPlacement({ draft, type: "placing" });
@@ -286,8 +286,9 @@ const DraftBody = ({
       }
       setPlacement({ draft, type: "placed", value });
     };
-    placeDraft(draft)
-      .then((value) => placed(value))
+    confirmSelected()
+      .then(async (confirmed) => (confirmed ? await placeDraft(draft) : null))
+      .then((value) => (value === null ? setPlacement(null) : placed(value)))
       .catch((error: unknown) =>
         setPlacement({
           draft,

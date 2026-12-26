@@ -6,11 +6,12 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { OutlookError } from "@/lib/outlook-error";
 import {
-  isSelectedMessage,
+  compareSelectedMessage,
   loadMailSnapshot,
   subscribeComposeFieldChanges,
   subscribeMailboxItemChanges,
 } from "@/outlook";
+import type { SelectedMessage } from "@/outlook";
 import type { MailSnapshot } from "@/types";
 
 type MailSnapshotState =
@@ -19,10 +20,14 @@ type MailSnapshotState =
   | { message: string; type: "error" };
 
 type UseMailSnapshot = {
-  /** Whether the pane's email is the one Outlook has selected right now. */
-  isCurrent: (snapshot: MailSnapshot) => boolean;
+  /** How Outlook's selected message compares with the one shown. A message
+   *  that cannot be read is no longer the one shown. */
+  compareSelected: (snapshot: MailSnapshot) => Promise<SelectedMessage>;
   loadLatest: () => Promise<MailSnapshot>;
-  refresh: () => void;
+  /** Loads the selected message anew and returns its instance key. */
+  refresh: () => string;
+  /** Reads the message in view again; the pane keeps its state. */
+  reread: () => void;
   state: MailSnapshotState;
 };
 
@@ -99,10 +104,16 @@ export const useMailSnapshot = ({
   }, [load]);
 
   return {
-    isCurrent: (snapshot) =>
-      snapshot.itemInstanceKey ===
-        `item-${String(itemInstanceSequence.current)}` &&
-      isSelectedMessage(snapshot),
+    compareSelected: async (snapshot) => {
+      const compared = await Result.tryPromise(
+        async () => await compareSelectedMessage(snapshot),
+      );
+      // Read last: Outlook may report a switch while the draft is read.
+      const isShown =
+        snapshot.itemInstanceKey ===
+        `item-${String(itemInstanceSequence.current)}`;
+      return isShown && Result.isOk(compared) ? compared.value : "other";
+    },
     loadLatest: async () => {
       const itemInstanceKey = `item-${String(itemInstanceSequence.current)}`;
       const sequence = ++loadSequence.current;
@@ -118,7 +129,12 @@ export const useMailSnapshot = ({
     },
     refresh: () => {
       itemInstanceSequence.current += 1;
+      const itemInstanceKey = `item-${String(itemInstanceSequence.current)}`;
       setState({ type: "loading" });
+      void load(itemInstanceKey);
+      return itemInstanceKey;
+    },
+    reread: () => {
       void load(`item-${String(itemInstanceSequence.current)}`);
     },
     state,

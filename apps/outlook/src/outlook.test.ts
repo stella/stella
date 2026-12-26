@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { isSelectedMessage, subscribeComposeFieldChanges } from "@/outlook";
+import {
+  compareSelectedMessage,
+  subscribeComposeFieldChanges,
+} from "@/outlook";
 
 type FakeItemOptions = {
   mode: "compose" | "read";
@@ -84,51 +87,97 @@ describe("subscribeComposeFieldChanges", () => {
   });
 });
 
-describe("isSelectedMessage", () => {
+describe("compareSelectedMessage", () => {
   const select = (item: Record<string, unknown> | null) => {
     Reflect.set(globalThis, "Office", {
+      AsyncResultStatus: { Succeeded: "succeeded" },
       context: { mailbox: { item } },
       onReady: async () => await Promise.resolve(),
     });
   };
-  const shown = {
+  const field = (value: unknown) => ({
+    getAsync: (callback: (result: unknown) => void) =>
+      callback({ status: "succeeded", value }),
+  });
+  const draft = (subject: string, ...emails: string[]) => ({
+    subject: field(subject),
+    to: field(
+      emails.map((emailAddress) => ({ displayName: "", emailAddress })),
+    ),
+  });
+  type Shown = Parameters<typeof compareSelectedMessage>[0];
+  const shown: Shown = {
+    bcc: [],
+    cc: [],
     conversationId: "conversation-1",
     itemId: "item-1",
     mode: "read",
-  } as const;
+    subject: "Lease",
+    to: [],
+  };
+  const shownDraft: Shown = {
+    ...shown,
+    conversationId: null,
+    itemId: null,
+    mode: "compose",
+    to: [{ email: "tomas@example.com", name: "Tomas Berg" }],
+  };
 
-  test("tells the message shown from the one Outlook moved to", () => {
+  test("tells the message shown from the one Outlook moved to", async () => {
     select({ conversationId: "conversation-1", itemId: "item-1", subject: "" });
-    expect(isSelectedMessage(shown)).toBe(true);
+    expect(await compareSelectedMessage(shown)).toBe("same");
     // Another message of the same conversation.
     select({ conversationId: "conversation-1", itemId: "item-2", subject: "" });
-    expect(isSelectedMessage(shown)).toBe(false);
+    expect(await compareSelectedMessage(shown)).toBe("other");
   });
 
-  test("tells a message from a reply being written to it", () => {
+  test("tells a message from a reply being written to it", async () => {
     select({
+      ...draft("Lease", "tomas@example.com"),
       conversationId: "conversation-1",
-      subject: { getAsync: () => undefined },
     });
-    expect(isSelectedMessage(shown)).toBe(false);
+    expect(await compareSelectedMessage(shown)).toBe("other");
   });
 
-  test("keeps a draft that Outlook has just given its conversation", () => {
+  test("knows a draft without ids by its subject and recipients", async () => {
+    select(draft("Lease", "tomas@example.com"));
+    expect(await compareSelectedMessage(shownDraft)).toBe("same");
+    select(draft("Lunch", "tomas@example.com"));
+    expect(await compareSelectedMessage(shownDraft)).toBe("edited");
+    select(draft("Lease", "tomas@example.com", "other@example.com"));
+    expect(await compareSelectedMessage(shownDraft)).toBe("edited");
+  });
+
+  test("tells two replies in one conversation apart", async () => {
     select({
+      ...draft("Lease", "other@example.com"),
       conversationId: "conversation-1",
-      subject: { getAsync: () => undefined },
     });
     expect(
-      isSelectedMessage({
-        conversationId: null,
-        itemId: null,
-        mode: "compose",
+      await compareSelectedMessage({
+        ...shownDraft,
+        conversationId: "conversation-1",
       }),
-    ).toBe(true);
+    ).toBe("edited");
   });
 
-  test("has no other message to mistake it for with nothing selected", () => {
+  test("keeps a draft that Outlook has just given its conversation", async () => {
+    select({
+      ...draft("Lease", "tomas@example.com"),
+      conversationId: "conversation-1",
+    });
+    expect(await compareSelectedMessage(shownDraft)).toBe("same");
+  });
+
+  test("has nothing to act on with no message selected", async () => {
     select(null);
-    expect(isSelectedMessage(shown)).toBe(true);
+    expect(await compareSelectedMessage(shown)).toBe("other");
+    expect(await compareSelectedMessage(shownDraft)).toBe("other");
+  });
+
+  test("lets the browser preview act on its sample email", async () => {
+    expect(await compareSelectedMessage({ ...shown, mode: "browser" })).toBe(
+      "same",
+    );
   });
 });

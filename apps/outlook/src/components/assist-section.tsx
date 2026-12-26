@@ -27,12 +27,12 @@ type AssistSectionProps = {
     instruction: string;
     kind: AssistKind;
     prompt: string;
-  }) => void;
+  }) => Promise<"asked" | "refused">;
   /** Whether the email in view is still the selected one; asked before a
    *  draft goes into Outlook. */
-  confirmSelected: () => boolean;
+  confirmSelected: () => Promise<boolean>;
   /** Sends a failed turn's request again. */
-  onRetry: (turnId: string) => void;
+  onRetry: (turnId: string) => Promise<void>;
   snapshot: MailSnapshot;
   t: Translate;
   turns: AssistTurn[];
@@ -57,25 +57,27 @@ export const AssistSection = ({
   const typed = text.trim();
   const hasBody = snapshot.bodyText.trim().length > 0;
 
-  const submit = (kind: AssistKind) => {
+  const submit = async (kind: AssistKind) => {
     if (kind === "summary") {
-      onAsk({ instruction: "", kind, prompt: t("summarize") });
+      await onAsk({ instruction: "", kind, prompt: t("summarize") });
       return;
     }
-    if (kind === "draft") {
-      onAsk({
-        instruction: typed || t("draftDefaultIntent"),
-        kind,
-        prompt: typed || t("draftReply"),
-      });
-      setText("");
+    if (kind === "answer" && typed.length === 0) {
       return;
     }
-    if (typed.length === 0) {
-      return;
+    const outcome = await onAsk(
+      kind === "draft"
+        ? {
+            instruction: typed || t("draftDefaultIntent"),
+            kind,
+            prompt: typed || t("draftReply"),
+          }
+        : { instruction: typed, kind, prompt: typed },
+    );
+    // What was not asked stays in the box, and so does what was typed since.
+    if (outcome === "asked") {
+      setText((current) => (current === text ? "" : current));
     }
-    onAsk({ instruction: typed, kind, prompt: typed });
-    setText("");
   };
 
   return (
@@ -117,13 +119,21 @@ export const AssistSection = ({
             <Button
               disabled={!hasBody}
               disabledReason={t("noBodyToSummarize")}
-              onClick={() => submit("summary")}
+              onClick={() => {
+                void submit("summary");
+              }}
               size="xs"
               variant="ghost"
             >
               {t("summarize")}
             </Button>
-            <Button onClick={() => submit("draft")} size="xs" variant="ghost">
+            <Button
+              onClick={() => {
+                void submit("draft");
+              }}
+              size="xs"
+              variant="ghost"
+            >
               <AiActionIcon />
               {t("draftReply")}
             </Button>
@@ -144,7 +154,7 @@ export const AssistSection = ({
                 !event.nativeEvent.isComposing
               ) {
                 event.preventDefault();
-                submit("answer");
+                void submit("answer");
               }
             }}
             placeholder={t("askPlaceholder")}
@@ -157,7 +167,9 @@ export const AssistSection = ({
             aria-label={t("ask")}
             disabled={typed.length === 0}
             disabledReason={t("enterQuestion")}
-            onClick={() => submit("answer")}
+            onClick={() => {
+              void submit("answer");
+            }}
             size="icon-round"
             variant="composer"
           >
@@ -181,7 +193,9 @@ export const AssistSection = ({
             <AssistTurnView
               confirmSelected={confirmSelected}
               key={turn.id}
-              onRetry={() => onRetry(turn.id)}
+              onRetry={() => {
+                void onRetry(turn.id);
+              }}
               snapshot={snapshot}
               t={t}
               turn={turn}

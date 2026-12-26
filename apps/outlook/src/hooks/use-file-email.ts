@@ -55,7 +55,9 @@ export type FileEmailMessages = {
 };
 
 type SaveArgs = {
-  isCurrent: (snapshot: MailSnapshot) => boolean;
+  /** Asked before a new filing starts; a refusal has told the person why. */
+  confirmSelected: () => Promise<boolean>;
+  isSelected: (snapshot: MailSnapshot) => Promise<boolean>;
   loadLatest: () => Promise<MailSnapshot>;
   snapshot: MailSnapshot;
   workspace: WorkspaceSummary;
@@ -134,12 +136,21 @@ export const useFileEmail = (messages: FileEmailMessages) => {
   const [state, setState] = useState<FileEmailState>({ type: "idle" });
 
   const save = async ({
-    isCurrent,
+    confirmSelected,
+    isSelected,
     loadLatest,
     snapshot,
     workspace,
   }: SaveArgs) => {
     const retry = state.type === "error" ? state.retry : null;
+    // Finishing a stored upload reads nothing from Outlook.
+    if (retry === null) {
+      setState({ type: "reading" });
+      if (!(await confirmSelected())) {
+        setState({ type: "idle" });
+        return;
+      }
+    }
     let filedMessage: Omit<FiledMessage, "result"> = retry ?? {
       attachedFiles: 0,
       skippedAttachments: [],
@@ -153,17 +164,12 @@ export const useFileEmail = (messages: FileEmailMessages) => {
           setState({ type: "finalizing", workspace: retry.workspace });
           return await finalizeFiledEmail(retry.pending);
         }
-        setState({ type: "reading" });
         const latest = await loadLatest();
-        const stillSelected = () =>
-          latest.itemInstanceKey === snapshot.itemInstanceKey &&
-          isCurrent(snapshot) &&
-          isCurrent(latest);
-        if (!stillSelected()) {
+        if (!(await isSelected(snapshot))) {
           throw new OutlookError({ message: messages.itemChanged });
         }
         const message = await readMessageFile(latest);
-        if (!stillSelected()) {
+        if (!(await isSelected(latest))) {
           throw new OutlookError({ message: messages.itemChanged });
         }
         filedMessage = {

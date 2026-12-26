@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BRAND_CLAIM } from "@stll/brand/claim";
@@ -15,7 +16,7 @@ import { Notice } from "@/components/notice";
 import type { Translate } from "@/components/panel";
 import { SignInPanel } from "@/components/sign-in-panel";
 import { useAssist } from "@/hooks/use-assist";
-import { pendingFinalizeWorkspace, useFileEmail } from "@/hooks/use-file-email";
+import { useFileEmail } from "@/hooks/use-file-email";
 import { useMailSnapshot } from "@/hooks/use-mail-snapshot";
 import { useOutlookAuth } from "@/hooks/use-outlook-auth";
 import { useWorkspaceSelection } from "@/hooks/use-workspace-selection";
@@ -77,8 +78,35 @@ export const App = ({ start }: { start: PaneStart }) => {
   );
 };
 
-/** A press made after Outlook had moved on, and the message it moved to. */
-type MissedPress = { itemId: string | null };
+/** A press on an email Outlook no longer had as shown: it did nothing, and the
+ *  pane says so on the email it then read. */
+type MissedPress =
+  | { itemInstanceKey: string; type: "edited" }
+  | { itemId: string | null; itemInstanceKey: string; type: "moved" };
+
+const missedPressMessage = (
+  missedPress: MissedPress | null,
+  snapshot: MailSnapshot,
+): "draftChanged" | "itemMovedOn" | null => {
+  if (missedPress === null) {
+    return null;
+  }
+  const isSameInstance =
+    missedPress.itemInstanceKey === snapshot.itemInstanceKey;
+  switch (missedPress.type) {
+    case "edited":
+      return isSameInstance ? "draftChanged" : null;
+    case "moved":
+      // Outlook's own report of the switch gives the message a new instance.
+      return isSameInstance ||
+        (missedPress.itemId !== null && missedPress.itemId === snapshot.itemId)
+        ? "itemMovedOn"
+        : null;
+    default:
+      missedPress satisfies never;
+      return panic("Unknown missed press");
+  }
+};
 
 const AuthedApp = ({
   onSignOut,
@@ -88,9 +116,10 @@ const AuthedApp = ({
   t: Translate;
 }) => {
   const {
-    isCurrent,
+    compareSelected,
     loadLatest,
     refresh,
+    reread,
     state: loadState,
   } = useMailSnapshot({ errorFallback: t("loadError") });
   const matters = useWorkspaces();
@@ -99,21 +128,46 @@ const AuthedApp = ({
   // Every action on the email asks this first: between Outlook's switch to
   // another message and the pane showing it, a press acts on neither, and the
   // pane loads the message it had missed.
-  const confirmSelected = (shown: MailSnapshot) => {
-    if (isCurrent(shown)) {
-      setMissedPress(null);
-      return true;
+  const confirmSelected = async (shown: MailSnapshot): Promise<boolean> => {
+    const selected = await compareSelected(shown);
+    switch (selected) {
+      case "same":
+        setMissedPress(null);
+        return true;
+      case "edited":
+        // Most likely the same draft, edited: its answers and drafts stay.
+        setMissedPress({
+          itemInstanceKey: shown.itemInstanceKey,
+          type: "edited",
+        });
+        reread();
+        return false;
+      case "other":
+        setMissedPress({
+          itemId: selectedItemId(),
+          itemInstanceKey: refresh(),
+          type: "moved",
+        });
+        return false;
+      default:
+        selected satisfies never;
+        return panic("Unknown selected message");
     }
-    setMissedPress({ itemId: selectedItemId() });
-    refresh();
-    return false;
   };
 
   const snapshot = loadState.type === "ready" ? loadState.snapshot : null;
+  const missedMessage =
+    snapshot === null ? null : missedPressMessage(missedPress, snapshot);
 
   return (
     <div className="min-h-dvh">
-      <AppHeader onRefresh={refresh} onSignOut={onSignOut} />
+      <AppHeader
+        onRefresh={() => {
+          refresh();
+          matters.reload();
+        }}
+        onSignOut={onSignOut}
+      />
       <div className="flex flex-col gap-6 px-3 pt-1 pb-6">
         {loadState.type === "loading" ? <PaneSkeleton t={t} /> : null}
         {loadState.type === "error" ? (
@@ -121,18 +175,20 @@ const AuthedApp = ({
             {loadState.message}
           </Notice>
         ) : null}
-        {snapshot && missedPress?.itemId === snapshot.itemId ? (
+        {missedMessage === null ? null : (
           <p
             className="text-muted-foreground px-1 text-xs text-pretty"
             role="status"
           >
-            {t("itemMovedOn")}
+            {t(missedMessage)}
           </p>
-        ) : null}
+        )}
         {snapshot ? (
           <MessageApp
-            confirmSelected={() => confirmSelected(snapshot)}
-            isCurrent={isCurrent}
+            confirmSelected={async () => await confirmSelected(snapshot)}
+            isSelected={async (message) =>
+              (await compareSelected(message)) === "same"
+            }
             key={snapshot.itemInstanceKey}
             loadLatest={loadLatest}
             matters={matters.state}
@@ -165,15 +221,15 @@ const NO_WORKSPACES: WorkspaceSummary[] = [];
 
 const MessageApp = ({
   confirmSelected,
-  isCurrent,
+  isSelected,
   loadLatest,
   matters,
   onReloadMatters,
   snapshot,
   t,
 }: {
-  confirmSelected: () => boolean;
-  isCurrent: (snapshot: MailSnapshot) => boolean;
+  confirmSelected: () => Promise<boolean>;
+  isSelected: (snapshot: MailSnapshot) => Promise<boolean>;
   loadLatest: () => Promise<MailSnapshot>;
   matters: WorkspacesState;
   onReloadMatters: () => void;
@@ -216,13 +272,15 @@ const MessageApp = ({
         matches={filteredWorkspaces}
         matters={matters}
         onChoose={setSelectedWorkspaceId}
-        onFile={(workspace) => {
-          // Finishing a stored upload reads nothing from Outlook.
-          const finishes = pendingFinalizeWorkspace(fileEmail.state) !== null;
-          if (finishes || confirmSelected()) {
-            fileEmail.save({ isCurrent, loadLatest, snapshot, workspace });
-          }
-        }}
+        onFile={(workspace) =>
+          fileEmail.save({
+            confirmSelected,
+            isSelected,
+            loadLatest,
+            snapshot,
+            workspace,
+          })
+        }
         onQueryChange={setQuery}
         onReloadMatters={onReloadMatters}
         query={query}
@@ -237,19 +295,21 @@ const MessageApp = ({
         confirmSelected={confirmSelected}
         isBusy={assist.isBusy}
         matter={target}
-        onAsk={({ instruction, kind, prompt }) => {
-          if (confirmSelected()) {
-            assist.ask({
-              instruction,
-              kind,
-              prompt,
-              snapshot,
-              workspaceId: target?.id ?? null,
-            });
+        onAsk={async ({ instruction, kind, prompt }) => {
+          if (!(await confirmSelected())) {
+            return "refused";
           }
+          assist.ask({
+            instruction,
+            kind,
+            prompt,
+            snapshot,
+            workspaceId: target?.id ?? null,
+          });
+          return "asked";
         }}
-        onRetry={(turnId) => {
-          if (confirmSelected()) {
+        onRetry={async (turnId) => {
+          if (await confirmSelected()) {
             assist.retry(turnId, { snapshot, workspaceId: target?.id ?? null });
           }
         }}

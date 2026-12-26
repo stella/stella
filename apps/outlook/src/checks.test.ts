@@ -134,6 +134,12 @@ describe("extractPotentialDates", () => {
       "8 Jan 2027",
       "January 2027",
       "8 May",
+      "8 may 2027",
+      "8 may",
+      "may 8",
+      "may 2027",
+      "8 JaNuary 2027",
+      "fRiday, 8 january",
       "2027-01-08",
       "08/01/2027",
     ]) {
@@ -152,6 +158,13 @@ describe("extractPotentialDates", () => {
         snapshot({ bodyText: "Clause 8 may apply. You may sign." }),
       ),
     ).toEqual([]);
+    expect(
+      extractPotentialDates(
+        snapshot({
+          bodyText: "By 8 may we expect comments; clause 9 may wait.",
+        }),
+      ),
+    ).toEqual(["8 may"]);
   });
 
   test("caps at eight signals", () => {

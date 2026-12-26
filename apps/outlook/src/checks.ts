@@ -51,23 +51,12 @@ const WEEKDAYS = [
 ] as const;
 const RELATIVE_DAYS = ["Today", "Tomorrow"] as const;
 
-/** The spellings of a date word. Lower-case "may" is the verb, as in "clause
- *  8 may apply", so that one counts only with a capital. */
-const spellings = (words: readonly string[]): string =>
-  words
-    .flatMap((word) => [
-      word,
-      word.toUpperCase(),
-      ...(word === "May" ? [] : [word.toLowerCase()]),
-    ])
-    .join("|");
-
 const GAP = String.raw`[^\S\n]+`;
 const DAY = String.raw`\d{1,2}(?:st|nd|rd|th)?(?!\d)`;
 const DAYS = String.raw`${DAY}(?:[^\S\n]*[-–][^\S\n]*${DAY}|${GAP}(?:and|to)${GAP}${DAY})?`;
 const YEAR = String.raw`\d{4}(?!\d)`;
-const MONTH = String.raw`(?:(?:${spellings(MONTHS)})\b|(?:${spellings(SHORT_MONTHS)})\b\.?)`;
-const WEEKDAY = `(?:${spellings(WEEKDAYS)})`;
+const MONTH = String.raw`(?:(?:${MONTHS.join("|")})\b|(?:${SHORT_MONTHS.join("|")})\b\.?)`;
+const WEEKDAY = `(?:${WEEKDAYS.join("|")})`;
 const NUMERIC_DATE = String.raw`\d{4}-\d{1,2}-\d{1,2}\b|\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b`;
 
 /**
@@ -83,10 +72,34 @@ const DATE_PATTERN = new RegExp(
       NUMERIC_DATE,
     ].join("|")})`,
     String.raw`\b${MONTH}${GAP}${YEAR}`,
-    String.raw`\b(?:${spellings([...MONTHS, ...WEEKDAYS, ...RELATIVE_DAYS])})\b`,
+    String.raw`\b(?:${[...MONTHS, ...WEEKDAYS, ...RELATIVE_DAYS].join("|")})\b`,
   ].join("|"),
-  "gu",
+  "giu",
 );
+
+const WEEKDAY_FIRST = new RegExp(`^${WEEKDAY}`, "iu");
+const DATE_PREPOSITION_BEFORE =
+  /\b(?:on|by|until|till|before|after|since|from)(?:[^\S\n]+the)?[^\S\n]+$/iu;
+const WORD_AFTER = /^[^\S\n]+\p{L}/u;
+
+/**
+ * Whether a match that ends in lower-case "may" holds the verb: "we may",
+ * "clause 8 may apply". A day before it makes it the month when the words
+ * around it do: "by 8 may", "Friday 8 may", or nothing said of it after.
+ */
+const isVerbMay = ({ 0: match, index, input }: RegExpExecArray): boolean => {
+  if (!/\bmay$/u.test(match)) {
+    return false;
+  }
+  if (match === "may") {
+    return true;
+  }
+  return (
+    WORD_AFTER.test(input.slice(index + match.length)) &&
+    !WEEKDAY_FIRST.test(match) &&
+    !DATE_PREPOSITION_BEFORE.test(input.slice(0, index))
+  );
+};
 
 const sentenceSplitPattern = /(?<=[.!?])\s+/u;
 
@@ -133,7 +146,11 @@ export const extractQuestions = (snapshot: MailSnapshot): string[] =>
 
 /** The dates the text names, as written and in its order, first eight. */
 const extractDates = (text: string): string[] =>
-  unique(text.match(DATE_PATTERN) ?? []).slice(0, 8);
+  unique(
+    [...text.matchAll(DATE_PATTERN)]
+      .filter((match) => !isVerbMay(match))
+      .map(([date]) => date),
+  ).slice(0, 8);
 
 export const extractPotentialDates = (snapshot: MailSnapshot): string[] =>
   extractDates(snapshot.bodyText);
