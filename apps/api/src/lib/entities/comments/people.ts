@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { OrganizationRoleName } from "@stll/auth-model";
 
@@ -10,8 +10,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 import {
-  memberReachableMatterIds,
   memberReachesMatterSql,
+  memberReachesMattersSql,
 } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 const OUTSIDE_ROLE = "external" satisfies OrganizationRoleName;
@@ -37,7 +37,7 @@ type ReadMentionablePeopleOptions = MentionablePeopleScope & {
  * viewer cannot open, names nobody.
  */
 export const readMentionablePeople = async (
-  tx: Pick<Transaction, "execute" | "select">,
+  tx: Pick<Transaction, "select">,
   {
     organizationId,
     userIds,
@@ -46,7 +46,14 @@ export const readMentionablePeople = async (
   }: ReadMentionablePeopleOptions,
 ) => {
   const viewers = await tx
-    .select({ name: user.name, role: member.role })
+    .select({
+      name: user.name,
+      reachesMatter: memberReachesMattersSql(
+        { organizationId: member.organizationId, userId: member.userId },
+        sql`ARRAY[${workspaceId}::text]`,
+      ),
+      role: member.role,
+    })
     .from(member)
     .innerJoin(user, eq(user.id, member.userId))
     .where(
@@ -57,12 +64,7 @@ export const readMentionablePeople = async (
     )
     .limit(1);
   const viewer = viewers.at(0) ?? panic("The caller's membership is missing");
-  const reachable = await memberReachableMatterIds(tx, {
-    organizationId,
-    userId: viewerId,
-    workspaceIds: [workspaceId],
-  });
-  if (!reachable.has(workspaceId)) {
+  if (!viewer.reachesMatter) {
     return { people: [], viewerName: viewer.name };
   }
   const assigned = tx
