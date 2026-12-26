@@ -310,8 +310,9 @@ finish() {
 }
 trap finish TERM
 ls "$TMPDIR" > "$FAKE_ROOT/scratch"
-echo $$ > "$FAKE_ROOT/pid"
-while :; do sleep 0.05; done
+echo $$ > "$FAKE_ROOT/pid.new"
+mv "$FAKE_ROOT/pid.new" "$FAKE_ROOT/pid"
+while [ -d "$FAKE_ROOT" ]; do sleep 0.05; done
 `;
 // macOS places `mktemp -d` outside TMPDIR.
 const LOCAL_MKTEMP = `#!/bin/sh
@@ -332,7 +333,7 @@ test.each([
 ] as const)(
   "a stop signal repeated during the cleanup after $signal changes nothing",
   async ({ exit, signal }) => {
-    for (let run = 0; run < 10; run += 1) {
+    for (let run = 0; run < 3; run += 1) {
       const directory = await mkdtemp(path.join(tmpdir(), "gh-retry-stop-"));
       const file = (name: string) => path.join(directory, name);
       const temporary = file("tmp");

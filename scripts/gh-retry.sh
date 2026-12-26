@@ -32,7 +32,7 @@ hold_stop_signals() {
 }
 stop_owned_jobs() {
   hold_stop_signals
-  local owned_jobs pid
+  local owned_jobs pid status
   # A startup TERM can be lost while GNU Bash initializes subshell traps.
   : >"$scratch/stop-watchdog"
   # Capture jobs before PID assignment too; cancellation can arrive after fork.
@@ -46,10 +46,13 @@ stop_owned_jobs() {
     fi
   done
   for pid in $owned_jobs; do
-    wait "$pid" 2>/dev/null || true
-    # A repeated signal ends the wait before the job does.
-    while kill -0 "$pid" 2>/dev/null; do
-      wait "$pid" 2>/dev/null || true
+    # A repeated signal ends the wait before the job does. 127 says the job is
+    # already collected, so its id may belong to another process by now.
+    status=0
+    wait "$pid" 2>/dev/null || status=$?
+    while ((status != 127)) && kill -0 "$pid" 2>/dev/null; do
+      status=0
+      wait "$pid" 2>/dev/null || status=$?
     done
   done
 }
