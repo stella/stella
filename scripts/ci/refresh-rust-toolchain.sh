@@ -7,7 +7,7 @@ current=$(sed -n 's/^channel = "\([0-9.]*\)"/\1/p' apps/desktop/rust-toolchain.t
 manifest=${1:-}
 if [[ -z $manifest ]]; then
   manifest="${RUNNER_TEMP:?}/channel-rust-stable.toml"
-  bash scripts/retry.sh curl -fsSL --max-time 60 https://static.rust-lang.org/dist/channel-rust-stable.toml -o "$manifest"
+  curl -fsSL --max-time 60 https://static.rust-lang.org/dist/channel-rust-stable.toml -o "$manifest"
 fi
 cutoff=${2:-$(date -u -d '5 days ago' +%F)}
 release=$(sed -n 's/^date = "\([0-9-]*\)"/\1/p' "$manifest")
@@ -28,7 +28,7 @@ printf '%s\n' "$current" "$next" | sort -V -C || {
 digest=${3:-}
 if [[ -z $digest ]]; then
   image="docker.io/library/rust:$next-bookworm"
-  digest=$(bash scripts/retry.sh docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2}')
+  digest=$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2}')
 fi
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || {
   echo 'Expected one image index digest' >&2

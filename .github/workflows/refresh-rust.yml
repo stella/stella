@@ -42,7 +42,7 @@ jobs:
       - name: Resolve stable Rust and the pinned container digest
         if: matrix.input == 'toolchain'
         timeout-minutes: 5
-        run: bash scripts/ci/refresh-rust-toolchain.sh
+        run: bash scripts/retry.sh bash scripts/ci/refresh-rust-toolchain.sh
 
       - name: Select the exact compiler
         id: compiler
