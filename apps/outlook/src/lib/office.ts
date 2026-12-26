@@ -59,7 +59,7 @@ export const isOfficeDialogApi = (value: unknown): value is Office.UI =>
   isRecord(value) && typeof value["displayDialogAsync"] === "function";
 
 /** How long Outlook may take for the fields and text of a message. */
-export const OUTLOOK_ANSWER_TIMEOUT_MS = 10_000;
+const OUTLOOK_ANSWER_TIMEOUT_MS = 10_000;
 /** How long it may take for a whole message or an attached file. */
 const OUTLOOK_FILE_TIMEOUT_MS = 60_000;
 

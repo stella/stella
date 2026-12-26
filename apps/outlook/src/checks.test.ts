@@ -181,6 +181,28 @@ describe("extractPotentialDates", () => {
     expect(extractPotentialDates(snapshot({ bodyText: body }))).toHaveLength(8);
   });
 
+  test("reads a very long email", () => {
+    const LENGTH = 200_000;
+    const filled = (part: string) =>
+      part.repeat(Math.ceil(LENGTH / part.length));
+    for (const part of [
+      " ",
+      "8 ",
+      "8 - ",
+      "may ",
+      "8        ",
+      "clause ",
+      "clause 8 may ",
+      "8 and 8 of the ",
+    ]) {
+      expect(
+        extractPotentialDates(
+          snapshot({ bodyText: `${filled(part)}\nReply by 8 January 2027.` }),
+        ),
+      ).toEqual(["8 January 2027"]);
+    }
+  });
+
   test("returns an empty array for empty body", () => {
     expect(extractPotentialDates(snapshot())).toEqual([]);
   });

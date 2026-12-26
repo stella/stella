@@ -51,9 +51,15 @@ const WEEKDAYS = [
 ] as const;
 const RELATIVE_DAYS = ["Today", "Tomorrow"] as const;
 
-const GAP = String.raw`[^\S\n]+`;
+/**
+ * The most spaces between two parts of one date. Every repetition below has
+ * a bound, so each start of a match costs the same however long the text is.
+ */
+const MAX_GAP = 8;
+const SPACE = String.raw`[^\S\n]`;
+const GAP = `${SPACE}{1,${MAX_GAP}}`;
 const DAY = String.raw`\d{1,2}(?:st|nd|rd|th)?(?!\d)`;
-const DAYS = String.raw`${DAY}(?:[^\S\n]*[-–][^\S\n]*${DAY}|${GAP}(?:and|to)${GAP}${DAY})?`;
+const DAYS = String.raw`${DAY}(?:${SPACE}{0,${MAX_GAP}}[-–]${SPACE}{0,${MAX_GAP}}${DAY}|${GAP}(?:and|to)${GAP}${DAY})?`;
 const YEAR = String.raw`\d{4}(?!\d)`;
 const MONTH = String.raw`(?:(?:${MONTHS.join("|")})\b|(?:${SHORT_MONTHS.join("|")})\b\.?)`;
 const WEEKDAY = `(?:${WEEKDAYS.join("|")})`;
@@ -77,8 +83,12 @@ const DATE_PATTERN = new RegExp(
   "giu",
 );
 
-const NUMBERED_PART_BEFORE =
-  /\b(?:articles?|clauses?|items?|paragraphs?|points?|sections?)[^\S\n]+$/iu;
+const NUMBERED_PART_BEFORE = new RegExp(
+  String.raw`\b(?:articles?|clauses?|items?|paragraphs?|points?|sections?)${GAP}$`,
+  "iu",
+);
+/** Longer than any numbered part with its gap, so it never cuts into one. */
+const NUMBERED_PART_WINDOW = 32;
 
 /**
  * Whether a match that ends in "may" holds the verb: "we may", "clause 8 may
@@ -87,8 +97,11 @@ const NUMBERED_PART_BEFORE =
  */
 const isVerbMay = ({ 0: match, index, input }: RegExpExecArray): boolean =>
   match === "may" ||
-  (/\d.*\bmay$/iu.test(match) &&
-    NUMBERED_PART_BEFORE.test(input.slice(0, index)));
+  (/\d/u.test(match) &&
+    match.toLowerCase().endsWith("may") &&
+    NUMBERED_PART_BEFORE.test(
+      input.slice(Math.max(0, index - NUMBERED_PART_WINDOW), index),
+    ));
 
 const sentenceSplitPattern = /(?<=[.!?])\s+/u;
 
@@ -96,8 +109,6 @@ const normalizeDomain = (email: string): string | null => {
   const domain = email.split("@").at(1)?.toLowerCase();
   return domain?.includes(".") ? domain : null;
 };
-
-const unique = <T>(values: T[]): T[] => [...new Set(values)];
 
 const getExternalRecipients = ({
   recipients,
@@ -133,13 +144,22 @@ export const extractQuestions = (snapshot: MailSnapshot): string[] =>
     .filter((sentence) => sentence.endsWith("?"))
     .slice(0, 5);
 
+const MAX_DATES = 8;
+
 /** The dates the text names, as written and in its order, first eight. */
-const extractDates = (text: string): string[] =>
-  unique(
-    [...text.matchAll(DATE_PATTERN)]
-      .filter((match) => !isVerbMay(match))
-      .map(([date]) => date),
-  ).slice(0, 8);
+const extractDates = (text: string): string[] => {
+  const dates = new Set<string>();
+  for (const match of text.matchAll(DATE_PATTERN)) {
+    if (isVerbMay(match)) {
+      continue;
+    }
+    dates.add(match[0]);
+    if (dates.size === MAX_DATES) {
+      break;
+    }
+  }
+  return [...dates];
+};
 
 export const extractPotentialDates = (snapshot: MailSnapshot): string[] =>
   extractDates(snapshot.bodyText);
