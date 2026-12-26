@@ -42,8 +42,8 @@ import { isRecord } from "@/api/lib/type-guards";
 //   replaces everything after that question.
 // - Editing a message: the request replaces it and everything after it
 //   (`replacesFrom`).
-// - A change of the thread's settings (its matters, model or web search):
-//   the tools and the system prompt follow them (`restarts`).
+// - A change of the thread's matters: the tools and the system prompt name
+//   them (`restarts`). A change of its model moves nothing.
 // - A request made by a process that then died before storing what it had
 //   sent (a tool's result, a partial answer): nothing kept it, so nothing can
 //   extend it (`loseSince`).
@@ -51,8 +51,10 @@ import { isRecord } from "@/api/lib/type-guards";
 //   the history earlier requests sent (`restarts`).
 // - In no conversation checked here: the history window (it drops old
 //   history once a thread outgrows its row cap), a change of the document the
-//   user has open (the system prompt describes it), and the day changing in
-//   the user's time zone (the system prompt states the date).
+//   user has open (the system prompt describes it), web search turned on or
+//   off where the deployment offers it (its tools come and go; these
+//   conversations are offered none), and the day changing in the user's time
+//   zone (the system prompt states the date).
 
 /** The part of a model request a provider caches, as the engine hands it to
  *  the adapter. */
@@ -353,7 +355,7 @@ export const createPromptPrefixLedger = () => {
     replacesFrom: (index: number, since: number = calls): void => {
       repeatSince(since, { index, type: "before-user-message" });
     },
-    /** The thread's history was compacted, or its settings changed, before
+    /** The thread's history was compacted, or its matters changed, before
      *  the call, which extends none of the earlier ones. */
     restarts: (since: number = calls): void => {
       const at = firstSince(since);

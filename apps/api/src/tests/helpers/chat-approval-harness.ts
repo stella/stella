@@ -1576,36 +1576,16 @@ export const createApprovalHarness = ({
     return response;
   };
 
-  /** The stored settings a thread's prompt follows. */
-  const promptSettingsOf = async (threadId: string): Promise<string> =>
+  /** The matters a thread draws from, as stored. */
+  const storedMattersOf = async (threadId: string): Promise<string> =>
     JSON.stringify(
-      (await testDb.query.chatThreads.findFirst({
-        columns: {
-          chatModel: true,
-          contextMatterIds: true,
-          webSearchEnabled: true,
-        },
-        where: { id: { eq: toSafeId<"chatThread">(threadId) } },
-      })) ?? null,
+      (
+        await testDb.query.chatThreads.findFirst({
+          columns: { contextMatterIds: true },
+          where: { id: { eq: toSafeId<"chatThread">(threadId) } },
+        })
+      )?.contextMatterIds ?? null,
     );
-
-  /**
-   * Taken before a page's request: what to do once the server accepted it. A
-   * change of the thread's settings then starts its prompt over from the
-   * request's own model calls; a refused request moves nothing.
-   */
-  const watchPromptSettings = async (threadId: string) => {
-    const since = provider.promptLedgerOf(threadId).mark();
-    const before = await promptSettingsOf(threadId);
-    return {
-      onAccepted: async () => {
-        if ((await promptSettingsOf(threadId)) !== before) {
-          provider.promptLedgerOf(threadId).restarts(since);
-        }
-      },
-      since,
-    };
-  };
 
   /**
    * The route for the web client: the posted JSON is validated against the
@@ -1640,7 +1620,8 @@ export const createApprovalHarness = ({
     bufferedViews.delete(raw.threadId);
     const endRecord = beginRecord(raw);
     const { turnIntent } = raw.forwardedProps;
-    const settings = await watchPromptSettings(raw.threadId);
+    const since = provider.promptLedgerOf(raw.threadId).mark();
+    const mattersBefore = await storedMattersOf(raw.threadId);
     let editedIndex = -1;
     if (turnIntent === CHAT_TURN_INTENT.edit) {
       const { truncateAfterMessageId } = raw.forwardedProps;
@@ -1651,18 +1632,21 @@ export const createApprovalHarness = ({
         ({ id }) => id === truncateAfterMessageId,
       );
     }
+    // What the request moves of the prompt, once the server accepted it.
     const onAccepted = async () => {
       const prompts = provider.promptLedgerOf(raw.threadId);
       if (
         turnIntent === CHAT_TURN_INTENT.regenerate ||
         turnIntent === CHAT_TURN_INTENT.answerAgain
       ) {
-        prompts.replacesTail(settings.since);
+        prompts.replacesTail(since);
       }
       if (editedIndex !== -1) {
-        prompts.replacesFrom(editedIndex, settings.since);
+        prompts.replacesFrom(editedIndex, since);
       }
-      await settings.onAccepted();
+      if ((await storedMattersOf(raw.threadId)) !== mattersBefore) {
+        prompts.restarts(since);
+      }
     };
     if (crashingThreads.delete(raw.threadId)) {
       try {
@@ -1772,7 +1756,6 @@ export const createApprovalHarness = ({
     inFlight += 1;
     notifyInFlight();
     try {
-      const settings = await watchPromptSettings(threadId);
       const answer: unknown =
         setting === undefined
           ? await updateThreadModel.handler(
@@ -1790,11 +1773,7 @@ export const createApprovalHarness = ({
                 route: "/v1/chat/threads/:threadId" satisfies ApiRoutePath,
               }),
             );
-      const response = toResponse(answer, set);
-      if (response.ok) {
-        await settings.onAccepted();
-      }
-      return response;
+      return toResponse(answer, set);
     } finally {
       inFlight -= 1;
       notifyInFlight();

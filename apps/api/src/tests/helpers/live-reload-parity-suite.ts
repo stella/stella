@@ -1950,6 +1950,14 @@ const SETTINGS_AND_EDITS: Record<
     new MessagePastCards("Start over"),
     new ResolveCards(["approve"], [TEXT_ANSWER]),
   ],
+  // The prompt names the thread's matters, so it starts over once they change
+  // and holds again from there.
+  "matters picked between two messages": [
+    new SendUserMessage([TEXT_ANSWER], "Draft the NDA"),
+    new SelectMatters(["wsA1"]),
+    new SendUserMessage([TEXT_ANSWER], "Continue"),
+    new SendUserMessage([TEXT_ANSWER], "Continue"),
+  ],
   "matters picked and never sent": [
     new SendUserMessage([TEXT_ANSWER], "Draft the NDA"),
     new SelectMatters(["wsA2"]),
