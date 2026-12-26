@@ -86,9 +86,18 @@ describe("the choice a list acts on", () => {
       withChecked(EVERY_ENTRY, { entry: A, value: true, rows: [A, B] }),
       { entry: B, value: true, rows: [A, B] },
     );
-    const refused = withoutSettled(both, [A.id]);
+    const refused = withoutSettled(both, [A]);
     expect(targetsOf(refused, [B])).toEqual([B]);
-    expect(withoutSettled(refused, [B.id])).toEqual(EVERY_ENTRY);
+    expect(withoutSettled(refused, [B])).toEqual(EVERY_ENTRY);
+  });
+
+  test("the same entry approved in another version stays chosen", () => {
+    const one = withChecked(EVERY_ENTRY, {
+      entry: A,
+      value: true,
+      rows: [A, B],
+    });
+    expect(withoutSettled(one, [rowOf(A.id, 2)])).toEqual(one);
   });
 
   test("over any refresh, a press acts only on what was checked or on an all the person saw", () => {

@@ -1580,7 +1580,6 @@ const customCssClassNames = [
   "document-preview-surface",
   "draft-line",
   "entity-span",
-  "error-gradient",
   "folio-ai-bar-editor",
   "folio-ai-bar-editor--custom-placeholder",
   "folio-ai-host",
@@ -4123,6 +4122,7 @@ const config = {
         "packages/api-contract/src/comments.ts",
         "packages/api-contract/src/notifications.ts",
         "packages/transcript/src/**/*.ts",
+        "packages/auth-model/src/contract.ts",
       ],
       rules: {
         "unicorn/no-array-sort": "off",

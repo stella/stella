@@ -116,8 +116,6 @@
     "connect": "Conectar",
     "connected": "Conectado",
     "connecting": "Conectando…",
-    "connectionLost": "Conexión perdida",
-    "connectionLostDescription": "Se perdió la conexión con el servidor. Reintentando automáticamente.",
     "contactUs": "Contáctenos",
     "convertTo": "Convertir a",
     "copied": "Copiado",
@@ -407,6 +405,7 @@
     "nextMatch": "Siguiente coincidencia",
     "noAuthor": "Sin autor",
     "noChangesToSave": "No hay cambios que guardar.",
+    "noConnection": "Sin conexión con stella",
     "noDateToClear": "No hay ninguna fecha que borrar.",
     "noFileChosen": "Ningún archivo seleccionado",
     "noFiltersToClear": "No hay filtros que borrar.",
@@ -455,6 +454,7 @@
     "reason": "Motivo",
     "recommended": "Recomendados",
     "reconnect": "Reconectar",
+    "reconnectFailed": "Varios intentos de reconexión han fallado.",
     "reconnecting": "Reconectando…",
     "reference": "Referencia",
     "refresh": "Actualizar",
@@ -508,6 +508,7 @@
     "selectTimeEntry": "Seleccione un registro de tiempo.",
     "selected": "Seleccionado",
     "selectedCount": "{count, plural, one {# seleccionado} other {# seleccionados} many {# seleccionados}}",
+    "sendAgain": "Enviar de nuevo",
     "sending": "Enviando…",
     "settings": "Configuración",
     "showAll": "Mostrar todo",
@@ -909,10 +910,12 @@
   "routeError": {
     "backToMatters": "Volver a los asuntos",
     "copyReference": "Copiar referencia del error",
-    "descriptionAdministrator": "Inténtalo de nuevo. Si el problema continúa, vuelve a tus asuntos o contacta con tu administrador usando la referencia de abajo.",
-    "descriptionNone": "Inténtalo de nuevo. Si el problema continúa, vuelve a tus asuntos.",
-    "descriptionReport": "Inténtalo de nuevo. Si el problema continúa, vuelve a tus asuntos o repórtalo con la referencia de abajo.",
+    "descriptionAdministrator": "Inténtalo de nuevo en un momento. Si sigue ocurriendo, envía a tu administrador la referencia que aparece en Detalles.",
+    "descriptionNone": "Inténtalo de nuevo en un momento.",
+    "descriptionReport": "Inténtalo de nuevo en un momento. Si sigue ocurriendo, infórmanos en Detalles.",
     "errorReferencePending": "Espere a que aparezca la referencia del error.",
+    "notAvailable": "Esta página no está disponible",
+    "notAvailableDescription": "Se ha movido o eliminado, o no se ha compartido contigo.",
     "reference": "Referencia del error",
     "reportProblem": "Reportar problema",
     "title": "No se pudo abrir esta página"
@@ -1038,6 +1041,8 @@
     }
   },
   "session": {
+    "ended": "Tu sesión ha terminado",
+    "endedDescription": "Después de iniciar sesión, volverás a esta página.",
     "expired": "Su sesión ha caducado",
     "expiredDescription": "Inicie sesión en una pestaña nueva. Lo que ha escrito se mantiene en esta página.",
     "noOrganization": {

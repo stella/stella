@@ -15,14 +15,14 @@ import { cn } from "@stll/ui/utils";
 import { cssPixels as px } from "@/components/collection-toolbar.logic";
 
 /*
- * The toolbar row a collection page (Matters, the Intelligence library) opens
- * with, under the shell's top bar that carries the page's title. Both phases
+ * The toolbar row a collection page (Matters, the Intelligence library, a
+ * matter's billing pages) opens with, under the shell's top bar that carries the page's title. Both phases
  * of every such page draw this one row: the loaded toolbar fills it with live
  * controls, the loading view with their faces, so the pages cannot drift
  * apart from each other or from their own loading views. Its order is fixed:
  * the view switch where the collection has more than one view, the search, a
- * rule, the sort and other view controls, and the create action at the end;
- * every control is one height (`xs` buttons, `sm` tabs and search field).
+ * rule, the sort and other view controls, then at the end the quiet actions and
+ * the create action; every control is one height.
  */
 
 /** The row's end slot (the create action), whose automatic start margin is
@@ -36,6 +36,9 @@ export const COLLECTION_SEARCH_FIELD_CLASS =
 type CollectionToolbarShellProps = {
   /** Names the row for the page (`data-slot`). */
   slot: string;
+  /** What parts the row from the page: a line, or the page's own space where
+   *  it opens with a headline. */
+  edge?: "rule" | "space";
   /**
    * Which part of the collection is open: tabs with counts for a few peer
    * types people switch between often, a menu with a chevron for a default
@@ -44,10 +47,13 @@ type CollectionToolbarShellProps = {
    * (`collection-toolbar`) for that. Left out by a collection with one view.
    */
   viewSwitch?: ReactNode;
-  search: ReactNode;
+  /** Left out by a page whose list has no search. */
+  search?: ReactNode;
   /** How the collection is shown (sort, layout), after a rule. Left out by a
    *  list with one order and one layout, and the rule with it. */
   view?: ReactNode;
+  /** What else the page can do, quieter than and before the create action. */
+  actions?: ReactNode;
   /** The create action, at the row's end, or nothing. */
   create: ReactNode;
   ref?: Ref<HTMLDivElement> | undefined;
@@ -55,10 +61,12 @@ type CollectionToolbarShellProps = {
 
 /**
  * The row's one layout: the view switch, the search field, a rule, the view
- * controls, and the create action at the end.
+ * controls, and the quiet and create actions at the end.
  */
 export const CollectionToolbarShell = ({
+  actions,
   create,
+  edge = "rule",
   ref,
   search,
   slot,
@@ -66,7 +74,11 @@ export const CollectionToolbarShell = ({
   viewSwitch,
 }: CollectionToolbarShellProps) => (
   <div
-    className={cn("flex items-center gap-1 border-b px-2", TOOLBAR_ROW_HEIGHT)}
+    className={cn(
+      "flex items-center gap-1 px-2",
+      TOOLBAR_ROW_HEIGHT,
+      edge === "rule" && "border-b",
+    )}
     data-slot={slot}
     ref={ref}
   >
@@ -82,6 +94,7 @@ export const CollectionToolbarShell = ({
       className="ms-auto flex items-center gap-1"
       data-collection-toolbar-end=""
     >
+      {actions}
       {create}
     </div>
   </div>

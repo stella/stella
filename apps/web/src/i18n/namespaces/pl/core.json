@@ -116,8 +116,6 @@
     "connect": "Połącz",
     "connected": "Połączono",
     "connecting": "Łączenie…",
-    "connectionLost": "Utracono połączenie",
-    "connectionLostDescription": "Utracono połączenie z serwerem. Automatyczne ponowne łączenie.",
     "contactUs": "Skontaktuj się z nami",
     "convertTo": "Konwertuj na",
     "copied": "Skopiowano",
@@ -407,6 +405,7 @@
     "nextMatch": "Następne wystąpienie",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Brak zmian do zapisania.",
+    "noConnection": "Brak połączenia z aplikacją stella",
     "noDateToClear": "Nie wpisano daty.",
     "noFileChosen": "Nie wybrano pliku",
     "noFiltersToClear": "Nie zastosowano filtrów.",
@@ -455,6 +454,7 @@
     "reason": "Powód",
     "recommended": "Polecane",
     "reconnect": "Połącz ponownie",
+    "reconnectFailed": "Kilka prób ponownego połączenia nie powiodło się.",
     "reconnecting": "Ponowne łączenie…",
     "reference": "Numer referencyjny",
     "refresh": "Odśwież",
@@ -508,6 +508,7 @@
     "selectTimeEntry": "Wybierz wpis czasu pracy.",
     "selected": "Zaznaczone",
     "selectedCount": "{count, plural, one {# zaznaczony} few {# zaznaczone} many {# zaznaczonych} other {# zaznaczonego}}",
+    "sendAgain": "Wyślij ponownie",
     "sending": "Wysyłanie…",
     "settings": "Ustawienia",
     "showAll": "Pokaż wszystko",
@@ -909,10 +910,12 @@
   "routeError": {
     "backToMatters": "Wróć do spraw",
     "copyReference": "Kopiuj identyfikator błędu",
-    "descriptionAdministrator": "Spróbuj ponownie. Jeśli problem będzie się powtarzał, wróć do swoich spraw lub skontaktuj się z administratorem, podając poniższy identyfikator.",
-    "descriptionNone": "Spróbuj ponownie. Jeśli problem będzie się powtarzał, wróć do swoich spraw.",
-    "descriptionReport": "Spróbuj ponownie. Jeśli problem będzie się powtarzał, wróć do swoich spraw lub zgłoś go, podając poniższy identyfikator.",
+    "descriptionAdministrator": "Spróbuj ponownie za chwilę. Jeśli to się powtarza, wyślij administratorowi identyfikator z sekcji Szczegóły.",
+    "descriptionNone": "Spróbuj ponownie za chwilę.",
+    "descriptionReport": "Spróbuj ponownie za chwilę. Jeśli to się powtarza, zgłoś to w sekcji Szczegóły.",
     "errorReferencePending": "Poczekaj, aż pojawi się identyfikator błędu.",
+    "notAvailable": "Ta strona jest niedostępna",
+    "notAvailableDescription": "Została przeniesiona lub usunięta albo nie została Ci udostępniona.",
     "reference": "Identyfikator błędu",
     "reportProblem": "Zgłoś problem",
     "title": "Nie udało się otworzyć tej strony"
@@ -1038,6 +1041,8 @@
     }
   },
   "session": {
+    "ended": "Twoja sesja się zakończyła",
+    "endedDescription": "Po zalogowaniu wrócisz na tę stronę.",
     "expired": "Twoja sesja wygasła",
     "expiredDescription": "Zaloguj się w nowej karcie. Wpisana treść pozostanie na tej stronie.",
     "noOrganization": {

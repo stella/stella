@@ -48,6 +48,7 @@
     "@stll/ui/steps",
     "@stll/ui/table-shell",
     "@stll/ui/truncated-text-face",
+    "@stll/ui/use-screen-height",
     "@stll/ui/utils",
     "@stll/ui/view-toolbar-shell",
     "@stll/workspace-ui/responsive-action-toolbar",

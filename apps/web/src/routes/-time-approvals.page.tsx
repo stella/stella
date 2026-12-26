@@ -7,15 +7,13 @@ import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
-import {
-  plainDateEpoch,
-  SHORT_DATE,
-} from "@/components/billing/format-plain-date";
+import { useListDate } from "@/components/billing/use-list-date";
 import { WeekNavigator } from "@/components/billing/week-navigator";
 import { todayIn, weekOf } from "@/components/billing/work-week.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { ApproveChoice } from "@/features/time-review/approve-choice";
+import { ChoiceLeft } from "@/features/time-review/choice-left";
 import { ReturnSelected } from "@/features/time-review/return-selected";
-import { hasLeft, targetsOf } from "@/features/time-review/review-choice.logic";
 import {
   groupForReview,
   type PersonReview,
@@ -26,7 +24,6 @@ import {
   type TimeReviews,
   useTimeReview,
 } from "@/features/time-review/use-time-review";
-import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -121,12 +118,10 @@ const PersonSection = ({
   weekStart: string;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const listDate = useListDate();
   const rows = person.days.flatMap((day) => day.rows);
   const review = reviews.of(`${weekStart}:${person.timekeeperId ?? ""}`, rows);
   const selected = rows.filter(review.isChecked);
-  const target = targetsOf(review.choice, rows);
-  const left = hasLeft(review.choice, rows);
   return (
     <TimeApprovalPerson label={person.timekeeperName ?? undefined}>
       <TimeApprovalPersonHeader
@@ -150,43 +145,16 @@ const PersonSection = ({
         actions={
           <>
             <ReturnSelected review={review} selected={selected} />
-            <Button
-              disabled={target.length === 0}
-              disabledReason={t(
-                left
-                  ? "billing.approval.choiceLeft"
-                  : "billing.quickEntry.changed",
-              )}
-              loading={target.some(({ id }) => review.isPending(id))}
-              onClick={() => review.approve(target)}
-              size="sm"
-            >
-              {review.choice.type === "entries"
-                ? t("billing.approval.approveSelected", {
-                    count: selected.length,
-                  })
-                : t("billing.approval.approveAll", { count: rows.length })}
-            </Button>
+            <ApproveChoice review={review} rows={rows} />
           </>
         }
       />
-      {left && (
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-          <p className="text-muted-foreground text-sm" role="status">
-            {t("billing.approval.choiceLeft")}
-          </p>
-          <Button onClick={review.clear} size="sm" variant="ghost">
-            {t("common.clearSelection")}
-          </Button>
-        </div>
-      )}
+      <ChoiceLeft review={review} rows={rows} />
       {person.days.map((day) => (
-        <TimeApprovalDay
-          date={format.dateTime(plainDateEpoch(day.date), SHORT_DATE)}
-          key={day.date}
-        >
+        <TimeApprovalDay date={listDate(day.date)} key={day.date}>
           {day.rows.map((row) => (
             <TimeReviewRow
+              frame="card"
               key={row.id}
               review={review}
               row={row}

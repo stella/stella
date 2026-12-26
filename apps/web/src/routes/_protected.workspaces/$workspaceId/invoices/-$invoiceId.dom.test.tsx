@@ -592,7 +592,7 @@ for (const deploymentEnabled of [false, true]) {
       ).toBeDefined();
       expect(
         view.queryByRole("button", {
-          name: messages.billing.invoices.sending.sendAgain,
+          name: messages.common.sendAgain,
         }) !== null,
       ).toBe(deploymentEnabled && grantEnabled);
       if (send !== null) {
@@ -1118,7 +1118,7 @@ const FULL_PAGES = [
     offers: [
       messages.clauses.export,
       messages.billing.invoices.send,
-      messages.billing.invoices.sending.sendAgain,
+      messages.common.sendAgain,
       messages.billing.invoices.issueCreditNote,
       messages.billing.invoices.removal.correctInvoice,
       messages.billing.invoices.payments.record,
