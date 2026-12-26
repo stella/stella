@@ -476,15 +476,17 @@ const closingParenthesisEnd = (sql: string, open: number): number => {
   return sql.length;
 };
 
-// A comma after the call can bring a relation into the same FROM list.
-const LISTED_SOURCE_PATTERN = /^\s*(?:AS\s+)?(?:\w+\s*)?(?:\([^()]*\)\s*)?,/iu;
+// Only a call that ends its FROM list, bare or under a plain alias, is known to
+// bring in no relation; anything else after it stays refused.
+const ENDS_FROM_LIST_PATTERN =
+  /^\s*(?:(?:AS\s+)?\w+\s+)?(?:\)|;|$|(?:WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT|LOOP)\b)/iu;
 
 const accessesRelation = (sql: string): boolean => {
   const withoutValueSources = sql.replace(
     VALUE_SOURCE_PATTERN,
     (source, offset: number) => {
       const end = closingParenthesisEnd(sql, offset + source.length);
-      return LISTED_SOURCE_PATTERN.test(sql.slice(end)) ? source : " ";
+      return ENDS_FROM_LIST_PATTERN.test(sql.slice(end)) ? " " : source;
     },
   );
   return RELATION_ACCESS_PATTERN.test(withoutValueSources);

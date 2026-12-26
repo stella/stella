@@ -691,6 +691,18 @@ describe("check-migration-safety", () => {
           `DO $$ BEGIN FOR item IN SELECT value FROM unnest(ARRAY(SELECT id FROM documents)) value LOOP PERFORM item.value; END LOOP; END $$;`,
           "pre-deploy-row-loop",
         ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) WITH ORDINALITY AS wanted(id, place), documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT d.id FROM unnest(ARRAY[1, 2]) "wanted", documents d LOOP PERFORM item.id; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
+        [
+          `DO $$ BEGIN FOR item IN SELECT value FROM unnest(ARRAY[1, 2]) value UNION TABLE documents LOOP PERFORM item.value; END LOOP; END $$;`,
+          "pre-deploy-row-loop",
+        ],
         // A trigger routine is not callable, but a DO block that loops is
         // refused whatever routine it sits beside.
         [
