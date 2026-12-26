@@ -32,7 +32,7 @@ export const decode = async (archive: Uint8Array) => {
 export const clientIds = (job: Job) =>
   v.parse(v.array(v.nullable(v.string())), JSON.parse(job.clients));
 
-export const executeJob = async ({
+const executeJob = async ({
   queue,
   job,
   client,
@@ -45,7 +45,7 @@ export const executeJob = async ({
 }) => {
   const { id } = job;
   const { matters, records, files } = source;
-  await client.validateCapabilities(records);
+  client.validateCapabilities(records);
   const saved = queue.receipts(id);
   const imported = new Map<string, string>();
   for (const { position, destination } of saved) {

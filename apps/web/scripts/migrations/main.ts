@@ -54,7 +54,7 @@ const submit = async (
     return existing;
   }
   const { matters, records } = await decode(archive);
-  await client.validateCapabilities(records);
+  client.validateCapabilities(records);
   const plan = await planMatters({
     matters,
     read: client.readCapability,

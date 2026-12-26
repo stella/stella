@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { setTimeout as delay } from "node:timers/promises";
 import * as v from "valibot";
 
@@ -37,7 +37,7 @@ import {
 import type { SourceItem } from "../../src/features/matter-import/migration-package";
 import { digest, MigrationError } from "./queue";
 
-const refuse = (message: string): never => {
+const refuse: (message: string) => never = (message) => {
   throw new MigrationError({ message });
 };
 
@@ -87,8 +87,9 @@ const loadCatalog = async () => {
   bindCapabilityCatalog({
     status: "bound",
     digest: catalog.digest,
-    discard: async () => {
+    discard: () => {
       catalog = undefined;
+      return Promise.resolve();
     },
   });
   return catalog;
@@ -131,6 +132,9 @@ const requirements = (item: SourceItem) => {
         upload.reserve,
         upload.finalize,
       ];
+    default:
+      item satisfies never;
+      return panic("Unknown migration record");
   }
 };
 
@@ -141,7 +145,7 @@ const commandScope = (scope: string) =>
     ? scope.slice(RESOURCE_SCOPE_PREFIX.length)
     : scope;
 
-export const validateCapabilities = async (items: readonly SourceItem[]) => {
+export const validateCapabilities = (items: readonly SourceItem[]): void => {
   const current =
     catalog ?? refuse("Verify the migration identity before writing.");
   const required = new Set([
@@ -158,7 +162,7 @@ export const validateCapabilities = async (items: readonly SourceItem[]) => {
       entry.destructive ||
       entry.confirmation === "required"
     ) {
-      return refuse(`Unavailable migration capability: ${id}`);
+      refuse(`Unavailable migration capability: ${id}`);
     }
     if (
       scopePreflightFailure({
@@ -167,7 +171,7 @@ export const validateCapabilities = async (items: readonly SourceItem[]) => {
         effectiveGrants: { type: "known", scopes: grantedScopes },
       })
     ) {
-      return refuse(`Missing access for: ${id}`);
+      refuse(`Missing access for: ${id}`);
     }
     // Upload reservations only stage bytes. Finalize replays by upload ID.
     if (
@@ -176,7 +180,7 @@ export const validateCapabilities = async (items: readonly SourceItem[]) => {
       id !== upload.finalize &&
       entry.idempotency?.type !== "replay"
     ) {
-      return refuse(`Missing replay support: ${id}`);
+      refuse(`Missing replay support: ${id}`);
     }
   }
 };
@@ -598,6 +602,9 @@ export const migrationWriters = (call: Execute, stage = stageDocument) => ({
           await call("tasks.create", { params, body }, key),
         ).entityId;
       }
+      default:
+        item satisfies never;
+        return panic("Unknown migration record");
     }
   },
 });

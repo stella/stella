@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { isApiDate } from "@stll/api-contract/api-date";
@@ -18,7 +18,7 @@ import type { SourceItem } from "./linked-schema";
 
 export type { SourceItem } from "./linked-schema";
 
-export type MigrationMatter = {
+type MigrationMatter = {
   id: string;
   name: string;
   reference?: string;
@@ -180,6 +180,9 @@ const validPackageRecord = (record: SourceItem) => {
     case "contact":
     case "document":
       return true;
+    default:
+      record satisfies never;
+      return panic("Unknown migration record");
   }
 };
 
@@ -216,14 +219,6 @@ const resolveDocuments = (
   return Result.ok(selected);
 };
 
-const mimeByExtension = new Map(
-  RECOGNISED_DOCUMENT_FORMATS.flatMap((format) =>
-    format.extensions.map(
-      (extension) => [extension, format.mimeTypes[0]] as const,
-    ),
-  ),
-);
-
 const readArchive = async (file: File) => {
   if (!file.size || file.size > MAX_PACKAGE_BYTES) {
     return invalid("Invalid migration archive size");
@@ -243,6 +238,14 @@ const readArchive = async (file: File) => {
 };
 
 const readFiles = async (entries: ZipEntry[]) => {
+  const mimeByExtension = new Map(
+    RECOGNISED_DOCUMENT_FORMATS.flatMap((format) =>
+      format.extensions.map(
+        (extension) => [extension, format.mimeTypes[0]] as const,
+      ),
+    ),
+  );
+
   const files: File[] = [];
   for (const entry of entries) {
     const name = normalizeUnicode(
@@ -263,10 +266,10 @@ const readFiles = async (entries: ZipEntry[]) => {
 };
 
 /** Decode and validate the entire package before either importer can create a matter. */
-export const readMigrationPackage = (
+export const readMigrationPackage = async (
   file: File,
 ): Promise<Result<MigrationPackage, MigrationPackageError>> =>
-  Result.gen(async function* () {
+  await Result.gen(async function* () {
     const archive = yield* Result.await(readArchive(file));
     const documents = yield* documentEntries(archive);
     const root = archive.entry("matters.json");

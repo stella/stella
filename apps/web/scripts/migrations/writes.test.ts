@@ -89,7 +89,9 @@ test("a contact checkpoint precedes the matter link and a confirmed link skips b
     displayName: "Ada",
     type: "person",
   });
-  const checkpoint = (id: string) => steps.push(id);
+  const checkpoint = (id: string) => {
+    steps.push(id);
+  };
   expect(
     await rejectionOf(writeLinked({ ...options, checkpoint })),
   ).toMatchObject({ message: "Link response lost" });
@@ -160,7 +162,12 @@ test("resuming an invoice with an existing manual line checks the saved amount b
   });
   expect(
     await rejectionOf(
-      writeLinked({ ...options, checkpoint: (id) => steps.push(id) }),
+      writeLinked({
+        ...options,
+        checkpoint: (id) => {
+          steps.push(id);
+        },
+      }),
     ),
   ).toMatchObject({ message: "Line response lost" });
   const resume = { ...options, partialId: "draft-13" };

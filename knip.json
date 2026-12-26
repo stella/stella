@@ -129,6 +129,7 @@
     },
     "apps/web": {
       "entry": [
+        "scripts/migrations/main.ts",
         "src/runtime.ts!",
         // Derived and gitignored: the TanStack Router plugin skips gitignored
         // files, but configured entries are globbed without .gitignore.

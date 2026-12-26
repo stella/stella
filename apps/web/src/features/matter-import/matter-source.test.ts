@@ -224,7 +224,7 @@ test("a single ZIP preserves linked destinations and documents through mapping, 
     workspaceIds: new Set(["target-Lease", "target-Appeal"]),
   });
   if (!restored || !source.linked) {
-    return expect.unreachable("Package report must restore its linked records");
+    expect.unreachable("Package report must restore its linked records");
   }
   const resumed = await runMatterImport({
     preview: previewMatters({ ...options, ...restored }),
