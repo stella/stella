@@ -1389,6 +1389,19 @@ export const FAKE_SCENARIOS = {
     { notify: "fake/ready", params: {} },
     { sleep: 60_000 },
   ],
+  /** Leaves one process, which moves to its own group soon after SIGTERM. */
+  leaves_group_on_term: [
+    {
+      spawn: [
+        "perl",
+        "-e",
+        "$SIG{TERM} = sub { select(undef, undef, undef, 0.5); setpgrp(0, 0) }; sleep 60 for 1 .. 10",
+      ],
+    },
+    // It starts up before it can answer a signal.
+    { sleep: 300 },
+    { notify: "fake/ready", params: {} },
+  ],
   /**
    * Leaves processes running the ways an agent's commands do, says when they
    * are up, and waits for its client.

@@ -106,6 +106,34 @@ const compiledHolder = async (root: string) => {
   return built.success ? outfile : panic("the fake holder did not compile");
 };
 
+type StartHolderOptions = {
+  command: readonly string[];
+  root: string;
+  log: string;
+  scenario: string;
+};
+
+/** The fake holder of a harness that runs `scenario`, once that is up. */
+const startHolder = async ({
+  command,
+  root,
+  log,
+  scenario,
+}: StartHolderOptions) => {
+  const holder = Bun.spawn(
+    [...command, FAKE_SERVER, scenario, log, process.execPath],
+    { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "inherit" },
+  );
+  cleanups.push(() => {
+    holder.kill("SIGKILL");
+  });
+  const said = holder.stdout.getReader();
+  const first = await said.read();
+  expect(new TextDecoder().decode(first.value)).toBe("ready\n");
+  said.releaseLock();
+  return holder;
+};
+
 /** A process beside the harness, which no ending of the harness may touch. */
 const startOutside = () => {
   const outside = Bun.spawn(["/bin/sleep", "600"], {
@@ -187,6 +215,23 @@ describe.skipIf(process.platform === "win32")(
       expect([outside, ownSession].filter(runs)).toEqual([outside, ownSession]);
     });
 
+    test("a process that leaves the group during the grace is ended with the session of a lost holder", async () => {
+      const { root, log, spawned } = fakeLog();
+      const holder = await startHolder({
+        command: [process.execPath, FAKE_HOLDER],
+        root,
+        log,
+        scenario: "leaves_group_on_term",
+      });
+      const pids = spawned();
+      expect(pids).toHaveLength(1);
+      expect(pids.filter(runs)).toEqual(pids);
+
+      holder.kill("SIGKILL");
+      await holder.exited;
+      expect(await stillRunning(pids, 4000)).toEqual([]);
+    });
+
     // Compiled, as the desktop ships it, the holder starts itself as the
     // ender; from source it starts the ender's own file.
     // timeout: one form compiles a program first; the ending is awaited.
@@ -194,30 +239,15 @@ describe.skipIf(process.platform === "win32")(
       "a holder run from %s that dies without ending its harness still has everything in its session ended",
       async (form) => {
         const { root, log, spawned } = fakeLog();
-        const holder = Bun.spawn(
-          [
-            ...(form === "source"
+        const holder = await startHolder({
+          command:
+            form === "source"
               ? [process.execPath, FAKE_HOLDER]
-              : [await compiledHolder(root)]),
-            FAKE_SERVER,
-            "leaves_processes",
-            log,
-            process.execPath,
-          ],
-          {
-            cwd: root,
-            stdin: "ignore",
-            stdout: "pipe",
-            stderr: "inherit",
-          },
-        );
-        cleanups.push(() => {
-          holder.kill("SIGKILL");
+              : [await compiledHolder(root)],
+          root,
+          log,
+          scenario: "leaves_processes",
         });
-        const said = holder.stdout.getReader();
-        const first = await said.read();
-        expect(new TextDecoder().decode(first.value)).toBe("ready\n");
-        said.releaseLock();
         const outside = startOutside();
         const { inSession, ownSession } = leftBehind(spawned);
         const [cli] = readFakeHarnessLog(log);

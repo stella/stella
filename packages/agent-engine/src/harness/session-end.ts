@@ -87,22 +87,24 @@ export const endSession = async ({
   }
   const graceMs = grace.output * 1000;
   leaveGroup();
-  /** Whom to signal; `null` when they could not be listed this time. */
+  /** Everyone else in it; `null` when they could not be listed this time. */
   const others = async () => {
     const listing = await sessionMembers(sessionId);
     return listing.type === "listed"
-      ? listing.members.filter(
-          ({ pid, group }) => pid !== process.pid && group !== sessionId,
-        )
+      ? listing.members.filter(({ pid }) => pid !== process.pid)
       : null;
   };
-  /** Whether any may be left. */
+  /**
+   * Signal whoever is outside the CLI's group. Whether anyone may be left, in
+   * the group too: a process can leave it for a group of its own at any time
+   * and would then be out of the watcher's reach.
+   */
   const signalOthers = async (sent: NodeJS.Signals) => {
     const members = await others();
-    for (const { pid } of members ?? []) {
+    for (const { pid, group } of members ?? []) {
       // Checked again right before: the listed process may have exited and
       // left its pid to one outside the session.
-      if (inSession(pid, sessionId)) {
+      if (group !== sessionId && inSession(pid, sessionId)) {
         signal(pid, sent);
       }
     }

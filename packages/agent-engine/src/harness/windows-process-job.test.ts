@@ -20,10 +20,11 @@ const WORKER = `
   setTimeout(() => {}, 120_000);
 `;
 
-const cleanups: (() => void)[] = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) {
-    cleanup();
+const cleanups: (() => void | Promise<void>)[] = [];
+/** The last made goes first: a shell is ended before its folder goes. */
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) {
+    await cleanup();
   }
 });
 
@@ -63,8 +64,12 @@ const startShell = () => {
     },
     terminateMs: 5000,
   });
+  if (Result.isError(tree)) {
+    return panic("the shell did not start");
+  }
+  cleanups.push(tree.value.end);
   return {
-    tree: Result.isOk(tree) ? tree.value : panic("the shell did not start"),
+    tree: tree.value,
     worker,
     pidFile,
   };
@@ -85,7 +90,7 @@ const leaveOrphan = async ({
   pidFile,
 }: ReturnType<typeof startShell>) => {
   await Bun.write(worker, WORKER);
-  await tell(tree, "cmd /d /c start /b %STELLA_TEST_BUN% worker.cjs pid");
+  await tell(tree, 'cmd /d /c start "" /b "%STELLA_TEST_BUN%" worker.cjs pid');
   await until(
     "the orphan runs",
     () => existsSync(pidFile) && readFileSync(pidFile, "utf-8") !== "",
