@@ -895,6 +895,51 @@ describe("decision credential dependencies on settings save", () => {
     },
   );
 
+  test("a separate key stays with its region: another one is refused without its own key", async () => {
+    const fetch = createDecisionRequestSpy();
+    try {
+      const saveIn = async (apiKey?: string) => {
+        const db = createSettingsDb("global", {
+          providers: [
+            { provider: "openai", apiKey: "shared-key", region: "global" },
+          ],
+          overrideModels: null,
+          decision: { ...openaiDecision, apiKey: "separate-key" },
+        });
+        const result = await updateAIConfig.handler(
+          createTestHandlerContext<UpdateContext>({
+            scopedDb: NO_DB,
+            audit: auditRecorderDouble(),
+            safeDb: db.safeDb,
+            body: {
+              revision: STORED_REVISION,
+              providers: [{ provider: "openai" }],
+              decision: { ...openaiDecision, region: "global", apiKey },
+            },
+          }),
+        );
+        return { db, result };
+      };
+      const refused = await saveIn();
+      expect(refused.result).toMatchObject({
+        code: 400,
+        response: {
+          code: "ai_config_decision_invalid",
+          message: "API key is required for the decision model",
+        },
+      });
+      expect(refused.db.written()).toBeUndefined();
+      expect(fetch).not.toHaveBeenCalled();
+
+      const saved = await saveIn("global-key");
+      expect(saved.result).toMatchObject({ decision: { region: "global" } });
+      expect(saved.db.written()).toBeDefined();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      testFetchState.restore();
+    }
+  });
+
   test.each(["existing", "new"] as const)(
     "allows removing the provider using a separate decision key (%s)",
     async (keyMode) => {
@@ -1507,6 +1552,7 @@ describe("OpenAI-compatible server settings", () => {
       {
         provider: "openai_compatible",
         apiKey: "stored-server-key",
+        apiKeyId: "stored-server-key-id",
         baseURL: ENDPOINT,
         models: [CHAT_MODEL, FAST_MODEL],
       },

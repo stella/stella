@@ -15,6 +15,8 @@ type DecisionConfigInput = {
   modelId: string;
 };
 
+const KEY_REQUIRED = "API key is required for the decision model";
+
 type ProbeConfig = OrgDecisionModelConfig & { apiKey: string };
 export type DecisionConfigResult =
   | { valid: true; decision: OrgDecisionModelConfig | null; needsProbe: false }
@@ -53,18 +55,36 @@ export const resolveDecisionConfig = ({
       error: "A model is required for the decision model",
     };
   }
-  const key = keyToStore({
+  const region =
+    input?.region ?? (existing?.provider === "openai" ? existing.region : "eu");
+  const kept = keyToStore({
     entered: input?.apiKey,
-    stored: existing?.provider === selection.provider ? existing : {},
+    scope: {
+      provider: selection.provider,
+      address: null,
+      region: selection.provider === "openai" ? region : null,
+    },
+    stored: existing
+      ? {
+          apiKey: existing.apiKey,
+          apiKeyId: existing.apiKeyId,
+          scope: {
+            provider: existing.provider,
+            address: null,
+            region: existing.provider === "openai" ? existing.region : null,
+          },
+        }
+      : undefined,
   });
+  if (kept.type === "entry-required") {
+    return { valid: false, error: KEY_REQUIRED };
+  }
+  const { key } = kept;
   let decision: OrgDecisionModelConfig;
   switch (selection.provider) {
     case "typesafe":
       if (key === null) {
-        return {
-          valid: false,
-          error: "API key is required for the decision model",
-        };
+        return { valid: false, error: KEY_REQUIRED };
       }
       decision = { provider: "typesafe", ...key, modelId };
       break;
@@ -72,9 +92,7 @@ export const resolveDecisionConfig = ({
       decision = {
         provider: "openai",
         ...key,
-        region:
-          input?.region ??
-          (existing?.provider === "openai" ? existing.region : "eu"),
+        region,
         modelId,
       };
       break;

@@ -220,6 +220,36 @@ describe("OpenAI decision key ownership", () => {
       probeConfig: { ...openaiDecision, apiKey: "org-openai" },
     });
   });
+  test("a separate key belongs to its region: another one needs its own", () => {
+    const existing = {
+      ...openaiDecision,
+      apiKey: "override",
+      apiKeyId: "override-id",
+    };
+    const saveIn = (region: "eu" | "global", apiKey?: string | null) =>
+      resolve({
+        input: { ...openaiDecision, region, apiKey },
+        existing,
+        providers: [openaiProvider],
+        existingProviders: [openaiProvider],
+      });
+    for (const blank of [undefined, "  "]) {
+      expect(saveIn("global", blank)).toEqual({
+        valid: false,
+        error: "API key is required for the decision model",
+      });
+      expect(saveIn("eu", blank)).toMatchObject({ decision: existing });
+    }
+    expect(saveIn("global", "global-key")).toMatchObject({
+      valid: true,
+      probeConfig: { region: "global", apiKey: "global-key" },
+    });
+    expect(saveIn("global", null)).toMatchObject({
+      valid: true,
+      decision: { ...openaiDecision, region: "global" },
+      probeConfig: { apiKey: "org-openai" },
+    });
+  });
   test("a rotated reused key probes even when the decision field is omitted", () => {
     expect(
       resolve({

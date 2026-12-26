@@ -1,9 +1,12 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import { resolveDefaultOverrideModels } from "@stll/ai-catalog/model-defaults-ledger";
 import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 
+import { agentSkillLawCallDays } from "@/api/db/schema";
 import { aiConfigRevision } from "@/api/handlers/organization-settings/ai-config-revision";
+import { MAX_LAW_SUGGESTION_CALLS_PER_DAY } from "@/api/lib/agent-skills/law-suggestions";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import {
   createTestHandlerContext,
@@ -71,3 +74,42 @@ test.each([undefined, configured])(
     expect(JSON.stringify(response)).not.toContain("fixture-second-key");
   },
 );
+
+test("a used-up day of law suggestions is shown beside a stored key", async () => {
+  const database = createScopedDbMock({
+    query: {
+      organizationSettings: {
+        findFirst: async () => ({
+          aiConfigEncrypted: Buffer.from(JSON.stringify(configured)),
+          aiConfigIv: Buffer.alloc(12),
+          lawSuggestionsEnabledAt: new Date(0),
+        }),
+      },
+    },
+    select: () => ({
+      from: (table: unknown) =>
+        table === agentSkillLawCallDays
+          ? {
+              innerJoin: () => ({
+                where: () => ({ limit: async () => [{ day: "2026-01-01" }] }),
+              }),
+            }
+          : panic("Another table was read"),
+    }),
+  });
+  const response = await readAIConfig.handler(
+    createTestHandlerContext<ReadContext>({
+      audit: NO_AUDIT,
+      safeDb: database.safeDb,
+      scopedDb: NO_DB,
+    }),
+  );
+  expect(response).toMatchObject({
+    configured: true,
+    lawSuggestions: {
+      enabled: true,
+      available: true,
+      usedUpToday: MAX_LAW_SUGGESTION_CALLS_PER_DAY,
+    },
+  });
+});

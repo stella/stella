@@ -75,7 +75,7 @@ import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contrac
 
 import { resolveDecisionConfig } from "./ai-config-decision";
 import { resolveAIConfigDefaults } from "./ai-config-defaults";
-import { keepsKeyForAnotherAddress, keyToStore } from "./ai-config-key";
+import { keyToStore } from "./ai-config-key";
 
 const BYOK_PROVIDER_VALUES = ORGANIZATION_AI_PROVIDERS;
 type BYOKProvider = OrganizationAIProvider;
@@ -531,6 +531,12 @@ type ProviderConfigInput = {
 const apiKeyRequired = (provider: BYOKProvider): string =>
   `API key is required for ${provider}`;
 
+/** The stored address as it normalizes today, or null when it no longer does:
+ *  no key may be kept for it then. */
+const acceptedAddress = (
+  normalized: { ok: true; baseURL: string } | { ok: false },
+): string | null => (normalized.ok ? normalized.baseURL : null);
+
 type OpenAICompatibleProviderConfig = Extract<
   OrgAIProviderConfig,
   { provider: "openai_compatible" }
@@ -579,19 +585,29 @@ const resolveOpenAICompatibleConfig = ({
   if (!normalized.ok) {
     return { valid: false, error: normalized.error };
   }
-  if (
-    keepsKeyForAnotherAddress({
-      entered: providerInput.apiKey,
-      stored: existing && {
-        apiKey: existing.apiKey,
-        address: normalizeOpenAICompatibleBaseURL(
-          existing.baseURL,
-          openAICompatibleNetworkPolicy(),
-        ),
-      },
+  const kept = keyToStore({
+    entered: providerInput.apiKey,
+    scope: {
+      provider: "openai_compatible",
       address: normalized.baseURL,
-    })
-  ) {
+      region: null,
+    },
+    stored: existing && {
+      apiKey: existing.apiKey,
+      apiKeyId: existing.apiKeyId,
+      scope: {
+        provider: existing.provider,
+        address: acceptedAddress(
+          normalizeOpenAICompatibleBaseURL(
+            existing.baseURL,
+            openAICompatibleNetworkPolicy(),
+          ),
+        ),
+        region: null,
+      },
+    },
+  });
+  if (kept.type === "entry-required") {
     return { valid: false, error: apiKeyRequired(providerInput.provider) };
   }
   const models = providerInput.models ?? existing?.models;
@@ -605,10 +621,7 @@ const resolveOpenAICompatibleConfig = ({
     valid: true,
     config: {
       provider: "openai_compatible",
-      ...keyToStore({
-        entered: providerInput.apiKey,
-        stored: existing ?? {},
-      }),
+      ...kept.key,
       baseURL: normalized.baseURL,
       models: [...models],
     },
@@ -635,13 +648,11 @@ type AzureFoundryProviderConfig = Extract<
 >;
 
 type ResolveAzureFoundryConfigOptions = {
-  key: { apiKey: string; apiKeyId?: string };
   existingProvider: OrgAIProviderConfig | undefined;
   providerInput: ProviderConfigInput;
 };
 
 const resolveAzureFoundryConfig = ({
-  key,
   existingProvider,
   providerInput,
 }: ResolveAzureFoundryConfigOptions):
@@ -659,17 +670,27 @@ const resolveAzureFoundryConfig = ({
   if (!normalized.ok) {
     return { valid: false, error: normalized.error };
   }
-  if (
-    keepsKeyForAnotherAddress({
-      // Azure is never stored without a key, so null keeps the stored one.
-      entered: providerInput.apiKey ?? undefined,
-      stored: existing && {
-        apiKey: existing.apiKey,
-        address: normalizeAzureFoundryBaseURL(existing.baseURL),
-      },
+  const kept = keyToStore({
+    // Azure is never stored without a key, so null keeps the stored one.
+    entered: providerInput.apiKey ?? undefined,
+    scope: {
+      provider: "azure_foundry",
       address: normalized.baseURL,
-    })
-  ) {
+      region: null,
+    },
+    stored: existing && {
+      apiKey: existing.apiKey,
+      apiKeyId: existing.apiKeyId,
+      scope: {
+        provider: existing.provider,
+        address: acceptedAddress(
+          normalizeAzureFoundryBaseURL(existing.baseURL),
+        ),
+        region: null,
+      },
+    },
+  });
+  if (kept.type === "entry-required" || kept.key === null) {
     return { valid: false, error: apiKeyRequired(providerInput.provider) };
   }
   const stored = validatedDeployments(existing);
@@ -697,7 +718,7 @@ const resolveAzureFoundryConfig = ({
     valid: true,
     config: {
       provider: "azure_foundry",
-      ...key,
+      ...kept.key,
       baseURL: normalized.baseURL,
       deployments,
     },
@@ -812,18 +833,6 @@ const resolveProviderConfig = ({
       error: "Models are listed only for an OpenAI-compatible server",
     };
   }
-  const key = keyToStore({
-    // Only an OpenAI-compatible server is stored without a key.
-    entered: providerInput.apiKey ?? undefined,
-    stored: existingProvider ?? {},
-  });
-  if (key === null) {
-    return {
-      valid: false,
-      error: apiKeyRequired(providerInput.provider),
-    };
-  }
-
   const existingRegion =
     existingProvider?.provider === providerInput.provider &&
     existingProvider.provider !== "azure_foundry"
@@ -846,7 +855,6 @@ const resolveProviderConfig = ({
       };
     }
     const resolved = resolveAzureFoundryConfig({
-      key,
       existingProvider,
       providerInput,
     });
@@ -864,6 +872,25 @@ const resolveProviderConfig = ({
       error: "Endpoint and deployments are supported only for Azure AI Foundry",
     };
   }
+
+  const kept = keyToStore({
+    // Only an OpenAI-compatible server is stored without a key.
+    entered: providerInput.apiKey ?? undefined,
+    scope: { provider: providerInput.provider, address: null, region },
+    stored: existingProvider && {
+      apiKey: existingProvider.apiKey,
+      apiKeyId: existingProvider.apiKeyId,
+      scope: {
+        provider: existingProvider.provider,
+        address: null,
+        region: existingRegion ?? "global",
+      },
+    },
+  });
+  if (kept.type === "entry-required" || kept.key === null) {
+    return { valid: false, error: apiKeyRequired(providerInput.provider) };
+  }
+  const { key } = kept;
 
   if (providerInput.provider === "anthropic") {
     const existingAnthropicWorkspaceId =
