@@ -11,6 +11,11 @@ import type {
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  absentDecisionTextFields,
+  presentTextField,
+  TEXT_ABSENCE_REASON,
+} from "@/api/lib/case-law/decision-text";
+import {
   evaluateRereadGate,
   type EvaluateRereadGateInput,
   type RereadGateNewDoc,
@@ -160,6 +165,139 @@ describe("positions in the stored original", () => {
     );
   });
 
+  test("case-law-reread-source-positions", () => {
+    assertProperty(
+      "case-law-reread-source-positions",
+      fc.property(
+        fc.integer({ min: 1, max: 9999 }),
+        fc.integer({ min: 0, max: 10 }),
+        (n, cut) => {
+          const title = "ROZSUDEK";
+          const formula = "ČESKÁ REPUBLIKA";
+          const line = `Návrh ${n}`;
+          const input = pair(
+            `<p>${line}</p><p>${formula}<br>${title}</p><p>${n}.Plnění</p>`,
+            [
+              paragraph(line),
+              heading(`${formula.slice(cut)} ${title}`),
+              paragraph(`${n}.Plnění`, "end"),
+            ],
+          );
+          const blocks: Block[] = [
+            paragraph(line),
+            { ...paragraph(formula, "state"), role: "opening-formula" },
+            { ...heading(title), role: "decision-title" },
+            { ...paragraph("Plnění", "end"), number: n },
+          ];
+          const changed = { ...input, newDoc: { ...input.newDoc, blocks } };
+          const decision = evaluateRereadGate(changed);
+          expect(decision.type).toBe("allow");
+          if (decision.type === "allow" && cut > 0) {
+            expect(decision.diffClasses).toContain("stored_text_repaired");
+          }
+          refuse(changed, { blocks: blocks.with(2, paragraph(title, "h")) });
+          refuse(changed, { blocks: blocks.with(0, paragraph(`Návrh${n}`)) });
+          const judge = "předseda senátu";
+          const metadata = {
+            judge,
+            category: `Řada ${n}`,
+            ustavniStiznost: [{ datum: { sourceValue: line } }],
+          };
+          const textFields = {
+            ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+            legalSentence: presentTextField(line),
+          };
+          const moved = {
+            ...changed,
+            oldRow: {
+              ...changed.oldRow,
+              metadata: {
+                judge: `${judge} v. r.`,
+                category: `Řada  ${n}`,
+                ustavniStiznost: [{ datum: line }],
+                legalSentence: line,
+                other: [null, ""],
+              },
+              judge: `${judge} v. r.`,
+            },
+            newDoc: { ...changed.newDoc, metadata, judge, textFields },
+          };
+          allow(moved);
+          refuse(moved, {
+            textFields: {
+              ...textFields,
+              legalSentence: presentTextField(`${line}X`),
+            },
+          });
+          refuse(moved, {
+            metadata: {
+              ...metadata,
+              ustavniStiznost: [{ datum: { sourceValue: "X" } }],
+            },
+          });
+          refuse(moved, { judge: "soudce" });
+          allow({
+            ...changed,
+            newDoc: { ...changed.newDoc, judge, sheetNumber: String(n) },
+          });
+          const joined = pair(`<p>${line}</p>`, [
+            paragraph("Návrh"),
+            paragraph(String(n), "n"),
+          ]);
+          allow({
+            ...joined,
+            newDoc: { ...joined.newDoc, blocks: [paragraph(line)] },
+          });
+        },
+      ),
+      { numRuns: 16 },
+    );
+  });
+  test("case-law-reread-template-and-gaps", () => {
+    assertProperty(
+      "case-law-reread-template-and-gaps",
+      fc.property(
+        fc.integer({ min: 1, max: 9999 }),
+        fc.constantFrom("ROZSUDEK", "USNESENÍ", "VÝROK"),
+        (n, title) => {
+          const body = `<p>${title.replaceAll(/.(?=.)/gu, "$& ")}</p><p>Návrh : ${n}</p>`;
+          const row = (v: number) =>
+            `<tr><td>Ústavní stížnost:</td><td><table><tr><td>${v}</td></tr></table></td></tr>`;
+          const note: TableBlock = {
+            ...table([[String(n)]]),
+            role: "related-proceedings",
+          };
+          const blocks = [note, heading(title), paragraph(`Návrh: ${n}`)];
+          const input = {
+            ...pair(body, blocks),
+            rawBytes: bytes(
+              encodeSourceRawEnvelope({
+                print: page(body, row(n)),
+                detail: page(body, row(n + 1)),
+              }),
+            ),
+          };
+          allow(input);
+          refuse(input, { blocks: blocks.slice(1) });
+          refuse(input, { blocks: blocks.with(2, paragraph(`Návrh:${n}`)) });
+          const plain = pair(`<p>${title}</p>`, [paragraph(title)]);
+          const promoted = {
+            ...plain,
+            newDoc: { ...plain.newDoc, blocks: [heading(title)] },
+          };
+          allow(promoted);
+          refuse(
+            {
+              ...promoted,
+              oldRow: { ...plain.oldRow, blocks: promoted.newDoc.blocks },
+            },
+            { blocks: [paragraph(title)] },
+          );
+        },
+      ),
+      { numRuns: 12 },
+    );
+  });
   test("identical blocks and metadata are unchanged, source and all row identities are fenced", () => {
     const input = pair("<p>Order</p>", [paragraph("Order")]);
     allow(input);
@@ -178,9 +316,9 @@ describe("positions in the stored original", () => {
       { language: "sk" },
       { decisionType: "rozsudek" },
       { sourceDocumentId: "DOC-2" },
-      { judge: "předseda senátu" },
+
       { caseNumberType: "reporter" },
-      { sheetNumber: "12" },
+
       { ecli: null },
     ]) {
       refuse(input, change);
@@ -209,7 +347,7 @@ describe("positions in the stored original", () => {
     for (const metadata of [
       null,
       {},
-      { appeal: { deadline: 5, terms: ["den"] } },
+      { appeal: { deadline: 6, terms: ["den"] } },
       { category: null, appeal: {} },
       ...[null, "", [], {}, [" "], [null]].map((terms) => ({
         category: null,
@@ -302,17 +440,17 @@ describe("positions in the stored original", () => {
     }
   });
 
-  test("only fully bounded equal-gap runs and same-line punctuation permit removing a gap", () => {
+  test("only attested single letters and spaces before punctuation may close up", () => {
     for (const [original, changed] of [
       ["Codes A B C apply", "Codes ABC apply"],
       ["strana A i B souhlasí", "strana AiB souhlasí"],
       ["v A", "vA"],
-      ["A B C D apply", "ABCD apply"],
+
       ["A B  C D", "ABCD"],
       ["no&#8203;tax", "notax"],
       ["ČESKÁ REPUBLIKA OSŘ", "česká republika osř"],
-      ["Amount <span>:</span>", "Amount:"],
-      ["Amount<br>:", "Amount:"],
+      ["12 :", "12:"],
+      ["12 <span>:</span>", "12:"],
       ["&amp;nbsp;", " "],
     ] as const) {
       const input = pair(`<p>${original}</p>`, [
@@ -323,10 +461,17 @@ describe("positions in the stored original", () => {
             .replaceAll(/<[^>]+>/gu, " "),
         ),
       ]);
-      refuse(input, { blocks: [paragraph(changed)] });
+      expect(
+        evaluateRereadGate({
+          ...input,
+          newDoc: { ...input.newDoc, blocks: [paragraph(changed)] },
+        }).type,
+        original,
+      ).toBe("refuse");
     }
     for (const [raw, plain] of [
       ["R O Z S U D E K", "ROZSUDEK"],
+      ["A B C D apply", "ABCD apply"],
       ["text  A B C D  here", "text ABCD here"],
       ["Order :", "Order:"],
       ["&amp;nbsp;", "&nbsp;"],
@@ -412,9 +557,12 @@ describe("positions in the stored original", () => {
     ]);
     allow(line);
     refuse(line, { blocks: [paragraph("Claim Order")] });
-    refuse(line, { blocks: [paragraph("Claim"), paragraph("Order", "next")] });
-    refuse(pair("<p>Claim</p>", [paragraph("Claim")]), {
-      blocks: [heading("Claim")],
+    allow({
+      ...line,
+      newDoc: {
+        ...line.newDoc,
+        blocks: [paragraph("Claim"), paragraph("Order", "next")],
+      },
     });
   });
   test("cell edges, row edges, and each individual body table are independently pinned", () => {

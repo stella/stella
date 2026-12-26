@@ -1,31 +1,36 @@
-import { panic } from "better-result";
-
-import type { Block, Inline } from "@stll/legal-ast/document-ast";
+import {
+  isCzechOpeningFormula,
+  normalizeCzechJudgeName,
+} from "@stll/legal-ast/czech-document-roles";
+import {
+  type Block,
+  type Inline,
+  plainTextOf,
+  type TableCell,
+} from "@stll/legal-ast/document-ast";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { extractRereadOriginal } from "@/api/lib/case-law/reread-original-extract";
-import type {
-  Furniture,
-  Mark,
-  OriginalLine,
+import type { DecisionTextFields } from "@/api/lib/case-law/decision-text";
+import {
+  extractRereadOriginal,
+  type Furniture,
+  Stream,
 } from "@/api/lib/case-law/reread-original-extract";
 import { isRecord } from "@/api/lib/type-guards";
 
-type Identity = {
+type DocumentFields = {
   readonly caseNumber: string;
   readonly caseNumberType: string;
   readonly court: string;
-  readonly courtId: string | null;
-  readonly sheetNumber: string | null;
   readonly country: string;
   readonly language: string;
+  readonly courtId: string | null;
+  readonly sheetNumber: string | null;
   readonly decisionDate: string | null;
   readonly ecli: string | null;
   readonly sourceDocumentId: string | null;
   readonly decisionType: string | null;
   readonly judge: string | null;
-};
-type DocumentFields = Identity & {
   readonly metadata: Readonly<Record<string, unknown>> | null;
   readonly blocks: readonly Block[];
 };
@@ -42,6 +47,7 @@ type RereadGateOldRow = DocumentFields & {
 };
 export type RereadGateNewDoc = DocumentFields & {
   readonly contentHash: string;
+  readonly textFields?: DecisionTextFields;
 };
 export type EvaluateRereadGateInput = {
   readonly source: string;
@@ -58,6 +64,11 @@ type Change =
   | "space_before_punctuation_removed"
   | "paragraph_marker_separated"
   | "publisher_note_table"
+  | "stored_text_repaired"
+  | "judge_signature_normalized"
+  | "metadata_spacing_normalized"
+  | "complaint_cell_structured"
+  | "caption_split"
   | "original_aligned";
 type Refusal =
   | "unsupported_original_format"
@@ -81,519 +92,309 @@ export type RereadGateDecision = {
 } & (
   | { readonly type: "allow"; readonly diffClasses: readonly Change[] }
   | { readonly type: "unchanged" }
-  | { readonly type: "refuse"; readonly reason: Refusal }
+  | {
+      readonly type: "refuse";
+      readonly reason: Refusal;
+      readonly position: number;
+    }
 );
 
-function preservesMetadata(before: unknown, after: unknown): boolean {
-  const pending: [unknown, unknown][] = [[before, after]];
-  for (const [old, next] of pending) {
-    if (old === null || old === undefined) {
-      continue;
-    }
-    if (
-      next === null ||
-      next === undefined ||
-      (typeof next === "string" && !next.trim() && Boolean(old))
-    ) {
-      return false;
-    }
-    if (Array.isArray(old)) {
-      if (!Array.isArray(next) || old.length > next.length) {
-        return false;
-      }
-      for (const [i, item] of old.entries()) {
-        pending.push([item, next[i]]);
-      }
-    } else if (isRecord(old)) {
-      if (!isRecord(next)) {
-        return false;
-      }
-      for (const [key, value] of Object.entries(old)) {
-        if (!Object.hasOwn(next, key)) {
-          return false;
-        }
-        pending.push([value, next[key]]);
-      }
-    } else if (typeof old !== typeof next) {
-      return false;
-    }
+function kept(
+  old: unknown,
+  next: unknown,
+  changes: Set<Change>,
+  key = "",
+): boolean {
+  if (old === next || old === null || old === undefined) {
+    return true;
   }
-  return true;
-}
-
-const gap = /[\s\u200b]/u;
-const letter = /\p{L}/u;
-const punctuation = /[.,;:!?]/u;
-
-// Each candidate is visited once, including runs too short to contract.
-// An inline edge can bound a run, but cannot occur inside it.
-function letterGaps({ text, edges }: OriginalLine) {
-  const allowed = new Set<number>();
-  let start = 0;
-  while (start < text.length) {
-    if (!letter.test(text.charAt(start))) {
-      start++;
-      continue;
-    }
-    let end = start + 1;
-    while (
-      text[end] === " " &&
-      letter.test(text.charAt(end + 1)) &&
-      !edges.has(end) &&
-      !edges.has(end + 1)
-    ) {
-      end += 2;
-    }
-    if (
-      end - start >= 7 &&
-      (start === 0 || edges.has(start) || text.startsWith("  ", start - 2)) &&
-      (end === text.length || edges.has(end) || text.startsWith("  ", end))
-    ) {
-      for (let i = start + 1; i < end; i += 2) {
-        allowed.add(i);
-      }
-    }
-    start = end;
+  if (Array.isArray(old)) {
+    return old.every((v, i) =>
+      kept(v, Array.isArray(next) ? next[i] : undefined, changes, key),
+    );
   }
-  return allowed;
-}
-
-type Rendered = { text: string; marks: Mark[] };
-function render(inlines: Inline[], out: Rendered, depth = 0): boolean {
-  if (depth > 64) {
+  if (isRecord(old)) {
+    return Object.entries(old).every(([k, v]) =>
+      kept(v, isRecord(next) ? next[k] : undefined, changes, key || k),
+    );
+  }
+  if (typeof old !== "string" || !old.trim()) {
+    return typeof old === "string";
+  }
+  const category = key === "category" || key === "kategorieRozhodnuti";
+  if (key === "judge" && normalizeCzechJudgeName(old) === next) {
+    changes.add("judge_signature_normalized");
+  } else if (category && old.replace(/\s+/gu, " ") === next) {
+    changes.add("metadata_spacing_normalized");
+  } else if (
+    key === "ustavniStiznost" &&
+    isRecord(next) &&
+    next["sourceValue"] === old
+  ) {
+    changes.add("complaint_cell_structured");
+  } else {
     return false;
   }
-  for (const inline of inlines) {
-    switch (inline.type) {
-      case "text":
-        if (inline.kind) {
-          return false;
-        }
-        out.text += inline.text;
-        break;
-      case "line-break":
-        out.text += "\n";
-        break;
-      case "gap":
-      case "page-anchor":
+  return true;
+}
+function render(nodes: Inline[], out: Stream, depth = 0): boolean {
+  for (const node of nodes) {
+    const start = out.text.length;
+    if (node.type === "text" && !node.kind) {
+      out.add(node.text);
+    } else if (node.type === "line-break") {
+      out.breaks.add(start);
+    } else if ("children" in node) {
+      if (depth >= 64 || !render(node.children, out, depth + 1)) {
         return false;
-      case "bold":
-      case "italic":
-      case "underline":
-      case "subscript":
-      case "superscript":
-      case "citation":
-      case "link": {
-        const start = out.text.length;
-        if (!render(inline.children, out, depth + 1)) {
-          return false;
-        }
-        const end = out.text.length;
-        if (inline.type === "superscript") {
-          out.marks.push({ kind: "call", target: "", start, end });
-        }
-        if (inline.type === "link" || inline.type === "citation") {
-          if (inline.type === "citation" && inline.target !== undefined) {
-            return false;
-          }
-          if (inline.href !== undefined) {
-            out.marks.push({ kind: "link", target: inline.href, start, end });
-          }
-        }
-        break;
       }
-      default:
-        inline satisfies never;
-        return panic("Unknown inline in reread gate");
+      if (node.type === "superscript") {
+        out.mark("call", start);
+      }
+      if (node.type === "citation" && node.target) {
+        return false;
+      }
+      if ("href" in node && node.href) {
+        out.mark("link", start, node.href);
+      }
+    } else {
+      return false;
     }
   }
   return true;
 }
-
-// Ranges use the ordinal of each non-white character. A single forward pass
-// translates all endpoints, even for nested calls and repeated link labels.
-function ranges({ text, marks }: Rendered) {
-  const offsets = new Map<number, number>();
-  for (const mark of marks) {
-    offsets.set(mark.start, 0);
-    offsets.set(mark.end, 0);
-  }
-  let ordinal = 0;
-  if (offsets.size) {
-    for (let i = 0; i <= text.length; i++) {
-      if (offsets.has(i)) {
-        offsets.set(i, ordinal);
+class DocumentStream extends Stream {
+  titles = new Set<number>();
+  formulae = new Map<number, number>();
+  failure?: Refusal;
+  failurePosition = 0;
+  constructor(blocks: readonly Block[], source: Stream, publisher: boolean) {
+    super();
+    const compact = (s: string) => s.trim().replace(/\s+/gu, " ");
+    const body = ({ plainText, inlines }: TableCell) => {
+      const rendered = render(inlines, this) && compact(plainTextOf(inlines));
+      if (rendered !== compact(plainText)) {
+        this.failure = "inline_mismatch";
       }
-      if (!gap.test(text.charAt(i))) {
-        ordinal++;
+    };
+    for (const block of blocks) {
+      const start = this.text.length;
+      this.failurePosition = this.failure ? this.failurePosition : start;
+      if (block.type === "image") {
+        this.failure = "block_kind_lost";
+        return;
       }
-    }
-  }
-  return marks.map(({ kind, target, start, end }) => ({
-    kind,
-    target,
-    start: offsets.get(start),
-    end: offsets.get(end),
-  }));
-}
-
-function compareText(
-  line: OriginalLine,
-  actual: string,
-  changes: Set<Change>,
-): Refusal | null {
-  const { text, edges } = line;
-  let allowed: Set<number> | undefined;
-  let i = 0;
-  let j = 0;
-  while (true) {
-    const before = i;
-    const other = j;
-    let breaks = 0;
-    while (gap.test(text.charAt(i))) {
-      if (text[i] === "\n") {
-        breaks++;
+      if (block.role === "decision-title") {
+        this.titles.add(start);
       }
-      i++;
-    }
-    while (gap.test(actual.charAt(j))) {
-      if (actual[j] === "\n") {
-        breaks--;
-      }
-      j++;
-    }
-    if (text[i] !== actual[j]) {
-      return "original_text_mismatch";
-    }
-    if (breaks !== 0) {
-      return "paragraph_flattened";
-    }
-    if (i === text.length) {
-      return null;
-    }
-    if (before !== 0 && (before === i) !== (other === j)) {
-      if (i === before || j !== other) {
-        return "original_word_boundary_mismatch";
-      }
-      if (
-        punctuation.test(text.charAt(i)) &&
-        !edges.has(before) &&
-        !edges.has(i) &&
-        text.slice(before, i).trim() === "" &&
-        !text.slice(before, i).includes("\u200b")
-      ) {
-        for (let k = before + 1; k < i; k++) {
-          if (edges.has(k)) {
-            return "original_word_boundary_mismatch";
+      this.edges.add(start);
+      if (block.type === "table") {
+        const lines = [];
+        const note = block.role === "related-proceedings";
+        for (const row of block.rows) {
+          const rowStart = this.text.length;
+          for (const cell of row) {
+            const offset = this.text.length;
+            body(cell);
+            this.mark("cell", offset);
+            this.edges.add(offset);
+          }
+          this.mark("tr", rowStart);
+          lines.push(row.map((c) => c.plainText).join("\t"));
+        }
+        this.mark("table", start);
+        if (
+          lines.join("\n") !== block.plainText ||
+          note !== (publisher && !start)
+        ) {
+          this.failure = "table_mismatch";
+        }
+      } else {
+        if (block.type === "paragraph" && block.number !== undefined) {
+          const n = block.number;
+          const marker = [`[${n}]`, `(${n})`, `${n}.`, `${n})`].find((m) =>
+            source.text.startsWith(m, start),
+          );
+          if (!marker) {
+            this.failure = "paragraph_number_mismatch";
+          } else {
+            this.add(marker);
+            this.markerEnds.add(this.text.length);
           }
         }
-        changes.add("space_before_punctuation_removed");
-      } else {
-        allowed ??= letterGaps(line);
-        if (!allowed.has(before)) {
-          return "original_word_boundary_mismatch";
+        body(block);
+        if (block.type === "heading") {
+          this.headings.set(start, this.text.length);
         }
-        changes.add("letter_spacing_normalized");
+        const opening = block.role === "opening-formula";
+        if (opening && isCzechOpeningFormula(block.plainText)) {
+          this.formulae.set(start, this.text.length);
+        }
+        if (block.type === "paragraph" && block.note) {
+          this.mark("note", start, block.note.noteId);
+          if (!block.plainText.startsWith(block.note.label)) {
+            this.failure = "footnote_mismatch";
+          }
+        }
       }
-    }
-    i++;
-    j++;
-  }
-}
-
-type TextCheck = {
-  line: OriginalLine;
-  current: { plainText: string; inlines: Inline[] };
-  prior: { plainText: string; inlines: Inline[] } | undefined;
-  changes: Set<Change>;
-  number?: number | undefined;
-};
-function checkLine({
-  line,
-  current,
-  prior,
-  changes,
-  number,
-}: TextCheck): Refusal | null {
-  let prefix = "";
-  if (number !== undefined) {
-    const marker = /^\s*(?:\[(\d+)\]|\((\d+)\)|(\d+)[.)])[ \t\u00a0]+/u.exec(
-      line.text,
-    );
-    if (
-      !marker ||
-      (marker[1] ?? marker[2] ?? marker[3]) !== String(number) ||
-      !current.plainText.trim()
-    ) {
-      return "paragraph_number_mismatch";
-    }
-    prefix = marker[0];
-    changes.add("paragraph_marker_separated");
-  }
-  const rendered: Rendered = { text: prefix, marks: [] };
-  if (!render(current.inlines, rendered)) {
-    return "inline_mismatch";
-  }
-  const mismatch =
-    compareText(line, rendered.text, changes) ??
-    compareText(line, prefix + current.plainText, changes);
-  if (mismatch) {
-    return mismatch;
-  }
-  const positions = ranges(rendered);
-  if (!Bun.deepEquals(positions, ranges(line))) {
-    return "inline_mismatch";
-  }
-  if (prior) {
-    const stored: Rendered = {
-      text: "number" in prior && prior.number !== undefined ? prefix : "",
-      marks: [],
-    };
-    if (!render(prior.inlines, stored)) {
-      return "inline_mismatch";
-    }
-    if (
-      stored.marks.length &&
-      (!Bun.deepEquals(ranges(stored), positions) ||
-        compareText(line, stored.text, changes))
-    ) {
-      return "inline_mismatch";
-    }
-  }
-  return null;
-}
-
-type OriginalPage = NonNullable<
-  ReturnType<typeof extractRereadOriginal>
->[number];
-type PageCheck = {
-  page: OriginalPage;
-  before: readonly Block[];
-  after: readonly Block[];
-  changes: Set<Change>;
-};
-type BlockCheck = {
-  current: Exclude<Block, { type: "image" }>;
-  prior: Exclude<Block, { type: "image" }>;
-  changes: Set<Change>;
-};
-type OriginalBlock = OriginalPage["blocks"][number];
-function checkTable(
-  { current, prior, changes }: BlockCheck,
-  original: Extract<OriginalBlock, { kind: "table" }>,
-): Refusal | null {
-  if (
-    current.type !== "table" ||
-    current.role !== (original.publisher ? "related-proceedings" : undefined) ||
-    current.note ||
-    current.rows.length !== original.rows.length
-  ) {
-    return "table_mismatch";
-  }
-  if (original.publisher) {
-    changes.add("publisher_note_table");
-  }
-  if (
-    prior.type === "table" &&
-    (prior.note || prior.rows.length !== current.rows.length)
-  ) {
-    return "table_mismatch";
-  }
-  if (
-    prior.type !== "table" &&
-    (prior.type === "heading" ||
-      prior.note ||
-      prior.number !== undefined ||
-      prior.inlines.some((i) => i.type !== "text"))
-  ) {
-    return "block_kind_lost";
-  }
-  return compareRows({
-    current,
-    prior: prior.type === "table" ? prior : undefined,
-    changes,
-    original,
-  });
-}
-type RowCheck = {
-  current: Extract<Block, { type: "table" }>;
-  prior: Extract<Block, { type: "table" }> | undefined;
-  changes: Set<Change>;
-  original: Extract<OriginalBlock, { kind: "table" }>;
-};
-function compareRows({
-  current,
-  prior,
-  changes,
-  original,
-}: RowCheck): Refusal | null {
-  for (const [r, row] of original.rows.entries()) {
-    const cells = current.rows[r];
-    const oldCells = prior?.rows[r];
-    if (
-      !cells ||
-      cells.length !== row.length ||
-      (prior && oldCells?.length !== row.length)
-    ) {
-      return "table_mismatch";
-    }
-    for (const [c, source] of row.entries()) {
-      const cell = cells[c];
-      if (
-        !cell ||
-        source.header !== (cell.header ?? false) ||
-        source.colSpan !== String(cell.colSpan ?? 1) ||
-        source.rowSpan !== String(cell.rowSpan ?? 1)
-      ) {
-        return "table_mismatch";
-      }
-      const mismatch = checkLine({
-        line: source.line,
-        current: cell,
-        prior: oldCells?.[c],
-        changes,
-      });
-      if (mismatch) {
-        return mismatch;
+      if (start === this.text.length) {
+        this.failure ??= "block_kind_lost";
       }
     }
   }
-  if (
-    current.plainText !==
-    current.rows
-      .map((row) => row.map((cell) => cell.plainText).join("\t"))
-      .join("\n")
-  ) {
-    return "table_mismatch";
-  }
-  return null;
 }
-function checkParagraph(
-  { current, prior, changes }: BlockCheck,
-  original: Extract<OriginalBlock, { kind: "text" }>,
-): Refusal | null {
-  if (current.type === "table" || prior.type === "table") {
-    return "block_kind_lost";
-  }
-  if (
-    prior.type === "heading" &&
-    (current.type !== "heading" || prior.level !== current.level)
-  ) {
-    return "heading_lost";
-  }
-  if (
-    current.type === "heading" &&
-    prior.type !== "heading" &&
-    !original.heading
-  ) {
-    return "block_kind_lost";
-  }
-  if (original.heading && current.type !== "heading") {
-    return "heading_lost";
-  }
-  const oldNote = prior.type === "paragraph" ? prior.note : undefined;
-  const note = current.type === "paragraph" ? current.note : undefined;
-  if (
-    (oldNote && !Bun.deepEquals(oldNote, note)) ||
-    (original.note !== undefined && !note) ||
-    (note &&
-      !oldNote &&
-      (original.note === undefined ||
-        note.noteId !== original.note ||
-        !original.line.text.trimStart().startsWith(note.label)))
-  ) {
-    return "footnote_mismatch";
-  }
-  const number = current.type === "paragraph" ? current.number : undefined;
-  if (
-    prior.type === "paragraph" &&
-    prior.number !== undefined &&
-    prior.number !== number
-  ) {
-    return "paragraph_number_mismatch";
-  }
-  if (current.role !== prior.role && current.type === prior.type) {
-    return "block_kind_lost";
-  }
-  return checkLine({ line: original.line, current, prior, changes, number });
-}
-function checkPage({
-  page,
-  before,
-  after,
-  changes,
-}: PageCheck): Refusal | null {
-  if (page.blocks.length !== after.length || before.length !== after.length) {
-    return "paragraph_flattened";
-  }
-  for (const [index, original] of page.blocks.entries()) {
-    const current = after[index];
-    const prior = before[index];
-    if (
-      !current ||
-      !prior ||
-      current.type === "image" ||
-      prior.type === "image"
-    ) {
-      return "block_kind_lost";
-    }
-    const check = { current, prior, changes };
-    const mismatch =
-      original.kind === "table"
-        ? checkTable(check, original)
-        : checkParagraph(check, original);
-    if (mismatch) {
-      return mismatch;
-    }
-  }
-  return null;
-}
-
-function sameIdentity(
-  oldRow: RereadGateOldRow,
-  {
-    blocks: _blocks,
-    metadata: _metadata,
-    contentHash: _hash,
-    ...identity
-  }: RereadGateNewDoc,
+function compare(
+  page: Stream,
+  prior: DocumentStream,
+  doc: DocumentStream,
+  changes: Set<Change>,
 ) {
-  const {
-    id: _id,
-    sourceRawS3Key: _raw,
-    textS3Key: _text,
-    normalizedS3Key: _sections,
-    astS3Key: _ast,
-    redactedAt: _redacted,
-    withdrawnAt: _withdrawn,
-    retiredAt: _retired,
-    blocks: _oldBlocks,
-    metadata: _oldMetadata,
-    contentHash: _oldHash,
-    ...stored
-  } = oldRow;
-  return Bun.deepEquals(stored, identity);
+  const fail = (reason: Refusal, position: number) => ({ reason, position });
+  if (doc.failure) {
+    return fail(doc.failure, doc.failurePosition);
+  }
+  const { text } = page;
+  function common(other: string) {
+    let i = 0;
+    while (i < text.length && text[i] === other[i]) {
+      i++;
+    }
+    return i;
+  }
+  if (text !== doc.text) {
+    return fail("original_text_mismatch", common(doc.text));
+  }
+  const edges = page.edges.union(page.breaks);
+  const boundaries = doc.edges.union(doc.breaks);
+  for (const i of boundaries) {
+    if (i && !edges.has(i)) {
+      return fail("paragraph_flattened", i);
+    }
+  }
+  function spacing() {
+    const visible = (i: number) =>
+      i > 0 && i < text.length && !doc.markerEnds.has(i);
+    for (const i of doc.spaces.difference(page.spaces)) {
+      if (visible(i) && !edges.has(i)) {
+        return fail("original_word_boundary_mismatch", i);
+      }
+    }
+    const letter = (i: number) => /\p{L}/u.test(text.charAt(i));
+    const gap = (i: number) => page.spaces.has(i) || edges.has(i);
+    const isolated = (i: number) =>
+      letter(i) && (gap(i) || !letter(i - 1)) && (gap(i + 1) || !letter(i + 1));
+    for (const i of page.spaces.difference(doc.spaces)) {
+      if (!visible(i) || boundaries.has(i)) {
+        continue;
+      }
+      if (/[^\p{N}][.,;:!?]/u.test(text.slice(i - 1, i + 1))) {
+        changes.add("space_before_punctuation_removed");
+      } else if (page.letterGaps.has(i) && isolated(i - 1) && isolated(i)) {
+        changes.add("letter_spacing_normalized");
+      } else {
+        return fail("original_word_boundary_mismatch", i);
+      }
+    }
+    if (doc.markerEnds.size) {
+      changes.add("paragraph_marker_separated");
+    }
+    return null;
+  }
+  return spacing() ?? structure();
+  function structure() {
+    for (const [i, end] of page.headings) {
+      if (doc.headings.get(i) !== end) {
+        return fail("heading_lost", i);
+      }
+    }
+    const delta = text.length - prior.text.length;
+    let suffix = prior.text.length;
+    const prefix = prior.text === text ? text.length + 1 : common(prior.text);
+    if (prior.text !== text) {
+      changes.add("stored_text_repaired");
+
+      while (
+        suffix > prefix &&
+        prior.text[suffix - 1] === text[suffix + delta - 1]
+      ) {
+        suffix--;
+      }
+    }
+    function align(i: number) {
+      if (i < prefix) {
+        return i;
+      }
+      return i > suffix ? i + delta : undefined;
+    }
+    const links = new Set(doc.marks.map((m) => JSON.stringify(m)));
+    for (const [kind, a, b, target] of prior.marks) {
+      links.add(JSON.stringify([kind, align(a), align(b), target]));
+    }
+    const required = page.marks.filter(
+      (m) => m[0] !== "link" || links.has(JSON.stringify(m)),
+    );
+    for (const [index, m] of required.entries()) {
+      if (!Bun.deepEquals(m, doc.marks[index])) {
+        return fail("inline_mismatch", m[1]);
+      }
+    }
+    const extra = doc.marks.at(required.length);
+    if (extra) {
+      return fail("inline_mismatch", extra[1]);
+    }
+    for (const old of [...prior.edges, ...prior.breaks]) {
+      const i = align(old);
+      if (i === undefined || !i || !edges.has(i) || doc.edges.has(i)) {
+        continue;
+      }
+      if (prior.edges.has(old) || !doc.breaks.has(i)) {
+        return fail("paragraph_flattened", i);
+      }
+    }
+    return headings();
+    function headings() {
+      for (const [old, last] of prior.headings) {
+        const i = old === prefix && prefix > 0 ? old : align(old);
+        const end = last === suffix ? last + delta : align(last);
+        if (i === undefined || end === undefined) {
+          continue;
+        }
+        let cursor = i;
+        let split = false;
+        let title = false;
+        while (cursor < end) {
+          const next = doc.headings.get(cursor) ?? doc.formulae.get(cursor);
+          if (next === undefined || next > end) {
+            return fail("heading_lost", cursor);
+          }
+          split ||= doc.formulae.has(cursor);
+          title ||= doc.titles.has(cursor);
+          cursor = next;
+        }
+        if (split) {
+          if (!title && !doc.titles.has(end)) {
+            return fail("heading_lost", i);
+          }
+          changes.add("caption_split");
+        }
+      }
+      return null;
+    }
+  }
 }
 export function evaluateRereadGate({
-  source,
-  rawKey,
   rawBytes,
-  oldRow,
-  newDoc,
+  ...input
 }: EvaluateRereadGateInput): RereadGateDecision {
-  const preconditions = {
-    source,
-    rawKey,
-    oldRow,
-    newDoc,
-    rawHash: sha256Hex(rawBytes),
-  };
+  const { source, oldRow, newDoc, rawKey } = input;
+  const preconditions = { ...input, rawHash: sha256Hex(rawBytes) };
   const furniture: Furniture[] = [];
-  const refuse = (reason: Refusal): RereadGateDecision => ({
+  const evidence = { preconditions, furniture };
+  const refuse = (reason: Refusal, position = 0): RereadGateDecision => ({
     type: "refuse",
     reason,
-    preconditions,
-    furniture,
+    position,
+    ...evidence,
   });
   if (source !== "cz-ns") {
     return refuse("unsupported_original_format");
@@ -601,54 +402,58 @@ export function evaluateRereadGate({
   if (oldRow.redactedAt || oldRow.withdrawnAt || oldRow.retiredAt) {
     return refuse("decision_not_live");
   }
-  if (
-    !rawKey ||
-    oldRow.sourceRawS3Key !== rawKey ||
-    !oldRow.textS3Key ||
-    !oldRow.normalizedS3Key ||
-    !oldRow.astS3Key
-  ) {
+  const { textS3Key, normalizedS3Key, astS3Key } = oldRow;
+  const keys = [rawKey, textS3Key, normalizedS3Key, astS3Key];
+  if (oldRow.sourceRawS3Key !== rawKey || !keys.every(Boolean)) {
     return refuse("missing_old_corpus_keys");
   }
-  if (!sameIdentity(oldRow, newDoc)) {
-    return refuse("identity_changed");
+
+  const { metadata, blocks, contentHash: _, textFields, ...identity } = newDoc;
+  const changes = new Set<Change>();
+  let identical = true;
+  for (const [key, value] of Object.entries(identity)) {
+    const stored: unknown = Object.getOwnPropertyDescriptor(oldRow, key)?.value;
+    if (stored === value) {
+      continue;
+    }
+    const canFill = ["judge", "decisionType", "sheetNumber"].includes(key);
+    if (!canFill || !kept(stored, value, changes, key)) {
+      return refuse("identity_changed");
+    }
+    identical = false;
   }
-  if (!preservesMetadata(oldRow.metadata, newDoc.metadata)) {
+  const fields = Object.entries(textFields ?? {}).flatMap(([k, v]) =>
+    v.type === "present" ? [[k, v.text] as const] : [],
+  );
+  const projected = { ...Object.fromEntries(fields), ...metadata };
+  if (!kept(oldRow.metadata, projected, changes)) {
     return refuse("metadata_key_lost");
   }
   const pages = extractRereadOriginal(rawBytes);
   if (!pages) {
     return refuse("unknown_page_furniture");
   }
-  const changes = new Set<Change>();
-  for (const [part, page] of pages.entries()) {
-    for (const entry of page.furniture) {
-      furniture.push({
-        place: `${part}/${entry.place}`,
-        characters: entry.characters,
-      });
+
+  for (const [part, { page, publisher, furniture: items }] of pages.entries()) {
+    for (const item of items) {
+      furniture.push(item);
     }
-    const mismatch = checkPage({
-      page,
-      before: oldRow.blocks,
-      after: newDoc.blocks,
-      changes,
-    });
+    if (publisher) {
+      changes.add("publisher_note_table");
+    }
+    // The print note is part of the AST. The detail template has its own independent note.
+    const skip = part > 0 && pages.at(0)?.publisher === true;
+    const read = (list: readonly Block[]) =>
+      new DocumentStream(skip ? list.slice(1) : list, page, !part && publisher);
+    const mismatch = compare(page, read(oldRow.blocks), read(blocks), changes);
     if (mismatch) {
-      return refuse(mismatch);
+      return refuse(mismatch.reason, mismatch.position);
     }
   }
-  if (
-    Bun.deepEquals(oldRow.blocks, newDoc.blocks) &&
-    Bun.deepEquals(oldRow.metadata, newDoc.metadata)
-  ) {
-    return { type: "unchanged", preconditions, furniture };
+  const prior = [oldRow.blocks, oldRow.metadata];
+  if (identical && Bun.deepEquals(prior, [blocks, metadata])) {
+    return { type: "unchanged", ...evidence };
   }
   changes.add("original_aligned");
-  return {
-    type: "allow",
-    preconditions,
-    furniture,
-    diffClasses: [...changes],
-  };
+  return { type: "allow", ...evidence, diffClasses: [...changes] };
 }

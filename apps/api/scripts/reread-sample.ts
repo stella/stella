@@ -11,7 +11,6 @@ import {
   type Inline,
   type ParagraphBlock,
   parseDocumentAst,
-  type TableBlock,
 } from "@stll/legal-ast/document-ast";
 
 import { czNsAdapter } from "../src/handlers/case-law/ingestion/adapters/cz-ns";
@@ -24,7 +23,6 @@ import {
   evaluateRereadGate,
   type EvaluateRereadGateInput,
 } from "../src/lib/case-law/reread-gate";
-import { extractRereadOriginal } from "../src/lib/case-law/reread-original-extract";
 import { zstdDecompressToString } from "../src/lib/compression";
 
 const replay =
@@ -108,13 +106,18 @@ const kinds = [
   "renumber",
   "exposeHidden",
   "loseLink",
+  "loseNote",
+  "first",
+  "last",
 ] as const;
 type Kind = (typeof kinds)[number];
 type Mutation = { kind: Kind; blocks: Block[]; rawBytes?: Uint8Array };
 function* damage(input: EvaluateRereadGateInput): Generator<Mutation> {
   const blocks = [...input.newDoc.blocks];
   const choices = blocks.flatMap((b, i) =>
-    b.type === "paragraph" && /\p{L} \p{L}/u.test(b.plainText)
+    b.type === "paragraph" &&
+    /\p{L} \p{L}/u.test(b.plainText) &&
+    /\p{L}\p{L}/u.test(b.plainText)
       ? [{ b, i }]
       : [],
   );
@@ -126,7 +129,7 @@ function* damage(input: EvaluateRereadGateInput): Generator<Mutation> {
   const value = b.plainText;
   const change = (s: string) =>
     blocks.with(i, { ...b, plainText: s, inlines: [text(s)] });
-  const split = value.search(/ (?=\p{L})/u);
+  const split = value.search(/\p{L}(?=\p{L})/u) + 1;
   const target = pick([...value.matchAll(/[A-Za-z]/gu)]);
   if (!target) {
     panic("Missing cased letter");
@@ -150,7 +153,7 @@ function* damage(input: EvaluateRereadGateInput): Generator<Mutation> {
       i,
       1,
       p(value.slice(0, split), b.id),
-      p(value.slice(split + 1), "split"),
+      p(value.slice(split), "split"),
     ),
   };
   const pair = pick(
@@ -255,6 +258,24 @@ function* damage(input: EvaluateRereadGateInput): Generator<Mutation> {
     };
     break;
   }
+  yield* cutEnds(blocks);
+  for (const [index, block] of blocks.entries()) {
+    if (
+      (block.type === "paragraph" && block.note) ||
+      (block.type === "table" && block.role === "related-proceedings")
+    ) {
+      yield {
+        kind: "loseNote",
+        blocks: blocks.with(
+          index,
+          block.type === "paragraph"
+            ? { ...block, note: undefined }
+            : { ...block, role: undefined },
+        ),
+      };
+      break;
+    }
+  }
   const raw = new TextDecoder().decode(input.rawBytes);
   const hidden = raw.replace(/<body\b[^<>]*>/giu, "$&<span hidden>VOID</span>");
   if (raw === hidden) {
@@ -267,90 +288,81 @@ function* damage(input: EvaluateRereadGateInput): Generator<Mutation> {
   };
 }
 
-// Independent positive controls keep each mutation observable even if the
-// archived page shape itself cannot be admitted or lacks a table or link.
-function control(input: EvaluateRereadGateInput): EvaluateRereadGateInput {
-  const tokens = input.oldRow.blocks.flatMap((block) =>
-    block.type === "paragraph"
-      ? (block.plainText.match(/\p{L}{4,}/gu) ?? [])
-      : [],
-  );
-  const word = pick(tokens) ?? panic("No witness word");
-  const cell = (plainText: string) => ({
-    plainText,
-    inlines: [text(plainText)],
-  });
-  const table: TableBlock = {
-    id: "t",
-    anchorId: "t",
-    type: "table",
-    rows: [[cell("A"), cell("B")]],
-    plainText: "A\tB",
-  };
-  const blocks: Block[] = [
-    {
-      type: "heading",
-      id: "h",
-      anchorId: "h",
-      level: 2,
-      plainText: word,
-      inlines: [text(word)],
-    },
-    { ...p(`Order ${word}`, "p"), number: 1 },
-    p("Claim paid", "q"),
-    {
-      ...p("Act", "link"),
-      inlines: [{ type: "link", href: "#a", children: [text("Act")] }],
-    },
-    table,
-  ];
-  const raw = `<body><table id="box-table-a"><tr><td>Soud:</td><td>Nejvyšší soud</td></tr></table><h2>${word}</h2><p>1. Order ${word}</p><p>Claim paid</p><p><a href="#a">Act</a></p><table><tr><td>A</td><td>B</td></tr></table></body>`;
-  return {
-    ...input,
-    rawBytes: new TextEncoder().encode(raw),
-    oldRow: { ...input.oldRow, blocks },
-    newDoc: { ...input.newDoc, blocks },
-  };
-}
-function counters() {
-  return new Map(
-    kinds.map((kind) => [kind, { total: 0, refused: 0, cleanBaseline: 0 }]),
-  );
-}
-const samples = counters();
-const controls = counters();
-function check(
-  input: EvaluateRereadGateInput,
-  counts: ReturnType<typeof counters>,
-) {
-  const evaluated = evaluateRereadGate(input);
-  const valid = evaluated.type !== "refuse";
-  if (counts === samples) {
-    const reason =
-      evaluated.type === "refuse" ? evaluated.reason : evaluated.type;
-    baseline.set(reason, (baseline.get(reason) ?? 0) + 1);
-    if (extractRereadOriginal(input.rawBytes)) {
-      extracted++;
+function* cutEnds(blocks: Block[]): Generator<Mutation> {
+  for (const kind of ["first", "last"] as const) {
+    const index = kind === "first" ? 0 : blocks.length - 1;
+    const block = blocks.at(index);
+    if (!block || block.type === "image") {
+      panic("Missing text at document end");
+    }
+    const cut = (s: string) => (kind === "first" ? s.slice(1) : s.slice(0, -1));
+    if (block.type === "table") {
+      const r = kind === "first" ? 0 : block.rows.length - 1;
+      const row = block.rows.at(r) ?? panic("empty row");
+      const c = kind === "first" ? 0 : row.length - 1;
+      const cell = row.at(c) ?? panic("no cell");
+      const plainText = cut(cell.plainText);
+      yield {
+        kind,
+        blocks: blocks.with(index, {
+          ...block,
+          plainText: cut(block.plainText),
+          rows: block.rows.with(
+            r,
+            row.with(c, { ...cell, plainText, inlines: [text(plainText)] }),
+          ),
+        }),
+      };
+    } else {
+      yield {
+        kind,
+        blocks: blocks.with(index, {
+          ...block,
+          plainText: cut(block.plainText),
+          inlines: [text(cut(block.plainText))],
+        }),
+      };
     }
   }
-  if (!valid && counts === controls) {
-    panic("Positive control refused");
-  }
+}
+const samples = new Map(kinds.map((kind) => [kind, { total: 0, refused: 0 }]));
+function check(input: EvaluateRereadGateInput) {
   for (const { kind, blocks, rawBytes } of damage(input)) {
     if (Bun.deepEquals(blocks, input.newDoc.blocks)) {
       panic("Mutation left blocks unchanged");
     }
-    const count = counts.get(kind) ?? panic("Unknown mutation");
-    count.total++;
+    const count = samples.get(kind) ?? panic("Unknown mutation");
     const changed = { ...input, rawBytes: rawBytes ?? input.rawBytes };
-    if (valid && (!rawBytes || evaluateRereadGate(changed).type !== "refuse")) {
-      count.cleanBaseline++;
+    if (rawBytes && evaluateRereadGate(changed).type === "refuse") {
+      panic("Hidden-text control refused");
     }
+    count.total++;
     if (
       evaluateRereadGate({ ...changed, newDoc: { ...input.newDoc, blocks } })
         .type === "refuse"
     ) {
       count.refused++;
+    } else {
+      // A gain in this reading may have no witness in the archive. Keep
+      // the original failure and test whether a subsequent reread protects it.
+      const current = {
+        ...changed,
+        oldRow: { ...changed.oldRow, blocks: input.newDoc.blocks },
+      };
+      const intact = evaluateRereadGate(current);
+      const again = evaluateRereadGate({
+        ...current,
+        newDoc: { ...current.newDoc, blocks },
+      });
+      const evidence = [
+        input.oldRow.caseNumber,
+        kind,
+        "escaped",
+        intact.type,
+        again.type,
+        again.type === "refuse" ? again.position : null,
+      ];
+      process.stdout.write(`${JSON.stringify(evidence)}\n`);
     }
   }
 }
@@ -362,9 +374,9 @@ function judge(metadata: Record<string, unknown> | null) {
   return value;
 }
 const outcomes = new Map<string, number>();
-const baseline = new Map<string, number>();
+const classes = new Map<string, number>();
 const missing = new Map<string, number>();
-let extracted = 0;
+
 const files = readdirSync(path.join(directory, "raw"))
   .filter((name) => name.endsWith(".html"))
   .toSorted();
@@ -420,8 +432,7 @@ for (const file of files) {
     },
     newDoc: { ...identity, blocks: ast.blocks, contentHash: "stored" },
   } satisfies EvaluateRereadGateInput;
-  check(input, samples);
-  check(control(input), controls);
+
   const outcome = await replay({
     ...identity,
     raw: rawBytes,
@@ -457,11 +468,12 @@ for (const file of files) {
       missing.set(key, (missing.get(key) ?? 0) + 1);
     }
   }
-  const gate = evaluateRereadGate({
+  const proposed = {
     ...input,
     newDoc: {
       ...identity,
       contentHash: "candidate",
+      textFields: doc.textFields,
       blocks: doc.documentAst.blocks,
       metadata,
       judge: judge(metadata),
@@ -476,7 +488,20 @@ for (const file of files) {
       caseNumberType: docketColumns.caseNumberType,
       sheetNumber: doc.sheetNumber ?? null,
     },
-  });
+  };
+  const gate = evaluateRereadGate(proposed);
+  if (gate.type === "refuse") {
+    process.stdout.write(
+      `${JSON.stringify([row.case_number, gate.reason, gate.position])}\n`,
+    );
+  } else {
+    if (gate.type === "allow") {
+      for (const name of gate.diffClasses) {
+        classes.set(name, (classes.get(name) ?? 0) + 1);
+      }
+    }
+    check(proposed);
+  }
   const key = gate.type === "refuse" ? gate.reason : gate.type;
   outcomes.set(key, (outcomes.get(key) ?? 0) + 1);
 }
@@ -485,18 +510,15 @@ process.stdout.write(
     seed,
     pages: files.length,
     samples: Object.fromEntries(samples),
-    controls: Object.fromEntries(controls),
-    extracted,
-    baseline: Object.fromEntries(baseline),
+
+    classes: Object.fromEntries(classes),
     missing: Object.fromEntries(missing),
     reader: Object.fromEntries(outcomes),
   })}\n`,
 );
 if (
-  [...samples.values(), ...controls.values()].some(
-    (entry) => entry.total !== entry.refused,
-  ) ||
-  [...controls.values()].some((entry) => entry.cleanBaseline !== files.length)
+  !samples.get("delete")?.total ||
+  [...samples.values()].some((entry) => entry.total !== entry.refused)
 ) {
   panic("Mutation coverage incomplete");
 }

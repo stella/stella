@@ -149,6 +149,8 @@ const matchesWrittenPayload = (
   const { docketColumns } = plan;
   return (
     matchesCorpus(plan, set, newDoc) &&
+    (!newDoc.textFields ||
+      isDeepStrictEqual(result.textFields, newDoc.textFields)) &&
     docketColumns.caseNumber === newDoc.caseNumber &&
     docketColumns.caseNumberType === newDoc.caseNumberType &&
     result.court === newDoc.court &&
