@@ -230,6 +230,7 @@
         "retrying": "The model is not responding. The coding agent on your computer is trying again.",
         "retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number}).",
         "signInEnding": "The coding agent on your computer will need you to sign in again between {from} and {until}. Sign in through stella desktop before then.",
+        "silent": "The coding agent on your computer has not sent anything for a while. It may still be working.",
         "skillsUnavailable": "Your skills could not be loaded for this message, so the agent worked without them."
       },
       "output": {
@@ -1413,9 +1414,9 @@
     "markedDone": "Task completed",
     "matterTitle": "Matter",
     "mattersFailed": "Your matters could not be loaded.",
-    "membersFailed": "The matter's members could not be loaded.",
     "name": "Task name",
     "newTask": "New task",
+    "noAccess": "No access",
     "nobody": "Unassigned",
     "openMatter": "Open matter",
     "pickDescription": "Choose a task from the list to see it here.",

@@ -1293,9 +1293,11 @@ const LiveTurnView = ({
           <EarlierVersionComments afterMessageId={turn.question.id} />
         </>
       )}
-      {/* A run that retries before it writes anything still says so. */}
+      {/* A run that retries or goes silent before it writes anything still
+          says so. */}
       {answer.blocks.length === 0 &&
-      answer.localRunNotices === undefined ? null : (
+      answer.localRunNotices === undefined &&
+      answer.localRunSilent === undefined ? null : (
         <ChatMessage entry={answer} live={status === "streaming"} />
       )}
       {status === "streaming" ? (

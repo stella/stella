@@ -217,7 +217,6 @@ const removeEntries = createSafeHandler(
               invoiceId: null,
               invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,
               status: BILLING_STATUS.APPROVED,
-              updatedAt: now,
             })
             .where(
               and(
@@ -237,7 +236,6 @@ const removeEntries = createSafeHandler(
             .set({
               invoiceId: null,
               status: BILLING_STATUS.APPROVED,
-              updatedAt: now,
             })
             .where(
               and(

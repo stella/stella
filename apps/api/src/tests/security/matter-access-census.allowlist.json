@@ -53,17 +53,6 @@
       "resolveValidateAuth.orgSettings#rootDb": 1
     }
   },
-  "apps/api/src/lib/delete-account.ts::owner-connection-workspace-set": {
-    "reason": "Account deletion reassigns work among the remaining members of the departing user's matters; a system operation, not a reader's allowlist.",
-    "sites": {
-      "checkUserOrganizationOwnership.try.orgIdsWithOtherOwners#rootDb": 1,
-      "checkUserOrganizationOwnership.try.ownedOrgs#rootDb": 1,
-      "enqueueStorageCleanupOrLog#rootDb": 1,
-      "getPendingTasksAndMembers.try.otherMembers": 1,
-      "getPendingTasksAndMembers.try.otherMembers#rootDb": 1,
-      "getPendingTasksAndMembers.try.userAssignments#rootDb": 1
-    }
-  },
   "apps/api/src/lib/search/index-entity.ts::owner-connection-workspace-set": {
     "reason": "The local helper receives the matter column to build an index version token in the projection; it filters nothing by a matter set.",
     "sites": {

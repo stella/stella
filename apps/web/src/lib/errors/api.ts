@@ -315,6 +315,34 @@ export function unwrapApiResponse<T>(response: ApiResponse<T>): T {
   return response.data;
 }
 
+/** The record changed since the person read it, and nothing was written. */
+export const isVersionConflict = (error: unknown): error is APIError =>
+  APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
+
+/**
+ * An edit refused because its record is no longer as it was read: it has
+ * another version, or left the place it was read from.
+ */
+export const isRecordChanged = (error: unknown): error is APIError =>
+  isVersionConflict(error) || (APIError.is(error) && error.status === 404);
+
+/**
+ * Runs a write decided on what a dialog showed. A record that changed since
+ * ends the question without the write; every other failure is thrown on.
+ */
+export const writtenUnlessChanged = async (
+  run: () => Promise<unknown>,
+): Promise<"written" | "changed"> =>
+  await run().then(
+    () => "written" as const,
+    (error: unknown) => {
+      if (isVersionConflict(error)) {
+        return "changed" as const;
+      }
+      throw error;
+    },
+  );
+
 /**
  * Runs a delete. An answer that the item itself is gone is the outcome the
  * person asked for: someone else, or an earlier attempt whose reply was lost,

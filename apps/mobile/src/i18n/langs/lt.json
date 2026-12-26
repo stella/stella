@@ -230,6 +230,7 @@
         "retrying": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą.",
         "retryingAttempt": "Modelis neatsako. Programavimo agentas jūsų kompiuteryje bando dar kartą (bandymas {attempt, number} iš {maxAttempts, number}).",
         "signInEnding": "Programavimo agentas jūsų kompiuteryje paprašys prisijungti iš naujo laikotarpiu nuo {from} iki {until}. Prisijunkite per stella desktop iki to laiko.",
+        "silent": "Programavimo agentas jūsų kompiuteryje jau kurį laiką nieko neatsiuntė. Galbūt jis vis dar dirba.",
         "skillsUnavailable": "Šiai žinutei nepavyko įkelti jūsų įgūdžių, todėl agentas dirbo be jų."
       },
       "output": {
@@ -1413,9 +1414,9 @@
     "markedDone": "Užduotis atlikta",
     "matterTitle": "Byla",
     "mattersFailed": "Nepavyko įkelti jūsų bylų.",
-    "membersFailed": "Nepavyko įkelti bylos narių.",
     "name": "Užduoties pavadinimas",
     "newTask": "Nauja užduotis",
+    "noAccess": "Neturi prieigos",
     "nobody": "Nepriskirta",
     "openMatter": "Atidaryti bylą",
     "pickDescription": "Pasirinkite užduotį iš sąrašo, kad ją matytumėte čia.",

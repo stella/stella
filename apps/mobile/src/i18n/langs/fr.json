@@ -230,6 +230,7 @@
         "retrying": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative.",
         "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number}).",
         "signInEnding": "L’agent de code de votre ordinateur vous demandera de vous reconnecter entre le {from} et le {until}. Connectez-vous depuis stella desktop avant cette date.",
+        "silent": "L’agent de code de votre ordinateur n’a rien envoyé depuis un moment. Il est peut-être encore en train de travailler.",
         "skillsUnavailable": "Vos compétences n’ont pas pu être chargées pour ce message : l’agent a donc travaillé sans elles."
       },
       "output": {
@@ -1413,9 +1414,9 @@
     "markedDone": "Tâche terminée",
     "matterTitle": "Dossier",
     "mattersFailed": "Vos dossiers n’ont pas pu être chargés.",
-    "membersFailed": "Les membres du dossier n’ont pas pu être chargés.",
     "name": "Nom de la tâche",
     "newTask": "Nouvelle tâche",
+    "noAccess": "Pas d’accès",
     "nobody": "Non attribué",
     "openMatter": "Ouvrir le dossier",
     "pickDescription": "Choisissez une tâche dans la liste pour l’afficher ici.",

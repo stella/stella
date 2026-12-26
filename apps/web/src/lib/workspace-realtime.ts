@@ -193,6 +193,17 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   deleteWorkspace: {
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
+  importLinkedRecord: {
+    resources: [
+      RESOURCE_TYPE.CONTACT,
+      RESOURCE_TYPE.WORKSPACE,
+      RESOURCE_TYPE.ENTITY,
+      RESOURCE_TYPE.LEGAL_LIST,
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.PROPERTY,
+    ],
+  },
   createContact: {
     resources: [RESOURCE_TYPE.CONTACT],
   },

@@ -16,13 +16,18 @@ const process = () => {
 };
 
 /** A lifecycle whose turn's events are collected as they come. */
-const lifecycleWith = (retryStallMs: number, silenceMs?: number) => {
+const lifecycleWith = (
+  retryStallMs: number,
+  silenceMs?: number,
+  silence: { silentNoticeMs?: number; clock?: () => number } = {},
+) => {
   const lifecycle = new HarnessTurnLifecycle<ReturnType<typeof process>>({
     gracePeriodMs: 10,
     detached: () => undefined,
     name: "test-turn",
     retryStallMs,
     ...(silenceMs === undefined ? {} : { silenceMs }),
+    ...silence,
   });
   lifecycle.attach(process());
   const turn = lifecycle.turn({
@@ -312,5 +317,141 @@ describe("a turn whose model request goes unanswered", () => {
     await stopping;
     await done;
     expect(events.map(({ type }) => type)).toEqual(["turn.interrupted"]);
+  });
+});
+
+const said = (status: "silent" | "over"): HarnessEvent => ({
+  type: "notice",
+  notice: { kind: "silent", status },
+});
+
+describe("a harness that goes silent", () => {
+  const NOTICE_MS = SILENCE_MS / 5;
+  const words: HarnessEvent = {
+    type: "text.delta",
+    messageId: "m-1",
+    delta: "The lease",
+  };
+  const started: HarnessEvent = {
+    type: "session.started",
+    sessionId: harnessSessionId("session-1"),
+    continuation: { type: "fresh" },
+  };
+  const silentTurn = (clock?: () => number) => {
+    jest.useFakeTimers();
+    return lifecycleWith(10 * SILENCE_MS, SILENCE_MS, {
+      silentNoticeMs: NOTICE_MS,
+      ...(clock === undefined ? {} : { clock }),
+    });
+  };
+
+  test("says so once, and the turn still ends when it would have", async () => {
+    const { lifecycle, events, done } = silentTurn();
+    lifecycle.emit(started);
+    jest.advanceTimersByTime(SILENCE_MS - 1);
+    expect(lifecycle.ended).toBe(false);
+    // The notice is no sign of life: it does not start the limit over.
+    jest.advanceTimersByTime(1);
+    expect(lifecycle.ended).toBe(true);
+    await done;
+    expect(events).toEqual([started, said("silent"), said("over"), UNANSWERED]);
+  });
+
+  test("is heard again before what it says next, and may go silent again", async () => {
+    const { lifecycle, events, done } = silentTurn();
+    lifecycle.emit(started);
+    jest.advanceTimersByTime(NOTICE_MS);
+    lifecycle.emit(words);
+    jest.advanceTimersByTime(NOTICE_MS);
+    // Something that makes no event of its own.
+    lifecycle.heard();
+    lifecycle.emit({ type: "turn.completed", usage: null, boundary: null });
+    await done;
+    expect(events).toEqual([
+      started,
+      said("silent"),
+      said("over"),
+      words,
+      said("silent"),
+      said("over"),
+      { type: "turn.completed", usage: null, boundary: null },
+    ]);
+  });
+
+  test("is not called silent while a tool runs, a question waits, a retry is on or a stop is on its way", async () => {
+    const holds: ((
+      lifecycle: ReturnType<typeof silentTurn>["lifecycle"],
+    ) => void)[] = [
+      (lifecycle) => lifecycle.emit({ type: "tool.started", toolCall }),
+      (lifecycle) =>
+        lifecycle.emit({
+          type: "approval.requested",
+          request: {
+            requestId: "approval-1",
+            kind: "command",
+            toolCall,
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
+            reason: null,
+            options: [],
+          },
+        }),
+      (lifecycle) => lifecycle.emit(RETRY),
+      (lifecycle) => {
+        // Bookkeeping and a warning during a retry leave it on.
+        lifecycle.emit(RETRY);
+        lifecycle.heard();
+        lifecycle.emit({ type: "notice", notice: { kind: "config_warning" } });
+      },
+      (lifecycle) => {
+        void lifecycle.interrupt(async () => await new Promise(() => {}));
+      },
+      (lifecycle) =>
+        lifecycle.emit({ type: "turn.completed", usage: null, boundary: null }),
+    ];
+    for (const hold of holds) {
+      const { lifecycle, events, done } = silentTurn();
+      lifecycle.emit(started);
+      hold(lifecycle);
+      jest.advanceTimersByTime(2 * SILENCE_MS);
+      lifecycle.emit({ type: "turn.interrupted" });
+      await done;
+      expect(events).not.toContainEqual(said("silent"));
+      restoreRealTimers();
+    }
+  });
+
+  test("a stop ends the silence at once", async () => {
+    const { lifecycle, events, done } = silentTurn();
+    lifecycle.emit(started);
+    jest.advanceTimersByTime(NOTICE_MS);
+    void lifecycle.interrupt(async () => await new Promise(() => {}));
+    lifecycle.emit({ type: "turn.interrupted" });
+    await done;
+    expect(events).toEqual([
+      started,
+      said("silent"),
+      said("over"),
+      { type: "turn.interrupted" },
+    ]);
+  });
+
+  test("a computer that slept neither calls it silent nor ends the turn as it wakes", async () => {
+    let now = 0;
+    const { lifecycle, events, done } = silentTurn(() => now);
+    lifecycle.emit(started);
+    jest.advanceTimersByTime(NOTICE_MS - 1);
+    now = 100 * SILENCE_MS;
+    jest.advanceTimersByTime(NOTICE_MS - 1);
+    expect(lifecycle.ended).toBe(false);
+    lifecycle.emit({ type: "turn.completed", usage: null, boundary: null });
+    await done;
+    expect(events).toEqual([
+      started,
+      { type: "turn.completed", usage: null, boundary: null },
+    ]);
   });
 });
