@@ -466,8 +466,10 @@ export const useChatTurn = ({
 
   const stop = () => {
     const opened = turn.beginStop();
-    if (turn.turnId !== undefined) {
-      stopTurn({ opened, signedOut, thread, turnId: turn.turnId });
+    // The connection knows the turn's name before the screen renders it.
+    const turnId = opened?.turnId ?? turn.turnId;
+    if (turnId !== undefined) {
+      stopTurn({ opened, signedOut, thread, turnId });
     }
   };
 
