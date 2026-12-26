@@ -236,9 +236,18 @@ test("the answer says whether the member's computer takes AI actions, by their o
       await answer(ids.userA1, { answer: "agreed", revision: null }),
     ).toMatchObject({ agentsOnComputer: "on" });
     await allow("off");
-    expect(await stop(ids.userA1)).toMatchObject({ agentsOnComputer: "off" });
+    // Nothing the member can turn on themselves.
+    for (const userId of [ids.userA1, ids.userA2]) {
+      // db-await-in-loop: two members of one fixture
+      expect(await read(userId)).toMatchObject({
+        agentsOnComputer: "organization_off",
+      });
+    }
+    expect(await stop(ids.userA1)).toMatchObject({
+      agentsOnComputer: "organization_off",
+    });
     expect(await answer(ids.userA1, { answer: "declined" })).toMatchObject({
-      agentsOnComputer: "off",
+      agentsOnComputer: "organization_off",
     });
   } finally {
     await allow("preferred");

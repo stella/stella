@@ -65,6 +65,7 @@ export const lawSuggestionsApi = ({
   const server: ServedMember = {
     state: {
       organization: "on",
+      agentsOnComputer: "on",
       answer: "never_asked",
       pausedUntil: null,
       running: "idle",

@@ -13,6 +13,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import type { LawSuggestionComputerAgents } from "@stll/api-contract/law-suggestion-computer";
 import { DAY_IN_MS } from "@stll/time";
 
 import {
@@ -112,8 +113,8 @@ const nextRevision = sql`greatest(clock_timestamp(), ${members.updatedAt} + inte
 export type LawComputerState = {
   /** The organization's switch, which their answer does not change. */
   organization: "on" | "off";
-  /** Whether their computer takes AI actions: their own setting, under the organization's. */
-  agentsOnComputer: "on" | "off";
+  /** Whether their computer takes AI actions, and whose setting keeps it from them. */
+  agentsOnComputer: LawSuggestionComputerAgents;
   answer: LawSuggestionComputerAnswer | "never_asked";
   pausedUntil: string | null;
   running: "running" | "idle";
@@ -130,9 +131,18 @@ const NEVER_ASKED = {
   "organization" | "agentsOnComputer"
 >;
 
+const AGENTS_ON_COMPUTER = {
+  allowed: "on",
+  feature_off: "off",
+  organization_off: "organization_off",
+} as const satisfies Record<
+  Awaited<ReturnType<typeof readComputerAccessIn>>,
+  LawSuggestionComputerAgents
+>;
+
 /** The decision a draft asks for before it goes to the member's computer. */
 const readAgentsOnComputer = async (tx: Reader, member: LawMember) =>
-  (await readComputerAccessIn(tx, member)) === "allowed" ? "on" : "off";
+  AGENTS_ON_COMPUTER[await readComputerAccessIn(tx, member)];
 
 const stateOf = (
   stored: StoredState,

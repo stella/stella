@@ -13,7 +13,8 @@ const config = {
     "when you stopped it, and whether it writes one now. `answer` is " +
     "never_asked until you answer. `organization` says whether the " +
     "organization has these suggestions turned on, and `agentsOnComputer` " +
-    "whether your computer takes AI actions there at all. Send `revision` back to agree.",
+    "whether your computer takes AI actions there at all: off is your own " +
+    "setting, organization_off the organization's. Send `revision` back to agree.",
   // permissions-exempt: the read reaches nothing but the caller's own answer
   // (user + organization RLS), so workspace:read is the grant.
   permissions: { workspace: ["read"] },

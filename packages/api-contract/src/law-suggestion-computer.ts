@@ -3,8 +3,22 @@ import { panic } from "better-result";
 import { CHAT_TURN_ON_COMPUTER } from "./organization-ai-availability";
 import type { ComputerAIAvailability } from "./organization-ai-availability";
 
+/**
+ * Whether a member's computer takes AI actions, as the server says it with
+ * their answer: `off` is their own setting, `organization_off` one that only
+ * the organization can change.
+ */
+export const LAW_SUGGESTION_COMPUTER_AGENTS = [
+  "on",
+  "off",
+  "organization_off",
+] as const;
+
+export type LawSuggestionComputerAgents =
+  (typeof LAW_SUGGESTION_COMPUTER_AGENTS)[number];
+
 /** Whether agents may run on the member's own computers, as far as is known. */
-export type ComputerAgents = "on" | "off" | "organization_off" | "unknown";
+export type ComputerAgents = LawSuggestionComputerAgents | "unknown";
 
 type ComputerAgentsInput = {
   /** The member's own switch; undefined until it is read. */

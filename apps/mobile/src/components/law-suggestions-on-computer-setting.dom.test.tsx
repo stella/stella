@@ -374,6 +374,11 @@ test.each<{ name: string; options: ServerOptions; reason: string }>([
     reason: ORGANIZATION_OFF,
   },
   {
+    name: "the organization keeps AI off members' computers",
+    options: { state: { agentsOnComputer: "organization_off" } },
+    reason: ORGANIZATION_OFF,
+  },
+  {
     name: "agents on the computer are off",
     options: { state: { agentsOnComputer: "off" } },
     reason: AGENTS_OFF,

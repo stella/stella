@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
-import { isLawSuggestionChangeStored } from "@stll/api-contract/law-suggestion-computer";
+import {
+  isLawSuggestionChangeStored,
+  LAW_SUGGESTION_COMPUTER_AGENTS,
+} from "@stll/api-contract/law-suggestion-computer";
 import type { LawSuggestionChange } from "@stll/api-contract/law-suggestion-computer";
 
 import type { Fetch } from "@/connection/http";
@@ -16,7 +19,7 @@ const HTTP_NOT_FOUND = 404;
 const stateSchema = v.object({
   // Both left out by a server that does not say them yet.
   organization: v.optional(v.picklist(["on", "off"])),
-  agentsOnComputer: v.optional(v.picklist(["on", "off"])),
+  agentsOnComputer: v.optional(v.picklist(LAW_SUGGESTION_COMPUTER_AGENTS)),
   answer: v.picklist(["never_asked", "agreed", "declined"]),
   pausedUntil: v.nullable(v.string()),
   running: v.picklist(["running", "idle"]),
