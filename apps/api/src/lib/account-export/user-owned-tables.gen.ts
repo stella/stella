@@ -12,6 +12,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "agent_skill_draft_files",
   "agent_skill_drafts",
   "agent_skill_grants",
+  "agent_skill_law_member_settings",
   "agent_skill_proposals",
   "agent_skill_revisions",
   "agent_skills",

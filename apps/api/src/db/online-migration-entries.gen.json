@@ -583,6 +583,19 @@
     ]
   },
   {
+    "id": "indexes-agent-skill-law-jobs-waiting-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skill_law_jobs_waiting_idx",
+        "tableName": "agent_skill_law_jobs",
+        "isUnique": false,
+        "definitionBody": "ON public.agent_skill_law_jobs USING btree (organization_id, waits_until) WHERE (waits_until IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-agent-skill-proposals-law-signal-uidx",
     "lifecycle": "pending",
     "type": "indexes",

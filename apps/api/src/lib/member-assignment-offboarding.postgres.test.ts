@@ -9,6 +9,7 @@ import { createTestClock } from "@stll/test-kit";
 import { invitation, member, organization, user } from "@/api/db/auth-schema";
 import { abortableTx, safeDbFromScoped } from "@/api/db/safe-db";
 import {
+  agentSkillLawMemberSettings,
   auditLogs,
   billingDraftUserSettings,
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
@@ -421,6 +422,12 @@ if (!databaseUrl || !runPostgresTests) {
                 settings.userId,
               )(async (tx) => {
                 await tx.insert(billingDraftUserSettings).values(settings);
+                await tx.insert(agentSkillLawMemberSettings).values({
+                  organizationId: settings.organizationId,
+                  userId: settings.userId,
+                  answer: "agreed",
+                  answeredAt: settings.consentAt,
+                });
               }),
           ),
         );
@@ -521,6 +528,20 @@ if (!databaseUrl || !runPostgresTests) {
             userId,
           )(async (tx) => await tx.$count(billingDraftUserSettings)),
         ).toBe(1);
+        const agreed = await db
+          .select({
+            organizationId: agentSkillLawMemberSettings.organizationId,
+            userId: agentSkillLawMemberSettings.userId,
+          })
+          .from(agentSkillLawMemberSettings)
+          .where(
+            inArray(agentSkillLawMemberSettings.organizationId, [
+              organizationId,
+              otherOrganizationId,
+            ]),
+          );
+        expect(agreed).toHaveLength(2);
+        expect(agreed).not.toContainEqual({ organizationId, userId });
         const remainingHistory = await db
           .select({
             organizationId: searchHistoryEntries.organizationId,

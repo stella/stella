@@ -48,6 +48,7 @@ import {
   accountDeletionEffectChunks,
   accountDeletionRequests,
   accountExports,
+  agentSkillLawMemberSettings,
   agentSkills,
   aiMemories,
   billingDraftUserSettings,
@@ -1832,6 +1833,7 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   legalReaderAnnotations,
   savedTimeNarratives,
   billingDraftUserSettings,
+  agentSkillLawMemberSettings,
   chatRunOnUserChoices,
   citationStyleUserChoices,
   savedSearches,
@@ -1883,6 +1885,10 @@ export const deletePersonalRecords = async (
   await tx
     .delete(chatRunOnUserChoices)
     .where(eq(chatRunOnUserChoices.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(agentSkillLawMemberSettings)
+    .where(eq(agentSkillLawMemberSettings.userId, currentUserId));
   // audit: skip - the account deletion request records this erasure
   await tx
     .delete(citationStyleUserChoices)

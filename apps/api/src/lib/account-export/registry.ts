@@ -58,6 +58,7 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   // The drafts of a person's private skills travel with their agent_skills row.
   agent_skill_draft_files: { type: "nested", within: "agent_skills" },
   agent_skill_drafts: { type: "nested", within: "agent_skills" },
+  agent_skill_law_member_settings: { type: "exported" },
   agent_skill_grants: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,

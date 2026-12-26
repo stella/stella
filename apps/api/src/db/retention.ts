@@ -335,6 +335,10 @@ export const TABLE_RETENTION = {
   usage_seat_assignments: {
     boundedBy: "Organization-owned seat configuration and deletion.",
   },
+  agent_skill_law_member_settings: {
+    boundedBy:
+      "One answer per organization and member, deleted with the membership, the organization or the account.",
+  },
   chat_run_on_user_choices: {
     boundedBy:
       "One preference row per organization and user, deleted with either.",

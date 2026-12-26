@@ -5,6 +5,7 @@ import {
   denyStellaAccessPolicies,
   organizationCheck,
   stella,
+  userOrganizationPolicies,
 } from "@/api/db/rls";
 
 import {
@@ -13,6 +14,7 @@ import {
   agentSkillResourcePolicies,
   agentSkillRevisionPolicies,
   jsonb,
+  member,
   organization,
   pUuid,
   safeOrganizationId,
@@ -653,6 +655,11 @@ export const agentSkillLawJobs = p.pgTable(
     ),
     runAt: timestamptz("run_at").defaultNow().notNull(),
     attempts: p.integer().default(0).notNull(),
+    /**
+     * Until when a draft waits for a member's computer; null for one that
+     * waits for none. The draft is dropped then.
+     */
+    waitsUntil: timestamptz("waits_until"),
   },
   (t) => [
     p
@@ -672,11 +679,84 @@ export const agentSkillLawJobs = p.pgTable(
     p.index("agent_skill_law_jobs_due_idx").on(t.runAt, t.signalId),
     p.index("agent_skill_law_jobs_skill_idx").on(t.skillId, t.organizationId),
     p.index("agent_skill_law_jobs_proposal_idx").on(t.proposalId),
+    p
+      .index("agent_skill_law_jobs_waiting_idx")
+      .on(t.organizationId, t.waitsUntil)
+      .where(sql`${t.waitsUntil} IS NOT NULL`),
     p.pgPolicy("agent_skill_law_jobs_owner", {
       for: "all",
       to: "public",
       using: skillLawJobOwner,
       withCheck: skillLawJobOwner,
+    }),
+  ],
+);
+
+/** What a member answered to writing law suggestions on their own computer. */
+export const LAW_SUGGESTION_COMPUTER_ANSWERS = ["agreed", "declined"] as const;
+export type LawSuggestionComputerAnswer =
+  (typeof LAW_SUGGESTION_COMPUTER_ANSWERS)[number];
+
+const skillLawMemberSettingsOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_law_member_settings'::regclass)`;
+
+/**
+ * Whether a member's computer may write an organization's law suggestions.
+ * No row: the member was never asked.
+ */
+export const agentSkillLawMemberSettings = p.pgTable(
+  "agent_skill_law_member_settings",
+  {
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: p
+      .text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    answer: p
+      .text("answer", { enum: LAW_SUGGESTION_COMPUTER_ANSWERS })
+      .notNull(),
+    answeredAt: timestamptz("answered_at").notNull(),
+    /** Their computer takes none before then; set when the member stops one. */
+    pausedUntil: timestamptz("paused_until"),
+    /** When their computer last began one, for taking turns. */
+    lastRunAt: timestamptz("last_run_at"),
+    /**
+     * The run writing one now. Only its own answer is stored, so a member who
+     * takes the agreement back, or stops, clears it.
+     */
+    runningRunId: p.uuid("running_run_id"),
+    /** After this the run is over, whatever became of the process that ran it. */
+    runningUntil: timestamptz("running_until"),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    p.primaryKey({ columns: [t.organizationId, t.userId] }),
+    // The agreement ends with the membership, whichever way that ends.
+    p
+      .foreignKey({
+        name: "agent_skill_law_member_settings_member_fk",
+        columns: [t.organizationId, t.userId],
+        foreignColumns: [member.organizationId, member.userId],
+      })
+      .onDelete("cascade"),
+    // Account deletion finds a member's rows across organizations.
+    p.index("agent_skill_law_member_settings_user_idx").on(t.userId),
+    p.check(
+      "agent_skill_law_member_settings_answer_check",
+      sql`${t.answer} IN (${sqlValueList(LAW_SUGGESTION_COMPUTER_ANSWERS)})`,
+    ),
+    p.check(
+      "agent_skill_law_member_settings_running_check",
+      sql`(${t.runningRunId} IS NULL) = (${t.runningUntil} IS NULL) AND (${t.runningRunId} IS NULL OR ${t.answer} = 'agreed')`,
+    ),
+    ...userOrganizationPolicies(),
+    // The worker reads who agreed and marks the run; account deletion erases.
+    p.pgPolicy("agent_skill_law_member_settings_owner", {
+      for: "all",
+      to: "public",
+      using: skillLawMemberSettingsOwner,
+      withCheck: skillLawMemberSettingsOwner,
     }),
   ],
 );
