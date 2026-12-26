@@ -83,12 +83,11 @@ export const loadLocalRunMcpTools = async ({
         // run will be bound to is told here, never read by that id.
         runDocumentCalls: plannedRunDocument(openDocument),
       };
-      const listing = {
+      const served = await loadServedSkillTools({
         context,
         mode: LOCAL_RUN_MCP_MODE,
         scopes: session.scopes,
-      };
-      const served = await loadServedSkillTools(listing);
+      });
       return {
         skillTools: served.map((skill) => ({
           name: skill.name,
@@ -98,8 +97,10 @@ export const loadLocalRunMcpTools = async ({
         })),
         stellaTools: usableStaticMcpToolNames(
           await loadOfferedStaticMcpToolDefinitions({
-            ...listing,
             audience: "model",
+            context,
+            mode: LOCAL_RUN_MCP_MODE,
+            scopes: session.scopes,
           }),
           session.scopes,
         ),
