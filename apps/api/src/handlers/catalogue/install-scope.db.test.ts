@@ -1,15 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import createSkill from "@/api/handlers/skills/create";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -46,7 +44,9 @@ const installAsMember = async (scope: "private" | "team") => {
   const result = await installBundledSkill.handler(
     createTestHandlerContext<Parameters<typeof installBundledSkill.handler>[0]>(
       {
-        scopedDb: NO_DB,
+        scopedDb: driverScopedDb(
+          createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+        ),
         audit: auditRecorderDouble(),
         memberRole: sessionMemberRole("member"),
         session: { activeOrganizationId: ids.orgA },

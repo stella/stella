@@ -1,3 +1,7 @@
+import {
+  ACTION_ADMISSION_REFUSALS,
+  isActionAdmissionCode,
+} from "@stll/api-contract/action-admission";
 import { sleep } from "@stll/concurrency/sleep";
 
 import { detached } from "@/lib/detached";
@@ -471,6 +475,12 @@ export const uploadFailureDisposition = (
   // No usable answer arrived, so the server may have done its part.
   if (APIError.is(error) && error.status === 0) {
     return "retryable";
+  }
+  // An admission refusal says itself whether another attempt can pass.
+  if (APIError.is(error) && isActionAdmissionCode(error.code)) {
+    return ACTION_ADMISSION_REFUSALS[error.code].retryable
+      ? "retryable"
+      : "permanent";
   }
   const status = uploadErrorStatus(error);
   if (status !== 0) {

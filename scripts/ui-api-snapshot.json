@@ -634,6 +634,7 @@
       "CalendarHeaderCell",
       "CalendarHeaderRow"
     ],
+    "./capped-items": ["CappedItems"],
     "./checkbox": ["Checkbox"],
     "./collapsible": ["Collapsible", "CollapsiblePanel", "CollapsibleTrigger"],
     "./color-picker": [
@@ -2340,6 +2341,7 @@
     ],
     "ButtonTextRun.layout": ["wrap"],
     "ButtonTextRun.variant": ["link", "plain"],
+    "CappedItems.placement": ["compact", "inline", "list", "text"],
     "Checkbox.appearance": ["cell", "default"],
     "Checkbox.firstLine": ["control", "text"],
     "ColorPicker.align": ["center", "end", "start"],
@@ -2508,6 +2510,7 @@
     ],
     "LandingBoxPending.box": ["composer", "search"],
     "LandingItemText.iconTone": ["matter", "muted"],
+    "LandingLayout.scrolls": ["columns", "page"],
     "LandingRowIcon.tone": ["matter", "muted"],
     "ListGroupTitle.tone": ["default", "destructive"],
     "ListItem.layout": ["inline", "wrap"],

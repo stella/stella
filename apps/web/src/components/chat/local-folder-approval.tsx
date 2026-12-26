@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type {
@@ -20,7 +20,6 @@ import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
@@ -43,8 +42,7 @@ export const LocalFolderApproval = ({
   const runnersView = queryView(
     useQuery({ ...runners, enabled: target.folder !== undefined }),
   );
-  const approve = useIdempotentMutation({
-    idempotencyScope: `chat.local-folder.${target.folder?.linkId ?? "none"}.approve`,
+  const approve = useMutation({
     // Only the member's own click allows a folder: an agent cannot let
     // itself work somewhere, so the write has no automation capability.
     mutationFn: resourceMutation({

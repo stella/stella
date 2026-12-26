@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { physicalPropertyFindings } from "./check-logical-properties";
+import {
+  capitalsFindings,
+  physicalPropertyFindings,
+} from "./check-template-classes";
 
 // The guard exists so a physical utility cannot reach the RTL surfaces. Its
 // one structural weakness is formatting: the same class list is legal on one
@@ -38,5 +41,29 @@ describe("physicalPropertyFindings", () => {
     expect(physicalPropertyFindings(source)).toEqual([
       { line: 2, text: '"ml-2",' },
     ]);
+  });
+});
+
+describe("capitalsFindings", () => {
+  test("reports the class and the declaration behind it", () => {
+    const source = [
+      '<p class="text-xs uppercase tracking-wider">Company</p>',
+      "<style>",
+      "  .label {",
+      "    text-transform: uppercase;",
+      "  }",
+      "</style>",
+    ].join("\n");
+
+    expect(capitalsFindings(source).map(({ line }) => line)).toEqual([1, 4]);
+  });
+
+  test("ignores the word in prose", () => {
+    for (const source of [
+      "<p>Write AND in uppercase.</p>",
+      '<p class="text-sm">Write AND in uppercase.</p>',
+    ]) {
+      expect(capitalsFindings(source)).toEqual([]);
+    }
   });
 });

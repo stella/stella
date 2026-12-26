@@ -60,7 +60,6 @@
     "chronology": {
       "claims": "{count, plural, one {# väide tugineb sellele faktile} other {# väidet tugineb sellele faktile}}",
       "empty": "Selles loendis pole veel fakte.",
-      "moreClaims": "{count, plural, one {veel # väide} other {veel # väidet}}",
       "undated": "Kuupäevata"
     },
     "claimDetail": {

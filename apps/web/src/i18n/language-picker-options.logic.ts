@@ -44,6 +44,11 @@ export const languagePickerLabel = (
     standalone: true,
   });
 
+/** A stored language's code as a picker or chip shows it: "CS", "PT-BR".
+ *  A legacy value somebody typed has no code and keeps its letters. */
+export const languagePickerTag = (code: string): string =>
+  toLanguageCode(code) === null ? code : code.toUpperCase();
+
 /**
  * The languages a content-language picker offers: the languages stella ships
  * (`UI_LANGUAGES`), plus any stored value outside them, labelled in the

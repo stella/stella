@@ -58,6 +58,14 @@ describe("CSS correctness guard", () => {
       ".sample { display: block; display: block; }",
     ],
     ["declaration-property-value-no-unknown", ".sample { display: blcok; }"],
+    [
+      "declaration-property-value-disallowed-list",
+      ".sample { text-transform: uppercase; }",
+    ],
+    [
+      "declaration-property-value-disallowed-list",
+      ".sample { text-transform: UPPERCASE; }",
+    ],
     ["value-no-invalid", ".sample { top: calc(1px + 2); }"],
     [
       "declaration-property-value-no-unknown",

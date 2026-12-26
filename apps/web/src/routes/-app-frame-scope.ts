@@ -1,6 +1,9 @@
 export const APP_FRAME_SCOPE = {
   auth: "auth",
+  /** The page is one of its own, and draws its main landmark in every state. */
   none: "none",
+  /** The layout draws the workspace shell, which has the main landmark. */
+  shell: "shell",
   member: "member",
   knowledge: "knowledge",
 } as const;

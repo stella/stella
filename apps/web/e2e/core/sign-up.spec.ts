@@ -5,7 +5,12 @@ import {
 
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet } from "../helpers/api";
-import { codeInput, enterMailedCode, requestCode } from "../helpers/auth-pages";
+import {
+  codeInput,
+  enterMailedCode,
+  requestCode,
+  signOutOnScreen,
+} from "../helpers/auth-pages";
 import {
   readOrganizationMembers,
   readOrganizationSession,
@@ -98,12 +103,7 @@ test(
     await expect(
       page.getByRole("menu").getByText(TEAM, { exact: true }).first(),
     ).toBeVisible(ready);
-    await page
-      .getByRole("menuitem", { name: "Sign out", exact: true })
-      .click(ready);
-    await expect(
-      page.getByRole("textbox", { name: "Email", exact: true }),
-    ).toBeVisible(ready);
+    await signOutOnScreen({ email, from: page.url(), page });
     await expect(page.getByText(MATTER)).toHaveCount(0);
     const signedOut = await apiAnswer(page.request, {
       method: "GET",

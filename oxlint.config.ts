@@ -3,6 +3,7 @@ import { libraryOverrides } from "@stll/oxlint-config";
 import concurrencyExceptions from "./.oxlint-plugins/no-hand-rolled-concurrency-exceptions.json" with { type: "json" };
 import {
   nativeEntries,
+  nativeOwnerScopes,
   nativeRuleId,
   reactNativeRuleModules,
 } from "./.oxlint-plugins/no-native-ui-registry.ts";
@@ -2642,6 +2643,7 @@ const config = {
     "./.oxlint-plugins/touch-target-owner.ts",
     "./.oxlint-plugins/responsive-grid-base-columns.ts",
     "./.oxlint-plugins/heading-owner.ts",
+    "./.oxlint-plugins/no-css-capitals.ts",
     "./.oxlint-plugins/inspector-header-title.ts",
     "./.oxlint-plugins/no-raw-overflow-scroll.ts",
     "./.oxlint-plugins/no-control-beside-textbox.ts",
@@ -5068,6 +5070,20 @@ const config = {
       excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
       rules: {
         "responsive-grid-base-columns/responsive-grid-base-columns": "error",
+      },
+    },
+    {
+      // No text is set in capitals through CSS; a code is written in capitals
+      // in its value. Stylelint holds the same line in stylesheets, and
+      // apps/landing/scripts/check-template-classes.ts in `.astro` files.
+      files: [
+        "apps/**/*.{ts,tsx}",
+        "packages/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-css-capitals.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}"],
+      rules: {
+        "no-css-capitals/no-css-capitals": "error",
       },
     },
     {
@@ -9554,6 +9570,8 @@ const config = {
         NO_NATIVE_UI_RULE_IDS.map((rule) => [rule, "error"] as const),
       ),
     },
+    // The files a registry row names as owners of the markup, with its reason.
+    ...nativeOwnerScopes(),
     {
       // A control never contains another control, and neither that rule nor
       // no-native-button can be waived (UNWAIVABLE_RULES in

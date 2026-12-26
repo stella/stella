@@ -118,6 +118,7 @@ export const PublicWorkspaceShell = ({
   inspector,
   topBar,
 }: PublicWorkspaceShellProps) => {
+  const t = useTranslations();
   const authStatus = useClientAuthStatus();
   const audience = usePublicAudience();
   const createMatterDialogMounted = useCreateMatterStore(
@@ -170,6 +171,7 @@ export const PublicWorkspaceShell = ({
                   ),
                   mode: "responsive",
                 }}
+                skipToContentLabel={t("common.skipToContent")}
                 topBar={() => topBar}
               >
                 {content ?? <Outlet />}

@@ -27,7 +27,7 @@ export const WorkspacePreview = () => (
         }}
       >
         <span
-          className="text-[0.55rem] font-medium tracking-wide uppercase"
+          className="text-[0.55rem] font-medium"
           style={{
             color:
               "color-mix(in srgb, var(--muted-foreground) 70%, transparent)",
@@ -44,7 +44,7 @@ export const WorkspacePreview = () => (
 
         <div className="mt-auto flex flex-col gap-1.5">
           <span
-            className="text-[0.55rem] font-medium tracking-wide uppercase"
+            className="text-[0.55rem] font-medium"
             style={{
               color:
                 "color-mix(in srgb, var(--muted-foreground) 70%, transparent)",

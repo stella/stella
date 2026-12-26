@@ -1,6 +1,4 @@
-import { useState } from "react";
-
-import { Button } from "@stll/ui/button";
+import { CappedItems } from "@stll/ui/capped-items";
 import { stellaToast } from "@stll/ui/toast";
 
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
@@ -88,34 +86,22 @@ const UploadFailureDescription = ({
 }: {
   failures: FailedUpload[];
   labels: UploadFailureToastLabels;
-}) => {
-  const [showAll, setShowAll] = useState(false);
-  const visible = failures.slice(0, MAX_DISPLAYED_FAILURES);
-  const hidden = failures.slice(MAX_DISPLAYED_FAILURES);
-  return (
-    <span className="block">
-      <FailureList failures={visible} fallback={labels.reasonFallback} />
-      {hidden.length > 0 && (
-        <span className="block">
-          {!showAll && (
-            <Button
-              onClick={() => setShowAll(true)}
-              size="inline"
-              variant="link"
-            >
-              {/* An inline link is always underlined: in a toast the
-                  underline is the only cue that the line acts. */}
-              {labels.additionalFailures(hidden.length)}
-            </Button>
-          )}
-          {showAll && (
-            <FailureList failures={hidden} fallback={labels.reasonFallback} />
-          )}
+}) => (
+  <span className="block">
+    <CappedItems
+      items={failures}
+      labels={{ showMore: labels.additionalFailures }}
+      limit={MAX_DISPLAYED_FAILURES}
+      placement="text"
+    >
+      {({ file, error }) => (
+        <span className="block" key={failureRowKey(file)}>
+          <bdi>{file.name}</bdi>: {failureReason(error, labels.reasonFallback)}
         </span>
       )}
-    </span>
-  );
-};
+    </CappedItems>
+  </span>
+);
 
 // Files from different dropped folders can share a name; the File object is
 // the row's identity.
@@ -131,22 +117,6 @@ const failureRowKey = (file: File): string => {
   failureRowKeys.set(file, key);
   return key;
 };
-
-const FailureList = ({
-  failures,
-  fallback,
-}: {
-  failures: FailedUpload[];
-  fallback: string;
-}) => (
-  <span className="block">
-    {failures.map(({ file, error }) => (
-      <span className="block" key={failureRowKey(file)}>
-        <bdi>{file.name}</bdi>: {failureReason(error, fallback)}
-      </span>
-    ))}
-  </span>
-);
 
 /** The notice of a held page says why and what to do; the files wait here. */
 const isRefusedForPage = (error: Error): boolean =>
