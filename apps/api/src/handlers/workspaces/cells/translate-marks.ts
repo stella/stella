@@ -18,7 +18,7 @@ export const keepsBracketMarks = (source: string, translated: string) => {
   );
 };
 
-const CELL_OPEN = "[[stella-translation:cell]]";
+export const CELL_OPEN = "[[stella-translation:cell]]";
 const CELL_CLOSE = "[[/stella-translation:cell]]";
 const CONTROL_MARKER = /\[\[\/?stella-translation:/u;
 

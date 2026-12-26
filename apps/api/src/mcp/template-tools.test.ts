@@ -3286,7 +3286,8 @@ describe("MCP template tools", () => {
           entityId: ENTITY_ID,
           entityVersionId: "version_2",
           fieldId: "field_2",
-          fileName: "lease.docx",
+          // The version is stored under the document's name.
+          fileName: "Tenancy agreement.docx",
           versionNumber: 2,
         };
         await input.afterWrite(fakeTransaction, created);
@@ -3343,7 +3344,7 @@ describe("MCP template tools", () => {
       entityId: ENTITY_ID,
       entityVersionId: "version_2",
       versionNumber: 2,
-      fileName: "lease.docx",
+      fileName: "Tenancy agreement.docx",
       completionStatus: "partial",
       unmatchedPlaceholders: ["signature"],
       unusedValues: [],

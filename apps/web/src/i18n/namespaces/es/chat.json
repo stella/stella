@@ -456,8 +456,7 @@
         "powerpoint": "Presentación",
         "text": "Archivo de texto",
         "word": "Documento de Word"
-      },
-      "showLess": "Mostrar menos"
+      }
     },
     "generatedView": "Vista generada",
     "generatedViewDrill": "Busca resoluciones con el filtro de tribunal {court} y el año {year}.",

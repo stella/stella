@@ -1218,7 +1218,7 @@ export const createPostHogAnalytics = ({
       // The slim SDK carries only the extensions this configuration uses:
       // exception capture and web vitals. Page views are captured
       // manually, so history autocapture stays out.
-      __extensionClasses: {
+      extensionClasses: {
         ...ErrorTrackingExtensions,
         webVitalsAutocapture: AnalyticsExtensions.webVitalsAutocapture,
       },
@@ -1230,7 +1230,6 @@ export const createPostHogAnalytics = ({
       rageclick: false,
       capture_dead_clicks: false,
       disable_persistence: true,
-      disable_product_tours: true,
       disable_session_recording: true,
       disable_surveys: true,
       disable_surveys_automatic_display: true,

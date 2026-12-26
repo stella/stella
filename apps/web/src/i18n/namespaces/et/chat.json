@@ -456,8 +456,7 @@
         "powerpoint": "Esitlus",
         "text": "Tekstifail",
         "word": "Wordi dokument"
-      },
-      "showLess": "Näita vähem"
+      }
     },
     "generatedView": "Loodud vaade",
     "generatedViewDrill": "Otsi kohtulahendeid kohtufiltriga {court} ja aastaga {year}.",

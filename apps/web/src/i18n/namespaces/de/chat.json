@@ -456,8 +456,7 @@
         "powerpoint": "Präsentation",
         "text": "Textdatei",
         "word": "Word-Dokument"
-      },
-      "showLess": "Weniger anzeigen"
+      }
     },
     "generatedView": "Generierte Ansicht",
     "generatedViewDrill": "Suche Entscheidungen mit dem Gerichtsfilter {court} und dem Jahr {year}.",

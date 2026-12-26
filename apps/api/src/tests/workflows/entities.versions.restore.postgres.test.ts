@@ -8,6 +8,7 @@ import { createTestClock } from "@stll/test-kit";
 import {
   auditLogs,
   documentProcessingRuns as runs,
+  entities,
   entityVersions,
   fields,
 } from "@/api/db/schema";
@@ -78,7 +79,12 @@ testPostgresWriteWorkflow(
             sha256Hex: "c".repeat(64),
           },
         };
+        const name = "Signed.docx";
         await scopedDb(async (tx) => {
+          await tx
+            .update(entities)
+            .set({ name })
+            .where(eq(entities.id, entityId));
           await tx.insert(entityVersions).values({
             ...withdrawn,
             workspaceId,
@@ -183,7 +189,15 @@ testPostgresWriteWorkflow(
                 ...initial.fields,
                 ...[...initial.fields]
                   .filter((row) => row.entityVersionId === source.id)
-                  .map((row) => ({ ...row, entityVersionId: id })),
+                  .map((row) => ({
+                    ...row,
+                    entityVersionId: id,
+                    // The restored file keeps the document's name.
+                    content:
+                      row === file
+                        ? { ...file.content, fileName: name }
+                        : row.content,
+                  })),
               ]),
               events: [
                 { action: AUDIT_ACTION.UPDATE, resourceId: entityId, userId },
@@ -231,7 +245,10 @@ testPostgresWriteWorkflow(
           );
           ok(restored);
           notStrictEqual(restored.id, fieldId);
-          deepStrictEqual(restored.content, file.content);
+          deepStrictEqual(restored.content, {
+            ...file.content,
+            fileName: name,
+          });
           const jobs = await scopedDb(
             async (tx) =>
               await tx

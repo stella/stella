@@ -1,8 +1,9 @@
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
+import { deepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
-import { workspaceMembers } from "@/api/db/schema";
+import { auditLogs, workspaceMembers } from "@/api/db/schema";
 import addMember from "@/api/handlers/workspaces/members/add";
 import listMembers from "@/api/handlers/workspaces/members/list";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -106,6 +107,19 @@ testRlsWriteWorkflow(
         ]),
       }),
     });
+    // The trail names who joined, not only that the matter changed.
+    deepStrictEqual(
+      await testDb
+        .select({ changes: auditLogs.changes })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.WORKSPACE),
+            eq(auditLogs.resourceId, ids.wsA1),
+          ),
+        ),
+      [{ changes: { membersAdded: { old: null, new: [colleague] } } }],
+    );
     await expectRefusals(addMember, read, [
       {
         input: input("owner", colleague),

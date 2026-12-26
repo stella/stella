@@ -8,6 +8,7 @@ import { requireLocalDevOpen } from "@/api/runtime-mode";
 requireLocalDevOpen("Journey feature flags");
 
 const UNREGISTERED_FEATURE_FLAGS = [
+  "FEATURE_PUBLIC_KNOWLEDGE",
   "FEATURE_PUBLIC_TOOLS",
   "FEATURE_TEMPLATE_PACKS",
 ] as const satisfies readonly DeploymentFeatureFlag[];
