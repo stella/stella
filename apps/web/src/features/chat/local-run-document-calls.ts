@@ -3,7 +3,10 @@ import type { ChatThreadId } from "@/lib/chat-thread-ref";
 /** Takes the value of a `CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT`. */
 type DocumentCallListener = (value: unknown) => void;
 
-const listeners = new Map<ChatThreadId, Set<DocumentCallListener>>();
+type Hearing = { threadId: ChatThreadId; listener: DocumentCallListener };
+
+/** The pages hearing calls now; each leaves when it closes. */
+let hearings: readonly Hearing[] = [];
 
 /**
  * Hears the document calls of a thread's runs while a page shows the thread
@@ -15,14 +18,10 @@ export const listenToRunDocumentCalls = (
   threadId: ChatThreadId,
   listener: DocumentCallListener,
 ): (() => void) => {
-  const heard = listeners.get(threadId) ?? new Set();
-  heard.add(listener);
-  listeners.set(threadId, heard);
+  const hearing: Hearing = { threadId, listener };
+  hearings = [...hearings, hearing];
   return () => {
-    heard.delete(listener);
-    if (heard.size === 0 && listeners.get(threadId) === heard) {
-      listeners.delete(threadId);
-    }
+    hearings = hearings.filter((other) => other !== hearing);
   };
 };
 
@@ -31,7 +30,9 @@ export const announceRunDocumentCall = (
   threadId: ChatThreadId,
   value: unknown,
 ): void => {
-  for (const listener of listeners.get(threadId) ?? []) {
-    listener(value);
+  for (const hearing of hearings) {
+    if (hearing.threadId === threadId) {
+      hearing.listener(value);
+    }
   }
 };
