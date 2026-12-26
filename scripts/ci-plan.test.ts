@@ -2936,6 +2936,7 @@ test("every bounded-install implementation and fixture selects Windows", () => {
 test("every tracked PowerShell script selects the Windows smoke job", () => {
   const files = [
     "apps/landing/public/install.ps1",
+    "setup.ps1",
     "scripts/ci/check-windows-delay-load.ps1",
     "scripts/ci/install-signing-test-certs.ps1",
     "scripts/ci/remove-signing-test-certs.ps1",

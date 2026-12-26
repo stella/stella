@@ -19,7 +19,8 @@ if ($scriptPaths.Count -eq 0) {
 
 $findings = @(
     foreach ($scriptPath in $scriptPaths) {
-        Invoke-ScriptAnalyzer -Path $scriptPath -Severity @('Warning', 'Error') -ErrorAction Stop
+        $literalPath = [System.Management.Automation.WildcardPattern]::Escape($scriptPath)
+        Invoke-ScriptAnalyzer -Path $literalPath -Severity @('Warning', 'Error') -ErrorAction Stop
     }
 )
 if ($findings.Count -gt 0) {

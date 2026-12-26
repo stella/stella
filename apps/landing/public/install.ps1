@@ -36,10 +36,10 @@ function Set-StellaUserPath {
         $entries = @($userPath -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\', '/') })
         if ($entries -notcontains $Directory.TrimEnd('\', '/')) {
             if ($PSCmdlet.ShouldProcess('HKCU\Environment\Path', "Add $Directory")) {
-                $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+                $writeKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
                 try {
-                    $key.SetValue('Path', "$Directory;$userPath", [Microsoft.Win32.RegistryValueKind]::ExpandString)
-                } finally { $key.Dispose() }
+                    $writeKey.SetValue('Path', "$Directory;$userPath", [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                } finally { $writeKey.Dispose() }
             }
         }
     } finally { if ($key) { $key.Dispose() } }
