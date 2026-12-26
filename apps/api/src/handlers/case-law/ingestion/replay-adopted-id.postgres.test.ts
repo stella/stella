@@ -12,7 +12,6 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
@@ -56,6 +55,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { createIngestionRoleScopedDb } from "@/api/tests/pglite-test-db";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -108,8 +108,7 @@ if (!databaseUrl || !enabled) {
   describe("replay adopted source document id", () => {
     const { db, cleanUp } = openGatedTestDatabase(databaseUrl);
     const testFetchState = createTestFetch();
-    const scopedDb: ScopedDb = async (callback) =>
-      await db.transaction(callback);
+    const scopedDb = createIngestionRoleScopedDb(db);
     const createdSourceIds: SafeId<"caseLawSource">[] = [];
     let fake: FakeS3;
 
@@ -693,7 +692,7 @@ if (!databaseUrl || !enabled) {
         const plan = await tx.execute(sql.join(chunks));
         return JSON.stringify(plan);
       };
-      const { decisionsPlan, claimsPlan } = await db.transaction(async (tx) => {
+      const { decisionsPlan, claimsPlan } = await scopedDb(async (tx) => {
         await tx.execute(sql`SET LOCAL enable_seqscan = off`);
         const rowQuery = conflictingDecisionRowOwnerQuery(tx, {
           sourceId,
@@ -1320,7 +1319,7 @@ if (!databaseUrl || !enabled) {
         decisionId: rowA,
       });
 
-      const crawlSql = await db.transaction(
+      const crawlSql = await scopedDb(
         async (tx) =>
           await Promise.resolve(
             sourceIdentityReservationQuery(tx, {
@@ -1378,6 +1377,16 @@ if (!databaseUrl || !enabled) {
         .from(caseLawDecisionSourceIdentities)
         .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
       expect(after).toEqual(before);
+    });
+
+    test("scopedDb runs pipeline transactions as stella_ingestion", async () => {
+      const role = await scopedDb(async (tx) => {
+        const result = await tx.execute<{ current_user: string }>(
+          sql`SELECT current_user`,
+        );
+        return result.at(0)?.current_user;
+      });
+      expect(role).toBe("stella_ingestion");
     });
 
     const matrixStates = [
