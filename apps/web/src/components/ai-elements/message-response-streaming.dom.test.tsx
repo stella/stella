@@ -636,23 +636,36 @@ describe("streamed chat answers", () => {
         fc.constantFrom("<script>alert(1)</script>", "<div>first</div>"),
         fc.constantFrom(" ", "\n"),
         // Read the same as HTML text and as Markdown.
-        fc.constantFrom("alpha beta", "Čeština", "中文", "عربى"),
-        fc.option(namedHeading, { nil: undefined }),
-        async (opening, separator, tail, heading) => {
-          const answer = [`${opening}${separator}${tail}`, heading]
-            .filter((part) => part !== undefined)
-            .join("\n\n");
+        fc.constantFrom("alpha beta", "Čeština", "中文", "عربى").chain((tail) =>
+          fc.record({
+            tail: fc.constant(tail),
+            heading: fc.option(
+              fc.oneof(namedHeading, fc.constant(`<h2 id="top">${tail}</h2>`)),
+              { nil: undefined },
+            ),
+          }),
+        ),
+        async (opening, separator, { tail, heading }) => {
+          const passage = `${opening}${separator}${tail}`;
+          // A heading may repeat the tail's words, so only the passage on its
+          // own shows that the tail itself is there.
+          const answers =
+            heading === undefined
+              ? [passage]
+              : [`${passage}\n\n${heading}`, passage];
           for (const options of [
             { isAnimating: true },
             { sourceOffsets: true },
           ]) {
-            const tree = await renderedTree(answer, options);
-            expect({ answer, options, text: tree.textContent }).toEqual({
-              answer,
-              options,
-              text: expect.stringContaining(tail),
-            });
-            expect(activeContent(tree)).toEqual([]);
+            for (const answer of answers) {
+              const tree = await renderedTree(answer, options);
+              expect({ answer, options, text: tree.textContent }).toEqual({
+                answer,
+                options,
+                text: expect.stringContaining(tail),
+              });
+              expect(activeContent(tree)).toEqual([]);
+            }
           }
         },
       ),
