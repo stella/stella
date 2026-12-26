@@ -46,6 +46,7 @@ if (!databaseUrl || !runPostgresTests) {
   test("a task goes to whoever can open the matter, and is news to them only while they can", async () => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient();
+      const { db: otherDb } = openClient();
       const organizationId = mintAuthProviderId<"organization">();
       const workspaceId = createSafeId<"workspace">();
       const taskId = createSafeId<"entity">();
@@ -111,11 +112,13 @@ if (!databaseUrl || !runPostgresTests) {
           organizationId,
           name: "Assignment matter",
           reference: workspaceId,
-          visibility: "assigned_only",
+          visibility: "all_members",
         });
         await db
           .insert(workspaceMembers)
           .values({ workspaceId, userId: people.onTeam });
+        // Only a matter with someone on its team can close to everyone else.
+        await setVisibility("assigned_only");
         await db.insert(entities).values({
           id: taskId,
           workspaceId,
@@ -191,7 +194,7 @@ if (!databaseUrl || !runPostgresTests) {
         });
 
         // A membership being changed elsewhere refuses the hand-over at once.
-        await db.transaction(async (other) => {
+        await otherDb.transaction(async (other) => {
           await other
             .select({ id: member.id })
             .from(member)
