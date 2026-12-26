@@ -1,5 +1,6 @@
 import type { Queue } from "bullmq";
 
+import { NOTIFICATION_EMAIL_DELAY_SECONDS } from "@stll/api-contract/notifications";
 import { chunk } from "@stll/concurrency/chunk";
 
 import { env } from "@/api/env";
@@ -8,7 +9,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import { createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
 import { isTransactionalEmailConfigured } from "@/api/lib/email/email";
-import { NOTIFICATION_EMAIL_DELAY_SECONDS } from "@/api/lib/email/notification-email-delay";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 export const NOTIFICATION_EMAIL_QUEUE_NAME = "notification-emails";

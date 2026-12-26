@@ -10,6 +10,7 @@ import {
   NOTIFICATION_KINDS,
 } from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 import { NOTIFICATION_DETAIL_FIELD } from "@stll/transactional/push/notification-details";
 
@@ -40,6 +41,7 @@ import {
 import {
   createNotificationEmailDeps,
   deliverNotificationEmail,
+  runNotificationEmailJob,
 } from "@/api/lib/email/notification-email-worker";
 import type { NotificationEmail } from "@/api/lib/email/notification-email-worker";
 import type { EmailSendOutcome } from "@/api/lib/email/transport";
@@ -412,9 +414,10 @@ const deliver = async (
   send?: Send,
 ) =>
   await Promise.all(
-    notificationIds.map(
-      async (notificationId) =>
-        await deliverNotificationEmail({ notificationId }, delivery(send)),
+    notificationIds.map(async (notificationId) =>
+      (
+        await deliverNotificationEmail({ notificationId }, delivery(send))
+      ).unwrap(),
     ),
   );
 
@@ -845,8 +848,8 @@ describe("an email that waited", () => {
     const deps = delivery();
     try {
       const results = await Promise.all(
-        email.map(
-          async (notificationId) =>
+        email.map(async (notificationId) =>
+          (
             await deliverNotificationEmail(
               { notificationId },
               {
@@ -858,7 +861,8 @@ describe("an email that waited", () => {
                   return await deps.readAccount(userId);
                 },
               },
-            ),
+            )
+          ).unwrap(),
         ),
       );
       expect(results).toEqual([{ status: "skipped", reason: "not_claimed" }]);
@@ -901,7 +905,7 @@ describe("an email that waited", () => {
       deliverNotificationEmail({ notificationId }, racing()),
       deliverNotificationEmail({ notificationId }, racing()),
     ]);
-    expect(results.map(({ status }) => status).toSorted()).toEqual([
+    expect(results.map((result) => result.unwrap().status).toSorted()).toEqual([
       "sent",
       "skipped",
     ]);
@@ -940,9 +944,17 @@ describe("an email that waited", () => {
       status: 429,
       message: "Too many requests",
     });
-    expect(
-      await deliver(email, async () => await Promise.reject(throttled)),
-    ).toEqual([{ status: "refused", error: throttled }]);
+    // The queue tries a job again only when it rejects.
+    const refusal = await rejectionOf(
+      runNotificationEmailJob(
+        { notificationId },
+        delivery(async () => await Promise.reject(throttled)),
+      ),
+    );
+    expect(refusal).toMatchObject({
+      _tag: "NotificationEmailRefusedError",
+      cause: throttled,
+    });
     expect(await claimedAtOf(notificationId)).toBeNull();
     expect((await deliver(email)).map(({ status }) => status)).toEqual([
       "sent",

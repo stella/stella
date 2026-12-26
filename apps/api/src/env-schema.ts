@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { DESKTOP_HANDOFF_LIFETIME_SECONDS } from "@stll/api-contract/desktop-handoff";
 import { destinationPortSchema } from "@stll/api-contract/destination-port";
+import { NOTIFICATION_EMAIL_DELAY_SECONDS } from "@stll/api-contract/notifications";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
 import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
@@ -39,7 +40,6 @@ import {
   resolveInboundMailReceiving,
 } from "@/api/lib/email/inbound/receiving-config";
 import { emailAddressSchema } from "@/api/lib/email/normalized-email";
-import { NOTIFICATION_EMAIL_DELAY_SECONDS } from "@/api/lib/email/notification-email-delay";
 import { converterSettingsSchema } from "@/api/lib/files/converter-settings";
 import { isTimestampAuthorityUrlList } from "@/api/lib/files/pdf-signing/timestamp-authority-urls";
 import {
