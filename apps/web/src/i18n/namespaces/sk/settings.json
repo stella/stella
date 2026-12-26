@@ -372,7 +372,7 @@
         "pending": "Čaká",
         "rejected": "Odmietnuté"
       },
-      "unconfirmedReason": "Server neodpovedal. Opakovaním sa druhý e-mail neodošle."
+      "unconfirmedReason": "Server neodpovedal. Opakovaním sa druhá pozvánka neodošle."
     },
     "matterNumber": {
       "nextPreview": "Ďalšie referenčné číslo",

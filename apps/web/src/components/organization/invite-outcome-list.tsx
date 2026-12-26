@@ -5,7 +5,6 @@ import {
   ListItem,
   ListItemActions,
   ListItemContent,
-  ListItemDescription,
   ListItemStatus,
   ListItemTitle,
 } from "@stll/ui/list";
@@ -44,6 +43,7 @@ export const InviteOutcomeList = ({
   outcomes: InviteOutcomes;
 }) => {
   const t = useTranslations();
+  // Shown whole at any width: it says what to do about the address.
   const reasonOf = (outcome: InviteOutcome) => {
     if (outcome.type === "refused") {
       return outcome.reason;
@@ -61,9 +61,7 @@ export const InviteOutcomeList = ({
             <ListItemContent>
               <ListItemTitle dir="ltr">{email}</ListItemTitle>
               {reason !== undefined && (
-                <ListItemDescription variant="paragraph">
-                  {reason}
-                </ListItemDescription>
+                <p className="text-muted-foreground text-xs">{reason}</p>
               )}
             </ListItemContent>
             <ListItemActions>
