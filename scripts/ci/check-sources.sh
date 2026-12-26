@@ -13,7 +13,13 @@ shell_files=()
 swift_files=()
 sql_files=()
 migrations=()
+docker=false
 while IFS= read -r -d '' file; do
+  # A change to a Dockerfile, its lint or the pinned tool checks every Dockerfile.
+  case "$file" in
+    *Dockerfile | *Dockerfile.* | .hadolint.y*ml) docker=true ;;
+    scripts/check-hadolint.sh | scripts/ci/check-sources.sh | scripts/ci/source-tools.sh) docker=true ;;
+  esac
   case "$file" in
     *.sh | apps/api/docker/collab) shell_files+=("./$file") ;;
     *.swift) swift_files+=("./$file") ;;
@@ -38,6 +44,9 @@ if ((${#swift_files[@]})); then
   tools swift "${2:-}"
   swiftlint lint --strict --disable-sourcekit --no-cache --config .swiftlint.yml "${swift_files[@]}"
   swiftformat --lint --cache ignore --config .swiftformat "${swift_files[@]}"
+fi
+if [[ $docker == true ]]; then
+  bash scripts/check-hadolint.sh
 fi
 # Drizzle splits files on exact comment bytes. Formatting a migration can
 # turn its --> statement-breakpoint into an ordinary comment.

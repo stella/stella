@@ -19,6 +19,7 @@ echo "${0##*/} $*" >> calls
 STUB
   chmod +x "bin/$name"
 done
+echo 'echo hadolint >>calls' >scripts/check-hadolint.sh
 export PATH="$root/bin:$PATH"
 touch old.sql old.swift scripts/fixtures/test.sql
 git add old.sql old.swift scripts/fixtures/test.sql
@@ -31,6 +32,10 @@ bash "$runner" "$base"
 for tool in shellcheck shfmt swiftlint swiftformat bun; do
   grep -q "^$tool " calls
 done
+if grep -q '^hadolint' calls; then
+  echo 'Dockerfiles must be checked only when one or its lint changes' >&2
+  exit 1
+fi
 grep -Fq './new name.swift' calls
 grep -Fq './new file.sh' calls
 grep -Fq 'bun --bun squawk check ./apps/api/drizzle/example/migration.sql' calls
@@ -39,6 +44,19 @@ if grep -Eq '^bun --bun squawk format .*migration.sql' calls; then exit 1; fi
 if grep -Eq 'old.sql|test.sql' calls; then
   exit 1
 fi
+mkdir -p docker/audit scripts/ci
+for file in docker/audit/Dockerfile docker/sandbox.Dockerfile Dockerfile.dev .hadolint.yaml \
+  scripts/check-hadolint.sh scripts/ci/check-sources.sh scripts/ci/source-tools.sh; do
+  touch "$file"
+  before=$(git write-tree)
+  git add "$file"
+  rm calls
+  bash "$runner" "$before"
+  grep -q '^hadolint$' calls || {
+    echo "A change to $file must check the Dockerfiles" >&2
+    exit 1
+  }
+done
 touch fail-swiftlint
 if bash "$runner" "$base"; then
   echo 'A lint failure must fail the check' >&2

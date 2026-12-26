@@ -86,6 +86,11 @@
     ],
     "scripts/check-gh-retry.test.ts": ["**"],
     "scripts/check-grant-release-order.test.ts": ["**"],
+    "scripts/check-hadolint.test.sh": [
+      "scripts/check-hadolint.sh",
+      "scripts/ci/source-tools.sh",
+      "scripts/retry.sh"
+    ],
     "scripts/check-instruction-enforcement.test.ts": ["**"],
     "scripts/check-instruction-references.test.ts": ["**"],
     "scripts/check-journeys.test.ts": ["**"],
