@@ -111,6 +111,7 @@
     "displayName": { "prefix": "pr-heavy-gate", "suffix": "" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
+      "Check changed shell, Swift and SQL sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
@@ -1173,6 +1174,7 @@
     "displayName": { "prefix": "ci-quick-checks", "suffix": "" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
+      "Check changed shell, Swift and SQL sources",
       "Check script test declarations",
       "Check workflow job classifications",
       "Checkout",
