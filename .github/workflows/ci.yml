@@ -1934,7 +1934,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Check changed shell, Swift, SQL and Docker sources
+      - name: Check changed shell, Swift, SQL, Docker and Kotlin sources
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 8
         env:

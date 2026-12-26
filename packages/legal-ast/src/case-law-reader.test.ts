@@ -5,6 +5,7 @@ import {
   separateOpinionStartAnchorId,
   visibleReaderAnchorPiecesOf,
 } from "./case-law-reader.js";
+import { TABLE_ROLES } from "./document-ast.js";
 import type { Block, DocumentAst } from "./document-ast.js";
 
 const astOf = (blocks: Block[]): DocumentAst => ({
@@ -22,7 +23,24 @@ const astOf = (blocks: Block[]): DocumentAst => ({
   blocks,
 });
 
+const relatedProceedings: Block = {
+  type: "table",
+  id: "related",
+  anchorId: "related-1",
+  role: "related-proceedings",
+  rows: [
+    [
+      {
+        inlines: [{ type: "text", text: "21 Co 4/2018" }],
+        plainText: "21 Co 4/2018",
+      },
+    ],
+  ],
+  plainText: "21 Co 4/2018",
+};
+
 const ast = astOf([
+  relatedProceedings,
   {
     type: "paragraph",
     id: "docket",
@@ -68,21 +86,6 @@ const ast = astOf([
     plainText: "A B",
   },
   {
-    type: "table",
-    id: "related",
-    anchorId: "related-1",
-    role: "related-proceedings",
-    rows: [
-      [
-        {
-          inlines: [{ type: "text", text: "21 Co 4/2018" }],
-          plainText: "21 Co 4/2018",
-        },
-      ],
-    ],
-    plainText: "21 Co 4/2018",
-  },
-  {
     type: "image",
     id: "i",
     anchorId: "i-1",
@@ -101,6 +104,31 @@ describe("visibleReaderAnchorPiecesOf", () => {
       { anchorId: "table:t:0:1", text: "B" },
     ]);
   });
+
+  test.each([undefined, ...TABLE_ROLES])(
+    "shows a table after the first block, whatever its role: %s",
+    (role) => {
+      const table: Block = {
+        type: "table",
+        id: "later",
+        anchorId: "later-1",
+        role,
+        rows: [
+          [{ inlines: [{ type: "text", text: "Sum" }], plainText: "Sum" }],
+        ],
+        plainText: "Sum",
+      };
+      const { source, metadata, blocks } = ast;
+      expect(
+        visibleReaderAnchorPiecesOf({
+          version: 1,
+          source,
+          metadata,
+          blocks: [...blocks, table],
+        }),
+      ).toContainEqual({ anchorId: "table:later:0:0", text: "Sum" });
+    },
+  );
 
   test("has no pieces without an AST", () => {
     expect(visibleReaderAnchorPiecesOf(null)).toEqual([]);

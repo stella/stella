@@ -53,7 +53,7 @@ import { readDevOtp } from "@/api/lib/dev-otp-store";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
-import { databaseContent } from "@/api/tests/helpers/database-content";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import {
   signInHuman,
   signInHumanWithSecondFactor,
@@ -427,14 +427,13 @@ describe("auth endpoints read the stored session", () => {
     const team = await createTeam();
     const cookie = team.device.cookieHeader();
     await signOutFromOtherDevice(team);
-    const before = await databaseContent(testDb);
 
     expect(
-      await answersOf(sessionEndpoints(), cookie, organizationInput(team)),
-    ).toEqual(everySessionEndpointRefuses());
-
-    expect(Object.keys(before).length).toBeGreaterThan(100);
-    expect(await databaseContent(testDb)).toEqual(before);
+      await changedRows(testDb, {
+        act: async () =>
+          await answersOf(sessionEndpoints(), cookie, organizationInput(team)),
+      }),
+    ).toEqual({ result: everySessionEndpointRefuses(), changes: {} });
   });
 
   test("every one of them refuses an expired session, and a browser without one", async () => {

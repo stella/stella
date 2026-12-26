@@ -82,7 +82,12 @@ export const PublicLawInspector = ({
           (or anything it opens) loads leaves the reader with a blank column.
         */}
         <Suspense fallback={<SessionRailPlaceholder />}>
-          {sessionInspector ?? <LazySessionInspector />}
+          {/* As in the app's own frame, nothing open outlives its member. */}
+          {sessionInspector ?? (
+            <LazySessionInspector
+              key={`${user.activeOrganizationId}:${user.id}`}
+            />
+          )}
         </Suspense>
       </PublicInspectorDock>
     </>
