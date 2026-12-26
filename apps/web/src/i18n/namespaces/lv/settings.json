@@ -358,8 +358,6 @@
       "outcomeInvited": "Uzaicināts",
       "outcomeNotSent": "Vēl nav nosūtīts",
       "outcomeRefused": "Nav uzaicināts",
-      "outcomeUnconfirmed": "Nav apstiprināts",
-      "outcomeWaiting": "Gaida",
       "peopleInvited": "{count, plural, zero {Uzaicināti # cilvēki} one {Uzaicināts # cilvēks} other {Uzaicināti # cilvēki}}",
       "removeAddress": "Noņemt {email}",
       "resendInvitation": "Nosūtīt uzaicinājumu atkārtoti",

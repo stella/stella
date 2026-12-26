@@ -358,8 +358,6 @@
       "outcomeInvited": "Invited",
       "outcomeNotSent": "Not sent yet",
       "outcomeRefused": "Not invited",
-      "outcomeUnconfirmed": "Not confirmed",
-      "outcomeWaiting": "Waiting",
       "peopleInvited": "{count, plural, one {# person invited} other {# people invited}}",
       "removeAddress": "Remove {email}",
       "resendInvitation": "Resend invitation",

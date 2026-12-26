@@ -121,17 +121,17 @@ type InviteRun = { outcomes: InviteOutcomes; role: Role; settled: boolean };
 const useAddressNote = (isOpen: boolean) => {
   const t = useTranslations();
   const { activeOrganizationId } = useAuthenticatedUser();
-  const directory = queryView(
-    useQuery({
-      ...organizationOptions(activeOrganizationId),
-      enabled: isOpen,
-      // Who is named here is left out, so an old answer will not do.
-      staleTime: 0,
-    }),
-  );
+  const query = useQuery({
+    ...organizationOptions(activeOrganizationId),
+    enabled: isOpen,
+    staleTime: 0,
+  });
+  const directory = queryView(query);
   useQueryViewError(directory, "InviteMemberDialog:directory");
   const notes = new Map<string, string>();
-  if (directory.type === "items") {
+  // Who is named here is left out, so an old answer will not do.
+  const isCurrent = query.isSuccess && !query.isFetching;
+  if (isCurrent && directory.type === "items") {
     const { invitations, members } = directory.items;
     const now = Temporal.Now.instant().epochMilliseconds;
     for (const { email, expiresAt, status } of invitations) {
@@ -173,7 +173,13 @@ const InviteMemberForm = ({
   const [run, setRun] = useState<InviteRun | null>(null);
   const sendInvitations = useSendInvitations();
   const flight = useSingleFlight();
-  const noteOf = useAddressNote(isOpen);
+  /** Addresses the server will not take, for as long as the list is open. */
+  const [refusals, setRefusals] = useState<InviteOutcomes>(new Map());
+  const directoryNote = useAddressNote(isOpen);
+  const noteOf = (email: string) =>
+    refusals.has(email)
+      ? t("organization.invitations.outcomeRefused")
+      : directoryNote(email);
   const roles = roleAssignmentOptions(currentUserRole).map(({ value }) => ({
     label: t(roleTranslationKeys[value].labelKey),
     value,
@@ -196,6 +202,7 @@ const InviteMemberForm = ({
     setOpening(next);
     setDraft(next);
     setRole(defaultRole);
+    setRefusals(new Map());
     setRun(null);
   };
 
@@ -260,8 +267,12 @@ const InviteMemberForm = ({
     if (run !== null || taken.invalid.length > 0 || emails.length === 0) {
       return;
     }
+    // Refused before and still the same: not asked for, but not forgotten.
+    const refusedAgain = new Map(
+      [...refusals].filter(([email]) => taken.addresses.includes(email)),
+    );
     detached(
-      flight.run(async () => await send(emails, new Map(), role)),
+      flight.run(async () => await send(emails, refusedAgain, role)),
       "invite-member-dialog.submit",
     );
   };
@@ -271,13 +282,14 @@ const InviteMemberForm = ({
   /** Back to the list with everyone not invited yet: the refused addresses in
    *  the field, `email` first, and the rest as they were. */
   const edit = ({ outcomes, role: as }: InviteRun, email: string) => {
-    const refused = refusedAddresses(outcomes).filter(
-      (other) => other !== email,
+    const refused = refusedAddresses(outcomes);
+    setRefusals(
+      new Map([...outcomes].filter(([, { type }]) => type === "refused")),
     );
     setOpening(inviteDraft());
     setDraft({
       ...inviteDraft(retryableAddresses(outcomes)),
-      text: [email, ...refused].join(", "),
+      text: [...new Set([email, ...refused])].join(", "),
     });
     setRole(as);
     setRun(null);

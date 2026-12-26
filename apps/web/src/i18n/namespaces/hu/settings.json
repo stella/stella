@@ -358,8 +358,6 @@
       "outcomeInvited": "Meghívva",
       "outcomeNotSent": "Még nincs elküldve",
       "outcomeRefused": "Nincs meghívva",
-      "outcomeUnconfirmed": "Nincs megerősítve",
-      "outcomeWaiting": "Várakozik",
       "peopleInvited": "{count, plural, one {# személy meghívva} other {# személy meghívva}}",
       "removeAddress": "{email} eltávolítása",
       "resendInvitation": "Meghívó újraküldése",

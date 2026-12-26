@@ -35,8 +35,8 @@ const OUTCOME_KEYS = {
   notSent: "organization.invitations.outcomeNotSent",
   refused: "organization.invitations.outcomeRefused",
   sending: "common.sending",
-  unconfirmed: "organization.invitations.outcomeUnconfirmed",
-  waiting: "organization.invitations.outcomeWaiting",
+  unconfirmed: "common.notConfirmed",
+  waiting: "organization.invitations.outcomeNotSent",
 } as const satisfies Record<InviteOutcome["type"], string>;
 
 /** What became of each address, in the order they were listed. */

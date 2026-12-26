@@ -358,8 +358,6 @@
       "outcomeInvited": "Pakviesta",
       "outcomeNotSent": "Dar neišsiųsta",
       "outcomeRefused": "Nepakviesta",
-      "outcomeUnconfirmed": "Nepatvirtinta",
-      "outcomeWaiting": "Laukiama",
       "peopleInvited": "{count, plural, one {Pakviestas # žmogus} few {Pakviesti # žmonės} many {Pakviesta # žmogaus} other {Pakviesta # žmonių}}",
       "removeAddress": "Pašalinti {email}",
       "resendInvitation": "Išsiųsti kvietimą pakartotinai",

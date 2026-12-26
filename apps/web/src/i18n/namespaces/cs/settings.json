@@ -358,8 +358,6 @@
       "outcomeInvited": "Pozváno",
       "outcomeNotSent": "Zatím neodesláno",
       "outcomeRefused": "Nepozváno",
-      "outcomeUnconfirmed": "Nepotvrzeno",
-      "outcomeWaiting": "Čeká",
       "peopleInvited": "{count, plural, one {Pozvána # osoba} few {Pozvány # osoby} many {Pozváno # osoby} other {Pozváno # osob}}",
       "removeAddress": "Odebrat {email}",
       "resendInvitation": "Znovu odeslat pozvánku",

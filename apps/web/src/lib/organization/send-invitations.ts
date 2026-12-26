@@ -52,6 +52,7 @@ type InviteAnswer = { outcome: InviteOutcome; goesOn: boolean };
 const ADDRESS_REFUSALS: ReadonlySet<string | undefined> = new Set([
   "DISPOSABLE_EMAIL_NOT_ALLOWED",
   "INVALID_EMAIL",
+  "account_access_unavailable",
 ]);
 
 // These hold for the rest of the list as well: signed out, too many requests,

@@ -358,8 +358,6 @@
       "outcomeInvited": "تمت الدعوة",
       "outcomeNotSent": "لم تُرسل بعد",
       "outcomeRefused": "لم تتم الدعوة",
-      "outcomeUnconfirmed": "غير مؤكد",
-      "outcomeWaiting": "في الانتظار",
       "peopleInvited": "{count, plural, zero {تمت دعوة # شخص} one {تمت دعوة شخص واحد} two {تمت دعوة شخصين} few {تمت دعوة # أشخاص} many {تمت دعوة # شخصًا} other {تمت دعوة # شخص}}",
       "removeAddress": "إزالة {email}",
       "resendInvitation": "إعادة إرسال الدعوة",

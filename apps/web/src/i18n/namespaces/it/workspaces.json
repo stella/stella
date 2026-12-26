@@ -413,7 +413,6 @@
       "partial": "Non è stato possibile importare {failed, number} su {total, plural, one {# file} many {# file} other {# file}}.",
       "progress": "Importati {done, number} di {total, number}",
       "unchanged": "Già aggiornato",
-      "unconfirmed": "Non confermato",
       "unconfirmedCount": "{count, plural, one {# file non è stato confermato; importalo di nuovo.} many {# file non sono stati confermati; importali di nuovo.} other {# file non sono stati confermati; importali di nuovo.}}",
       "unconfirmedReason": "L’importazione si è interrotta prima che questo file fosse confermato. Importalo di nuovo.",
       "versioned": "Nuova versione"

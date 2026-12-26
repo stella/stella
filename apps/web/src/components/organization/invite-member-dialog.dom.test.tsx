@@ -166,7 +166,7 @@ test("a pasted list is invited in one go, one after another, in one role", async
   await press(view, "Send 3 invitations");
 
   await waitFor(() => expect(asked).toHaveLength(1));
-  await outcome(view, "ben@firm.example", words.outcomeWaiting);
+  await outcome(view, "ben@firm.example", words.outcomeNotSent);
   await act(async () => first.resolve(Response.json({ id: "ana" })));
 
   await gone(view);
@@ -309,16 +309,25 @@ test("a refused address goes back to the field with the rest of the list", async
   expect(field(view).value).toBe("eva@firm.example, dana@firm.example");
   expect(listed(view)).toEqual(["fay@firm.example"]);
 
+  // Put right only in part: the other one is not asked for a second time, and
+  // still says why.
   answers = new Map();
   asked = [];
-  type(view, "eva@office.example, dana@office.example");
-  await press(view, "Send 3 invitations");
-  await gone(view);
+  type(view, "eva@office.example, dana@firm.example");
+  await press(view, "Send 2 invitations");
+  await outcome(view, "eva@office.example", words.outcomeInvited);
+  await outcome(view, "dana@firm.example", codes.disposableEmailNotAllowed);
   expect(asked.map(({ email }) => email)).toEqual([
     "fay@firm.example",
     "eva@office.example",
-    "dana@office.example",
   ]);
+
+  asked = [];
+  await press(view, "Edit dana@firm.example");
+  type(view, "dana@office.example");
+  await send(view);
+  await gone(view);
+  expect(asked.map(({ email }) => email)).toEqual(["dana@office.example"]);
 });
 
 test("two presses in one moment send the list once", async () => {

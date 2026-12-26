@@ -20,7 +20,7 @@ export const inviteDraft = (
 // name ("Novák, Jan"), so it only separates once the names are gone.
 const BETWEEN_PEOPLE = /[;\r\n]/u;
 const BRACKETED = /<([^<>]*)>/gu;
-const QUOTED_NAME = /"[^"]*"/gu;
+const QUOTED_NAME = /"[^"\r\n]*"\s*(?=<)/gu;
 
 const pieces = (text: string, separator: RegExp | string) =>
   text.split(separator).flatMap((piece) => {
@@ -40,7 +40,7 @@ const spaced = (piece: string) => {
 const LOOKS_LIKE_HOST = /^\S+\.\p{L}{2,}$/u;
 
 const isName = (piece: string) =>
-  !piece.includes("@") && !LOOKS_LIKE_HOST.test(piece);
+  !/[@<>]/u.test(piece) && !LOOKS_LIKE_HOST.test(piece);
 
 /** A row copied from a table: beside an address, the other cells are names. */
 const cells = (row: string) => {
@@ -56,13 +56,13 @@ const entriesOf = (person: string): string[] => {
   for (const match of person.matchAll(BRACKETED)) {
     const [whole, address = ""] = match;
     // What leads up to a bracket is a name, unless it is an address too.
-    const before = person.slice(end, match.index).replaceAll(QUOTED_NAME, " ");
+    const before = person.slice(end, match.index);
     for (const piece of pieces(before, ",").flatMap(spaced)) {
       if (!isName(piece)) {
         entries.push(piece);
       }
     }
-    entries.push(address.trim());
+    entries.push(address.trim() === "" ? whole : address.trim());
     end = match.index + whole.length;
   }
   return [...entries, ...pieces(person.slice(end), ",").flatMap(spaced)];
@@ -79,7 +79,7 @@ export const takeInviteText = (
   const taken = new Set(addresses);
   const invalid = new Set<string>();
   const repeated = new Set<string>();
-  for (const entry of pieces(raw, BETWEEN_PEOPLE)
+  for (const entry of pieces(raw.replaceAll(QUOTED_NAME, " "), BETWEEN_PEOPLE)
     .flatMap(cells)
     .flatMap(entriesOf)) {
     const read = v.safeParse(addressSchema, entry);

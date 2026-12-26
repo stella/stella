@@ -38,6 +38,8 @@ describe("reading a list of people", () => {
       '"Black, Ben" <ben@firm.example>, ana@firm.example',
       ["ben@firm.example", "ana@firm.example"],
     ],
+    ['"Former <old@firm.example>" <new@firm.example>', ["new@firm.example"]],
+    ['"Black; Ben" <ben@firm.example>', ["ben@firm.example"]],
     ["Jan Black, Ph.D., LL.M. <jan@firm.example>", ["jan@firm.example"]],
     ["Ben Black\tben@firm.example", ["ben@firm.example"]],
   ])("%p", (raw, addresses) => {
@@ -65,6 +67,9 @@ describe("reading a list of people", () => {
     ["Ana <ana@firm.example>, Ben", "Ben"],
     ["ana@firm.example\tben.firm.example", "ben.firm.example"],
     ["ana@firm.example\tben@firm", "ben@firm"],
+    ["ana@firm.example\tBen <ben>", "ben"],
+    ["<ben>, Ana <ana@firm.example>", "ben"],
+    ["ana@firm.example, Ben <>", "<>"],
   ])("beside an address, %p still says what it could not read", (raw, left) => {
     const draft = read(raw);
     expect(draft.addresses).toEqual(["ana@firm.example"]);
