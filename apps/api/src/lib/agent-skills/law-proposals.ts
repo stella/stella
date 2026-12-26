@@ -530,7 +530,7 @@ const draft = async (
 export const runSkillLawDraft = async (options: DraftOptions) => {
   const { db, now, signalId } = options;
   const job = await withAggregateTransaction(db, async (tx) => {
-    await dropUnwantedDrafts(tx);
+    await dropUnwantedDrafts(tx, { signalId });
     return await claim(
       tx,
       and(eq(jobs.signalId, signalId), startableDraft(tx, now)),

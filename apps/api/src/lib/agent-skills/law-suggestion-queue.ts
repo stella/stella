@@ -78,7 +78,7 @@ export const ringDueLawSuggestions = async ({
   ring = ringLawSuggestion,
 }: RingDueLawSuggestionsOptions): Promise<number> => {
   const due = await withAggregateTransaction(db, async (tx) => {
-    await dropUnwantedDrafts(tx);
+    await dropUnwantedDrafts(tx, "all");
     return await tx
       .select({
         signalId:

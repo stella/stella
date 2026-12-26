@@ -103,13 +103,17 @@ export const lawWatchAuditBindings = (organizationId: SafeId<"organization">) =>
  * Drafts still waiting for a switch that is off now, or for an earlier
  * opt-in window than the current one. A job with a proposal is the wake-up
  * of an accepted change and is never among them. Each one is audited as
- * cancelled.
+ * cancelled. A draft clears only its own; the watch clears every one.
  */
-export const dropUnwantedDrafts = async (tx: Transaction) => {
+export const dropUnwantedDrafts = async (
+  tx: Transaction,
+  scope: "all" | { signalId: SafeId<"signal"> },
+) => {
   const dropped = await tx
     .delete(jobs)
     .where(
       and(
+        scope === "all" ? undefined : eq(jobs.signalId, scope.signalId),
         isNull(jobs.proposalId),
         notExists(
           tx

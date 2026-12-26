@@ -21,6 +21,7 @@ import {
   storeProposal,
   withWaiting,
 } from "@/api/tests/helpers/law-draft-runs";
+import { takeLawSuggestions } from "@/api/tests/helpers/law-suggestions";
 
 import { ringDueLawSuggestions } from "./law-suggestion-queue";
 
@@ -45,6 +46,29 @@ const rungBy = async (db: GatedTestDb, at = DRAFT_START) => {
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "the queue of law suggestions",
   () => {
+    test("a draft clears only its own unwanted job, and the watch every one", async () => {
+      await withWaiting(async ({ db, fixture, signalId }) => {
+        const other = await seedWaiting(db, 1);
+        try {
+          const [otherId = panic("Missing signal")] = await other.signalIds();
+          for (const { organizationId } of [fixture, other]) {
+            // db-await-in-loop: the two organizations of this test
+            await takeLawSuggestions(db, organizationId, { since: null });
+          }
+          expect(await draft(db, { fixture, signalId })).toBe("idle");
+          expect(await jobOf(db, signalId)).toBeUndefined();
+          expect(await jobOf(db, otherId)).toEqual({
+            attempts: 0,
+            proposalId: null,
+          });
+          expect(await rungBy(db)).not.toContain(otherId);
+          expect(await jobOf(db, otherId)).toBeUndefined();
+        } finally {
+          await other.cleanup();
+        }
+      });
+    });
+
     test("a lost ring comes again, and a doubled one drafts nothing more", async () => {
       await withWaiting(async ({ db, fixture, signalId }) => {
         // The first watch's ring never reaches a worker.
