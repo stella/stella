@@ -155,3 +155,35 @@ test("contact, time and draft invoice use the report's destination and preserve 
     undefined,
   ]);
 });
+
+test("correcting a pending task preserves an earlier document and protects its contents", async () => {
+  const data = { ...input, manifest: [document, task] };
+  const plan = (await planLinkedRecords(data)).unwrap();
+  const controller = new AbortController();
+  const result = await runLinkedRecords(
+    plan,
+    async () => {
+      controller.abort();
+      return "doc";
+    },
+    controller.signal,
+    () => {},
+  );
+  const receipt = { fingerprint: plan.fingerprint, entries: result.entries };
+  const corrected = {
+    ...data,
+    receipt,
+    manifest: [document, { ...task, name: "Corrected" }],
+  };
+  const resumed = (await planLinkedRecords(corrected)).unwrap();
+  expect(resumed.entries[0]?.createdId).toBe("doc");
+  expect(resumed.entries[1]?.createdId).toBeUndefined();
+  expect(
+    (
+      await planLinkedRecords({
+        ...corrected,
+        files: [new File(["different"], "A.pdf")],
+      })
+    ).isErr(),
+  ).toBe(true);
+});

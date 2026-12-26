@@ -137,6 +137,21 @@ test("resume reuses confirmed workspace IDs only for the same organization and f
     headers: ["name"],
     workspaceIds: new Set(["workspace"]),
   };
+  const restored = restoreMatterReport({
+    ...context,
+    input: context.input.map((row) =>
+      row.status === "pending" ? { ...row, status: "unconfirmed" } : row,
+    ),
+  });
+  expect(
+    previewMatters({
+      ...data,
+      ...restored,
+      rows: [["A"], ["B"]],
+      contacts: [],
+      existing: [],
+    }).map((row) => row.status),
+  ).toEqual(["created", "unconfirmed"]);
   expect(restoreMatterReport(context)?.imported.get("2")).toBe("workspace");
   expect(
     restoreMatterReport({ ...context, organizationId: "other" }),

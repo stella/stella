@@ -300,7 +300,7 @@ const useImportReview = (organizationId: string) => {
       reviewSheet({
         ...sheet,
         mapping,
-        ...(restored && { imported: restored.imported }),
+        ...(restored && { imported: restored.imported, held: restored.held }),
       }),
     );
     setPage(0);
@@ -312,7 +312,7 @@ const useImportReview = (organizationId: string) => {
     }
     setError(null);
     setProfile(null);
-    setReview(reviewSheet({ ...sheet, imported: new Map(), mapping }));
+    setReview(reviewSheet({ ...sheet, mapping }));
     setPage(0);
   };
   return {
@@ -419,7 +419,7 @@ const ImportInputs = ({
             file={profile}
             chooseLabel={t("matterImport.restore")}
             emptyLabel={t("matterImport.profile")}
-            disabled={reading}
+            disabled={reading || Boolean(sheet.imported)}
             onFileChange={restore}
           />
           {sheet.mapping.name !== UNMAPPED &&
@@ -450,7 +450,7 @@ const ImportInputs = ({
       {sheet && !results && (
         <ColumnMapping
           sheet={sheet}
-          disabled={reading || running}
+          disabled={reading || running || Boolean(sheet.imported)}
           onChange={(mapping) => {
             changeMapping(mapping);
           }}

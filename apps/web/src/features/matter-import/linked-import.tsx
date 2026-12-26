@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -21,6 +22,7 @@ import { FileInput } from "@stll/ui/file-input";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
@@ -217,6 +219,7 @@ const LinkedBody = ({
   const { id: userId, activeOrganizationId: organizationId } =
     useAuthenticatedUser();
   const client = useQueryClient();
+  const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
   const common = useTranslations("common");
   const t = linkedCatalog.useTranslations();
   const [inputs, setInputs] = useState<Uploads>({
@@ -282,7 +285,12 @@ const LinkedBody = ({
       async (record, key, checkpoint) => {
         const { writeLinkedRecord } = await import("./linked-writers");
         controller.signal.throwIfAborted();
-        return await writeLinkedRecord(record, key, checkpoint);
+        return await writeLinkedRecord(
+          record,
+          key,
+          checkpoint,
+          access.type === "granted" ? access.grant : undefined,
+        );
       },
       controller.signal,
       (entries) => setPlan({ ...plan, entries }),

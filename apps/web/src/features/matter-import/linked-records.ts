@@ -17,6 +17,9 @@ import { UPLOAD_DOCUMENT_MAX_BYTES } from "@stll/api-contract/limits";
 import { CONTACT_TYPES } from "@stll/api-contract/workspace-contacts";
 import { sha256Hex } from "@stll/sha256/browser";
 
+import { APIError } from "@/lib/errors/api";
+import { finalizeFailureKeepsUpload } from "@/lib/workspaces/mutations/file-entity-upload.logic";
+
 import type { LinkedRecord, UploadCheckpoint } from "./linked-writers";
 
 const MAX_SOURCE_ID_CHARS = 512;
@@ -118,7 +121,13 @@ const report = v.array(
 const receipt = v.object({
   fingerprint: id,
   entries: v.array(
-    v.object({ key: id, createdId: v.optional(id), uploadId: v.optional(id) }),
+    v.object({
+      key: id,
+      digest: id,
+      partialId: v.optional(id),
+      createdId: v.optional(id),
+      uploadId: v.optional(id),
+    }),
   ),
 });
 type Entry = v.InferOutput<typeof receipt>["entries"][number];
@@ -171,6 +180,35 @@ const resolveRecord = (
   return { ...payload, workspaceId };
 };
 
+const restoreEntries = (
+  saved: Entry[],
+  entries: Entry[],
+  steps: LinkedStep[],
+) => {
+  for (const [i, entry] of saved.entries()) {
+    const next = entries[i];
+    const record = steps[i]?.record;
+    if (!next || entry.key !== next.key || !record) {
+      return false;
+    }
+    if (!entry.createdId && !entry.uploadId && !entry.partialId) {
+      continue;
+    }
+    if (
+      entry.digest !== next.digest ||
+      (entry.uploadId && record.kind !== "document") ||
+      (entry.partialId &&
+        record.kind !== "contact" &&
+        !(record.kind === "invoice" && record.line)) ||
+      (entry.createdId && (entry.uploadId || entry.partialId))
+    ) {
+      return false;
+    }
+    entries[i] = entry;
+  }
+  return true;
+};
+
 export const planLinkedRecords = async (input: Inputs) => {
   const data = v.safeParse(manifest, input.manifest);
   const links = v.safeParse(report, input.report);
@@ -197,6 +235,7 @@ export const planLinkedRecords = async (input: Inputs) => {
   }
   const keys = new Set<string>();
   const steps: LinkedStep[] = [];
+  const entries: Entry[] = [];
   const fileDigests = new Map<string, string>();
   for (const row of data.output) {
     const workspaceId = targets.get(row.matterId);
@@ -225,6 +264,13 @@ export const planLinkedRecords = async (input: Inputs) => {
       return Result.err("invalid" as const);
     }
     keys.add(key);
+    const digest = await sha256Hex(
+      JSON.stringify([
+        row,
+        record.kind === "document" ? fileDigests.get(record.file.name) : null,
+      ]),
+    );
+    entries.push({ key, digest });
     steps.push({
       source: row,
       record,
@@ -232,24 +278,17 @@ export const planLinkedRecords = async (input: Inputs) => {
       destination: [matter.reference, matter.name].filter(Boolean).join(" · "),
     });
   }
-  const fingerprint = await sha256Hex(
-    JSON.stringify([
-      steps.map((step) => [step.key, step.source]),
-      [...fileDigests],
-    ]),
-  );
-  const entries: Entry[] = steps.map(({ key }) => ({ key }));
+  const fingerprint = await sha256Hex(JSON.stringify([...keys]));
   if (input.receipt !== undefined) {
     const saved = v.safeParse(receipt, input.receipt);
     if (
       !saved.success ||
       saved.output.fingerprint !== fingerprint ||
       saved.output.entries.length !== entries.length ||
-      saved.output.entries.some((entry, i) => entry.key !== entries[i]?.key)
+      !restoreEntries(saved.output.entries, entries, steps)
     ) {
       return Result.err("mismatch" as const);
     }
-    return Result.ok({ steps, fingerprint, entries: saved.output.entries });
   }
   return Result.ok({ steps, fingerprint, entries });
 };
@@ -258,7 +297,7 @@ export type LinkedWriter = (
   record: LinkedRecord,
   key: string,
   checkpoint: UploadCheckpoint,
-) => Promise<string>;
+) => Promise<string | undefined>;
 
 /** Stop on a failed or uncertain write. A saved report never contains document bytes or record content. */
 export const runLinkedRecords = async (
@@ -280,16 +319,36 @@ export const runLinkedRecords = async (
       async () =>
         await write(step.record, step.key, {
           uploadId: current.uploadId,
+          partialId: current.partialId,
+          onPartial: (partialId) => {
+            entries[index] = { ...current, partialId };
+            progress(entries.slice());
+          },
           onReserved: (uploadId) => {
-            entries[index] = { key: step.key, uploadId };
+            entries[index] = { ...current, uploadId };
             progress(entries.slice());
           },
         }),
     );
     if (result.isErr()) {
+      if (
+        entries[index]?.uploadId &&
+        APIError.is(result.error.cause) &&
+        !finalizeFailureKeepsUpload(result.error.cause)
+      ) {
+        entries[index] = { key: current.key, digest: current.digest };
+        progress(entries.slice());
+      }
       return { entries, failed: index };
     }
-    entries[index] = { key: step.key, createdId: result.value };
+    if (!result.value) {
+      return { entries, failed: index };
+    }
+    entries[index] = {
+      key: step.key,
+      digest: current.digest,
+      createdId: result.value,
+    };
     progress(entries.slice());
   }
   return { entries, failed: null };

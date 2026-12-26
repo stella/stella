@@ -136,7 +136,9 @@ type RowIssue =
 type ReadyMatter = MatterRow & { status: "ready"; clientId?: string };
 type ImportedMatter = MatterRow & { status: "created"; workspaceId: string };
 export type MatterPreview =
-  ReadyMatter | ImportedMatter | (MatterRow & { status: RowIssue });
+  | ReadyMatter
+  | ImportedMatter
+  | (MatterRow & { status: RowIssue | "unconfirmed" });
 export type MatterResult = MatterRow &
   (
     | { status: RowIssue | "failed" | "unconfirmed" | "pending" }
@@ -147,6 +149,7 @@ type PreviewOptions = {
   rows: string[][];
   sourceIds?: string[];
   rowNumbers?: number[];
+  held?: Set<string>;
   imported?: Map<string, string>;
   capacity?: number;
   mapping: MatterMapping;
@@ -166,6 +169,7 @@ export const previewMatters = ({
   rows,
   sourceIds,
   rowNumbers,
+  held,
   imported,
   capacity = Number.POSITIVE_INFINITY,
   mapping,
@@ -209,6 +213,10 @@ export const previewMatters = ({
       reference: value(mapping.reference),
       client: value(mapping.client),
     };
+    if (held?.has(record.sourceId)) {
+      preview.push({ ...record, status: "unconfirmed" });
+      continue;
+    }
     const workspaceId = imported?.get(record.sourceId);
     if (workspaceId) {
       preview.push({ ...record, status: "created", workspaceId });

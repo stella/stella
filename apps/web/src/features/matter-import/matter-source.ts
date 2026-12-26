@@ -287,6 +287,7 @@ export const restoreMatterReport = ({
   }
   const allowed = new Set(sourceIds);
   const imported = new Map<string, string>();
+  const held = new Set<string>();
   for (const record of checked.output) {
     if (
       record.organizationId !== organizationId ||
@@ -294,10 +295,12 @@ export const restoreMatterReport = ({
       !allowed.delete(record.sourceId) ||
       record.mapping.name !== mapping.name ||
       record.mapping.client !== mapping.client ||
-      record.mapping.reference !== mapping.reference ||
-      record.status === "unconfirmed"
+      record.mapping.reference !== mapping.reference
     ) {
       return null;
+    }
+    if (record.status === "unconfirmed") {
+      held.add(record.sourceId);
     }
     if (record.status === "created") {
       if (!record.workspaceId || !workspaceIds.has(record.workspaceId)) {
@@ -306,5 +309,5 @@ export const restoreMatterReport = ({
       imported.set(record.sourceId, record.workspaceId);
     }
   }
-  return { mapping, imported };
+  return { mapping, imported, held };
 };

@@ -12,6 +12,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { withActiveUpload } from "@/lib/files/active-uploads";
 import { deriveIdempotentRequest } from "@/lib/idempotency/idempotent-subrequest";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { toSafeId } from "@/lib/safe-id";
 import {
   finalizeFileEntity,
@@ -86,12 +87,16 @@ export type LinkedRecord =
 
 export type UploadCheckpoint = {
   uploadId?: string | undefined;
+  partialId?: string | undefined;
+  onPartial?: (id: string) => void;
   onReserved: (uploadId: string) => void;
 };
 
 const createDraft = async (
   record: InvoiceRecord,
   request: IdempotentRequest,
+  checkpoint?: UploadCheckpoint,
+  grant?: BillingReadGrant,
 ) => {
   const invoices = api.invoices({
     workspaceId: toSafeId<"workspace">(record.workspaceId),
@@ -107,32 +112,52 @@ const createDraft = async (
     timeEntryIds,
     expectedTotalAmount,
   } = record;
-  const draft = unwrapApiResponse(
-    await invokeCapability("invoices.create", async (capability) =>
-      invoices.put(
-        {
-          invoiceDate,
-          currency,
-          ...(invoiceNumber !== undefined && { invoiceNumber }),
-          ...(reference !== undefined && { reference }),
-          ...(notes !== undefined && { notes }),
-          ...(dueDate !== undefined && { dueDate }),
-          ...(expectedTotalAmount !== undefined && { expectedTotalAmount }),
-          timeEntryIds: timeEntryIds.map((id) => toSafeId<"timeEntry">(id)),
-        },
-        {
-          ...capability,
-          headers: {
-            "Idempotency-Key": request.headers["Idempotency-Key"],
-            ...capability.headers,
-          },
-        },
-      ),
-    ),
-  );
+  const draft = checkpoint?.partialId
+    ? { id: toSafeId<"invoice">(checkpoint.partialId) }
+    : unwrapApiResponse(
+        await invokeCapability("invoices.create", async (capability) =>
+          invoices.put(
+            {
+              invoiceDate,
+              currency,
+              ...(invoiceNumber !== undefined && { invoiceNumber }),
+              ...(reference !== undefined && { reference }),
+              ...(notes !== undefined && { notes }),
+              ...(dueDate !== undefined && { dueDate }),
+              ...(expectedTotalAmount !== undefined && { expectedTotalAmount }),
+              timeEntryIds: timeEntryIds.map((id) => toSafeId<"timeEntry">(id)),
+            },
+            {
+              ...capability,
+              headers: {
+                "Idempotency-Key": request.headers["Idempotency-Key"],
+                ...capability.headers,
+              },
+            },
+          ),
+        ),
+      );
   if (line) {
-    // A failed line leaves a draft. Replaying both steps recovers that draft
-    // and lets the server replay a line whose response was lost.
+    if (checkpoint?.partialId) {
+      if (!grant) {
+        return undefined;
+      }
+      const existing = unwrapApiResponse(
+        await invoices({ invoiceId: draft.id }).get({ grant }),
+      );
+      if (existing.lines.length) {
+        const [first] = existing.lines;
+        return existing.lines.length === 1 &&
+          first?.description === line.description &&
+          first.unitPriceMinor === line.amountMinor &&
+          first.vatRateBps === line.vatRateBps &&
+          first.vatTreatment === line.vatTreatment
+          ? draft.id
+          : undefined;
+      }
+    } else {
+      checkpoint?.onPartial?.(draft.id);
+    }
     const replay = await deriveIdempotentRequest(request, "manual-line");
     unwrapApiResponse(
       await invokeCapability("invoices.lines.create", async (capability) =>
@@ -207,32 +232,52 @@ export const writeLinkedRecord = async (
   record: LinkedRecord,
   idempotencyKey: string,
   checkpoint?: UploadCheckpoint,
-): Promise<string> => {
+  grant?: BillingReadGrant,
+): Promise<string | undefined> => {
   const request = { headers: { "Idempotency-Key": idempotencyKey } };
   switch (record.kind) {
     case "contact": {
       const { type, displayName, email, phone, notes, workspaceId } = record;
-      const contact = unwrapApiResponse(
-        await api.contacts.put(
-          {
-            type,
-            displayName,
-            ...(type === "organization" && { organizationName: displayName }),
-            ...(email && {
-              emails: [
-                { type: "other" as const, address: email, isPrimary: true },
-              ],
-            }),
-            ...(phone && {
-              phones: [
-                { type: "other" as const, number: phone, isPrimary: true },
-              ],
-            }),
-            ...(notes && { notes }),
-          },
-          request,
-        ),
-      );
+      const contact = checkpoint?.partialId
+        ? { id: checkpoint.partialId }
+        : unwrapApiResponse(
+            await api.contacts.put(
+              {
+                type,
+                displayName,
+                ...(type === "organization" && {
+                  organizationName: displayName,
+                }),
+                ...(email && {
+                  emails: [
+                    { type: "other" as const, address: email, isPrimary: true },
+                  ],
+                }),
+                ...(phone && {
+                  phones: [
+                    { type: "other" as const, number: phone, isPrimary: true },
+                  ],
+                }),
+                ...(notes && { notes }),
+              },
+              request,
+            ),
+          );
+      if (checkpoint?.partialId) {
+        const linked = unwrapApiResponse(
+          await api
+            .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
+            .contacts.get(),
+        );
+        if (linked.contacts.some((link) => link.contact.id === contact.id)) {
+          return contact.id;
+        }
+        if (linked.overflow) {
+          return undefined;
+        }
+      } else {
+        checkpoint?.onPartial?.(contact.id);
+      }
       unwrapApiResponse(
         await api
           .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
@@ -283,7 +328,7 @@ export const writeLinkedRecord = async (
       return entry.id;
     }
     case "invoice":
-      return await createDraft(record, request);
+      return await createDraft(record, request, checkpoint, grant);
     case "document":
       if (checkpoint === undefined) {
         return panic("Document import requires a durable upload checkpoint");

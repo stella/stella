@@ -174,3 +174,19 @@ test("task and time writes bind to the resolved matter and preserve nonbillable 
   expect(calls[1]).toMatchObject({ key: "entry-17", body: time });
   expect(calls[1]?.url).toContain(`/time-entries/${workspaceId}`);
 });
+
+test("resuming a saved contact checks its matter link without creating a second contact", async () => {
+  const calls = captureWrites([
+    {
+      body: { contacts: [{ contact: { id: "contact-11" } }], overflow: false },
+    },
+  ]);
+  const id = await writeLinkedRecord(
+    { kind: "contact", type: "person", displayName: "Example", workspaceId },
+    "person-11",
+    { partialId: "contact-11", onReserved: () => {} },
+  );
+  expect(id).toBe("contact-11");
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.url).toContain(`/workspaces/${workspaceId}/contacts`);
+});
