@@ -36,7 +36,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { readDesktopRebuildPaths } from "./desktop-rebuild-paths";
+import {
+  DesktopRebuildPathsError,
+  readDesktopRebuildPaths,
+} from "./desktop-rebuild-paths";
 import { parseReleaseManifest } from "./promoted-release-policy";
 
 export const DESKTOP_SUPPORT_FLOOR_PATH =
@@ -326,7 +329,10 @@ if (import.meta.main) {
         : `desktop-support-floor: the cut moves ${floor.minimumVersion} to ${resolution.minimumVersion}`,
     );
   } catch (error) {
-    if (!(error instanceof DesktopSupportFloorError)) {
+    if (!(
+      error instanceof DesktopSupportFloorError ||
+      error instanceof DesktopRebuildPathsError
+    )) {
       throw error;
     }
     console.error(`::error::desktop-support-floor: ${error.message}`);

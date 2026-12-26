@@ -10,7 +10,7 @@ const DESKTOP_REBUILD_PATHS_OWNER = "scripts/detect-desktop-release-changes.sh";
 const REBUILD_PATHS_BLOCK = /^rebuild_paths=\(\n([\s\S]*?)^\)$/mu;
 const QUOTED_PATH = /^\s*"([^"]+)"$/u;
 
-class DesktopRebuildPathsError extends Error {
+export class DesktopRebuildPathsError extends Error {
   readonly _tag = "DesktopRebuildPathsError";
 
   constructor(message: string) {

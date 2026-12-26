@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -332,6 +333,38 @@ describe("the committed desktop support floor", () => {
       },
       overriddenByAllowUnprovenMain: false,
     });
+  });
+
+  test("cannot decide without the desktop rebuild paths", () => {
+    const checkout = mkdtempSync(path.join(tmpdir(), "stella-support-floor-"));
+    try {
+      for (const file of [
+        "apps/landing/src/data/changelog-release-dates.json",
+        DESKTOP_SUPPORT_FLOOR_PATH,
+        "packages/portable-path/src/index.ts",
+        "scripts/check-desktop-support-floor.ts",
+        "scripts/desktop-rebuild-paths.ts",
+        "scripts/promoted-release-policy.ts",
+      ]) {
+        mkdirSync(path.dirname(path.join(checkout, file)), { recursive: true });
+        copyFileSync(path.join(ROOT, file), path.join(checkout, file));
+      }
+      writeFileSync(
+        path.join(checkout, "scripts/detect-desktop-release-changes.sh"),
+        "#!/usr/bin/env bash\n",
+      );
+      const gate = Bun.spawnSync(
+        [
+          process.execPath,
+          path.join(checkout, "scripts/check-desktop-support-floor.ts"),
+        ],
+        { stderr: "pipe", stdout: "ignore" },
+      );
+      expect(gate.stderr.toString()).toContain("declares no rebuild_paths");
+      expect(gate.exitCode).toBe(2);
+    } finally {
+      rmSync(checkout, { force: true, recursive: true });
+    }
   });
 
   test("the desktop rebuild paths are read from their owner", () => {
