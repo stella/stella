@@ -92,16 +92,18 @@ export const InviteAddressField = ({
                 {note !== undefined && (
                   <AlertTriangleIcon className="text-warning size-3 shrink-0" />
                 )}
-                <BidiText
-                  as="span"
-                  className="min-w-0 wrap-anywhere"
-                  direction="ltr"
-                >
-                  {email}
-                </BidiText>
-                {note !== undefined && (
-                  <span className="shrink-0 text-xs">{note}</span>
-                )}
+                <span className="flex min-w-0 flex-wrap items-baseline gap-x-1">
+                  <BidiText
+                    as="span"
+                    className="min-w-0 wrap-anywhere"
+                    direction="ltr"
+                  >
+                    {email}
+                  </BidiText>
+                  {note !== undefined && (
+                    <span className="text-xs">{note}</span>
+                  )}
+                </span>
                 <Button
                   aria-label={t("organization.invitations.removeAddress", {
                     email,
