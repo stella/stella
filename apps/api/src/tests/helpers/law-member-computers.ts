@@ -1,8 +1,14 @@
 import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
+
 import { member, user } from "@/api/db/auth-schema";
-import { agentSkillLawMemberSettings, desktopRunners } from "@/api/db/schema";
+import {
+  agentSkillLawMemberSettings,
+  desktopRunners,
+  featureEnrolments,
+} from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import {
   agreeToLawSuggestions,
@@ -13,6 +19,7 @@ import {
 } from "@/api/lib/agent-skills/law-member-computers";
 import type { GenerateOnComputer } from "@/api/lib/agent-skills/law-proposal-draft";
 import type { ReadLawComputer } from "@/api/lib/agent-skills/law-suggestion-computer";
+import { readComputerAccessIn } from "@/api/lib/ai-execution/desktop-ai-actions";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
@@ -38,6 +45,8 @@ export type LawComputerAnswer = {
   meanwhile?: ((userId: UserId) => Promise<void>) | undefined;
   /** The run ends without an answer. */
   fails?: boolean;
+  /** The computer is asked, and the call is refused before a run begins. */
+  refused?: boolean;
 };
 
 /**
@@ -73,7 +82,53 @@ export const lawMembersOf = (
         )
         .limit(1)
     ).at(0);
+  /** The member's own "Agents on your computer" switch. */
+  const setAgents = async (userId: UserId, agents: "on" | "off") => {
+    const enrolment = { ...idOf(userId), featureId: DESKTOP_RUNNER_FEATURE_ID };
+    if (agents === "on") {
+      await db
+        .insert(featureEnrolments)
+        .values(enrolment)
+        .onConflictDoNothing();
+      return;
+    }
+    await db
+      .delete(featureEnrolments)
+      .where(
+        and(
+          eq(featureEnrolments.organizationId, organizationId),
+          eq(featureEnrolments.userId, userId),
+          eq(featureEnrolments.featureId, DESKTOP_RUNNER_FEATURE_ID),
+        ),
+      );
+  };
+  const readSide: ReadLawComputer = async ({ userId }) => {
+    const access = await asMember(userId)(
+      async (tx) => await readComputerAccessIn(tx, idOf(userId)),
+    );
+    if (access !== "allowed") {
+      return { type: "gap", gap: { type: access } };
+    }
+    return (await connected(userId)) === undefined
+      ? { type: "gap", gap: { type: "not_connected" } }
+      : {
+          type: "computer",
+          computer: {
+            desktopId: "fixture-computer",
+            harness: {
+              id: "claude-code",
+              state: "ready",
+              version: COMPUTER_HARNESS_VERSION,
+              capabilities: ["completion"],
+              approvalModes: ["ask"],
+              models: [],
+            },
+            model: "sonnet",
+          },
+        };
+  };
   return {
+    setAgents,
     /** The members asked for a run, in order. */
     asked,
     /** Adds a member of the organization, an administrator unless said. */
@@ -119,6 +174,8 @@ export const lawMembersOf = (
     /** The computer connects, as its report tells the drafts that wait. */
     connect: async (userId: UserId, now: Date) => {
       if ((await connected(userId)) === undefined) {
+        // A computer connects only while its member has agents on.
+        await setAgents(userId, "on");
         await connectCompletionComputer(
           { db: asTestRaw<TestDatabase>(db), now: () => now.getTime() },
           idOf(userId),
@@ -179,29 +236,16 @@ export const lawMembersOf = (
       object = LAW_REVISION,
       meanwhile,
       fails = false,
+      refused = false,
     }: LawComputerAnswer = {}): {
       readComputer: ReadLawComputer;
       generateOnComputer: GenerateOnComputer;
     } => ({
-      readComputer: async ({ userId }) =>
-        (await connected(userId)) === undefined
-          ? { type: "gap", gap: { type: "not_connected" } }
-          : {
-              type: "computer",
-              computer: {
-                desktopId: "fixture-computer",
-                harness: {
-                  id: "claude-code",
-                  state: "ready",
-                  version: COMPUTER_HARNESS_VERSION,
-                  capabilities: ["completion"],
-                  approvalModes: ["ask"],
-                  models: [],
-                },
-                model: "sonnet",
-              },
-            },
+      readComputer: readSide,
       generateOnComputer: async ({ userId, beforeEachDispatch }, runTaken) => {
+        if (refused) {
+          return Result.err({ type: "failed" });
+        }
         if ((await beforeEachDispatch()).isErr()) {
           return Result.err({ type: "stopped_by_member" });
         }

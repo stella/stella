@@ -59,6 +59,8 @@ export const readLawDraftWait = async ({
             eq(agentSkillLawJobs.organizationId, organizationId),
             isNull(agentSkillLawJobs.proposalId),
             isNotNull(agentSkillLawJobs.waitsUntil),
+            // One being written now waits for nothing.
+            isNull(agentSkillLawJobs.callStartedAt),
           ),
         );
       return waiting?.until ?? null;

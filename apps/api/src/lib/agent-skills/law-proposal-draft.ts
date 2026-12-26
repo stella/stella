@@ -34,6 +34,11 @@ import {
 } from "@/api/lib/root-scoped-db";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
+/** What a draft is admitted as, wherever it runs. */
+export const LAW_REVISION_ACTION = {
+  actionKind: "skills.suggest-law-change",
+} as const;
+
 const GENERATION_TIMEOUT_MS = 90_000;
 const GENERATION_MAX_OUTPUT_TOKENS = 8192;
 const SYSTEM = `Revise the supplied lines of a legal skill for review.
@@ -160,8 +165,7 @@ export type LawRevisionServices = {
   loadSettings: typeof loadOrgAISettings;
   createAdmitter: typeof createModelActionAdmitter;
   completionDeps: typeof customerCompletionDeps;
-  /** The cloud generation in place of the running service's. */
-  generateObject?: CustomerObjectDeps["generateObject"];
+  generateObject: CustomerObjectDeps["generateObject"];
 };
 
 const RUNNING_SERVICES: LawRevisionServices = {
@@ -172,6 +176,7 @@ const RUNNING_SERVICES: LawRevisionServices = {
   loadSettings: async (tx, member) => await loadOrgAISettings(tx, member),
   createAdmitter: (options) => createModelActionAdmitter(options),
   completionDeps: (safeDb) => customerCompletionDeps(safeDb),
+  generateObject: async (cloud) => await generateTanStackObjectForTask(cloud),
 };
 
 /**
@@ -213,7 +218,7 @@ const generateRevision = async (
   const admitted = await services.createAdmitter({
     ...member,
     organizationStateDb: db,
-    actionKind: "skills.suggest-law-change",
+    ...LAW_REVISION_ACTION,
     scope: "independent",
   })(
     async ({ admission, signal: lease }) =>
@@ -280,9 +285,7 @@ const generateRevision = async (
                     runTaken: place.runTaken,
                   }
                 : {}),
-              generateObject:
-                services.generateObject ??
-                (async (cloud) => await generateTanStackObjectForTask(cloud)),
+              generateObject: services.generateObject,
             },
           );
           ran.execution = answered.execution;

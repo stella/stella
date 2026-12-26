@@ -33,7 +33,10 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { waitingLawDraftsInOrder } from "@/api/lib/db/aggregate-lock";
+import {
+  lockLawDraftsInOrder,
+  waitingLawDraftsInOrder,
+} from "@/api/lib/db/aggregate-lock";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 
@@ -97,8 +100,8 @@ const COMPUTER_WAIT_MS = 2 * DAY_IN_MS;
 
 /**
  * What a draft waits for once a worker takes it: a member's computer, for two
- * days from the first try that needs one, or nothing beside the organization's
- * own key. Stored with the claim, so a computer that gets ready while the
+ * days from the first try that needs one, however often a member ends one, or
+ * nothing beside the organization's own key. Stored with the claim, so a computer that gets ready while the
  * worker still looks for one finds the draft waiting.
  */
 export const waitsForComputer = (db: Reader, now: Date) => ({
@@ -157,67 +160,140 @@ export const lawWatchAuditBindings = (organizationId: SafeId<"organization">) =>
     },
   }) as const;
 
+/** The model call of the draft's last try may still be answered. */
+const beingWritten = (now: Date) =>
+  and(
+    isNotNull(jobs.callStartedAt),
+    sql`${jobs.runAt} > ${now.toISOString()}::timestamptz`,
+  );
+
 /**
- * Drafts still waiting for a switch that is off now, for an earlier opt-in
- * window than the current one, or for a computer past the time they wait for
- * one. A job with a proposal is the wake-up
- * of an accepted change and is never among them. Each one is audited as
- * cancelled. A draft clears only its own; the watch clears every one.
+ * A draft without a proposal that the organization no longer wants: its switch
+ * is off, was turned on after the change, or nobody's computer wrote it in
+ * time. One being written when its time ends may still be answered.
  */
-export const dropUnwantedDrafts = async (
-  tx: Transaction,
-  scope: "all" | { signalId: SafeId<"signal"> },
-  now: Date,
-) => {
-  const dropped = await tx
-    .delete(jobs)
-    .where(
+const unwanted = (tx: Transaction, now: Date) =>
+  and(
+    isNull(jobs.proposalId),
+    // sql-perf-allow: small table agent_skill_law_jobs, each row looked up by the primary keys of its signal and settings
+    or(
       and(
-        scope === "all" ? undefined : eq(jobs.signalId, scope.signalId),
-        isNull(jobs.proposalId),
-        // sql-perf-allow: small table agent_skill_law_jobs, each row looked up by the primary keys of its signal and settings
-        or(
-          and(
-            sql`${jobs.waitsUntil} <= ${now.toISOString()}::timestamptz`,
-            not(hasOwnKey(tx)),
+        sql`${jobs.waitsUntil} <= ${now.toISOString()}::timestamptz`,
+        not(hasOwnKey(tx)),
+        // `call_started_at` is null for most rows, so NOT alone says nothing.
+        sql`(${beingWritten(now)}) IS NOT TRUE`,
+      ),
+      notExists(
+        tx
+          .select({ id: signals.id })
+          .from(signals)
+          .innerJoin(
+            settings,
+            eq(settings.organizationId, signals.organizationId),
+          )
+          .where(
+            and(
+              eq(signals.id, jobs.signalId),
+              sql`${signals.createdAt} >= ${settings.lawSuggestionsEnabledAt}::timestamptz`,
+            ),
           ),
-          notExists(
-            tx
-              .select({ id: signals.id })
-              .from(signals)
-              .innerJoin(
-                settings,
-                eq(settings.organizationId, signals.organizationId),
-              )
-              .where(
-                and(
-                  eq(signals.id, jobs.signalId),
-                  sql`${signals.createdAt} >= ${settings.lawSuggestionsEnabledAt}::timestamptz`,
-                ),
-              ),
+      ),
+    ),
+  );
+
+/** A due draft nobody can take, which no claim would ever give an end. */
+const withoutEnd = (tx: Transaction, now: Date) =>
+  and(
+    isNull(jobs.proposalId),
+    isNull(jobs.waitsUntil),
+    sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
+    notExists(
+      tx
+        .select({ organizationId: settings.organizationId })
+        .from(settings)
+        .where(
+          and(
+            eq(settings.organizationId, jobs.organizationId),
+            lawSuggestionsRun(tx),
           ),
         ),
-      ),
-    )
-    .returning({
-      organizationId: jobs.organizationId,
-      signalId: jobs.signalId,
-      skillId: jobs.skillId,
-    });
-  await recordAuditGroups({
+    ),
+  );
+
+const cancelledDrafts = (
+  dropped: readonly Pick<
+    typeof jobs.$inferSelect,
+    "organizationId" | "signalId" | "skillId"
+  >[],
+) =>
+  dropped.map((draft) => ({
+    bindings: lawWatchAuditBindings(draft.organizationId),
+    events: [
+      {
+        action: AUDIT_ACTION.CANCEL,
+        resourceType: AUDIT_RESOURCE_TYPE.SIGNAL,
+        resourceId: draft.signalId,
+        metadata: { skillId: draft.skillId, operation: "law_suggestion" },
+      },
+    ],
+  }));
+
+const DROPPED = {
+  organizationId: jobs.organizationId,
+  signalId: jobs.signalId,
+  skillId: jobs.skillId,
+};
+
+/**
+ * Drops one draft nobody wants any more, audited as cancelled, and says
+ * whether it did. A job with a proposal is the wake-up of an accepted change
+ * and is never dropped.
+ */
+export const dropUnwantedDraft = async (
+  tx: Transaction,
+  signalId: SafeId<"signal">,
+  now: Date,
+): Promise<boolean> => {
+  const dropped = await tx
+    .delete(jobs)
+    .where(and(eq(jobs.signalId, signalId), unwanted(tx, now)))
+    .returning(DROPPED);
+  await recordAuditGroups({ tx, groups: cancelledDrafts(dropped) });
+  return dropped.length > 0;
+};
+
+/** Drafts one watch settles at most; the next watch takes the rest. */
+const SETTLED_PER_WATCH = 512;
+
+/**
+ * Drops the drafts nobody wants, and gives an end to the due ones nobody can
+ * take: without one they would stay until somebody agrees, however late. Both
+ * are locked at once and in one order, as every write of several drafts is.
+ */
+export const settleIdleDrafts = async (tx: Transaction, now: Date) => {
+  const idle = await lockLawDraftsInOrder(
     tx,
-    groups: dropped.map((draft) => ({
-      bindings: lawWatchAuditBindings(draft.organizationId),
-      events: [
-        {
-          action: AUDIT_ACTION.CANCEL,
-          resourceType: AUDIT_RESOURCE_TYPE.SIGNAL,
-          resourceId: draft.signalId,
-          metadata: { skillId: draft.skillId, operation: "law_suggestion" },
-        },
-      ],
-    })),
-  });
+    // sql-perf-allow: small table agent_skill_law_jobs, each row looked up by the primary keys of its signal and settings
+    or(unwanted(tx, now), withoutEnd(tx, now)),
+    SETTLED_PER_WATCH,
+  );
+  if (idle.length === 0) {
+    return;
+  }
+  const locked = inArray(
+    jobs.signalId,
+    idle.map(({ signalId }) => signalId),
+  );
+  const dropped = await tx
+    .delete(jobs)
+    .where(and(locked, unwanted(tx, now)))
+    .returning(DROPPED);
+  await recordAuditGroups({ tx, groups: cancelledDrafts(dropped) });
+  // audit: skip - until when a draft waits is internal coordination.
+  await tx
+    .update(jobs)
+    .set({ waitsUntil: new Date(now.getTime() + COMPUTER_WAIT_MS) })
+    .where(and(locked, withoutEnd(tx, now)));
 };
 
 /**
@@ -231,7 +307,11 @@ export const startableDraft = (db: Reader, now: Date) =>
     // sql-perf-allow: small table agent_skill_law_jobs, each row looked up by its organization's one settings row
     or(
       sql`${jobs.runAt} <= ${now.toISOString()}::timestamptz`,
-      and(isNotNull(jobs.waitsUntil), hasOwnKey(db)),
+      and(
+        isNotNull(jobs.waitsUntil),
+        isNull(jobs.callStartedAt),
+        hasOwnKey(db),
+      ),
     ),
     exists(
       db

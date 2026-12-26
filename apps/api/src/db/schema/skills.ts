@@ -656,10 +656,16 @@ export const agentSkillLawJobs = p.pgTable(
     runAt: timestamptz("run_at").defaultNow().notNull(),
     attempts: p.integer().default(0).notNull(),
     /**
-     * Until when a draft waits for a member's computer; null for one that
-     * waits for none. The draft is dropped then.
+     * Until when a draft may wait for a member's computer; null for one that
+     * needs none. It stands from the first try that needs one, whatever becomes
+     * of the tries, and the draft is dropped then.
      */
     waitsUntil: timestamptz("waits_until"),
+    /**
+     * When the model call of the draft's last try left; null while none did.
+     * Until the try's lease ends, nothing else may take or drop the draft.
+     */
+    callStartedAt: timestamptz("call_started_at"),
   },
   (t) => [
     p

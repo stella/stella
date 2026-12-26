@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   and,
   asc,
@@ -8,6 +8,7 @@ import {
   isNull,
   type SQL,
   sql,
+  TransactionRollbackError,
 } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
@@ -32,6 +33,7 @@ import {
   holdLawRun,
   type LawMember,
   memberTakesLawRuns,
+  nextUtcDay,
   replaceLawRun,
   wakeWaitingLawDrafts,
 } from "@/api/lib/agent-skills/law-member-computers";
@@ -51,7 +53,7 @@ import {
   readLawComputerSide,
 } from "@/api/lib/agent-skills/law-suggestion-computer";
 import {
-  dropUnwantedDrafts,
+  dropUnwantedDraft,
   type LawCallPlace,
   lawWatchAuditBindings,
   startableDraft,
@@ -65,6 +67,7 @@ import {
   type ComputerGap,
   recordedReason,
 } from "@/api/lib/ai-execution/action-place";
+import { readComputerAccessIn } from "@/api/lib/ai-execution/desktop-ai-actions";
 import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
 import {
   AUDIT_ACTION,
@@ -75,6 +78,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockSkillForPublication,
   lockSkillProposal,
+  withAggregateLock,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { readLeading } from "@/api/lib/db/read-bounded";
@@ -90,6 +94,7 @@ import { announceSignalSetChanged } from "@/api/lib/resource-realtime";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { memberMayUseAI } from "@/api/lib/usage/member-capacity";
 
 type Job = typeof jobs.$inferSelect;
 type Options = {
@@ -188,6 +193,7 @@ const claim = async (
   return await moveLease(tx, candidate, {
     ...also,
     attempts: candidate.attempts + 1,
+    callStartedAt: null,
     runAt: new Date(now.getTime() + delayMs),
   });
 };
@@ -201,10 +207,18 @@ const retire = async (tx: Transaction, job: Job) => {
   return removed !== undefined;
 };
 
-/** No model call started, so the try is given back and the job waits again. */
+/** The try is not the draft's to lose: it is given back, and the draft is due. */
+const returnTry = async (tx: Transaction, job: Job, now: Date) => {
+  await moveLease(tx, job, {
+    attempts: job.attempts - 1,
+    callStartedAt: null,
+    runAt: now,
+  });
+};
+
 const giveBack = async (job: Job, { db, now }: DraftClock) => {
   await withAggregateTransaction(db, async (tx) => {
-    await moveLease(tx, job, { attempts: job.attempts - 1, runAt: now() });
+    await returnTry(tx, job, now());
   });
 };
 
@@ -229,28 +243,63 @@ const waitForComputer = async (
 };
 
 /**
- * Counts each model request on the day it leaves, for the worker that still
- * has the try. The draft waits for no computer from then on, so nothing makes
- * it due before its lease ends.
+ * A computer's run failed and no key stands in: the next try comes when the
+ * lease ends, and never after the time the draft may wait.
  */
-const startCall = async (
-  tx: Transaction,
-  job: Job,
-  { place, now }: { place: LawCallPlace; now: Date },
-) => {
-  const { organizationId, signalId, skillId } = job;
-  const counted = await startLawSuggestionCall(tx, {
-    organizationId,
-    signalId,
-    skillId,
-    place,
-    now,
+const retryWithinWait = async (job: Job, db: Options["db"]) => {
+  await withAggregateTransaction(db, async (tx) => {
+    await moveLease(tx, job, {
+      runAt: sql`least(${jobs.runAt}, ${jobs.waitsUntil})`,
+    });
   });
-  return (
-    counted &&
-    (await moveLease(tx, job, { waitsUntil: null, runAt: job.runAt })) !==
-      undefined
-  );
+};
+
+type StartCallOptions = {
+  db: Options["db"];
+  now: Date;
+  /** Where the call goes, once that is certain; null when it may not start. */
+  place: (tx: Transaction) => Promise<LawCallPlace | null>;
+};
+
+/**
+ * Counts each model request on the day it leaves, for the worker that still
+ * has the try; from then on nothing makes the draft due before its lease ends.
+ * All of it or nothing is stored, so a try another worker took costs no call.
+ * The day is counted first: a call that ends it locks the waiting drafts in
+ * their one order, which holding this draft's row would break.
+ */
+const startCall = async (job: Job, { db, now, place }: StartCallOptions) => {
+  const { organizationId, signalId, skillId } = job;
+  const started = await Result.tryPromise({
+    try: async () => {
+      await withAggregateTransaction(db, async (tx) => {
+        const target = await place(tx);
+        const counted =
+          target !== null &&
+          (await startLawSuggestionCall(tx, {
+            organizationId,
+            signalId,
+            skillId,
+            place: target,
+            now,
+          }));
+        if (
+          !counted ||
+          (await moveLease(tx, job, {
+            callStartedAt: now,
+            runAt: job.runAt,
+          })) === undefined
+        ) {
+          tx.rollback();
+        }
+      });
+    },
+    catch: (error) => error,
+  });
+  if (started.isErr() && !(started.error instanceof TransactionRollbackError)) {
+    throw started.error;
+  }
+  return started.isOk();
 };
 
 /** A run ended: its member is free, and what waits for a computer is due. */
@@ -497,8 +546,12 @@ const draftOnComputer = async (
     held: "not_yet" | "held";
     gap: ComputerGap | null;
   } = { id: Bun.randomUUIDv7(), held: "not_yet", gap: null };
+  // Only a run that was held is over. Without one nothing changed for the
+  // drafts that wait, and waking them would only wake this one again.
   const end = async () => {
-    await endMemberRun(db, { member: owner, runId: run.id }, now());
+    if (run.held === "held") {
+      await endMemberRun(db, { member: owner, runId: run.id }, now());
+    }
   };
   const result = await draftSkillLawProposal(
     {
@@ -508,27 +561,20 @@ const draftOnComputer = async (
         if (!(await mayEdit(job, owner.userId))) {
           return false;
         }
-        const started = await withAggregateTransaction(db, async (tx) => {
-          const at = now();
-          const holds =
+        const at = now();
+        const started = await startCall(job, {
+          db,
+          now: at,
+          place: async (tx) =>
             run.held === "held" ||
             (await holdLawRun(tx, {
               member: owner,
               runId: run.id,
               until: job.runAt,
               now: at,
-            }));
-          return (
-            holds &&
-            (await startCall(tx, job, {
-              place: {
-                type: "computer",
-                userId: owner.userId,
-                runId: run.id,
-              },
-              now: at,
             }))
-          );
+              ? { type: "computer", userId: owner.userId, runId: run.id }
+              : null,
         });
         if (started) {
           run.held = "held";
@@ -578,7 +624,9 @@ const draftOnComputer = async (
   }
   const gap = run.gap ?? { type: "invalid_answer" };
   if (run.held === "not_yet") {
-    return { type: "not_asked", gap, resumesAt: null };
+    // Refused before the run began, for a reason no computer reports the end
+    // of, such as a used up budget: asked again tomorrow, not every minute.
+    return { type: "not_asked", gap, resumesAt: nextUtcDay(now()) };
   }
   const goesOn =
     (await memberTakesLawRuns(db, owner, now())) &&
@@ -592,6 +640,27 @@ type SaveOptions = DraftClock & {
   member: LawMember | null;
   source: LawChangeSource;
 };
+
+type StandsOptions = {
+  writer: LawMember;
+  skillId: SafeId<"agentSkill">;
+  execution: LawRevision["execution"];
+};
+
+/**
+ * Whether the member's answer is still theirs to give: the run is theirs until
+ * they stop it, take the agreement back or leave, and all that let it start
+ * holds now.
+ */
+const answerStands = async (
+  tx: Transaction,
+  { writer, skillId, execution }: StandsOptions,
+) =>
+  execution.target === "desktop" &&
+  (await endLawRun(tx, { member: writer, runId: execution.runId })) &&
+  (await memberSkillEditAccess(tx, { ...writer, skillId })) === "content" &&
+  (await memberMayUseAI(tx, writer.organizationId, writer.userId)) &&
+  (await readComputerAccessIn(tx, writer)) === "allowed";
 
 /** Stores a draft as the signal's one proposal, if it may still be one. */
 const saveDraft = async (
@@ -623,18 +692,25 @@ const saveDraft = async (
       await retire(tx, job);
       return "superseded";
     }
-    if (writer !== null) {
-      // The run is the member's until they stop it, take the agreement back
-      // or leave; only then is its answer theirs to give.
-      const stands =
-        execution.target === "desktop" &&
-        (await endLawRun(tx, { member: writer, runId: execution.runId })) &&
-        reaches &&
-        (await memberSkillEditAccess(tx, { ...writer, skillId })) === "content";
-      if (!stands) {
-        await moveLease(tx, job, { attempts: job.attempts - 1, runAt: now() });
-        return "member_ended";
-      }
+    // Off means off. An AI action a member started may finish on a computer
+    // after its switch went off; nobody asked for this one, so an answer that
+    // comes after a switch went off is not stored. The settings stay as read
+    // here until the proposal is.
+    await withAggregateLock({
+      aggregate: "organizationSettings",
+      id: organizationId,
+      mode: "share",
+      tx,
+    });
+    if (await dropUnwantedDraft(tx, signalId, now())) {
+      return "switched_off";
+    }
+    if (
+      writer !== null &&
+      !(reaches && (await answerStands(tx, { writer, skillId, execution })))
+    ) {
+      await returnTry(tx, job, now());
+      return "member_ended";
     }
     if (!(await retire(tx, job))) {
       return "lost";
@@ -839,6 +915,7 @@ const draft = async (job: Job, options: DraftOptions) => {
   }
   if (!(await readOwnKey(db, organizationId))) {
     if (onComputer.type === "failed") {
+      await retryWithinWait(job, db);
       return "computer_failed";
     }
     await waitForComputer(job, onComputer.resumesAt, { db, now });
@@ -853,11 +930,11 @@ const draft = async (job: Job, options: DraftOptions) => {
       ...request,
       userId,
       startCall: async () =>
-        await withAggregateTransaction(
+        await startCall(job, {
           db,
-          async (tx) =>
-            await startCall(tx, job, { place: { type: "cloud" }, now: now() }),
-        ),
+          now: now(),
+          place: async () => await Promise.resolve({ type: "cloud" }),
+        }),
     },
     generate,
   );
@@ -889,7 +966,7 @@ export const runSkillLawDraft = async (options: DraftOptions) => {
   const { db, now, signalId } = options;
   const job = await withAggregateTransaction(db, async (tx) => {
     const claimedAt = now();
-    await dropUnwantedDrafts(tx, { signalId }, claimedAt);
+    await dropUnwantedDraft(tx, signalId, claimedAt);
     return await claim(tx, {
       work: and(eq(jobs.signalId, signalId), startableDraft(tx, claimedAt)),
       now: claimedAt,

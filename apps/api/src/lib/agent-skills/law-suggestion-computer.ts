@@ -1,10 +1,12 @@
 import { panic, Result } from "better-result";
 
 import {
+  CONNECTED_MEMBERS_PER_READ,
   type LawMember,
   readAgreedMembers,
   readMembersToAsk,
 } from "@/api/lib/agent-skills/law-member-computers";
+import { LAW_REVISION_ACTION } from "@/api/lib/agent-skills/law-proposal-draft";
 import {
   type ActionPlaceDeps,
   type ComputerGap,
@@ -30,7 +32,7 @@ export const readLawComputerSide = async (
     ? { type: "gap", gap: { type: "no_acting_member" } }
     : await readComputerSide(deps, {
         ...member,
-        actionKind: "skills.suggest-law-change",
+        ...LAW_REVISION_ACTION,
       });
 
 export type LawComputerChoice =
@@ -45,6 +47,8 @@ type ChooseLawComputerOptions = {
   mayEdit: (userId: SafeId<"user">) => Promise<boolean>;
   readComputer: ReadLawComputer;
   now: Date;
+  /** Members read at once; a try goes on until it looked at every one. */
+  page?: number;
 };
 
 /**
@@ -59,23 +63,36 @@ export const chooseLawComputer = async (
     mayEdit,
     readComputer,
     now,
+    page = CONNECTED_MEMBERS_PER_READ,
   }: ChooseLawComputerOptions,
 ): Promise<LawComputerChoice> => {
   let gap: ComputerGap | null = null;
-  const userIds = await readMembersToAsk(db, { organizationId, authorId, now });
-  for (const userId of userIds) {
-    // db-await-in-loop: members are asked in turn, and the first ready one ends it
-    if (!(await mayEdit(userId))) {
-      gap ??= { type: "no_acting_member" };
-      continue;
+  const asked: SafeId<"user">[] = [];
+  let next: SafeId<"user">[];
+  do {
+    // db-await-in-loop: the next page leaves out everybody looked at before
+    next = await readMembersToAsk(db, {
+      organizationId,
+      authorId,
+      asked,
+      limit: page,
+      now,
+    });
+    for (const userId of next) {
+      asked.push(userId);
+      // db-await-in-loop: members are asked in turn, and the first ready one ends it
+      if (!(await mayEdit(userId))) {
+        gap ??= { type: "no_acting_member" };
+        continue;
+      }
+      // db-await-in-loop: members are asked in turn, and the first ready one ends it
+      const side = await readComputer({ organizationId, userId });
+      if (side.type === "computer") {
+        return { type: "member", member: { organizationId, userId } };
+      }
+      gap = side.gap;
     }
-    // db-await-in-loop: members are asked in turn, and the first ready one ends it
-    const side = await readComputer({ organizationId, userId });
-    if (side.type === "computer") {
-      return { type: "member", member: { organizationId, userId } };
-    }
-    gap = side.gap;
-  }
+  } while (next.length === page);
   const agreed = await readAgreedMembers(db, organizationId, now);
   switch (agreed.type) {
     case "none":

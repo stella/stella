@@ -1,6 +1,8 @@
-import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
-import { asc, eq } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { describe, expect, spyOn, test } from "bun:test";
+import { asc, eq, sql } from "drizzle-orm";
+
+import { withTestConfig } from "@stll/test-state";
 
 import {
   agentSkillLawJobs,
@@ -9,13 +11,19 @@ import {
   agentSkills,
   aiExecutionRecords,
   auditLogs,
+  organizationAccessStates,
 } from "@/api/db/schema";
+import { env } from "@/api/env";
+import updateSwitch from "@/api/handlers/organization-settings/law-suggestions/update";
+import stop from "@/api/handlers/organization-settings/my-law-suggestions/stop/create";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import * as runnerRuntime from "@/api/lib/desktop-runner/runtime";
 import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   draft,
   jobOf,
@@ -29,11 +37,21 @@ import {
   lawMembersOf,
 } from "@/api/tests/helpers/law-member-computers";
 import { takeLawSuggestions } from "@/api/tests/helpers/law-suggestions";
+import { ownerContext } from "@/api/tests/helpers/law-suggestions-workflow";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
+import * as lawEvent from "./law-member-computer-event";
+import { wakeWaitingLawDrafts } from "./law-member-computers";
 import { LAW_DRAFT_MS } from "./law-proposal-draft";
 import { DRAFT_LEASE_MS } from "./law-proposals";
+import { chooseLawComputer } from "./law-suggestion-computer";
 import { ringDueLawSuggestions } from "./law-suggestion-queue";
-import { MAX_LAW_SUGGESTION_CALLS_PER_DAY } from "./law-suggestions";
+import { readLawDraftWait } from "./law-suggestion-status";
+import {
+  MAX_LAW_SUGGESTION_CALLS_PER_DAY,
+  settleIdleDrafts,
+} from "./law-suggestions";
 
 const START = new Date("2098-02-01T06:00:00Z");
 const HOUR_MS = 3_600_000;
@@ -381,6 +399,12 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           await members.setRole(userId, "member");
         },
       },
+      {
+        change: "turns off agents on their computer",
+        act: async (members: LawMembers, userId: SafeId<"user">) => {
+          await members.setAgents(userId, "off");
+        },
+      },
     ])(
       "an answer of a member who $change meanwhile is dropped, and the next member writes it",
       async ({ act }) => {
@@ -412,6 +436,477 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         });
       },
     );
+
+    test.each(["computer", "cloud"] as const)(
+      "an answer of the %s is not stored once the switch went off, also when it is on again",
+      async (place) => {
+        for (const since of [null, "now"] as const) {
+          // db-await-in-loop: one organization per case
+          await withAgreedAuthor({ key: true }, async (world) => {
+            const { db, fixture, members, signalIds } = world;
+            const { organizationId, userId } = fixture;
+            const [signalId = panic("Missing signal")] = signalIds;
+            const meanwhile = async () => {
+              await takeLawSuggestions(db, organizationId, { since });
+            };
+            if (place === "computer") {
+              await members.connect(userId, START);
+            }
+            expect(
+              await draft(db, {
+                fixture,
+                signalId,
+                computers: members.computers({ meanwhile }),
+                ...(place === "cloud" ? { meanwhile } : {}),
+              }),
+            ).toBe("switched_off");
+            expect(await proposalsOf(db, signalId)).toEqual([]);
+            expect(await jobOf(db, signalId)).toBeUndefined();
+            expect(
+              await db
+                .select({ action: auditLogs.action })
+                .from(auditLogs)
+                .where(eq(auditLogs.resourceId, signalId)),
+            ).toContainEqual({ action: AUDIT_ACTION.CANCEL });
+            expect(await members.read(userId, START)).toMatchObject({
+              running: "idle",
+            });
+          });
+        }
+      },
+    );
+
+    test("an answer from a computer is not stored once the organization keeps actions off computers, and the cloud writes it", async () => {
+      await withAgreedAuthor({ key: true }, async (world) => {
+        const { db, fixture, members, run } = world;
+        await members.connect(fixture.userId, START);
+        expect(
+          await run({
+            answer: {
+              meanwhile: async () => {
+                await takeLawSuggestions(db, fixture.organizationId, {
+                  computers: "off",
+                });
+              },
+            },
+          }),
+        ).toBe("member_ended");
+        expect(await writtenOn(db, fixture.organizationId)).toEqual([]);
+        expect(await run()).toBe("drafted");
+        expect(await writtenOn(db, fixture.organizationId)).toEqual([
+          { target: "cloud", fallbackReason: "organization_disallows" },
+        ]);
+      });
+    });
+
+    test("an answer from the computer of a member who may no longer use AI is not stored", async () => {
+      await withTestConfig(env, async (testState) => {
+        await withAgreedAuthor({ key: false }, async (world) => {
+          const { db, fixture, members, run, signalIds } = world;
+          await members.connect(fixture.userId, START);
+          expect(
+            await run({
+              answer: {
+                meanwhile: async () => {
+                  // Without an access state nobody is admitted to AI work.
+                  await db
+                    .delete(organizationAccessStates)
+                    .where(
+                      eq(
+                        organizationAccessStates.organizationId,
+                        fixture.organizationId,
+                      ),
+                    );
+                  testState.setConfig("FEATURE_ORG_ACCESS_STATE", true);
+                },
+              },
+            }),
+          ).toBe("member_ended");
+          testState.setConfig("FEATURE_ORG_ACCESS_STATE", false);
+          expect(
+            await proposalsOf(db, signalIds[0] ?? panic("Missing signal")),
+          ).toEqual([]);
+        });
+      });
+    });
+
+    test.each(["Stop", "the organization's switch"] as const)(
+      "%s cancels the run on the member's computer",
+      async (ending) => {
+        await withAgreedAuthor({ key: false }, async (world) => {
+          const { db, fixture, members, run } = world;
+          const { organizationId, userId } = fixture;
+          type Cancel = { owner: unknown; runId: string };
+          const cancelled = Promise.withResolvers<Cancel>();
+          type Runtime = ReturnType<
+            typeof runnerRuntime.getDesktopRunnerControl
+          >;
+          const runtime = spyOn(
+            runnerRuntime,
+            "getDesktopRunnerControl",
+          ).mockReturnValue(
+            asTestRaw<Runtime>({
+              control: {
+                cancelRun: async (asked: Cancel) => {
+                  cancelled.resolve(asked);
+                  return await Promise.resolve(Result.ok(null));
+                },
+              },
+            }),
+          );
+          await members.connect(userId, START);
+          let runId: string | null | undefined;
+          try {
+            await run({
+              answer: {
+                meanwhile: async () => {
+                  [{ runId } = { runId: null }] = await db
+                    .select({ runId: agentSkillLawMemberSettings.runningRunId })
+                    .from(agentSkillLawMemberSettings)
+                    .where(eq(agentSkillLawMemberSettings.userId, userId));
+                  const context = ownerContext(fixture);
+                  if (ending === "Stop") {
+                    await stop.handler(
+                      createTestHandlerContext<
+                        Parameters<typeof stop.handler>[0]
+                      >(context),
+                    );
+                  } else {
+                    await updateSwitch.handler(
+                      createTestHandlerContext<
+                        Parameters<typeof updateSwitch.handler>[0]
+                      >({ ...context, body: { enabled: false } }),
+                    );
+                  }
+                  await cancelled.promise;
+                },
+              },
+            });
+          } finally {
+            runtime.mockRestore();
+          }
+          expect(runId).toEqual(expect.any(String));
+          expect(await cancelled.promise).toEqual({
+            owner: { organizationId, userId },
+            runId: runId ?? "",
+          });
+        });
+      },
+    );
+
+    test("a draft nobody can take gets an end, and is dropped then", async () => {
+      await withAgreedAuthor({ key: false }, async (world) => {
+        const { db, fixture, members, run, signalIds } = world;
+        const [signalId = panic("Missing signal")] = signalIds;
+        await members.decline(fixture.userId, START);
+        expect(await run()).toBe("idle");
+        expect(await isRung(db, signalId, START)).toBe(false);
+        expect(await waitingUntil(db, signalId)).toMatchObject({
+          waitsUntil: hours(48),
+        });
+        // A later watch leaves the first end alone.
+        expect(await isRung(db, signalId, hours(20))).toBe(false);
+        expect(await waitingUntil(db, signalId)).toMatchObject({
+          waitsUntil: hours(48),
+        });
+        await isRung(db, signalId, hours(48));
+        expect(await jobOf(db, signalId)).toBeUndefined();
+        expect(await fixture.signalIds()).toContain(signalId);
+      });
+    });
+
+    test.each([
+      {
+        ending: "stops",
+        act: async (members: LawMembers, userId: SafeId<"user">, at: Date) => {
+          await members.stop(userId, at);
+        },
+      },
+      {
+        ending: "declines",
+        act: async (members: LawMembers, userId: SafeId<"user">, at: Date) => {
+          await members.decline(userId, at);
+        },
+      },
+      {
+        ending: "leaves",
+        act: async (members: LawMembers, userId: SafeId<"user">) => {
+          await members.leave(userId);
+        },
+      },
+    ])(
+      "the first end stays when a member $ending during the run: two days in all",
+      async ({ act }) => {
+        await withAgreedAuthor({ key: false }, async (world) => {
+          const { db, fixture, members, run, signalIds } = world;
+          const [signalId = panic("Missing signal")] = signalIds;
+          expect(await run()).toBe("waiting");
+          for (const at of [hours(20), hours(40)]) {
+            // db-await-in-loop: one member after the other
+            const userId = await members.add();
+            // db-await-in-loop: one member after the other
+            await members.agree(userId, at);
+            // db-await-in-loop: one member after the other
+            await members.connect(userId, at);
+            expect(
+              // db-await-in-loop: one member after the other
+              await run({
+                at,
+                answer: {
+                  meanwhile: async () => await act(members, userId, at),
+                },
+              }),
+            ).toBe("member_ended");
+            // db-await-in-loop: one member after the other
+            expect(await waitingUntil(db, signalId)).toMatchObject({
+              waitsUntil: hours(48),
+            });
+          }
+          expect(members.asked).not.toContain(fixture.userId);
+          await isRung(db, signalId, hours(48));
+          expect(await jobOf(db, signalId)).toBeUndefined();
+        });
+      },
+    );
+
+    test("without a key, a failed run is tried again within the two days only", async () => {
+      await withAgreedAuthor({ key: false }, async (world) => {
+        const { db, fixture, members, run, signalIds } = world;
+        const [signalId = panic("Missing signal")] = signalIds;
+        expect(await run()).toBe("waiting");
+        const late = new Date(hours(48).getTime() - 60_000);
+        await members.connect(fixture.userId, late);
+        expect(await run({ at: late, answer: { fails: true } })).toBe(
+          "computer_failed",
+        );
+        // Its own end made nothing due again.
+        expect(await isRung(db, signalId, late)).toBe(false);
+        expect(await waitingUntil(db, signalId)).toEqual({
+          waitsUntil: hours(48),
+          runAt: hours(48),
+        });
+        await isRung(db, signalId, hours(48));
+        expect(await jobOf(db, signalId)).toBeUndefined();
+      });
+    });
+
+    test("a run that began within the two days may still be answered after them", async () => {
+      await withAgreedAuthor({ key: false }, async (world) => {
+        const { db, fixture, members, run, signalIds } = world;
+        const [signalId = panic("Missing signal")] = signalIds;
+        expect(await run()).toBe("waiting");
+        const late = new Date(hours(48).getTime() - 60_000);
+        await members.connect(fixture.userId, late);
+        expect(
+          await run({
+            at: late,
+            answer: {
+              meanwhile: async () => {
+                expect(await isRung(db, signalId, hours(48))).toBe(false);
+                // One being written waits for nothing.
+                const wait = await readLawDraftWait({
+                  organizationId: fixture.organizationId,
+                  of: { signalId },
+                });
+                expect(wait.unwrap()).toBeNull();
+              },
+            },
+          }),
+        ).toBe("drafted");
+      });
+    });
+
+    test("a call refused before the run waits for the next day, wakes nothing and tells nobody", async () => {
+      await withAgreedAuthor({ key: false, changes: 2 }, async (world) => {
+        const { db, fixture, members, run, signalIds } = world;
+        await members.connect(fixture.userId, START);
+        const told = spyOn(lawEvent, "announceLawComputerChanged");
+        try {
+          for (const signalId of signalIds) {
+            expect(
+              // db-await-in-loop: two drafts, each its own try
+              await run({ signalId, answer: { refused: true } }),
+            ).toBe("waiting");
+          }
+          expect(told).not.toHaveBeenCalled();
+        } finally {
+          told.mockRestore();
+        }
+        for (const signalId of signalIds) {
+          // db-await-in-loop: two drafts, each its own row
+          expect(await isRung(db, signalId, hours(1))).toBe(false);
+          // db-await-in-loop: two drafts, each its own row
+          expect(await waitingUntil(db, signalId)).toEqual({
+            waitsUntil: hours(48),
+            runAt: new Date("2098-02-02T00:00:00Z"),
+          });
+          // db-await-in-loop: two drafts, each its own row
+          expect(await jobOf(db, signalId)).toMatchObject({ attempts: 0 });
+        }
+        expect(await startedCalls(db, fixture)).toBe(0);
+        expect(await run({ at: hours(18) })).toBe("drafted");
+      });
+    });
+
+    test("a worker whose draft another one took meanwhile starts no run and costs no call", async () => {
+      await withAgreedAuthor({ key: false }, async (world) => {
+        const { db, fixture, members, run, signalIds } = world;
+        const [signalId = panic("Missing signal")] = signalIds;
+        const { generateOnComputer, readComputer } = members.computers();
+        let beside: string | undefined;
+        await members.connect(fixture.userId, START);
+        expect(
+          await draft(db, {
+            fixture,
+            signalId,
+            at: START.toISOString(),
+            computers: {
+              generateOnComputer,
+              readComputer: async (member) => {
+                const side = await readComputer(member);
+                await wakeWaitingLawDrafts(db, member, START);
+                beside = await run();
+                return side;
+              },
+            },
+          }),
+        ).toBe("member_ended");
+        expect(beside).toBe("drafted");
+        expect(await proposalsOf(db, signalId)).toHaveLength(1);
+        expect(await startedCalls(db, fixture)).toBe(1);
+        expect(await members.read(fixture.userId, START)).toMatchObject({
+          running: "idle",
+        });
+      });
+    });
+
+    test.each(["the same computer", "another computer"] as const)(
+      "a lease that runs out during a run gives the draft to %s, and the late answer is dropped",
+      async (second) => {
+        await withAgreedAuthor({ key: false }, async (world) => {
+          const { db, fixture, members, run, signalIds } = world;
+          const [signalId = panic("Missing signal")] = signalIds;
+          const later = new Date(START.getTime() + DRAFT_LEASE_MS);
+          const colleague = await members.add();
+          await members.connect(fixture.userId, START);
+          let beside: string | undefined;
+          expect(
+            await run({
+              answer: {
+                meanwhile: async () => {
+                  if (second === "another computer") {
+                    await members.disconnect(fixture.userId);
+                    await members.agree(colleague, later);
+                    await members.connect(colleague, later);
+                  }
+                  beside = await run({ at: later });
+                },
+              },
+            }),
+          ).toBe(second === "the same computer" ? "member_ended" : "lost");
+          expect(beside).toBe("drafted");
+          expect(members.asked).toEqual([
+            fixture.userId,
+            second === "the same computer" ? fixture.userId : colleague,
+          ]);
+          expect(await proposalsOf(db, signalId)).toHaveLength(1);
+          expect(await startedCalls(db, fixture)).toBe(2);
+        });
+      },
+    );
+
+    test("a page of members who may not edit hides nobody behind it", async () => {
+      await withAgreedAuthor({ key: false }, async (world) => {
+        const { db, fixture, members } = world;
+        const readers = [
+          await members.add("member"),
+          await members.add("member"),
+          await members.add("member"),
+        ];
+        const editor = await members.add();
+        for (const userId of [...readers, editor]) {
+          // db-await-in-loop: a handful of fixture members
+          await members.agree(userId, START);
+          // db-await-in-loop: a handful of fixture members
+          await members.connect(userId, START);
+        }
+        // Whoever never wrote one goes before the editor, who did.
+        await db
+          .update(agentSkillLawMemberSettings)
+          .set({ lastRunAt: START })
+          .where(eq(agentSkillLawMemberSettings.userId, editor));
+        const { readComputer } = members.computers();
+        expect(
+          await chooseLawComputer(db, {
+            organizationId: fixture.organizationId,
+            authorId: fixture.userId,
+            mayEdit: async (userId) =>
+              await Promise.resolve(!readers.includes(userId)),
+            readComputer,
+            now: START,
+            page: 2,
+          }),
+        ).toMatchObject({ type: "member", member: { userId: editor } });
+      });
+    });
+
+    test("dropping several drafts and waking them lock them in one order", async () => {
+      await withGatedTestClients(
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+        async ({ openClient }) => {
+          await withAgreedAuthor({ key: false, changes: 2 }, async (world) => {
+            const { fixture, members, run, signalIds } = world;
+            for (const signalId of signalIds) {
+              // db-await-in-loop: two drafts, each its own try
+              expect(await run({ signalId })).toBe("waiting");
+            }
+            const [first = panic("Missing signal")] = signalIds.toSorted();
+            const last = signalIds.toSorted().at(-1) ?? panic("Missing signal");
+            const observer = openClient().sql;
+            const waker = openClient({ max: 1 });
+            const watcher = openClient({ max: 1 });
+            const pidOf = async (client: typeof waker) =>
+              (
+                await client.sql<
+                  { pid: number }[]
+                >`SELECT pg_backend_pid() AS pid`
+              ).at(0)?.pid ?? panic("Missing backend pid");
+            const [holdingPid, waitingPid] = [
+              await pidOf(waker),
+              await pidOf(watcher),
+            ];
+            const jobs = agentSkillLawJobs;
+            // A row written last is read last: a scan meets the other one first.
+            await world.db
+              .update(jobs)
+              .set({ attempts: sql`${jobs.attempts}` })
+              .where(eq(jobs.signalId, first));
+            let settled: Promise<void> | undefined;
+            await waker.db.transaction(async (tx) => {
+              await tx
+                .select({ id: jobs.signalId })
+                .from(jobs)
+                .where(eq(jobs.signalId, first))
+                .for("update");
+              settled = watcher.db.transaction(async (watch) => {
+                await settleIdleDrafts(watch, hours(49));
+              });
+              await waitForBlockedPid(observer, { holdingPid, waitingPid });
+              await tx
+                .select({ id: jobs.signalId })
+                .from(jobs)
+                .where(eq(jobs.signalId, last))
+                .for("update");
+            });
+            await settled;
+            expect(await jobOf(world.db, first)).toBeUndefined();
+            expect(await jobOf(world.db, last)).toBeUndefined();
+            expect(members.asked).toEqual([]);
+            expect(await fixture.signalIds()).toHaveLength(2);
+          });
+        },
+      );
+    });
 
     test("a member who stopped takes none until the next UTC day, and stopping needs an agreement", async () => {
       await withAgreedAuthor({ key: false }, async (world) => {
