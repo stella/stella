@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { authClient } from "@/lib/auth-client";
@@ -7,6 +8,7 @@ import {
   isNativeFetchFailure,
   isNativeFetchTimeout,
 } from "@/lib/errors/native-fetch-failure";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 /** What became of one address, as far as the server has said. */
 export type InviteOutcome =
@@ -118,7 +120,7 @@ type SendInvitationsOptions = {
  * Invites each address in turn, never two at once: the sign-in service counts
  * requests, and a refusal that holds for everyone ends the list early.
  */
-export const sendInvitations = async ({
+const sendInvitations = async ({
   emails,
   role,
   onError,
@@ -144,3 +146,12 @@ export const sendInvitations = async ({
   }
   return outcomes;
 };
+
+/** Sends a list of invitations and reads the organization's people again. */
+export const invitationsMutation = (queryClient: QueryClient) =>
+  resourceMutation({
+    mutation: "inviteMembers",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: sendInvitations,
+  });

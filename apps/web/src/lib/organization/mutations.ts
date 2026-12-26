@@ -15,7 +15,7 @@ import {
 } from "@/lib/errors/native-fetch-failure";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { organizationKeys } from "@/lib/organization/queries";
-import { sendInvitations } from "@/lib/organization/send-invitations";
+import { invitationsMutation } from "@/lib/organization/send-invitations";
 
 // Better Auth exposes native fetch rejections. An interrupted reply can
 // follow a committed membership change, so reconcile without replaying it.
@@ -108,7 +108,7 @@ export const useInviteMember = () => {
 };
 
 type SendInvitationsVars = Omit<
-  Parameters<typeof sendInvitations>[0],
+  Parameters<ReturnType<typeof invitationsMutation>>[0],
   "onError"
 >;
 
@@ -116,7 +116,7 @@ type SendInvitationsVars = Omit<
  *  the mutation itself only fails on a fault of ours. */
 export const useSendInvitations = () => {
   const analytics = useAnalytics();
-  const settleDirectory = useDirectorySettlement();
+  const sendInvitations = invitationsMutation(useQueryClient());
 
   return useMutation({
     // Offline the list ends at once instead of going out unseen later.
@@ -133,12 +133,6 @@ export const useSendInvitations = () => {
             },
           }),
       }),
-    // The dialog tells the outcomes at once; the directory follows by itself.
-    onSuccess: (outcomes) =>
-      detached(
-        settleDirectory(outcomes, null),
-        "organization.refresh-directory",
-      ),
   });
 };
 

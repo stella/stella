@@ -65,7 +65,7 @@ import {
 } from "@/lib/jurisdictions";
 import { invalidateAIConfigurationCaches } from "@/lib/organization/ai-config-cache";
 import {
-  sendInvitations,
+  invitationsMutation,
   unsentAddresses,
 } from "@/lib/organization/send-invitations";
 import { queryView } from "@/lib/query-view.logic";
@@ -357,7 +357,7 @@ export const OnboardingWizard = () => {
 
         // Send invitations
         if (finalData.emails.length > 0) {
-          const outcomes = await sendInvitations({
+          const outcomes = await invitationsMutation(queryClient)({
             emails: finalData.emails,
             onError: (error) =>
               analytics.captureError(error, {
