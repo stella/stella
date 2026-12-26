@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  afterRefusedStart,
   formatTimestamp,
   isFileChoice,
   isFinished,
@@ -156,10 +155,24 @@ describe("what native code sends", () => {
     // A start names the shown model back by its ticket.
     expect(isShownModel(shown)).toBe(false);
     expect(
-      isFileChoice({ status: "refused", name: "a.ds2", reason: "dictaphone" }),
+      isFileChoice({
+        status: "refused",
+        selection: 2,
+        name: "a.ds2",
+        reason: "dictaphone",
+      }),
     ).toBe(true);
+    // Without its number a refusal could hide a newer file.
     expect(
-      isFileChoice({ status: "refused", name: "a.ds2", reason: "other" }),
+      isFileChoice({ status: "refused", name: "a.ds2", reason: "dictaphone" }),
+    ).toBe(false);
+    expect(
+      isFileChoice({
+        status: "refused",
+        selection: 2,
+        name: "a.ds2",
+        reason: "other",
+      }),
     ).toBe(false);
     expect(
       isTranscribeSnapshot({
@@ -180,52 +193,5 @@ describe("what native code sends", () => {
     );
     expect(isFinished({ outcome: "failed", job: 1, failure: "x" })).toBe(false);
     expect(isFinished({ outcome: "stopped" })).toBe(false);
-  });
-});
-
-describe("a start native code refused", () => {
-  const file = (selection: number, name: string) =>
-    ({
-      status: "ready",
-      selection,
-      name,
-      format: "M4A",
-      durationMs: null,
-    }) as const;
-  const first = file(1, "Hearing.m4a");
-  const second = file(2, "Memo.m4a");
-
-  test("with stella AI, a file announced meanwhile is kept for the user to start", () => {
-    expect(
-      afterRefusedStart({
-        destination: "cloud",
-        refused: first,
-        waiting: second,
-      }),
-    ).toEqual({ startNow: null, keep: second });
-    expect(
-      afterRefusedStart({
-        destination: "cloud",
-        refused: first,
-        waiting: null,
-      }),
-    ).toEqual({ startNow: null, keep: first });
-  });
-
-  test("on this computer, the newest file announced starts at once", () => {
-    expect(
-      afterRefusedStart({
-        destination: "local",
-        refused: first,
-        waiting: second,
-      }),
-    ).toEqual({ startNow: second, keep: null });
-    expect(
-      afterRefusedStart({
-        destination: "local",
-        refused: first,
-        waiting: null,
-      }),
-    ).toEqual({ startNow: null, keep: null });
   });
 });
