@@ -2786,6 +2786,12 @@
       }
     },
     {
+      "id": "PATCH /v1/tasks/:workspaceId/:taskId/mute-state",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PATCH /v1/templates/:templateId/clauses/:linkId",
       "reason": {
         "type": "awaits-write-harness"

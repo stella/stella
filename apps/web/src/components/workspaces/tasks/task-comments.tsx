@@ -6,9 +6,12 @@ import { useTranslations } from "use-intl";
 
 import { commentParts } from "@stll/api-contract/comments";
 import type { CommentContent } from "@stll/api-contract/comments";
+import { NOTIFICATION_MUTE_STATE } from "@stll/api-contract/notifications";
+import type { NotificationMuteState } from "@stll/api-contract/notifications";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
+import { BellIcon, BellOffIcon } from "@stll/ui/icons";
 import { ReviewCommentCard } from "@stll/ui/review-comment-card";
 import { cn } from "@stll/ui/utils";
 
@@ -22,6 +25,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useRelativeTime } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { useSetTaskMuteState } from "@/lib/notifications/task-mute";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import {
@@ -66,6 +70,10 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
   const shown =
     view.type === "items" ? view.items.pages.flatMap(({ items }) => items) : [];
 
+  // Every page says it; the first one is read again with each change.
+  const muteState =
+    view.type === "items" ? view.items.pages.at(0)?.muteState : undefined;
+
   const { landed, landOn } = useCommentLanding({
     comments: shown,
     hasNextPage: comments.hasNextPage,
@@ -78,9 +86,18 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
 
   return (
     <section className="border-t px-4 py-3">
-      <Heading className="mb-2" level={3} tone="muted" variant="note">
-        {t("folio.comments.visibility")}
-      </Heading>
+      <div className="mb-2 flex min-h-6 items-center justify-between gap-2">
+        <Heading level={3} tone="muted" variant="note">
+          {t("folio.comments.visibility")}
+        </Heading>
+        {muteState !== undefined && (
+          <TaskMuteButton
+            muteState={muteState}
+            taskId={taskId}
+            workspaceId={workspaceId}
+          />
+        )}
+      </div>
       <QueryViewFeedback message={t("tasks.commentsLoadFailed")} view={view} />
       {shown.length > 0 && (
         <ul className="-mx-3 mb-2">
@@ -123,6 +140,42 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
         />
       )}
     </section>
+  );
+};
+
+/** Silences the task for the reader alone, and says when it is silent. */
+const TaskMuteButton = ({
+  muteState,
+  taskId,
+  workspaceId,
+}: TaskCommentsProps & { muteState: NotificationMuteState }) => {
+  const t = useTranslations();
+  const setMuteState = useSetTaskMuteState();
+  const write = (next: NotificationMuteState) => () => {
+    setMuteState.mutate({ muteState: next, taskId, workspaceId });
+  };
+  return muteState === NOTIFICATION_MUTE_STATE.muted ? (
+    <Button
+      aria-label={t("notifications.mute.unmute")}
+      loading={setMuteState.isPending}
+      onClick={write(NOTIFICATION_MUTE_STATE.unmuted)}
+      size="xs"
+      tooltip={t("notifications.mute.unmute")}
+      variant="secondary"
+    >
+      <BellOffIcon />
+      {t("notifications.mute.muted")}
+    </Button>
+  ) : (
+    <Button
+      aria-label={t("notifications.mute.mute")}
+      loading={setMuteState.isPending}
+      onClick={write(NOTIFICATION_MUTE_STATE.muted)}
+      size="icon-xs"
+      variant="ghost"
+    >
+      <BellIcon />
+    </Button>
   );
 };
 

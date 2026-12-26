@@ -765,6 +765,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `tasks.entity-links.list` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks/:workspaceId/:taskId/links` |
 | `tasks.get` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks/:workspaceId/:taskId` |
 | `tasks.list` | read | stella:read | — | covered by `list_tasks` | `GET /v1/tasks` |
+| `tasks.mute-state.update` | write | stella:matters_write | — | generic invoke → `stella capability tasks mute-state-update` | `PATCH /v1/tasks/:workspaceId/:taskId/mute-state` |
 | `tasks.people.list` | read | stella:read | — | generic invoke → `stella capability tasks people-list` | `GET /v1/tasks/:workspaceId/people` |
 | `tasks.update` | write | stella:matters_write | — | covered by `save_task` | `PATCH /v1/tasks/:workspaceId` |
 

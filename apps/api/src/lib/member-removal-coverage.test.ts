@@ -643,6 +643,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "matter_inbound_addresses.revoked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "notification_mutes.user_id":
+    "User-owned matter content or preferences; current organization/matter membership gates access.",
   "notifications.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "push_devices.user_id":

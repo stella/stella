@@ -13,6 +13,7 @@ import { readNotificationOverrides } from "@/api/lib/db/account-row";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
 import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
 import { readUnreadCountInTx } from "@/api/lib/notifications/notification-items";
+import { withoutMuted } from "@/api/lib/notifications/notification-mutes";
 import { notificationChannelEnabled } from "@/api/lib/notifications/notification-preferences";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
@@ -70,7 +71,8 @@ export type PushRecipient = {
 export type PushDeliveryDeps = {
   /**
    * The row's recipient, through the owner connection, and whether they
-   * still take its kind by push; null when it is gone.
+   * still take its kind by push and have not silenced what it is about; null
+   * when it is gone.
    */
   readRecipient: (
     notificationId: SafeId<"notification">,
@@ -144,7 +146,7 @@ export const deliverPushNotification = async (
   if (recipient === null) {
     return { status: "skipped", reason: "not_found" };
   }
-  // Checked again at send time: push turned off while the job waited, or
+  // Checked again at send time: push turned off, or the item silenced, while the job waited, or
   // between retries, sends nothing.
   if (!recipient.pushEnabled) {
     return { status: "skipped", reason: "turned_off" };
@@ -215,9 +217,10 @@ class PushDeliveryRejectedError extends TaggedError(
   "PushDeliveryRejectedError",
 )<{ message: string; reason: string; status: number }> {}
 
-const createDeliveryDeps = (
+/** Delivery that reads the database as the worker does. */
+export const createPushDeliveryDeps = (
   db: BullMqWorkerContext["db"],
-  client: ApnsClient,
+  client: Pick<ApnsClient, "send">,
 ): PushDeliveryDeps => ({
   readRecipient: async (notificationId) => {
     const [row] = await db
@@ -225,6 +228,8 @@ const createDeliveryDeps = (
         userId: notifications.userId,
         organizationId: notifications.organizationId,
         kind: notifications.kind,
+        entityType: notifications.entityType,
+        entityId: notifications.entityId,
       })
       .from(notifications)
       .where(eq(notifications.id, notificationId))
@@ -237,11 +242,12 @@ const createDeliveryDeps = (
     return {
       userId,
       organizationId: brandPersistedOrganizationId(row.organizationId),
-      pushEnabled: notificationChannelEnabled(
-        overrides.get(userId) ?? {},
-        row.kind,
-        NOTIFICATION_CHANNEL.PUSH,
-      ),
+      pushEnabled:
+        notificationChannelEnabled(
+          overrides.get(userId) ?? {},
+          row.kind,
+          NOTIFICATION_CHANNEL.PUSH,
+        ) && (await withoutMuted(db, [{ ...row, userId }])).length > 0,
     };
   },
   // Read under the recipient's membership as it stands now: the same row
@@ -330,7 +336,7 @@ export const initPushDeliveryWorker = ({ db }: BullMqWorkerContext) => {
           transport: createHttp2ApnsTransport(),
           providerToken: createApnsProviderToken({ credentials }),
         });
-  const deps = client === null ? null : createDeliveryDeps(db, client);
+  const deps = client === null ? null : createPushDeliveryDeps(db, client);
 
   const worker = new BullMqWorker<PushDeliveryJobData>(
     PUSH_DELIVERY_QUEUE_NAME,

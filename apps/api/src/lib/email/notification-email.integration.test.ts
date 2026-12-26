@@ -20,6 +20,7 @@ import {
   entities,
   entityVersions,
   fields,
+  notificationMutes,
   notifications,
   organizationSettings,
   properties,
@@ -824,6 +825,28 @@ describe("an email that waited", () => {
       { status: "skipped", reason: "not_found" },
     ]);
     expect(sent).toHaveLength(1);
+  });
+
+  test("a task silenced meanwhile sends nothing but a mention", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const assigned = await assign({ actor: ids.userA1, assignee: ids.userA2 });
+    const mentioned = await mentionInComment();
+    for (const taskId of tasks.slice(-2)) {
+      await testDb.insert(notificationMutes).values({
+        id: createSafeId<"notificationMute">(),
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA2,
+        taskId,
+        userId: ids.userA2,
+      });
+    }
+    expect(await deliver(assigned.email)).toEqual([
+      { status: "skipped", reason: "not_unread" },
+    ]);
+    expect(await deliver(mentioned.email)).toEqual([
+      { status: "sent", outcome: ACCEPTED },
+    ]);
   });
 
   test("a task deleted meanwhile sends nothing", async () => {

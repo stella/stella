@@ -1070,6 +1070,12 @@
     },
     "loadFailed": "Non è stato possibile caricare le tue notifiche.",
     "markAllRead": "Segna tutte come lette",
+    "mute": {
+      "failed": "La modifica non è stata salvata. Riprova.",
+      "mute": "Disattiva le notifiche di questa attività. Le menzioni verranno comunque segnalate.",
+      "muted": "Silenziata",
+      "unmute": "Silenziata. Riattiva le notifiche di questa attività"
+    },
     "newCount": "{count, plural, one {# nuova} many {# nuove} other {# nuove}}",
     "preferences": {
       "channel": {

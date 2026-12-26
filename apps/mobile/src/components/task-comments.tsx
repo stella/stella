@@ -8,6 +8,7 @@ import { useFormatter, useTranslations } from "use-intl";
 import { commentParts } from "@stll/api-contract/comments";
 import type { CommentContent } from "@stll/api-contract/comments";
 import { peopleMatching } from "@stll/api-contract/list-search";
+import { NOTIFICATION_MUTE_STATE } from "@stll/api-contract/notifications";
 import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
@@ -16,12 +17,13 @@ import { Textarea } from "@stll/ui/textarea";
 import { SectionTitle } from "@/components/matter-team";
 import { PickerRow } from "@/components/picker-row";
 import { useCan } from "@/components/role";
+import { useTaskMute } from "@/components/task-mute";
 import { UserAvatar } from "@/components/user-avatar";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import { PencilIcon, Trash2Icon } from "@/icons.gen";
+import { BellIcon, BellOffIcon, PencilIcon, Trash2Icon } from "@/icons.gen";
 import { createPutIntent } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import {
@@ -37,11 +39,15 @@ import {
   readTaskComments,
   updateTaskComment,
 } from "@/state/task-comments";
-import type { TaskComment, TaskPerson } from "@/state/task-comments";
+import type {
+  TaskComment,
+  TaskConversation,
+  TaskPerson,
+} from "@/state/task-comments";
 import { useUiColors } from "@/theme";
 
 type PeopleLoad = Promise<Result<TaskPerson[], ApiError>>;
-type CommentsLoad = Promise<Result<TaskComment[], ApiError>>;
+type CommentsLoad = Promise<Result<TaskConversation, ApiError>>;
 
 type TaskCommentsProps = {
   matterId: string;
@@ -77,7 +83,9 @@ export const TaskComments = ({
 
   return (
     <View className="gap-2">
-      <SectionTitle title={t("comments.title")} />
+      <Suspense fallback={<SectionTitle title={t("comments.title")} />}>
+        <CommentsHeader load={comments} onSettled={reload} task={task} />
+      </Suspense>
       <Suspense fallback={<Loader />}>
         <CommentList
           commentId={commentId}
@@ -101,6 +109,60 @@ export const TaskComments = ({
         />
       ) : null}
     </View>
+  );
+};
+
+/** The heading, with the switch that silences the task for the reader alone. */
+const CommentsHeader = ({
+  load,
+  onSettled,
+  task: { matterId, source, taskId },
+}: {
+  load: CommentsLoad;
+  onSettled: () => void;
+  task: TaskCommentsProps;
+}) => {
+  const t = useTranslations("tasks");
+  const mute = useTranslations("notifications.mute");
+  const ui = useUiColors();
+  const loaded = use(load);
+  const { failure, saving, setMuteState } = useTaskMute({ onSettled, source });
+  // The list under it says why the comments did not load.
+  const muteState = Result.isOk(loaded) ? loaded.value.muteState : null;
+  const muted = muteState === NOTIFICATION_MUTE_STATE.muted;
+  return (
+    <>
+      <View className="flex-row items-center justify-between gap-2">
+        <SectionTitle title={t("comments.title")} />
+        {muteState === null ? null : (
+          <Button
+            accessibilityLabel={muted ? mute("unmute") : mute("mute")}
+            disabled={saving}
+            loading={saving}
+            onPress={() => {
+              setMuteState(
+                { matterId, taskId },
+                muted
+                  ? NOTIFICATION_MUTE_STATE.unmuted
+                  : NOTIFICATION_MUTE_STATE.muted,
+              );
+            }}
+            size={muted ? "sm" : "icon"}
+            variant={muted ? "secondary" : "ghost"}
+          >
+            {muted ? (
+              <>
+                <BellOffIcon color={ui.mutedForeground} size={16} />
+                <Text>{mute("muted")}</Text>
+              </>
+            ) : (
+              <BellIcon color={ui.mutedForeground} size={16} />
+            )}
+          </Button>
+        )}
+      </View>
+      <WriteFailureNotice failure={failure} message={mute("failed")} />
+    </>
   );
 };
 
@@ -134,7 +196,7 @@ const CommentList = ({
       </View>
     );
   }
-  return loaded.value.map((comment) => {
+  return loaded.value.comments.map((comment) => {
     const row = (
       <CommentRow
         comment={comment}

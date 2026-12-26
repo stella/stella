@@ -7,7 +7,10 @@ import { FlatList, RefreshControl, View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { isolatedText } from "@stll/api-contract/display-name";
-import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_KIND,
+  NOTIFICATION_MUTE_STATE,
+} from "@stll/api-contract/notifications";
 import { Button } from "@stll/ui/button";
 import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
@@ -18,10 +21,12 @@ import { LoadFailedCard } from "@/components/load-failure";
 import { PagingFooter } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
 import { listContentStyle } from "@/components/screen-content";
+import { useTaskMute } from "@/components/task-mute";
 import { UserAvatar } from "@/components/user-avatar";
+import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import { BellIcon } from "@/icons.gen";
+import { BellIcon, BellOffIcon } from "@/icons.gen";
 import type { ApiError, Load } from "@/state/api-request";
 import {
   appendNotifications,
@@ -190,6 +195,7 @@ export const LoadedNotifications = ({
               markNotificationRead({ fetch, notificationId: item.id, source }),
             );
           }}
+          source={source}
         />
       )}
     />
@@ -205,16 +211,20 @@ const NotificationRow = ({
   loadedAt,
   notification,
   onRead,
+  source,
 }: {
   loadedAt: number;
   notification: NotificationSummary;
   onRead: () => void;
+  source: AccessTokenSource;
 }) => {
   const t = useTranslations("notifications");
   const chat = useTranslations("chat");
+  const mute = useTranslations("notifications.mute");
   const format = useFormatter();
   const ui = useUiColors();
   const router = useRouter();
+  const { failure, saving, setMuteState } = useTaskMute({ source });
   const { item, unreadEventCount } = notification;
   const unread = notification.readAt === null;
   const unavailable = item.status === "unavailable";
@@ -233,53 +243,104 @@ const NotificationRow = ({
   );
 
   return (
+    <View>
+      <View className="flex-row items-center">
+        <Button
+          className="flex-1"
+          accessibilityValue={unread ? { text: chat("unread") } : undefined}
+          disabled={href === null && !unread}
+          onPress={() => {
+            if (unread) {
+              onRead();
+            }
+            if (href !== null) {
+              router.push(href);
+            }
+          }}
+          size="row"
+          variant="ghost"
+        >
+          <View className="flex-1 flex-row items-start gap-3">
+            {typeof actor === "string" ? (
+              <UserAvatar user={{ email: null, image: null, name: actor }} />
+            ) : (
+              <View className="bg-muted size-7 items-center justify-center rounded-full">
+                <BellIcon color={ui.mutedForeground} size={15} />
+              </View>
+            )}
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text
+                className={unread ? "font-medium" : ""}
+                numberOfLines={name === null ? 3 : 2}
+              >
+                {name ?? message ?? t("title")}
+              </Text>
+              {detail === null ? null : <Text variant="caption">{detail}</Text>}
+              {unavailable ? (
+                <Text variant="caption">{t("cannotOpen")}</Text>
+              ) : null}
+            </View>
+            <View className="items-end gap-0.5">
+              <View className="flex-row items-center gap-1.5">
+                <Text variant="caption">{when}</Text>
+                {unread ? (
+                  <View className="bg-info size-2 rounded-full" />
+                ) : null}
+              </View>
+              {unreadEventCount > 1 ? (
+                <Text variant="caption">
+                  {t("newCount", { count: unreadEventCount })}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        </Button>
+        <NotificationMute
+          notification={notification}
+          onMute={setMuteState}
+          saving={saving}
+        />
+      </View>
+      <WriteFailureNotice failure={failure} message={mute("failed")} />
+      <Separator />
+    </View>
+  );
+};
+
+/** The switch beside a row; nothing where the item cannot be muted. */
+const NotificationMute = ({
+  notification: { entityId, muteState, workspaceId },
+  onMute,
+  saving,
+}: {
+  notification: NotificationSummary;
+  onMute: ReturnType<typeof useTaskMute>["setMuteState"];
+  saving: boolean;
+}) => {
+  const t = useTranslations("notifications.mute");
+  const ui = useUiColors();
+  if (muteState === null || entityId === null || workspaceId === null) {
+    return null;
+  }
+  const muted = muteState === NOTIFICATION_MUTE_STATE.muted;
+  const Icon = muted ? BellOffIcon : BellIcon;
+  return (
     <Button
-      accessibilityValue={unread ? { text: chat("unread") } : undefined}
-      disabled={href === null && !unread}
+      accessibilityLabel={muted ? t("unmute") : t("mute")}
+      disabled={saving}
+      loading={saving}
       onPress={() => {
-        if (unread) {
-          onRead();
-        }
-        if (href !== null) {
-          router.push(href);
-        }
+        onMute(
+          { matterId: workspaceId, taskId: entityId },
+          muted
+            ? NOTIFICATION_MUTE_STATE.unmuted
+            : NOTIFICATION_MUTE_STATE.muted,
+        );
       }}
-      size="row"
+      size="icon"
       variant="ghost"
     >
-      <Separator className="absolute inset-x-0 bottom-0" />
-      <View className="flex-1 flex-row items-start gap-3">
-        {typeof actor === "string" ? (
-          <UserAvatar user={{ email: null, image: null, name: actor }} />
-        ) : (
-          <View className="bg-muted size-7 items-center justify-center rounded-full">
-            <BellIcon color={ui.mutedForeground} size={15} />
-          </View>
-        )}
-        <View className="min-w-0 flex-1 gap-0.5">
-          <Text
-            className={unread ? "font-medium" : ""}
-            numberOfLines={name === null ? 3 : 2}
-          >
-            {name ?? message ?? t("title")}
-          </Text>
-          {detail === null ? null : <Text variant="caption">{detail}</Text>}
-          {unavailable ? (
-            <Text variant="caption">{t("cannotOpen")}</Text>
-          ) : null}
-        </View>
-        <View className="items-end gap-0.5">
-          <View className="flex-row items-center gap-1.5">
-            <Text variant="caption">{when}</Text>
-            {unread ? <View className="bg-info size-2 rounded-full" /> : null}
-          </View>
-          {unreadEventCount > 1 ? (
-            <Text variant="caption">
-              {t("newCount", { count: unreadEventCount })}
-            </Text>
-          ) : null}
-        </View>
-      </View>
+      <Icon color={ui.mutedForeground} size={16} />
     </Button>
   );
 };

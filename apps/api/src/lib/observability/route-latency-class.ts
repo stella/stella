@@ -682,6 +682,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "PATCH /v1/skills/:skillId/resources": "crud",
   "PATCH /v1/tasks/:workspaceId": "crud",
   "PATCH /v1/tasks/:workspaceId/:taskId/comments/:commentId": "crud",
+  "PATCH /v1/tasks/:workspaceId/:taskId/mute-state": "crud",
   "PATCH /v1/templates/:templateId/clauses/:linkId": "crud",
   "PATCH /v1/time-entries/:workspaceId": "crud",
   "PATCH /v1/time-timers/:id": "crud",

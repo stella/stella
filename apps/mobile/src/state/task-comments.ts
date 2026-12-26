@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { CommentContent } from "@stll/api-contract/comments";
+import { NOTIFICATION_MUTE_STATE } from "@stll/api-contract/notifications";
+import type { NotificationMuteState } from "@stll/api-contract/notifications";
 import { pushEach } from "@stll/collections";
 
 import type { Fetch } from "@/connection/http";
@@ -23,8 +25,11 @@ const taskCommentSchema = v.object({
   mine: v.boolean(),
 });
 
+const muteStateSchema = v.picklist(Object.values(NOTIFICATION_MUTE_STATE));
+
 const taskCommentsPageSchema = v.object({
   items: v.array(taskCommentSchema),
+  muteState: muteStateSchema,
   nextCursor: v.nullable(v.string()),
 });
 
@@ -53,21 +58,29 @@ export type TaskCommentsTarget = {
   readonly taskId: string;
 };
 
-const commentsPath = ({
-  matterId,
-  taskId,
-}: Pick<TaskCommentsTarget, "matterId" | "taskId">) =>
-  `/v1/tasks/${encodeURIComponent(matterId)}/${encodeURIComponent(taskId)}/comments` as const;
+type TaskRef = Pick<TaskCommentsTarget, "matterId" | "taskId">;
+
+const taskPath = ({ matterId, taskId }: TaskRef) =>
+  `/v1/tasks/${encodeURIComponent(matterId)}/${encodeURIComponent(taskId)}` as const;
+
+const commentsPath = (task: TaskRef) => `${taskPath(task)}/comments` as const;
+
+export type TaskConversation = {
+  readonly comments: readonly TaskComment[];
+  /** Whether the reader silenced the task. */
+  readonly muteState: NotificationMuteState;
+};
 
 /** A task's whole conversation, oldest first. */
 export const readTaskComments = async ({
   fetch,
   source,
   ...task
-}: TaskCommentsTarget): Promise<Result<TaskComment[], ApiError>> =>
+}: TaskCommentsTarget): Promise<Result<TaskConversation, ApiError>> =>
   await Result.gen(async function* () {
     const comments: TaskComment[] = [];
     let cursor: string | null = null;
+    let muteState: NotificationMuteState;
     do {
       const query: string =
         cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
@@ -81,9 +94,23 @@ export const readTaskComments = async ({
           }),
         );
       pushEach(comments, page.items);
-      cursor = page.nextCursor;
+      ({ muteState, nextCursor: cursor } = page);
     } while (cursor !== null);
-    return Result.ok(comments);
+    return Result.ok({ comments, muteState });
+  });
+
+/** Silences a task for the person, or lets its news reach them again. */
+export const setTaskMuteState = async (
+  { fetch, source, ...task }: TaskCommentsTarget,
+  muteState: NotificationMuteState,
+): Promise<Result<unknown, ApiError>> =>
+  await requestApi({
+    body: { muteState },
+    fetch,
+    method: "PATCH",
+    path: `${taskPath(task)}/mute-state`,
+    schema: v.object({ muteState: muteStateSchema }),
+    source,
   });
 
 /** The people a comment in the matter can name. */

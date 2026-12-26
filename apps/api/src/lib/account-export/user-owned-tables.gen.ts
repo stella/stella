@@ -109,6 +109,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "mcp_user_connections",
   "mcp_web_handoff",
   "member",
+  "notification_mutes",
   "notifications",
   "oauth_access_token",
   "oauth_client",

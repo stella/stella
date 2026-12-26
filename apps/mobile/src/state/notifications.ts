@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   NOTIFICATION_ENTITY_TYPES,
   NOTIFICATION_KINDS,
+  NOTIFICATION_MUTE_STATE,
   notificationItemKey,
 } from "@stll/api-contract/notifications";
 
@@ -40,6 +41,8 @@ const notificationSchema = v.object({
   createdAt: v.string(),
   item: itemSchema,
   unreadEventCount: v.number(),
+  // Null for an item whose news cannot be silenced.
+  muteState: v.nullable(v.picklist(Object.values(NOTIFICATION_MUTE_STATE))),
 });
 
 const notificationsPageSchema = v.object({

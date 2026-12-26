@@ -1070,6 +1070,12 @@
     },
     "loadFailed": "Não foi possível carregar suas notificações.",
     "markAllRead": "Marcar todas como lidas",
+    "mute": {
+      "failed": "A alteração não foi salva. Tente novamente.",
+      "mute": "Silenciar esta tarefa. As menções a você ainda serão notificadas.",
+      "muted": "Silenciada",
+      "unmute": "Silenciada. Reativar as notificações desta tarefa"
+    },
     "newCount": "{count, plural, one {# nova} many {# novas} other {# novas}}",
     "preferences": {
       "channel": {

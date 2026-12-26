@@ -27,6 +27,7 @@ import {
   sameNotificationItem,
 } from "@/api/lib/notifications/notification-items";
 import type { NotificationInbox } from "@/api/lib/notifications/notification-items";
+import { readMuteStates } from "@/api/lib/notifications/notification-mutes";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 
@@ -40,7 +41,8 @@ const config = {
     "List the caller's own notifications in their active organization, one row " +
     "per item they are about, newest first, with how many items are unread. " +
     "Each row says the item's newest news and how many of its events are " +
-    "unread. Notifications are awareness pointers (mentions, comments, " +
+    "unread, and whether the caller silenced the item. Notifications are " +
+    "awareness pointers (mentions, comments, " +
     "finished exports, flow-run outcomes, announcements) and carry no work " +
     "state; they are read or unread and nothing else.",
   permissions: { workspace: ["read"] },
@@ -168,8 +170,19 @@ const listNotifications = createSafeRootHandler(
           )
           .orderBy(desc(notifications.createdAt), desc(notifications.id))
           .limit(limit + 1);
+        const muteStates = await readMuteStates(
+          tx,
+          pageRows.map(({ entityId, entityType }) => ({
+            entityId,
+            entityType,
+            userId: user.id,
+          })),
+        );
         return {
-          rows: pageRows,
+          rows: pageRows.map((row, index) => ({
+            ...row,
+            muteState: muteStates[index] ?? null,
+          })),
           items: await readNotificationItems(tx, pageRows),
           unreadByItem: await readUnreadEvents(
             tx,
@@ -191,13 +204,16 @@ const listNotifications = createSafeRootHandler(
     });
 
     return Result.ok({
-      items: page.items.map(({ item, row }) =>
-        toNotificationListItem(
+      items: page.items.map(({ item, row }) => ({
+        ...toNotificationListItem(
           row,
           unreadByItem.get(row.itemKey),
           item ?? panic("Every listed row has its item read"),
         ),
-      ),
+        // Null for what cannot be silenced: some item types, and an item
+        // that is gone or out of the caller's reach.
+        muteState: item?.status === "unavailable" ? null : row.muteState,
+      })),
       nextCursor: page.nextCursor,
       limit: page.limit,
       unreadCount,

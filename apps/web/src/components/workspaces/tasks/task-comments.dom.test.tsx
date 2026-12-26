@@ -115,7 +115,11 @@ test("comments that cannot be read are said to be missing, and come back on retr
       return undefined;
     }
     return readable
-      ? Response.json({ items: [stored], nextCursor: null })
+      ? Response.json({
+          items: [stored],
+          muteState: "unmuted",
+          nextCursor: null,
+        })
       : refused();
   });
   await screen.findByText(messages.tasks.commentsLoadFailed);
@@ -134,7 +138,11 @@ test("a refused edit keeps the box and its words, and a saved one closes it", as
   show(({ method, url }) => {
     const { pathname } = new URL(url);
     if (method === "GET" && pathname === COMMENTS) {
-      return Response.json({ items: [stored], nextCursor: null });
+      return Response.json({
+        items: [stored],
+        muteState: "unmuted",
+        nextCursor: null,
+      });
     }
     if (method === "PATCH" && pathname === `${COMMENTS}/${stored.id}`) {
       return accepts ? Response.json({ id: stored.id }) : refused();
@@ -202,9 +210,14 @@ test("a notification's comment is found on a later page, brought into view and m
               mentions: [],
             },
           ],
+          muteState: "unmuted",
           nextCursor: null,
         })
-      : Response.json({ items: [stored], nextCursor: stored.id });
+      : Response.json({
+          items: [stored],
+          muteState: "unmuted",
+          nextCursor: stored.id,
+        });
   });
   const newest = await screen.findByText("The newest one");
   await waitFor(() => expect(scrolled).toHaveLength(1));
@@ -220,10 +233,59 @@ test("a notification's comment that was deleted ends the search", async () => {
   });
   show(({ method, url }) =>
     method === "GET" && new URL(url).pathname === COMMENTS
-      ? Response.json({ items: [stored], nextCursor: null })
+      ? Response.json({
+          items: [stored],
+          muteState: "unmuted",
+          nextCursor: null,
+        })
       : undefined,
   );
   await waitFor(() =>
     expect(useInspectorCommandStore.getState().pendingCommentFocus).toBeNull(),
   );
+});
+
+test("muting shows on the task once the server holds it, and is taken back the same way; a refused one is said", async () => {
+  let muteState = "unmuted";
+  let accepts = false;
+  const asked: string[] = [];
+  show(({ method, url }) => {
+    const { pathname } = new URL(url);
+    if (method === "GET" && pathname === COMMENTS) {
+      return Response.json({ items: [stored], muteState, nextCursor: null });
+    }
+    if (
+      method === "PATCH" &&
+      pathname === `/v1/tasks/${WORKSPACE}/${TASK}/mute-state`
+    ) {
+      if (!accepts) {
+        return refused();
+      }
+      muteState = muteState === "muted" ? "unmuted" : "muted";
+      asked.push(muteState);
+      return Response.json({ muteState });
+    }
+    return undefined;
+  });
+  const { mute, unmute } = messages.notifications.mute;
+  const press = async (name: string) => {
+    const button = await screen.findByRole("button", { name });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+  };
+  const toasts = spyOn(stellaToast, "add");
+  await press(mute);
+  await waitFor(() =>
+    expect(toasts.mock.calls.some(([toast]) => toast.type === "error")).toBe(
+      true,
+    ),
+  );
+  expect(screen.queryByRole("button", { name: unmute })).toBeNull();
+
+  accepts = true;
+  await press(mute);
+  await press(unmute);
+  await screen.findByRole("button", { name: mute });
+  expect(asked).toEqual(["muted", "unmuted"]);
 });

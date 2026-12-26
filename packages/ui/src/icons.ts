@@ -170,6 +170,7 @@ export {
   BanknoteIcon,
   BatteryFullIcon,
   BellIcon,
+  BellOffIcon,
   BlocksIcon,
   BoldIcon,
   BookTextIcon,

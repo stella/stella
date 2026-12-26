@@ -223,6 +223,7 @@ export type SafeIdType =
   | "mcpOAuthClient"
   | "mcpUserConnection"
   | "notification"
+  | "notificationMute"
   | "organization"
   | "organizationSettings"
   | "pdfSigningSession"

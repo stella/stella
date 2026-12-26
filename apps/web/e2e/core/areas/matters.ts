@@ -99,6 +99,12 @@ export const mattersArea = {
       "comments",
       "delete-comment",
       "comments",
+      "mute-task",
+      "comments",
+      "navigation",
+      "comments",
+      "mute-task",
+      "comments",
     ],
     [tags.deadline]: [
       "assign-task",
@@ -445,6 +451,11 @@ export const mattersArea = {
     "delete-comment": {
       pattern:
         /^DELETE \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/comments\/[^/]+$/u,
+      domain: "tasks",
+    },
+    "mute-task": {
+      pattern:
+        /^PATCH \/v1\/tasks\/(?<workspaceId>[^/]+)\/(?<taskId>[^/]+)\/mute-state$/u,
       domain: "tasks",
     },
     "create-view": {
