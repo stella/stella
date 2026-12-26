@@ -176,13 +176,14 @@ const main = async () => {
   if (statSync(video).size === 0) {
     panic("Empty simulator recording");
   }
+  return 0;
 };
 
 if (import.meta.main) {
-  await main().catch((error: unknown) => {
+  process.exitCode = await main().catch((error: unknown) => {
     process.stderr.write(
       `${error instanceof Error ? error.message : String(error)}\n`,
     );
-    process.exitCode = 1;
+    return 1;
   });
 }

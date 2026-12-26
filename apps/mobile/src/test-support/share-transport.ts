@@ -11,7 +11,7 @@ export const sendToFixture =
   async (input) => {
     if (
       input.text !== `Question ${input.threadId}` ||
-      input.files?.length ||
+      (input.files?.length ?? 0) > 0 ||
       input.matterId !== undefined
     ) {
       return panic("Use a fresh global draft and the journey's question");
