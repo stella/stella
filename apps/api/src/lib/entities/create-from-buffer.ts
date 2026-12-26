@@ -169,14 +169,14 @@ export class SameBytesFiledError extends TaggedError("SameBytesFiledError")<{
   name: string;
 }> {}
 
-export const sameBytesFiled = ({ entityId, entityName }: ExactDuplicate) =>
+const sameBytesFiled = ({ entityId, entityName }: ExactDuplicate) =>
   new SameBytesFiledError({
     message: "The matter already holds this file",
     entityId,
     name: entityName,
   });
 
-type CreateEntityFromBufferValue = {
+export type CreateEntityFromBufferValue = {
   entityId: SafeId<"entity">;
   entityVersionId: SafeId<"entityVersion">;
   fieldId: SafeId<"field">;
