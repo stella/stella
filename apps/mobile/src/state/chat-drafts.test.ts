@@ -304,6 +304,36 @@ describe("a share opened in a new conversation over one still being sent", () =>
     expect(await restored(storage)).toEqual(["written later"]);
   });
 
+  test("an earlier acceptance respects a share still being written", async () => {
+    const { storage } = device();
+    const started = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const drafts = createChatDrafts({
+      ...storage,
+      write: async (destination, content) => {
+        if (content === SHARED) {
+          started.resolve(undefined);
+          await release.promise;
+        }
+        await storage.write(destination, content);
+      },
+    });
+    const first = await mount(drafts, { ...target, fresh: true });
+    first.drafts.setText("sent");
+    expect(send(first)).toBe(true);
+    const shared = await openShare(drafts);
+    await started.promise;
+    shared.close();
+    first.accepted();
+    first.drafts.setText("next");
+    release.resolve(undefined);
+    await drafts.settled();
+    expect(await restored(storage)).toEqual([SHARED]);
+    expect((await mount(createChatDrafts(storage), target)).text()).toBe(
+      "next",
+    );
+  });
+
   test("a message refused after its conversation closed joins the share", async () => {
     const { storage } = device();
     const drafts = createChatDrafts(storage);
