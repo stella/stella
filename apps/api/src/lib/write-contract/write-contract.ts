@@ -21,6 +21,7 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/chat/messages/revisions/accept.ts",
   "apps/api/src/handlers/clauses/update.ts",
   "apps/api/src/handlers/clauses/variants/update.ts",
+  "apps/api/src/handlers/contacts/update.ts",
   "apps/api/src/handlers/document-types/reorder.ts",
   "apps/api/src/handlers/entities/versions/upload.ts",
   "apps/api/src/handlers/entity-views/reorder.ts",

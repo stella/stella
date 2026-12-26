@@ -405,8 +405,8 @@ const updateContactById = createSafeRootHandler(
     effect: "write",
     contract: "replace",
     precondition: {
-      type: "updatedAt",
-      field: "expectedUpdatedAt",
+      type: "deferred",
+      baselineId: "apps/api/src/handlers/contacts/update.ts",
     },
     description:
       "Change a contact in the organization address book, writing only the " +

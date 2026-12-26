@@ -12,7 +12,7 @@ import {
 } from "@/lib/errors/query-result";
 
 /** How often one save reads the contact again before it is refused. */
-export const CONTACT_SAVE_ATTEMPTS = 3;
+const CONTACT_SAVE_ATTEMPTS = 3;
 
 /** A field being saved holds something else than when the person read it. */
 export class ContactFieldChangedError extends TaggedError(
