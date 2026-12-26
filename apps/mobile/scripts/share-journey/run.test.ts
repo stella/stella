@@ -48,7 +48,7 @@ const simulate = async (missingShare: boolean) => {
           case "restored":
             fixture.verify();
             expect(thread).not.toBe(fixture.thread);
-            expect(thread).toBe(launches.at(-1));
+            expect(launches).toEqual([fixture.thread, thread]);
             break;
         }
       },
