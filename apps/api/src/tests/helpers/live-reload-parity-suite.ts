@@ -107,10 +107,11 @@ let fixtureFile: string | undefined;
  * The live view's database fixture for the test file `file`: a test file
  * that runs the suite's conversations calls it once at module scope. The
  * fixture is the process's, so a second test file in the same process
- * fails at once instead of sharing it.
+ * fails at once instead of sharing it. A repeat of the same file sets the
+ * fixture up again after the previous pass has closed it.
  */
 export const registerLiveReloadParityFixture = (file: string) => {
-  if (fixtureFile !== undefined) {
+  if (fixtureFile !== undefined && fixtureFile !== file) {
     throw new Error(
       `The live view fixture already runs for ${fixtureFile}; run ${file} in a process of its own`,
     );
@@ -155,7 +156,7 @@ export const registerLiveReloadParityFixture = (file: string) => {
         if (seededThreadIds.length > 0) {
           await testDb
             .delete(chatThreads)
-            .where(inArray(chatThreads.id, seededThreadIds));
+            .where(inArray(chatThreads.id, seededThreadIds.splice(0)));
         }
         // Its grants go with it.
         await testDb
