@@ -1812,8 +1812,15 @@ const lockContactSources = async <
         ? projections
         : [];
     case "direct": {
+      const [organizationId, ...others] = new Set(
+        projections.map(({ contact }) => contact.organizationId),
+      );
+      if (organizationId === undefined || others.length > 0) {
+        return panic("A direct write holds the contacts of one organization");
+      }
       const live = await lockContactsForSearchOnTx({
         contactIds: projections.map(({ contact }) => contact.id),
+        organizationId,
         tx,
       });
       return projections.filter(({ contact }) => live.has(contact.id));

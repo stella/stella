@@ -5399,6 +5399,8 @@ const contactRowsSchema = v.array(v.object({ id: v.string() }));
 type ContactsForSearchLockOptions = {
   /** Distinct, and bounded by the caller's batch. */
   contactIds: readonly SafeId<"contact">[];
+  organizationId: SafeId<"organization">;
+  /** Runs inside `withOwnerOrganizationScope` with `organizationId`. */
   tx: Pick<Transaction, "execute">;
 };
 
@@ -5410,6 +5412,7 @@ type ContactsForSearchLockOptions = {
  */
 export const lockContactsForSearchOnTx = async ({
   contactIds,
+  organizationId,
   tx,
 }: ContactsForSearchLockOptions): Promise<ReadonlySet<string>> => {
   const rows = v.parse(
@@ -5417,7 +5420,8 @@ export const lockContactsForSearchOnTx = async ({
     executedRows(
       await tx.execute(sql`
         SELECT id FROM ${contacts}
-        WHERE ${inArray(contacts.id, [...contactIds])}
+        WHERE ${contacts.organizationId} = ${organizationId}
+          AND ${inArray(contacts.id, [...contactIds])}
         ORDER BY ${contacts.id}
         FOR KEY SHARE
       `),
