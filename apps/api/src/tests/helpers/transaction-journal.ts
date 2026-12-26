@@ -1,8 +1,32 @@
-import type { SafeDb } from "@/api/db/safe-db";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { panic } from "better-result";
 
-/** The two entries the journal itself writes around every transaction. */
-export const JOURNAL = { begin: "begin", commit: "commit" } as const;
+import { interceptClient } from "@/api/tests/helpers/intercept-client";
+import type { TransactionBound } from "@/api/tests/helpers/intercept-client";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+/** The entries the journal itself writes around every transaction. */
+export const JOURNAL = {
+  begin: "begin",
+  commit: "commit",
+  rollback: "rollback",
+} as const satisfies { [Bound in TransactionBound]: Bound };
+
+type JournalEntry = { kind: "bound" | "effect" | "statement"; text: string };
+
+/** The target of each write in a statement, not of `FOR UPDATE` or `DO UPDATE`. */
+const WRITES =
+  /(?<!\b(?:do|for|key)\s+)\b(?<verb>insert|update|delete)\s+(?:(?:into|from)\s+)?(?:only\s+)?(?:"?\w+"?\.)?"?(?<table>\w+)"?/giu;
+
+const SAVEPOINT_UNDONE = /^rollback to savepoint\b/iu;
+
+/** A statement as `history` tells it: its writes, or the savepoint it undoes. */
+const writesIn = (statement: string): string[] =>
+  SAVEPOINT_UNDONE.test(statement)
+    ? ["rollback to savepoint"]
+    : [...statement.matchAll(WRITES)].map(
+        ({ groups }) =>
+          `${groups?.["verb"]?.toLowerCase() ?? ""} ${groups?.["table"] ?? ""}`,
+      );
 
 /**
  * One ordered list of what a handler did: each transaction's bounds, the SQL it
@@ -13,28 +37,58 @@ export const JOURNAL = { begin: "begin", commit: "commit" } as const;
  * effect waited for the commit. Its place in this list can.
  */
 export const createTransactionJournal = () => {
-  const entries: string[] = [];
-  const note = (entry: string) => {
-    entries.push(entry);
+  const journal: JournalEntry[] = [];
+  const texts = () => journal.map(({ text }) => text);
+  const find = (matches: (entry: string) => boolean) => {
+    const index = texts().findIndex(matches);
+    return index === -1
+      ? panic(`No journal entry matches; it holds:\n${texts().join("\n")}`)
+      : index;
   };
   return {
-    entries,
-    note,
-    /** Pass to `withQueryLogger`. */
-    logger: { logQuery: note },
-    /** The same database, with every transaction's bounds in the journal. */
-    watch: (safeDb: SafeDb): SafeDb =>
-      asTestRaw<SafeDb>(async (...args: Parameters<SafeDb>) => {
-        note(JOURNAL.begin);
-        const result = await safeDb(...args);
-        note(JOURNAL.commit);
-        return result;
+    entries: texts,
+    /** Records an outside effect where it happens. */
+    note: (text: string) => {
+      journal.push({ kind: "effect", text });
+    },
+    /** The same database, with its transactions and statements in the journal. */
+    watch: (database: TestDatabase): TestDatabase =>
+      interceptClient(database, {
+        beforeStatement: (text) => {
+          journal.push({ kind: "statement", text });
+        },
+        onTransaction: (bound) => {
+          journal.push({ kind: "bound", text: JOURNAL[bound] });
+        },
       }),
-    /** Where the first matching entry stands, or -1. */
-    find: (matches: (entry: string) => boolean) => entries.findIndex(matches),
-    /** Where the first `for update` lock on `table` stands, or -1. */
+    /**
+     * The whole story for one `toEqual`: writes as `insert audit_logs`, the
+     * bounds of the transactions holding them, and the noted effects. Reads,
+     * and transactions that did nothing else, are left out.
+     */
+    history: (): string[] => {
+      const told: JournalEntry[] = [];
+      for (const { kind, text } of journal) {
+        if (kind === "statement") {
+          told.push(...writesIn(text).map((write) => ({ kind, text: write })));
+        } else if (
+          kind === "bound" &&
+          text !== JOURNAL.begin &&
+          told.at(-1)?.kind === "bound" &&
+          told.at(-1)?.text === JOURNAL.begin
+        ) {
+          told.pop();
+        } else {
+          told.push({ kind, text });
+        }
+      }
+      return told.map(({ text }) => text);
+    },
+    /** Where the first matching entry stands. Fails when none does. */
+    find,
+    /** Where the first `for update` lock on `table` stands. Fails when none does. */
     lockOf: (table: string) =>
-      entries.findIndex(
+      find(
         (entry) =>
           entry.includes(` from "${table}"`) && entry.endsWith("for update"),
       ),

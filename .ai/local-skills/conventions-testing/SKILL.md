@@ -54,7 +54,7 @@ whole workflow even when one handler needs no isolated unit test.
 | Valid inputs mapped to the wrong work       | Typed production adapter and distinct competing fixtures                                              | Final consumer receives exactly the intended values per target                     |
 | Many input shapes                           | `assertProperty` from `@stll/property-testing`                                                        | Independent invariant or round trip over generated inputs                          |
 | Timing or order                             | `deferred()` and `createTestClock()` from `@stll/test-kit`, Tear for histories (see the `tear` skill) | Hold a response, advance the operation, release it and check state after each step |
-| Stored writes or contention                 | Write verifier below, real Postgres for transaction behavior                                          | Fresh read after each attempt, including audit and handoff counts                  |
+| Stored writes or contention                 | `changedRows` or the write verifier below, real Postgres for contention                               | Fresh read after each attempt, including audit and handoff counts                  |
 | External effect                             | `withFakeServer()` from `@stll/test-kit` or the owning protocol fake                                  | Receiver commits, loses the reply and counts effects after retry                   |
 | Browser lifecycle or distinct client wiring | Playwright through each distinct entry point                                                          | Reopen independently and compare saved bytes or state                              |
 
@@ -70,6 +70,37 @@ containing the change.
 - The core suite requires a single first-attempt pass with ordered evidence
   for each registered workflow. Each journey supplies its own assertions
   about the business outcome. [test: apps/web/e2e/unit/core-workflows.test.ts]
+
+### Start an API database test from these shapes
+
+The helpers are in `apps/api/src/tests/helpers/`. Extend them; do not write a
+second one beside them.
+
+- **A write, and what it left alone.** `changedRows(db, { act, neighbors })`
+  runs the action and returns every row it changed in every table. Compare
+  `changes` with one `toEqual`; for a refusal, with `{}`. Seed a neighbor
+  that a missing condition would reach (another matter, organization or
+  person) and pass its ID: an update or deletion fails without one. Use it for
+  any handler that writes. `testWriteWorkflow` keeps its own `read`, which
+  must include the neighbor.
+  [test: apps/api/src/handlers/mcp-connectors/delete-connection.db.test.ts]
+- **A failure, a write or a wait at one exact moment.**
+  `actBeforeStatement(db, { matches, act })` runs `act` just before the first
+  matching statement: reject to fail it, write to land what another session
+  committed meanwhile. Assert `acted()`. For a commit that fails or whose
+  answer is lost, use `withCommitFault`; for a process that ends right after
+  its commit, `withLostCommitEffects`. Two sessions that wait on each other
+  need Postgres and `withInterleaving`. Elsewhere, hold the injected step on
+  `deferred()` and wait for it with `settledWithin()`. Never sleep.
+  [test: apps/api/src/handlers/properties/file-type-policy.test.ts,
+  apps/api/src/lib/case-law/maintenance-lane.db.test.ts]
+- **The order of writes, commit and outside effects.** Build the handler's
+  database on `createTransactionJournal().watch(db)`, call `note` where the
+  effect's fake runs, and compare `history()` with one list. PGlite has one
+  connection, so reading rows cannot show that an effect waited for the
+  commit; its place in the list can. Use `lockOf` and `find` for reads and
+  locks, which `history()` leaves out.
+  [test: apps/api/src/handlers/entities/delete.db.test.ts]
 
 ### Preserve intent across boundaries
 

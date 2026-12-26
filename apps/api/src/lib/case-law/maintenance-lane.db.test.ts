@@ -9,6 +9,8 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
+import { createTestClock, deferred, settledWithin } from "@stll/test-kit";
+
 import {
   enterCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLane,
@@ -38,20 +40,26 @@ if (!databaseUrl || !runPostgresTests) {
           const first = await holdCaseLawMaintenanceLane({
             sql: openClient().sql,
           });
-          const order: string[] = [];
+          const clock = createTestClock();
+          const refused = deferred();
+          const released = deferred();
           const second = holdCaseLawMaintenanceLane({
             sql: openClient().sql,
-          }).then((hold) => {
-            order.push("second-entered");
-            return hold;
+            now: clock.monotonic,
+            // It pauses only once the held lane has refused it.
+            sleep: async () => {
+              refused.resolve();
+              await released.promise;
+            },
           });
-          // Give the second session time to block on the lock.
-          await Bun.sleep(300);
-          order.push("first-releasing");
+          await settledWithin(refused.promise, {
+            description: "the second pass to be refused the held lane",
+          });
+          await clock.advance(300);
           await first.release();
+          released.resolve();
           const secondHold = await second;
-          expect(order).toEqual(["first-releasing", "second-entered"]);
-          expect(secondHold.waitedMs).toBeGreaterThanOrEqual(250);
+          expect(secondHold.waitedMs).toBe(300);
           await secondHold.release();
         },
         { closeMode: "force" },

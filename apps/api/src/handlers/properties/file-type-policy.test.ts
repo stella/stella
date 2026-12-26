@@ -15,6 +15,8 @@ import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryptio
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { validateEntityCreate } from "@/api/lib/uploads/entity-create";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -70,13 +72,15 @@ const runUpdate = async ({
   name,
   file,
   ai,
+  database = db,
 }: {
   content: PropertyContent;
   name: string;
   file: boolean;
   ai: boolean;
+  database?: TestDatabase;
 }) => {
-  const safeDb = createSafeDb(db, [ids.wsA1], ids.orgA, ids.userA1);
+  const safeDb = createSafeDb(database, [ids.wsA1], ids.orgA, ids.userA1);
   return await updateProperty.handler(
     asTestRaw<Context>({
       safeDb,
@@ -200,6 +204,57 @@ test("non-system file columns retain their type", async () => {
     .update(properties)
     .set({ system: true })
     .where(eq(properties.id, ids.filePropertyA1));
+});
+
+test("the stored type is read under the column's lock, as it stands then", async () => {
+  // The column turns into a file column after everything read before the lock.
+  const raced = actBeforeStatement(db, {
+    matches: (statement) =>
+      statement.includes('from "properties"') &&
+      statement.endsWith("for update"),
+    act: async (connection) =>
+      await connection
+        .update(properties)
+        .set({ content: contents.file })
+        .where(eq(properties.id, ids.propertyA1)),
+  });
+  await db
+    .update(properties)
+    .set({ content: contents.text, name: "Notes" })
+    .where(eq(properties.id, ids.propertyA1));
+
+  const { changes, result } = await changedRows(db, {
+    neighbors: [ids.wsA2],
+    act: async () =>
+      await runUpdate({
+        content: contents.text,
+        name: "Renamed",
+        file: false,
+        ai: false,
+        database: raced.database,
+      }),
+  });
+  await db
+    .update(properties)
+    .set({ content: contents.text })
+    .where(eq(properties.id, ids.propertyA1));
+
+  expect(raced.acted()).toBe(true);
+  expect(result).toMatchObject({
+    code: 422,
+    response: { code: "file_property_type_immutable", retryable: false },
+  });
+  // Only the other writer's change is there.
+  expect(changes).toEqual({
+    properties: [
+      {
+        type: "updated",
+        key: { id: ids.propertyA1 },
+        from: { content: contents.text },
+        to: { content: contents.file },
+      },
+    ],
+  });
 });
 
 test("file type refusal precedes AI tool validation", async () => {
