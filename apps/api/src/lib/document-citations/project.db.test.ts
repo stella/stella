@@ -298,12 +298,8 @@ test("a document keeps the citations of one version only, even when two are read
 
   const versionId = createSafeId<"entityVersion">();
   const fieldId = createSafeId<"field">();
-  const source = {
-    sourceEntityVersionId: versionId,
-    sourceFieldId: fieldId,
-    sourceFileId: Bun.randomUUIDv7(),
-    sourceSha256Hex: "b".repeat(64),
-  };
+  const sourceFileId = Bun.randomUUIDv7();
+  const sourceSha256Hex = "b".repeat(64);
   const [stored] = await db
     .select({ content: fields.content })
     .from(fields)
@@ -324,19 +320,38 @@ test("a document keeps the citations of one version only, even when two are read
     entityVersionId: versionId,
     content: {
       ...stored.content,
-      id: source.sourceFileId,
-      sha256Hex: source.sourceSha256Hex,
+      id: sourceFileId,
+      sha256Hex: sourceSha256Hex,
     },
   });
   await db
     .update(entities)
     .set({ currentVersionId: versionId })
     .where(eq(entities.id, ids.entityA1));
+  const text = `${docket}, ${docket}, ${docket}`;
+  const { ciphertext, iv } = await encryptContent(ids.orgA, text);
+  expect(
+    await persistNativeExtractionProjection(
+      {
+        charCount: text.length,
+        ciphertext,
+        iv,
+        entityId: ids.entityA1,
+        entityVersionId: versionId,
+        fieldId,
+        organizationId: ids.orgA,
+        sourceFileId,
+        sourceSha256Hex,
+        workspaceId: ids.wsA1,
+      },
+      projectionDatabase(),
+    ),
+  ).toBe("persisted");
+  // The writer takes the time of its transaction; only that is set by hand.
   await db
     .update(extractedContent)
-    .set({ ...source, ...UNREAD_CITATIONS })
+    .set({ extractedAt: sql`${first}::timestamptz` })
     .where(eq(extractedContent.entityId, ids.entityA1));
-  await replaceText(`${docket}, ${docket}, ${docket}`, first);
   await index();
 
   expect(
