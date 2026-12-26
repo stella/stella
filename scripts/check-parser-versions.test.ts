@@ -2986,13 +2986,46 @@ test("parser version bump missing both declaration and fingerprint reports both 
 });
 
 test("complete parser version bump (declaration and renewed fingerprint) passes", () => {
+  const fpPath = `${ADAPTERS}replay-parser-fingerprints/test-a.json`;
   const base = fixture();
   const head = fixture({ versions: { A: 2 } });
+  head.set(fpPath, JSON.stringify({ version: 2, fingerprint: "1".repeat(64) }));
   expect(checkParserVersions({ base, head })).toEqual([]);
 });
 
-test("no parser version bump passes", () => {
+test("no parser version bump passes when fingerprints are valid", () => {
   const base = fixture();
   const head = fixture();
   expect(checkParserVersions({ base, head })).toEqual([]);
+});
+
+test("unbumped source fails if its fingerprint file is deleted, version-mismatched, or has non-64-hex digest", () => {
+  const fpPath = `${ADAPTERS}replay-parser-fingerprints/test-a.json`;
+  const base = fixture();
+
+  // Deleted without bump
+  const deleted = fixture();
+  deleted.delete(fpPath);
+  expect(checkParserVersions({ base, head: deleted })).toEqual([
+    expect.stringContaining(fpPath),
+  ]);
+
+  // Version mismatch without bump
+  const wrongVersion = fixture();
+  wrongVersion.set(
+    fpPath,
+    JSON.stringify({ version: 99, fingerprint: "0".repeat(64) }),
+  );
+  expect(checkParserVersions({ base, head: wrongVersion })).toEqual([
+    expect.stringContaining(fpPath),
+  ]);
+
+  // Invalid fingerprint hex (uppercase or wrong length) without bump
+  for (const badDigest of ["A".repeat(64), "0".repeat(63), "not-hex"]) {
+    const badHex = fixture();
+    badHex.set(fpPath, JSON.stringify({ version: 1, fingerprint: badDigest }));
+    expect(checkParserVersions({ base, head: badHex })).toEqual([
+      expect.stringContaining(fpPath),
+    ]);
+  }
 });

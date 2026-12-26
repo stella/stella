@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import { PARSER_VERSION_HOOK_GLOBS } from "./check-parser-versions";
 import { CLASSIFICATION_INPUT_GLOBS } from "./ci-job-classification/inputs";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -31,7 +32,7 @@ const assertLightweightPush = (config: unknown) => {
       },
       "parser-versions": {
         files: pushFiles,
-        glob: "{apps/api/src/lib/legal-search/parser-entries/*.json,apps/api/src/handlers/case-law/ingestion/replay-declarations.json,apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints/*.json}",
+        glob: `{${PARSER_VERSION_HOOK_GLOBS.join(",")}}`,
         run: "bun scripts/check-parser-versions.ts",
       },
       secrets: { use_stdin: true, run: "bun run secrets:check:pushed" },

@@ -1,4 +1,3 @@
-import { Result } from "better-result";
 import path from "node:path";
 
 import {
@@ -189,6 +188,23 @@ export const PARSER_REPLAY_DECLARATIONS_PATH =
   "apps/api/src/handlers/case-law/ingestion/replay-declarations.json";
 const PARSER_FINGERPRINT_DIRECTORY =
   "apps/api/src/handlers/case-law/ingestion/adapters/replay-parser-fingerprints";
+const FINGERPRINT_HEX = /^[a-f0-9]{64}$/u;
+
+/**
+ * Every path where a parser version or its companion declaration/fingerprint
+ * lives. Used by `lefthook.yml` and pinned in `scripts/pre-push-policy.test.ts`.
+ */
+export const PARSER_VERSION_HOOK_GLOBS = [
+  `${PARSER_ENTRY_DIRECTORY}*.json`,
+  PARSER_REGISTRY_OUTPUT,
+  PARSER_REPLAY_DECLARATIONS_PATH,
+  `${PARSER_FINGERPRINT_DIRECTORY}/*.json`,
+  `${ADAPTER_DIRECTORY}import-parser-versions.ts`,
+  `${ADAPTER_DIRECTORY}courtlistener/map.ts`,
+  `${ADAPTER_DIRECTORY}sk-nss-index.ts`,
+  `${ADAPTER_DIRECTORY}sk-nss-sentences.ts`,
+  `${ADAPTER_DIRECTORY}sk-collections.ts`,
+] as const;
 
 const checkParserFingerprintCompanion = ({
   key,
@@ -209,19 +225,27 @@ const checkParserFingerprintCompanion = ({
   if (raw === undefined) {
     return `${key}: parser version ${version} requires a replay parser fingerprint in ${fingerprintPath}; run bun apps/api/scripts/update-parser-goldens.ts --source ${key}`;
   }
-  const parsedResult = Result.try((): unknown => JSON.parse(raw));
-  if (
-    parsedResult.isErr() ||
-    typeof parsedResult.value !== "object" ||
-    parsedResult.value === null ||
-    !("version" in parsedResult.value) ||
-    typeof parsedResult.value.version !== "number" ||
-    !Number.isSafeInteger(parsedResult.value.version)
-  ) {
-    return `${key}: ${fingerprintPath} must be valid JSON with an integer "version"; run bun apps/api/scripts/update-parser-goldens.ts --source ${key}`;
+  // The guard imports no packages; it reads the fingerprint with the JSON built-in.
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return `${key}: ${fingerprintPath} must be valid JSON with integer "version" and 64-hex "fingerprint"; run bun apps/api/scripts/update-parser-goldens.ts --source ${key}`;
   }
-  if (parsedResult.value.version !== version) {
-    return `${key}: parser version ${version} does not match ${fingerprintPath} (version ${parsedResult.value.version}); run bun apps/api/scripts/update-parser-goldens.ts --source ${key}`;
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("version" in parsed) ||
+    typeof parsed.version !== "number" ||
+    !Number.isSafeInteger(parsed.version) ||
+    !("fingerprint" in parsed) ||
+    typeof parsed.fingerprint !== "string" ||
+    !FINGERPRINT_HEX.test(parsed.fingerprint)
+  ) {
+    return `${key}: ${fingerprintPath} must be valid JSON with integer "version" and 64-hex "fingerprint"; run bun apps/api/scripts/update-parser-goldens.ts --source ${key}`;
+  }
+  if (parsed.version !== version) {
+    return `${key}: parser version ${version} does not match ${fingerprintPath} (version ${parsed.version}); run bun apps/api/scripts/update-parser-goldens.ts --source ${key}`;
   }
   return null;
 };
@@ -2074,33 +2098,35 @@ export const readParserVersionCheck = ({
   };
 
   for (const [key, current] of after.owners) {
+    const fingerprintError = checkParserFingerprintCompanion({
+      key,
+      version: current.version,
+      base,
+      head,
+    });
     const previous = before.owners.get(key);
     if (previous === undefined) {
+      if (fingerprintError !== null) {
+        errors.push(fingerprintError);
+      }
       continue;
     }
     // Stored decisions carry a source's parser version; record version
     // streams have no stored-row replay of their own.
-    if (current.version > previous.version) {
-      if (
-        !replay.declarations.some(
-          (declaration) =>
-            declaration.source === key &&
-            declaration.parserVersion === current.version,
-        )
-      ) {
-        errors.push(
-          `${key}: parser version ${current.version} requires a replay declaration in ${PARSER_REPLAY_DECLARATIONS_PATH} (add {"source":"${key}","parserVersion":${current.version},"type":"pending-enrolment-wave","wave":"<wave>"} or {"source":"${key}","parserVersion":${current.version},"type":"no-stored-row-effect","reason":"<reason>","explanation":"..."})`,
-        );
-      }
-      const fingerprintError = checkParserFingerprintCompanion({
-        key,
-        version: current.version,
-        base,
-        head,
-      });
-      if (fingerprintError !== null) {
-        errors.push(fingerprintError);
-      }
+    if (
+      current.version > previous.version &&
+      !replay.declarations.some(
+        (declaration) =>
+          declaration.source === key &&
+          declaration.parserVersion === current.version,
+      )
+    ) {
+      errors.push(
+        `${key}: parser version ${current.version} requires a replay declaration in ${PARSER_REPLAY_DECLARATIONS_PATH} (add {"source":"${key}","parserVersion":${current.version},"type":"pending-enrolment-wave","wave":"<wave>"} or {"source":"${key}","parserVersion":${current.version},"type":"no-stored-row-effect","reason":"<reason>","explanation":"..."})`,
+      );
+    }
+    if (fingerprintError !== null) {
+      errors.push(fingerprintError);
     }
     compare({ key, label: key, previous, current, scope: "source" });
   }

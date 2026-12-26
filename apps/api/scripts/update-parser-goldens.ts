@@ -34,18 +34,26 @@ const { values } = parseArgs({
   allowPositionals: false,
 });
 
-const selectedSource = values.source?.trim();
+const sourceArg = values.source;
+const selectedSource = sourceArg?.trim();
 const adapters = listAdapters();
+
+if (
+  sourceArg !== undefined &&
+  (selectedSource === undefined || selectedSource.length === 0)
+) {
+  process.stderr.write(
+    `--source must name a known adapter source. Known sources: ${adapters.map((a) => a.key).join(", ")}\n`,
+  );
+  process.exit(1);
+}
+
 const targetAdapters =
-  selectedSource === undefined || selectedSource.length === 0
+  selectedSource === undefined
     ? adapters
     : adapters.filter((adapter) => adapter.key === selectedSource);
 
-if (
-  selectedSource !== undefined &&
-  selectedSource.length > 0 &&
-  targetAdapters.length === 0
-) {
+if (selectedSource !== undefined && targetAdapters.length === 0) {
   process.stderr.write(
     `Unknown adapter source "${selectedSource}". Known sources: ${adapters.map((a) => a.key).join(", ")}\n`,
   );
@@ -53,7 +61,7 @@ if (
 }
 
 const targetManifest =
-  selectedSource === undefined || selectedSource.length === 0
+  selectedSource === undefined
     ? PARSER_PARITY_MANIFEST
     : PARSER_PARITY_MANIFEST.filter(
         (entry) => entry.adapterKey === selectedSource,
