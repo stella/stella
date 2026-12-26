@@ -183,10 +183,13 @@ test("a lost matter reply remains confirmable when a retry sees the created matt
       total: 3,
       clients: ["client"],
     });
-    const { client, writes } = setup();
-    client.createMatter = async () => {
-      writes.push("client");
-      throw new MigrationError({ message: "Reply unavailable" });
+    const { client: base, writes } = setup();
+    const client = {
+      ...base,
+      createMatter: async () => {
+        writes.push("client");
+        throw new MigrationError({ message: "Reply unavailable" });
+      },
     };
     expect(await drain(queue, "org", client)).toBe(1);
     queue.retry(id, 0);

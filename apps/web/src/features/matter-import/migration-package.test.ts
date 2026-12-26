@@ -5,26 +5,31 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { readMigrationPackage } from "./migration-package";
 
 const matter = { id: "m1", name: "Lease", reference: "001", client: "North" };
-const task = { id: "review", kind: "task", matterId: "m1", name: "Review" };
+const task = {
+  id: "review",
+  kind: "task",
+  matterId: "m1",
+  name: "Review",
+} as const;
 const document = {
   id: "draft",
   kind: "document",
   matterId: "m1",
   fileName: "Draft.pdf",
-};
+} as const;
 const invoice = {
   kind: "invoice",
   id: "draft",
   matterId: "m1",
   invoiceDate: "2026-03-01",
   currency: "EUR",
-};
+} as const;
 const line = {
   description: "Review",
   amountMinor: 1250,
   vatTreatment: "not_vat_payer",
   vatRateBps: 0,
-};
+} as const;
 
 const packageFile = async ({
   matters = [matter],
@@ -60,7 +65,7 @@ test("resolves exact basenames in manifest order and retains the document bytes"
     task,
     { ...invoice, line },
     { ...document, id: "second", fileName: "Žádost.docx" },
-  ];
+  ] as const;
   const file = await packageFile({
     records,
     documents: { "Žádost.docx": "second", "Draft.pdf": "first" },
