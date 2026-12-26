@@ -444,7 +444,7 @@ describe("activity detail", () => {
         changes: null,
         metadataChange,
         linkedName: null,
-        personName: "Jane Doe",
+        personName: "Marta Veselá",
         resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
       });
 
@@ -457,8 +457,8 @@ describe("activity detail", () => {
         .map(change)
         .map(activityDetailText),
     ).toEqual([
-      "assigned Jane Doe",
-      "unassigned Jane Doe",
+      "assigned Marta Veselá",
+      "unassigned Marta Veselá",
       "added comment",
       "edited comment",
       "deleted comment",

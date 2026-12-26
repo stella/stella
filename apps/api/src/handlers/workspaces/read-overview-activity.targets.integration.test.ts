@@ -42,7 +42,7 @@ import { readOverviewActivityPage } from "./read-overview-activity.query";
 
 let testDb: TestDatabase;
 let ids: TestIds;
-const recorded: string[] = [];
+const recorded: SafeId<"auditLog">[] = [];
 
 const taskId = createSafeId<"entity">();
 const hiddenItemId = createSafeId<"entity">();
