@@ -109,7 +109,7 @@ describe("the choice a list acts on", () => {
       fc.record({ type: fc.constant("clear" as const) }),
     );
     assertProperty(
-      "time review acts only on entries checked or shown as all",
+      "over any refresh, a press acts only on what was checked or on an all the person saw",
       fc.property(
         rows,
         fc.array(step, { minLength: 1, maxLength: 12 }),
