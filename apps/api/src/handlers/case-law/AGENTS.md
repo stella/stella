@@ -739,7 +739,7 @@ type Block = HeadingBlock | ParagraphBlock | TableBlock | ImageBlock;
   - `"panel"`, `"counsel"` — the judges sitting and representatives; not folded
   - (no role) — regular body text
 - `table` with optional `role`:
-  - `"related-proceedings"` — the publisher's own table, first block only; hidden there
+  - `"related-proceedings"` — hidden in reader
   - cells may carry `colSpan`/`rowSpan` (≥ 2) and `header: true`
 - `image` — a figure the publisher printed. `src` must be an `https`
   URL into an asset store; a `data:` URI is rejected, because the AST is
