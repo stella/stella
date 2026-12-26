@@ -141,7 +141,24 @@ test("iOS readiness requests the advertised bundle and rejects a transform failu
     }
     expect(await prepareIosBundle(server.port)).toBe(false);
     ready = true;
-    expect(await prepareIosBundle(server.port)).toBe(true);
+    const launcher = await prepareIosBundle(server.port);
+    if (!launcher) {
+      expect.unreachable("The bundle was ready");
+    }
+    try {
+      const probe = await fetch(launcher.url, { method: "HEAD" });
+      expect(probe.headers.get("content-type")).toContain(
+        "application/expo+json",
+      );
+      const manifest = await fetch(launcher.url);
+      expect(await manifest.json()).toEqual({
+        launchAsset: {
+          url: new URL("/entry.bundle?platform=ios", server.url).href,
+        },
+      });
+    } finally {
+      await launcher.stop(true);
+    }
     expect(requests).toEqual([
       "/",
       "/entry.bundle?platform=ios",

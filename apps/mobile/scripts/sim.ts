@@ -196,9 +196,10 @@ export const prepareIosBundle = async (port: number) => {
     headers: { accept: "application/expo+json", "expo-platform": "ios" },
     signal,
   });
+  const document: unknown = await manifest.json();
   const result = v.safeParse(
     v.object({ launchAsset: v.object({ url: v.string() }) }),
-    await manifest.json(),
+    document,
   );
   if (!manifest.ok || !result.success) {
     return false;
@@ -208,12 +209,83 @@ export const prepareIosBundle = async (port: number) => {
   endpoint.pathname = asset.pathname;
   endpoint.search = asset.search;
   const bundle = await fetch(endpoint, { signal });
-  return bundle.ok && (await bundle.arrayBuffer()).byteLength > 0;
+  if (!bundle.ok || (await bundle.arrayBuffer()).byteLength === 0) {
+    return false;
+  }
+  // The launcher probes with HEAD then GET on each cold launch. Serve the
+  // same Expo manifest immediately, keeping the live JS and assets on Metro.
+  return Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      process.stdout.write(`iOS manifest ${request.method}\n`);
+      return Response.json(document, {
+        headers: {
+          "content-type": "application/expo+json",
+          "expo-protocol-version": "0",
+        },
+      });
+    },
+  });
 };
 
 const fail = (message: string) => {
   process.stderr.write(`${message}\n`);
   return 1;
+};
+
+const runShareJourney = async (
+  udid: string,
+  port: number,
+  fixturePort: string,
+) => {
+  let launcher: Bun.Server<undefined> | undefined;
+  try {
+    const prepared = await Result.tryPromise(
+      async () => await prepareIosBundle(port),
+    );
+    if (
+      !Result.isOk(prepared) ||
+      !prepared.value ||
+      prepared.value.port === undefined
+    ) {
+      return fail("Metro did not serve the iOS launch bundle.");
+    }
+    launcher = prepared.value;
+    const launchPort = prepared.value.port;
+    process.stdout.write("Metro served the iOS launch bundle.\n");
+    const signedIn = await runVisibly([
+      "maestro",
+      "--device",
+      udid,
+      "test",
+      "-e",
+      `MAESTRO_DRAFT_CLIENT=${developmentClientUrl(launchPort)}&__expo_disable_fab=1&__expo_disable_auto_launch=1&__expo_disable_onboarding=1`,
+      "scripts/share-journey/ios/sign-in.yaml",
+    ]);
+    if (signedIn !== 0) {
+      const output = path.join(REPO_ROOT, ".stella-dev/evidence/share/startup");
+      mkdirSync(output, { recursive: true });
+      await runVisibly([
+        "xcrun",
+        "simctl",
+        "io",
+        udid,
+        "screenshot",
+        path.join(output, "sign-in.png"),
+      ]);
+      return signedIn;
+    }
+    return await runVisibly([
+      "bun",
+      "scripts/share-journey/run.ts",
+      udid,
+      String(launchPort),
+      fixturePort,
+    ]);
+  } finally {
+    await launcher?.stop(true);
+  }
 };
 
 /** The value after `--device`, or undefined. */
@@ -414,45 +486,7 @@ export const runSimulator = async (
   ]);
   if (journey) {
     try {
-      const prepared = await Result.tryPromise(
-        async () => await prepareIosBundle(port),
-      );
-      if (!Result.isOk(prepared) || !prepared.value) {
-        return fail("Metro did not serve the iOS launch bundle.");
-      }
-      process.stdout.write("Metro served the iOS launch bundle.\n");
-      const signedIn = await runVisibly([
-        "maestro",
-        "--device",
-        simulator.udid,
-        "test",
-        "-e",
-        `MAESTRO_DRAFT_CLIENT=${developmentClientUrl(port)}&__expo_disable_fab=1&__expo_disable_auto_launch=1&__expo_disable_onboarding=1`,
-        "scripts/share-journey/ios/sign-in.yaml",
-      ]);
-      if (signedIn !== 0) {
-        const output = path.join(
-          REPO_ROOT,
-          ".stella-dev/evidence/share/startup",
-        );
-        mkdirSync(output, { recursive: true });
-        await runVisibly([
-          "xcrun",
-          "simctl",
-          "io",
-          simulator.udid,
-          "screenshot",
-          path.join(output, "sign-in.png"),
-        ]);
-        return signedIn;
-      }
-      return await runVisibly([
-        "bun",
-        "scripts/share-journey/run.ts",
-        simulator.udid,
-        String(port),
-        journey.port,
-      ]);
+      return await runShareJourney(simulator.udid, port, journey.port);
     } finally {
       await stop();
     }
