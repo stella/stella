@@ -2,6 +2,10 @@ import addAssignee from "@/api/handlers/tasks/assignees/add";
 import moveAssignee from "@/api/handlers/tasks/assignees/move";
 import removeAssignee from "@/api/handlers/tasks/assignees/remove";
 import calendarTasks from "@/api/handlers/tasks/calendar/list";
+import createTaskComment from "@/api/handlers/tasks/comments/create";
+import deleteTaskComment from "@/api/handlers/tasks/comments/delete";
+import listTaskComments from "@/api/handlers/tasks/comments/list";
+import updateTaskComment from "@/api/handlers/tasks/comments/update";
 import createTask from "@/api/handlers/tasks/create";
 import deleteTask from "@/api/handlers/tasks/delete";
 import createEntityLink from "@/api/handlers/tasks/entity-links/create";
@@ -9,6 +13,7 @@ import deleteEntityLink from "@/api/handlers/tasks/entity-links/delete";
 import listEntityLinks from "@/api/handlers/tasks/entity-links/list";
 import readTaskById from "@/api/handlers/tasks/get";
 import listMyOpenTasks from "@/api/handlers/tasks/list";
+import listTaskPeople from "@/api/handlers/tasks/people/list";
 import updateTask from "@/api/handlers/tasks/update";
 import { routes } from "@/api/http/route";
 
@@ -21,6 +26,12 @@ export const tasksRoute = routes(
     "/assignees/move": { POST: moveAssignee },
     "/links": { POST: createEntityLink, DELETE: deleteEntityLink },
     "/:taskId/links": { GET: listEntityLinks },
+    "/people": { GET: listTaskPeople },
+    "/:taskId/comments": { GET: listTaskComments, POST: createTaskComment },
+    "/:taskId/comments/:commentId": {
+      PATCH: updateTaskComment,
+      DELETE: deleteTaskComment,
+    },
   },
   { prefix: "/tasks/:workspaceId" },
 );

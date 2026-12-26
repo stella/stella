@@ -28,7 +28,7 @@ export const ChatSelectionActions = ({
           case CHAT_SELECTION_ACTION.askInNewChat: {
             return (
               <CapabilityAction
-                action={{ capability: "ai", actionKind: "chat.send" }}
+                action={{ capability: "chat" }}
                 key={action}
                 surface="control"
               >
@@ -52,7 +52,7 @@ export const ChatSelectionActions = ({
           case CHAT_SELECTION_ACTION.quoteInReply: {
             return (
               <CapabilityAction
-                action={{ capability: "ai", actionKind: "chat.send" }}
+                action={{ capability: "chat" }}
                 key={action}
                 surface="control"
               >

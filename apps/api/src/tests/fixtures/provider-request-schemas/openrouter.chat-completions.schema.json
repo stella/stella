@@ -1692,6 +1692,9 @@
     },
     "ChatWebSearchShorthand": {
       "properties": {
+        "allow_uncapped_native": {
+          "type": "boolean"
+        },
         "allowed_domains": {
           "items": {
             "type": "string"
@@ -2373,6 +2376,9 @@
             "type": "number"
           },
           {
+            "type": "boolean"
+          },
+          {
             "items": {},
             "type": "array"
           }
@@ -2389,6 +2395,9 @@
           {
             "format": "double",
             "type": "number"
+          },
+          {
+            "type": "boolean"
           },
           {
             "items": {},
@@ -2806,6 +2815,7 @@
         "AkashML",
         "AI21",
         "AionLabs",
+        "Alchemy",
         "Alibaba",
         "Ambient",
         "Ant Digital",
@@ -2958,6 +2968,10 @@
           "type": "object"
         },
         "akashml": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "alchemy": {
           "additionalProperties": {},
           "type": "object"
         },
@@ -4408,6 +4422,9 @@
     },
     "WebSearchConfig": {
       "properties": {
+        "allow_uncapped_native": {
+          "type": "boolean"
+        },
         "allowed_domains": {
           "items": {
             "type": "string"

@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
+
 import {
   encodeFullOutputReference,
   FULL_OUTPUT_REFERENCE_FILE,
   type FullOutputReferencePhase,
   readFullOutputReference,
+  recordedInCurrentForm,
   rerecordFullOutputFrames,
 } from "./body-resolution-full-reference";
 
@@ -70,6 +73,7 @@ const identityOf = (cell: number) =>
   `00000000-0000-7000-8000-${(1000 + cell).toString(16).padStart(12, "0")}`;
 
 const outputSchema = v.looseObject({
+  wireResponse: v.optional(v.looseObject({})),
   web: v.optional(
     v.array(
       v.looseObject({
@@ -83,10 +87,16 @@ const outputSchema = v.looseObject({
 type Output = v.InferOutput<typeof outputSchema>;
 const asOutput = (value: unknown): Output => v.parse(outputSchema, value);
 
-/** A recorded output as a re-render with new styling returns it: every
- *  `class` value differs, which the oracle does not compare. */
+/** A recorded output as the current reader returns it with new styling: the
+ *  response fields in their current form, the window of a whole read, and
+ *  every `class` value different. The oracle reads all of it as equal. */
 const restyled = (value: unknown): Output => {
-  const output = asOutput(structuredClone(value));
+  const output = asOutput(structuredClone(recordedInCurrentForm(value)));
+  if (output.wireResponse !== undefined) {
+    output.wireResponse["documentWindow"] = {
+      kind: DOCUMENT_WINDOW_KIND.whole,
+    };
+  }
   for (const view of output.web ?? []) {
     view.html = view.html.replaceAll(' class="', ' class="restyled ');
   }

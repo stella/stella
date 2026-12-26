@@ -35,6 +35,7 @@ import type {
   DecisionJudgeInput,
   IngestionResult,
   RawIngestionResult,
+  SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { WALK_WINDOW_REWALK } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
@@ -1902,6 +1903,58 @@ describe("runIngestionPipeline — document observer failures", () => {
         "circuit_open",
       );
     }
+  });
+});
+
+describe("runIngestionPipeline — rolling walk", () => {
+  test("ends the cycle where the walk starts over, with that position saved", async () => {
+    const source = caseLawSourceRow({
+      name: "Rolling source",
+      syncCursor: "recent:0",
+    });
+    const pages = new Map<string | null, SyncPage>([
+      [
+        "recent:0",
+        {
+          decisions: [],
+          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+          nextCursor: "recent:100",
+        },
+      ],
+      [
+        "recent:100",
+        {
+          decisions: [],
+          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+          nextCursor: "recent:0",
+          restartedWalk: "recent",
+        },
+      ],
+    ]);
+    const fetches: (string | null)[] = [];
+    const checkpoints: (string | null | undefined)[] = [];
+    czNsAdapter.fetchPage = async (cursor) => {
+      fetches.push(cursor);
+      return Result.ok(pages.get(cursor) ?? panic("Unexpected cursor"));
+    };
+    const result = await runIngestionPipeline({
+      publisherGate: getPublisherRequestGate(),
+      checkPublisherProceedings: undefined,
+      source,
+      sourceLease: testSourceLease(source),
+      scopedDb: cursorOnlyDb((cursor) => {
+        checkpoints.push(cursor);
+      }),
+      maxPages: 10,
+    });
+    expect(fetches).toEqual(["recent:0", "recent:100"]);
+    expect(checkpoints).toEqual(["recent:0"]);
+    expect(result).toMatchObject({
+      outcome: CYCLE_OUTCOME.COMPLETED,
+      pagesProcessed: 2,
+      nextCursor: "recent:0",
+      restartedWalk: "recent",
+    });
   });
 });
 

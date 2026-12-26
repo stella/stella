@@ -64,8 +64,7 @@ type SearchSummaryData = NonNullable<
 >;
 
 const CONTINUE_IN_CHAT_ACTION = {
-  capability: "ai",
-  actionKind: "chat.send",
+  capability: "chat",
 } as const satisfies ActionDescriptor;
 
 type SearchSummaryItemProps = {

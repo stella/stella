@@ -394,7 +394,6 @@
       "coworkPlaceholder": "Napište sem zprávu",
       "description": "Vyberte, co může každý dělat: číst chat, nebo v něm spolupracovat a psát zprávy pod svým jménem. Měnit jeho nastavení a sdílet ho dál můžete jen vy.",
       "everyoneInMatter": "Všichni v tomto spisu",
-      "formerMember": "Bývalý člen",
       "leave": "Opustit",
       "leaveDescription": "Tento chat už neuvidíte, dokud vám ho někdo znovu nenasdílí.",
       "leaveFailed": "Chat se nepodařilo opustit. Zkuste to znovu.",
@@ -595,7 +594,9 @@
     "uploadFailed": "Zpracování souboru selhalo"
   },
   "common": {
-    "previewTruncated": "Úplný text není v tomto náhledu dostupný."
+    "formerMember": "Bývalý člen",
+    "previewTruncated": "Úplný text není v tomto náhledu dostupný.",
+    "save": "Uložit"
   },
   "devicePrivacy": {
     "appLock": "Zamykat biometrií nebo kódem",
@@ -1172,7 +1173,6 @@
     "pdfFailed": "PDF se nepodařilo vytvořit. Zkuste to znovu.",
     "removePage": "Odebrat stranu {number}",
     "rotatePage": "Otočit stranu {number}",
-    "save": "Uložit",
     "saveTitle": "Uložit do spisu",
     "share": "Sdílet",
     "shareFailed": "PDF se nepodařilo sdílet. Zkuste to znovu.",
@@ -1337,6 +1337,21 @@
     "assignFailed": "Úkol se nepodařilo přidělit. Zkuste to znovu.",
     "assignedTo": "Řešitel",
     "cancel": "Zrušit",
+    "comments": {
+      "add": "Přidat komentář…",
+      "cannotBeUndone": "Tuto akci nelze vrátit zpět.",
+      "comment": "Komentář",
+      "delete": "Smazat komentář",
+      "deleteFailed": "Komentář se nesmazal. Zkuste to znovu.",
+      "deleteTitle": "Smazat tento komentář?",
+      "edit": "Upravit komentář",
+      "edited": "Upraveno",
+      "loadFailed": "Komentáře se nenačetly.",
+      "noPerson": "Nikdo takového jména",
+      "peopleFailed": "Seznam lidí se nenačetl.",
+      "saveFailed": "Komentář se neuložil. Text tu zůstal, zkuste to znovu.",
+      "title": "Komentáře"
+    },
     "delete": "Smazat úkol",
     "deleteMessage": "Opravdu chcete smazat „{name}“? Tuto akci nelze vrátit zpět.",
     "deleteTitle": "Smazat úkol?",
@@ -1424,7 +1439,6 @@
     "matterTitle": "Spis",
     "newTimer": "Nový časovač",
     "retry": "Zkusit znovu",
-    "save": "Uložit",
     "start": "Spustit",
     "startFailed": "Časovač se nepodařilo spustit. Zkuste to znovu.",
     "startTimer": "Spustit časovač",

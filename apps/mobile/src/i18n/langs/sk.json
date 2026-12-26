@@ -394,7 +394,6 @@
       "coworkPlaceholder": "Napíšte sem správu",
       "description": "Vyberte, čo môže každý robiť: čítať chat, alebo v ňom spolupracovať a písať správy pod svojím menom. Meniť jeho nastavenia a zdieľať ho ďalej môžete len vy.",
       "everyoneInMatter": "Všetci v tomto spise",
-      "formerMember": "Bývalý člen",
       "leave": "Opustiť",
       "leaveDescription": "Tento chat už neuvidíte, kým vám ho niekto znova nezdieľa.",
       "leaveFailed": "Chat sa nepodarilo opustiť. Skúste to znova.",
@@ -595,7 +594,9 @@
     "uploadFailed": "Spracovanie súboru zlyhalo"
   },
   "common": {
-    "previewTruncated": "Úplný text nie je v tomto náhľade k dispozícii."
+    "formerMember": "Bývalý člen",
+    "previewTruncated": "Úplný text nie je v tomto náhľade k dispozícii.",
+    "save": "Uložiť"
   },
   "devicePrivacy": {
     "appLock": "Zamykať biometriou alebo kódom",
@@ -1172,7 +1173,6 @@
     "pdfFailed": "PDF sa nepodarilo vytvoriť. Skúste to znova.",
     "removePage": "Odobrať stranu {number}",
     "rotatePage": "Otočiť stranu {number}",
-    "save": "Uložiť",
     "saveTitle": "Uložiť do spisu",
     "share": "Zdieľať",
     "shareFailed": "PDF sa nepodarilo zdieľať. Skúste to znova.",
@@ -1337,6 +1337,21 @@
     "assignFailed": "Úlohu sa nepodarilo prideliť. Skúste to znova.",
     "assignedTo": "Riešiteľ",
     "cancel": "Zrušiť",
+    "comments": {
+      "add": "Pridať komentár…",
+      "cannotBeUndone": "Túto akciu nie je možné vrátiť.",
+      "comment": "Komentár",
+      "delete": "Vymazať komentár",
+      "deleteFailed": "Komentár sa neodstránil. Skúste to znova.",
+      "deleteTitle": "Vymazať tento komentár?",
+      "edit": "Upraviť komentár",
+      "edited": "Upravené",
+      "loadFailed": "Komentáre sa nenačítali.",
+      "noPerson": "Nikto s takým menom",
+      "peopleFailed": "Zoznam ľudí sa nenačítal.",
+      "saveFailed": "Komentár sa neuložil. Text tu zostal, skúste to znova.",
+      "title": "Komentáre"
+    },
     "delete": "Vymazať úlohu",
     "deleteMessage": "Naozaj chcete vymazať „{name}“? Túto akciu nie je možné vrátiť.",
     "deleteTitle": "Vymazať úlohu?",
@@ -1424,7 +1439,6 @@
     "matterTitle": "Spis",
     "newTimer": "Nový časovač",
     "retry": "Skúsiť znova",
-    "save": "Uložiť",
     "start": "Spustiť",
     "startFailed": "Časovač sa nepodarilo spustiť. Skúste to znova.",
     "startTimer": "Spustiť časovač",

@@ -394,7 +394,6 @@
       "coworkPlaceholder": "Rakstiet ziņu šeit",
       "description": "Izvēlieties, ko katra persona var darīt: lasīt tērzēšanu vai sadarboties tajā un sūtīt ziņas savā vārdā. Mainīt tās iestatījumus un kopīgot tālāk varat tikai jūs.",
       "everyoneInMatter": "Visi šajā lietā",
-      "formerMember": "Bijušais dalībnieks",
       "leave": "Pamest",
       "leaveDescription": "Jūs vairs neredzēsiet šo tērzēšanu, ja vien tā netiks atkal kopīgota ar jums.",
       "leaveFailed": "Neizdevās pamest tērzēšanu. Mēģiniet vēlreiz.",
@@ -595,7 +594,9 @@
     "uploadFailed": "Neizdevās apstrādāt failu"
   },
   "common": {
-    "previewTruncated": "Pilns teksts šajā priekšskatījumā nav pieejams."
+    "formerMember": "Bijušais dalībnieks",
+    "previewTruncated": "Pilns teksts šajā priekšskatījumā nav pieejams.",
+    "save": "Saglabāt"
   },
   "devicePrivacy": {
     "appLock": "Bloķēt ar biometriju vai piekļuves kodu",
@@ -1172,7 +1173,6 @@
     "pdfFailed": "PDF neizdevās izveidot. Mēģiniet vēlreiz.",
     "removePage": "Noņemt {number}. lappusi",
     "rotatePage": "Pagriezt {number}. lappusi",
-    "save": "Saglabāt",
     "saveTitle": "Saglabāt lietā",
     "share": "Kopīgot",
     "shareFailed": "PDF neizdevās kopīgot. Mēģiniet vēlreiz.",
@@ -1337,6 +1337,21 @@
     "assignFailed": "Uzdevumu neizdevās piešķirt. Mēģiniet vēlreiz.",
     "assignedTo": "Piešķirts",
     "cancel": "Atcelt",
+    "comments": {
+      "add": "Pievienot komentāru…",
+      "cannotBeUndone": "Šo darbību nevar atsaukt.",
+      "comment": "Komentārs",
+      "delete": "Dzēst komentāru",
+      "deleteFailed": "Komentārs netika izdzēsts. Mēģiniet vēlreiz.",
+      "deleteTitle": "Vai dzēst šo komentāru?",
+      "edit": "Rediģēt komentāru",
+      "edited": "Rediģēts",
+      "loadFailed": "Komentāri netika ielādēti.",
+      "noPerson": "Neviena ar šādu vārdu",
+      "peopleFailed": "Personu saraksts netika ielādēts.",
+      "saveFailed": "Komentārs netika saglabāts. Jūsu teksts joprojām ir šeit. Mēģiniet vēlreiz.",
+      "title": "Komentāri"
+    },
     "delete": "Dzēst uzdevumu",
     "deleteMessage": "Vai tiešām vēlaties dzēst “{name}”? Šo darbību nevar atsaukt.",
     "deleteTitle": "Vai dzēst uzdevumu?",
@@ -1424,7 +1439,6 @@
     "matterTitle": "Lieta",
     "newTimer": "Jauns taimeris",
     "retry": "Mēģināt vēlreiz",
-    "save": "Saglabāt",
     "start": "Sākt",
     "startFailed": "Taimeri neizdevās sākt. Mēģiniet vēlreiz.",
     "startTimer": "Sākt taimeri",

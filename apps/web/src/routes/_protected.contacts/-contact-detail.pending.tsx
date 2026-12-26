@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { useParams } from "@tanstack/react-router";
 
@@ -7,7 +7,9 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { Heading } from "@stll/ui/heading";
 import { PlusIcon } from "@stll/ui/icons";
+import { List, ListItemSkeleton } from "@stll/ui/list-shell";
 import { Skeleton } from "@stll/ui/skeleton";
+import { cn } from "@stll/ui/utils";
 
 import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
@@ -17,54 +19,9 @@ import type { CachedContactSummary } from "@/lib/contacts/cached-contact.logic";
 import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import {
+  DetailSection,
   DetailSectionSkeleton,
-  labelledDetailRows,
-  unnamedDetailRows,
 } from "@/routes/_protected.contacts/-components/detail-section.pending";
-
-/** A contact page's sections, by what they hold. */
-export type ContactDetailSection =
-  | "identity"
-  | "personalDetails"
-  | "communication"
-  | "billing"
-  | "owners"
-  | "customFields"
-  | "notes"
-  | "matters";
-
-const PERSON_SECTIONS: readonly ContactDetailSection[] = [
-  "identity",
-  "personalDetails",
-  "communication",
-  "owners",
-  "customFields",
-  "notes",
-  "matters",
-];
-
-const ORGANIZATION_SECTIONS: readonly ContactDetailSection[] = [
-  "identity",
-  "communication",
-  "billing",
-  "owners",
-  "customFields",
-  "notes",
-  "matters",
-];
-
-/**
- * The sections a contact's page shows, in their order: a person's details
- * after the identity, an organization's billing after its communication. The
- * page and its loading view both lay out this list.
- */
-export const contactDetailSections = (
-  type: ContactType,
-): readonly ContactDetailSection[] =>
-  type === "person" ? PERSON_SECTIONS : ORGANIZATION_SECTIONS;
-
-/** The sections that take the grid's whole width. */
-export const CONTACT_WIDE_SECTION_CLASS = "md:col-span-2";
 
 /** A field of a contact's identity section. */
 type ContactIdentityField = {
@@ -98,68 +55,64 @@ export const CONTACT_IDENTITY_FIELDS: Record<
   ],
 };
 
-/** The identity section's heading: the contact's type. */
+/** The contact's type, under its name. */
 export const CONTACT_TYPE_LABEL_KEYS = {
   person: "contacts.type.person",
   organization: "contacts.type.organization",
 } as const satisfies Record<ContactType, PendingTextKey>;
 
-/** The billing rows every member sees, before the rates only billing
- *  readers do. */
-const BILLING_ROW_LABELS: readonly PendingTextKey[] = [
-  "contacts.fields.registrationNumber",
-  "common.taxId",
-  "common.vatId",
-  "contacts.fields.vatPayer",
-  "contacts.fields.paymentTermDays",
-];
-
-/** The contact page's frame: the header over the grid of sections. */
+/** The contact page's frame: the header, what the firm does for the contact,
+ *  then the contact on record, beside it once there is room for both. */
 export const ContactDetailShell = ({
   header,
-  children,
+  record,
+  work,
 }: {
   header: ReactNode;
-  children: ReactNode;
+  record: ReactNode;
+  work: ReactNode;
 }) => (
-  <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
+  <div className="@container/contact flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8">
     {header}
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">{children}</div>
+    <div className="grid min-w-0 grid-cols-1 gap-8 @4xl/contact:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="flex min-w-0 flex-col gap-8">{work}</div>
+      <div className="flex min-w-0 flex-col gap-8">{record}</div>
+    </div>
   </div>
 );
 
 /**
- * The header row: the type's icon, the name and its type, then the actions,
- * which wrap under the name on a narrow screen instead of running off the
- * edge (the breadcrumb already leads back to the list).
+ * The header row: the mark, the name with its type under it, then the
+ * actions, which wrap under the name on a narrow screen instead of running
+ * off the edge (the breadcrumb already leads back to the list).
  */
 export const ContactDetailHeader = ({
   actions,
-  badge,
   icon,
+  kind,
   name,
 }: {
   actions: ReactNode;
-  badge: ReactNode;
   icon: ReactNode;
+  kind: ReactNode;
   name: ReactNode;
 }) => (
-  <div className="flex flex-wrap items-center gap-3">
-    <div className="flex min-w-0 items-center gap-2">
+  <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+    <div className="flex min-w-0 flex-1 basis-72 items-center gap-3">
       {icon}
-      <Heading level={1} variant="title">
-        {name}
-      </Heading>
-      <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5 text-xs">
-        {badge}
-      </span>
+      <div className="min-w-0">
+        <Heading level={1} variant="title">
+          {name}
+        </Heading>
+        <p className="text-muted-foreground text-sm">{kind}</p>
+      </div>
     </div>
-    <div className="ms-auto flex flex-wrap items-center gap-2">{actions}</div>
+    <div className="flex flex-wrap items-center gap-2">{actions}</div>
   </div>
 );
 
 /** "New matter" in the header: its button and its content. */
-export const NEW_MATTER_BUTTON = { size: "sm", variant: "outline" } as const;
+export const NEW_MATTER_BUTTON = { size: "sm", variant: "default" } as const;
 export const NewMatterButtonContent = ({ label }: { label: ReactNode }) => (
   <>
     <PlusIcon className="size-4" />
@@ -167,115 +120,77 @@ export const NewMatterButtonContent = ({ label }: { label: ReactNode }) => (
   </>
 );
 
-/** "Delete contact" in the header. */
-export const DELETE_CONTACT_BUTTON = {
-  size: "sm",
-  variant: "destructive",
-} as const;
+/** The matters and the notes before the read. */
+const ContactWorkPending = () => (
+  <>
+    <DetailSection
+      surface="bare"
+      title={<PendingText barClassName="w-16" id="common.matters" />}
+    >
+      <List>
+        {[0, 1].map((index) => (
+          <ListItemSkeleton index={index} key={index} trailing="text" />
+        ))}
+      </List>
+    </DetailSection>
+    <DetailSection
+      surface="bare"
+      title={<PendingText barClassName="w-12" id="common.notes" />}
+    >
+      <Skeleton className="ms-1 h-5 w-32" />
+    </DetailSection>
+  </>
+);
 
-type ContactSectionSkeletonProps = ComponentProps<typeof DetailSectionSkeleton>;
-
-/** Each section before the read: its heading and rows, by the contact's type
- *  where the cache knows it. */
-const CONTACT_SECTION_SKELETONS = {
-  identity: (type) => ({
-    rows: labelledDetailRows(
-      CONTACT_IDENTITY_FIELDS[type ?? "organization"].map(
-        (row) => row.labelKey,
-      ),
-    ),
-    title: type === null ? null : CONTACT_TYPE_LABEL_KEYS[type],
-  }),
-  personalDetails: () => ({
-    rows: unnamedDetailRows(2),
-    title: "contacts.personalDetails",
-  }),
-  communication: () => ({
-    rows: unnamedDetailRows(3),
-    title: "contacts.communication.title",
-  }),
-  billing: () => ({
-    rows: labelledDetailRows(BILLING_ROW_LABELS),
-    title: "contacts.billing.title",
-  }),
-  owners: () => ({
-    rows: labelledDetailRows([
-      "contacts.attorneys.originating",
-      "contacts.attorneys.responsible",
-    ]),
-    title: "contacts.attorneys.title",
-  }),
-  customFields: () => ({
-    className: CONTACT_WIDE_SECTION_CLASS,
-    rows: unnamedDetailRows(1),
-    title: "contacts.customFields.title",
-  }),
-  notes: () => ({
-    className: CONTACT_WIDE_SECTION_CLASS,
-    rows: unnamedDetailRows(2),
-    title: "common.notes",
-  }),
-  matters: () => ({
-    className: CONTACT_WIDE_SECTION_CLASS,
-    rows: unnamedDetailRows(2),
-    title: "contacts.mattersAsClient",
-  }),
-} as const satisfies Record<
-  ContactDetailSection,
-  (type: ContactType | null) => ContactSectionSkeletonProps
->;
+/** The two sections every contact shows. What else the record holds only the
+ *  read says, so its rows are bars and its other sections join after it. */
+const ContactRecordPending = () => (
+  <>
+    <DetailSectionSkeleton rowCount={2} title="contacts.communication.title" />
+    <DetailSectionSkeleton rowCount={3} title="common.details" />
+  </>
+);
 
 const ContactDetailHeaderPending = ({
   canCreateMatter,
-  canDeleteContact,
   summary,
 }: {
   canCreateMatter: boolean;
-  canDeleteContact: boolean;
   summary: CachedContactSummary | null;
 }) => (
   <ContactDetailHeader
     actions={
       // The invoice composer shows only for a client with active matters,
-      // which only the contact's read says: it is left out, before the rest.
-      // The rate card button needs a billing grant a cached role may not
-      // show, so it is left out the same way.
-      <>
-        {canCreateMatter && (
-          <ButtonFace
-            size={NEW_MATTER_BUTTON.size}
-            variant={NEW_MATTER_BUTTON.variant}
-          >
-            <NewMatterButtonContent
-              label={<PendingText barClassName="w-20" id="common.newMatter" />}
-            />
-          </ButtonFace>
-        )}
-        {canDeleteContact && (
-          <ButtonFace
-            size={DELETE_CONTACT_BUTTON.size}
-            variant={DELETE_CONTACT_BUTTON.variant}
-          >
-            <PendingText barClassName="w-24" id="contacts.deleteContact" />
-          </ButtonFace>
-        )}
-      </>
-    }
-    badge={
-      summary === null ? (
-        <FaceLabelPending className="w-12" />
-      ) : (
-        <PendingText
-          barClassName="w-12"
-          id={CONTACT_TYPE_LABEL_KEYS[summary.type]}
-        />
+      // which only the contact's read says, and the menu's entries need
+      // grants a cached role may not show: both join once it loads, before
+      // the button that ends the row.
+      canCreateMatter && (
+        <ButtonFace
+          size={NEW_MATTER_BUTTON.size}
+          variant={NEW_MATTER_BUTTON.variant}
+        >
+          <NewMatterButtonContent
+            label={<PendingText barClassName="w-20" id="common.newMatter" />}
+          />
+        </ButtonFace>
       )
     }
     icon={
-      summary?.type === "organization" ? (
-        <Skeleton className="size-7 rounded-md" />
+      <Skeleton
+        className={cn(
+          "size-10 shrink-0",
+          summary?.type === "person" ? "rounded-full" : "rounded-md",
+        )}
+      />
+    }
+    kind={
+      summary === null ? (
+        <FaceLabelPending className="w-20" />
       ) : (
-        <Skeleton className="size-7 rounded-full" />
+        <PendingText
+          barClassName="w-20"
+          id={CONTACT_TYPE_LABEL_KEYS[summary.type]}
+        />
       )
     }
     name={
@@ -289,11 +204,9 @@ const ContactDetailHeaderPending = ({
 );
 
 /**
- * A contact's page before its read: the header and the sections of the
- * contact's type as the cache already knows it (a contacts list, an earlier
- * visit). A contact the cache has not seen draws an organization's sections
- * with bars for its name and type: the type decides the sections, and only
- * the read says which it is.
+ * A contact's page before its read: the header names the contact where the
+ * cache already knows it (a contacts list, an earlier visit), with bars for a
+ * contact it has not seen.
  */
 const ContactDetailPendingView = () => {
   const contactId = useParams({
@@ -305,7 +218,6 @@ const ContactDetailPendingView = () => {
     cache === null || contactId === undefined
       ? null
       : cachedContactSummary(cache, contactId);
-  const type = summary?.type ?? null;
   return (
     <ContactDetailShell
       header={
@@ -313,20 +225,12 @@ const ContactDetailPendingView = () => {
           canCreateMatter={
             cache !== null && cachedRoleGrants(cache, { workspace: ["create"] })
           }
-          canDeleteContact={
-            cache !== null && cachedRoleGrants(cache, { contact: ["delete"] })
-          }
           summary={summary}
         />
       }
-    >
-      {contactDetailSections(type ?? "organization").map((section) => (
-        <DetailSectionSkeleton
-          key={section}
-          {...CONTACT_SECTION_SKELETONS[section](type)}
-        />
-      ))}
-    </ContactDetailShell>
+      record={<ContactRecordPending />}
+      work={<ContactWorkPending />}
+    />
   );
 };
 

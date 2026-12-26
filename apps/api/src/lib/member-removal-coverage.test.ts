@@ -46,6 +46,8 @@ type OwedWorkMemberId = {
 const OWED_WORK_MEMBER_IDS = {
   "version_diff.userId":
     "Whom a stored version's word count runs as; the count belongs to the matter and is still stored.",
+  "task_comment_mention.userIds":
+    "Whom a comment names; read again against the membership and the matter before anyone is told.",
   "mcp_token_revocation.userId":
     "Whose tokens a provider is asked to take back; organization removal keeps them for a day at most, and matter removal leaves the person's connections.",
   "task_assigned.actorUserId":
@@ -608,6 +610,10 @@ const RETAINED_MEMBER_COLUMNS = {
   "legal_list_fact_details.updated_by":
     "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_generation_runs.requested_by":
+    "Retained attribution or request history; this column grants no matter membership.",
+  "comment_mentions.user_id":
+    "Retained attribution or request history; this column grants no matter membership.",
+  "comments.author_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_item_comments.author_id":
     "Retained attribution or request history; this column grants no matter membership.",

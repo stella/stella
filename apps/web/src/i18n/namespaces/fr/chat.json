@@ -53,7 +53,8 @@
     "rewriting": "Reformulation du texte…"
   },
   "aiDisclosure": {
-    "caseLaw": "Les résumés, notes et analyses de décisions de justice produits par l’IA sont générés par stella ; ils ne sont pas approuvés par les juridictions et ne reflètent pas leur propre raisonnement. Ce sont des outils d’aide destinés aux professionnels du droit ; seul le texte de la décision fait foi."
+    "caseLaw": "Les résumés, notes et analyses de décisions de justice produits par l’IA sont générés par stella ; ils ne sont pas approuvés par les juridictions et ne reflètent pas leur propre raisonnement. Ce sont des outils d’aide destinés aux professionnels du droit ; seul le texte de la décision fait foi.",
+    "title": "Rédigé par l’IA"
   },
   "capabilityActions": {
     "aiMissing": "L’IA n’est pas configurée.",

@@ -79,7 +79,6 @@
     "scan.matterTitle",
     "scan.moveDown",
     "scan.moveUp",
-    "scan.save",
     "scan.share",
     "scan.title",
     "search.cancel",
@@ -114,7 +113,6 @@
     "timers.discard",
     "timers.matterTitle",
     "timers.retry",
-    "timers.save",
     "timers.start",
     "timers.title"
   ],

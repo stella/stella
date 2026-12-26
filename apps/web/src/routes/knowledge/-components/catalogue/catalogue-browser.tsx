@@ -524,10 +524,7 @@ const AddedEntryAction = ({
               name: labelKey ? t(labelKey) : entry.displayName,
             });
       return (
-        <CapabilityAction
-          action={{ capability: "ai", actionKind: "chat.send" }}
-          surface="control"
-        >
+        <CapabilityAction action={{ capability: "chat" }} surface="control">
           {(capabilityProps) => (
             <Button
               onClick={() => {

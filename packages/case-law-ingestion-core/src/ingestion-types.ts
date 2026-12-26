@@ -71,6 +71,7 @@ import {
 // parser-output-unchanged: preserves explicit URL declarations; ordinary metadata strings are projected as before
 // parser-output-unchanged: a page may also report listed items whose read did not produce them; built decisions are unchanged.
 // parser-output-unchanged: adapter definitions keep their declared reconciliation types; parsed output is unchanged.
+// parser-output-unchanged: a page may name the walk it read to its end; built decisions are unchanged.
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { AdapterFetchError, ingestionStopKindOf } from "./adapter-fetch-error";
@@ -938,6 +939,12 @@ export type SyncPage = {
   /** One held listing position awaiting a complete document or a canary read. */
   orderedDocumentHold?: OrderedDocumentHold | undefined;
   nextCursor: string | null;
+  /**
+   * The walk this page read to its end and `nextCursor` starts over. The
+   * pipeline ends the cycle here, so the wait before the next pass applies
+   * between passes.
+   */
+  restartedWalk?: string | undefined;
   /** Persist retry bookkeeping for this held page and end the cycle. */
   holdCheckpoint?:
     | {

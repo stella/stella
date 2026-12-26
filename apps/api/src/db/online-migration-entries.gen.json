@@ -155,6 +155,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-comments-owed-work",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-contact-vat-id-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -3190,6 +3195,11 @@
   {
     "id": "repairs-client-invoice-tenant-key",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-comments-owed-work",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {
