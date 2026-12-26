@@ -102,9 +102,16 @@ export const navigateToWorkspaceReveal = async ({
     currentView: getCurrentWorkspaceView(router.state.matches),
     views,
   });
-  const expected = router.buildLocation(destination).href;
+  // The tree takes `reveal` out of the address once it has used it, possibly
+  // before the navigation returns; the same page without it is still the target.
+  const expected = [
+    destination,
+    ...("reveal" in destination.search ? [{ ...destination, search: {} }] : []),
+  ].map((location) => router.buildLocation(location).href);
   await navigate(destination);
-  return router.state.location.href === expected ? "opened" : "superseded";
+  return expected.includes(router.state.location.href)
+    ? "opened"
+    : "superseded";
 };
 
 /** A folder link reveals the folder; without a tree it scopes into it. */

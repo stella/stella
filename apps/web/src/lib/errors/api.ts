@@ -764,6 +764,8 @@ const CODE_ERROR_KEYS = {
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",
   account_deletion_otp_invalid: "errors.apiCodes.accountDeletionOtpInvalid",
   comment_mention_no_access: "errors.apiCodes.commentMentionNoAccess",
+  comment_mention_document_closed:
+    "errors.apiCodes.commentMentionDocumentClosed",
   [LEGAL_HOLD_ACTIVE]: "errors.apiCodes.legalHoldActive",
   account_deletion_sole_owner: "errors.apiCodes.accountDeletionSoleOwner",
   account_deletion_task_reassignment_invalid:

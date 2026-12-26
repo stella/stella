@@ -55,7 +55,7 @@ export const assistRequestName = ({
   JSON.stringify([kind, workspaceId, instruction]);
 
 /**
- * The assistant's turns for one email, newest first; a failed turn can be
+ * The assistant's turns for one email, newest last; a failed turn can be
  * sent again in place. Both calls resolve once the answer is in, which holds
  * the request's name for as long as it runs.
  */
@@ -95,7 +95,7 @@ export const createAssistTurns = ({
         prompt: request.prompt,
         state: { type: "loading" },
       };
-      commit([turn, ...turns].slice(0, maxTurns));
+      commit([...turns, turn].slice(-maxTurns));
       await start(turn.id, request);
     },
     /** Sends a failed turn's request again, against the current email. */

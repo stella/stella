@@ -12,6 +12,7 @@ import { paneStorage } from "@/lib/device-storage";
 import { recordPaneStart } from "@/lib/first-start";
 import type { PaneStart } from "@/lib/first-start";
 import { getOfficeRuntime } from "@/lib/office";
+import { followOutlookTheme } from "@/lib/outlook-theme";
 import { waitForOffice } from "@/outlook";
 
 const rootElement = document.querySelector("#root");
@@ -26,6 +27,9 @@ document.documentElement.dataset["sky"] = authSkyPhaseAt(
 );
 
 const render = (start: PaneStart) => {
+  followOutlookTheme((isDark) => {
+    document.documentElement.classList.toggle("dark", isDark);
+  });
   createRoot(rootElement).render(
     <StrictMode>
       <OutlookIntlProvider>

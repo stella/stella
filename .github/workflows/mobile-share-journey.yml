@@ -1,0 +1,115 @@
+name: Mobile share journey
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/mobile-share-journey.yml"
+      - "apps/mobile/app.config.ts"
+      - "apps/mobile/metro.config.cjs"
+      - "apps/mobile/package.json"
+      - "apps/mobile/scripts/share-journey/**"
+      - "apps/mobile/scripts/native-client.ts"
+      - "apps/mobile/scripts/sim.ts"
+      - "apps/mobile/share-extension/**"
+      - "apps/mobile/src/app/share/**"
+      - "apps/mobile/src/app/thread/**"
+      - "apps/mobile/src/components/chat-composer.tsx"
+      - "apps/mobile/src/components/chat-thread-view.tsx"
+      - "apps/mobile/src/components/thread-drafts.tsx"
+      - "apps/mobile/src/components/use-chat-turn.ts"
+      - "apps/mobile/src/components/use-shared-draft.ts"
+      - "apps/mobile/src/native/chat-drafts.ts"
+      - "apps/mobile/src/native/share-inbox.ts"
+      - "apps/mobile/src/state/chat-drafts*.ts"
+      - "apps/mobile/src/state/chat-stream.ts"
+      - "apps/mobile/src/state/composer-drafts*.ts"
+      - "apps/mobile/src/state/draft-content*.ts"
+      - "apps/mobile/src/state/shared-items*.ts"
+      - "apps/mobile/src/test-support/share-*.ts"
+      - "apps/mobile/src/test-support/simulator-server*.ts"
+      - "apps/mobile/src/test-support/env.ts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-share-journey-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  share:
+    name: iOS share and relaunch (advisory)
+    if: github.event.repository.visibility == 'public'
+    runs-on: xcode-27
+    continue-on-error: true
+    timeout-minutes: 90
+    env:
+      APP_VARIANT: development
+      MAESTRO_CLI_NO_ANALYTICS: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: "package.json"
+
+      - name: Report the Xcode and simulator versions
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Install Maestro
+        timeout-minutes: 8
+        run: bash scripts/retry.sh brew install mobile-dev-inc/tap/maestro
+
+      - name: Install mobile dependencies
+        timeout-minutes: 10
+        run: bash scripts/retry.sh bun install --frozen-lockfile --ignore-scripts --filter '@stll/mobile...' --filter '!stella'
+
+      - name: Build, sign in, share and relaunch
+        id: journey
+        working-directory: apps/mobile
+        timeout-minutes: 75
+        run: bun src/test-support/simulator-server.ts
+
+      - name: Report the device result and bound evidence to 24 MiB
+        if: always() && !cancelled()
+        env:
+          OUTCOME: ${{ steps.journey.outcome }}
+        run: |
+          echo "iOS share and relaunch · $OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/share-evidence"
+          remaining=$((24 * 1024 * 1024))
+          for file in .stella-dev/evidence/share/*/{trace.json,sign-in.png,shared.png,restored.png,journey.mp4}; do
+            [[ -f "$file" && ! -L "$file" ]] || continue
+            bytes=$(stat -f %z "$file")
+            if (( bytes > remaining )); then
+              echo "Skipped an oversized capture." >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            cp "$file" "$RUNNER_TEMP/share-evidence/"
+            remaining=$((remaining - bytes))
+            if [[ "$file" == */trace.json ]]; then
+              bun -e '
+                const {ios, fingerprint, lastStep, sends, restored, events} = await Bun.file(process.argv[1]).json();
+                console.log(JSON.stringify({ios, fingerprint, lastStep, sends, restored, events}));
+              ' "$file"
+            fi
+          done
+
+      - name: Keep the simulator captures for one day
+        if: always() && !cancelled() && steps.journey.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-share-${{ github.run_attempt }}
+          retention-days: 1
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/share-evidence/

@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 3,
+  "reason": "Whom a document's comment names is kept with the unsaved draft, told once a stored version holds the comment, and then taken off the draft. The version that stores the comment is audited; these rows only carry who is told."
+}
