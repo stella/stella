@@ -28,6 +28,7 @@ import { createSafeDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { queryCountLogger } from "@/api/lib/db-query-counter";
+import { maskStepText } from "@/api/lib/desktop-runner/run-output-mask";
 import {
   copyStepContents,
   isStepRunOpen,
@@ -187,9 +188,7 @@ const storeText = async (
     writer: { type: "run", owner, runId: run.runId },
     stepKey: key,
     kind: "command",
-    totalBytes: Buffer.byteLength(text),
-    text,
-    storedBytes: Buffer.byteLength(text),
+    content: maskStepText({ text, totalBytes: Buffer.byteLength(text) }),
   });
 
 /**
@@ -728,9 +727,7 @@ describe("the stored content of a local run's steps", () => {
         },
         stepKey: key,
         kind: "command",
-        totalBytes: Buffer.byteLength(text),
-        text,
-        storedBytes: Buffer.byteLength(text),
+        content: maskStepText({ text, totalBytes: Buffer.byteLength(text) }),
       });
 
     test("a step announced before the end arrives after it, from the run's own computer, once", async () => {
