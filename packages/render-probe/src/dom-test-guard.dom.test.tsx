@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Root } from "react-dom/client";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import {
   captureStorm,
@@ -214,4 +214,22 @@ test("the same commits with no stimulus drain the bucket", async () => {
 
   expect(report.violations.map(({ kind }) => kind)).toContain("unstimulated");
   expect(report.violations[0]?.components.at(0)?.name).toBe("StoreValue");
+});
+
+test("updates that land while the check waits need no act()", async () => {
+  const store = createStore();
+  const { container } = await mount(<StoreValue store={store} />);
+  const errors = spyOn(console, "error");
+  try {
+    setImmediate(() => {
+      store.set(1);
+    });
+    await guard.settle();
+
+    expect(container.textContent).toBe("1");
+    expect(errors.mock.calls).toEqual([]);
+    expect(Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT")).toBe(true);
+  } finally {
+    errors.mockRestore();
+  }
 });
