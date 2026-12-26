@@ -781,6 +781,7 @@
         "@stll/api-contract": "workspace:*",
         "@stll/browser-page": "workspace:*",
         "@stll/collections": "workspace:*",
+        "@stll/concurrency": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",
         "@stll/portable-path": "workspace:*",
