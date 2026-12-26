@@ -222,12 +222,24 @@ type Saving =
   | { status: "saved"; folder: SavedFolder }
   | { status: "failed" };
 
+/** What the user has open: a past transcript, or the current transcription.
+ *  Whether that is the session or the start view follows from the session, so
+ *  the start view never stands in front of one still open. */
+type Opened = Extract<Selected, { kind: "past" }> | { kind: "current" };
+
+const shownOf = (opened: Opened, session: Session | null): Selected => {
+  if (opened.kind === "past") {
+    return opened;
+  }
+  return session === null ? { kind: "new" } : { kind: "session" };
+};
+
 /** The Transcribe window: transcripts kept on this computer beside a new
  *  transcription. Choose a file, read its text as it is transcribed, copy,
  *  save or revise it, and open any past one again. */
 const TranscribeApp = () => {
   const t = useTranslations("transcribe");
-  const [selected, setSelected] = useState<Selected>({ kind: "new" });
+  const [opened, setOpened] = useState<Opened>({ kind: "current" });
   // Every transcript's writer, kept while its view is closed: a change on
   // its way still lands, and none is dropped on switching.
   const [writers] = useState<HistoryWriters>(() => new Map());
@@ -290,17 +302,17 @@ const TranscribeApp = () => {
     void invoke("transcribe_clear_file").catch(() => undefined);
   };
   const show = (next: Selected) => {
+    if (next.kind === "past") {
+      setOpened(next);
+      return;
+    }
     // A new transcription starts once the last one has ended.
     if (next.kind === "new" && session !== null) {
       endSession();
     }
-    setSelected(next);
+    setOpened({ kind: "current" });
   };
-  // The session view without a session is the start view.
-  const shown: Selected =
-    selected.kind === "session" && session === null
-      ? { kind: "new" }
-      : selected;
+  const shown = shownOf(opened, session);
   const { go, ...held } = useGuardedSwitch({ writers, shown, show });
 
   useExternalSyncEffect(() => {
@@ -414,9 +426,9 @@ const TranscribeApp = () => {
     forgetWriters(writers, (_key, state) => state.kept?.id === item.id);
     if (item.id === keptId) {
       endSession();
-      setSelected({ kind: "new" });
-    } else if (selected.kind === "past" && selected.id === item.id) {
-      setSelected({ kind: "new" });
+      setOpened({ kind: "current" });
+    } else if (opened.kind === "past" && opened.id === item.id) {
+      setOpened({ kind: "current" });
     }
     setDeleting(null);
     reloadList();
@@ -475,10 +487,10 @@ const TranscribeApp = () => {
         />
       }
     >
-      {selected.kind === "past" ? (
-        <PastTranscript id={selected.id} key={selected.id} writers={writers} />
+      {shown.kind === "past" ? (
+        <PastTranscript id={shown.id} key={shown.id} writers={writers} />
       ) : null}
-      {selected.kind === "past" || showsSession ? null : startContent}
+      {shown.kind === "new" ? startContent : null}
       {session === null ? null : (
         // Kept while another transcript is shown, so its transcription and
         // cleanup run on.

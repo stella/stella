@@ -1590,6 +1590,49 @@ test("a transcript is deleted from the list once the delete is confirmed", async
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
 
+test("deleting a past transcript goes back to the open session", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light", { history: KEPT });
+  const t = en.transcribe;
+  await transcribeAll(page);
+  const session = historyRow(page, "Memo to file");
+  await expect(session).toHaveAttribute("aria-current", "page");
+
+  const settlement = historyRow(page, "Porada s klientem");
+  await settlement.click();
+  await expect(settlement).toHaveAttribute("aria-current", "page");
+  await sidebar(page)
+    .getByRole("listitem")
+    .filter({ hasText: "Porada s klientem" })
+    .getByRole("button", { name: t.history.actions })
+    .click();
+  await page.getByRole("menuitem", { name: t.history.delete }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: t.history.delete })
+    .click();
+  await expect(settlement).toHaveCount(0);
+
+  await expect(session).toHaveAttribute("aria-current", "page");
+  await expect(
+    page.getByRole("heading", { name: "Memo to file" }),
+  ).toBeVisible();
+  await expect(page.getByText(t.drop.title)).toHaveCount(0);
+  // The user ends the session, not the delete.
+  const clears = await callCount(page, "transcribe_clear_file");
+  await newTranscription(page).click();
+  await expect(page.getByText(t.drop.title)).toBeVisible();
+  await expect
+    .poll(async () => callCount(page, "transcribe_clear_file"))
+    .toBe(clears + 1);
+  // The start view takes a file again.
+  await page.getByRole("button", { name: t.drop.choose }).click();
+  await expect.poll(async () => callCount(page, "transcribe_start")).toBe(2);
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
 test("live microphone recording supports pause, resume, finish, and saves with audio", async ({
   page,
 }) => {
