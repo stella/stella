@@ -3,6 +3,7 @@ import { useState } from "react";
 import { panic } from "better-result";
 
 import {
+  isDecisionModelAsSeen,
   providerDraftsFromStoredProviders,
   rebaseAIConfigDrafts,
   rebaseDecisionModel,
@@ -93,19 +94,28 @@ export const useAIConfigDrafts = ({
       current: { providers, roleModels },
       stored: { providers: stored.storedProviders, roleModels: stored.roles },
     });
+    // Removing every provider removes the decision model with them. One stored
+    // since the member looked is not theirs to remove, so the removal gives way
+    // and the page shows what is stored now.
+    const removalGivesWay =
+      rebased.providers.length === 0 &&
+      stored.decision !== null &&
+      !isDecisionModelAsSeen(stored.decision, storedDecision);
     setInitialization("initialized");
     setRecoveryAction("keep");
     setBaseRevision(stored.revision);
     setStoredProviders(stored.storedProviders);
-    setProviders(rebased.providers);
+    setProviders(removalGivesWay ? stored.storedProviders : rebased.providers);
     setSavedRoles(stored.roles);
-    setRoleModels(rebased.roleModels);
+    setRoleModels(removalGivesWay ? stored.roles : rebased.roleModels);
     setDecisionState(
-      rebaseDecisionModel({
-        base: storedDecision,
-        state: decisionState,
-        stored: stored.decision,
-      }),
+      removalGivesWay
+        ? { kind: "untouched" }
+        : rebaseDecisionModel({
+            base: storedDecision,
+            state: decisionState,
+            stored: stored.decision,
+          }),
     );
     setStoredDecision(stored.decision);
   };

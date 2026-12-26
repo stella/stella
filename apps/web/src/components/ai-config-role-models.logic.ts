@@ -2039,6 +2039,12 @@ export const canKeepSavedDecisionKey = ({
   state.provider === "openai" &&
   state.region === stored.region;
 
+/** Whether the decision model stored now is the one the member saw. */
+export const isDecisionModelAsSeen = (
+  stored: StoredDecisionModel,
+  before: StoredDecisionModel | null,
+): boolean => before !== null && isStoredAsSeen(stored, before);
+
 type RebaseDecisionModelOptions = {
   /** The decision model the edit started from. */
   base: StoredDecisionModel | null;
@@ -2062,7 +2068,7 @@ export const rebaseDecisionModel = ({
     case "untouched":
       return state;
     case "cleared":
-      return stored !== null && base !== null && isStoredAsSeen(stored, base)
+      return stored !== null && isDecisionModelAsSeen(stored, base)
         ? state
         : { kind: "untouched" };
     case "set":
