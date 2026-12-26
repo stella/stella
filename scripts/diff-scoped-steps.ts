@@ -246,9 +246,9 @@ export const DIFF_SCOPED_STEPS = {
   ),
   "ci.yml:pr-heavy-gate#parser-version-guard: Check parser version guard":
     expands(PARSER_VERSIONS),
-  "ci.yml:pr-heavy-gate#Check changed shell, Swift, SQL and Docker sources":
+  "ci.yml:pr-heavy-gate#Check changed shell, Swift, SQL, Docker and Kotlin sources":
     diffComplete(
-      "The checks inspect each added or edited source in full, including renamed files; a changed Dockerfile or its lint checks every Dockerfile.",
+      "The checks inspect each added or edited source in full, including renamed files; a changed Dockerfile or Kotlin file, or its lint, checks every file of that kind.",
     ),
   "ci.yml:pr-heavy-gate#dated-waiver-expiry: List files the change touches":
     operational("Lists the changed files for the waiver check."),
@@ -421,9 +421,9 @@ export const DIFF_SCOPED_STEPS = {
   ),
   "ci.yml:ci-quick-checks#parser-version-guard: Check parser version guard":
     expands(PARSER_VERSIONS),
-  "ci.yml:ci-quick-checks#Check changed shell, Swift, SQL and Docker sources":
+  "ci.yml:ci-quick-checks#Check changed shell, Swift, SQL, Docker and Kotlin sources":
     diffComplete(
-      "The checks inspect each added or edited source in full, including renamed files; a changed Dockerfile or its lint checks every Dockerfile.",
+      "The checks inspect each added or edited source in full, including renamed files; a changed Dockerfile or Kotlin file, or its lint, checks every file of that kind.",
     ),
   "ci.yml:ci-quick-checks#dated-waiver-expiry: List files the change touches":
     operational("Lists the changed files for the waiver check."),

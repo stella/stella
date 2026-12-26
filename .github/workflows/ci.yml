@@ -1934,7 +1934,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Check changed shell, Swift, SQL and Docker sources
+      - name: Check changed shell, Swift, SQL, Docker and Kotlin sources
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 8
         env:
@@ -2087,11 +2087,6 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
-
-      - name: Lint mobile Kotlin sources with detekt and ktlint
-        id: kotlin-lint
-        timeout-minutes: 5
-        run: bash scripts/check-kotlin.sh
 
       - &setup_bun_from_manifest
         name: Setup Bun
