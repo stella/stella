@@ -10,7 +10,7 @@ import {
   validateReplayEnrolment,
 } from "./replay-enrolment";
 
-test("the committed registry previews paragraph-label sources and the common courts portal, and enrolment validates its budget and reviewed dry run", () => {
+test("the committed registry previews the active dry-run sources, and enrolment validates its budget and reviewed dry run", () => {
   // Which sources replay, and how, is the reviewed decision; budgets are
   // checked against their bound below rather than copied here.
   expect(
@@ -18,13 +18,8 @@ test("the committed registry previews paragraph-label sources and the common cou
       .filter(([, { mode }]) => mode !== "off")
       .map(([key, { mode }]) => [key, mode]),
   ).toEqual([
-    [ADAPTER_KEYS.CZ_REGIONAL, "dry-run"],
-    [ADAPTER_KEYS.CZ_NS, "dry-run"],
     [ADAPTER_KEYS.CZ_NSS, "dry-run"],
     [ADAPTER_KEYS.CZ_US, "dry-run"],
-    [ADAPTER_KEYS.SK_COURTS, "dry-run"],
-    [ADAPTER_KEYS.SK_US, "dry-run"],
-    [ADAPTER_KEYS.PL_NCOURT, "dry-run"],
     [ADAPTER_KEYS.IT_CONSTITUTIONAL, "dry-run"],
     [ADAPTER_KEYS.CZ_UOHS, "dry-run"],
   ]);
