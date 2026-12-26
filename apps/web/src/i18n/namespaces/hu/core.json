@@ -78,6 +78,7 @@
     "category": "Kategória",
     "categoryName": "Kategória neve",
     "changeColor": "Szín módosítása",
+    "changedTo": "erre módosítva:",
     "chooseAction": "Válassza ki a megerősítendő műveletet.",
     "chooseFile": "Fájl kiválasztása",
     "citations": "Hivatkozások",
@@ -488,6 +489,11 @@
     "scrollToBottom": "Görgetés az aljára",
     "scrollToTop": "Görgetés a tetejére",
     "search": "Keresés…",
+    "searchFinds": {
+      "countries": "A többi országot kereséssel találja meg.",
+      "languages": "A többi nyelvet kereséssel találja meg.",
+      "timeZones": "A többi időzónát kereséssel találja meg."
+    },
     "searchIn": "Keresés itt",
     "searchMembers": "Tagok keresése…",
     "selectAMatter": "Válasszon ügyet",
@@ -677,7 +683,7 @@
       "invoiceBuyerNameMissing": "Hiányzik az ügyfél neve.",
       "invoiceBuyerVatIdMissing": "A fordított adózású számlához szükséges az ügyfél közösségi adószáma.",
       "invoiceExemptionReasonMissing": "Minden adómentes tételhez meg kell adni a mentesség jogalapját.",
-      "invoiceNumberSeriesMissing": "Állítson be alapértelmezett számsorozatot a számlákhoz a szervezeti beállítások Számsorozatok részében, majd állítsa ki a számlát.",
+      "invoiceNumberSeriesMissing": "Állítson be alapértelmezett számsorozatot a számlákhoz a számlázási beállításokban, majd állítsa ki a számlát.",
       "invoiceOriginalMissing": "A jóváírásnak hivatkoznia kell a kiállított számlára, amelyet helyesbít.",
       "invoiceSellerAddressMissing": "Az eladói profilhoz teljes cím kell: utca, város és ország.",
       "invoiceSellerLogoUnreadable": "Az eladói profil logója nem olvasható. Töltse fel újra, vagy távolítsa el az eladói profilban.",

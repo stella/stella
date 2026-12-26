@@ -1460,14 +1460,27 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
     // The generated chat tool names joined the guard after the policy file.
     const policy = "  packages/api-contract/src/mcp-chat-tool-policy.gen.ts";
     const toolNames = "  packages/api-contract/src/mcp-tool-names.gen.ts";
-    const listed = v.parse(v.string(), fields.run);
+    // Only the former adjacent paths need the two new schema outputs.
+    const upload =
+      "  packages/cli/src/generated/document-version-upload-transport.ts";
+    const contract = "  packages/cli/src/generated/mcp-contract.ts";
+    const listed = v
+      .parse(v.string(), fields.run)
+      .replace(`${upload}${continuation}\n${contract}`, () =>
+        [
+          upload,
+          "  packages/cli/src/generated/library-import-plan.ts",
+          "  packages/cli/src/generated/mcp-cli-annotation.ts",
+          contract,
+        ].join(`${continuation}\n`),
+      );
     const run = listed.includes(toolNames)
       ? listed
       : listed.replace(
           `${policy}\n`,
           () => `${policy}${continuation}\n${toolNames}\n`,
         );
-    if (run !== listed) {
+    if (run !== fields.run) {
       Object.assign(step, { run });
     }
     // A dispatched proof uses the checked-out revision's weight layout.

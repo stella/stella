@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -29,11 +29,12 @@ import {
   useSharepointConnectionRow,
 } from "@/routes/_protected.settings/-components/account/connections/sharepoint-group";
 import { AssistantSetup } from "@/routes/_protected.settings/-components/assistant-setup";
+import { usePageFilter } from "@/routes/_protected.settings/-components/settings-shell/use-page-filter";
 
 /** The connections page: its shell (`ConnectionsPageShell`) with the lists. */
 export function ConnectionsPage() {
   const t = useTranslations();
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = usePageFilter();
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const trimmedQuery = toSearchQuery(typed);
   const isSearching = trimmedQuery.length > 0;

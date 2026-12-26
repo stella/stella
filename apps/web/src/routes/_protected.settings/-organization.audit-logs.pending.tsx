@@ -87,8 +87,7 @@ export const AuditLogShell = ({
   <>
     <SettingsPageHeader
       action={exportAction}
-      layout="sections"
-      title={<PendingText id="settings.organization.auditLogs" />}
+      page="/settings/organization/audit-logs"
     />
     <SettingsSection>
       {filters}

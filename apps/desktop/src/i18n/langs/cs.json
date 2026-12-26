@@ -278,7 +278,7 @@
     "newEntry": "Nový záznam",
     "nextDay": "Další den",
     "noMatters": "Žádné spisy nenalezeny. Zkuste jiné hledání.",
-    "notAvailableHint": "Chcete-li zaznamenávat, zapněte Aktivitu v aplikaci stella v sekci Nastavení › Účet › Beta funkce. Vyžaduje funkci Čas a fakturace.",
+    "notAvailableHint": "Chcete-li zaznamenávat, zapněte Aktivitu v aplikaci stella v sekci Nastavení › Profil › Beta funkce. Vyžaduje funkci Čas a fakturace.",
     "notRecording": "Nezaznamenává se",
     "openAccessibilitySettings": "Otevřít nastavení Zpřístupnění",
     "otherAccountHistory": "Uloženo na tomto zařízení: {days, plural, one {# den} few {# dny} other {# dní}}.",
@@ -1312,7 +1312,7 @@
   "notification": {
     "activityStoppedKeychainBodyMac": "Klíčenka neodpověděla včas. Aktivita začne znovu zaznamenávat, jakmile odpoví.",
     "activityStoppedKeychainBodyPc": "Úložiště hesel v tomto počítači neodpovědělo včas. Aktivita začne znovu zaznamenávat, jakmile odpoví.",
-    "activityStoppedNotAvailableBody": "Aktivita není pro tento účet zapnutá. Zapnete ji v aplikaci stella v sekci Nastavení › Účet › Beta funkce; vyžaduje funkci Čas a fakturace. Co bylo zaznamenáno, zůstává na tomto počítači.",
+    "activityStoppedNotAvailableBody": "Aktivita není pro tento účet zapnutá. Zapnete ji v aplikaci stella v sekci Nastavení › Profil › Beta funkce; vyžaduje funkci Čas a fakturace. Co bylo zaznamenáno, zůstává na tomto počítači.",
     "activityStoppedNotConfirmedBody": "Od spuštění se nepodařilo spojit s aplikací stella. Aktivita začne znovu zaznamenávat, jakmile to půjde.",
     "activityStoppedPolicyBody": "Vaše organizace vypnula Aktivitu na tomto počítači. Co bylo zaznamenáno, zůstává na tomto počítači.",
     "activityStoppedReconnectBody": "Znovu se připojte ke svému účtu stella, aby záznam pokračoval.",

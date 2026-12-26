@@ -29,7 +29,7 @@ export const OrganizationSsoPageShell = ({
   <>
     <SettingsPageHeaderPending
       description="settings.organization.sso.intro"
-      title="settings.organization.sso.title"
+      page="/settings/organization/sso"
     />
     {organization}
     {children}

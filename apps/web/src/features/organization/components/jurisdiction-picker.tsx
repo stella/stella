@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { isCountryCode } from "@stll/country-codes";
 import type { CountryCode } from "@stll/country-codes";
 import { Button } from "@stll/ui/button";
 import { CheckIcon, SearchIcon, StarIcon } from "@stll/ui/icons";
@@ -12,8 +13,11 @@ import {
 } from "@stll/ui/input-group";
 import { cn } from "@stll/ui/utils";
 
-import { filterJurisdictionOptions } from "@/features/organization/components/jurisdiction-picker.logic";
+import { SearchFindsRest } from "@/components/search-finds-rest";
+import { useBrowserRegion } from "@/hooks/use-browser-region";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
+import { likelyCountries } from "@/i18n/likely-countries.logic";
+import { likelyFirst } from "@/i18n/likely-first.logic";
 import { createCountryOptions, removeJurisdiction } from "@/lib/jurisdictions";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
 
@@ -23,6 +27,8 @@ const NO_SUGGESTED_COUNTRY_CODES: readonly CountryCode[] = [];
 
 type JurisdictionPickerProps = {
   selected: readonly PracticeJurisdiction[];
+  /** Where the person seems to be, best guess first; the browser's region
+   *  where the caller knows nothing better. */
   suggestedCountryCodes?: readonly CountryCode[];
   onChange: (jurisdictions: PracticeJurisdiction[]) => void;
   autoFocus?: boolean;
@@ -44,20 +50,32 @@ export const JurisdictionPicker = ({
   const t = useTranslations();
   const format = useFormatter();
   const locale = useFormattingLocale();
+  const browserRegion = useBrowserRegion();
   const [query, setQuery] = useState("");
+  // The rows keep their places while countries are picked from them; the next
+  // search or opening sorts them anew.
+  const [sortedBy, setSortedBy] = useState(selected);
   const selectedCodes = selected.map(
     (jurisdiction) => jurisdiction.countryCode,
   );
-  const countryOptions = createCountryOptions(locale, format.displayName);
-  const filteredCountries = filterJurisdictionOptions({
-    countries: countryOptions,
-    locale,
-    query,
-    selectedCodes,
-    suggestedCodes: suggestedCountryCodes,
-  });
   const selectedSet = new Set(selectedCodes);
-  const suggestedSet = new Set(suggestedCountryCodes);
+  const countries = likelyFirst({
+    items: createCountryOptions(locale, format.displayName),
+    keyOf: ({ code }) => code,
+    likely: [
+      ...likelyCountries({
+        locale,
+        selected: sortedBy,
+        suggested:
+          suggestedCountryCodes.length === 0 && isCountryCode(browserRegion)
+            ? [browserRegion]
+            : suggestedCountryCodes,
+      }),
+      ...selectedCodes,
+    ],
+    query,
+    fields: ({ code, name }) => [name, code],
+  });
 
   const toggleCountry = (countryCode: CountryCode) => {
     if (disabled) {
@@ -102,7 +120,10 @@ export const JurisdictionPicker = ({
         <InputGroupInput
           aria-label={t("onboarding.jurisdictionSearchLabel")}
           autoFocus={autoFocus}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setSortedBy(selected);
+          }}
           placeholder={t("onboarding.jurisdictionSearchPlaceholder")}
           value={query}
         />
@@ -114,9 +135,8 @@ export const JurisdictionPicker = ({
           surface === "page" && "border-border rounded-lg border",
         )}
       >
-        {filteredCountries.map((country) => {
+        {countries.map((country) => {
           const isSelected = selectedSet.has(country.code);
-          const isSuggested = suggestedSet.has(country.code);
           const isPrimary = selected.some(
             (jurisdiction) =>
               jurisdiction.countryCode === country.code &&
@@ -151,11 +171,6 @@ export const JurisdictionPicker = ({
                 <span className="min-w-0 flex-1 text-start font-normal text-pretty whitespace-normal">
                   {country.name}
                 </span>
-                {isSuggested && (
-                  <span className="bg-muted text-muted-foreground text-3xs rounded-full px-1.5 py-0.5">
-                    {t("common.suggested")}
-                  </span>
-                )}
                 <span className="text-muted-foreground text-xs">
                   {country.code}
                 </span>
@@ -185,6 +200,12 @@ export const JurisdictionPicker = ({
           );
         })}
       </div>
+      <SearchFindsRest query={query} rest="countries" />
+      {countries.length === 0 && (
+        <p className="text-muted-foreground px-3 py-2 text-sm" role="status">
+          {t("common.noResults")}
+        </p>
+      )}
     </div>
   );
 };

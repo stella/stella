@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Vaata sisselogitud seadmeid",
-    "actionNote": "Nupp avab selle sisselogimise juures Seaded › Turvalisus.",
+    "actionNote": "Nupp avab selle sisselogimise juures Seaded › Sisselogimine.",
     "body": "Teie kontole logiti just sisse uuest seadmest või uuest asukohast.",
     "device": "Seade",
     "deviceName": {
@@ -115,7 +115,7 @@
   },
   "securityAlert": {
     "action": "Vaata turvaseadeid",
-    "actionNote": "Nupp avab Seaded › Turvalisus.",
+    "actionNote": "Nupp avab Seaded › Sisselogimine.",
     "guidance": "Kui tegite selle muudatuse ise, ei pea te midagi tegema. Kui mitte, avage stella ja vaadake kohe oma turvaseaded üle.",
     "organizationRoleElevated": {
       "body": "Teie roll organisatsioonis {organizationName} muudeti rolliks {role, select, owner {omanik} other {administraator}}.",

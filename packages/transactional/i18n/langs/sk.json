@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Skontrolovať prihlásené zariadenia",
-    "actionNote": "Tlačidlo otvorí Nastavenia › Zabezpečenie priamo pri tomto prihlásení.",
+    "actionNote": "Tlačidlo otvorí Nastavenia › Prihlásenie priamo pri tomto prihlásení.",
     "body": "Do vášho účtu sa práve niekto prihlásil z nového zariadenia alebo miesta.",
     "device": "Zariadenie",
     "deviceName": {
@@ -115,7 +115,7 @@
   },
   "securityAlert": {
     "action": "Skontrolovať nastavenia zabezpečenia",
-    "actionNote": "Tlačidlo otvorí Nastavenia › Zabezpečenie.",
+    "actionNote": "Tlačidlo otvorí Nastavenia › Prihlásenie.",
     "guidance": "Ak ste túto zmenu vykonali vy, nemusíte nič robiť. Ak nie, otvorte aplikáciu stella a ihneď skontrolujte nastavenia zabezpečenia.",
     "organizationRoleElevated": {
       "body": "Vaša rola v organizácii {organizationName} bola zmenená na {role, select, owner {vlastník} other {správca}}.",

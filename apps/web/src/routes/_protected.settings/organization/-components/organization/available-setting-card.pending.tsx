@@ -11,16 +11,16 @@ import { SettingsSectionPending } from "@/routes/_protected.settings/-components
  * An AI setting that needs something of the organization's
  * (`AvailableSettingControl`), beside its pending phase: the switch's caption
  * and quiet line at the start, the switch at the end, and why it cannot be
- * turned on under them. It saves as soon as it is flipped, so it stands apart
- * from the rows that wait for the page's save. The live card puts its `Switch`
- * in; the pending phase its face, off (the setting waits on data). Its full
- * wording is the page's closed "Details".
+ * turned on under them. It saves as soon as it is flipped. The live card puts
+ * its `Switch` in; the pending phase its face, off (the setting waits on
+ * data). Its full wording is the page's closed "Details".
  */
 
 export type AvailableSettingCopy = {
   /** Names the row's caption, line and switch (`settingsRowIds`). */
   id: string;
-  section: PendingTextKey;
+  /** Its own section, or a row of the section it is put in. */
+  section: PendingTextKey | null;
   title: PendingTextKey;
   /** The row's one quiet line. */
   summary: PendingTextKey;
@@ -45,7 +45,7 @@ export const VERIFICATION_DECISION_MODEL_COPY = {
 /** The copy of suggested skill wording for changes in the law. */
 export const LAW_SUGGESTIONS_COPY = {
   id: "ai-law-suggestions",
-  section: "knowledge.sections.skills.title",
+  section: null,
   title: "settings.organization.lawSuggestions.title",
   summary: "settings.organization.lawSuggestions.summary",
   unavailable: "settings.organization.lawSuggestions.unavailable",
@@ -62,7 +62,7 @@ type AvailableSettingFrameProps = Pick<
   notice?: ReactNode;
 };
 
-/** The setting's section, in both phases. */
+/** The setting's row, in both phases. */
 export const AvailableSettingFrame = ({
   control,
   id,
@@ -70,8 +70,8 @@ export const AvailableSettingFrame = ({
   section,
   summary,
   title,
-}: AvailableSettingFrameProps) => (
-  <SettingsSectionPending title={section}>
+}: AvailableSettingFrameProps) => {
+  const row = (
     <SettingsRow
       description={<PendingText barClassName="w-72 max-w-full" id={summary} />}
       footer={notice}
@@ -81,10 +81,15 @@ export const AvailableSettingFrame = ({
     >
       {control}
     </SettingsRow>
-  </SettingsSectionPending>
-);
+  );
+  return section === null ? (
+    row
+  ) : (
+    <SettingsSectionPending title={section}>{row}</SettingsSectionPending>
+  );
+};
 
-/** The section while the AI configuration is read. */
+/** The row while the AI configuration is read. */
 export const AvailableSettingCardPending = ({
   id,
   section,

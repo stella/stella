@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
+import type { ChatBackgroundTasks } from "@stll/api-contract/chat-background-tasks";
 import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import type { DesktopRunnerRequestEvent } from "@stll/api-contract/chat-local-run-request";
 import type { ChatLocalRunSteerOutcome } from "@stll/api-contract/chat-run-target";
@@ -107,6 +108,7 @@ import {
   readStoredRunEvents,
   readThreadBackgroundTasks,
   recordChatReadSeq,
+  requestThreadBackgroundStop,
   type RunOwner,
   type StoredRunEvent,
 } from "@/api/lib/desktop-runner/store";
@@ -329,6 +331,8 @@ type ControlOptions = {
   timing?: Partial<DesktopRunnerTiming>;
   limits?: Partial<DesktopRunnerLimits>;
   requestFolderDiff?: RequestFolderDiff | undefined;
+  /** Tells an account that a stop of a chat's background work was asked for. */
+  announceBackgroundTasks?: ((owner: RunOwner) => void) | undefined;
 };
 
 /** What every control operation reads from. */
@@ -339,6 +343,7 @@ type ControlDeps = {
   readonly timing: DesktopRunnerTiming;
   readonly limits: DesktopRunnerLimits;
   readonly requestFolderDiff?: RequestFolderDiff | undefined;
+  readonly announceBackgroundTasks?: ((owner: RunOwner) => void) | undefined;
 };
 
 const toDatabaseError = (cause: unknown) =>
@@ -1113,19 +1118,44 @@ type BackgroundTasksOptions = {
   threadId: SafeId<"chatThread">;
 };
 
-const readBackgroundTasks = async (
+const threadBackground = (
   deps: ControlDeps,
   { owner, threadId }: BackgroundTasksOptions,
-): Promise<Result<number, DatabaseError>> =>
+) => ({ owner, threadId, freshSince: seenSince(deps), now: deps.now() });
+
+const readBackgroundTasks = async (
+  deps: ControlDeps,
+  options: BackgroundTasksOptions,
+): Promise<Result<ChatBackgroundTasks, DatabaseError>> =>
   await Result.tryPromise({
     try: async () =>
-      await readThreadBackgroundTasks(deps.db, {
-        owner,
-        threadId,
-        freshSince: seenSince(deps),
-      }),
+      await readThreadBackgroundTasks(deps.db, threadBackground(deps, options)),
     catch: toDatabaseError,
   });
+
+const stopBackgroundTasks = async (
+  deps: ControlDeps,
+  options: BackgroundTasksOptions,
+): Promise<Result<ChatBackgroundTasks, DatabaseError>> => {
+  const asked = await Result.tryPromise({
+    try: async () =>
+      await requestThreadBackgroundStop(
+        deps.db,
+        threadBackground(deps, options),
+      ),
+    catch: toDatabaseError,
+  });
+  if (asked.isErr()) {
+    return asked;
+  }
+  for (const holder of asked.value) {
+    deps.doorbell.ring(holder);
+  }
+  if (asked.value.length > 0) {
+    deps.announceBackgroundTasks?.(options.owner);
+  }
+  return await readBackgroundTasks(deps, options);
+};
 
 type RunInputTextOptions = Parameters<typeof readRunInputText>[1];
 
@@ -1548,6 +1578,14 @@ export const createDesktopRunnerControl = ({
      */
     readBackgroundTasks: async (options: BackgroundTasksOptions) =>
       await readBackgroundTasks(deps, options),
+    /**
+     * End what the chat's runs left running in the background, on every
+     * computer that can be asked; idempotent while it is being ended. The
+     * answer is what `readBackgroundTasks` reads now: the count stays until
+     * the computer says the work is gone.
+     */
+    stopBackgroundTasks: async (options: BackgroundTasksOptions) =>
+      await stopBackgroundTasks(deps, options),
     /** How a thread's next turn on this computer continues its session. */
     readChatRunSession: async (
       options: Parameters<typeof readChatRunSession>[1],

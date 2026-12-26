@@ -63,7 +63,9 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/settings", {
     expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
   }),
-  staticRoute("/settings/account/beta", { expectation: { kind: "settles" } }),
+  staticRoute("/settings/account/beta", {
+    expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
+  }),
   staticRoute("/settings/account/connections"),
   staticRoute("/settings/account/desktop", {
     expectation: { kind: "redirectsTo", to: "/settings/account/connections" },
@@ -80,9 +82,18 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
     },
   }),
   staticRoute("/settings/organization/general"),
-  staticRoute("/settings/organization/tools"),
-  staticRoute("/settings/organization/connections"),
   staticRoute("/settings/organization/ai"),
+  staticRoute("/settings/organization/matters"),
+  staticRoute("/settings/organization/security"),
+  staticRoute("/settings/organization/tools"),
+  staticRoute("/settings/organization/connections", {
+    expectation: {
+      kind: "redirectsTo",
+      to: "/settings/organization/sharepoint",
+    },
+  }),
+  staticRoute("/settings/organization/sharepoint"),
+  staticRoute("/settings/organization/models"),
   staticRoute("/settings/organization/anonymization"),
   staticRoute("/settings/organization/audit-logs"),
   staticRoute("/settings/organization/catalogue", {
@@ -96,7 +107,13 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/settings/organization/members"),
   staticRoute("/settings/organization/sso"),
   staticRoute("/settings/organization/two-factor"),
-  staticRoute("/settings/organization/usage"),
+  // The seeded deployment sells no plans.
+  staticRoute("/settings/organization/usage", {
+    expectation: {
+      kind: "redirectsTo",
+      to: "/settings/organization/general",
+    },
+  }),
   staticRoute("/admin", {
     expectation: {
       kind: "redirectsTo",
@@ -118,7 +135,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/admin/connections", {
     expectation: {
       kind: "redirectsTo",
-      to: "/settings/organization/connections",
+      to: "/settings/organization/sharepoint",
     },
   }),
   staticRoute("/admin/sso", {
@@ -131,7 +148,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
     },
   }),
   staticRoute("/admin/ai", {
-    expectation: { kind: "redirectsTo", to: "/settings/organization/ai" },
+    expectation: { kind: "redirectsTo", to: "/settings/organization/models" },
   }),
   staticRoute("/admin/anonymization", {
     expectation: {
@@ -175,7 +192,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/admin/usage", {
     expectation: {
       kind: "redirectsTo",
-      to: "/settings/organization/usage",
+      to: "/settings/organization/general",
     },
   }),
   staticRoute("/inbox"),
@@ -247,12 +264,15 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   },
   staticRoute("/time"),
   staticRoute("/settings/organization/number-series", {
-    expectation: { kind: "settles" },
+    expectation: {
+      kind: "redirectsTo",
+      to: "/settings/organization/billing",
+    },
   }),
   staticRoute("/admin/number-series", {
     expectation: {
       kind: "redirectsTo",
-      to: "/settings/organization/number-series",
+      to: "/settings/organization/billing",
     },
   }),
   {

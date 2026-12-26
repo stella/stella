@@ -14,6 +14,8 @@ import type { BirthDateDraft } from "./person-details-fields.logic";
 GlobalRegistrator.register({ url: "http://localhost:3000/contacts" });
 const { act, cleanup, fireEvent, render, screen, within } =
   await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { PersonDetailsFields } = await import("./person-details-fields");
@@ -51,18 +53,20 @@ const mount = async ({
 }: MountOptions = {}) =>
   act(async () => {
     render(
-      <IntlProvider
-        locale={locale}
-        messages={locale === "ar" ? arabicMessages : messages}
-        timeZone="UTC"
-      >
-        <FormattingProvider locale={locale} timeZone="UTC">
-          <Fixture
-            {...(initial === undefined ? {} : { initial })}
-            {...(initialBirthDate === undefined ? {} : { initialBirthDate })}
-          />
-        </FormattingProvider>
-      </IntlProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlProvider
+          locale={locale}
+          messages={locale === "ar" ? arabicMessages : messages}
+          timeZone="UTC"
+        >
+          <FormattingProvider locale={locale} timeZone="UTC">
+            <Fixture
+              {...(initial === undefined ? {} : { initial })}
+              {...(initialBirthDate === undefined ? {} : { initialBirthDate })}
+            />
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
     );
   });
 
@@ -78,9 +82,16 @@ test("the country list is closed until the field is focused", async () => {
     searchInput().focus();
     fireEvent.focus(searchInput());
   });
+  // The likely countries, not the alphabet: here those around the browser's
+  // region, and a line that says where the others are.
+  const offered = within(screen.getByRole("listbox"))
+    .getAllByRole("option")
+    .map(({ textContent }) => textContent);
+  expect(offered.length).toBeGreaterThan(1);
+  expect(offered.length).toBeLessThan(12);
   expect(
-    within(screen.getByRole("listbox")).getAllByRole("option").length,
-  ).toBeGreaterThan(10);
+    screen.queryByText(messages.common.searchFinds.countries),
+  ).not.toBeNull();
 });
 
 test("typing filters the list and selecting adds a removable chip", async () => {

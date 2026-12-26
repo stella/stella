@@ -78,6 +78,7 @@
     "category": "Kategória",
     "categoryName": "Názov kategórie",
     "changeColor": "Zmeniť farbu",
+    "changedTo": "zmenené na",
     "chooseAction": "Vyberte akciu, ktorú chcete potvrdiť.",
     "chooseFile": "Vybrať súbor",
     "citations": "Citácie",
@@ -488,6 +489,11 @@
     "scrollToBottom": "Posunúť nadol",
     "scrollToTop": "Posunúť nahor",
     "search": "Hľadať…",
+    "searchFinds": {
+      "countries": "Ďalšie krajiny nájdete hľadaním.",
+      "languages": "Ďalšie jazyky nájdete hľadaním.",
+      "timeZones": "Ďalšie časové pásma nájdete hľadaním."
+    },
     "searchIn": "Hľadať v",
     "searchMembers": "Hľadať členov…",
     "selectAMatter": "Vyberte spis",
@@ -677,7 +683,7 @@
       "invoiceBuyerNameMissing": "Chýba názov klienta.",
       "invoiceBuyerVatIdMissing": "Faktúra s prenesením daňovej povinnosti vyžaduje IČ DPH klienta.",
       "invoiceExemptionReasonMissing": "Každá položka oslobodená od dane potrebuje právny dôvod oslobodenia.",
-      "invoiceNumberSeriesMissing": "Nastavte predvolený číselný rad pre faktúry v nastaveniach organizácie v časti Číselné rady a potom faktúru vystavte.",
+      "invoiceNumberSeriesMissing": "Nastavte predvolený číselný rad pre faktúry v nastaveniach fakturácie a potom faktúru vystavte.",
       "invoiceOriginalMissing": "Dobropis musí odkazovať na vystavenú faktúru, ktorú opravuje.",
       "invoiceSellerAddressMissing": "Profil dodávateľa potrebuje úplnú adresu: ulicu, mesto a krajinu.",
       "invoiceSellerLogoUnreadable": "Logo profilu dodávateľa nemožno načítať. Nahrajte ho znova alebo ho v profile dodávateľa odstráňte.",

@@ -117,13 +117,16 @@ const FOOTER_PAST_MEDIA_CLASS = {
  * How the control sits in a narrow window. `end`: at the end of the row,
  * beside the text while it fits (a switch, an action). `fill`: on a line of
  * its own from the text's start edge to the row's end, its first part taking
- * the width (a field, or a value with its action after it). In a wide window
- * both sit at the end of the row.
+ * the width (a value with its action after it). A field or a picker fills
+ * without being asked to. In a wide window all sit at the end of the row.
  */
 type SettingsRowControl = "end" | "fill";
 
+const FIELD_FILLS_CLASS =
+  "max-sm:has-[[data-slot=select-trigger],input:not([type=checkbox],[type=radio],[type=file])]:w-full max-sm:has-[[data-slot=select-trigger],input:not([type=checkbox],[type=radio],[type=file])]:*:first:min-w-24 max-sm:has-[[data-slot=select-trigger],input:not([type=checkbox],[type=radio],[type=file])]:*:first:flex-1";
+
 const ROW_CONTROL_CLASS = {
-  end: "",
+  end: FIELD_FILLS_CLASS,
   // The first part keeps a readable width; actions with no room wrap.
   fill: "max-sm:w-full max-sm:*:first:min-w-24 max-sm:*:first:flex-1",
 } as const satisfies Record<SettingsRowControl, string>;

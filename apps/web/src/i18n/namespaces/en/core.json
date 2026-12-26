@@ -78,6 +78,7 @@
     "category": "Category",
     "categoryName": "Category name",
     "changeColor": "Change color",
+    "changedTo": "changed to",
     "chooseAction": "Choose an action to confirm.",
     "chooseFile": "Choose file",
     "citations": "Citations",
@@ -488,6 +489,11 @@
     "scrollToBottom": "Scroll to bottom",
     "scrollToTop": "Scroll to top",
     "search": "Search…",
+    "searchFinds": {
+      "countries": "Search finds any other country.",
+      "languages": "Search finds any other language.",
+      "timeZones": "Search finds any other time zone."
+    },
     "searchIn": "Search in",
     "searchMembers": "Search members…",
     "selectAMatter": "Select a matter",
@@ -677,7 +683,7 @@
       "invoiceBuyerNameMissing": "The client's name is missing.",
       "invoiceBuyerVatIdMissing": "A reverse-charge invoice needs the client's VAT ID.",
       "invoiceExemptionReasonMissing": "Every exempt line needs the legal basis of its exemption.",
-      "invoiceNumberSeriesMissing": "Set up a default invoice number series under Number series in organization settings, then issue the invoice.",
+      "invoiceNumberSeriesMissing": "Set up a default invoice number series in the billing settings, then issue the invoice.",
       "invoiceOriginalMissing": "A credit note must reference the issued invoice it corrects.",
       "invoiceSellerAddressMissing": "The seller profile needs a full address: street, city and country.",
       "invoiceSellerLogoUnreadable": "The seller profile's logo can't be read. Upload it again or remove it in the seller profile.",

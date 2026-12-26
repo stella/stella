@@ -20,10 +20,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { Role } from "@/lib/auth-client";
-import {
-  defaultInviteRole,
-  inviteMemberSchema,
-} from "@/lib/organization/role-assignment.logic";
+import { inviteMemberSchema } from "@/lib/organization/invite-member-schema.logic";
+import { defaultInviteRole } from "@/lib/organization/role-assignment.logic";
 import type { MemberInvitation } from "@/routes/_protected.settings/organization/-components/members-invitations";
 
 GlobalRegistrator.register({

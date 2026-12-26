@@ -4,12 +4,12 @@ import { Result } from "better-result";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { OutlookError } from "@/lib/outlook-error";
 import {
   loadMailSnapshot,
   subscribeComposeFieldChanges,
   subscribeMailboxItemChanges,
 } from "@/outlook";
+import type { SelectedItem } from "@/outlook";
 import type { MailSnapshot } from "@/types";
 
 type MailSnapshotState =
@@ -18,9 +18,14 @@ type MailSnapshotState =
   | { message: string; type: "error" };
 
 type UseMailSnapshot = {
-  isCurrent: (itemInstanceKey: string) => boolean;
-  loadLatest: () => Promise<MailSnapshot>;
-  refresh: () => void;
+  /** Whether the pane still shows this message, by Outlook's last report. */
+  isShown: (snapshot: MailSnapshot) => boolean;
+  /** Reads the message in view again, from the item given. */
+  loadLatest: (selected: SelectedItem) => Promise<MailSnapshot>;
+  /** Loads the selected message anew and returns its instance key. */
+  refresh: () => string;
+  /** Reads the message in view again; the pane keeps its state. */
+  reread: () => void;
   state: MailSnapshotState;
 };
 
@@ -55,10 +60,16 @@ export const useMailSnapshot = ({
       }
       if (Result.isError(result)) {
         const { error } = result;
-        setState({
-          message: snapshotErrorMessage({ error, errorFallback }),
-          type: "error",
-        });
+        // The message in view stays when only its re-read failed.
+        setState((current) =>
+          current.type === "ready" &&
+          current.snapshot.itemInstanceKey === itemInstanceKey
+            ? current
+            : {
+                message: snapshotErrorMessage({ error, errorFallback }),
+                type: "error",
+              },
+        );
         return;
       }
       setState({ snapshot: result.value, type: "ready" });
@@ -97,24 +108,25 @@ export const useMailSnapshot = ({
   }, [load]);
 
   return {
-    isCurrent: (itemInstanceKey) =>
+    isShown: ({ itemInstanceKey }) =>
       itemInstanceKey === `item-${String(itemInstanceSequence.current)}`,
-    loadLatest: async () => {
+    loadLatest: async ({ item }) => {
       const itemInstanceKey = `item-${String(itemInstanceSequence.current)}`;
       const sequence = ++loadSequence.current;
-      const snapshot = await loadMailSnapshot(itemInstanceKey);
-      if (
-        sequence !== loadSequence.current ||
-        itemInstanceKey !== `item-${String(itemInstanceSequence.current)}`
-      ) {
-        throw new OutlookError({ message: errorFallback });
+      const snapshot = await loadMailSnapshot(itemInstanceKey, item);
+      if (sequence === loadSequence.current) {
+        setState({ snapshot, type: "ready" });
       }
-      setState({ snapshot, type: "ready" });
       return snapshot;
     },
     refresh: () => {
       itemInstanceSequence.current += 1;
+      const itemInstanceKey = `item-${String(itemInstanceSequence.current)}`;
       setState({ type: "loading" });
+      void load(itemInstanceKey);
+      return itemInstanceKey;
+    },
+    reread: () => {
       void load(`item-${String(itemInstanceSequence.current)}`);
     },
     state,

@@ -278,7 +278,7 @@
     "newEntry": "Naujas įrašas",
     "nextDay": "Kita diena",
     "noMatters": "Bylų nerasta. Pabandykite kitą paiešką.",
-    "notAvailableHint": "Kad būtų įrašoma, įjunkite Veiklą programoje stella: Nustatymai › Paskyra › Beta funkcijos. Jai reikia funkcijos Laikas ir atsiskaitymai.",
+    "notAvailableHint": "Kad būtų įrašoma, įjunkite Veiklą programoje stella: Nustatymai › Profilis › Beta funkcijos. Jai reikia funkcijos Laikas ir atsiskaitymai.",
     "notRecording": "Neįrašoma",
     "openAccessibilitySettings": "Atverti pritaikymo neįgaliesiems nustatymus",
     "otherAccountHistory": "Išsaugota šiame įrenginyje: {days, plural, one {# diena} few {# dienos} other {# dienų}}.",
@@ -1312,7 +1312,7 @@
   "notification": {
     "activityStoppedKeychainBodyMac": "Raktinė laiku neatsakė. Veikla vėl įrašys, kai tik ji atsakys.",
     "activityStoppedKeychainBodyPc": "Šio kompiuterio slaptažodžių saugykla laiku neatsakė. Veikla vėl įrašys, kai tik ji atsakys.",
-    "activityStoppedNotAvailableBody": "Veikla šiai paskyrai neįjungta. Įjunkite ją programoje stella: Nustatymai › Paskyra › Beta funkcijos; jai reikia funkcijos Laikas ir atsiskaitymai. Tai, kas įrašyta, lieka šiame kompiuteryje.",
+    "activityStoppedNotAvailableBody": "Veikla šiai paskyrai neįjungta. Įjunkite ją programoje stella: Nustatymai › Profilis › Beta funkcijos; jai reikia funkcijos Laikas ir atsiskaitymai. Tai, kas įrašyta, lieka šiame kompiuteryje.",
     "activityStoppedNotConfirmedBody": "Nuo programos paleidimo nepavyko pasiekti stella. Veikla vėl įrašys, kai tik bus galima.",
     "activityStoppedPolicyBody": "Jūsų organizacija išjungė Veiklą šiame kompiuteryje. Tai, kas įrašyta, lieka šiame kompiuteryje.",
     "activityStoppedReconnectBody": "Iš naujo prisijunkite prie savo stella paskyros, kad įrašymas tęstųsi.",
