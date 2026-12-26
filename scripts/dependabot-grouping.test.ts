@@ -726,4 +726,60 @@ describe("Dependabot dependency groups", () => {
       expect(majorIgnored).toEqual(expect.arrayContaining([...names]));
     }
   });
+
+  // Every checked-in Android module manifest lives under
+  // apps/mobile/modules/*/android/build.gradle without requiring a generated
+  // android/ app directory.
+  test("watches every tracked mobile Android Gradle manifest", async () => {
+    const dependabot: unknown = Bun.YAML.parse(
+      await Bun.file(
+        new URL("../.github/dependabot.yml", import.meta.url),
+      ).text(),
+    );
+    if (!isRecord(dependabot) || !Array.isArray(dependabot["updates"])) {
+      throw new TypeError("Dependabot config must contain an updates array");
+    }
+    const updates = dependabot["updates"].filter(isRecord);
+    const gradleUpdates = updates.filter(
+      (update) => update["package-ecosystem"] === "gradle",
+    );
+    expect(gradleUpdates).toHaveLength(1);
+    const gradle = gradleUpdates[0];
+    expect(gradle).not.toHaveProperty("directory");
+
+    const watched = readStringArray(
+      gradle?.["directories"],
+      "gradle directories",
+    );
+    const tracked = trackedPaths(repositoryRoot, {
+      pathspecs: ["apps/mobile/modules"],
+    });
+    const moduleDirectories = [
+      ...new Set(
+        tracked
+          .filter((file) =>
+            /^apps\/mobile\/modules\/[^/]+\/android\/build\.gradle$/u.test(
+              file,
+            ),
+          )
+          .map((file) => `/${nodePath.posix.dirname(file)}`),
+      ),
+    ].toSorted();
+    expect(moduleDirectories.length).toBeGreaterThan(0);
+    expect(watched).toEqual(moduleDirectories);
+
+    const cargo = updates.find(
+      (update) => update["package-ecosystem"] === "cargo",
+    );
+    for (const setting of ["schedule", "cooldown", "labels"] as const) {
+      expect(gradle?.[setting], setting).toEqual(cargo?.[setting]);
+    }
+    expect(gradle).toHaveProperty("commit-message.prefix", "chore");
+    expect(gradle).toHaveProperty("groups.androidx-core-ktx.patterns", [
+      "androidx.core:core-ktx",
+    ]);
+    expect(gradle).toHaveProperty("groups.minor-and-patch.exclude-patterns", [
+      "androidx.core:core-ktx",
+    ]);
+  });
 });
