@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { INVOICE_PREFILL_PERMISSION } from "@stll/permissions";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
 
 import { writeLinkedRecord } from "./linked-writers";

@@ -4,7 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { INVOICE_PREFILL_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -28,6 +27,7 @@ import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import {
   allInvoicesQueryRoot,
   allTimeEntriesQueryRoot,
