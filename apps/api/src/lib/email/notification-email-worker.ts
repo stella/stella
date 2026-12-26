@@ -511,7 +511,8 @@ export const runNotificationEmailJob = async (
 ): Promise<void> => {
   const delivered = await deliverNotificationEmail(data, deps);
   if (Result.isError(delivered)) {
-    return await Promise.reject(delivered.error);
+    await Promise.reject(delivered.error);
+    return;
   }
   const result = delivered.value;
   const ctx = {
@@ -520,7 +521,7 @@ export const runNotificationEmailJob = async (
   };
   if (result.status === "uncertain") {
     observeFailure(result.error, { sink: UNCERTAIN_SINK, ctx });
-    return undefined;
+    return;
   }
   if (result.status === "skipped" && result.reason === "unreadable") {
     observeFailure(
@@ -530,7 +531,6 @@ export const runNotificationEmailJob = async (
       { sink: FAILED_SINK, ctx },
     );
   }
-  return undefined;
 };
 
 /**
