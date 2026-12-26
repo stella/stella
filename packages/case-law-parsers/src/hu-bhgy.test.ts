@@ -493,6 +493,68 @@ const closingDocument = (line: string, boundary: "paragraph" | "soft-break") =>
         ]),
       ]);
 
+describe("a place and date the decision mentions", () => {
+  // Shapes from Kúria and tribunal decisions: a defendant's place and date of
+  // birth, a marriage, a treaty's signing; each set as its own line above the
+  // word that finishes the sentence, so it looks like a closing line.
+  test.each([
+    {
+      name: "a defendant's birth",
+      mention: "Budapesten, 1964. január 12. napján",
+      after: "született, magyar állampolgár, büntetlen előéletű",
+    },
+    {
+      name: "a marriage",
+      mention: "Győrben, 1994. augusztus 13. napján",
+      after: "megkötött házasságát a bíróság felbontja.",
+    },
+    {
+      name: "a treaty's signing",
+      mention: "Rómában, 1950. november 4-én",
+      after: "kelt Egyezmény 6. cikke szerint.",
+    },
+  ])("$name does not date the decision", ({ mention, after }) => {
+    const parsed = parseDocument(
+      documentOf([
+        { text: "A Fővárosi Törvényszék ítélete", bold: true, centered: true },
+        { text: "Rendelkező rész" },
+        { text: mention },
+        { text: after },
+        { text: "Indokolás" },
+        { text: "[1] A bíróság a vádat megalapozottnak találta." },
+        { text: "Budapest, 2024. március 5." },
+        { text: "Dr. Példa Anna s.k. bíró" },
+      ]),
+      { listedCaseNumber: "B.108/2023/24", listedDecisionYear: 2024 },
+    );
+    expect(parsed.decisionDate).toBe("2024-03-05");
+    const roles = parsed.documentAst.blocks.flatMap((block) =>
+      block.type === "paragraph" && block.plainText === mention
+        ? [block.role]
+        : [],
+    );
+    expect(roles).not.toContain("closing");
+    const reasons = parsed.documentAst.blocks.flatMap((block) =>
+      block.type === "paragraph" && block.number === 1 ? [block.role] : [],
+    );
+    expect(reasons).toEqual(["argumentation"]);
+  });
+
+  test("a closing line in the docket's own year still dates the decision", () => {
+    const parsed = parseDocument(
+      documentOf([
+        { text: "A Kúria végzése", bold: true, centered: true },
+        { text: "Indokolás" },
+        { text: "[1] A Kúria a kérelmet elutasította." },
+        { text: "Budapest, 2023. december 1." },
+        { text: "Dr. Példa Anna s.k. bíró" },
+      ]),
+      { listedCaseNumber: "B.108/2023/24", listedDecisionYear: 2023 },
+    );
+    expect(parsed.decisionDate).toBe("2023-12-01");
+  });
+});
+
 describe("Hungarian closing date shapes", () => {
   for (const shape of HUNGARIAN_CLOSING_SHAPES) {
     test.each(["paragraph", "soft-break"] as const)(
