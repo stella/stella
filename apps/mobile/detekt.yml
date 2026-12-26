@@ -1,0 +1,40 @@
+# Targeted detekt configuration for Expo native Kotlin modules under
+# apps/mobile/modules/*/android/src. No blanket baseline is used: bug and
+# correctness rules (including EmptyCatchBlock and SwallowedException) remain
+# enabled at default severity.
+
+complexity:
+  ComplexCondition:
+    threshold: 5
+  CyclomaticComplexMethod:
+    # Existing Android view/session handlers exceed default 15 without
+    # warranting behavioral refactors in a CI-enablement change.
+    threshold: 35
+  LargeClass:
+    threshold: 1000
+  LongMethod:
+    # Expo module `definition {}` blocks and Android input view builders.
+    threshold: 140
+  TooManyFunctions:
+    thresholdInClasses: 41
+    thresholdInObjects: 35
+
+exceptions:
+  InstanceOfCheckForException:
+    # DocumentFilesModule maps both ActivityNotFoundException and
+    # SecurityException through a single fallback branch preserving behavior.
+    active: false
+  TooGenericExceptionCaught:
+    # DocumentFilesModule and DocumentScannerModule catch Exception at the
+    # native-bridge boundary to surface structured errors to JS.
+    active: false
+
+style:
+  MagicNumber:
+    # Android view code carries inline dp, alpha, duration, and color constants.
+    active: false
+  MaxLineLength:
+    maxLineLength: 140
+  ReturnCount:
+    # Guard-clause early returns keep bridge and IME handlers flat and readable.
+    max: 10

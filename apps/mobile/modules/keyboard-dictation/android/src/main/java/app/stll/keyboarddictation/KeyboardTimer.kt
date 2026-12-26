@@ -7,14 +7,21 @@ import java.util.UUID
 
 /** An IME tap belongs to one signed-in listener and can be claimed only once. */
 object KeyboardTimer {
-  enum class Control(val icon: String, val label: Int) {
+  enum class Control(
+    val icon: String,
+    val label: Int,
+  ) {
     QUICK("⏱︎", R.string.keyboard_timers),
     PAUSE("Ⅱ", R.string.keyboard_pause_timer),
     RESUME("▶︎", R.string.keyboard_resume_timer),
     CHOOSE("↗", R.string.keyboard_timer_choose),
   }
 
-  enum class Result(val notice: String, val label: Int, val next: Control = Control.QUICK) {
+  enum class Result(
+    val notice: String,
+    val label: Int,
+    val next: Control = Control.QUICK,
+  ) {
     STARTED("timerStarted", R.string.keyboard_timer_started, Control.PAUSE),
     PAUSED("timerPaused", R.string.keyboard_timer_paused, Control.RESUME),
     RESUMED("timerResumed", R.string.keyboard_timer_resumed, Control.PAUSE),
@@ -68,7 +75,10 @@ object KeyboardTimer {
   }
 
   @Synchronized
-  fun start(expected: Control, reply: (Result) -> Unit) {
+  fun start(
+    expected: Control,
+    reply: (Result) -> Unit,
+  ) {
     val notify = notifyHost
     if (notify == null) {
       reply(Result.DISCONNECTED)
@@ -106,7 +116,11 @@ object KeyboardTimer {
   }
 
   @Synchronized
-  fun finish(id: String, notice: String, link: String?): Boolean {
+  fun finish(
+    id: String,
+    notice: String,
+    link: String?,
+  ): Boolean {
     val pending = request ?: return false
     if (!pending.taken || pending.id != id) return false
     val result = Result.entries.firstOrNull { it.notice == notice }
@@ -120,7 +134,10 @@ object KeyboardTimer {
     return true
   }
 
-  private fun deliver(pending: Request, result: Result) {
+  private fun deliver(
+    pending: Request,
+    result: Result,
+  ) {
     request = null
     main.post {
       onChange?.invoke()

@@ -37,7 +37,9 @@ import kotlin.math.abs
  * to the shared React Native `KeyboardDictationHost` transcription & cleanup
  * pipeline, committing the resulting text into the active input connection.
  */
-class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener {
+class StellaInputMethodService :
+  InputMethodService(),
+  KeyboardDeliveryListener {
   private enum class HapticKind { KEY, ACTION, SUCCESS, ERROR }
 
   private var dictateButton: Button? = null
@@ -53,20 +55,36 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
   private var keyRowsContainer: LinearLayout? = null
 
   private enum class FieldKind {
-    TEXT, EMAIL, URL, NUMBER, DECIMAL;
+    TEXT,
+    EMAIL,
+    URL,
+    NUMBER,
+    DECIMAL,
+    ;
 
     companion object {
-      fun from(inputType: Int): FieldKind = when (inputType and InputType.TYPE_MASK_CLASS) {
-        InputType.TYPE_CLASS_NUMBER ->
-          if (inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0) DECIMAL else NUMBER
-        InputType.TYPE_CLASS_TEXT -> when (inputType and InputType.TYPE_MASK_VARIATION) {
-          InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
-          InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> EMAIL
-          InputType.TYPE_TEXT_VARIATION_URI -> URL
-          else -> TEXT
+      fun from(inputType: Int): FieldKind =
+        when (inputType and InputType.TYPE_MASK_CLASS) {
+          InputType.TYPE_CLASS_NUMBER -> {
+            if (inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0) DECIMAL else NUMBER
+          }
+
+          InputType.TYPE_CLASS_TEXT -> {
+            when (inputType and InputType.TYPE_MASK_VARIATION) {
+              InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+              InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+              -> EMAIL
+
+              InputType.TYPE_TEXT_VARIATION_URI -> URL
+
+              else -> TEXT
+            }
+          }
+
+          else -> {
+            TEXT
+          }
         }
-        else -> TEXT
-      }
     }
   }
 
@@ -104,7 +122,10 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     super.onDestroy()
   }
 
-  override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+  override fun onStartInputView(
+    info: EditorInfo?,
+    restarting: Boolean,
+  ) {
     super.onStartInputView(info, restarting)
     closePins()
     inputSessionId += 1L
@@ -135,32 +156,37 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     val textColor = if (isDark) Color.parseColor("#FAFAFA") else Color.parseColor("#18181B")
     val mutedColor = if (isDark) Color.parseColor("#A1A1AA") else Color.parseColor("#71717A")
 
-    val root = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      setBackgroundColor(bgColor)
-      val padH = dp(8)
-      val padV = dp(8)
-      setPadding(padH, padV, padH, dp(12))
-    }
+    val root =
+      LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(bgColor)
+        val padH = dp(8)
+        val padV = dp(8)
+        setPadding(padH, padV, padH, dp(12))
+      }
 
     // Top dictation bar
-    val bar = LinearLayout(this).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
-      layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT,
-      ).apply { bottomMargin = dp(8) }
-    }
+    val bar =
+      LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams =
+          LinearLayout
+            .LayoutParams(
+              LinearLayout.LayoutParams.MATCH_PARENT,
+              LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(8) }
+      }
 
-    val micBtn = makeBarButton(
-      label = "Dictate",
-      bg = Color.parseColor("#18181B"),
-      fg = Color.WHITE,
-    ) {
-      performHaptic(HapticKind.ACTION)
-      handleDictateTap()
-    }
+    val micBtn =
+      makeBarButton(
+        label = "Dictate",
+        bg = Color.parseColor("#18181B"),
+        fg = Color.WHITE,
+      ) {
+        performHaptic(HapticKind.ACTION)
+        handleDictateTap()
+      }
     dictateButton = micBtn
     bar.addView(
       micBtn,
@@ -171,87 +197,98 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     timerButton = timer
     bar.addView(timer, LinearLayout.LayoutParams(dp(42), dp(40)).apply { marginEnd = dp(6) })
 
-    val cancelBtn = makeBarButton(
-      label = "Cancel",
-      bg = surfaceColor,
-      fg = textColor,
-    ) {
-      performHaptic(HapticKind.ACTION)
-      KeyboardDictationSession.cancelCurrentCapture()
-    }.apply { visibility = View.GONE }
+    val cancelBtn =
+      makeBarButton(
+        label = "Cancel",
+        bg = surfaceColor,
+        fg = textColor,
+      ) {
+        performHaptic(HapticKind.ACTION)
+        KeyboardDictationSession.cancelCurrentCapture()
+      }.apply { visibility = View.GONE }
     cancelButton = cancelBtn
     bar.addView(cancelBtn, LinearLayout.LayoutParams(dp(72), dp(40)).apply { marginEnd = dp(6) })
 
-    val undoBtn = makeBarButton(
-      label = "Undo",
-      bg = surfaceColor,
-      fg = textColor,
-    ) {
-      performUndoLastInsertion()
-    }.apply { visibility = View.GONE }
+    val undoBtn =
+      makeBarButton(
+        label = "Undo",
+        bg = surfaceColor,
+        fg = textColor,
+      ) {
+        performUndoLastInsertion()
+      }.apply { visibility = View.GONE }
     undoButton = undoBtn
     bar.addView(undoBtn, LinearLayout.LayoutParams(dp(58), dp(40)).apply { marginEnd = dp(6) })
 
-    val pasteBtn = makeBarButton(
-      label = "Paste",
-      bg = surfaceColor,
-      fg = textColor,
-    ) {
-      val text = validLastText()
-      if (text != null) {
-        performHaptic(HapticKind.ACTION)
-        currentInputConnection?.commitText(text, 1)
-        lastInsertedText = text
-        lastInsertedSessionId = inputSessionId
-        refreshControls()
-      }
-    }.apply { visibility = View.GONE }
+    val pasteBtn =
+      makeBarButton(
+        label = "Paste",
+        bg = surfaceColor,
+        fg = textColor,
+      ) {
+        val text = validLastText()
+        if (text != null) {
+          performHaptic(HapticKind.ACTION)
+          currentInputConnection?.commitText(text, 1)
+          lastInsertedText = text
+          lastInsertedSessionId = inputSessionId
+          refreshControls()
+        }
+      }.apply { visibility = View.GONE }
     pasteButton = pasteBtn
     bar.addView(pasteBtn, LinearLayout.LayoutParams(dp(60), dp(40)).apply { marginEnd = dp(6) })
 
-    val pins = makeBarButton("📌", surfaceColor, textColor) {
-      if (pinList?.visibility == View.VISIBLE) closePins() else showPins(surfaceColor, textColor)
-    }
+    val pins =
+      makeBarButton("📌", surfaceColor, textColor) {
+        if (pinList?.visibility == View.VISIBLE) closePins() else showPins(surfaceColor, textColor)
+      }
     pinsButton = pins
     bar.addView(pins, LinearLayout.LayoutParams(dp(42), dp(40)).apply { marginEnd = dp(6) })
 
-    val globeBtn = makeBarButton(
-      label = "🌐",
-      bg = surfaceColor,
-      fg = textColor,
-    ) {
-      performHaptic(HapticKind.ACTION)
-      switchKeyboard()
-    }
+    val globeBtn =
+      makeBarButton(
+        label = "🌐",
+        bg = surfaceColor,
+        fg = textColor,
+      ) {
+        performHaptic(HapticKind.ACTION)
+        switchKeyboard()
+      }
     bar.addView(globeBtn, LinearLayout.LayoutParams(dp(44), dp(40)))
     root.addView(bar)
 
-    val status = TextView(this).apply {
-      setTextColor(mutedColor)
-      textSize = 12f
-      gravity = Gravity.CENTER
-      visibility = View.GONE
-      layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT,
-      ).apply { bottomMargin = dp(6) }
-    }
+    val status =
+      TextView(this).apply {
+        setTextColor(mutedColor)
+        textSize = 12f
+        gravity = Gravity.CENTER
+        visibility = View.GONE
+        layoutParams =
+          LinearLayout
+            .LayoutParams(
+              LinearLayout.LayoutParams.MATCH_PARENT,
+              LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(6) }
+      }
     statusLabel = status
     root.addView(status)
 
-    val rowsContainer = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT,
-      )
-    }
+    val rowsContainer =
+      LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          )
+      }
     keyRowsContainer = rowsContainer
     root.addView(rowsContainer)
-    val list = ScrollView(this).apply {
-      visibility = View.GONE
-      isSaveEnabled = false
-    }
+    val list =
+      ScrollView(this).apply {
+        visibility = View.GONE
+        isSaveEnabled = false
+      }
     pinList = list
     root.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(200)))
 
@@ -271,7 +308,9 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     return when (editor.inputType and InputType.TYPE_MASK_VARIATION) {
       InputType.TYPE_TEXT_VARIATION_PASSWORD,
       InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-      InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD -> false
+      InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+      -> false
+
       else -> true
     }
   }
@@ -287,24 +326,30 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     keyRowsContainer?.visibility = View.VISIBLE
   }
 
-  private fun showPins(bg: Int, fg: Int) {
+  private fun showPins(
+    bg: Int,
+    fg: Int,
+  ) {
     val grant = availablePins() ?: return
     val session = inputSessionId
     val list = pinList ?: return
     val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     grant.groups.forEach { group ->
-      rows.addView(TextView(this).apply {
-        text = group.name
-        setTextColor(fg)
-        setPadding(dp(8), dp(6), dp(8), dp(6))
-      })
+      rows.addView(
+        TextView(this).apply {
+          text = group.name
+          setTextColor(fg)
+          setPadding(dp(8), dp(6), dp(8), dp(6))
+        },
+      )
       group.pins.forEach { pin ->
-        val row = makeBarButton(pin, bg, fg) {
-          if (session == inputSessionId && availablePins() === grant && isInputViewShown) {
-            currentInputConnection?.commitText(pin, 1)
+        val row =
+          makeBarButton(pin, bg, fg) {
+            if (session == inputSessionId && availablePins() === grant && isInputViewShown) {
+              currentInputConnection?.commitText(pin, 1)
+            }
+            closePins()
           }
-          closePins()
-        }
         row.gravity = Gravity.START or Gravity.CENTER_VERTICAL
         row.maxLines = 2
         row.ellipsize = TextUtils.TruncateAt.END
@@ -349,11 +394,12 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
 
     val symbols = page == Page.SYMBOLS
     val qwertz = !symbols && KeyboardDictationSession.getLayout(this) == "qwertz"
-    val first = when {
-      symbols -> "1234567890"
-      qwertz -> "qwertzuiop"
-      else -> "qwertyuiop"
-    }
+    val first =
+      when {
+        symbols -> "1234567890"
+        qwertz -> "qwertzuiop"
+        else -> "qwertyuiop"
+      }
     container.addView(buildCharacterRow(first, keyBg, fg))
     val second = buildCharacterRow(if (symbols) "-_/:;()@&+" else "asdfghjkl", keyBg, fg)
     if (qwertz) second.addKey(makeAccentButton(Accent.ACUTE, keyBg, fg))
@@ -370,11 +416,12 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
         1.4f,
       )
     }
-    val thirdKeys = when {
-      symbols -> "#%=?!*'~,"
-      qwertz -> "yxcvbnm"
-      else -> "zxcvbnm"
-    }
+    val thirdKeys =
+      when {
+        symbols -> "#%=?!*'~,"
+        qwertz -> "yxcvbnm"
+        else -> "zxcvbnm"
+      }
     for (ch in thirdKeys) third.addKey(characterButton(ch.toString(), keyBg, fg))
     if (qwertz) third.addKey(makeAccentButton(Accent.CARON, keyBg, fg))
     third.addKey(makeDeleteButton(actionBg, fg), 1.4f)
@@ -399,27 +446,41 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     container.addView(bottom)
   }
 
-  private fun keyRow(last: Boolean = false) = LinearLayout(this).apply {
-    orientation = LinearLayout.HORIZONTAL
-    layoutDirection = View.LAYOUT_DIRECTION_LTR
-    layoutParams = LinearLayout.LayoutParams(
-      LinearLayout.LayoutParams.MATCH_PARENT,
-      dp(42),
-    ).apply { if (!last) bottomMargin = dp(5) }
-  }
+  private fun keyRow(last: Boolean = false) =
+    LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      layoutDirection = View.LAYOUT_DIRECTION_LTR
+      layoutParams =
+        LinearLayout
+          .LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(42),
+          ).apply { if (!last) bottomMargin = dp(5) }
+    }
 
-  private fun LinearLayout.addKey(button: Button, weight: Float = 1f) {
+  private fun LinearLayout.addKey(
+    button: Button,
+    weight: Float = 1f,
+  ) {
     val params = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
     if (childCount > 0) params.marginStart = dp(3)
     addView(button, params)
   }
 
-  private fun buildCharacterRow(keys: String, bg: Int, fg: Int): LinearLayout =
+  private fun buildCharacterRow(
+    keys: String,
+    bg: Int,
+    fg: Int,
+  ): LinearLayout =
     keyRow().apply {
       for (ch in keys) addKey(characterButton(ch.toString(), bg, fg))
     }
 
-  private fun characterButton(key: String, bg: Int, fg: Int): Button {
+  private fun characterButton(
+    key: String,
+    bg: Int,
+    fg: Int,
+  ): Button {
     val display = if (page == Page.SHIFTED) key.uppercase(Locale.ROOT) else key
     return makeKeyButton(display, bg, fg) {
       performHaptic(HapticKind.KEY)
@@ -432,19 +493,30 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     }
   }
 
-  private fun enterButton(bg: Int, fg: Int) = makeKeyButton("↵", bg, fg) {
+  private fun enterButton(
+    bg: Int,
+    fg: Int,
+  ) = makeKeyButton("↵", bg, fg) {
     performHaptic(HapticKind.ACTION)
     clearUndoState()
     if (!sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
   }
 
   // Hex CzechTyping suffix rules. NFC preserves case and makes deletion one character.
-  private enum class Accent(val label: String, val bases: String, val mark: Char) {
+  private enum class Accent(
+    val label: String,
+    val bases: String,
+    val mark: Char,
+  ) {
     ACUTE("´", "aceilnorsuyz", '\u0301'),
     CARON("ˇ", "cdelnrstz", '\u030C'),
-    RING("˚", "au", '\u030A');
+    RING("˚", "au", '\u030A'),
+    ;
 
-    fun replacement(letter: Char, slovak: Boolean): String? {
+    fun replacement(
+      letter: Char,
+      slovak: Boolean,
+    ): String? {
       if (letter !in 'a'..'z' && letter !in 'A'..'Z') return null
       val base = letter.lowercaseChar()
       val accent = if (this == CARON && base == 'u' && !slovak) RING else this
@@ -453,7 +525,11 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     }
   }
 
-  private fun makeAccentButton(accent: Accent, bg: Int, fg: Int): Button =
+  private fun makeAccentButton(
+    accent: Accent,
+    bg: Int,
+    fg: Int,
+  ): Button =
     makeKeyButton(accent.label, bg, fg) { typeAccent(accent) }.apply {
       if (accent == Accent.CARON) {
         setOnLongClickListener {
@@ -468,11 +544,14 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     performHaptic(HapticKind.KEY)
     clearUndoState()
     // Read only at the tap: cursor movement or a selection invalidates the last typed key.
-    val replacement = if (field == FieldKind.TEXT && isPlainTextEditor() && ic.getSelectedText(0).isNullOrEmpty()) {
-      ic.getTextBeforeCursor(1, 0)?.singleOrNull()?.let { letter ->
-        accent.replacement(letter, slovak = Locale.getDefault().language == "sk")
+    val replacement =
+      if (field == FieldKind.TEXT && isPlainTextEditor() && ic.getSelectedText(0).isNullOrEmpty()) {
+        ic.getTextBeforeCursor(1, 0)?.singleOrNull()?.let { letter ->
+          accent.replacement(letter, slovak = Locale.getDefault().language == "sk")
+        }
+      } else {
+        null
       }
-    } else null
     if (replacement == null) {
       ic.commitText(accent.label, 1)
       return
@@ -491,9 +570,11 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       "recording" -> {
         KeyboardDictationSession.stopCurrentCapture()
       }
+
       "transcribing" -> {
         // Wait for transcription to finish.
       }
+
       else -> {
         if (!KeyboardDictationSession.hasRecordPermission(this) ||
           !KeyboardDictationSession.isHostAttached()
@@ -540,12 +621,19 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     imm?.showInputMethodPicker()
   }
 
-  override fun onPhaseChanged(phase: String, jobId: String?) {
+  override fun onPhaseChanged(
+    phase: String,
+    jobId: String?,
+  ) {
     currentPhase = phase
     refreshControls()
   }
 
-  override fun onOutcomeDelivered(jobId: String, outcome: String, text: String?) {
+  override fun onOutcomeDelivered(
+    jobId: String,
+    outcome: String,
+    text: String?,
+  ) {
     currentPhase = "ready"
     val canAutoInsert = activeJobInputSessionId == inputSessionId
     activeJobInputSessionId = null
@@ -567,7 +655,11 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
           }
         }
       }
-      "silent" -> showTransientStatus("No speech detected")
+
+      "silent" -> {
+        showTransientStatus("No speech detected")
+      }
+
       "failed" -> {
         performHaptic(HapticKind.ERROR)
         showTransientStatus("Transcription failed")
@@ -596,9 +688,10 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
         showTransientStatus(getString(R.string.keyboard_timer_setup))
         return
       }
-      val open = Intent(Intent.ACTION_VIEW, Uri.parse(link))
-        .setPackage(packageName)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      val open =
+        Intent(Intent.ACTION_VIEW, Uri.parse(link))
+          .setPackage(packageName)
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       try {
         startActivity(open)
       } catch (_: android.content.ActivityNotFoundException) {
@@ -650,6 +743,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
         statusLabel?.text = "Listening…"
         statusLabel?.visibility = View.VISIBLE
       }
+
       "transcribing" -> {
         dictateButton?.text = "Transcribing…"
         stylePill(dictateButton, Color.parseColor("#52525B"), Color.WHITE)
@@ -657,6 +751,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
         statusLabel?.text = "Transcribing…"
         statusLabel?.visibility = View.VISIBLE
       }
+
       else -> {
         dictateButton?.text = if (offerConnection) "Open stella" else "Dictate"
         stylePill(dictateButton, readyBg, readyFg)
@@ -668,11 +763,12 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
         lastInsertedSessionId == inputSessionId &&
         currentPhase == "ready"
     undoButton?.visibility = if (canUndo) View.VISIBLE else View.GONE
-    pasteButton?.visibility = if (!canUndo && validLastText() != null && currentPhase == "ready") {
-      View.VISIBLE
-    } else {
-      View.GONE
-    }
+    pasteButton?.visibility =
+      if (!canUndo && validLastText() != null && currentPhase == "ready") {
+        View.VISIBLE
+      } else {
+        View.GONE
+      }
   }
 
   private fun clearUndoState() {
@@ -711,12 +807,16 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     ic.deleteSurroundingText(deleteCount, 0)
   }
 
-  private fun makeSpacebarButton(bg: Int, fg: Int): Button {
-    val button = makeKeyButton("space", bg, fg) {
-      performHaptic(HapticKind.KEY)
-      clearUndoState()
-      currentInputConnection?.commitText(" ", 1)
-    }
+  private fun makeSpacebarButton(
+    bg: Int,
+    fg: Int,
+  ): Button {
+    val button =
+      makeKeyButton("space", bg, fg) {
+        performHaptic(HapticKind.KEY)
+        clearUndoState()
+        currentInputConnection?.commitText(" ", 1)
+      }
     val dragThreshold = dp(14).toFloat()
     val stepWidth = dp(12).toFloat().coerceAtLeast(1f)
     var downX = 0f
@@ -731,6 +831,7 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
           v.isPressed = true
           true
         }
+
         MotionEvent.ACTION_MOVE -> {
           val dxFromDown = event.x - downX
           if (!dragging && abs(dxFromDown) >= dragThreshold) {
@@ -750,29 +851,38 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
           }
           true
         }
+
         MotionEvent.ACTION_UP -> {
           v.isPressed = false
           if (!dragging) v.performClick()
           dragging = false
           true
         }
+
         MotionEvent.ACTION_CANCEL -> {
           v.isPressed = false
           dragging = false
           true
         }
-        else -> false
+
+        else -> {
+          false
+        }
       }
     }
     return button
   }
 
-  private fun makeDeleteButton(bg: Int, fg: Int): Button {
-    val button = makeKeyButton("⌫", bg, fg) {
-      performHaptic(HapticKind.KEY)
-      clearUndoState()
-      sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-    }
+  private fun makeDeleteButton(
+    bg: Int,
+    fg: Int,
+  ): Button {
+    val button =
+      makeKeyButton("⌫", bg, fg) {
+        performHaptic(HapticKind.KEY)
+        clearUndoState()
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+      }
     // A whole address is a single whitespace-delimited word.
     if (field != FieldKind.TEXT || !isPlainTextEditor()) return button
     val swipeWordThreshold = dp(28).toFloat()
@@ -784,7 +894,11 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
           v.isPressed = true
           true
         }
-        MotionEvent.ACTION_MOVE -> true
+
+        MotionEvent.ACTION_MOVE -> {
+          true
+        }
+
         MotionEvent.ACTION_UP -> {
           v.isPressed = false
           if (downX - event.x >= swipeWordThreshold) {
@@ -796,11 +910,15 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
           }
           true
         }
+
         MotionEvent.ACTION_CANCEL -> {
           v.isPressed = false
           true
         }
-        else -> false
+
+        else -> {
+          false
+        }
       }
     }
     return button
@@ -810,35 +928,48 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     // True non-haptic mode: never touch Vibrator when haptics are off.
     val strength = KeyboardDictationSession.getHaptics(this)
     if (strength == "off") return
-    val (durationMs, amplitude) = when (strength) {
-      "light" -> when (kind) {
-        HapticKind.KEY -> 6L to 36
-        HapticKind.ACTION -> 10L to 60
-        HapticKind.SUCCESS -> 14L to 72
-        HapticKind.ERROR -> 22L to 96
+    val (durationMs, amplitude) =
+      when (strength) {
+        "light" -> {
+          when (kind) {
+            HapticKind.KEY -> 6L to 36
+            HapticKind.ACTION -> 10L to 60
+            HapticKind.SUCCESS -> 14L to 72
+            HapticKind.ERROR -> 22L to 96
+          }
+        }
+
+        "medium" -> {
+          when (kind) {
+            HapticKind.KEY -> 10L to 80
+            HapticKind.ACTION -> 14L to 120
+            HapticKind.SUCCESS -> 18L to 140
+            HapticKind.ERROR -> 28L to 170
+          }
+        }
+
+        "strong" -> {
+          when (kind) {
+            HapticKind.KEY -> 14L to 140
+            HapticKind.ACTION -> 20L to 200
+            HapticKind.SUCCESS -> 24L to 220
+            HapticKind.ERROR -> 36L to 255
+          }
+        }
+
+        else -> {
+          return
+        }
       }
-      "medium" -> when (kind) {
-        HapticKind.KEY -> 10L to 80
-        HapticKind.ACTION -> 14L to 120
-        HapticKind.SUCCESS -> 18L to 140
-        HapticKind.ERROR -> 28L to 170
-      }
-      "strong" -> when (kind) {
-        HapticKind.KEY -> 14L to 140
-        HapticKind.ACTION -> 20L to 200
-        HapticKind.SUCCESS -> 24L to 220
-        HapticKind.ERROR -> 36L to 255
-      }
-      else -> return
-    }
     try {
-      val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val manager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-        manager?.defaultVibrator
-      } else {
-        @Suppress("DEPRECATION")
-        getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-      } ?: return
+      val vibrator =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          val manager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+          manager?.defaultVibrator
+        } else {
+          @Suppress("DEPRECATION")
+          getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        } ?: return
       if (!vibrator.hasVibrator()) return
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
@@ -861,7 +992,12 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     statusLabel?.visibility = View.VISIBLE
   }
 
-  private fun makeBarButton(label: String, bg: Int, fg: Int, onClick: () -> Unit): Button =
+  private fun makeBarButton(
+    label: String,
+    bg: Int,
+    fg: Int,
+    onClick: () -> Unit,
+  ): Button =
     Button(this).apply {
       text = label
       isAllCaps = false
@@ -876,7 +1012,12 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       setOnClickListener { onClick() }
     }
 
-  private fun makeKeyButton(label: String, bg: Int, fg: Int, onClick: () -> Unit): Button =
+  private fun makeKeyButton(
+    label: String,
+    bg: Int,
+    fg: Int,
+    onClick: () -> Unit,
+  ): Button =
     Button(this).apply {
       text = label
       isAllCaps = false
@@ -891,11 +1032,15 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       setOnClickListener { if (isAttachedToWindow) onClick() }
     }
 
-  private fun keyBackground(bg: Int, radius: Int): StateListDrawable {
-    fun fill(color: Int) = GradientDrawable().apply {
-      setColor(color)
-      cornerRadius = dp(radius).toFloat()
-    }
+  private fun keyBackground(
+    bg: Int,
+    radius: Int,
+  ): StateListDrawable {
+    fun fill(color: Int) =
+      GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+      }
     val pressed = if (Color.luminance(bg) < 0.5f) "#626269" else "#B9BEC6"
     return StateListDrawable().apply {
       addState(intArrayOf(android.R.attr.state_pressed), fill(Color.parseColor(pressed)))
@@ -903,7 +1048,11 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
     }
   }
 
-  private fun stylePill(button: Button?, bg: Int, fg: Int) {
+  private fun stylePill(
+    button: Button?,
+    bg: Int,
+    fg: Int,
+  ) {
     button ?: return
     button.background = keyBackground(bg, 10)
     button.setTextColor(fg)
