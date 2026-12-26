@@ -93,7 +93,7 @@ export function PublicToolsIndexShell({
           </div>
           <div className="mt-6 max-w-3xl">{search}</div>
           <div className="mt-5">
-            <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+            <p className="text-muted-foreground text-xs font-medium">
               <PendingText id="publicTools.discovery.tasksTitle" />
             </p>
             <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">

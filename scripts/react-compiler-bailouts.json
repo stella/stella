@@ -223,10 +223,6 @@
     "memos": 0,
     "reasons": ["Cannot access refs during render"]
   },
-  "packages/ui/src/components/hex-color-picker.tsx::InteractiveArea": {
-    "memos": 0,
-    "reasons": ["Cannot access refs during render"]
-  },
   "packages/ui/src/components/table-chart.tsx::PiePlot": {
     "memos": 0,
     "reasons": ["Support non-trivial for..of inits"]

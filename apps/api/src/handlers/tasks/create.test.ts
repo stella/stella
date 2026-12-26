@@ -6,6 +6,7 @@ import { member } from "@/api/db/auth-schema";
 import {
   entities,
   entityVersions,
+  owedWork,
   taskAssignees,
   workObligations,
   workspaceMembers,
@@ -24,6 +25,7 @@ import {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import {
@@ -259,6 +261,7 @@ describe("createTaskHandler validation", () => {
   test("stores an unnamed task and assigns its workspace-member creator", async () => {
     const assigneeRows: Record<string, unknown>[] = [];
     const storedNames: unknown[] = [];
+    const owed: unknown[] = [];
     const { safeDb } = createScopedDbMock({
       execute: async () => [{ id: workspaceId }],
       $count: async () => 0,
@@ -282,6 +285,9 @@ describe("createTaskHandler validation", () => {
           if (table === entities && !Array.isArray(values)) {
             storedNames.push(values["name"]);
           }
+          if (table === owedWork) {
+            owed.push(...[values].flat());
+          }
           return table === entityVersions
             ? entityVersionInsertResult(values)
             : {
@@ -299,7 +305,6 @@ describe("createTaskHandler validation", () => {
         set: () => ({ where: async () => [] }),
       }),
     });
-    const filed: unknown[] = [];
 
     const result = await Result.gen(() =>
       createTaskEntityHandler({
@@ -312,9 +317,6 @@ describe("createTaskHandler validation", () => {
           { name: "" },
         ),
         features: TASK_FEATURES_DISABLED,
-        fileNotifications: (rows) => {
-          filed.push(...rows);
-        },
       }),
     );
 
@@ -324,24 +326,19 @@ describe("createTaskHandler validation", () => {
       expect.objectContaining({ userId, role: "assignee" }),
     ]);
     // Assigning yourself is not news.
-    expect(filed).toEqual([]);
+    expect(owed).toEqual([]);
   });
 
-  test("tells a colleague assigned at creation who assigned them", async () => {
+  test("owes a colleague assigned at creation the news", async () => {
     const colleagueId = toSafeId<"user">("user_colleague");
+    const owed: unknown[] = [];
     const { safeDb } = createScopedDbMock({
       execute: async () => [{ id: workspaceId }],
       $count: async () => 0,
       select: () => ({
         from: (table: unknown) =>
           table === workspaces
-            ? createSelectQueryMock([
-                {
-                  organizationId: "org_test123",
-                  actorName: "Ada Lovelace",
-                  writeId: "7",
-                },
-              ]).from()
+            ? createSelectQueryMock([{ organizationId: "org_test123" }]).from()
             : createSelectQueryMock(
                 table === workspaceMembers || table === member
                   ? [{ userId }, { userId: colleagueId }]
@@ -351,8 +348,11 @@ describe("createTaskHandler validation", () => {
       insert: (table: unknown) => ({
         values: (
           values: Record<string, unknown> | Record<string, unknown>[],
-        ) =>
-          table === entityVersions
+        ) => {
+          if (table === owedWork) {
+            owed.push(...[values].flat());
+          }
+          return table === entityVersions
             ? entityVersionInsertResult(values)
             : {
                 onConflictDoUpdate: () => ({
@@ -361,44 +361,45 @@ describe("createTaskHandler validation", () => {
                       (value) => ({ ...value, id: assignmentId }),
                     ),
                 }),
-              },
+              };
+        },
         select: () => ({ onConflictDoUpdate: async () => [] }),
       }),
       update: () => ({
         set: () => ({ where: async () => [] }),
       }),
     });
-    const filed: unknown[] = [];
 
-    const result = await Result.gen(() =>
-      createTaskEntityHandler({
-        safeDb,
-        workspaceId,
-        userId,
-        recordAuditEvent: async () => {},
-        body: { name: "Draft the reply", assigneeIds: [colleagueId, userId] },
-        features: TASK_FEATURES_DISABLED,
-        fileNotifications: (rows) => {
-          filed.push(...rows);
-        },
-      }),
+    const result = await withLostCommitEffects(
+      async () =>
+        await Result.gen(() =>
+          createTaskEntityHandler({
+            safeDb,
+            workspaceId,
+            userId,
+            recordAuditEvent: async () => {},
+            body: {
+              name: "Draft the reply",
+              assigneeIds: [colleagueId, userId],
+            },
+            features: TASK_FEATURES_DISABLED,
+          }),
+        ),
     );
 
     if (!Result.isOk(result)) {
       expect.unreachable("the task was not created");
     }
-    const { entityId } = result.value;
-    expect(filed).toEqual([
-      {
+    expect(owed).toEqual([
+      expect.objectContaining({
         kind: "task_assigned",
-        metadata: { actorName: "Ada Lovelace" },
-        entityType: "task",
-        entityId,
-        workspaceId,
         organizationId: "org_test123",
-        userId: colleagueId,
-        idempotencyKey: `task_assigned:${entityId}:${colleagueId}:${assignmentId}:7`,
-      },
+        payload: expect.objectContaining({
+          actorUserId: userId,
+          workspaceId,
+          assignmentIds: [assignmentId],
+        }),
+      }),
     ]);
   });
 

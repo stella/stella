@@ -20,6 +20,7 @@ import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { FolioScrollEventDetail } from "@/lib/folio-scroll-event";
 
 import type { OriginalDocxHostProps } from "./original-docx-host";
@@ -1038,9 +1039,9 @@ test("a rejected review restores the claim and attention queue and surfaces the 
   ).toBeNull();
   expect(runText(claimButton(2))).not.toContain("reviewed");
   expect(
-    screen
-      .getByRole("button", { name: messages.avt.confirm.verdict })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      screen.getByRole("button", { name: messages.avt.confirm.verdict }),
+    ),
   ).toBe(false);
 });
 
@@ -2195,9 +2196,7 @@ test("an addition that failed midway finishes as first submitted, its fields hel
   expect(currentVersionId).not.toBe(versionId);
   await waitFor(() =>
     expect(
-      within(sheet)
-        .getByLabelText(messages.common.fact)
-        .hasAttribute("disabled"),
+      isDisabledControl(within(sheet).getByLabelText(messages.common.fact)),
     ).toBe(true),
   );
   // Leaving for another claim and coming back keeps the started fact.
@@ -2351,9 +2350,7 @@ test("an addition whose create answer was lost replays that create on retry, eve
   // The panel that sent the create goes away before the retry.
   await waitFor(() =>
     expect(
-      within(sheet)
-        .getByLabelText(messages.common.fact)
-        .hasAttribute("disabled"),
+      isDisabledControl(within(sheet).getByLabelText(messages.common.fact)),
     ).toBe(true),
   );
   fireEvent.click(
@@ -2641,7 +2638,7 @@ test("re-check all sends each out-of-date claim with its own key, shows progress
     ),
   );
   expect(ownRecheck().getAttribute("aria-disabled")).toBeNull();
-  expect(ownRecheck().hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(ownRecheck())).toBe(false);
 
   answers.push(
     Response.json({
@@ -2830,8 +2827,7 @@ test("a claim's re-check buttons share one pending re-check", async () => {
     expect(
       buttons().every(
         (button) =>
-          button.hasAttribute("disabled") ||
-          button.getAttribute("aria-disabled") === "true" ||
+          isDisabledControl(button) ||
           button.getAttribute("aria-busy") === "true",
       ),
     ).toBe(true),

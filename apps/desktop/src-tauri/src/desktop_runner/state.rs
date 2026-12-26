@@ -11,6 +11,9 @@ pub(crate) enum RunnerState {
   Connecting {
     attempt: u32,
   },
+  /// The API took the socket; the runner says hello, waits for `welcome` and
+  /// resends what the API has not stored.
+  Resuming,
   Connected,
   Retrying {
     attempt: u32,

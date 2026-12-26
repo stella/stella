@@ -22,7 +22,7 @@ const MATTER = {
   id: "0198c5e2-7c1f-7a6e-9a3b-2f4d5e6f7a8b",
   name: "Spor o nájem skladu",
   reference: "SNS-2026-014",
-  color: "--option-emerald",
+  color: "--option-teal",
 };
 
 type Variant = {

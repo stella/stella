@@ -1558,6 +1558,7 @@ type AuxiliaryRowIdentityOptions = Extract<
       | "contact"
       | "organizationSettings"
       | "sharepointConnection"
+      | "mcpConnector"
       | "correspondence"
       | "desktopMembership"
       | "memory"
@@ -1633,6 +1634,13 @@ const auxiliaryRowResource = (
         "organization_id",
         options.id,
       );
+    case "mcpConnector":
+      return byIdWithin(
+        "mcp_connectors",
+        options.id.id,
+        "organization_id",
+        options.id.organizationId,
+      );
     case "sharepointConnection":
       return byIdWithin(
         "sharepoint_connections",
@@ -1705,6 +1713,7 @@ const rowResource = (options: RowIdentityOptions): RowResource => {
     case "contact":
     case "organizationSettings":
     case "sharepointConnection":
+    case "mcpConnector":
     case "correspondence":
     case "desktopMembership":
     case "memory":

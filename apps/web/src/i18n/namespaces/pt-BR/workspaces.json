@@ -252,6 +252,7 @@
     "showVersionList": "Mostrar histórico de versões",
     "uploadDate": "Data de upload",
     "uploadNewVersion": "Carregar nova versão",
+    "uploadedAs": "Enviado como {name}",
     "uploadedBy": "Enviado por",
     "versionHistory": "Histórico de versões",
     "viewVersionHistory": "Mostrar detalhes e histórico",
@@ -343,7 +344,6 @@
         "assignedOnly": "Somente as pessoas atribuídas a este caso podem abri-lo."
       },
       "description": "Todas as pessoas que podem abrir este caso poderão ler os arquivos aqui, mesmo as que não têm permissão para abri-los no SharePoint.",
-      "more": "e {count, plural, one {mais # pessoa} many {mais # pessoas} other {mais # pessoas}}",
       "readers": "Além de você:",
       "title": "Quem poderá ler estes arquivos?"
     },
@@ -562,6 +562,7 @@
     "hardDeadlineOverdue": "Prazo final vencido",
     "linkEntity": "Vincular item",
     "linkedEntities": "Itens vinculados",
+    "markDone": "Marcar como concluída",
     "myTasksTitle": "Minhas tarefas",
     "myWorkTitle": "Meu trabalho",
     "newDeadline": "Novo prazo",
@@ -688,7 +689,9 @@
       "operation": "Operação",
       "rootFolder": "(Pasta raiz)",
       "sourceChanged": "O item foi alterado durante a movimentação. Tente novamente.",
+      "sourceFolderHoldsListItems": "Esta pasta contém itens que pertencem a uma lista. Retire-os da pasta e mova-a novamente.",
       "sourceInUse": "O item está em uso. Conclua o processamento, a edição, a colaboração ou a assinatura e tente novamente.",
+      "sourceListItem": "Este item pertence a uma lista e não pode ser copiado nem movido. Crie-o na lista em que você precisa dele.",
       "sourceReferenced": "Este item está vinculado a registros de tempo ou despesas e não pode ser movido.",
       "sourceVersionLimit": "Este item tem versões ou valores de campos demais e não pode ser movido.",
       "targetFolder": "Pasta de destino (opcional)",
@@ -1100,6 +1103,7 @@
         "title": "O que você quer acompanhar?"
       }
     },
+    "matterActions": "Ações do caso",
     "matterInfo": "Informações do caso",
     "mattersCount": "{count, plural, one {# caso} many {# casos} other {# casos}}",
     "members": {
@@ -1176,9 +1180,7 @@
           "team": "Equipe"
         },
         "list": {
-          "actor": "Ator",
-          "dateTime": "Data e hora",
-          "provenance": "Origem"
+          "actor": "Ator"
         },
         "loading": "Carregando…",
         "provenance": {
@@ -1232,13 +1234,12 @@
       "askAboutMatter": "Perguntar sobre o caso",
       "matterDetails": "Detalhes do caso",
       "membersCount": "{count, plural, one {# membro} many {# membros} other {# membros}}",
-      "nextDeadline": "Próximo prazo",
+      "noRecentDocuments": "Nenhum documento mudou recentemente",
       "noUpcomingTasks": "Nenhuma tarefa prevista",
-      "openTasks": "Agenda aberta",
       "recentActivity": "Atividade recente",
+      "runningWorkflows": "{count, plural, one {# fluxo de trabalho em andamento} many {# fluxos de trabalho em andamento} other {# fluxos de trabalho em andamento}}",
       "timeAndTeam": "Tempo e equipe",
       "timeThisWeek": "Tempo esta semana",
-      "totalDocuments": "Total de documentos",
       "totalItems": "Itens",
       "totalThisWeek": "Total esta semana",
       "upcomingTasks": "Próxima agenda"

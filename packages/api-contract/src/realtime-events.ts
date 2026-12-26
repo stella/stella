@@ -14,7 +14,6 @@ export const REALTIME_EVENT_TYPE = {
   CHAT_QUEUE_CHANGED: "chat-queue.changed",
   CHAT_RUNS_CHANGED: "chat-runs.changed",
   CHAT_THREADS_CHANGED: "chat-threads.changed",
-  CORRESPONDENCE_CHANGED: "correspondence.changed",
   DESKTOP_EDIT_SESSION_CLOSED: "__desktop_edit_session_closed__",
   FLOW_RUN_UPDATE: "flow-run-update",
   NEW_NOTIFICATION: "new-notification",
@@ -134,7 +133,6 @@ const flowRunUpdateEventSchema = v.object({
 });
 
 const workspaceRealtimeEventSchema = v.variant("type", [
-  v.object({ type: v.literal(REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED) }),
   resourceUpdatedEventSchema,
   resourceDeletedEventSchema,
   resourcesChangedEventSchema,

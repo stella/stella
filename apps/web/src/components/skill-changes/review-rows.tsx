@@ -15,6 +15,7 @@ import { ReviewDiffText } from "@stll/ui/review-diff-text";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { useShowMoreLabel } from "@/components/capped-items";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { SkillFileChangeBadge } from "@/components/skill-publishing/skill-change-row";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -254,9 +255,8 @@ type FoldProps = {
 /** Unchanged lines, brought back from the end next to what is on screen. */
 const Fold = ({ item: { foldId, hidden, reveals }, onReveal }: FoldProps) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const showMore = useShowMoreLabel();
   const step = Math.min(hidden, REVEALED_LINES);
-  const count = format.number(step);
   if (hidden <= REVEALED_LINES || !(reveals.top || reveals.bottom)) {
     return (
       <FoldFrame>
@@ -265,7 +265,7 @@ const Fold = ({ item: { foldId, hidden, reveals }, onReveal }: FoldProps) => {
           size="xs"
           variant="ghost"
         >
-          {t("common.showMoreCount", { count: format.number(hidden) })}
+          {showMore(hidden)}
         </Button>
       </FoldFrame>
     );
@@ -279,7 +279,7 @@ const Fold = ({ item: { foldId, hidden, reveals }, onReveal }: FoldProps) => {
           variant="ghost"
         >
           <ArrowDownIcon />
-          {t("common.showMoreCount", { count })}
+          {showMore(step)}
         </Button>
       )}
       {reveals.bottom && (
@@ -289,7 +289,7 @@ const Fold = ({ item: { foldId, hidden, reveals }, onReveal }: FoldProps) => {
           variant="ghost"
         >
           <ArrowUpIcon />
-          {t("common.showMoreCount", { count })}
+          {showMore(step)}
         </Button>
       )}
       <span className="text-muted-foreground text-xs">

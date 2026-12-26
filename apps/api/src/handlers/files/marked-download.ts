@@ -33,20 +33,21 @@ import { displayedPdfFileId } from "@/api/lib/files/read-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { readAllVisibleMatterDocumentMarks } from "@/api/lib/legal-search/reader-annotations/matter-document-list";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { openS3ObjectStreamWithSignal } from "@/api/lib/s3";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
-import { withTimeout } from "@/api/lib/with-timeout";
 
-const MARKED_DOWNLOAD_READ_TIMEOUT_MS = 60 * 1000;
 const MARKED_DOWNLOAD_FAILURE = failureSink({
   event: "files.marked_download.failed",
   expected: [],
 });
 
 type MarkedDownloadOptions = {
+  /** The time for making the marked copy; the stored file streams on after it. */
+  budget: RequestBudget;
   fieldId: SafeId<"field">;
   mode: MarkedPdfExportMode;
   organizationId: SafeId<"organization">;
@@ -59,6 +60,7 @@ type MarkedDownloadOptions = {
 };
 
 export const readMarkedDownload = async function* ({
+  budget,
   fieldId,
   mode,
   organizationId,
@@ -130,19 +132,12 @@ export const readMarkedDownload = async function* ({
           const stored = yield* Result.await(
             Result.tryPromise(
               async () =>
-                await withTimeout(
-                  async (signal) =>
-                    await readStoredFile({
-                      key,
-                      mimeType: content.mimeType,
-                      maxBytes: FILE_SIZE_LIMIT_BYTES.document,
-                      signal: AbortSignal.any([signal, requestSignal]),
-                    }),
-                  {
-                    label: "Marked download storage read",
-                    timeoutMs: MARKED_DOWNLOAD_READ_TIMEOUT_MS,
-                  },
-                ),
+                await readStoredFile({
+                  key,
+                  mimeType: content.mimeType,
+                  maxBytes: FILE_SIZE_LIMIT_BYTES.document,
+                  signal: budget.signal,
+                }),
             ),
           );
           const copy = yield* Result.await(
@@ -161,6 +156,9 @@ export const readMarkedDownload = async function* ({
     )
   ).andThen((result) => result);
   if (marked.isErr()) {
+    // A copy that ran out of time is refused: the file without its marks
+    // would look like the copy the person asked for.
+    yield* budget.remaining();
     observeFailure(marked.error, {
       sink: MARKED_DOWNLOAD_FAILURE,
       ctx: { mode },
@@ -184,26 +182,34 @@ export const readMarkedDownload = async function* ({
   // Recorded once the copy exists, as the other download paths do: a failed
   // read must not leave a download in the trail that never happened, and a
   // version withdrawn while the copy was made is not found.
+  // The stored file streams on past the budget, so its delivery is recorded
+  // whatever the time; a marked copy that came too late is not delivered.
+  if (copy !== null) {
+    yield* budget.remaining();
+  }
   const delivery = yield* Result.await(
-    Result.tryPromise(
+    budget.finish(
       async () =>
-        await recordLiveVersionDelivery({
-          scopedDb,
-          fieldId,
-          workspaceId,
-          record: async (tx) =>
-            await recordAuditEvent(tx, {
-              action: AUDIT_ACTION.DOWNLOAD,
-              resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-              resourceId: row.entityId,
-              metadata: {
-                fieldId,
-                mimeType: content.mimeType,
-                annotations: copy?.annotationCount ?? 0,
-                markExport: mode,
-              },
+        await Result.tryPromise(
+          async () =>
+            await recordLiveVersionDelivery({
+              scopedDb,
+              fieldId,
+              workspaceId,
+              record: async (tx) =>
+                await recordAuditEvent(tx, {
+                  action: AUDIT_ACTION.DOWNLOAD,
+                  resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+                  resourceId: row.entityId,
+                  metadata: {
+                    fieldId,
+                    mimeType: content.mimeType,
+                    annotations: copy?.annotationCount ?? 0,
+                    markExport: mode,
+                  },
+                }),
             }),
-        }),
+        ),
     ),
   );
   if (delivery === LIVE_VERSION_DELIVERY.withdrawn) {

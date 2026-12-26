@@ -252,7 +252,7 @@ export const StatuteVersionList = ({
                   {rowLabel === null ? null : (
                     <span
                       className={cn(
-                        "text-2xs mt-0.5 block font-medium tracking-wide uppercase",
+                        "text-2xs mt-0.5 block font-medium",
                         inForce ? "text-success" : "text-muted-foreground",
                       )}
                     >

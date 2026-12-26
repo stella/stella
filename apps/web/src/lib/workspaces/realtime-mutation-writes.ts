@@ -819,6 +819,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/auto-connect/issuers/:issuerId",
     },
   ],
+  updateLawSuggestions: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/law-suggestions",
+    },
+  ],
   updateVerificationDecisionModel: [
     {
       type: "handler-route",

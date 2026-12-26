@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { ViewLayout } from "@/lib/types";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
@@ -143,7 +144,7 @@ const saveRefused = async (
   letAnswer(null);
   await waitFor(() => expect(client.isMutating()).toBe(0));
   if (dialog === "stays") {
-    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+    await waitFor(() => expect(isDisabledControl(save)).toBe(false));
   }
   client.clear();
   return { notices: toasts.mock.calls, view };

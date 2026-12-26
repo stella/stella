@@ -1,8 +1,11 @@
+import { use } from "react";
+
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
+import { ChatSurfacePresenceContext } from "@/features/chat/chat-surface-presence";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 
@@ -47,12 +50,14 @@ export const useChatThreadRuntime = ({
   key,
 }: UseChatThreadRuntimeArgs): ChatRuntime => {
   const queryClient = useQueryClient();
+  const presence = use(ChatSurfacePresenceContext);
 
   return acquireChatRuntime({
     activeOrganizationId,
     context,
     data,
     key,
+    presence,
     queryClient,
   });
 };

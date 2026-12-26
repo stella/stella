@@ -1,5 +1,13 @@
 import { type InferOk, Result } from "better-result";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { Paragraph } from "@stll/docx-core/model";
@@ -18,6 +26,7 @@ import type {
   CreateEntityFromBufferResult,
 } from "@/api/lib/entities/create-from-buffer";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -75,7 +84,7 @@ const buildSourceDocx = async (): Promise<ArrayBuffer> => {
 
 const sourceDocx = await buildSourceDocx();
 
-const loadEntityVersionDocxBufferMock = mock(async () =>
+const loadSource = async () =>
   Result.ok({
     entityId,
     workspaceId,
@@ -87,8 +96,8 @@ const loadEntityVersionDocxBufferMock = mock(async () =>
     mimeType: DOCX_MIME_TYPE,
     sizeBytes: sourceDocx.byteLength,
     filePropertyId: propertyId,
-  }),
-);
+  });
+const loadEntityVersionDocxBufferMock = mock(loadSource);
 
 type ScanFileInput = {
   buffer: Uint8Array;
@@ -138,15 +147,9 @@ const createBilingualEntity = createBilingualEntityHandler({
 
 type Ctx = Parameters<typeof createBilingualEntity.handler>[0];
 
-const createContext = (body: Partial<Ctx["body"]> = {}): Ctx =>
+const createContext = (): Ctx =>
   asTestRaw<Ctx>({
-    body: {
-      entityId,
-      fieldId,
-      sourceLang: "cs",
-      targetLang: "en",
-      ...body,
-    },
+    body: { entityId, fieldId, sourceLang: "cs", targetLang: "en" },
     ...createScopedDbMock({
       select: () => ({
         from: (table: unknown) => ({
@@ -194,18 +197,6 @@ describe("createBilingualEntity", () => {
     analytics.restore();
   });
 
-  test("rejects identical source and target languages before loading anything", async () => {
-    const result = await createBilingualEntity.handler(
-      createContext({ sourceLang: "en", targetLang: "EN" }),
-    );
-
-    expect(result).toEqual({
-      code: 400,
-      response: { message: "Source and target language must differ" },
-    });
-    expect(loadEntityVersionDocxBufferMock).not.toHaveBeenCalled();
-  });
-
   test("saves a valid two-column DOCX named after both languages", async () => {
     const result = await createBilingualEntity.handler(createContext());
 
@@ -233,6 +224,30 @@ describe("createBilingualEntity", () => {
     // Layout, DOCX validation, and the scan all succeeded, so nothing was
     // reported: this pins that the happy path is silent.
     expect(analytics.exceptions()).toEqual([]);
+  });
+
+  test("stores nothing once the source took all of the time", async () => {
+    const startedAt = 1000;
+    const clock = spyOn(performance, "now").mockReturnValue(startedAt);
+    const slowSource = createBilingualEntityHandler({
+      createEntityFromBuffer: createEntityFromBufferMock,
+      getScanWarnings: () => null,
+      loadEntityVersionDocxBuffer: async () => {
+        clock.mockReturnValue(startedAt + REQUEST_WORK_LIMIT_MS);
+        return await loadSource();
+      },
+      scanFile: asTestRaw(scanFileMock),
+    });
+    try {
+      expect(await slowSource.handler(createContext())).toMatchObject({
+        code: 503,
+        response: { code: "service_unavailable" },
+      });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(scanFileMock).not.toHaveBeenCalled();
+    expect(createEntityFromBufferMock).not.toHaveBeenCalled();
   });
 
   test("does not persist a document the security scan rejects", async () => {

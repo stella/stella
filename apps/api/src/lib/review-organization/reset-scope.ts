@@ -42,6 +42,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
     "Account-owned export ledger: an organization audit archive belongs to the requesting account and keeps no reference to the organization.",
   organization_settings:
     "Keep operator settings. The sweep clears document designs and uploaded stationery separately.",
+  agent_skill_law_call_days:
+    "Daily spending limit: a reset must not hand out the day's model calls again.",
   sso_provider: "Sign-in configuration set by operators, not reviewer content.",
   organization_sso_policy:
     "Sign-in policy set by operators, not reviewer content.",
@@ -102,6 +104,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
   organization_professional_use_acceptances:
     "The organization's professional-use acceptance; written once, never reviewer content.",
   model_run_budgets: "Usage ledger: model run caps.",
+  owed_work:
+    "Work queue: each row leaves when its work is done, which finds the reset content gone.",
   organization_file_objects:
     "Storage accounting, settled by the cleanup workers as objects are erased.",
   organization_file_usage:

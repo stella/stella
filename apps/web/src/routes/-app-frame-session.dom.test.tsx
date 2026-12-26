@@ -88,6 +88,7 @@ const { QueryClient, QueryClientProvider, useMutation, useQuery } =
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
+const { leaveOpenWork } = await import("@/hooks/settle-open-work");
 const { detached } = await import("@/lib/detached");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { claimPageForSession, endPageHoldOnNavigation, installPageDocument } =
@@ -118,12 +119,15 @@ beforeEach(() => {
   noteSaves = 0;
   answerNote = Promise.resolve();
 });
-afterEach(() => {
+afterEach(async () => {
   stellaToast.dismiss();
   cleanup();
   for (const uninstall of installed.splice(0)) {
     uninstall();
   }
+  // A page that opened the next document is still leaving, which a browser
+  // forgets together with the page. The next test starts with nothing left.
+  await leaveOpenWork(async () => await Promise.resolve());
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -210,8 +214,10 @@ const mount = async () => {
       queryClient,
       testPageHost({
         openDocument: async (href) => {
-          await Promise.resolve();
           openDocument(href);
+          await new Promise<never>(() => {
+            // As in the browser, the page left behind never hears back.
+          });
         },
         isTypedTextHeld: () => isTypedTextHeld,
       }),
@@ -221,8 +227,7 @@ const mount = async () => {
     beforeLoad: async ({ location }) => {
       await requireFreshDocument({
         queryClient,
-        // Named with a fragment, the address goes to `openDocument`.
-        location: { ...location, hash: "page" },
+        location,
       });
       if (!isAuthFlowPathname(location.pathname)) {
         await queryClient.query(sessionOptions);

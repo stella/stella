@@ -708,12 +708,16 @@ describe("policy coverage", () => {
     "entity_deletion_cleanup_requests",
     // A member appends their own library uses; only the counts are readable.
     "library_usage_events",
+    // A request records the work its write owes; the owner does it.
+    "owed_work",
     "template_deletion_cleanup_requests",
   ]);
   // History tables whose writes belong to a privileged operation.
   const SELECT_ONLY = new Set([
     "agent_skill_revisions",
     "agent_skill_grants",
+    // The worker counts the calls; the settings only read the day.
+    "agent_skill_law_call_days",
     "folio_collab_room_records",
   ]);
   const GLOBAL_CASE_LAW_TABLES = [

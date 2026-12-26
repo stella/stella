@@ -30,7 +30,7 @@
     "@stll/collections": "workspace:*",
     "@stll/legal-ast": "workspace:*",
     "@stll/locales": "workspace:*",
-    "@stll/time": "0.5.2",
+    "@stll/time": "0.5.3",
     "better-result": "catalog:"
   },
   "devDependencies": {

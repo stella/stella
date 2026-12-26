@@ -26,7 +26,7 @@ import {
   uploadTriggeredFlowPolicy,
 } from "@/api/handlers/entities/upload-origin";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { captureError, detached } from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -81,7 +81,11 @@ import {
 } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
-import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
+import {
+  oweUploadFlows,
+  uploadFlowsWork,
+} from "@/api/lib/flows/upload-flows-work";
+import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -1230,6 +1234,15 @@ export const uploadEntityHandler = async function* ({
           },
         });
 
+        if (uploadTriggeredFlowPolicy(origin) === "start") {
+          await oweUploadFlows(tx, {
+            organizationId,
+            entityId,
+            workspaceId,
+            fileName: resolvedName.value,
+          });
+        }
+
         await retirePublishedObjectCleanupIntentsInTransaction({
           intentIds: [cleanupIntentId],
           tx,
@@ -1267,24 +1280,7 @@ export const uploadEntityHandler = async function* ({
     );
 
     if (uploadTriggeredFlowPolicy(origin) === "start") {
-      detached(
-        async () =>
-          maybeStartUploadTriggeredFlows({
-            entityId,
-            workspaceId,
-            organizationId,
-            fileName: fileName.value,
-          }).catch((error: unknown) => {
-            captureError(
-              error,
-              handlerErrorContext("entityUpload.startFlows", {
-                entityId,
-                workspaceId,
-              }),
-            );
-          }),
-        "entities-upload.maybe-start-upload-triggered-flows",
-      );
+      startOwedWork(uploadFlowsWork, { sourceId: entityId });
     }
 
     const storedFile = {
