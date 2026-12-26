@@ -94,10 +94,10 @@ export const useAIConfigDrafts = ({
       current: { providers, roleModels },
       stored: { providers: stored.storedProviders, roleModels: stored.roles },
     });
-    // Removing every provider removes the decision model with them. One stored
-    // since the member looked is not theirs to remove, so the removal gives way
-    // and the page shows what is stored now.
-    const removalGivesWay =
+    // A save without providers removes the decision model with them. One stored
+    // since the member looked is not theirs to remove, so the page shows the
+    // providers stored now.
+    const keepsStoredProviders =
       rebased.providers.length === 0 &&
       stored.decision !== null &&
       !isDecisionModelAsSeen(stored.decision, storedDecision);
@@ -105,11 +105,15 @@ export const useAIConfigDrafts = ({
     setRecoveryAction("keep");
     setBaseRevision(stored.revision);
     setStoredProviders(stored.storedProviders);
-    setProviders(removalGivesWay ? stored.storedProviders : rebased.providers);
+    setProviders(
+      keepsStoredProviders ? stored.storedProviders : rebased.providers,
+    );
     setSavedRoles(stored.roles);
-    setRoleModels(removalGivesWay ? stored.roles : rebased.roleModels);
+    setRoleModels(keepsStoredProviders ? stored.roles : rebased.roleModels);
+    // An edit goes only with the member's own removal of every provider; one
+    // made beside a provider they kept is still theirs to save.
     setDecisionState(
-      removalGivesWay
+      keepsStoredProviders && providers.length === 0
         ? { kind: "untouched" }
         : rebaseDecisionModel({
             base: storedDecision,
