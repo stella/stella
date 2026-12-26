@@ -192,8 +192,17 @@ export default createSafeHandler(
           status = 409;
           break;
         }
-        case "current-version-changed":
         case "edit-session-open":
+        case "unsaved-shared-edit": {
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: "edit_session_open",
+              message: created.error.message,
+            }),
+          );
+        }
+        case "current-version-changed":
         case "external-link-changed":
         case "workspace-not-active": {
           status = 409;

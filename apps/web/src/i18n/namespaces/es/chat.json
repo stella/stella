@@ -53,7 +53,8 @@
     "rewriting": "Reformulando el texto…"
   },
   "aiDisclosure": {
-    "caseLaw": "Los resúmenes, notas y análisis de resoluciones judiciales elaborados con IA los genera stella; no están avalados por los tribunales ni reflejan su propio razonamiento. Son herramientas de apoyo para profesionales del derecho, y solo el texto de la resolución tiene valor fehaciente."
+    "caseLaw": "Los resúmenes, notas y análisis de resoluciones judiciales elaborados con IA los genera stella; no están avalados por los tribunales ni reflejan su propio razonamiento. Son herramientas de apoyo para profesionales del derecho, y solo el texto de la resolución tiene valor fehaciente.",
+    "title": "Redactado por IA"
   },
   "capabilityActions": {
     "aiMissing": "La IA no está configurada.",
@@ -1099,6 +1100,7 @@
       "compare_versions": "Comparando versiones",
       "configure_template_fields": "Configurar campos de la plantilla",
       "connect_connector": "Solicitando conectar un conector",
+      "copy_documents_to_folder": "Copiando archivos originales",
       "counterparty_check": "Verificando la contraparte",
       "create-document": "Preparando documento",
       "create_matter_document": "Creando documento",

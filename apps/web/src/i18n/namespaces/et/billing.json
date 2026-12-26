@@ -661,6 +661,8 @@
     "writeOff": "Mahakandmine"
   },
   "contacts": {
+    "addDetails": "Lisa andmeid",
+    "addNote": "Lisa märkus",
     "alsoPartyIn": "Esineb osapoolena ka {count, plural, one {# teises toimikus} other {# teises toimikus}}",
     "attorneys": {
       "none": "Määramata",
@@ -671,6 +673,7 @@
     "billing": {
       "addBankAccount": "Lisa pangakonto",
       "noBillingData": "Arveldusandmed puuduvad.",
+      "ratePerHour": "{amount} tunnis",
       "removeBankAccount": "Eemalda pangakonto",
       "selectCurrencyForRate": "Tunnihinna määramiseks valige valuuta.",
       "title": "Arveldusandmed"
@@ -686,13 +689,10 @@
       "addresses": "Aadressid",
       "alreadyExists": "See kontaktiviis on juba olemas.",
       "dataBoxPlaceholder": "Andmepostkasti ID",
-      "dataBoxes": "Andmepostkastid",
       "emailPlaceholder": "nimi@example.com",
-      "emails": "E-postid",
       "invalidDataBox": "Andmepostkasti ID peab koosnema 7 tähest või numbrist.",
       "invalidEmail": "Sisestage kehtiv e-posti aadress.",
       "phonePlaceholder": "+372…",
-      "phones": "Telefonid",
       "title": "Suhtlus"
     },
     "create": {
@@ -712,7 +712,6 @@
     "createPerson": "Loo \"{name}\" isikuna",
     "customFields": {
       "addField": "Lisa väli",
-      "empty": "Kohandatud välju veel ei ole.",
       "label": "Välja nimi",
       "labelPlaceholder": "Välja nimi",
       "labelRequired": "Välja nimi on kohustuslik.",
@@ -802,7 +801,6 @@
         "semicolon": "Semikoolonitega eraldatud",
         "tab": "Tabeldusmärkidega eraldatud"
       },
-      "description": "Seo veerud stella väljadega, kontrolli kõiki ridu ja impordi seejärel kõik kehtivad kontaktid.",
       "dropFile": "Lohista kontaktifail siia",
       "fields": {
         "address_line_1": "Aadressirida 1",
@@ -874,10 +872,9 @@
     },
     "invalidDateOfBirth": "Sisestage kehtiv sünnikuupäev.",
     "invalidNationalityCodes": "Sisestage kehtivad kodakondsuskoodid.",
-    "mattersAsClient": "Toimikud kliendina",
     "newContact": "Uus klient",
+    "noActiveMatters": "Aktiivseid toimikuid pole",
     "noContactsFound": "Kliente ei leitud",
-    "noMattersAsClient": "See kontakt ei ole ühegi toimiku klient.",
     "personalDetails": "Isikuandmed",
     "phoneTypes": {
       "fax": "Faks",

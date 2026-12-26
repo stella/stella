@@ -8,6 +8,7 @@ import { useFormatter, useLocale, useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { ShieldAlertIcon } from "@stll/ui/icons";
 import {
@@ -40,7 +41,6 @@ import {
 import { Skeleton } from "@stll/ui/skeleton";
 import { Switch } from "@stll/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
-import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import type { DesktopMessages } from "../i18n/index";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
@@ -1477,7 +1477,7 @@ const draftsLine = (consent: DraftConsentStatus) => {
 };
 
 /** The drafts row's line: what drafts do in this state, then what a draft
- *  sends, in a tooltip on hover or focus, wherever a draft can be sent. */
+ *  sends, in a card on the dotted words, wherever a draft can be sent. */
 const BillingDraftsLine = ({
   sends,
   text,
@@ -1493,10 +1493,9 @@ const BillingDraftsLine = ({
       {sends ? (
         <>
           {" "}
-          <Tooltip>
-            <TooltipFactTrigger>{t("aiDraftWhatIsSent")}</TooltipFactTrigger>
-            <TooltipPopup className="max-w-72">{consentText}</TooltipPopup>
-          </Tooltip>
+          <DottedDetail detail={consentText} title={t("aiDraftWhatIsSent")}>
+            {t("aiDraftWhatIsSent")}
+          </DottedDetail>
         </>
       ) : null}
     </>

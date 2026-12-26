@@ -24,7 +24,7 @@ type UseDocxBrowserCollaborationOptions = {
    * Runs once a version is published; `leaveRoom` leaves the collaboration
    * room, as when another version replaced the one the room was based on.
    */
-  onVersionPublished: (leaveRoom: () => void) => void;
+  onVersionPublished: (versionId: string, leaveRoom: () => void) => void;
   propertyId: string;
   workspaceId: string;
 };
@@ -121,7 +121,8 @@ export const useDocxBrowserCollaboration = ({
     collaborationStatus: collaborationState.status,
     entityId,
     hasSessionChangesRef,
-    onPublished: () => onVersionPublished(cancelCollaboration),
+    onPublished: (versionId) =>
+      onVersionPublished(versionId, cancelCollaboration),
     workspaceId,
   });
 

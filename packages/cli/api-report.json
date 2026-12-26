@@ -441,6 +441,7 @@
         "./capabilities/sharepoint.links.update.json",
         "./capabilities/sharepoint.readers.list.json",
         "./capabilities/sharepoint.sites.list.json",
+        "./capabilities/sharepoint.write-runs.get.json",
         "./capabilities/signals.acceptances.create.json",
         "./capabilities/signals.assignments.create.json",
         "./capabilities/signals.dismissals.create.json",

@@ -942,6 +942,7 @@ describe("the runtime a surface shows now", () => {
     await replayFromTruncation({
       chat: shown,
       replay: async () => await Promise.resolve(),
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       sendMode: undefined,
       target: {
         messageId: again,

@@ -53,7 +53,8 @@
     "rewriting": "Tekstas performuluojamas…"
   },
   "aiDisclosure": {
-    "caseLaw": "DI parengtas teismų sprendimų santraukas, pastabas ir analizes generuoja stella; teismai jų nėra patvirtinę ir jos neatspindi pačių teismų argumentacijos. Tai pagalbinės priemonės teisės specialistams, o oficialiu ir lemiamu šaltiniu išlieka sprendimo tekstas."
+    "caseLaw": "DI parengtas teismų sprendimų santraukas, pastabas ir analizes generuoja stella; teismai jų nėra patvirtinę ir jos neatspindi pačių teismų argumentacijos. Tai pagalbinės priemonės teisės specialistams, o oficialiu ir lemiamu šaltiniu išlieka sprendimo tekstas.",
+    "title": "Parašė DI"
   },
   "capabilityActions": {
     "aiMissing": "DI nesukonfigūruotas.",
@@ -1099,6 +1100,7 @@
       "compare_versions": "Lyginamos versijos",
       "configure_template_fields": "Konfigūruoti šablono laukus",
       "connect_connector": "Prašoma prijungti jungtį",
+      "copy_documents_to_folder": "Kopijuojami originalūs failai",
       "counterparty_check": "Tikrinama priešinga šalis",
       "create-document": "Ruošiamas dokumentas",
       "create_matter_document": "Kuriamas dokumentas",

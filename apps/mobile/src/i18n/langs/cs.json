@@ -246,6 +246,13 @@
         "withdrawn": "Už není potřeba: agent pokračoval bez tohoto kroku."
       },
       "sessionNotResumed": "Programovací agent ve vašem počítači nemohl navázat tam, kde skončil, a tak pokračoval podle zpráv v tomto chatu.",
+      "stateLimitUntil": "Limit vyčerpán do {time}",
+      "stateNeedsLogin": "Vyžaduje přihlášení",
+      "stateNotInstalled": "Není nainstalováno",
+      "stateOffline": "Počítač je offline",
+      "stateOrganizationOff": "Vypnuto vaší organizací",
+      "stateUnavailable": "Momentálně nedostupné",
+      "stateUnsupported": "Tato verze není podporována",
       "status": {
         "failed": "Selhalo",
         "interrupted": "Zastaveno",
@@ -345,6 +352,14 @@
       "finished": "Dokončeno",
       "needsYou": "Čeká na vás",
       "openHint": "Otevře konverzaci"
+    },
+    "runOn": {
+      "checkFailed": "Počítač se nepodařilo zkontrolovat",
+      "chipLabel": "Kde běží: {place}",
+      "cloud": "Cloud",
+      "localPlace": "Váš počítač, {harness}",
+      "startedInCloud": "Nový chat se spustil v cloudu, protože {harness} na vašem počítači není k dispozici ({state})",
+      "startedInCloudCheckFailed": "Nový chat se spustil v cloudu, protože se nepodařilo zkontrolovat váš počítač"
     },
     "runsLoadFailed": "Nepodařilo se zjistit, které konverzace na vás čekají.",
     "scanDocument": "Naskenovat dokument",
@@ -468,6 +483,7 @@
       "compare_versions": "Porovnávání verzí",
       "configure_template_fields": "Nastavit pole vzoru",
       "connect_connector": "Žádost o připojení konektoru",
+      "copy_documents_to_folder": "Kopírování původních souborů",
       "counterparty_check": "Prověřování protistrany",
       "create-document": "Příprava dokumentu",
       "create_matter_document": "Vytváření dokumentu",

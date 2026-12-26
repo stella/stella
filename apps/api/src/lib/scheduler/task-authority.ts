@@ -393,6 +393,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "sanctions-monitoring.ts",
     "Processes organization-scoped contact screening marks without a member run.",
   ),
+  "sharepoint.reconcileWriteRuns": platform(
+    "sharepoint-write-run-reconcile.ts",
+    "Closes runs that lost their worker, deletes ended ones past their retention, and hands queued ones back to their queue, whose worker resolves the requester's run actor.",
+  ),
   "sharepoint.syncPoll": {
     authority: "member-run",
     module: `${TASKS}/sharepoint-sync-poll.ts`,

@@ -141,7 +141,7 @@ const RowLabel = ({ label, citation, onShowInDocument }: RowLabelProps) => {
     >
       <BidiText
         as="span"
-        className="hover:text-foreground underline decoration-dotted underline-offset-2"
+        className="hover:text-foreground decoration-foreground-placeholder underline underline-offset-2"
       >
         {label}
       </BidiText>

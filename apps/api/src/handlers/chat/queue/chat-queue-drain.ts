@@ -16,13 +16,17 @@ import {
   sweepComputerAwayThreads,
   sweepThreadsWithDueChatQueue,
 } from "@/api/db/root";
-import { agUiSendMessageBodySchema } from "@/api/handlers/chat/chat-schema";
+import {
+  agUiSendMessageBodySchema,
+  type QueuedChatSend,
+} from "@/api/handlers/chat/chat-schema";
 import {
   type LocalRunRoute,
   type LocalRunTarget,
   routeWaitsForComputer,
 } from "@/api/handlers/chat/local-run-route";
 import { parseQueuedChatSend } from "@/api/handlers/chat/queue/chat-queue-store";
+import { placeQueuedSend } from "@/api/handlers/chat/queue/queued-send-place";
 import type sendMessage from "@/api/handlers/chat/send-message";
 import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { createResponseSet } from "@/api/http/context";
@@ -30,8 +34,8 @@ import { status, unwrapStatus } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
-import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
-import { chatRunTargetOf, turnRunTarget } from "@/api/lib/chat/run-target";
+import type { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
+import { chatRunTargetOf } from "@/api/lib/chat/run-target";
 import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import {
@@ -41,6 +45,7 @@ import {
   readDrainableChatQueueHeadOnTx,
   releaseComputerAwayHoldOfHeadOnTx,
 } from "@/api/lib/db/chat-queue-gate";
+import type { MemberRunner, RunOwner } from "@/api/lib/desktop-runner/store";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -78,6 +83,10 @@ export type ChatQueueDrainDependencies = {
     owner: { organizationId: SafeId<"organization">; userId: SafeId<"user"> };
     target: LocalRunTarget;
   }) => Promise<Result<LocalRunRoute, unknown>>;
+  /** The member's computers, connected or not, most recently seen first. */
+  readMemberRunners: (
+    owner: RunOwner,
+  ) => Promise<Result<readonly MemberRunner[], unknown>>;
   /** Ends sends this process starts when it stops. */
   signal: AbortSignal;
 };
@@ -276,6 +285,23 @@ const readVerifiedHeadForSender = async ({
   }
 };
 
+/** The request the send route reads for a queued message, in a run of its own. */
+const queuedSendBody = (
+  send: Omit<QueuedChatSend, "shownPlace">,
+  threadId: SafeId<"chatThread">,
+) => {
+  const runId = Bun.randomUUIDv7();
+  return v.safeParse(agUiSendMessageBodySchema, {
+    threadId,
+    runId,
+    state: {},
+    messages: [{ id: send.message.id, role: send.message.role }],
+    tools: [],
+    context: [],
+    forwardedProps: { ...send, threadId, runId },
+  });
+};
+
 /**
  * Send the thread's next queued message as the member who queued it, once.
  * For an unheld queue nothing is stored before the send's own acceptance takes
@@ -349,14 +375,15 @@ const sendNextQueuedChatMessage = async ({
       return panic("Unhandled verified head outcome");
   }
   const { caller, head, heldComputerAway, request, threadRunTarget } = verified;
-  const send = parseQueuedChatSend(head.request);
-  // A message queued without a target (the phone's, one queued before sends
-  // named theirs) runs where the thread runs now: it waits for the thread's
-  // computer below, and the turn is placed there rather than left to guess.
-  const placed = await turnRunTarget({
-    readApprovalCeiling: async () =>
-      await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),
+  // The shown place is read here alone: the send route refuses a message whose
+  // chat has moved, and this one was accepted for the place it names.
+  const { shownPlace, ...send } = parseQueuedChatSend(head.request);
+  const placed = await placeQueuedSend({
+    caller,
+    owner,
+    readMemberRunners: dependencies.readMemberRunners,
     send,
+    shownPlace,
     thread: threadRunTarget,
   });
   if (placed.isErr()) {
@@ -366,7 +393,6 @@ const sendNextQueuedChatMessage = async ({
     });
     return { type: "retry-later" };
   }
-  const { runTarget } = placed.value;
   // Every refusal below was met outside the thread lock: it holds the queue
   // only while this message is still the due head, so a pause, an edit or a
   // turn since then stands.
@@ -381,8 +407,23 @@ const sendNextQueuedChatMessage = async ({
       write,
     });
 
+  const refuse = async (refusalCode: string) =>
+    await hold({
+      reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+      queuedMessageId: head.id,
+      refusalCode,
+    });
+  const waitForComputer = async (): Promise<ChatQueueSendOutcome> =>
+    heldComputerAway
+      ? { type: "held", reason: CHAT_QUEUE_HOLD_REASON.computerAway }
+      : await hold({ reason: CHAT_QUEUE_HOLD_REASON.computerAway });
+  const place = placed.value;
+  if (place.type === "computer-away") {
+    return await waitForComputer();
+  }
   if (
-    runTarget.kind !== CHAT_RUN_TARGET_KIND.cloud &&
+    place.type === "placed" &&
+    place.placement.runTarget.kind === CHAT_RUN_TARGET_KIND.local &&
     isFeatureEnabled(
       caller.featureAccessSnapshot,
       DESKTOP_RUNNER_FEATURE_ID,
@@ -394,15 +435,13 @@ const sendNextQueuedChatMessage = async ({
         organizationId: caller.session.activeOrganizationId,
         userId: caller.user.id,
       },
-      target: runTarget,
+      target: place.placement.runTarget,
     });
     if (Result.isError(route)) {
       return { type: "retry-later" };
     }
     if (routeWaitsForComputer(route.value)) {
-      return heldComputerAway
-        ? { type: "held", reason: CHAT_QUEUE_HOLD_REASON.computerAway }
-        : await hold({ reason: CHAT_QUEUE_HOLD_REASON.computerAway });
+      return await waitForComputer();
     }
   }
   if (heldComputerAway) {
@@ -416,24 +455,13 @@ const sendNextQueuedChatMessage = async ({
       return { type: released };
     }
   }
+  if (place.type === "refused") {
+    return await refuse(place.code);
+  }
 
-  const runId = Bun.randomUUIDv7();
-  const forwardedProps = { ...send, threadId, runId };
-  const body = v.safeParse(agUiSendMessageBodySchema, {
-    threadId,
-    runId,
-    state: {},
-    messages: [{ id: send.message.id, role: send.message.role }],
-    tools: [],
-    context: [],
-    forwardedProps,
-  });
+  const body = queuedSendBody(send, threadId);
   if (!body.success) {
-    return await hold({
-      reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
-      queuedMessageId: head.id,
-      refusalCode: CHAT_QUEUE_SEND_REFUSAL.refused,
-    });
+    return await refuse(CHAT_QUEUE_SEND_REFUSAL.refused);
   }
   const placeObservation: { outcome: "unchanged" | "changed" } = {
     outcome: "unchanged",
@@ -457,7 +485,7 @@ const sendNextQueuedChatMessage = async ({
         type: "queue",
         queuedMessageId: head.id,
         revision: head.revision,
-        placement: placed.value,
+        placement: place.placement,
         onPlaceChanged: () => {
           placeObservation.outcome = "changed";
         },

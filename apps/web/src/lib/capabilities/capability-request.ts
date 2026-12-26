@@ -102,6 +102,7 @@ export type AppOnlyWriteId =
   | "style-sets.preview-design"
   | "organization-settings.law-suggestions.update"
   | "organization-settings.local-runs.update"
+  | "organization-settings.my-chat-run-on.update"
   | "organization-settings.my-citation-style.update"
   | "organization-settings.verification-decision-model.update"
   | "organizations.audit-export.create"

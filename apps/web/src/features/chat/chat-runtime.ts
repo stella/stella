@@ -436,10 +436,10 @@ export type ChatRuntime = ChatActivitySession & {
     options?: ChatSendMessageOptions,
   ) => Promise<ChatAnswerDelivery>;
   /**
-   * Why a new answer to an answered question would be held in the place the
-   * surface shows, or null when it may go. Asked before the page rewinds.
+   * Why a new answer to an answered question would be held at `runTarget`, or
+   * null when it may go. Asked before the page rewinds.
    */
-  answerAgainHold: () => ChatRequestError | null;
+  answerAgainHold: (runTarget: ChatRunTarget) => ChatRequestError | null;
   /**
    * Answer the question a local run waits on, or, with `null`, dismiss it:
    * the server then stops the run's turn. A question is answered once.
@@ -3161,8 +3161,7 @@ export const createChatRuntime = ({
     addToolResult: async (result, options) => {
       readQueryResult(await deliverToolResult(result, options));
     },
-    answerAgainHold: () =>
-      answerAgainHoldAt(readContext("queued").getRunTarget(), isCoworked()),
+    answerAgainHold: (runTarget) => answerAgainHoldAt(runTarget, isCoworked()),
     answerAskUser: async ({ output, toolCallId }, options) => {
       const startsTurn = answersAgain(options);
       return await questionAnswers.send({

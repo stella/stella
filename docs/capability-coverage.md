@@ -664,6 +664,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `sharepoint.links.update` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-update` | `PATCH /v1/sharepoint/links/:workspaceId/:entityId` |
 | `sharepoint.readers.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint readers-list` | `GET /v1/sharepoint/readers/:workspaceId` |
 | `sharepoint.sites.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint sites-list` | `GET /v1/sharepoint/sites` |
+| `sharepoint.write-runs.get` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint write-runs-get` | `GET /v1/sharepoint/write-runs/:workspaceId/:runId` |
 
 ## signals
 
@@ -950,8 +951,8 @@ mechanics, and similar), not gaps in coverage.
 | provider_secret | 49 |
 | public_indexing | 15 |
 | realtime_stream | 11 |
-| search_ui | 27 |
+| search_ui | 28 |
 | session_token_exchange | 27 |
-| ui_navigation_state | 15 |
+| ui_navigation_state | 16 |
 | upload_mechanics | 41 |
 | url_preview | 2 |

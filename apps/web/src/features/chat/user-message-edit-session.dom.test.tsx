@@ -28,8 +28,11 @@ import type {
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import { PASTED_TEXT_CHIP_MAX_LINES } from "@/components/chat-pasted-text";
+import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { OWN_THREAD_ACCESS } from "@/features/chat/chat-query-contract";
 import translations from "@/i18n/langs/en.json";
@@ -427,12 +430,13 @@ const editSecondQuestion = async (page: Page) => {
   expect(field.textContent).toBe("Second question again");
 };
 
+const sendButton = (page: Page) =>
+  testing
+    .within(page.view.container)
+    .getByRole("button", { name: translations.chat.sendPrompt });
+
 const sendEdit = (page: Page) => {
-  testing.fireEvent.click(
-    testing
-      .within(page.view.container)
-      .getByRole("button", { name: translations.chat.sendPrompt }),
-  );
+  testing.fireEvent.click(sendButton(page));
 };
 
 const editNotice = async (page: Page) =>
@@ -523,6 +527,38 @@ describe("an edit the server does not accept", () => {
     });
     expect(editField(page)?.textContent).toBe("Second question again");
     expect(server.unexpected).toEqual([]);
+  });
+});
+
+describe("an edit the send gate holds", () => {
+  test("for the chat's own choice keeps the draft and adds no notice to the one shown", async () => {
+    const server = createServer({ answer: { type: "connection-lost" } });
+    routeRequest = server.fetch;
+    const awaitPlace = mock(
+      async (): Promise<ChatSendPlace> =>
+        await Promise.resolve({ type: "held", reason: "choice-unsettled" }),
+    );
+    const page = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      sendGate: { ...OPEN_CHAT_SEND_GATE, awaitPlace },
+      threadId: THREAD_ID,
+    });
+    await editSecondQuestion(page);
+
+    sendEdit(page);
+
+    await testing.waitFor(() => {
+      expect(awaitPlace).toHaveBeenCalledTimes(1);
+      expect(isDisabledControl(sendButton(page))).toBe(false);
+    });
+    expect(editField(page)?.textContent).toBe("Second question again");
+    expect(
+      page.view.container.querySelector(
+        "[data-chat-message-edit] [role=alert]",
+      ) === null,
+    ).toBe(true);
+    expect(server.posted).toEqual([]);
+    expect(shownMessages(page)).toEqual([...STORED]);
   });
 });
 
@@ -638,6 +674,7 @@ describe("a new answer to a question, in the place the composer shows", () => {
     approvals: "ask",
     reasoningEffort: null,
   } as const satisfies ChatRunTarget;
+  /** `runTarget` is the place the send waited for; another is shown since. */
   const answerSellerOn = async (
     runTarget: ChatRunTarget,
     {
@@ -650,8 +687,6 @@ describe("a new answer to a question, in the place the composer shows", () => {
     } = {},
   ) => {
     const told = spyOn(stellaToast, "add").mockReturnValue("notice");
-    // The question was asked and answered on stella's own models.
-    let shown: ChatRunTarget = chatCloudRunTarget("ask");
     const server = createServer({
       access,
       answer: { type: "accepted" },
@@ -667,8 +702,13 @@ describe("a new answer to a question, in the place the composer shows", () => {
     });
     routeRequest = server.fetch;
     const page = await openChatThreadDomPage({
-      getRunTarget: () => shown,
+      getRunTarget: () => chatCloudRunTarget("ask"),
       organizationId: ORGANIZATION_ID,
+      sendGate: {
+        ...OPEN_CHAT_SEND_GATE,
+        awaitPlace: async () =>
+          await Promise.resolve({ type: "open", runTarget }),
+      },
       seedQueries: (queryClient) => {
         if (matterRole === undefined) {
           return;
@@ -699,7 +739,6 @@ describe("a new answer to a question, in the place the composer shows", () => {
     testing.fireEvent.click(
       await card.findByRole("button", { name: copy.edit }),
     );
-    shown = runTarget;
     const field = () => card.getByPlaceholderText(copy.placeholder);
     testing.fireEvent.change(field(), { target: { value: "Seller" } });
     testing.fireEvent.click(card.getByRole("button", { name: copy.rerun }));

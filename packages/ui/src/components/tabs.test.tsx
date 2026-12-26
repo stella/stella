@@ -152,7 +152,7 @@ describe("TabsList size", () => {
     expect(tags).toHaveLength(TAB_LABELS.length);
     for (const tag of tags) {
       expect(tag).toMatch(/\bsm:h-8\b/u);
-      expect(tag).not.toMatch(/\bsm:h-6\b/u);
+      expect(tag).not.toMatch(/(?<![:\w-])h-6\b/u);
     }
   });
 
@@ -163,7 +163,7 @@ describe("TabsList size", () => {
     expect(openTag).toContain('data-size="sm"');
     expect(tags).toHaveLength(TAB_LABELS.length);
     for (const tag of tags) {
-      expect(tag).toMatch(/\bsm:h-6\b/u);
+      expect(tag).toMatch(/(?<![:\w-])h-6\b/u);
       expect(tag).toMatch(/\bsm:text-xs\b/u);
       expect(tag).not.toMatch(/\bsm:h-8\b/u);
     }

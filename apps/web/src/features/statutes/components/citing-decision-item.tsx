@@ -7,8 +7,8 @@ import { provisionVersionAsOf } from "@stll/api-contract/provision-version-basis
 import { CourtName } from "@stll/decision-reader/court-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { TextMark } from "@stll/ui/text-mark";
-import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -119,18 +119,14 @@ export const CitingDecisionItem = ({
       <div className="text-muted-foreground text-2xs flex min-h-5 flex-wrap items-center gap-x-1.5">
         {leading && (
           <>
-            <Tooltip>
-              {/* Why it leads, on hover, the way the older-version fact
-                  below explains itself. */}
-              <TooltipFactTrigger>
-                <span className="text-foreground font-medium">
-                  {t("statutes.leadingDecision")}
-                </span>
-              </TooltipFactTrigger>
-              <TooltipPopup>
-                {t("statutes.leadingDecisionsExplanation")}
-              </TooltipPopup>
-            </Tooltip>
+            <DottedDetail
+              detail={t("statutes.leadingDecisionsExplanation")}
+              title={t("statutes.leadingDecision")}
+            >
+              <span className="text-foreground font-medium">
+                {t("statutes.leadingDecision")}
+              </span>
+            </DottedDetail>
             <span aria-hidden="true">·</span>
           </>
         )}
@@ -148,23 +144,14 @@ export const CitingDecisionItem = ({
         {citesOlderVersion && (
           <>
             <span aria-hidden="true">·</span>
-            <Tooltip>
-              {/* A fact about the citation, read like the facts beside it:
-                  inline text whose dotted rule says there is more on hover. */}
-              <TooltipFactTrigger>
-                <span className="text-foreground-strong-muted">
-                  {t("statutes.citingDecisionOlderVersion")}
-                </span>
-              </TooltipFactTrigger>
-              <TooltipPopup>
-                <div className="flex flex-col gap-1">
-                  <ProvisionVersionBasisLabel basis={decision.versionBasis} />
-                  <span>
-                    {formatValidityDate(appliedAsOf, format) ?? appliedAsOf}
-                  </span>
-                </div>
-              </TooltipPopup>
-            </Tooltip>
+            <DottedDetail
+              detail={formatValidityDate(appliedAsOf, format) ?? appliedAsOf}
+              title={
+                <ProvisionVersionBasisLabel basis={decision.versionBasis} />
+              }
+            >
+              {t("statutes.citingDecisionOlderVersion")}
+            </DottedDetail>
           </>
         )}
       </div>

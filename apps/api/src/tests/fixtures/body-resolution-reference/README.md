@@ -85,7 +85,7 @@ actual typed HTTP error, and the full MCP result. The source reference is
 its fixed decoder restores the deterministic decision identity and reconstructs
 every original string, including the complete HTML. No text is replaced by a
 hash or truncated. Full output data SHA-256:
-`bfdb943c29f1f72585973fea3dc483ae12ffd16f7a89a22c33cd3a5946ab8aa8`.
+`4b099706ad7acc74c758e4b8bf2394de94af406aa1aa632e7c6b3adee5bf156a`.
 
 Every comparison of recorded and current reader markup first removes the
 `class` attribute from both sides; the stored snapshot keeps its recorded
@@ -120,6 +120,13 @@ same PR. Never run it to make a failing oracle pass, and review the recorded
 difference before committing it. Adding or dropping a recorded cell is a change
 to the oracle itself, not a re-record. The encoder's test re-encodes the
 committed file byte for byte.
+
+The web views of decisions with top matter were re-recorded when each block
+began to say in words who wrote it, where its source establishes that, and
+otherwise only where it was published, in place of a badge that said "Court"
+on every block. In those views the label and the ids React generates around it
+are the whole difference; the text of the decision, its order and its anchors
+are as first recorded.
 
 Mobile retains its null-or-blocks HTTP boundary and consumes optional typed
 availability. HTTP and mobile accept an optional, nullable
