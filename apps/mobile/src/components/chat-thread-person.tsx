@@ -38,12 +38,12 @@ export const ChatThreadPersonLine = ({
 }: {
   person: ChatThreadPerson;
 }) => {
-  const t = useTranslations("chat.share");
+  const common = useTranslations("common");
   const name = threadPersonName(person);
   return (
     <View className="flex-row items-center gap-1.5">
       <ChatThreadPersonMark person={person} />
-      <Text variant="caption">{name ?? t("formerMember")}</Text>
+      <Text variant="caption">{name ?? common("formerMember")}</Text>
     </View>
   );
 };

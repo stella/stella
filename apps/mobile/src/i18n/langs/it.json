@@ -392,7 +392,6 @@
       "coworkPlaceholder": "Scrivi qui il tuo messaggio",
       "description": "Scegli cosa può fare ogni persona: visualizzare la chat oppure collaborarvi e inviare messaggi a proprio nome. Solo tu puoi modificarne le impostazioni o condividerla con altri.",
       "everyoneInMatter": "Tutti i membri di questa pratica",
-      "formerMember": "Ex membro",
       "leave": "Esci dalla chat",
       "leaveDescription": "Non vedrai più questa chat, a meno che non venga di nuovo condivisa con te.",
       "leaveFailed": "Non è stato possibile uscire dalla chat. Riprova.",
@@ -593,7 +592,9 @@
     "uploadFailed": "Impossibile elaborare il file"
   },
   "common": {
-    "previewTruncated": "Il testo completo non è disponibile in questa anteprima."
+    "formerMember": "Ex membro",
+    "previewTruncated": "Il testo completo non è disponibile in questa anteprima.",
+    "save": "Salva"
   },
   "devicePrivacy": {
     "appLock": "Blocca con biometria o codice di accesso",
@@ -1170,7 +1171,6 @@
     "pdfFailed": "Non è stato possibile creare il PDF. Riprova.",
     "removePage": "Rimuovi la pagina {number}",
     "rotatePage": "Ruota la pagina {number}",
-    "save": "Salva",
     "saveTitle": "Salva in una pratica",
     "share": "Condividi",
     "shareFailed": "Non è stato possibile condividere il PDF. Riprova.",
@@ -1335,6 +1335,21 @@
     "assignFailed": "Non è stato possibile assegnare l’attività. Riprova.",
     "assignedTo": "Assegnata a",
     "cancel": "Annulla",
+    "comments": {
+      "add": "Aggiungi un commento…",
+      "cannotBeUndone": "Questa azione non può essere annullata.",
+      "comment": "Commento",
+      "delete": "Elimina commento",
+      "deleteFailed": "Il commento non è stato eliminato. Riprova.",
+      "deleteTitle": "Eliminare questo commento?",
+      "edit": "Modifica commento",
+      "edited": "Modificato",
+      "loadFailed": "I commenti non sono stati caricati.",
+      "noPerson": "Nessuno con questo nome",
+      "peopleFailed": "L'elenco delle persone non è stato caricato.",
+      "saveFailed": "Il commento non è stato salvato. Il testo è ancora qui. Riprova.",
+      "title": "Commenti"
+    },
     "delete": "Elimina attività",
     "deleteMessage": "Sei sicuro di voler eliminare «{name}»? Questa azione non può essere annullata.",
     "deleteTitle": "Vuoi eliminare l’attività?",
@@ -1422,7 +1437,6 @@
     "matterTitle": "Pratica",
     "newTimer": "Nuovo timer",
     "retry": "Riprova",
-    "save": "Salva",
     "start": "Avvia",
     "startFailed": "Non è stato possibile avviare il timer. Riprova.",
     "startTimer": "Avvia un timer",

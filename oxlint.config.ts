@@ -7851,6 +7851,11 @@ const config = {
                   "single-account reads and writes keyed by the caller's own user id, or by the email a sign-in or OTP request names before any organization exists",
               },
               {
+                file: "apps/api/src/lib/workspaces/author-identities.ts",
+                reason:
+                  "author ids come only from rows already scoped to the authorized matter; a membership join would erase retained attribution after membership ends",
+              },
+              {
                 file: "apps/api/src/handlers/workspaces/read-overview-activity-actors.query.ts",
                 reason:
                   "actor ids come only from audit rows already scoped to the authorized organization and workspace; a membership join would erase retained attribution after membership ends",

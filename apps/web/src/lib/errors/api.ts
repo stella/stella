@@ -725,6 +725,7 @@ const CODE_ERROR_KEYS = {
     "billing.invoices.deduction.exportUnsupported",
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",
   account_deletion_otp_invalid: "errors.apiCodes.accountDeletionOtpInvalid",
+  comment_mention_no_access: "errors.apiCodes.commentMentionNoAccess",
   [LEGAL_HOLD_ACTIVE]: "errors.apiCodes.legalHoldActive",
   account_deletion_sole_owner: "errors.apiCodes.accountDeletionSoleOwner",
   account_deletion_task_reassignment_invalid:

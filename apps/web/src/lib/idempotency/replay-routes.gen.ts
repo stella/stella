@@ -74,6 +74,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "POST", path: "/v1/skills/from-blueprint" },
   { method: "POST", path: "/v1/skills/save-draft" },
   { method: "POST", path: "/v1/skills/upload" },
+  { method: "POST", path: "/v1/tasks/:workspaceId/:taskId/comments" },
   { method: "POST", path: "/v1/tasks/:workspaceId/links" },
   { method: "POST", path: "/v1/templates/:templateId/fill-to/:workspaceId" },
   { method: "POST", path: "/v1/templates/lookup-formats" },

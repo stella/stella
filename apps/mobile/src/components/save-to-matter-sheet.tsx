@@ -51,6 +51,7 @@ const SaveToMatterForm = ({
   source,
 }: SaveToMatterSheetProps & { source: AccessTokenSource }) => {
   const t = useTranslations("fileParts");
+  const common = useTranslations("common");
   const scan = useTranslations("scan");
   const tabs = useTranslations("tabs");
   const format = useFormatter();
@@ -124,7 +125,7 @@ const SaveToMatterForm = ({
           unstable_headerRightItems: () => [
             {
               disabled: !ready,
-              label: scan("save"),
+              label: common("save"),
               onPress: save,
               type: "button",
               variant: "done",
