@@ -24,6 +24,7 @@ import { createTestState } from "@stll/test-state";
 import {
   account,
   organization as organizationTable,
+  organizationSsoDomain,
   session,
   SSO_PROVIDER_OIDC_CONFIG_SCOPE,
   ssoProvider,
@@ -74,6 +75,7 @@ import {
   createIdentityProvider,
   createOrganization,
   fixtureOidcConfig,
+  holdVerifiedDomain,
   IDP_ORIGIN,
   registerProvider,
   sessionOf,
@@ -380,6 +382,81 @@ describe("organization SSO", () => {
       expect(await sessionOf(refused.cookieHeader())).toBeNull();
     },
   );
+
+  test("a provider creates accounts only for the verified domains it lists", async () => {
+    const idp = await createIdentityProvider();
+    const { organization, provider } = await providerFixture("listed");
+    const unlisted = `unlisted-${unique()}.test`;
+    await holdVerifiedDomain(testDb, organization.id, unlisted);
+    const email = `person-${unique()}@${unlisted}`;
+    const refused = await signInWithSso(
+      idp,
+      provider.providerId,
+      verifiedClaims(`person-${unique()}`, email),
+    );
+    expect(refused.location.searchParams.get("error")).toBe(
+      "sso_email_domain_not_allowed",
+    );
+    expect(await testDb.$count(user, eq(user.email, email))).toBe(0);
+  });
+
+  test("new SSO accounts follow the organization's verified domains", async () => {
+    const idp = await createIdentityProvider();
+    const { organization, provider, domain } = await providerFixture("follow");
+    const signIn = async (subject: string) => {
+      const email = `${subject}@${domain}`;
+      const answer = await signInWithSso(
+        idp,
+        provider.providerId,
+        verifiedClaims(subject, email),
+      );
+      return {
+        error: answer.location.searchParams.get("error"),
+        email: (await sessionOf(answer.cookieHeader()))?.user.email,
+        accounts: await testDb.$count(user, eq(user.email, email)),
+      };
+    };
+    const signedInAs = (subject: string) => ({
+      error: null,
+      email: `${subject}@${domain}`,
+      accounts: 1,
+    });
+    const refused = {
+      error: "sso_email_domain_not_allowed",
+      email: undefined,
+      accounts: 0,
+    };
+    const known = `known-${unique()}`;
+    const newcomer = `newcomer-${unique()}`;
+    expect(await signIn(known)).toEqual(signedInAs(known));
+
+    const held = and(
+      eq(organizationSsoDomain.organizationId, organization.id),
+      eq(organizationSsoDomain.domain, domain),
+    );
+    await testDb.delete(organizationSsoDomain).where(held);
+    expect(await signIn(newcomer)).toEqual(refused);
+    // People already bound to the provider keep signing in.
+    expect(await signIn(known)).toEqual(signedInAs(known));
+
+    // Added again, the domain counts once its DNS record is checked.
+    await holdVerifiedDomain(testDb, organization.id, domain);
+    await testDb
+      .update(organizationSsoDomain)
+      .set({ verifiedAt: null })
+      .where(held);
+    expect(await signIn(newcomer)).toEqual(refused);
+    await testDb.delete(organizationSsoDomain).where(held);
+    await holdVerifiedDomain(testDb, organization.id, domain);
+    expect(await signIn(newcomer)).toEqual(signedInAs(newcomer));
+
+    // The same domain verified by another organization does not count.
+    await testDb.delete(organizationSsoDomain).where(held);
+    const other = await providerFixture("follow-other");
+    await holdVerifiedDomain(testDb, other.organization.id, domain);
+    expect(await signIn(`late-${unique()}`)).toEqual(refused);
+    expect(await signIn(known)).toEqual(signedInAs(known));
+  });
 
   test.each([
     {
@@ -948,21 +1025,26 @@ describe("organization SSO", () => {
     const open = await createOrganization(owner, "open");
     const foreign = await createOrganization(owner, "foreign");
     const domain = `gate-${unique()}.test`;
-    const provider = await registerProvider(testDb, required.id, [domain]);
+    // Both organizations' identities use the same domain: the foreign one
+    // signed in while its organization still held it.
     const foreignProvider = await registerProvider(testDb, foreign.id, [
       domain,
     ]);
+    const viaForeign = await signInWithSso(
+      idp,
+      foreignProvider.providerId,
+      verifiedClaims(`gate-${unique()}`, `foreign-${unique()}@${domain}`),
+    );
+    await testDb
+      .delete(organizationSsoDomain)
+      .where(eq(organizationSsoDomain.organizationId, foreign.id));
+    const provider = await registerProvider(testDb, required.id, [domain]);
     await setSsoRequirement(testDb, required.id, "required");
 
     const viaProvider = await signInWithSso(
       idp,
       provider.providerId,
       verifiedClaims(`gate-${unique()}`, `member-${unique()}@${domain}`),
-    );
-    const viaForeign = await signInWithSso(
-      idp,
-      foreignProvider.providerId,
-      verifiedClaims(`gate-${unique()}`, `foreign-${unique()}@${domain}`),
     );
     const ssoSession = await sessionOf(viaProvider.cookieHeader());
     const foreignSession = await sessionOf(viaForeign.cookieHeader());
