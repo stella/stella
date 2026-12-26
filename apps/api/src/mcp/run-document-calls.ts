@@ -11,6 +11,7 @@ import type { SafeDbError } from "@/api/db/safe-db-types";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type {
   DocumentCallView,
+  OpenedDocumentCall,
   PlacedSuggestions,
 } from "@/api/lib/desktop-runner/document-calls";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
@@ -94,28 +95,73 @@ export const createRunDocumentCalls = ({
   const readDocument = async () =>
     await control.readRunDocument({ owner, runId });
 
+  type FollowOptions = {
+    callId: string;
+    listener: ReturnType<DesktopRunnerRunBell["listen"]>;
+    signal: AbortSignal;
+    /** How long the call may stay in `state`. */
+    forMs: number;
+    state: "open" | "claimed";
+  };
+
+  /** The call once it left `state`, its time ran out or the request is gone. */
+  const follow = async ({
+    callId,
+    listener,
+    signal,
+    forMs,
+    state,
+  }: FollowOptions): Promise<Result<DocumentCallView, DatabaseError>> => {
+    const deadline = nowMs() + forMs;
+    for (;;) {
+      // db-await-in-loop: one call is read again after a ring or pollMs, until forMs has passed
+      const read = await control.readDocumentCall({ owner, runId, callId });
+      if (read.isErr()) {
+        return Result.err(read.error);
+      }
+      const call = read.value ?? panic("A run's own call is not stored");
+      const leftMs = deadline - nowMs();
+      if (call.type !== state || leftMs <= 0 || signal.aborted) {
+        return Result.ok(call);
+      }
+      await listener.wait({ timeoutMs: Math.min(leftMs, pollMs), signal });
+    }
+  };
+
   /**
-   * Follow a call to its end or its deadline: `claimMs` for a page to take
-   * it, then `answerMs` for that page's answer.
+   * Follow a call to its end: `claimMs` for a page to take it, then `answerMs`
+   * for that page's answer.
    */
   const settle = async (
     callId: string,
     signal: AbortSignal,
   ): Promise<Result<DocumentCallOutcome, DatabaseError>> => {
     const listener = runBell.listen(runId);
+    const wait = { callId, listener, signal };
     try {
-      let deadline = nowMs() + claimMs;
-      let claimSeen = false;
-      for (;;) {
-        const read = await control.readDocumentCall({ owner, runId, callId });
-        if (read.isErr()) {
-          return Result.err(read.error);
+      let read = await follow({ ...wait, state: "open", forMs: claimMs });
+      if (read.isOk() && read.value.type === "open") {
+        // Closed before it is answered as unclaimed, so no page can take it
+        // afterwards; one that took it just now is followed below.
+        const closed = await control.closeUnclaimedDocumentCall(callId);
+        if (closed.isErr()) {
+          return Result.err(closed.error);
         }
-        const call = read.value ?? panic("A run's own call is not stored");
-        if (call.type === "answered") {
+        read = await follow({ ...wait, state: "open", forMs: 0 });
+      }
+      if (read.isOk() && read.value.type === "claimed") {
+        read = await follow({ ...wait, state: "claimed", forMs: answerMs });
+      }
+      if (read.isErr()) {
+        return Result.err(read.error);
+      }
+      const call = read.value;
+      switch (call.type) {
+        case "answered":
           return Result.ok(call);
-        }
-        if (call.type === "closed") {
+        case "claimed":
+          return Result.ok({ type: "unconfirmed" });
+        case "closed": {
           // No page takes a call of a run that was told to stop, so where the
           // document is open is not what ended it.
           const document = await readDocument();
@@ -123,101 +169,112 @@ export const createRunDocumentCalls = ({
             bound === null ? { type: "run_unavailable" } : call,
           );
         }
-        if (call.type === "claimed" && !claimSeen) {
-          claimSeen = true;
-          deadline = nowMs() + answerMs;
-        }
-        const leftMs = deadline - nowMs();
-        if (leftMs <= 0 || signal.aborted) {
-          if (call.type === "claimed") {
-            return Result.ok({ type: "unconfirmed" });
-          }
-          // Closed before it is answered as unclaimed, so no page can take it
-          // afterwards; one that took it just now is read again above.
-          const closed = await control.closeUnclaimedDocumentCall(callId);
-          if (closed.isErr()) {
-            return Result.err(closed.error);
-          }
-          continue;
-        }
-        await listener.wait({ timeoutMs: Math.min(leftMs, pollMs), signal });
+        case "open":
+          return panic("A call is open after it was closed");
+        default:
+          call satisfies never;
+          return panic("Unhandled document call");
       }
     } finally {
       listener.close();
     }
   };
 
+  /**
+   * What lets the change be asked for anew although an earlier call of the
+   * run asked for it; an outcome when that call settles it.
+   */
+  const passEarlier = async (
+    earlier: Extract<OpenedDocumentCall, { type: "answered" | "left_behind" }>,
+    { allDecided, mayBeStored }: RequestOptions,
+  ): Promise<
+    Result<
+      | { type: "ask_anew"; decidedCallId: string | null }
+      | { type: "settled"; outcome: DocumentCallOutcome },
+      DatabaseError | SafeDbError
+    >
+  > => {
+    const { callId } = earlier;
+    if (earlier.type === "left_behind") {
+      const stored = await mayBeStored(earlier.claimedAt);
+      if (stored.isErr()) {
+        return Result.err(stored.error);
+      }
+      if (stored.value) {
+        return Result.ok({
+          type: "settled",
+          outcome: { type: "unconfirmed" },
+        });
+      }
+      const closed = await control.closeLeftBehindDocumentCall(callId);
+      return closed.map(() => ({ type: "ask_anew", decidedCallId: null }));
+    }
+    const read = await control.readDocumentCall({ owner, runId, callId });
+    if (read.isErr()) {
+      return Result.err(read.error);
+    }
+    const answer = read.value;
+    if (answer?.type !== "answered") {
+      return panic("An answered call is stored without its answer");
+    }
+    const decided = await allDecided(answer);
+    return decided.map((done) =>
+      done
+        ? { type: "ask_anew", decidedCallId: callId }
+        : { type: "settled", outcome: answer },
+    );
+  };
+
   return {
     readDocument,
     readPlaced: async () =>
       await control.readPlacedSuggestions({ owner, runId }),
-    request: async ({ toolName, args, allDecided, mayBeStored, signal }) => {
-      let decidedCallId: string | null = null;
-      for (;;) {
-        const opened = await control.openDocumentCall({
+    request: async (options) => {
+      const { toolName, args, signal } = options;
+      const open = async (decidedCallId: string | null) =>
+        await control.openDocumentCall({
           owner,
           runId,
           toolName,
           args,
           decidedCallId,
         });
-        if (opened.isErr()) {
-          return Result.err(opened.error);
+      let opened = await open(null);
+      if (
+        opened.isOk() &&
+        (opened.value.type === "answered" ||
+          opened.value.type === "left_behind")
+      ) {
+        const passed = await passEarlier(opened.value, options);
+        if (passed.isErr()) {
+          return Result.err(passed.error);
         }
-        const call = opened.value;
-        switch (call.type) {
-          case "no_document":
-            return Result.ok({ type: "run_unavailable" });
-          case "limit_reached":
-            return Result.ok({ type: "limit_reached" });
-          case "opened":
-          case "joined":
-            runBell.ring(runId);
-            return await settle(call.callId, signal);
-          case "left_behind": {
-            const stored = await mayBeStored(call.claimedAt);
-            if (stored.isErr()) {
-              return Result.err(stored.error);
-            }
-            if (stored.value) {
-              return Result.ok({ type: "unconfirmed" });
-            }
-            const closed = await control.closeLeftBehindDocumentCall(
-              call.callId,
-            );
-            if (closed.isErr()) {
-              return Result.err(closed.error);
-            }
-            break;
-          }
-          case "answered": {
-            const { callId } = call;
-            const read = await control.readDocumentCall({
-              owner,
-              runId,
-              callId,
-            });
-            if (read.isErr()) {
-              return Result.err(read.error);
-            }
-            const earlier = read.value;
-            if (earlier?.type !== "answered") {
-              return panic("An answered call is stored without its answer");
-            }
-            const decided = await allDecided(earlier);
-            if (decided.isErr()) {
-              return Result.err(decided.error);
-            }
-            if (!decided.value) {
-              return Result.ok(earlier);
-            }
-            decidedCallId = callId;
-            break;
-          }
-          default:
-            call satisfies never;
-            return panic("Unhandled document call");
+        if (passed.value.type === "settled") {
+          return Result.ok(passed.value.outcome);
         }
+        opened = await open(passed.value.decidedCallId);
+      }
+      if (opened.isErr()) {
+        return Result.err(opened.error);
+      }
+      const call = opened.value;
+      switch (call.type) {
+        case "no_document":
+          return Result.ok({ type: "run_unavailable" });
+        case "limit_reached":
+          return Result.ok({ type: "limit_reached" });
+        case "opened":
+        case "joined":
+          runBell.ring(runId);
+          return await settle(call.callId, signal);
+        case "answered":
+          // Answered since the first look: that answer is this change's.
+          return await settle(call.callId, signal);
+        case "left_behind":
+          return Result.ok({ type: "unconfirmed" });
+        default:
+          call satisfies never;
+          return panic("Unhandled document call");
       }
     },
   };

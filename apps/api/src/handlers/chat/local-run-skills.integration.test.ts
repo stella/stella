@@ -10,6 +10,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { MCP_DEFAULT_RESOURCE_SCOPES } from "@stll/api-contract";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import { Temporal } from "@stll/time";
 
 import { rootDb } from "@/api/db/root";
@@ -35,6 +36,7 @@ import {
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 
 // timeout: each test signs a member in, creates an organization and signs
 // tokens against the in-process auth database, which takes longer than the
@@ -179,6 +181,11 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
       metadata: { "stella-required-tools": "no_such_tool" },
       slug: "needs-missing",
     });
+    await insertSkill({
+      ...skill,
+      metadata: { "stella-required-tools": "suggest_changes" },
+      slug: "needs-document",
+    });
 
     const runId = Bun.randomUUIDv7();
     const { token } = await mintAgentRunToken({
@@ -193,7 +200,12 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
     for (const slug of ["team-review", "shared-method", "needs-matters"]) {
       expect(listed).toContain(namespaceSkillToolName(slug));
     }
-    for (const slug of ["switched-off", "on-request", "needs-missing"]) {
+    for (const slug of [
+      "switched-off",
+      "on-request",
+      "needs-missing",
+      "needs-document",
+    ]) {
       expect(listed).not.toContain(namespaceSkillToolName(slug));
     }
     expect(listed).toContain(namespaceSkillToolName("playbook-builder"));
@@ -210,16 +222,19 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
     ).toEqual([]);
 
     // The turn's prompt lists the same tools, read the way the run's session
-    // reads them.
-    const { skillTools, stellaTools } = (
-      await loadLocalRunMcpTools({
-        openDocument: null,
-        organizationId,
-        runId,
-        userId,
-        workspaceIds: [],
-      })
-    ).unwrap();
+    // reads them. The turn is planned under the web client's own run id, before
+    // the run it hands to the computer has a row.
+    const planned = async (openDocument: ChatLocalRunDocument | null) =>
+      (
+        await loadLocalRunMcpTools({
+          openDocument,
+          organizationId,
+          runId: webChatRunId(),
+          userId,
+          workspaceIds: [],
+        })
+      ).unwrap();
+    const { skillTools, stellaTools } = await planned(null);
     expect(skillTools.map(({ toolName }) => toolName).toSorted()).toEqual(
       listed.toSorted(),
     );
@@ -231,6 +246,18 @@ describe("a run on the member's computer reaches every skill over MCP", () => {
     expect(stellaTools).toContain("read_content_across_matters");
     // The review tool chat has and this surface does not serve.
     expect(stellaTools).not.toContain("run_document_review");
+    // Beside a document it may change, the run is offered the tool that does,
+    // and with it the skill that needs that tool.
+    const beside = await planned({
+      workspaceId: Bun.randomUUIDv7(),
+      entityId: Bun.randomUUIDv7(),
+      fileFieldId: Bun.randomUUIDv7(),
+    });
+    expect(stellaTools).not.toContain("suggest_changes");
+    expect(beside.stellaTools).toContain("suggest_changes");
+    expect(beside.skillTools.map(({ name }) => name)).toContain(
+      "needs-document",
+    );
     const prompt = buildGlobalPromptParts({
       promptTarget: {
         type: "local_run",
