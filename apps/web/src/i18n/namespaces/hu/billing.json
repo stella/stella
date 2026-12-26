@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {# bejegyzés jóváhagyása} other {Mind a(z) # bejegyzés jóváhagyása}}",
       "approveSelected": "{count, plural, one {# kijelölt bejegyzés} other {# kijelölt bejegyzés}} jóváhagyása",
       "billedTotal": "Számlázva: {duration}",
+      "changedFrom": "{field}, korábban: <bdi>{value}</bdi>",
       "choiceLeft": "A kijelölt bejegyzések már nincsenek ebben a listában.",
-      "empty": "Ebben az ügyben semmi nem vár jóváhagyásra.",
+      "empty": "Ebben az ügyben semmi nem vár jóváhagyásra",
       "emptyWeek": "Ezen a héten semmi sem vár jóváhagyásra. A beküldött idő itt jelenik meg.",
       "everyone": "Mindenki",
       "failed": "A módosítás nem lett mentve. Próbálja újra.",
+      "goOnWithChange": "Folytatás az új változattal",
+      "loggedDuration": "Rögzített idő: {duration}",
       "myTime": "Saját idő",
       "pending": "{count, plural, one {# jóváhagyandó bejegyzés} other {# jóváhagyandó bejegyzés}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "A számlázott vagy leírt idő nem küldhető vissza a rögzítőjének."
       },
       "returnSelected": "{count, plural, one {# kijelölt bejegyzés} other {# kijelölt bejegyzés}} visszaküldése",
+      "roundedUpFrom": "Felkerekítve, rögzített idő: {duration}",
       "selectEntry": "Bejegyzés kijelölése",
       "timeEntries": "Időbejegyzések",
       "title": "Jóváhagyások"
@@ -106,6 +110,7 @@
     "enterNarrative": "Először adjon meg egy leírást.",
     "enterNarrativeName": "Adja meg a leírás nevét.",
     "expenses": {
+      "addExpense": "Kiadás hozzáadása",
       "categories": {
         "courier": "Futár",
         "expert_witness": "Szakértő tanú",
@@ -118,9 +123,9 @@
       "deleteConsequence": "A(z) {amount} összegű kiadás törlődik. Ez a művelet nem vonható vissza.",
       "deleteExpense": "Kiadás törlése",
       "descriptionPlaceholder": "A kiadás leírása…",
+      "editExpense": "Kiadás szerkesztése",
       "invoiceDescription": "Számlán szereplő leírás",
-      "markup": "Felár (%)",
-      "noExpenses": "Erre az időszakra nincs kiadás"
+      "markup": "Felár (%)"
     },
     "exportLEDES": "Exportálás LEDES-be",
     "exportPDF": "Exportálás PDF-be",
@@ -290,6 +295,10 @@
       "markSent": "Megjelölés elküldöttként",
       "newAdvance": "Új előlegszámla",
       "noEntries": "Nincs ehhez a számlához kapcsolt tétel",
+      "noNumberYet": "Még nincs száma",
+      "nothingOutstanding": "Nincs hátralék",
+      "overdue": "Lejárt",
+      "overdueCount": "{count, plural, one {# lejárt számla} other {# lejárt számla}}",
       "paidAt": "Fizetve",
       "payments": {
         "amountTooHigh": "Az összeg meghaladja a(z) {amount} hátralékot.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Nem számlázhatónak jelöl",
     "matterRequired": "Kérjük, válasszon ügyet",
     "minutes": "Perc",
+    "month": {
+      "addExpenseOn": "Kiadás hozzáadása: {date}",
+      "closed": "Lezárt hónap",
+      "expensesDescription": "Rögzítse, mit fizetett ki az ügyben, például illetéket vagy útiköltséget, és számlázza tovább az ügyfélnek",
+      "lastExpense": "Utolsó kiadás: {date}",
+      "lastLogged": "Utolsó bejegyzés: {date}",
+      "logTimeOn": "Idő rögzítése: {date}",
+      "loggedByYou": "Az Ön által rögzített idő",
+      "noExpenses": "Ebben a hónapban nincs kiadás",
+      "noTime": "Ebben a hónapban nincs rögzített idő",
+      "notBillable": "{amount} nem számlázható",
+      "timeDescription": "Rögzítse az ügyre fordított idejét, hogy semmi se hiányozzon a számláról",
+      "tooOld": "Túl régi a módosításhoz"
+    },
     "moveEntryHint": "Mentéskor a bejegyzés ebbe az ügybe kerül, és ennek díjtételei szerint árazódik.",
     "narrative": "Szöveges leírás",
     "narrativePlaceholder": "Írja le az elvégzett munkát…",
     "noActiveTimer": "Nincs aktív időmérő",
-    "noEntries": "Nincsenek időbejegyzések ebben az időszakban",
+    "noEntries": "Ezen a napon nincs rögzített idő",
     "nonBillable": "Nem számlázható",
     "numberSeries": {
       "add": "Számsorozat hozzáadása",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# művelet} other {# művelet}}",
       "activeVsLogged": "Tevékenység: {active} · Rögzítve: {logged}",
+      "activityTitle": "Javaslatok <detail>a tevékenysége</detail> alapján",
       "alreadyCovered": "Már lefedi a rögzített idő",
       "engagedTime": "{duration} aktív idő",
       "keyboardHint": "Az Enter elfogadja, az E elfogadás előtt szerkeszti, a Delete elveti",
+      "noneThisDay": "Erre a napra nincs javaslat.",
+      "nothingRecorded": "Semmit nem rögzítünk, amíg el nem fogadja.",
+      "onlyYou": "Ezeket csak Ön látja",
       "privacyNote": "Ezeket csak Ön látja. Semmit nem rögzítünk, amíg el nem fogadja.",
       "title": "Javaslatok a tevékenysége alapján",
       "unnamedRecord": "Ügyirat"
     },
+    "timeAndExpenses": "Idő és költségek",
     "timeEntry": {
       "checkRate": "Ellenőrizze az óradíjat és a pénznemet."
     },

@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {Patvirtinti # įrašą} few {Patvirtinti visus # įrašus} many {Patvirtinti visus # įrašo} other {Patvirtinti visus # įrašų}}",
       "approveSelected": "Patvirtinti {count, plural, one {# pasirinktą įrašą} few {# pasirinktus įrašus} many {# pasirinkto įrašo} other {# pasirinktų įrašų}}",
       "billedTotal": "Apmokestinta {duration}",
+      "changedFrom": "{field}, anksčiau: <bdi>{value}</bdi>",
       "choiceLeft": "Pasirinktų įrašų šiame sąraše nebėra.",
-      "empty": "Šioje byloje nieko nelaukia patvirtinimo.",
+      "empty": "Šioje byloje nieko nelaukia patvirtinimo",
       "emptyWeek": "Šią savaitę nieko nelaukia patvirtinimo. Pateiktas laikas rodomas čia.",
       "everyone": "Visi",
       "failed": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
+      "goOnWithChange": "Tęsti su nauja versija",
+      "loggedDuration": "Užregistruota {duration}",
       "myTime": "Mano laikas",
       "pending": "{count, plural, one {# įrašas laukia patvirtinimo} few {# įrašai laukia patvirtinimo} many {# įrašo laukia patvirtinimo} other {# įrašų laukia patvirtinimo}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "Laiko, už kurį išrašyta sąskaita arba kuris nurašytas, grąžinti autoriui negalima."
       },
       "returnSelected": "Grąžinti {count, plural, one {# pasirinktą įrašą} few {# pasirinktus įrašus} many {# pasirinkto įrašo} other {# pasirinktų įrašų}}",
+      "roundedUpFrom": "Suapvalinta iš {duration}",
       "selectEntry": "Pasirinkti įrašą",
       "timeEntries": "Laiko įrašai",
       "title": "Patvirtinimai"
@@ -106,6 +110,7 @@
     "enterNarrative": "Pirmiausia įveskite aprašymą.",
     "enterNarrativeName": "Įveskite šio aprašymo pavadinimą.",
     "expenses": {
+      "addExpense": "Pridėti išlaidas",
       "categories": {
         "courier": "Kurjeris",
         "expert_witness": "Ekspertas liudytojas",
@@ -118,9 +123,9 @@
       "deleteConsequence": "{amount} išlaidos bus ištrintos. Šio veiksmo negalima atšaukti.",
       "deleteExpense": "Ištrinti išlaidas",
       "descriptionPlaceholder": "Apibūdinkite išlaidą…",
+      "editExpense": "Redaguoti išlaidas",
       "invoiceDescription": "Sąskaitos aprašymas",
-      "markup": "Antkainodaras (%)",
-      "noExpenses": "Nėra išlaidų šiam laikotarpiui"
+      "markup": "Antkainodaras (%)"
     },
     "exportLEDES": "Eksportuoti LEDES",
     "exportPDF": "Eksportuoti PDF",
@@ -290,6 +295,10 @@
       "markSent": "Pažymėti kaip išsiųstą",
       "newAdvance": "Nauja išankstinė sąskaita",
       "noEntries": "Nėra įrašų, susietų su šia sąskaita",
+      "noNumberYet": "Dar be numerio",
+      "nothingOutstanding": "Neapmokėtų sumų nėra",
+      "overdue": "Pradelsta",
+      "overdueCount": "{count, plural, one {# pradelsta sąskaita} few {# pradelstos sąskaitos} many {# pradelstos sąskaitos} other {# pradelstų sąskaitų}}",
       "paidAt": "Apmokėta",
       "payments": {
         "amountTooHigh": "Suma viršija likusią mokėti sumą {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Pažymėti kaip neapmokestinamus",
     "matterRequired": "Pasirinkite bylą",
     "minutes": "Minutės",
+    "month": {
+      "addExpenseOn": "Pridėti išlaidas: {date}",
+      "closed": "Uždarytas mėnuo",
+      "expensesDescription": "Įrašykite, už ką mokate šioje byloje, pavyzdžiui, žyminį mokestį ar keliones, ir perkelkite tai klientui",
+      "lastExpense": "Paskutinės išlaidos: {date}",
+      "lastLogged": "Paskutinis įrašas: {date}",
+      "logTimeOn": "Registruoti laiką: {date}",
+      "loggedByYou": "Jūsų užregistruotas laikas",
+      "noExpenses": "Šį mėnesį išlaidų nėra",
+      "noTime": "Šį mėnesį laiko neužregistruota",
+      "notBillable": "{amount} neapmokama",
+      "timeDescription": "Registruokite šiai bylai skirtą laiką, kad sąskaitoje nieko netrūktų",
+      "tooOld": "Per senas keisti"
+    },
     "moveEntryHint": "Išsaugojus įrašas perkeliamas į šią bylą ir įkainojamas pagal jos tarifus.",
     "narrative": "Aprašas",
     "narrativePlaceholder": "Aprašykite atliktą darbą…",
     "noActiveTimer": "Nėra aktyvaus laikmačio",
-    "noEntries": "Šiam laikotarpiui laiko įrašų nėra",
+    "noEntries": "Šią dieną laiko neregistruota",
     "nonBillable": "Neapmokamas",
     "numberSeries": {
       "add": "Pridėti numerių seriją",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# veiksmas} few {# veiksmai} many {# veiksmų} other {# veiksmo}}",
       "activeVsLogged": "Veikla: {active} · Užregistruota: {logged}",
+      "activityTitle": "Pasiūlymai pagal <detail>jūsų veiklą</detail>",
       "alreadyCovered": "Jau padengta užregistruotu laiku",
       "engagedTime": "{duration} aktyvaus darbo",
       "keyboardHint": "Enter priima, E leidžia redaguoti prieš priimant, Delete atmeta",
+      "noneThisDay": "Šiai dienai pasiūlymų nėra.",
+      "nothingRecorded": "Niekas neįrašoma, kol pasiūlymo nepriimate.",
+      "onlyYou": "Šiuos pasiūlymus matote tik jūs",
       "privacyNote": "Šiuos pasiūlymus matote tik jūs. Niekas neįrašoma, kol pasiūlymo nepriimate.",
       "title": "Pasiūlymai pagal jūsų veiklą",
       "unnamedRecord": "Bylos įrašas"
     },
+    "timeAndExpenses": "Laikas ir išlaidos",
     "timeEntry": {
       "checkRate": "Patikrinkite valandinį įkainį ir valiutą."
     },

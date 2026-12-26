@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {Approva # registrazione} many {Approva tutte le # registrazioni} other {Approva tutte le # registrazioni}}",
       "approveSelected": "Approva {count, plural, one {# registrazione selezionata} many {# registrazioni selezionate} other {# registrazioni selezionate}}",
       "billedTotal": "{duration} fatturate",
+      "changedFrom": "{field}, prima: <bdi>{value}</bdi>",
       "choiceLeft": "Le registrazioni selezionate non sono più in questo elenco.",
-      "empty": "Nessuna registrazione di questa pratica è in attesa di approvazione.",
+      "empty": "Nessuna registrazione di questa pratica è in attesa di approvazione",
       "emptyWeek": "Nessuna registrazione è in attesa di approvazione questa settimana. Il tempo inviato compare qui.",
       "everyone": "Tutti",
       "failed": "La modifica non è stata salvata. Riprova.",
+      "goOnWithChange": "Continua con la nuova versione",
+      "loggedDuration": "{duration} registrati",
       "myTime": "Il mio tempo",
       "pending": "{count, plural, one {# registrazione da approvare} many {# registrazioni da approvare} other {# registrazioni da approvare}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "Il tempo fatturato o stornato non può essere restituito a chi lo ha registrato."
       },
       "returnSelected": "Restituisci {count, plural, one {# registrazione selezionata} many {# registrazioni selezionate} other {# registrazioni selezionate}}",
+      "roundedUpFrom": "Arrotondato da {duration}",
       "selectEntry": "Seleziona registrazione",
       "timeEntries": "Registrazioni del tempo",
       "title": "Approvazioni"
@@ -106,6 +110,7 @@
     "enterNarrative": "Inserisci prima una descrizione.",
     "enterNarrativeName": "Inserisci un nome per questa descrizione.",
     "expenses": {
+      "addExpense": "Aggiungi spesa",
       "categories": {
         "courier": "Corriere",
         "expert_witness": "Consulente tecnico",
@@ -118,9 +123,9 @@
       "deleteConsequence": "La spesa di {amount} verrà eliminata. Questa azione non può essere annullata.",
       "deleteExpense": "Elimina spesa",
       "descriptionPlaceholder": "Descrivi la spesa…",
+      "editExpense": "Modifica spesa",
       "invoiceDescription": "Descrizione in fattura",
-      "markup": "Maggiorazione (%)",
-      "noExpenses": "Nessuna spesa per questo periodo"
+      "markup": "Maggiorazione (%)"
     },
     "exportLEDES": "Esporta LEDES",
     "exportPDF": "Esporta PDF",
@@ -290,6 +295,10 @@
       "markSent": "Segna come inviata",
       "newAdvance": "Nuova fattura di acconto",
       "noEntries": "Nessuna voce collegata a questa fattura",
+      "noNumberYet": "Ancora senza numero",
+      "nothingOutstanding": "Nessun importo in sospeso",
+      "overdue": "Scaduta",
+      "overdueCount": "{count, plural, one {# fattura scaduta} many {# di fatture scadute} other {# fatture scadute}}",
       "paidAt": "Pagata il",
       "payments": {
         "amountTooHigh": "L’importo supera il residuo di {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Segna come non fatturabili",
     "matterRequired": "Seleziona una pratica",
     "minutes": "Minuti",
+    "month": {
+      "addExpenseOn": "Aggiungi spesa: {date}",
+      "closed": "Mese chiuso",
+      "expensesDescription": "Registri ciò che paga per questa pratica, come contributi giudiziari o viaggi, e lo addebiti al cliente",
+      "lastExpense": "Ultima spesa: {date}",
+      "lastLogged": "Ultima registrazione: {date}",
+      "logTimeOn": "Registra tempo: {date}",
+      "loggedByYou": "Registrato da te",
+      "noExpenses": "Nessuna spesa in questo mese",
+      "noTime": "Nessun tempo registrato in questo mese",
+      "notBillable": "{amount} non fatturabile",
+      "timeDescription": "Registri il tempo dedicato a questa pratica, così in fattura non manca nulla",
+      "tooOld": "Troppo vecchio per modificarlo"
+    },
     "moveEntryHint": "Il salvataggio sposta la registrazione in questa pratica e la valorizza con le tariffe di questa pratica.",
     "narrative": "Descrizione",
     "narrativePlaceholder": "Descrivi il lavoro svolto…",
     "noActiveTimer": "Nessun timer attivo",
-    "noEntries": "Nessuna voce di tempo per questo periodo",
+    "noEntries": "Nessun tempo registrato in questo giorno",
     "nonBillable": "Non fatturabile",
     "numberSeries": {
       "add": "Aggiungi serie di numerazione",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# azione} many {# azioni} other {# azioni}}",
       "activeVsLogged": "{active} attivo · {logged} registrato",
+      "activityTitle": "Suggeriti in base alla <detail>tua attività</detail>",
       "alreadyCovered": "Già coperto dal tempo registrato",
       "engagedTime": "{duration} di attività",
       "keyboardHint": "Enter accetta, E modifica prima di accettare, Delete ignora",
+      "noneThisDay": "Nessun suggerimento per questo giorno.",
+      "nothingRecorded": "Nulla viene registrato finché non lo accetti.",
+      "onlyYou": "Solo tu puoi vederli",
       "privacyNote": "Solo tu puoi vederli. Nulla viene registrato finché non lo accetti.",
       "title": "Suggeriti in base alla tua attività",
       "unnamedRecord": "Elemento della pratica"
     },
+    "timeAndExpenses": "Tempo e spese",
     "timeEntry": {
       "checkRate": "Controlla la tariffa oraria e la valuta."
     },

@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {Zatwierdź # wpis} few {Zatwierdź # wpisy} many {Zatwierdź wszystkie # wpisów} other {Zatwierdź wszystkie # wpisu}}",
       "approveSelected": "Zatwierdź {count, plural, one {# zaznaczony wpis} few {# zaznaczone wpisy} many {# zaznaczonych wpisów} other {# zaznaczonego wpisu}}",
       "billedTotal": "Rozliczono {duration}",
+      "changedFrom": "{field}, wcześniej: <bdi>{value}</bdi>",
       "choiceLeft": "Wybranych wpisów nie ma już na tej liście.",
-      "empty": "W tej sprawie nic nie czeka na zatwierdzenie.",
+      "empty": "W tej sprawie nic nie czeka na zatwierdzenie",
       "emptyWeek": "W tym tygodniu nic nie czeka na zatwierdzenie. Przesłany czas pojawi się tutaj.",
       "everyone": "Wszyscy",
       "failed": "Nie udało się zapisać zmiany. Spróbuj ponownie.",
+      "goOnWithChange": "Kontynuuj z nową wersją",
+      "loggedDuration": "Zarejestrowano {duration}",
       "myTime": "Mój czas",
       "pending": "{count, plural, one {# wpis do zatwierdzenia} few {# wpisy do zatwierdzenia} many {# wpisów do zatwierdzenia} other {# wpisu do zatwierdzenia}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "Zafakturowanego ani odpisanego czasu nie można zwrócić autorowi."
       },
       "returnSelected": "Zwróć {count, plural, one {# zaznaczony wpis} few {# zaznaczone wpisy} many {# zaznaczonych wpisów} other {# zaznaczonego wpisu}}",
+      "roundedUpFrom": "Zaokrąglono z {duration}",
       "selectEntry": "Wybierz wpis",
       "timeEntries": "Wpisy czasu",
       "title": "Zatwierdzenia"
@@ -106,6 +110,7 @@
     "enterNarrative": "Najpierw wprowadź opis.",
     "enterNarrativeName": "Wprowadź nazwę tego opisu.",
     "expenses": {
+      "addExpense": "Dodaj wydatek",
       "categories": {
         "courier": "Kurier",
         "expert_witness": "Biegły sądowy",
@@ -118,9 +123,9 @@
       "deleteConsequence": "Wydatek w kwocie {amount} zostanie usunięty. Tej operacji nie można cofnąć.",
       "deleteExpense": "Usuń wydatek",
       "descriptionPlaceholder": "Opisz wydatek…",
+      "editExpense": "Edytuj wydatek",
       "invoiceDescription": "Opis na fakturze",
-      "markup": "Marża (%)",
-      "noExpenses": "Brak wydatków za ten okres"
+      "markup": "Marża (%)"
     },
     "exportLEDES": "Eksportuj LEDES",
     "exportPDF": "Eksportuj PDF",
@@ -290,6 +295,10 @@
       "markSent": "Oznacz jako wysłaną",
       "newAdvance": "Nowa faktura zaliczkowa",
       "noEntries": "Brak wpisów powiązanych z tą fakturą",
+      "noNumberYet": "Jeszcze bez numeru",
+      "nothingOutstanding": "Brak kwot do zapłaty",
+      "overdue": "Po terminie",
+      "overdueCount": "{count, plural, one {# faktura po terminie} few {# faktury po terminie} many {# faktur po terminie} other {# faktury po terminie}}",
       "paidAt": "Zapłacono",
       "payments": {
         "amountTooHigh": "Kwota przekracza pozostałą do zapłaty kwotę {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Oznacz jako nierozliczalne",
     "matterRequired": "Wybierz sprawę",
     "minutes": "Minuty",
+    "month": {
+      "addExpenseOn": "Dodaj wydatek: {date}",
+      "closed": "Zamknięty miesiąc",
+      "expensesDescription": "Zapisuj, za co płacisz w tej sprawie, na przykład opłaty sądowe lub dojazdy, i rozlicz to z klientem",
+      "lastExpense": "Ostatni wydatek: {date}",
+      "lastLogged": "Ostatni wpis: {date}",
+      "logTimeOn": "Zarejestruj czas: {date}",
+      "loggedByYou": "Twój zarejestrowany czas",
+      "noExpenses": "Brak wydatków w tym miesiącu",
+      "noTime": "W tym miesiącu nie zarejestrowano czasu",
+      "notBillable": "{amount} nierozliczalne",
+      "timeDescription": "Rejestruj czas pracy nad tą sprawą, aby na fakturze niczego nie zabrakło",
+      "tooOld": "Zbyt stary, by go zmienić"
+    },
     "moveEntryHint": "Zapisanie przeniesie wpis do tej sprawy i wyceni go według jej stawek.",
     "narrative": "Opis",
     "narrativePlaceholder": "Opisz wykonaną pracę…",
     "noActiveTimer": "Brak aktywnego timera",
-    "noEntries": "Brak wpisów czasu w tym okresie",
+    "noEntries": "Tego dnia nie zarejestrowano czasu",
     "nonBillable": "Nierozliczalne",
     "numberSeries": {
       "add": "Dodaj serię numeracji",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# działanie} few {# działania} many {# działań} other {# działania}}",
       "activeVsLogged": "Aktywność: {active} · Zarejestrowano: {logged}",
+      "activityTitle": "Sugestie na podstawie <detail>Twojej aktywności</detail>",
       "alreadyCovered": "Już pokryte zarejestrowanym czasem",
       "engagedTime": "{duration} aktywnej pracy",
       "keyboardHint": "Enter akceptuje, E edytuje przed akceptacją, Delete odrzuca",
+      "noneThisDay": "Brak sugestii na ten dzień.",
+      "nothingRecorded": "Nic nie zostaje zapisane, dopóki nie zaakceptujesz sugestii.",
+      "onlyYou": "Widzisz je tylko Ty",
       "privacyNote": "Widzisz je tylko Ty. Nic nie zostaje zapisane, dopóki nie zaakceptujesz sugestii.",
       "title": "Sugestie na podstawie Twojej aktywności",
       "unnamedRecord": "Wpis w sprawie"
     },
+    "timeAndExpenses": "Czas i wydatki",
     "timeEntry": {
       "checkRate": "Sprawdź stawkę godzinową i walutę."
     },

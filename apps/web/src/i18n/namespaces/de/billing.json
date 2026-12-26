@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {# Eintrag freigeben} other {Alle # Einträge freigeben}}",
       "approveSelected": "{count, plural, one {# ausgewählten Eintrag} other {# ausgewählte Einträge}} freigeben",
       "billedTotal": "{duration} abgerechnet",
+      "changedFrom": "{field}, vorher: <bdi>{value}</bdi>",
       "choiceLeft": "Die ausgewählten Einträge stehen nicht mehr in dieser Liste.",
-      "empty": "In dieser Akte wartet nichts auf Freigabe.",
+      "empty": "In dieser Akte wartet nichts auf Freigabe",
       "emptyWeek": "Diese Woche wartet nichts auf Freigabe. Eingereichte Zeit erscheint hier.",
       "everyone": "Alle",
       "failed": "Die Änderung wurde nicht gespeichert. Versuchen Sie es erneut.",
+      "goOnWithChange": "Mit der neuen Fassung fortfahren",
+      "loggedDuration": "{duration} erfasst",
       "myTime": "Meine Zeit",
       "pending": "{count, plural, one {# Eintrag zur Freigabe} other {# Einträge zur Freigabe}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "Abgerechnete oder abgeschriebene Zeit kann nicht an die erfassende Person zurückgegeben werden."
       },
       "returnSelected": "{count, plural, one {# ausgewählten Eintrag} other {# ausgewählte Einträge}} zurückgeben",
+      "roundedUpFrom": "Aufgerundet von {duration}",
       "selectEntry": "Eintrag auswählen",
       "timeEntries": "Zeiteinträge",
       "title": "Freigaben"
@@ -106,6 +110,7 @@
     "enterNarrative": "Geben Sie zuerst eine Beschreibung ein.",
     "enterNarrativeName": "Geben Sie einen Namen für diese Beschreibung ein.",
     "expenses": {
+      "addExpense": "Ausgabe hinzufügen",
       "categories": {
         "courier": "Kurier",
         "expert_witness": "Sachverständiger",
@@ -118,9 +123,9 @@
       "deleteConsequence": "Die Ausgabe über {amount} wird gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
       "deleteExpense": "Ausgabe löschen",
       "descriptionPlaceholder": "Ausgabe beschreiben …",
+      "editExpense": "Ausgabe bearbeiten",
       "invoiceDescription": "Rechnungsbeschreibung",
-      "markup": "Aufschlag (%)",
-      "noExpenses": "Keine Ausgaben für diesen Zeitraum"
+      "markup": "Aufschlag (%)"
     },
     "exportLEDES": "Als LEDES exportieren",
     "exportPDF": "Als PDF exportieren",
@@ -290,6 +295,10 @@
       "markSent": "Als gesendet markieren",
       "newAdvance": "Neue Anzahlungsrechnung",
       "noEntries": "Keine Einträge mit dieser Rechnung verknüpft",
+      "noNumberYet": "Noch keine Nummer",
+      "nothingOutstanding": "Nichts offen",
+      "overdue": "Überfällig",
+      "overdueCount": "{count, plural, one {# Rechnung überfällig} other {# Rechnungen überfällig}}",
       "paidAt": "Bezahlt am",
       "payments": {
         "amountTooHigh": "Der Betrag übersteigt den offenen Betrag von {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Als nicht abrechenbar markieren",
     "matterRequired": "Bitte wählen Sie eine Akte aus",
     "minutes": "Minuten",
+    "month": {
+      "addExpenseOn": "Ausgabe hinzufügen: {date}",
+      "closed": "Abgeschlossener Monat",
+      "expensesDescription": "Erfassen Sie, was Sie für diese Akte bezahlen, etwa Gerichtsgebühren oder Reisekosten, und berechnen Sie es dem Mandanten",
+      "lastExpense": "Letzte Ausgabe am {date}",
+      "lastLogged": "Zuletzt erfasst am {date}",
+      "logTimeOn": "Zeit erfassen: {date}",
+      "loggedByYou": "Von Ihnen erfasst",
+      "noExpenses": "Keine Ausgaben in diesem Monat",
+      "noTime": "In diesem Monat wurde keine Zeit erfasst",
+      "notBillable": "{amount} nicht abrechenbar",
+      "timeDescription": "Erfassen Sie Ihre Zeit für diese Akte, damit auf der Rechnung nichts fehlt",
+      "tooOld": "Zu alt für Änderungen"
+    },
     "moveEntryHint": "Beim Speichern wird der Eintrag in diese Akte verschoben und mit deren Sätzen bewertet.",
     "narrative": "Beschreibungstext",
     "narrativePlaceholder": "Beschreiben Sie die durchgeführte Arbeit…",
     "noActiveTimer": "Kein aktiver Timer",
-    "noEntries": "Keine Zeiteinträge für diesen Zeitraum",
+    "noEntries": "An diesem Tag wurde keine Zeit erfasst",
     "nonBillable": "Nicht abrechenbar",
     "numberSeries": {
       "add": "Nummernkreis hinzufügen",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# Aktion} other {# Aktionen}}",
       "activeVsLogged": "{active} aktiv · {logged} erfasst",
+      "activityTitle": "Vorschläge aus <detail>Ihrer Aktivität</detail>",
       "alreadyCovered": "Bereits durch erfasste Zeit abgedeckt",
       "engagedTime": "{duration} aktive Zeit",
       "keyboardHint": "Enter nimmt an, E bearbeitet vor dem Annehmen, Entf verwirft",
+      "noneThisDay": "Für diesen Tag gibt es keine Vorschläge.",
+      "nothingRecorded": "Es wird nichts erfasst, bevor Sie einen Vorschlag annehmen.",
+      "onlyYou": "Nur Sie sehen diese Vorschläge",
       "privacyNote": "Nur Sie sehen diese Vorschläge. Es wird nichts erfasst, bevor Sie einen Vorschlag annehmen.",
       "title": "Vorschläge aus Ihrer Aktivität",
       "unnamedRecord": "Akteneintrag"
     },
+    "timeAndExpenses": "Zeit und Auslagen",
     "timeEntry": {
       "checkRate": "Prüfen Sie den Stundensatz und die Währung."
     },

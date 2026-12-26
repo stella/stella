@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, zero {اعتماد القيود} one {اعتماد قيد واحد} two {اعتماد القيدين} few {اعتماد # قيود} many {اعتماد # قيدًا} other {اعتماد # قيد}}",
       "approveSelected": "اعتماد {count, plural, zero {لا قيود محددة} one {قيد محدد واحد} two {قيدين محددين} few {# قيود محددة} many {# قيدًا محددًا} other {# قيد محدد}}",
       "billedTotal": "{duration} مفوتر",
+      "changedFrom": "{field}، سابقًا: <bdi>{value}</bdi>",
       "choiceLeft": "لم تعد القيود التي حددتها في هذه القائمة.",
-      "empty": "لا يوجد ما ينتظر الاعتماد في هذا الملف القانوني.",
+      "empty": "لا يوجد ما ينتظر الاعتماد في هذا الملف القانوني",
       "emptyWeek": "لا شيء بانتظار الاعتماد هذا الأسبوع. يظهر الوقت المُرسَل هنا.",
       "everyone": "الجميع",
       "failed": "لم يُحفظ التغيير. حاول مرة أخرى.",
+      "goOnWithChange": "المتابعة بالنسخة الجديدة",
+      "loggedDuration": "{duration} مسجّلة",
       "myTime": "وقتي",
       "pending": "{count, plural, zero {لا قيود للاعتماد} one {قيد واحد للاعتماد} two {قيدان للاعتماد} few {# قيود للاعتماد} many {# قيدًا للاعتماد} other {# قيد للاعتماد}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "لا يمكن إرجاع الوقت المُفوتر أو المشطوب إلى صاحبه."
       },
       "returnSelected": "إرجاع {count, plural, zero {لا قيود محددة} one {قيد محدد واحد} two {قيدين محددين} few {# قيود محددة} many {# قيدًا محددًا} other {# قيد محدد}}",
+      "roundedUpFrom": "مقرّب من {duration}",
       "selectEntry": "تحديد القيد",
       "timeEntries": "قيود الوقت",
       "title": "الاعتماد"
@@ -106,6 +110,7 @@
     "enterNarrative": "أدخل وصفًا أولًا.",
     "enterNarrativeName": "أدخل اسمًا لهذا الوصف.",
     "expenses": {
+      "addExpense": "إضافة مصروف",
       "categories": {
         "courier": "خدمة توصيل",
         "expert_witness": "شاهد خبير",
@@ -118,9 +123,9 @@
       "deleteConsequence": "سيُحذف المصروف البالغ {amount}. لا يمكن التراجع عن هذا الإجراء.",
       "deleteExpense": "حذف المصروف",
       "descriptionPlaceholder": "صِف المصروف…",
+      "editExpense": "تعديل المصروف",
       "invoiceDescription": "وصف الفاتورة",
-      "markup": "هامش الزيادة (%)",
-      "noExpenses": "لا توجد مصروفات لهذه الفترة"
+      "markup": "هامش الزيادة (%)"
     },
     "exportLEDES": "تصدير LEDES",
     "exportPDF": "تصدير PDF",
@@ -290,6 +295,10 @@
       "markSent": "تعليم كمرسلة",
       "newAdvance": "فاتورة دفعة مقدمة جديدة",
       "noEntries": "لا توجد إدخالات مرتبطة بهذه الفاتورة",
+      "noNumberYet": "بلا رقم بعد",
+      "nothingOutstanding": "لا توجد مبالغ مستحقة",
+      "overdue": "متأخرة",
+      "overdueCount": "{count, plural, zero {لا فواتير متأخرة} one {فاتورة واحدة متأخرة} two {فاتورتان متأخرتان} few {# فواتير متأخرة} many {# فاتورة متأخرة} other {# فاتورة متأخرة}}",
       "paidAt": "تاريخ الدفع",
       "payments": {
         "amountTooHigh": "المبلغ أكبر من المبلغ المتبقي {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "وضع علامة غير قابل للفوترة",
     "matterRequired": "يرجى اختيار ملف قانوني",
     "minutes": "الدقائق",
+    "month": {
+      "addExpenseOn": "إضافة مصروف: {date}",
+      "closed": "شهر مغلق",
+      "expensesDescription": "سجّل ما تدفعه في هذا الملف، مثل رسوم المحكمة أو السفر، وحمّله على العميل",
+      "lastExpense": "آخر مصروف في {date}",
+      "lastLogged": "آخر تسجيل في {date}",
+      "logTimeOn": "تسجيل الوقت: {date}",
+      "loggedByYou": "سجّلته أنت",
+      "noExpenses": "لا توجد مصروفات في هذا الشهر",
+      "noTime": "لا يوجد وقت مسجَّل في هذا الشهر",
+      "notBillable": "{amount} غير قابلة للفوترة",
+      "timeDescription": "سجّل الوقت الذي تقضيه في هذا الملف حتى لا ينقص الفاتورة شيء",
+      "tooOld": "أقدم من أن يُعدَّل"
+    },
     "moveEntryHint": "عند الحفظ، يُنقل القيد إلى هذا الملف القانوني ويُسعَّر وفق أسعاره.",
     "narrative": "البيان",
     "narrativePlaceholder": "صِف العمل المُنجز…",
     "noActiveTimer": "لا يوجد مؤقّت نشط",
-    "noEntries": "لا توجد إدخالات وقت لهذه الفترة",
+    "noEntries": "لم يُسجَّل أي وقت في هذا اليوم",
     "nonBillable": "غير قابل للفوترة",
     "numberSeries": {
       "add": "إضافة سلسلة ترقيم",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, zero {لا إجراءات} one {إجراء واحد} two {إجراءان} few {# إجراءات} many {# إجراءً} other {# إجراء}}",
       "activeVsLogged": "{active} نشاط · {logged} مُسجَّلة",
+      "activityTitle": "مقترحات من <detail>نشاطك</detail>",
       "alreadyCovered": "مغطى بالفعل بالوقت المسجل",
       "engagedTime": "{duration} من العمل الفعلي",
       "keyboardHint": "مفتاح Enter يقبل، و E يحرّر قبل القبول، و Delete يستبعد",
+      "noneThisDay": "لا مقترحات لهذا اليوم.",
+      "nothingRecorded": "لا يُسجَّل أي شيء حتى تقبله.",
+      "onlyYou": "أنت وحدك من يرى هذه المقترحات",
       "privacyNote": "أنت وحدك من يرى هذه المقترحات. لا يُسجَّل أي شيء حتى تقبله.",
       "title": "مقترحات من نشاطك",
       "unnamedRecord": "سجل في الملف القانوني"
     },
+    "timeAndExpenses": "الوقت والمصروفات",
     "timeEntry": {
       "checkRate": "تحقق من سعر الساعة والعملة."
     },

@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {Approve # entry} other {Approve all # entries}}",
       "approveSelected": "Approve {count, plural, one {# selected entry} other {# selected entries}}",
       "billedTotal": "{duration} billed",
+      "changedFrom": "{field}, before: <bdi>{value}</bdi>",
       "choiceLeft": "The entries you selected are no longer in this list.",
-      "empty": "Nothing on this matter is waiting for approval.",
+      "empty": "Nothing on this matter is waiting for approval",
       "emptyWeek": "Nothing is waiting for approval this week. Submitted time shows up here.",
       "everyone": "Everyone",
       "failed": "The change was not saved. Try again.",
+      "goOnWithChange": "Go on with the new version",
+      "loggedDuration": "{duration} logged",
       "myTime": "My time",
       "pending": "{count, plural, one {# entry to approve} other {# entries to approve}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "Billed or written-off time cannot be returned to its timekeeper."
       },
       "returnSelected": "Return {count, plural, one {# selected entry} other {# selected entries}}",
+      "roundedUpFrom": "Rounded up from {duration}",
       "selectEntry": "Select entry",
       "timeEntries": "Time entries",
       "title": "Approvals"
@@ -106,6 +110,7 @@
     "enterNarrative": "Enter a description first.",
     "enterNarrativeName": "Enter a name for this description.",
     "expenses": {
+      "addExpense": "Add expense",
       "categories": {
         "courier": "Courier",
         "expert_witness": "Expert witness",
@@ -118,9 +123,9 @@
       "deleteConsequence": "The expense of {amount} will be deleted. This cannot be undone.",
       "deleteExpense": "Delete expense",
       "descriptionPlaceholder": "Describe the expense…",
+      "editExpense": "Edit expense",
       "invoiceDescription": "Invoice description",
-      "markup": "Markup (%)",
-      "noExpenses": "No expenses for this period"
+      "markup": "Markup (%)"
     },
     "exportLEDES": "Export LEDES",
     "exportPDF": "Export PDF",
@@ -290,6 +295,10 @@
       "markSent": "Mark as sent",
       "newAdvance": "New advance invoice",
       "noEntries": "No entries linked to this invoice",
+      "noNumberYet": "No number yet",
+      "nothingOutstanding": "Nothing outstanding",
+      "overdue": "Payment overdue",
+      "overdueCount": "{count, plural, one {# invoice overdue} other {# invoices overdue}}",
       "paidAt": "Paid at",
       "payments": {
         "amountTooHigh": "The amount is more than the outstanding {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Mark non-billable",
     "matterRequired": "Please select a matter",
     "minutes": "Minutes",
+    "month": {
+      "addExpenseOn": "Add expense: {date}",
+      "closed": "Closed month",
+      "expensesDescription": "Record what you pay for on this matter, such as court fees or travel, and pass it on to the client",
+      "lastExpense": "Last expense on {date}",
+      "lastLogged": "Last logged on {date}",
+      "logTimeOn": "Log time: {date}",
+      "loggedByYou": "Logged by you",
+      "noExpenses": "No expenses in this month",
+      "noTime": "No time logged in this month",
+      "notBillable": "{amount} not billable",
+      "timeDescription": "Log the time you spend on this matter, so none of it is missing from the invoice",
+      "tooOld": "Too old to change"
+    },
     "moveEntryHint": "Saving moves the entry to this matter and prices it with this matter's rates.",
     "narrative": "Narrative",
     "narrativePlaceholder": "Describe the work performed…",
     "noActiveTimer": "No active timer",
-    "noEntries": "No time entries for this period",
+    "noEntries": "No time logged on this day",
     "nonBillable": "Non-billable",
     "numberSeries": {
       "add": "Add number series",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# action} other {# actions}}",
       "activeVsLogged": "{active} active · {logged} logged",
+      "activityTitle": "Suggested from <detail>your activity</detail>",
       "alreadyCovered": "Already covered by logged time",
       "engagedTime": "{duration} engaged",
       "keyboardHint": "Enter accepts, E edits before accepting, Delete dismisses",
+      "noneThisDay": "No suggestions for this day.",
+      "nothingRecorded": "Nothing is recorded until you accept it.",
+      "onlyYou": "Only you can see these",
       "privacyNote": "Only you can see these. Nothing is recorded until you accept it.",
       "title": "Suggested from your activity",
       "unnamedRecord": "Matter record"
     },
+    "timeAndExpenses": "Time and expenses",
     "timeEntry": {
       "checkRate": "Check the hourly rate and currency."
     },

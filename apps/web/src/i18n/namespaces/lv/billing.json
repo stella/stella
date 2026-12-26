@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, zero {Apstiprināt visus # ierakstus} one {Apstiprināt # ierakstu} other {Apstiprināt visus # ierakstus}}",
       "approveSelected": "Apstiprināt {count, plural, zero {# atlasītos ierakstus} one {# atlasīto ierakstu} other {# atlasītos ierakstus}}",
       "billedTotal": "Rēķinā {duration}",
+      "changedFrom": "{field}, iepriekš: <bdi>{value}</bdi>",
       "choiceLeft": "Atlasīto ierakstu šajā sarakstā vairs nav.",
-      "empty": "Šajā lietā nekas negaida apstiprinājumu.",
+      "empty": "Šajā lietā nekas negaida apstiprinājumu",
       "emptyWeek": "Šonedēļ nekas negaida apstiprinājumu. Iesniegtais laiks parādās šeit.",
       "everyone": "Visi",
       "failed": "Izmaiņas netika saglabātas. Mēģiniet vēlreiz.",
+      "goOnWithChange": "Turpināt ar jauno versiju",
+      "loggedDuration": "Reģistrēts: {duration}",
       "myTime": "Mans laiks",
       "pending": "{count, plural, zero {# ierakstu apstiprināšanai} one {# ieraksts apstiprināšanai} other {# ieraksti apstiprināšanai}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "Laiku, par kuru izrakstīts rēķins vai kurš norakstīts, nevar atgriezt tā autoram."
       },
       "returnSelected": "Atgriezt {count, plural, zero {# atlasītos ierakstus} one {# atlasīto ierakstu} other {# atlasītos ierakstus}}",
+      "roundedUpFrom": "Noapaļots no {duration}",
       "selectEntry": "Atlasīt ierakstu",
       "timeEntries": "Laika ieraksti",
       "title": "Apstiprinājumi"
@@ -106,6 +110,7 @@
     "enterNarrative": "Vispirms ievadiet aprakstu.",
     "enterNarrativeName": "Ievadiet šī apraksta nosaukumu.",
     "expenses": {
+      "addExpense": "Pievienot izdevumus",
       "categories": {
         "courier": "Kurjers",
         "expert_witness": "Eksperts liecinieks",
@@ -118,9 +123,9 @@
       "deleteConsequence": "Izdevums {amount} apmērā tiks dzēsts. Šo darbību nevar atsaukt.",
       "deleteExpense": "Dzēst izdevumu",
       "descriptionPlaceholder": "Aprakstiet izdevumu…",
+      "editExpense": "Rediģēt izdevumus",
       "invoiceDescription": "Rēķina apraksts",
-      "markup": "Uzcenojums (%)",
-      "noExpenses": "Nav izdevumu šajā periodā"
+      "markup": "Uzcenojums (%)"
     },
     "exportLEDES": "Eksportēt LEDES",
     "exportPDF": "Eksportēt PDF",
@@ -290,6 +295,10 @@
       "markSent": "Atzīmēt kā nosūtītu",
       "newAdvance": "Jauns avansa rēķins",
       "noEntries": "Nav ierakstu, kas saistīti ar šo rēķinu",
+      "noNumberYet": "Vēl bez numura",
+      "nothingOutstanding": "Nav neapmaksātu summu",
+      "overdue": "Kavēts",
+      "overdueCount": "{count, plural, zero {# kavētu rēķinu} one {# kavēts rēķins} other {# kavēti rēķini}}",
       "paidAt": "Apmaksāts",
       "payments": {
         "amountTooHigh": "Summa pārsniedz neapmaksāto atlikumu {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Atzīmēt kā neapmaksājamus",
     "matterRequired": "Lūdzu, izvēlieties lietu",
     "minutes": "Minūtes",
+    "month": {
+      "addExpenseOn": "Pievienot izdevumus: {date}",
+      "closed": "Slēgts mēnesis",
+      "expensesDescription": "Ierakstiet, par ko maksājat šajā lietā, piemēram, valsts nodevu vai ceļa izdevumus, un iekļaujiet to klienta rēķinā",
+      "lastExpense": "Pēdējie izdevumi: {date}",
+      "lastLogged": "Pēdējais ieraksts: {date}",
+      "logTimeOn": "Reģistrēt laiku: {date}",
+      "loggedByYou": "Jūsu reģistrētais laiks",
+      "noExpenses": "Šajā mēnesī izdevumu nav",
+      "noTime": "Šajā mēnesī laiks nav reģistrēts",
+      "notBillable": "{amount} neapmaksājams",
+      "timeDescription": "Reģistrējiet šai lietai veltīto laiku, lai rēķinā nekā netrūktu",
+      "tooOld": "Pārāk vecs, lai mainītu"
+    },
     "moveEntryHint": "Saglabājot ieraksts tiek pārvietots uz šo lietu un novērtēts pēc tās likmēm.",
     "narrative": "Apraksts",
     "narrativePlaceholder": "Aprakstiet veikto darbu…",
     "noActiveTimer": "Nav aktīva taimeris",
-    "noEntries": "Šim periodam nav laika ierakstu",
+    "noEntries": "Šajā dienā laiks nav reģistrēts",
     "nonBillable": "Neapmaksājams",
     "numberSeries": {
       "add": "Pievienot numuru sēriju",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, zero {# darbību} one {# darbība} other {# darbības}}",
       "activeVsLogged": "Aktivitāte: {active} · Reģistrēts: {logged}",
+      "activityTitle": "Ieteikumi, balstoti uz <detail>jūsu aktivitāti</detail>",
       "alreadyCovered": "Jau ietverts reģistrētajā laikā",
       "engagedTime": "{duration} aktīvā laika",
       "keyboardHint": "Enter pieņem, E ļauj rediģēt pirms pieņemšanas, Delete noraida",
+      "noneThisDay": "Šai dienai ieteikumu nav.",
+      "nothingRecorded": "Nekas netiek reģistrēts, kamēr to nepieņemat.",
+      "onlyYou": "Šos ieteikumus redzat tikai jūs",
       "privacyNote": "Šos ieteikumus redzat tikai jūs. Nekas netiek reģistrēts, kamēr to nepieņemat.",
       "title": "Ieteikumi, balstoti uz jūsu aktivitāti",
       "unnamedRecord": "Lietas ieraksts"
     },
+    "timeAndExpenses": "Laiks un izdevumi",
     "timeEntry": {
       "checkRate": "Pārbaudiet stundas likmi un valūtu."
     },

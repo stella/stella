@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {Approuver # entrée} other {Approuver les # entrées} many {Approuver les # entrées}}",
       "approveSelected": "Approuver {count, plural, one {# saisie sélectionnée} other {# saisies sélectionnées} many {# saisies sélectionnées}}",
       "billedTotal": "{duration} facturé",
+      "changedFrom": "{field}, avant : <bdi>{value}</bdi>",
       "choiceLeft": "Les saisies sélectionnées ne figurent plus dans cette liste.",
-      "empty": "Rien n’attend d’approbation dans ce dossier.",
+      "empty": "Rien n’attend d’approbation dans ce dossier",
       "emptyWeek": "Rien n’attend d’approbation cette semaine. Le temps soumis apparaît ici.",
       "everyone": "Tout le monde",
       "failed": "La modification n’a pas été enregistrée. Réessayez.",
+      "goOnWithChange": "Continuer avec la nouvelle version",
+      "loggedDuration": "{duration} saisis",
       "myTime": "Mon temps",
       "pending": "{count, plural, one {# entrée à approuver} other {# entrées à approuver} many {# entrées à approuver}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "Le temps facturé ou passé en pertes ne peut pas être renvoyé à son auteur."
       },
       "returnSelected": "Renvoyer {count, plural, one {# saisie sélectionnée} other {# saisies sélectionnées} many {# saisies sélectionnées}}",
+      "roundedUpFrom": "Arrondi à partir de {duration}",
       "selectEntry": "Sélectionner la saisie",
       "timeEntries": "Saisies de temps",
       "title": "Approbations"
@@ -106,6 +110,7 @@
     "enterNarrative": "Saisissez d’abord une description.",
     "enterNarrativeName": "Saisissez un nom pour cette description.",
     "expenses": {
+      "addExpense": "Ajouter une dépense",
       "categories": {
         "courier": "Coursier",
         "expert_witness": "Expert judiciaire",
@@ -118,9 +123,9 @@
       "deleteConsequence": "La dépense de {amount} sera supprimée. Cette action est irréversible.",
       "deleteExpense": "Supprimer la dépense",
       "descriptionPlaceholder": "Décrivez la dépense…",
+      "editExpense": "Modifier la dépense",
       "invoiceDescription": "Description sur la facture",
-      "markup": "Majoration (%)",
-      "noExpenses": "Aucune dépense pour cette période"
+      "markup": "Majoration (%)"
     },
     "exportLEDES": "Exporter en LEDES",
     "exportPDF": "Exporter en PDF",
@@ -290,6 +295,10 @@
       "markSent": "Marquer comme envoyée",
       "newAdvance": "Nouvelle facture d'acompte",
       "noEntries": "Aucune entrée liée à cette facture",
+      "noNumberYet": "Pas encore de numéro",
+      "nothingOutstanding": "Aucun montant dû",
+      "overdue": "En retard",
+      "overdueCount": "{count, plural, one {# facture en retard} many {# de factures en retard} other {# factures en retard}}",
       "paidAt": "Payée le",
       "payments": {
         "amountTooHigh": "Le montant dépasse le reste dû de {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Marquer non facturable",
     "matterRequired": "Veuillez sélectionner un dossier",
     "minutes": "min",
+    "month": {
+      "addExpenseOn": "Ajouter une dépense : {date}",
+      "closed": "Mois clôturé",
+      "expensesDescription": "Notez ce que vous payez pour ce dossier, comme les frais de justice ou de déplacement, et refacturez-le au client",
+      "lastExpense": "Dernière dépense le {date}",
+      "lastLogged": "Dernière saisie le {date}",
+      "logTimeOn": "Saisir du temps : {date}",
+      "loggedByYou": "Saisi par vous",
+      "noExpenses": "Aucune dépense ce mois-ci",
+      "noTime": "Aucun temps saisi ce mois-ci",
+      "notBillable": "{amount} non facturable",
+      "timeDescription": "Saisissez le temps passé sur ce dossier pour que rien ne manque à la facture",
+      "tooOld": "Trop ancien pour être modifié"
+    },
     "moveEntryHint": "L’enregistrement déplace la saisie vers ce dossier et la valorise selon ses taux.",
     "narrative": "Description",
     "narrativePlaceholder": "Décrivez le travail effectué…",
     "noActiveTimer": "Aucun chronomètre actif",
-    "noEntries": "Aucune entrée de temps pour cette période",
+    "noEntries": "Aucun temps saisi ce jour-là",
     "nonBillable": "Non facturable",
     "numberSeries": {
       "add": "Ajouter une série de numérotation",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# action} many {# actions} other {# actions}}",
       "activeVsLogged": "Activité : {active} · Saisi : {logged}",
+      "activityTitle": "Suggestions issues de <detail>votre activité</detail>",
       "alreadyCovered": "Déjà couvert par le temps enregistré",
       "engagedTime": "{duration} d’activité",
       "keyboardHint": "Entrée accepte, E modifie avant d’accepter, Suppr écarte",
+      "noneThisDay": "Aucune suggestion pour ce jour.",
+      "nothingRecorded": "Rien n’est enregistré tant que vous n’avez pas accepté.",
+      "onlyYou": "Vous seul voyez ces suggestions",
       "privacyNote": "Vous seul voyez ces suggestions. Rien n’est enregistré tant que vous n’avez pas accepté.",
       "title": "Suggestions issues de votre activité",
       "unnamedRecord": "Élément du dossier"
     },
+    "timeAndExpenses": "Temps et débours",
     "timeEntry": {
       "checkRate": "Vérifiez le tarif horaire et la devise."
     },

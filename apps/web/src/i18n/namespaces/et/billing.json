@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {Kinnita # kanne} other {Kinnita kõik # kannet}}",
       "approveSelected": "Kinnita {count, plural, one {# valitud kanne} other {# valitud kannet}}",
       "billedTotal": "Arveldatud {duration}",
+      "changedFrom": "{field}, enne: <bdi>{value}</bdi>",
       "choiceLeft": "Valitud kandeid ei ole enam selles loendis.",
-      "empty": "Selles toimikus ei oota midagi kinnitamist.",
+      "empty": "Selles toimikus ei oota midagi kinnitamist",
       "emptyWeek": "Sel nädalal ei oota midagi kinnitamist. Esitatud aeg ilmub siia.",
       "everyone": "Kõik",
       "failed": "Muudatust ei salvestatud. Proovige uuesti.",
+      "goOnWithChange": "Jätka uue versiooniga",
+      "loggedDuration": "Kirja pandud {duration}",
       "myTime": "Minu aeg",
       "pending": "{count, plural, one {# kanne kinnitamiseks} other {# kannet kinnitamiseks}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "Arveldatud või maha kantud aega ei saa kande tegijale tagastada."
       },
       "returnSelected": "Tagasta {count, plural, one {# valitud kanne} other {# valitud kannet}}",
+      "roundedUpFrom": "Ümardatud üles: {duration}",
       "selectEntry": "Vali kanne",
       "timeEntries": "Ajakanded",
       "title": "Kinnitamine"
@@ -106,6 +110,7 @@
     "enterNarrative": "Sisestage esmalt kirjeldus.",
     "enterNarrativeName": "Sisestage kirjelduse nimi.",
     "expenses": {
+      "addExpense": "Lisa kulu",
       "categories": {
         "courier": "Kullerpost",
         "expert_witness": "Ekspertarvamus",
@@ -118,9 +123,9 @@
       "deleteConsequence": "Kulu summas {amount} kustutatakse. Seda toimingut ei saa tagasi võtta.",
       "deleteExpense": "Kustuta kulu",
       "descriptionPlaceholder": "Kirjeldage kulu…",
+      "editExpense": "Muuda kulu",
       "invoiceDescription": "Arve kirjeldus",
-      "markup": "Juurdehindlus (%)",
-      "noExpenses": "Selle perioodi kulusid pole"
+      "markup": "Juurdehindlus (%)"
     },
     "exportLEDES": "Ekspordi LEDES",
     "exportPDF": "Ekspordi PDF",
@@ -290,6 +295,10 @@
       "markSent": "Märgi saadetuks",
       "newAdvance": "Uus ettemaksuarve",
       "noEntries": "Selle arvega pole kirjeid seotud",
+      "noNumberYet": "Number veel puudub",
+      "nothingOutstanding": "Tasumata arveid ei ole",
+      "overdue": "Tähtaja ületanud",
+      "overdueCount": "{count, plural, one {# arve on üle tähtaja} other {# arvet on üle tähtaja}}",
       "paidAt": "Tasutud",
       "payments": {
         "amountTooHigh": "Summa ületab tasumata jäägi {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Märgi mittearveldatavaks",
     "matterRequired": "Palun valige toimik",
     "minutes": "Minutid",
+    "month": {
+      "addExpenseOn": "Lisa kulu: {date}",
+      "closed": "Suletud kuu",
+      "expensesDescription": "Pange kirja, mille eest selles toimikus maksate, näiteks riigilõiv või sõidukulu, ja esitage see kliendile",
+      "lastExpense": "Viimane kulu: {date}",
+      "lastLogged": "Viimane kanne: {date}",
+      "logTimeOn": "Salvesta aeg: {date}",
+      "loggedByYou": "Teie salvestatud aeg",
+      "noExpenses": "Sel kuul pole kulusid",
+      "noTime": "Sel kuul pole aega salvestatud",
+      "notBillable": "{amount} mittearveldatav",
+      "timeDescription": "Salvestage selle toimikuga tehtud töö aeg, et arvelt midagi ei puuduks",
+      "tooOld": "Muutmiseks liiga vana"
+    },
     "moveEntryHint": "Salvestamisel liigub kanne sellesse toimikusse ja seda hinnatakse toimiku määrade järgi.",
     "narrative": "Selgitus",
     "narrativePlaceholder": "Kirjeldage tehtud tööd…",
     "noActiveTimer": "Aktiivset taimerit pole",
-    "noEntries": "Selle perioodi ajakandeid pole",
+    "noEntries": "Sellel päeval pole aega salvestatud",
     "nonBillable": "Mittearveldatav",
     "numberSeries": {
       "add": "Lisa numbriseeria",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# toiming} other {# toimingut}}",
       "activeVsLogged": "Tegevus {active} · Kirjendatud {logged}",
+      "activityTitle": "Ettepanekud <detail>teie tegevuse</detail> põhjal",
       "alreadyCovered": "Juba kaetud salvestatud ajaga",
       "engagedTime": "{duration} aktiivset aega",
       "keyboardHint": "Enter võtab vastu, E muudab enne vastuvõtmist, Delete jätab kõrvale",
+      "noneThisDay": "Selle päeva kohta pole ettepanekuid.",
+      "nothingRecorded": "Midagi ei kirjendata enne, kui te ettepaneku vastu võtate.",
+      "onlyYou": "Neid näete ainult teie",
       "privacyNote": "Neid näete ainult teie. Midagi ei kirjendata enne, kui te ettepaneku vastu võtate.",
       "title": "Ettepanekud teie tegevuse põhjal",
       "unnamedRecord": "Toimiku kirje"
     },
+    "timeAndExpenses": "Aeg ja kulud",
     "timeEntry": {
       "checkRate": "Kontrollige tunnitasu ja valuutat."
     },

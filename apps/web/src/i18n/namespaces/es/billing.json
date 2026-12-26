@@ -21,11 +21,14 @@
       "approveAll": "{count, plural, one {Aprobar # registro} other {Aprobar los # registros} many {Aprobar los # registros}}",
       "approveSelected": "Aprobar {count, plural, one {# registro seleccionado} other {# registros seleccionados} many {# registros seleccionados}}",
       "billedTotal": "{duration} facturado",
+      "changedFrom": "{field}, antes: <bdi>{value}</bdi>",
       "choiceLeft": "Los registros seleccionados ya no están en esta lista.",
-      "empty": "No hay nada pendiente de aprobación en este asunto.",
+      "empty": "No hay nada pendiente de aprobación en este asunto",
       "emptyWeek": "No hay nada pendiente de aprobación esta semana. El tiempo enviado aparece aquí.",
       "everyone": "Todos",
       "failed": "No se pudo guardar el cambio. Inténtelo de nuevo.",
+      "goOnWithChange": "Continuar con la nueva versión",
+      "loggedDuration": "{duration} registrados",
       "myTime": "Mi tiempo",
       "pending": "{count, plural, one {# registro por aprobar} other {# registros por aprobar} many {# registros por aprobar}}",
       "refusals": {
@@ -51,6 +54,7 @@
         "wrongStatus": "El tiempo facturado o dado de baja no se puede devolver a quien lo registró."
       },
       "returnSelected": "Devolver {count, plural, one {# registro seleccionado} other {# registros seleccionados} many {# registros seleccionados}}",
+      "roundedUpFrom": "Redondeado desde {duration}",
       "selectEntry": "Seleccionar registro",
       "timeEntries": "Registros de tiempo",
       "title": "Aprobaciones"
@@ -106,6 +110,7 @@
     "enterNarrative": "Introduzca primero una descripción.",
     "enterNarrativeName": "Introduzca un nombre para esta descripción.",
     "expenses": {
+      "addExpense": "Añadir gasto",
       "categories": {
         "courier": "Mensajería",
         "expert_witness": "Perito",
@@ -118,9 +123,9 @@
       "deleteConsequence": "Se eliminará el gasto de {amount}. Esta acción no se puede deshacer.",
       "deleteExpense": "Eliminar gasto",
       "descriptionPlaceholder": "Describa el gasto…",
+      "editExpense": "Editar gasto",
       "invoiceDescription": "Descripción en factura",
-      "markup": "Margen (%)",
-      "noExpenses": "Sin gastos para este período"
+      "markup": "Margen (%)"
     },
     "exportLEDES": "Exportar LEDES",
     "exportPDF": "Exportar PDF",
@@ -290,6 +295,10 @@
       "markSent": "Marcar como enviada",
       "newAdvance": "Nueva factura de anticipo",
       "noEntries": "No hay registros vinculados a esta factura",
+      "noNumberYet": "Aún sin número",
+      "nothingOutstanding": "Nada pendiente de cobro",
+      "overdue": "Vencida",
+      "overdueCount": "{count, plural, one {# factura vencida} many {# de facturas vencidas} other {# facturas vencidas}}",
       "paidAt": "Pagada el",
       "payments": {
         "amountTooHigh": "El importe supera el pendiente de {amount}.",
@@ -400,11 +409,25 @@
     "markNonBillableSelected": "Marcar como no facturable",
     "matterRequired": "Seleccione un asunto",
     "minutes": "Minutos",
+    "month": {
+      "addExpenseOn": "Añadir gasto: {date}",
+      "closed": "Mes cerrado",
+      "expensesDescription": "Registre lo que paga por este asunto, como tasas judiciales o viajes, y repercútalo al cliente",
+      "lastExpense": "Último gasto: {date}",
+      "lastLogged": "Último registro: {date}",
+      "logTimeOn": "Registrar tiempo: {date}",
+      "loggedByYou": "Registrado por ti",
+      "noExpenses": "No hay gastos en este mes",
+      "noTime": "No hay tiempo registrado en este mes",
+      "notBillable": "{amount} no facturable",
+      "timeDescription": "Registre el tiempo que dedica a este asunto para que no falte nada en la factura",
+      "tooOld": "Demasiado antiguo para cambiarlo"
+    },
     "moveEntryHint": "Al guardar, el registro pasa a este asunto y se valora con sus tarifas.",
     "narrative": "Descripción",
     "narrativePlaceholder": "Describa el trabajo realizado…",
     "noActiveTimer": "Sin temporizador activo",
-    "noEntries": "No hay registros de tiempo para este período",
+    "noEntries": "No hay tiempo registrado en este día",
     "nonBillable": "No facturable",
     "numberSeries": {
       "add": "Añadir serie de numeración",
@@ -595,13 +618,18 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# acción} many {# acciones} other {# acciones}}",
       "activeVsLogged": "{active} de actividad · {logged} registrados",
+      "activityTitle": "Sugerencias a partir de <detail>tu actividad</detail>",
       "alreadyCovered": "Ya cubierto por tiempo registrado",
       "engagedTime": "{duration} de actividad",
       "keyboardHint": "Enter acepta, E edita antes de aceptar, Supr descarta",
+      "noneThisDay": "No hay sugerencias para este día.",
+      "nothingRecorded": "No se registra nada hasta que la aceptas.",
+      "onlyYou": "Solo tú puedes ver estas sugerencias",
       "privacyNote": "Solo tú puedes ver estas sugerencias. No se registra nada hasta que la aceptas.",
       "title": "Sugerencias a partir de tu actividad",
       "unnamedRecord": "Registro del asunto"
     },
+    "timeAndExpenses": "Tiempo y gastos",
     "timeEntry": {
       "checkRate": "Compruebe la tarifa por hora y la moneda."
     },

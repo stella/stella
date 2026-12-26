@@ -5,27 +5,25 @@ import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ChevronLeftIcon, ChevronRightIcon } from "@stll/ui/icons";
-import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 
+import { monthOf } from "@/components/billing/month.logic";
+import { MonthNavigator } from "@/components/billing/period-navigator";
 import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
-import { toISODate } from "@/components/workspaces/entity-utils";
+import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
+import { useDayReading } from "@/lib/organization/day-reading";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import { MatterApprovalView } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/matter-approval-view";
-import { PersonalTimesheetDay } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet-day";
+import { PersonalTimesheet } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet";
 
-import { MatterApprovalSkeleton } from "./-components/billing/matter-approval-view.pending";
-import { useMatterExpensesReviewGrant } from "./-components/billing/matter-expense-review-access";
-import { PersonalTimesheetDaySkeleton } from "./-components/billing/personal-timesheet-day.pending";
+import { LogTimeDialog } from "./-components/billing/log-time";
 import {
-  MatterTimesheetsShell,
-  TimesheetDayLabel,
-} from "./-timesheets.pending";
+  MatterTimeTabs,
+  useApprovesInMatter,
+} from "./-components/billing/matter-time-tabs";
+import { usePersonalTimesheet } from "./-components/billing/use-personal-timesheet";
+import { MatterTimesheetsShell } from "./-timesheets.pending";
 
 const route = getRouteApi("/_protected/workspaces/$workspaceId/timesheets");
 
@@ -40,17 +38,14 @@ const BillingCodesDialog = lazy(async () => {
 });
 
 export function TimesheetsPage() {
-  const tBilling = useTranslations("billing");
-  const tCommon = useTranslations("common");
+  const t = useTranslations();
   const canManageRates = usePermissions({ rate: ["create"] });
   const canManageBillingCodes = usePermissions({ billingCode: ["create"] });
-  const canApproveTime = usePermissions({ timeEntry: ["approve"] });
   const canCreate = usePermissions({ timeEntry: ["create"] });
   const workspaceId = route.useParams({
     select: (params) => params.workspaceId,
   });
-  const reviewsExpenses = useMatterExpensesReviewGrant(workspaceId) !== null;
-  const canApprove = canApproveTime || reviewsExpenses;
+  const canApprove = useApprovesInMatter(workspaceId);
   const navigate = route.useNavigate();
   const requestedView = route.useSearch({ select: (search) => search.view });
   const view =
@@ -68,161 +63,95 @@ export function TimesheetsPage() {
       "timesheets.manage-rates",
     );
   };
-  const [codesDialogOpen, setCodesDialogOpen] = useState(false);
-  const format = useFormatter();
-  const [date, setDate] = useState(() =>
-    Temporal.Now.instant()
-      .toZonedDateTimeISO(Temporal.Now.timeZoneId())
-      .toPlainDate(),
-  );
-  const dateValue = toISODate(date);
-  const logTimeRefusal = useTimeEntryDates({
-    timezoneId: Temporal.Now.timeZoneId(),
-    recordedDay: null,
-  }).refusalOf(dateValue);
-
-  const moveDay = (days: number) => {
-    setDate((current) => current.add({ days }));
+  const codesDialogOpen =
+    route.useSearch({ select: (search) => search.codes }) === "manage" &&
+    canManageBillingCodes;
+  const setCodesDialogOpen = (open: boolean) => {
+    detached(
+      navigate({
+        search: (previous) => ({
+          ...previous,
+          codes: open ? "manage" : undefined,
+        }),
+      }),
+      "timesheets.manage-codes",
+    );
   };
+  const timezoneId = Temporal.Now.timeZoneId();
+  const day = useDayReading(timezoneId);
+  const { today } = day;
+  const [date, setDate] = useState(today);
+  const [logTime, setLogTime] = useState({ open: false, date: today });
+  const openLogTime = (on: string) => setLogTime({ open: true, date: on });
+  const { refusalOf } = useTimeEntryDates({ timezoneId, recordedDay: null });
+  const logTimeRefusal = refusalOf(today);
+  const timesheet = usePersonalTimesheet({
+    canLog: canCreate,
+    enabled: view === "personal",
+    month: monthOf(date),
+    today,
+    workspaceId,
+  });
+  // The first entry is asked for on the page itself, and there is no month to
+  // move to before it.
+  const isInUse = view === "personal" && !timesheet.isUnused;
 
   return (
     <MatterTimesheetsShell
-      actions={
-        <>
-          {canApprove && (
-            <Tabs
-              onValueChange={(next: typeof view) => {
-                detached(
-                  navigate({
-                    search: next === "approvals" ? { view: next } : {},
-                  }),
-                  "timesheets.switch-view",
-                );
-              }}
-              value={view}
-            >
-              <TabsList>
-                <TabsTab value="personal">
-                  {tBilling("approval.myTime")}
-                </TabsTab>
-                <TabsTab value="approvals">
-                  {tBilling("approval.title")}
-                </TabsTab>
-              </TabsList>
-            </Tabs>
-          )}
-          {canManageRates && (
-            <Button
-              onClick={() => setRateDialogOpen(true)}
-              size="sm"
-              variant="outline"
-            >
-              {tBilling("rates.rates")}
-            </Button>
-          )}
-          {canManageBillingCodes && (
-            <Button
-              onClick={() => setCodesDialogOpen(true)}
-              size="sm"
-              variant="outline"
-            >
-              {tBilling("codes.manageCodes")}
-            </Button>
-          )}
-          {view === "personal" && (
-            <>
-              <Button
-                onClick={() =>
-                  setDate(
-                    Temporal.Now.instant()
-                      .toZonedDateTimeISO(Temporal.Now.timeZoneId())
-                      .toPlainDate(),
-                  )
-                }
-                size="sm"
-                variant="outline"
-              >
-                {tCommon("today")}
-              </Button>
-              <Button
-                aria-label={tCommon("previous")}
-                className="size-11"
-                onClick={() => moveDay(-1)}
-                size="icon"
-                variant="ghost"
-              >
-                <DirectionalIcon className="size-4" icon={ChevronLeftIcon} />
-              </Button>
-              <TimesheetDayLabel>
-                {format.dateTime(
-                  date.toZonedDateTime({
-                    plainTime: Temporal.PlainTime.from("00:00"),
-                    timeZone: "UTC",
-                  }).epochMilliseconds,
-                  { ...MEDIUM_DATE_FORMAT, timeZone: "UTC" },
-                )}
-              </TimesheetDayLabel>
-              <Button
-                aria-label={tCommon("next")}
-                className="size-11"
-                disabled={
-                  dateValue >=
-                  toISODate(
-                    Temporal.Now.instant()
-                      .toZonedDateTimeISO(Temporal.Now.timeZoneId())
-                      .toPlainDate(),
-                  )
-                }
-                disabledReason={tCommon("todayReached")}
-                onClick={() => moveDay(1)}
-                size="icon"
-                variant="ghost"
-              >
-                <DirectionalIcon className="size-4" icon={ChevronRightIcon} />
-              </Button>
-            </>
-          )}
-        </>
+      create={
+        isInUse &&
+        canCreate && (
+          <Button
+            aria-label={t("common.logTime")}
+            disabled={logTimeRefusal !== null}
+            disabledReason={logTimeRefusal}
+            onClick={() => openLogTime(today)}
+            size="sm"
+          >
+            <CollectionCreateContent label={t("common.logTime")} />
+          </Button>
+        )
       }
-      dialogs={
-        <Suspense fallback={null}>
-          {rateDialogOpen && (
-            <RateManagementDialog
-              onOpenChange={setRateDialogOpen}
-              open
-              owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
-            />
-          )}
-          {codesDialogOpen && (
-            <BillingCodesDialog
-              onOpenChange={setCodesDialogOpen}
-              open
-              owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
-            />
-          )}
-        </Suspense>
+      period={
+        isInUse ? (
+          <MonthNavigator date={date} day={day} onSelectDate={setDate} />
+        ) : undefined
       }
-      title={tBilling("timesheets")}
+      viewSwitch={<MatterTimeTabs active={view} workspaceId={workspaceId} />}
     >
-      <Suspense
-        fallback={
-          view === "personal" ? (
-            <PersonalTimesheetDaySkeleton mayLogTime={canCreate} />
-          ) : (
-            <MatterApprovalSkeleton />
-          )
-        }
-        key={view}
-      >
-        {view === "personal" ? (
-          <PersonalTimesheetDay
-            date={dateValue}
-            key={dateValue}
-            logTimeRefusal={logTimeRefusal}
-            workspaceId={workspaceId}
+      {view === "personal" ? (
+        <PersonalTimesheet
+          onLogTime={canCreate ? openLogTime : null}
+          onShowDate={setDate}
+          refusalOf={refusalOf}
+          timesheet={timesheet}
+          day={day}
+          workspaceId={workspaceId}
+        />
+      ) : (
+        <MatterApprovalView workspaceId={workspaceId} />
+      )}
+      <LogTimeDialog
+        date={logTime.date}
+        onLogged={setDate}
+        onOpenChange={(open) => setLogTime((current) => ({ ...current, open }))}
+        open={logTime.open}
+        workspaceId={workspaceId}
+      />
+      <Suspense fallback={null}>
+        {rateDialogOpen && (
+          <RateManagementDialog
+            onOpenChange={setRateDialogOpen}
+            open
+            owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
           />
-        ) : (
-          <MatterApprovalView workspaceId={workspaceId} />
+        )}
+        {codesDialogOpen && (
+          <BillingCodesDialog
+            onOpenChange={setCodesDialogOpen}
+            open
+            owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
+          />
         )}
       </Suspense>
     </MatterTimesheetsShell>
