@@ -701,6 +701,7 @@ export const FAKE_SCENARIOS = {
     completed(),
     { sleep: 200 },
     agentTurn(FAKE_SUBAGENT_THREAD_ID, "completed"),
+    ...nextTurnOfTwoRequests,
   ],
   /** A subagent whose report the turn that started it reads. */
   subagent_report_read: [
