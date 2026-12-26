@@ -20,6 +20,10 @@ import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
 import {
+  finalizedReply,
+  noChangesReply,
+} from "@/api/lib/desktop-edit-responses";
+import {
   expiredDocxDraft,
   liveDesktopEditSessionPredicates,
 } from "@/api/lib/desktop-edit-session-predicates";
@@ -433,15 +437,7 @@ const authorizeSession = async (
 };
 
 type FinishedDesktopEditSession =
-  | {
-      outcome: "finalized";
-      entityId: SafeId<"entity">;
-      fieldId: SafeId<"field">;
-      fileType: DesktopEditFileType;
-      versionId: SafeId<"entityVersion">;
-      versionNumber: number;
-    }
-  | { outcome: "no_changes" };
+  ReturnType<typeof finalizedReply> | ReturnType<typeof noChangesReply>;
 
 type ReadFinishedSessionOptions = AuthorizeDesktopEditSessionOptions & {
   now: Date;
@@ -549,20 +545,19 @@ export const readFinishedDesktopEditSession = async ({
   }
 
   if (session.sessionStatus === "finalized") {
-    return {
+    return finalizedReply({
       entityId: session.entityId,
       fieldId: stored.fieldId,
       fileType: session.fileType,
-      outcome: "finalized",
       versionId,
       versionNumber: stored.versionNumber,
-    };
+    });
   }
   const nothingUnpublished =
     session.checkpointSha256Hex === null ||
     (stored.content.type === "file" &&
       stored.content.sha256Hex === session.checkpointSha256Hex);
-  return nothingUnpublished ? { outcome: "no_changes" } : null;
+  return nothingUnpublished ? noChangesReply() : null;
 };
 
 export const canSessionCreatorStillEdit = async (

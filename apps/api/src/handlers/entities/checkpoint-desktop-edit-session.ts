@@ -27,6 +27,7 @@ import {
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
 import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
+import { checkpointReply } from "@/api/lib/desktop-edit-responses";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import {
   authorizeDesktopEditCheckpointReplay,
@@ -442,7 +443,7 @@ const storeCheckpoint = async ({
       })
       .where(eq(desktopEditSessions.id, existingSession.id));
 
-    return {
+    return checkpointReply({
       checkpointedAt:
         existingSession.checkpointUpdatedAt?.toISOString() ??
         Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
@@ -460,7 +461,7 @@ const storeCheckpoint = async ({
               now: new Date(),
               recordAuditEvent,
             }),
-    };
+    });
   }
 
   const refused = await writeCheckpointObject(checkpoint, existingSession);
@@ -558,12 +559,12 @@ const storeCheckpoint = async ({
     },
   });
 
-  return {
+  return checkpointReply({
     checkpointedAt: checkpointedAt.toISOString(),
     noop: false,
     rotatedSessionToken: nextSessionToken,
     suggestions: recordedSuggestions,
-  };
+  });
 };
 
 export const checkpointDesktopEditSessionHandler = async ({
@@ -599,7 +600,7 @@ export const checkpointDesktopEditSessionHandler = async ({
     }
     const { existingSession, presented } = locked;
     if (presented.type === "replay") {
-      return {
+      return checkpointReply({
         checkpointedAt: (
           existingSession.checkpointUpdatedAt ??
           panic("A stored checkpoint has no time")
@@ -611,7 +612,7 @@ export const checkpointDesktopEditSessionHandler = async ({
           existingSession,
           checkpoint.draftSuggestions,
         ),
-      };
+      });
     }
 
     return await storeCheckpoint({

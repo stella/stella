@@ -45,6 +45,10 @@ import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
+import {
+  finalizedReply,
+  noChangesReply,
+} from "@/api/lib/desktop-edit-responses";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import {
   expiredDocxDraft,
@@ -626,9 +630,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           reason: "no_checkpoint",
         });
 
-        return {
-          outcome: "no_changes",
-        } as const;
+        return noChangesReply();
       }
 
       const lockedEntities = await tx
@@ -722,7 +724,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         });
         if (conflict === "discard") {
           checkpointKeyToDelete = checkpointKey;
-          return { outcome: "no_changes" } as const;
+          return noChangesReply();
         }
 
         return {
@@ -760,9 +762,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
         checkpointKeyToDelete = checkpointKey;
 
-        return {
-          outcome: "no_changes",
-        } as const;
+        return noChangesReply();
       }
       if (roomOutcome.type !== "replaceable") {
         return panic("A changed draft continued over a held shared edit");
@@ -1088,14 +1088,13 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       });
       checkpointKeyToDelete = checkpointKey;
 
-      return {
+      return finalizedReply({
         entityId: editSession.entityId,
         fieldId: finalizedFileFieldId,
         fileType: editSession.fileType,
-        outcome: "finalized",
         versionId: nextVersionId,
         versionNumber: nextVersionNumber,
-      } as const;
+      });
     });
 
     if ("error" in result) {

@@ -861,6 +861,45 @@ mod rpc_codegen_tests {
 mod fixture_tests {
   use super::*;
 
+  #[test]
+  fn desktop_edit_responses_decode_current_and_legacy_payloads() {
+    #[derive(Deserialize)]
+    struct Replies {
+      stored: CheckpointResponse,
+      replay: CheckpointResponse,
+      legacy: CheckpointResponse,
+      finalized: FinalizeResponse,
+      unchanged: FinalizeResponse,
+    }
+
+    let replies: Replies = serde_json::from_str(include_str!(
+      "../../../../packages/api-contract/src/desktop-edit-responses.fixtures.json"
+    ))
+    .expect("desktop edit replies match the API fixtures");
+    assert!(!replies.stored.noop);
+    assert!(replies.replay.noop);
+    assert_eq!(
+      replies.stored.checkpointed_at,
+      replies.replay.checkpointed_at
+    );
+    assert_eq!(replies.stored.rotated_session_token, Some("a".repeat(64)));
+    assert_eq!(
+      replies.stored.rotated_session_token,
+      replies.replay.rotated_session_token
+    );
+    assert!(replies.legacy.rotated_session_token.is_none());
+    let FinalizeResponse::Finalized {
+      entity_id,
+      version_number,
+    } = replies.finalized
+    else {
+      panic!("expected a published version");
+    };
+    assert_eq!(entity_id, "01930d31-0b22-7000-8000-0123456789ab");
+    assert_eq!(version_number, 2);
+    assert!(matches!(replies.unchanged, FinalizeResponse::NoChanges));
+  }
+
   const APP_SNAPSHOT: &str = include_str!("../../fixtures/rpc/app-snapshot.json");
   const SESSION_SYNCING: &str =
     include_str!("../../fixtures/rpc/session-snapshot-syncing.json");
