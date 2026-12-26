@@ -12,7 +12,7 @@
  * and resolving the suggestion is what resolves the finding.
  */
 
-import { panic, Result, TaggedError } from "better-result";
+import { panic, TaggedError } from "better-result";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 
 import {
@@ -111,6 +111,7 @@ const refusedFix = (fix: StoredReviewFix) =>
 
 // The unique finding link and pending capacity both count decisions. Keep
 // every change for one finding in one row, even across a capacity boundary.
+// `null` when folio refuses the operation.
 const reviewPayload = (fix: GroundedReviewFix, id: string) => {
   if (fix.kind === "replaceParagraphs") {
     const operations = validateDocxSuggestionOperations(
@@ -125,15 +126,13 @@ const reviewPayload = (fix: GroundedReviewFix, id: string) => {
     const batch = { type: REVIEW_REPLACEMENTS, operations };
     const validated = readReviewReplacements(batch);
     return validated === null
-      ? Result.err(refusedFix(fix))
-      : Result.ok({ type: REVIEW_REPLACEMENTS, operations: validated });
+      ? null
+      : { type: REVIEW_REPLACEMENTS, operations: validated };
   }
-  const operation = validateDocxSuggestionOperations([
-    suggestionOperation(fix, id),
-  ])?.at(0);
-  return operation === undefined
-    ? Result.err(refusedFix(fix))
-    : Result.ok(operation);
+  return (
+    validateDocxSuggestionOperations([suggestionOperation(fix, id)])?.at(0) ??
+    null
+  );
 };
 
 export const REVIEW_FIX_STAGING = {
@@ -266,12 +265,12 @@ export const stageReviewFixSuggestions = async ({
   const { sourceDataWorkspaceIds } = fixStaging;
 
   const proposals = staged.flatMap((item) => {
-    const payload = reviewPayload(item.fix, item.findingId);
-    if (Result.isError(payload)) {
-      refused.push(payload.error);
+    const opPayload = reviewPayload(item.fix, item.findingId);
+    if (opPayload === null) {
+      refused.push(refusedFix(item.fix));
       return [];
     }
-    return [{ ...item, opPayload: payload.value }];
+    return [{ ...item, opPayload }];
   });
   if (proposals.length === 0) {
     return {
