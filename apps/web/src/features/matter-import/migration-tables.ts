@@ -159,7 +159,12 @@ export const migrationRows = (path: string, text: string) => {
     return null;
   }
   const [headers, ...rows] = csv.rows;
-  if (!headers?.length || !rows.length || headers.length > MAX_COLUMNS) {
+  if (
+    !headers ||
+    headers.length === 0 ||
+    !rows.length ||
+    headers.length > MAX_COLUMNS
+  ) {
     return null;
   }
   const columns = tableFields(layout, headers);

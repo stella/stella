@@ -623,7 +623,7 @@ export const archiveMatter = async (matterId: string) => {
     operation.confirmation === "required" ||
     operation.access !== "write"
   ) {
-    return refuse("Archive unavailable");
+    refuse("Archive unavailable");
   }
   const response = await execute("matters.archive", { params: { matterId } });
   v.parse(v.object({ success: v.literal(true) }), response);

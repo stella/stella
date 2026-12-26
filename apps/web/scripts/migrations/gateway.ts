@@ -167,7 +167,8 @@ export const processArchives = async ({
   read,
   signal,
 }: ArchiveOptions) => {
-  while (!signal.aborted) {
+  const stopped = () => signal.aborted;
+  while (!stopped()) {
     const next = queue.nextArchive(owner);
     if (!next) {
       return;

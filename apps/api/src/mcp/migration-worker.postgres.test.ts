@@ -196,6 +196,7 @@ const receipt = v.object({ position: v.number(), destination: v.string() });
 const fullStatus = v.object({ ...job.entries, receipts: v.array(receipt) });
 type JobProgress = v.InferOutput<typeof fullStatus>;
 
+type NamedRecord = { id: string; name: string };
 const checkRows = async (
   { db: root, organizationId, userId }: BillingWorkflow,
   { receipts }: JobProgress,
@@ -223,7 +224,9 @@ const checkRows = async (
           eq(workspaces.reference, "LEASE-91"),
         ),
       );
-    expect(rows).toEqual([{ id: matter.destination, name: "Lease transfer" }]);
+    expect(rows).toEqual<NamedRecord[]>([
+      { id: matter.destination, name: "Lease transfer" },
+    ]);
     const [created] = rows;
     if (!created) {
       return panic("Expected a migrated matter");
@@ -234,17 +237,19 @@ const checkRows = async (
       .from(workspaceContacts)
       .innerJoin(contacts, eq(workspaceContacts.contactId, contacts.id))
       .where(eq(workspaceContacts.workspaceId, workspaceId));
-    expect(parties).toEqual([{ id: person.destination, name: "Ada" }]);
+    expect(parties).toEqual<NamedRecord[]>([
+      { id: person.destination, name: "Ada" },
+    ]);
     const records = await db
       .select({ id: entities.id, name: entities.name })
       .from(entities)
       .where(eq(entities.workspaceId, workspaceId));
-    expect(records.filter((row) => row.name === "Review lease")).toEqual([
-      { id: task.destination, name: "Review lease" },
-    ]);
-    expect(records.filter((row) => row.name === "notice.txt")).toEqual([
-      { id: document.destination, name: "notice.txt" },
-    ]);
+    expect(records.filter((row) => row.name === "Review lease")).toEqual<
+      NamedRecord[]
+    >([{ id: task.destination, name: "Review lease" }]);
+    expect(records.filter((row) => row.name === "notice.txt")).toEqual<
+      NamedRecord[]
+    >([{ id: document.destination, name: "notice.txt" }]);
     expect(
       await db
         .select({
@@ -254,7 +259,9 @@ const checkRows = async (
         })
         .from(timeEntries)
         .where(eq(timeEntries.workspaceId, workspaceId)),
-    ).toEqual([{ id: time.destination, minutes: 42, billable: false }]);
+    ).toEqual<{ id: string; minutes: number; billable: boolean }[]>([
+      { id: time.destination, minutes: 42, billable: false },
+    ]);
     expect(
       await db
         .select({
@@ -265,7 +272,7 @@ const checkRows = async (
         .from(invoices)
         .innerJoin(invoiceLines, eq(invoiceLines.invoiceId, invoices.id))
         .where(eq(invoices.workspaceId, workspaceId)),
-    ).toEqual([
+    ).toEqual<{ id: string; status: string; description: string }[]>([
       {
         id: invoice.destination,
         status: "draft",
@@ -299,10 +306,8 @@ const exercise = async (fixture: BillingWorkflow) => {
       })
       .from(workspaces)
       .where(eq(workspaces.id, fixture.workspaceId));
-    if (!clock) {
-      return panic("Missing migration fixture");
-    }
-    await Bun.write(archivePath, await migrationZip(clock.date));
+    const date = clock?.date ?? panic("Missing migration fixture");
+    await Bun.write(archivePath, await migrationZip(date));
     const { id } = v.parse(
       job,
       (await run("submit", fixture.organizationId, archivePath)).parsed,

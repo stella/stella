@@ -30,9 +30,9 @@ const setup = (queue: Queue) => {
       ? Uint8Array.from(input)
       : new TextEncoder().encode(JSON.stringify(input));
     return await fetch(
-      new Request(new URL(MIGRATION_PATH, origin), {
+      new Request(new URL(MIGRATION_PATH, origin).href, {
         method: "POST",
-        body,
+        body: body.buffer,
         headers: {
           Authorization: `Bearer ${code}`,
           Origin: origin,
