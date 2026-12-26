@@ -219,6 +219,7 @@
         "retrying": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti.",
         "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st).",
         "signInEnding": "Teie arvutis töötav programmeerimisagent vajab ajavahemikus {from} kuni {until} uuesti sisselogimist. Logige enne seda stella desktopi kaudu sisse.",
+        "silent": "Teie arvutis töötav programmeerimisagent pole mõnda aega midagi saatnud. Võimalik, et see töötab endiselt.",
         "skillsUnavailable": "Selle sõnumi jaoks ei õnnestunud teie oskusi laadida, seega töötas agent ilma nendeta."
       },
       "output": {
@@ -1398,9 +1399,9 @@
     "markedDone": "Ülesanne tehtud",
     "matterTitle": "Toimik",
     "mattersFailed": "Teie toimikuid ei õnnestunud laadida.",
-    "membersFailed": "Toimiku liikmeid ei õnnestunud laadida.",
     "name": "Ülesande nimi",
     "newTask": "Uus ülesanne",
+    "noAccess": "Juurdepääs puudub",
     "nobody": "Määramata",
     "openMatter": "Ava toimik",
     "pickDescription": "Vali loendist ülesanne, et seda siin näha.",

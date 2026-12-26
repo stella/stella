@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { createDetached } from "@stll/errors";
 
 import { startHarnessProcess } from "../src/harness/harness-process";
+import { endSession } from "../src/harness/session-end";
 import { PROTOCOL_LOG_OFF } from "../src/protocol-log";
 
 /**
@@ -10,19 +11,31 @@ import { PROTOCOL_LOG_OFF } from "../src/protocol-log";
  * kill outright, as a crash would end the sidecar. Writes `ready` once the
  * harness says it is up.
  *
- * Usage: `bun scripts/fake-harness-holder.ts <fake CLI script> <scenario> <log>`.
+ * Usage: `bun scripts/fake-harness-holder.ts <fake CLI script> <scenario> <log>
+ * <bun>`; the last is the Bun that runs the fake CLI, which a compiled holder
+ * is not. Compiled, it also ends a session as the sidecar does, with the same
+ * options (`src/sidecar/main.ts`).
  */
 
-const [cli, scenario, log] = process.argv.slice(2);
-if (cli === undefined || scenario === undefined || log === undefined) {
+const [cli, scenario, log, last] = process.argv.slice(2);
+if (cli === "--end-session") {
+  const ended = await endSession({ leader: scenario, graceSeconds: last });
+  process.exit(Result.isOk(ended) ? 0 : 1);
+}
+if (
+  cli === undefined ||
+  scenario === undefined ||
+  log === undefined ||
+  last === undefined
+) {
   process.stderr.write(
-    "usage: fake-harness-holder.ts <fake CLI script> <scenario> <log>\n",
+    "usage: fake-harness-holder.ts <fake CLI script> <scenario> <log> <bun>\n",
   );
   process.exit(2);
 }
 
 const started = startHarnessProcess<number, Error>({
-  command: [process.execPath, cli, scenario],
+  command: [last, cli, scenario],
   cwd: process.cwd(),
   env: { FAKE_HARNESS_LOG: log, PATH: process.env["PATH"] ?? "" },
   detached: createDetached((error) => {

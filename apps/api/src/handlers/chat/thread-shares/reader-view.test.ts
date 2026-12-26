@@ -105,6 +105,7 @@ describe("what a reader of a shared thread receives", () => {
     const metadata = {
       localRunRequests: [{ requestId: "request-1", ask: { paths: ["/x"] } }],
       localRunNotices: [{ kind: "agent_notice" }],
+      localRunSilence: "silent",
       unknownToThisReader: true,
       turnTiming: null,
       tanstack: { model: "model" },
@@ -135,7 +136,7 @@ describe("what a reader of a shared thread receives", () => {
     ]);
     const read = await readerReplayChunk(snapshot, none);
     expect(JSON.stringify(read)).not.toMatch(
-      /localRunRequests|localRunNotices|unknownToThisReader/u,
+      /localRunRequests|localRunNotices|localRunSilence|unknownToThisReader/u,
     );
     expect(JSON.stringify(read)).toContain("Answer");
   });

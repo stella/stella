@@ -21,6 +21,7 @@
       "approveAll": "{count, plural, one {# Eintrag freigeben} other {Alle # Einträge freigeben}}",
       "approveSelected": "{count, plural, one {# ausgewählten Eintrag} other {# ausgewählte Einträge}} freigeben",
       "billedTotal": "{duration} abgerechnet",
+      "choiceLeft": "Die ausgewählten Einträge stehen nicht mehr in dieser Liste.",
       "empty": "In dieser Akte wartet nichts auf Freigabe.",
       "emptyWeek": "Diese Woche wartet nichts auf Freigabe. Eingereichte Zeit erscheint hier.",
       "everyone": "Alle",
@@ -28,6 +29,7 @@
       "myTime": "Meine Zeit",
       "pending": "{count, plural, one {# Eintrag zur Freigabe} other {# Einträge zur Freigabe}}",
       "refusals": {
+        "changed": "Dieser Eintrag wurde geändert. Sehen Sie ihn an und genehmigen Sie ihn erneut.",
         "invalidEntry": "Ergänzen Sie eine Beschreibung, prüfen Sie das Arbeitsdatum und geben Sie den Eintrag dann frei.",
         "notApprover": "Nur die zuständige freigebende Person oder ein Administrator kann diesen Eintrag freigeben.",
         "notFound": "Dieser Eintrag existiert nicht mehr. Aktualisieren Sie die Liste.",
@@ -39,6 +41,7 @@
       "returnComment": "Grund für Rückgabe",
       "returnCommentRequired": "Geben Sie einen Grund für die Rückgabe des Zeiteintrags ein.",
       "returnRefusals": {
+        "changed": "Dieser Eintrag wurde geändert. Sehen Sie ihn an und geben Sie ihn erneut zurück.",
         "invalidEntry": "Prüfen Sie das Arbeitsdatum des Eintrags und geben Sie ihn dann zurück.",
         "notApprover": "Nur die zuständige freigebende Person oder ein Administrator kann diesen Eintrag zurückgeben.",
         "notFound": "Dieser Eintrag existiert nicht mehr und kann nicht zurückgegeben werden. Aktualisieren Sie die Liste.",
@@ -431,15 +434,19 @@
       "title": "Nummernkreise"
     },
     "quickEntry": {
+      "changed": "Dieser Eintrag wurde geändert. Sehen Sie ihn an und versuchen Sie es erneut.",
       "editWindowLimit": "Zeit kann höchstens {days, plural, one {# Tag} other {# Tage}} rückwirkend erfasst werden, frühestens für den {date}. Wenden Sie sich für ältere Daten an einen Administrator.",
       "entrySaved": "Zeiteintrag gespeichert",
       "expenseSaved": "Ausgabe gespeichert",
       "expenseTitle": "Ausgabe hinzufügen",
       "futureDate": "Wählen Sie heute oder ein früheres Datum.",
+      "gone": "Dieser Eintrag wurde gelöscht oder verschoben. Ihre Eingaben stehen noch hier und lassen sich kopieren.",
       "invalidDate": "Wählen Sie ein gültiges Arbeitsdatum.",
       "lockedThroughLimit": "Zeiten sind bis einschließlich {date} gesperrt. Wählen Sie ein späteres Datum.",
       "minimumUnit": "Zeit wird auf die kleinste Abrechnungseinheit aufgerundet.",
       "narrativeRequired": "Fügen Sie eine Beschreibung hinzu, bevor Sie die Zeit speichern.",
+      "noLongerDraft": "Dieser Eintrag kann nicht mehr geändert werden. Ihre Eingaben stehen hier weiter zum Kopieren.",
+      "notReadAgain": "Der geänderte Eintrag konnte nicht gelesen werden. Ihre Eingaben stehen noch hier. Speichern Sie erneut.",
       "outsideEditWindow": "Dieses Datum liegt außerhalb der Bearbeitungsfrist. Bitten Sie einen Administrator um die Änderung.",
       "periodLocked": "Dieser Monat ist gesperrt.",
       "positiveDurationRequired": "Geben Sie eine Dauer größer als null ein.",
@@ -448,6 +455,9 @@
       "recordedOutsideWindow": "Dieser Eintrag ist älter als {days, plural, one {# Tag} other {# Tage}}. Sie können ihn daher weder ändern noch auf einen anderen Tag verschieben. Bitten Sie einen Administrator darum.",
       "saveAndAddExpense": "Speichern und Ausgabe hinzufügen",
       "saveAndNew": "Speichern und weiteren Eintrag hinzufügen",
+      "storedNow": "Inzwischen geändert: <bdi>{value}</bdi>",
+      "unopenedItem": "ein Element, das Sie nicht öffnen können",
+      "useStored": "Übernehmen",
       "viewDay": "Tag anzeigen"
     },
     "rates": {

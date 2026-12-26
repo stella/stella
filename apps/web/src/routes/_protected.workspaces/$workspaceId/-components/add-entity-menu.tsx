@@ -27,6 +27,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { useEntitiesCountLimit } from "@/components/workspaces/hooks/use-limits";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
+import { DataRoomImport } from "@/features/data-room/data-room-import";
 import { SharepointImportDialog } from "@/features/sharepoint/sharepoint-import-dialog";
 import {
   SharepointImportMenuItem,
@@ -369,6 +370,11 @@ export const AddEntityMenu = ({
             disabled={workflowDisabled}
             disabledReason={t("workspaces.files.uploadBlockedByWorkflow")}
             onSelect={() => setSharepointDialogOpen(true)}
+          />
+          <DataRoomImport
+            workspaceId={workspaceId}
+            parentId={parentId ?? null}
+            disabled={isUploadDisabled}
           />
           {menu}
         </div>

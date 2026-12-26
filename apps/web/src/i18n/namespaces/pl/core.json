@@ -609,7 +609,7 @@
       "accountDeletionOtpExpired": "Kod weryfikacyjny wygasł. Poproś o nowy kod.",
       "accountDeletionOtpInvalid": "Nieprawidłowy kod weryfikacyjny.",
       "accountDeletionSoleOwner": "Przed usunięciem konta przenieś własność organizacji, których jesteś jedynym właścicielem, lub je usuń.",
-      "accountDeletionTaskReassignmentInvalid": "Sprawdź każde przeniesienie aktywnego zadania. Każda wskazana osoba musi być innym członkiem sprawy, który nie jest jeszcze przypisany do zadania.",
+      "accountDeletionTaskReassignmentInvalid": "Sprawdź każde przeniesienie aktywnego zadania. Każda wskazana osoba musi być kimś innym, kto może otworzyć sprawę zadania i nie jest jeszcze do niego przypisany.",
       "accountDeletionTaskReassignmentLimitExceeded": "Zbyt wiele aktywnych zadań wymaga przeniesienia. Przed usunięciem konta ukończ lub przenieś część zadań.",
       "agentRunAnonymizedRefusal": "Agent odczytuje Twoje dokumenty w oryginalnej postaci, więc wiadomości do niego nie można zanonimizować. Wyślij ją bez anonimizacji.",
       "aiConfigDecisionInvalid": "Konfiguracja modelu decyzyjnego jest nieprawidłowa. Sprawdź dostawcę i model.",

@@ -415,7 +415,6 @@ type EntryAdjustmentOptions = {
   workspaceId: SafeId<"workspace">;
   adjustments: CreateInvoiceInput["entryAdjustments"];
   memberRole: AuthorizedMemberRole;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 /**
@@ -430,7 +429,6 @@ const applyEntryAdjustments = async (
     workspaceId,
     adjustments,
     memberRole,
-    now,
     recordAuditEvent,
   }: EntryAdjustmentOptions,
 ): Promise<Result<void, HandlerError>> => {
@@ -507,7 +505,6 @@ const applyEntryAdjustments = async (
       .set({
         billedMinutes: sql<number>`CASE ${billedMinutesCase} ELSE ${timeEntries.billedMinutes} END`,
         noCharge: sql<boolean>`CASE ${noChargeCase} ELSE ${timeEntries.noCharge} END`,
-        updatedAt: now,
       })
       .where(
         and(
@@ -954,7 +951,6 @@ export const billCreatedDraft = async (
       billing.type === "work" && billing.flatFee !== null
         ? INVOICE_ATTACHMENT.COVERED
         : INVOICE_ATTACHMENT.CHARGED,
-    now,
     recordAuditEvent,
   });
 
@@ -967,7 +963,6 @@ export const billCreatedDraft = async (
           invoiceId: created.id,
           expenseIds,
           currency: body.currency,
-          now,
         });
   const linkedCount = updated.length;
   if (
@@ -1168,7 +1163,6 @@ export const createDraftInvoice = async (
     workspaceId,
     adjustments: body.entryAdjustments,
     memberRole,
-    now,
     recordAuditEvent,
   });
   if (adjusted.isErr()) {

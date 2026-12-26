@@ -128,7 +128,7 @@ describe("the billable flag on the matter's day", () => {
   });
 });
 
-test("saving an entry that is gone says so once and keeps the form", async () => {
+test("saving an entry deleted or moved to another matter says so once and keeps what was typed", async () => {
   const entries = [draftTimeEntry({ dateWorked: localISODate() })];
   const writes = mountDay(entries);
   const form = await openDialog(
@@ -144,16 +144,14 @@ test("saving an entry that is gone says so once and keeps the form", async () =>
   try {
     await save(form);
     await waitFor(() => expect(writes).toHaveLength(1));
-    await waitFor(() => expect(toasts).toHaveBeenCalled());
-    await waitFor(() =>
-      expect(
-        form
-          .getByRole("button", { name: messages.common.save })
-          .getAttribute("aria-disabled"),
-      ).toBeNull(),
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This entry was deleted or moved elsewhere. What you typed is still here to copy.",
     );
     expect(toasts).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(form.getByLabelText(messages.billing.minutes)).toHaveProperty(
+      "value",
+      "45",
+    );
   } finally {
     toasts.mockRestore();
   }
@@ -246,4 +244,237 @@ test("an entry on a closed day opens locked, with the reason", async () => {
     fireEvent.click(button);
   });
   expect(writes).toEqual([]);
+});
+
+const YESTERDAY = Temporal.PlainDate.from(localISODate())
+  .subtract({ days: 1 })
+  .toString();
+const CHANGED_AT = "2026-10-09T10:00:00.000Z";
+
+test("an entry changed under the form comes back with its new values and what was typed", async () => {
+  const entries = [draftTimeEntry({ dateWorked: localISODate() })];
+  const writes = mountDay(entries);
+  const form = await openDialog(
+    `${messages.common.edit}: Review lease schedule`,
+  );
+  await act(async () => {
+    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+      target: { value: "45" },
+    });
+  });
+  entries[0] = draftTimeEntry({
+    dateWorked: localISODate(),
+    narrative: "Review lease schedule and annex",
+    updatedAt: CHANGED_AT,
+  });
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    await save(form);
+    await screen.findByDisplayValue("Review lease schedule and annex");
+    expect(toasts.mock.calls).toMatchObject([
+      [{ title: messages.billing.quickEntry.changed }],
+    ]);
+  } finally {
+    toasts.mockRestore();
+  }
+  expect(entries.at(0)?.durationMinutes).toBe(30);
+
+  await save(within(screen.getByRole("dialog")));
+  await waitFor(() => expect(entries.at(0)?.durationMinutes).toBe(45));
+  expect(writes.map(({ body }) => body)).toMatchObject([
+    { expectedUpdatedAt: null, durationMinutes: 45 },
+    { expectedUpdatedAt: CHANGED_AT, durationMinutes: 45 },
+  ]);
+  expect(writes.at(1)?.body).not.toHaveProperty("narrative");
+});
+
+/** Opens the entry, types 45 minutes and saves over what `meanwhile` stored. */
+const saveOver = async (meanwhile: Partial<TimeEntry>) => {
+  const entries = [draftTimeEntry({ dateWorked: localISODate() })];
+  const writes = mountDay(entries);
+  const form = await openDialog(
+    `${messages.common.edit}: Review lease schedule`,
+  );
+  await act(async () => {
+    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+      target: { value: "45" },
+    });
+  });
+  entries[0] = draftTimeEntry({
+    dateWorked: localISODate(),
+    updatedAt: CHANGED_AT,
+    ...meanwhile,
+  });
+  await save(form);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  return { entries, writes };
+};
+
+const minutesTyped = () =>
+  within(screen.getByRole("dialog")).getByLabelText(messages.billing.minutes);
+
+const TAKE_TWO_HOURS = {
+  name: messages.billing.quickEntry.useStored,
+  description: "Changed meanwhile to: 2 hr",
+};
+
+test("the value someone else stored can be taken over, and is said no more", async () => {
+  const { entries, writes } = await saveOver({ durationMinutes: 120 });
+  const take = await screen.findByRole("button", TAKE_TWO_HOURS);
+  await act(async () => {
+    fireEvent.click(take);
+  });
+
+  const form = within(screen.getByRole("dialog"));
+  expect(form.getByLabelText(messages.billing.hours)).toHaveProperty(
+    "value",
+    "2",
+  );
+  expect(screen.queryByRole("button", TAKE_TWO_HOURS) === null).toBe(true);
+  // Typed over once more, it is said again.
+  await act(async () => {
+    fireEvent.change(form.getByLabelText(messages.billing.hours), {
+      target: { value: "3" },
+    });
+  });
+  expect(screen.getByRole("button", TAKE_TWO_HOURS)).toBeTruthy();
+  await act(async () => {
+    fireEvent.change(form.getByLabelText(messages.billing.hours), {
+      target: { value: "2" },
+    });
+  });
+  await save(form);
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  expect(writes).toHaveLength(1);
+  expect(entries.at(0)?.durationMinutes).toBe(120);
+});
+
+test("a field changed by both says what is stored before it is replaced", async () => {
+  const { entries, writes } = await saveOver({ durationMinutes: 120 });
+
+  expect(await screen.findByRole("button", TAKE_TWO_HOURS)).toBeTruthy();
+  expect(minutesTyped()).toHaveProperty("value", "45");
+  expect(entries.at(0)?.durationMinutes).toBe(120);
+
+  await save(within(screen.getByRole("dialog")));
+  await waitFor(() => expect(entries.at(0)?.durationMinutes).toBe(45));
+  expect(writes.at(1)?.body).toMatchObject({ expectedUpdatedAt: CHANGED_AT });
+});
+
+test("an entry moved to another day keeps what was typed and is saved there", async () => {
+  const { entries } = await saveOver({ dateWorked: YESTERDAY });
+
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", {
+        name: `${messages.common.edit}: Review lease schedule`,
+        hidden: true,
+      }) === null,
+    ).toBe(true),
+  );
+  expect(minutesTyped()).toHaveProperty("value", "45");
+  await save(within(screen.getByRole("dialog")));
+  await waitFor(() =>
+    expect(entries.at(0)).toMatchObject({
+      dateWorked: YESTERDAY,
+      durationMinutes: 45,
+    }),
+  );
+});
+
+test("a form cannot be closed while the entry is read again", async () => {
+  const held = Promise.withResolvers<undefined>();
+  const read = Promise.withResolvers<undefined>();
+  const entries = [draftTimeEntry({ dateWorked: localISODate() })];
+  mountDay(entries);
+  const serve = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (
+        request.method === "GET" &&
+        new URL(request.url).pathname.endsWith("/entry-1")
+      ) {
+        read.resolve(undefined);
+        await held.promise;
+      }
+      return await serve(request);
+    },
+    { preconnect: () => undefined },
+  );
+  const form = await openDialog(
+    `${messages.common.edit}: Review lease schedule`,
+  );
+  await act(async () => {
+    fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+      target: { value: "45" },
+    });
+  });
+  entries[0] = draftTimeEntry({
+    dateWorked: localISODate(),
+    updatedAt: CHANGED_AT,
+  });
+  await save(form);
+  await read.promise;
+  await act(async () => {
+    fireEvent.click(form.getByRole("button", { name: messages.common.cancel }));
+  });
+  expect(screen.queryByRole("dialog") === null).toBe(false);
+  await act(async () => {
+    held.resolve(undefined);
+  });
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("dialog"))
+        .getByLabelText(messages.billing.minutes)
+        .closest("[inert]") === null,
+    ).toBe(true),
+  );
+  expect(
+    within(screen.getByRole("dialog")).getByLabelText(messages.billing.minutes),
+  ).toHaveProperty("value", "45");
+});
+
+test("an entry handed in under the form keeps what was typed, to copy", async () => {
+  const { writes } = await saveOver({ status: "submitted" });
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    messages.billing.quickEntry.noLongerDraft,
+  );
+  expect(minutesTyped()).toHaveProperty("value", "45");
+  expect(
+    within(screen.getByRole("dialog"))
+      .getByRole("button", { name: messages.common.save })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
+  expect(writes).toHaveLength(1);
+});
+
+test("an entry handed in meanwhile is not deleted, and the question about it closes", async () => {
+  const entries = [draftTimeEntry({ dateWorked: localISODate() })];
+  const writes = mountDay(entries);
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", {
+      name: `${messages.common.delete}: Review lease schedule`,
+    }),
+  );
+  const dialog = within(await screen.findByRole("alertdialog"));
+  entries[0] = draftTimeEntry({
+    dateWorked: localISODate(),
+    status: "submitted",
+    updatedAt: CHANGED_AT,
+  });
+  await pressWhenEnabled(() =>
+    dialog.getByRole("button", { name: messages.common.delete }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog") === null).toBe(true),
+  );
+  expect(writes).toMatchObject([
+    {
+      method: "DELETE",
+      body: { expectedStatus: "draft", expectedUpdatedAt: null },
+    },
+  ]);
+  expect(entries).toHaveLength(1);
 });

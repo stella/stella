@@ -442,7 +442,6 @@ type DeleteInvoiceOptions = {
   workspaceId: SafeId<"workspace">;
   invoiceId: SafeId<"invoice">;
   request: InvoiceDeleteRequest;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -466,7 +465,6 @@ export const deleteInvoiceAsAllowed = async (
     workspaceId,
     invoiceId,
     request,
-    now,
     recordAuditEvent,
   }: DeleteInvoiceOptions,
 ): Promise<Result<DeletedInvoice, HandlerError>> => {
@@ -532,13 +530,11 @@ export const deleteInvoiceAsAllowed = async (
   await releaseInvoiceTimeEntries(tx, {
     matterLocks: running.value,
     entries: { type: "invoice" },
-    now,
     recordAuditEvent,
   });
   await releaseInvoiceExpenses(tx, {
     invoiceId,
     selection: { type: "invoice" },
-    now,
     recordAuditEvent,
   });
   const released =

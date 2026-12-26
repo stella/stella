@@ -144,6 +144,7 @@ export const ChatMessage = ({
       {entry.localRunNotices === undefined ? null : (
         <LocalRunNotices live={live} notices={entry.localRunNotices} />
       )}
+      {entry.localRunSilent === undefined ? null : <LocalRunSilence />}
       {entry.unansweredRequests === undefined ? null : (
         <LocalRunRequestNotices reasons={entry.unansweredRequests} />
       )}
@@ -434,6 +435,16 @@ const LocalRunNotices = ({
         </Text>
       ))}
     </View>
+  );
+};
+
+/** The run's agent has not been heard from for a while, as the web says it. */
+const LocalRunSilence = () => {
+  const t = useTranslations("chat");
+  return (
+    <Text accessibilityLiveRegion="polite" variant="caption">
+      {t("localRun.notices.silent")}
+    </Text>
   );
 };
 

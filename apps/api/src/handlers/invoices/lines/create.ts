@@ -315,7 +315,6 @@ const createInvoiceLine = createSafeHandler(
         const billed = {
           invoiceId: params.invoiceId,
           status: BILLING_STATUS.BILLED,
-          updatedAt: now,
         };
         const billedChanges = {
           status: { old: BILLING_STATUS.APPROVED, new: BILLING_STATUS.BILLED },
@@ -398,7 +397,7 @@ const createInvoiceLine = createSafeHandler(
                 eq(timeEntries.workspaceId, workspaceId),
                 eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
               ) ?? panic("The invoice entry claim has no guard"),
-            set: { invoiceId: params.invoiceId, updatedAt: now },
+            set: { invoiceId: params.invoiceId },
           },
           recordTransitionAuditEvent: async (_tx, changed) => {
             if (changed.length !== 1) {

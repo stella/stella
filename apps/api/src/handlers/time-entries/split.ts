@@ -318,7 +318,6 @@ const splitEntry = createSafeHandler(
             activityCode: original.activityCode,
             splitGroupId,
             createdAt: now,
-            updatedAt: now,
           });
 
           newEntryIds.push(entryId);

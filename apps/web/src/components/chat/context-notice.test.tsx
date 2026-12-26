@@ -161,6 +161,25 @@ describe("what an answer's local run said about itself", () => {
   });
 });
 
+describe("an agent that went silent", () => {
+  const silent: ChatMessageMetadata = {
+    localRunNotices: [{ kind: "config_warning" }],
+    localRunSilence: "silent",
+  };
+
+  test("says so beside the run's notices, only while the turn runs", () => {
+    const markup = renderNotices(silent);
+    expect(markup).toContain(notices.silent);
+    expect(markup).toContain(notices.configWarning);
+    const stopped = renderNotices(silent, false);
+    expect(stopped).not.toContain(notices.silent);
+    expect(stopped).toContain(notices.configWarning);
+    expect(renderNotices({ localRunNotices: [], localRunSilence: null })).toBe(
+      EMPTY_REGION,
+    );
+  });
+});
+
 describe("whether an earlier answer draws its run's notices", () => {
   test("goes by the notices it shows, not by the metadata it carries", () => {
     expect(shownLocalRunNotices({ localRunNotices: [] }, false)).toEqual([]);

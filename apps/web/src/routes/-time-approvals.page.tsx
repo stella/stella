@@ -15,6 +15,7 @@ import { WeekNavigator } from "@/components/billing/week-navigator";
 import { todayIn, weekOf } from "@/components/billing/work-week.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { ReturnSelected } from "@/features/time-review/return-selected";
+import { hasLeft, targetsOf } from "@/features/time-review/review-choice.logic";
 import {
   groupForReview,
   type PersonReview,
@@ -22,7 +23,7 @@ import {
 } from "@/features/time-review/time-approvals.logic";
 import { TimeReviewRow } from "@/features/time-review/time-review-row";
 import {
-  type TimeReview,
+  type TimeReviews,
   useTimeReview,
 } from "@/features/time-review/use-time-review";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -66,6 +67,7 @@ type TimeApprovalsPageProps = {
 
 const reviewRowOf = (item: TimeApprovalItem): ReviewRowWithPerson => ({
   id: item.id,
+  updatedAt: item.updatedAt,
   workspaceId: item.workspaceId,
   timekeeperId: item.userId,
   timekeeperName: item.timekeeperName,
@@ -111,17 +113,20 @@ const FilterChips = ({
 
 const PersonSection = ({
   person,
-  review,
+  reviews,
+  weekStart,
 }: {
   person: PersonReview;
-  review: TimeReview;
+  reviews: TimeReviews;
+  weekStart: string;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
   const rows = person.days.flatMap((day) => day.rows);
-  // Checked entries narrow the approval; with none checked it covers them all.
-  const selected = review.selectedOf(rows);
-  const target = selected.length > 0 ? selected : rows;
+  const review = reviews.of(`${weekStart}:${person.timekeeperId ?? ""}`, rows);
+  const selected = rows.filter(review.isChecked);
+  const target = targetsOf(review.choice, rows);
+  const left = hasLeft(review.choice, rows);
   return (
     <TimeApprovalPerson label={person.timekeeperName ?? undefined}>
       <TimeApprovalPersonHeader
@@ -146,11 +151,17 @@ const PersonSection = ({
           <>
             <ReturnSelected review={review} selected={selected} />
             <Button
+              disabled={target.length === 0}
+              disabledReason={t(
+                left
+                  ? "billing.approval.choiceLeft"
+                  : "billing.quickEntry.changed",
+              )}
               loading={target.some(({ id }) => review.isPending(id))}
               onClick={() => review.approve(target)}
               size="sm"
             >
-              {selected.length > 0
+              {review.choice.type === "entries"
                 ? t("billing.approval.approveSelected", {
                     count: selected.length,
                   })
@@ -159,6 +170,16 @@ const PersonSection = ({
           </>
         }
       />
+      {left && (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+          <p className="text-muted-foreground text-sm" role="status">
+            {t("billing.approval.choiceLeft")}
+          </p>
+          <Button onClick={review.clear} size="sm" variant="ghost">
+            {t("common.clearSelection")}
+          </Button>
+        </div>
+      )}
       {person.days.map((day) => (
         <TimeApprovalDay
           date={format.dateTime(plainDateEpoch(day.date), SHORT_DATE)}
@@ -213,7 +234,7 @@ export const TimeApprovalsPage = ({
     ...timeApprovalsQuery(organizationId, userId, week, filter),
     placeholderData: keepPreviousData,
   });
-  const review = useTimeReview();
+  const reviews = useTimeReview();
   const view = queryView(queue);
   const failed =
     !queue.isFetchNextPageError && queryViewError(view) !== undefined;
@@ -285,7 +306,8 @@ export const TimeApprovalsPage = ({
         <PersonSection
           key={person.timekeeperId ?? ""}
           person={person}
-          review={review}
+          reviews={reviews}
+          weekStart={week.start}
         />
       ))}
       {!waiting && queue.hasNextPage && (

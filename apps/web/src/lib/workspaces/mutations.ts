@@ -8,6 +8,7 @@ import { panic } from "better-result";
 
 import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract";
 import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
+import { sleep } from "@stll/concurrency/sleep";
 
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -16,10 +17,16 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import {
   APIError,
+  apiRetryDelayMs,
+  RETRY_AFTER_MS_DETAIL,
   shouldRetryAPIRequest,
   toAPIError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
+import {
+  queryResultWithExpectedRefusal,
+  readQueryResult,
+} from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
@@ -32,6 +39,7 @@ import { workspacesKeys } from "@/lib/workspaces/queries";
 import { useTableStore } from "@/lib/workspaces/table-store";
 
 type CreateWorkspaceVars = {
+  reference?: string;
   clientId?: string;
   memberUserIds?: string[];
   name: string;
@@ -39,11 +47,59 @@ type CreateWorkspaceVars = {
   visibility?: MatterVisibility;
 };
 
-export const useCreateWorkspace = () => {
+const importRetryDelay = (attempt: number, error: unknown) => {
+  const retryAfter = APIError.is(error)
+    ? error.details?.[RETRY_AFTER_MS_DETAIL]
+    : undefined;
+  return typeof retryAfter === "number" && retryAfter > 0
+    ? retryAfter
+    : apiRetryDelayMs(attempt, error);
+};
+
+const importRetry = (attempt: number, error: unknown) => {
+  if (
+    !APIError.is(error) ||
+    attempt >= 3 ||
+    importRetryDelay(attempt, error) > 60_000
+  ) {
+    return false;
+  }
+  return (
+    error.code === IDEMPOTENCY_IN_PROGRESS_CODE ||
+    shouldRetryAPIRequest(attempt, error)
+  );
+};
+
+export const classifyMatterFailure = (error: unknown) => {
+  if (
+    !APIError.is(error) ||
+    error.transportKind !== undefined ||
+    error.status >= 500 ||
+    error.code === IDEMPOTENCY_IN_PROGRESS_CODE
+  ) {
+    return "unconfirmed";
+  }
+  if (error.status === 409 || error.status === 422 || error.status === 404) {
+    return "failed";
+  }
+  return "stop";
+};
+
+export const useCreateWorkspace = ({
+  refresh = "automatic",
+  getSignal,
+}: {
+  refresh?: "automatic" | "manual";
+  getSignal?: () => AbortSignal | undefined;
+} = {}) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
   return useIdempotentMutation({
+    ...(refresh === "manual" && {
+      retry: false,
+      networkMode: "always" as const,
+    }),
     mutationFn: resourceMutation({
       mutation: "createWorkspace",
       queryClient,
@@ -52,30 +108,58 @@ export const useCreateWorkspace = () => {
         vars: CreateWorkspaceVars,
         request: IdempotentRequest,
       ) => {
+        const signal = getSignal?.();
+        signal?.throwIfAborted();
         // The server mints the id; a retry under the same Idempotency-Key
         // replays the first answer instead of opening a second matter.
-        const created = unwrapApiResponse(
-          await api.workspaces.put(
-            {
-              ...(vars.clientId !== undefined && {
-                clientId: toSafeId<"contact">(vars.clientId),
-              }),
-              ...(vars.memberUserIds && vars.memberUserIds.length > 0
-                ? { memberUserIds: vars.memberUserIds }
-                : {}),
-              ...(vars.visibility === undefined
-                ? {}
-                : { visibility: vars.visibility }),
-              name: vars.name,
-            },
-            request,
-          ),
-        );
+        const send = async () =>
+          await queryResultWithExpectedRefusal({
+            isExpectedRefusal: (error): error is APIError => APIError.is(error),
+            run: async () =>
+              unwrapApiResponse(
+                await api.workspaces.put(
+                  {
+                    ...(vars.clientId !== undefined && {
+                      clientId: toSafeId<"contact">(vars.clientId),
+                    }),
+                    ...(vars.memberUserIds && vars.memberUserIds.length > 0
+                      ? { memberUserIds: vars.memberUserIds }
+                      : {}),
+                    ...(vars.visibility === undefined
+                      ? {}
+                      : { visibility: vars.visibility }),
+                    ...(vars.reference === undefined
+                      ? {}
+                      : { reference: vars.reference }),
+                    name: vars.name,
+                  },
+                  request,
+                ),
+              ),
+          });
+        let response = await send();
+        // Keep the original submission key through backoff. Stop immediately
+        // during a delay, but let a write in flight report its destination.
+        if (signal) {
+          for (let attempt = 0; response.isErr() && attempt < 3; attempt++) {
+            const error = response.error;
+            if (!importRetry(attempt, error)) {
+              break;
+            }
+            await sleep(importRetryDelay(attempt, error), { signal });
+            signal.throwIfAborted();
+            response = await send();
+          }
+        }
+        const created = readQueryResult(response);
 
         return { id: toSafeId<"workspace">(created.id) };
       },
     }),
     onSuccess: async () => {
+      if (refresh === "manual") {
+        return;
+      }
       await queryClient.invalidateQueries({
         queryKey: workspacesKeys.all,
       });
@@ -85,7 +169,9 @@ export const useCreateWorkspace = () => {
         fingerprintKey: "useCreateWorkspace:failure",
         scope: { type: "handler", handlerId: "useCreateWorkspace:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      if (refresh === "automatic") {
+        notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      }
     },
   });
 };

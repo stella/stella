@@ -662,9 +662,8 @@ describe("account deletion FK coverage", () => {
     ].map((match) => match[1]);
     expect(stepNames).toContain("deletePersonalAiMemories");
 
-    // Read-only helper shared with the pre-deletion reassignment check and
-    // called from inside reassignActiveTaskAssignmentsAndDropMemberships.
-    const helpers = new Set(["selectActiveTaskAssignments"]);
+    // Read-only: what the account screen shows before the deletion runs.
+    const helpers = new Set(["readTaskHandOver"]);
     expect(stepNames).toEqual(expect.arrayContaining([...helpers]));
 
     const uncalled = stepNames.filter(

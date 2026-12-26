@@ -21,6 +21,7 @@
       "approveAll": "{count, plural, one {Approva # registrazione} many {Approva tutte le # registrazioni} other {Approva tutte le # registrazioni}}",
       "approveSelected": "Approva {count, plural, one {# registrazione selezionata} many {# registrazioni selezionate} other {# registrazioni selezionate}}",
       "billedTotal": "{duration} fatturate",
+      "choiceLeft": "Le registrazioni selezionate non sono più in questo elenco.",
       "empty": "Nessuna registrazione di questa pratica è in attesa di approvazione.",
       "emptyWeek": "Nessuna registrazione è in attesa di approvazione questa settimana. Il tempo inviato compare qui.",
       "everyone": "Tutti",
@@ -28,6 +29,7 @@
       "myTime": "Il mio tempo",
       "pending": "{count, plural, one {# registrazione da approvare} many {# registrazioni da approvare} other {# registrazioni da approvare}}",
       "refusals": {
+        "changed": "Questa registrazione è cambiata. Controllala e approvala di nuovo.",
         "invalidEntry": "Aggiungi una descrizione e controlla la data di lavoro, poi approva la registrazione.",
         "notApprover": "Solo l’approvatore assegnato alla registrazione o un amministratore può approvarla.",
         "notFound": "Questa registrazione non esiste più. Aggiorna l’elenco.",
@@ -39,6 +41,7 @@
       "returnComment": "Motivo della restituzione",
       "returnCommentRequired": "Inserisci un motivo per la restituzione del tempo.",
       "returnRefusals": {
+        "changed": "Questa registrazione è cambiata. Controllala e restituiscila di nuovo.",
         "invalidEntry": "Controlla la data di lavoro della registrazione, poi restituiscila.",
         "notApprover": "Solo l’approvatore assegnato alla registrazione o un amministratore può restituirla.",
         "notFound": "Questa registrazione non esiste più, quindi non può essere restituita. Aggiorna l’elenco.",
@@ -431,15 +434,19 @@
       "title": "Serie di numerazione"
     },
     "quickEntry": {
+      "changed": "Questa registrazione è cambiata. Controllala e riprova.",
       "editWindowLimit": "Puoi registrare il tempo fino a {days, plural, one {# giorno} many {# giorni} other {# giorni}} indietro (prima data disponibile: {date}). Per date precedenti, chiedi a un amministratore.",
       "entrySaved": "Registrazione del tempo salvata",
       "expenseSaved": "Spesa salvata",
       "expenseTitle": "Aggiungi spesa",
       "futureDate": "Scegli la data di oggi o una precedente.",
+      "gone": "Questa registrazione è stata eliminata o spostata altrove. Ciò che hai scritto resta qui da copiare.",
       "invalidDate": "Scegli una data di lavoro valida.",
       "lockedThroughLimit": "Il tempo è bloccato (ultimo giorno bloccato: {date}). Scegli una data successiva.",
       "minimumUnit": "Il tempo viene arrotondato per eccesso all’unità minima di fatturazione.",
       "narrativeRequired": "Aggiungi una descrizione prima di salvare il tempo.",
+      "noLongerDraft": "Questa registrazione non può più essere modificata. Ciò che hai scritto resta qui da copiare.",
+      "notReadAgain": "Impossibile leggere la registrazione modificata. Ciò che hai scritto resta qui. Salva di nuovo.",
       "outsideEditWindow": "Questa data è fuori dalla finestra di modifica. Chiedi a un amministratore di apportare la modifica.",
       "periodLocked": "Questo mese è bloccato.",
       "positiveDurationRequired": "Inserisci una durata maggiore di zero.",
@@ -448,6 +455,9 @@
       "recordedOutsideWindow": "Questa registrazione risale a più di {days, plural, one {# giorno} many {# giorni} other {# giorni}} fa, quindi non puoi modificarla né spostarla a un altro giorno. Chiedi a un amministratore di farlo.",
       "saveAndAddExpense": "Salva e aggiungi spesa",
       "saveAndNew": "Salva e aggiungi un’altra",
+      "storedNow": "Modificato nel frattempo: <bdi>{value}</bdi>",
+      "unopenedItem": "un elemento che non puoi aprire",
+      "useStored": "Usa questo valore",
       "viewDay": "Vedi giornata"
     },
     "rates": {
