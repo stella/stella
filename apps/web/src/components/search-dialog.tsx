@@ -1286,11 +1286,10 @@ export const SearchDialog = ({
   // "Ask about these results" chat (POST /search/summary/chat) both
   // require chat:create; hide the AI summary control for roles that
   // lack it instead of surfacing a 403 on click.
-  // Ask AI, like a chat opened about the summary, runs where the server starts
-  // a new chat: on the member's computer when no cloud model can answer.
-  const { chat: chatCapability } = useActionCapabilities({
-    capability: "chat",
-  }).capabilities;
+  // Ask AI sends at once and offers no Run on choice; a chat opened about the
+  // summary is a thread whose composer does.
+  const { chat: chatCapability, cloudChat: askCapability } =
+    useActionCapabilities({ capability: "cloudChat" }).capabilities;
   const canSummarizeSearch = usePermissions({ chat: ["create"] });
   const showSearchSummary = canShowSearchSummary({
     canSummarizeSearch,
@@ -1299,7 +1298,7 @@ export const SearchDialog = ({
 
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const canAskAI = canSummarizeSearch && chatCapability.type === "available";
+  const canAskAI = canSummarizeSearch && askCapability.type === "available";
 
   const { resolvedActions, executeAction, uploadRequest, closeUpload } =
     useCommandActions(open);
@@ -2718,7 +2717,10 @@ const SearchDialogFooter = ({
           <SearchFooterHint translationKey="search.hintOpen" />
         )}
         {canAskAI && mode === "browse" && scope !== "registries" && (
-          <CapabilityAction action={{ capability: "chat" }} surface="control">
+          <CapabilityAction
+            action={{ capability: "cloudChat" }}
+            surface="control"
+          >
             {(capabilityProps) => (
               <Button
                 aria-busy={isAskingAI || undefined}
