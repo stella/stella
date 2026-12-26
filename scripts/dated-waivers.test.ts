@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import {
@@ -31,6 +32,7 @@ import {
   expiredWaiverFailures,
   expiryInstant,
   isExpiryPolicySource,
+  loadWaivers,
   PENDING_CONTRACT_MIGRATIONS_SOURCE,
   type ProbeKind,
   readTestQuarantines,
@@ -1146,10 +1148,13 @@ test("base materialization preserves owner blobs, distinguishes new files, and f
     git("add", ".");
     git("commit", "-qm", "initial");
     const before = git("rev-parse", "HEAD");
-    const owner = path.join(directory, PENDING_CONTRACT_MIGRATIONS_SOURCE);
+    // Only a file that holds a waiver now is read from the base, so take one
+    // from the inventory: any single registry may be empty.
+    const source =
+      loadWaivers([]).at(0)?.source ?? panic("The waiver inventory is empty");
+    const owner = path.join(directory, source);
     mkdirSync(path.dirname(owner), { recursive: true });
-    const blob =
-      'export const PENDING_CONTRACT_MIGRATIONS = [{ name: "original", expiresAt: "2026-10-29", relations: ["table"] }];\n';
+    const blob = "the owner as the base holds it\n";
     writeFileSync(owner, blob);
     git("add", ".");
     git("commit", "-qm", "owner");
@@ -1157,8 +1162,8 @@ test("base materialization preserves owner blobs, distinguishes new files, and f
     const tracked = path.join(directory, "tracked");
     const changed = path.join(directory, "changed");
     const output = path.join(directory, "base.json");
-    writeFileSync(tracked, `${PENDING_CONTRACT_MIGRATIONS_SOURCE}\0`);
-    writeFileSync(changed, `${PENDING_CONTRACT_MIGRATIONS_SOURCE}\0`);
+    writeFileSync(tracked, `${source}\0`);
+    writeFileSync(changed, `${source}\0`);
     const materialize = (base: string) =>
       Bun.spawnSync(
         [
@@ -1175,7 +1180,7 @@ test("base materialization preserves owner blobs, distinguishes new files, and f
       );
     expect(materialize(withOwner).exitCode).toBe(0);
     expect(JSON.parse(readFileSync(output, "utf-8"))).toEqual({
-      [PENDING_CONTRACT_MIGRATIONS_SOURCE]: blob,
+      [source]: blob,
     });
     for (const base of [before, ""]) {
       expect(materialize(base).exitCode).toBe(0);
