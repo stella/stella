@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { ssoSetupSearchSchema } from "@/features/sso/sso-setup-search.logic";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { prefetchRouteQuery } from "@/lib/react-query";
@@ -9,7 +10,6 @@ import {
   settingsPresentation,
 } from "@/routes/_protected.settings/-components/settings-shell/settings-presentation";
 
-import { ssoSetupSearchSchema } from "./-organization.sso-search.logic";
 import { OrganizationSsoPage } from "./-organization.sso.page";
 import { OrganizationSsoPending } from "./-organization.sso.pending";
 

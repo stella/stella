@@ -154,21 +154,30 @@ test.each(Object.entries(MOVED_SETTINGS))(
   },
 );
 
+/** The names a route's own search schema reads. */
+const searchFieldsOf = (options: unknown): string[] => {
+  if (
+    typeof options !== "object" ||
+    options === null ||
+    !("validateSearch" in options)
+  ) {
+    return [];
+  }
+  const { validateSearch } = options;
+  return typeof validateSearch === "object" &&
+    validateSearch !== null &&
+    "entries" in validateSearch
+    ? Object.keys(validateSearch.entries ?? {})
+    : [];
+};
+
 test("an old address hands over every field a page it leads to reads", () => {
   const targets = new Set<string>(
     Object.values(MOVED_SETTINGS).map(({ to }) => to),
   );
   const read = Object.values(createTestRouter("/admin").routesById)
     .filter(({ fullPath }) => targets.has(fullPath))
-    .flatMap(({ options }) => {
-      const schema: unknown =
-        "validateSearch" in options ? options.validateSearch : undefined;
-      return typeof schema === "object" &&
-        schema !== null &&
-        "entries" in schema
-        ? Object.keys(schema.entries ?? {})
-        : [];
-    });
+    .flatMap(({ options }) => searchFieldsOf(options));
   expect(read).toContain("slug");
   expect(Object.keys(movedSettingsSearchSchema.entries)).toEqual(
     expect.arrayContaining(read),

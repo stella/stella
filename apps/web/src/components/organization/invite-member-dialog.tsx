@@ -45,10 +45,10 @@ import { detached } from "@/lib/detached";
 import { AuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { roleTranslationKeys } from "@/lib/organization/consts";
+import { inviteMemberSchema } from "@/lib/organization/invite-member-schema.logic";
 import { useInviteMember } from "@/lib/organization/mutations";
 import {
   defaultInviteRole,
-  inviteMemberSchema,
   roleAssignmentOptions,
 } from "@/lib/organization/role-assignment.logic";
 import { queryView } from "@/lib/query-view.logic";

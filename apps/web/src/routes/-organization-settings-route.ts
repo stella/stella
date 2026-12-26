@@ -1,14 +1,14 @@
 import { redirect } from "@tanstack/react-router";
 import * as v from "valibot";
 
+import { toolsSearchSchema } from "@/features/knowledge/views/tools/tools-search.logic";
+import { ssoSetupSearchSchema } from "@/features/sso/sso-setup-search.logic";
 import {
   optionalSearchStringSchema,
   routeSearchSchema,
 } from "@/route-search-params";
 import { movedSettings } from "@/routes/-moved-settings.logic";
 import type { MovedSettingsAddress } from "@/routes/-moved-settings.logic";
-import { ssoSetupSearchSchema } from "@/routes/_protected.settings/-organization.sso-search.logic";
-import { toolsSearchSchema } from "@/routes/knowledge/-tools-search";
 
 const LEGACY_ADMIN_ROUTE_ID_PREFIX = "/_protected/admin";
 
