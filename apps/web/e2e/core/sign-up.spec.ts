@@ -103,9 +103,7 @@ test(
     await expect(
       page.getByRole("menu").getByText(TEAM, { exact: true }).first(),
     ).toBeVisible(ready);
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await signOutOnScreen(page, email);
+    await signOutOnScreen({ email, from: page.url(), page });
     await expect(page.getByText(MATTER)).toHaveCount(0);
     const signedOut = await apiAnswer(page.request, {
       method: "GET",

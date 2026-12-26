@@ -71,8 +71,7 @@ test(
     ).toBeVisible(ready);
     await expect(turnOn).toHaveCount(0);
 
-    await page.goto("/workspaces", { waitUntil: "commit" });
-    await signOutOnScreen(page, email);
+    await signOutOnScreen({ email, from: "/workspaces", page });
 
     // The mailed code alone opens nothing.
     await page.goto(signInPath, { waitUntil: "commit" });

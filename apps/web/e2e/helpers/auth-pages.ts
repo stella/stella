@@ -53,20 +53,33 @@ export const enterMailedCode = async (page: Page, email: string) => {
   await codeInput(page).fill(await readMailedCode(page.request, email));
 };
 
+type SignOutOnScreenOptions = {
+  email: string;
+  /** The page the person signs out on. */
+  from: string;
+  page: Page;
+};
+
 /**
- * Signs out from the account menu and waits for the sign-in page. A live
- * change refreshes its lists up to one interval later: once the page has been
- * quiet for longer, no read is still due that the ended session would refuse.
+ * Opens `from`, signs out from the account menu and waits for the sign-in
+ * page. A live change refreshes its lists up to one interval later: once the
+ * page has been quiet for longer, no read is still due that the ended session
+ * would refuse.
  */
-export const signOutOnScreen = async (page: Page, email: string) => {
+export const signOutOnScreen = async ({
+  email,
+  from,
+  page,
+}: SignOutOnScreenOptions) => {
   const account = page
     .locator('[data-slot="sidebar"]')
     .first()
     .getByRole("button")
     .filter({ hasText: email });
-  await expect(account).toBeVisible(ready);
   const activity = watchApiActivity(page);
   try {
+    await page.goto(from, { waitUntil: "load" });
+    await expect(account).toBeVisible(ready);
     expect(
       await activity.waitForQuiet({
         idleMs: LIVE_REFRESH_INTERVAL_MS + 500,
