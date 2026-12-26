@@ -27,7 +27,7 @@ const CompanyFormat = () => {
     <CompanyFormatShell>
       <CompanyRegistryPreview
         companyId={companyId}
-        initialSettingsVisibility="open"
+        placement="page"
         registry={registry}
       />
     </CompanyFormatShell>

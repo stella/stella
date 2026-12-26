@@ -165,6 +165,81 @@ test("a pinned shrunk path runs no more values than the property's own count", a
   }
 });
 
+/** The pin a failure's report offers, or undefined where it offers none. */
+const offeredPin = (failure: unknown) => {
+  const json = /\nPin: (\{.*\}) in /u.exec(String(failure))?.[1];
+  if (json === undefined) {
+    return undefined;
+  }
+  const hint: Record<string, { path?: string; seed: number }[]> =
+    JSON.parse(json);
+  return Object.values(hint).at(0)?.at(0);
+};
+
+test("a drawn failure replays from its report, whatever examples precede it", async () => {
+  for (const examples of [[], [[1]], [[1], [2], [3]]] satisfies [number][][]) {
+    neutralEnv();
+    let failing = true;
+    let values: number[] = [];
+    const options = {
+      file: FILE,
+      id: "replay after examples",
+      property: fc.asyncProperty(
+        fc.integer({ max: 1_000_000, min: 100 }),
+        async (value) => {
+          values.push(value);
+          return !(failing && value > 5000 && value % 7 === 0);
+        },
+      ),
+      params: { examples, numRuns: 500, seed: 123 },
+    };
+    const failure = await rejectionOf(runProperty({ ...options, pinned: [] }));
+    const found = values.findLast((value) => value > 5000 && value % 7 === 0);
+    const pin = offeredPin(failure);
+    if (found === undefined || pin === undefined) {
+      throw new TypeError("Expected a failure with a pin");
+    }
+    const { path = "" } = pin;
+    // Shrunk at least once, so the path is more than a position.
+    expect(path).toContain(":");
+    expect(String(failure)).toContain(`PROPERTY_TEST_PATH='${path}'`);
+    expect(String(failure)).toContain(`path: "${path}"`);
+
+    failing = false;
+    values = [];
+    await runProperty({ ...options, pinned: [{ ...PIN, ...pin }] });
+    expect(values.at(0)).toBe(found);
+
+    state.setEnv("PROPERTY_TEST_SEED", String(pin.seed));
+    state.setEnv("PROPERTY_TEST_PATH", path);
+    values = [];
+    await runProperty({ ...options, pinned: [] });
+    expect(values.at(0)).toBe(found);
+  }
+});
+
+test("a failing example is reported as one, with nothing to pin", async () => {
+  neutralEnv();
+  const values: number[] = [];
+  const failure = await rejectionOf(
+    runProperty({
+      file: FILE,
+      id: "failing example",
+      property: fc.asyncProperty(fc.nat({ max: 9 }), async (value) => {
+        values.push(value);
+        return value !== 99;
+      }),
+      params: { examples: [[7], [99]], numRuns: 5 },
+      pinned: [],
+    }),
+  );
+
+  expect(values).toEqual([7, 99]);
+  expect(offeredPin(failure)).toBeUndefined();
+  expect(String(failure)).toContain("PROPERTY_TEST_PATH='' ");
+  expect(String(failure)).toContain("Example 2 of the test's own fails");
+});
+
 test("a failing pin stops generation and carries a reproducible report", () => {
   neutralEnv();
   let calls = 0;

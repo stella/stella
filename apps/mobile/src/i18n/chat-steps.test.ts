@@ -169,7 +169,24 @@ const WEB_LOCAL_RUN_KEYS = {
   limitResumeContinue: ["chat", "localRun", "limitResumeContinue"],
   limitResumeScheduled: ["chat", "localRun", "limitResumeScheduled"],
   limitReminderCancel: ["common", "cancel"],
+  stateLimitUntil: ["chat", "localRun", "stateLimitUntil"],
+  stateNeedsLogin: ["chat", "localRun", "stateNeedsLogin"],
+  stateNotInstalled: ["chat", "localRun", "stateNotInstalled"],
+  stateOffline: ["chat", "localRun", "stateOffline"],
+  stateOrganizationOff: ["chat", "localRun", "stateOrganizationOff"],
+  stateUnavailable: ["chat", "localRun", "stateUnavailable"],
+  stateUnsupported: ["chat", "localRun", "stateUnsupported"],
 } as const satisfies WebKeysOf<MobileMessages["chat"]["localRun"]>;
+
+/** Where the web keeps what names the place a chat runs in. */
+const WEB_RUN_ON_KEYS = {
+  chipLabel: ["chat", "runOn", "chipLabel"],
+  checkFailed: ["chat", "runOn", "checkFailed"],
+  cloud: ["chat", "runOn", "cloud"],
+  localPlace: ["chat", "runOn", "localPlace"],
+  startedInCloud: ["chat", "runOn", "startedInCloud"],
+  startedInCloudCheckFailed: ["chat", "runOn", "startedInCloudCheckFailed"],
+} as const satisfies WebKeysOf<MobileMessages["chat"]["runOn"]>;
 
 /** Where the web keeps the reason each failed turn gives (`AI_FAILURE_ERROR_KEYS`). */
 const WEB_FAILURE_KEYS = {
@@ -281,6 +298,7 @@ describe("an answer's steps", () => {
     expect(at(web, ["chat", "reasoning"])).toBe(chat.reasoning);
     expect(at(web, ["chat", "historyTrimmed"])).toBe(chat.historyTrimmed);
     expect(webMessages(web, WEB_LOCAL_RUN_KEYS)).toEqual(chat.localRun);
+    expect(webMessages(web, WEB_RUN_ON_KEYS)).toEqual(chat.runOn);
   });
 });
 
@@ -334,12 +352,14 @@ const WEB_QUEUE_KEYS = {
   attachments: ["chat", "queuedAttachmentCount"],
   actions: ["chat", "queue", "actions"],
   notSent: ["chat", "queue", "notSent"],
+  notSentComputerAway: ["chat", "queue", "notSentComputerAway"],
   pause: ["chat", "queue", "pause"],
   resume: ["chat", "queue", "resume"],
   replaceTitle: ["chat", "queue", "replaceTitle"],
   replaceDescription: ["chat", "queue", "replaceDescription"],
   noLongerQueued: ["chat", "queue", "noLongerQueued"],
   held: {
+    computer_away_expired: ["chat", "queue", "heldComputerAwayExpired"],
     "turn-failed": ["chat", "queue", "heldTurnFailed"],
     "turn-interrupted": ["chat", "queue", "heldTurnInterrupted"],
     member: ["chat", "queue", "heldByMember"],

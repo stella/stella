@@ -619,6 +619,12 @@ export const ENUM_COLUMN_ROLES = {
   legal_list_generation_sources: {
     entity_feature_gate: ATTRIBUTE,
   },
+  comment_mentions: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  comments: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   legal_list_item_comments: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -871,6 +877,11 @@ export const ENUM_COLUMN_ROLES = {
     entity_feature_gate: ATTRIBUTE,
     reason: ATTRIBUTE,
     resolution: ATTRIBUTE,
+  },
+  sharepoint_write_runs: {
+    entity_feature_gate: ATTRIBUTE,
+    kind: ATTRIBUTE,
+    outcome: ATTRIBUTE,
   },
   signal_events: {
     type: ATTRIBUTE,

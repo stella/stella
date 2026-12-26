@@ -164,6 +164,7 @@ import {
 import { readQueryResult } from "@/lib/errors/query-result";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
+import { createUuid } from "@/lib/uuid";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
 import { chatCommandOf } from "./chat-command-content";
@@ -436,10 +437,10 @@ export type ChatRuntime = ChatActivitySession & {
     options?: ChatSendMessageOptions,
   ) => Promise<ChatAnswerDelivery>;
   /**
-   * Why a new answer to an answered question would be held in the place the
-   * surface shows, or null when it may go. Asked before the page rewinds.
+   * Why a new answer to an answered question would be held at `runTarget`, or
+   * null when it may go. Asked before the page rewinds.
    */
-  answerAgainHold: () => ChatRequestError | null;
+  answerAgainHold: (runTarget: ChatRunTarget) => ChatRequestError | null;
   /**
    * Answer the question a local run waits on, or, with `null`, dismiss it:
    * the server then stops the run's turn. A question is answered once.
@@ -550,6 +551,9 @@ export type ChatSendFailure = { error: Error; undelivered: ChatUndelivered };
 
 export type ChatSendAcceptance =
   | { status: "accepted" }
+  /** The server stored the message in the thread's queue (for example,
+   *  waiting for an offline computer) and started no turn yet. */
+  | { status: "queued" }
   | ({ status: "failed" } & ChatSendFailure)
   /** The page's client was still busy with another request: nothing was shown
    *  or posted, and the message can wait for its turn in the queue. */
@@ -1444,6 +1448,10 @@ export const createChatRuntime = ({
           undelivered: answer.delivery,
         });
         return readQueryResult(Result.err(answer.error));
+      }
+      if (answer.type !== "replayed" && answer.response.status === 202) {
+        acceptance?.resolve({ status: "queued" });
+        return finishedChatRunResponse(command?.runId ?? createUuid());
       }
       acceptance?.resolve({ status: "accepted" });
       let response: Response;
@@ -3161,8 +3169,7 @@ export const createChatRuntime = ({
     addToolResult: async (result, options) => {
       readQueryResult(await deliverToolResult(result, options));
     },
-    answerAgainHold: () =>
-      answerAgainHoldAt(readContext("queued").getRunTarget(), isCoworked()),
+    answerAgainHold: (runTarget) => answerAgainHoldAt(runTarget, isCoworked()),
     answerAskUser: async ({ output, toolCallId }, options) => {
       const startsTurn = answersAgain(options);
       return await questionAnswers.send({

@@ -2129,6 +2129,12 @@
       }
     },
     {
+      "id": "DELETE /v1/tasks/:workspaceId/:taskId/comments/:commentId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/tasks/:workspaceId/assignees",
       "reason": {
         "type": "awaits-write-harness"
@@ -2769,6 +2775,12 @@
     },
     {
       "id": "PATCH /v1/tasks/:workspaceId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PATCH /v1/tasks/:workspaceId/:taskId/comments/:commentId",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4054,6 +4066,12 @@
       }
     },
     {
+      "id": "POST /v1/organization-settings/my-chat-run-on",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/organization-settings/my-citation-style",
       "reason": {
         "type": "awaits-write-harness"
@@ -4555,6 +4573,12 @@
       "reason": {
         "type": "awaits-write-harness",
         "note": "The preview records audited access to the selected document design assets."
+      }
+    },
+    {
+      "id": "POST /v1/tasks/:workspaceId/:taskId/comments",
+      "reason": {
+        "type": "awaits-write-harness"
       }
     },
     {

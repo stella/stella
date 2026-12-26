@@ -2019,6 +2019,12 @@ describe("send message turn persistence", () => {
       id: toSafeId<"userFile">("00000000-0000-0000-0000-000000000009"),
       s3Key: testFileKey("chat/thread/input.png"),
       thumbnailS3Key: "chat/thread/input-thumbnail.png",
+      storedFor: {
+        type: "message",
+        messageId: toSafeId<"chatMessage">(
+          "00000000-0000-0000-0000-000000000010",
+        ),
+      },
     } satisfies UploadedChatFile;
     uploadMessageFilesWithRollbackMock.mockImplementationOnce(
       async ({ message }) =>

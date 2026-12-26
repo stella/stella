@@ -246,6 +246,13 @@
         "withdrawn": "Non più necessario: l’agente è andato avanti senza questo passaggio."
       },
       "sessionNotResumed": "L’agente di programmazione sul tuo computer non è riuscito a riprendere da dove si era fermato, quindi è ripartito dai messaggi di questa chat.",
+      "stateLimitUntil": "Limite raggiunto fino alle {time}",
+      "stateNeedsLogin": "Accesso necessario",
+      "stateNotInstalled": "Non installato",
+      "stateOffline": "Computer non connesso",
+      "stateOrganizationOff": "Disattivato dalla tua organizzazione",
+      "stateUnavailable": "Non disponibile al momento",
+      "stateUnsupported": "Questa versione non è supportata",
       "status": {
         "failed": "Non riuscito",
         "interrupted": "Interrotto",
@@ -309,6 +316,7 @@
       "edit": "Modifica",
       "held": {
         "computer-away": "In attesa del tuo computer: i messaggi in coda vengono inviati appena si connette.",
+        "computer_away_expired": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Riprendi la coda per riprovare.",
         "member": "Coda in pausa.",
         "send-refused": "Coda in pausa: non è stato possibile inviare il primo messaggio. Modificalo o rimuovilo, poi riprendi.",
         "turn-failed": "Coda in pausa: l’ultima risposta non è riuscita. Riprendi per inviare il messaggio successivo.",
@@ -319,6 +327,7 @@
       "moveUp": "Sposta su",
       "noLongerQueued": "Quel messaggio non è più in coda.",
       "notSent": "Non è stato possibile inviarlo",
+      "notSentComputerAway": "Non inviato: il tuo computer non si è connesso entro 3 giorni. Scegli «Invia ora» per riprovare.",
       "notice": "In coda: verrà inviato al termine della risposta corrente",
       "pause": "Metti in pausa la coda",
       "prompt": "Invia quando l’agente ha finito",
@@ -345,6 +354,14 @@
       "finished": "Completato",
       "needsYou": "In attesa di te",
       "openHint": "Apre la conversazione"
+    },
+    "runOn": {
+      "checkFailed": "Non è stato possibile controllare il tuo computer",
+      "chipLabel": "Esegui su: {place}",
+      "cloud": "Cloud",
+      "localPlace": "Il tuo computer, {harness}",
+      "startedInCloud": "Questa nuova chat è stata avviata nel cloud perché {harness} sul tuo computer non è disponibile ({state})",
+      "startedInCloudCheckFailed": "Questa nuova chat è stata avviata nel cloud perché non è stato possibile controllare il tuo computer"
     },
     "runsLoadFailed": "Non è stato possibile verificare quali conversazioni sono in attesa di te.",
     "scanDocument": "Scansiona un documento",
@@ -377,7 +394,6 @@
       "coworkPlaceholder": "Scrivi qui il tuo messaggio",
       "description": "Scegli cosa può fare ogni persona: visualizzare la chat oppure collaborarvi e inviare messaggi a proprio nome. Solo tu puoi modificarne le impostazioni o condividerla con altri.",
       "everyoneInMatter": "Tutti i membri di questa pratica",
-      "formerMember": "Ex membro",
       "leave": "Esci dalla chat",
       "leaveDescription": "Non vedrai più questa chat, a meno che non venga di nuovo condivisa con te.",
       "leaveFailed": "Non è stato possibile uscire dalla chat. Riprova.",
@@ -578,7 +594,9 @@
     "uploadFailed": "Impossibile elaborare il file"
   },
   "common": {
-    "previewTruncated": "Il testo completo non è disponibile in questa anteprima."
+    "formerMember": "Ex membro",
+    "previewTruncated": "Il testo completo non è disponibile in questa anteprima.",
+    "save": "Salva"
   },
   "devicePrivacy": {
     "appLock": "Blocca con biometria o codice di accesso",
@@ -1155,7 +1173,6 @@
     "pdfFailed": "Non è stato possibile creare il PDF. Riprova.",
     "removePage": "Rimuovi la pagina {number}",
     "rotatePage": "Ruota la pagina {number}",
-    "save": "Salva",
     "saveTitle": "Salva in una pratica",
     "share": "Condividi",
     "shareFailed": "Non è stato possibile condividere il PDF. Riprova.",
@@ -1320,6 +1337,21 @@
     "assignFailed": "Non è stato possibile assegnare l’attività. Riprova.",
     "assignedTo": "Assegnata a",
     "cancel": "Annulla",
+    "comments": {
+      "add": "Aggiungi un commento…",
+      "cannotBeUndone": "Questa azione non può essere annullata.",
+      "comment": "Commento",
+      "delete": "Elimina commento",
+      "deleteFailed": "Il commento non è stato eliminato. Riprova.",
+      "deleteTitle": "Eliminare questo commento?",
+      "edit": "Modifica commento",
+      "edited": "Modificato",
+      "loadFailed": "I commenti non sono stati caricati.",
+      "noPerson": "Nessuno con questo nome",
+      "peopleFailed": "L'elenco delle persone non è stato caricato.",
+      "saveFailed": "Il commento non è stato salvato. Il testo è ancora qui. Riprova.",
+      "title": "Commenti"
+    },
     "delete": "Elimina attività",
     "deleteMessage": "Sei sicuro di voler eliminare «{name}»? Questa azione non può essere annullata.",
     "deleteTitle": "Vuoi eliminare l’attività?",
@@ -1407,7 +1439,6 @@
     "matterTitle": "Pratica",
     "newTimer": "Nuovo timer",
     "retry": "Riprova",
-    "save": "Salva",
     "start": "Avvia",
     "startFailed": "Non è stato possibile avviare il timer. Riprova.",
     "startTimer": "Avvia un timer",

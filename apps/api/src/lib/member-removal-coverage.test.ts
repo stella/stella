@@ -46,6 +46,8 @@ type OwedWorkMemberId = {
 const OWED_WORK_MEMBER_IDS = {
   "version_diff.userId":
     "Whom a stored version's word count runs as; the count belongs to the matter and is still stored.",
+  "task_comment_mention.userIds":
+    "Whom a comment names; read again against the membership and the matter before anyone is told.",
   "mcp_token_revocation.userId":
     "Whose tokens a provider is asked to take back; organization removal keeps them for a day at most, and matter removal leaves the person's connections.",
   "task_assigned.actorUserId":
@@ -100,6 +102,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   // Matter ids and a closed legal-basis literal; no member identifiers.
   "account_deletion_requests.erasure_report",
   "chat_message_revisions.edit",
+  // A place, model and effort; whose choice it is is a column of its own.
+  "chat_run_on_user_choices.last_run_on",
   // Ref bindings name contacts, documents, matters, properties and sources.
   "chat_subagent_runs.ref_bindings",
   // A queued user message and its send options: text, the member's stored
@@ -607,6 +611,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_generation_runs.requested_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "comment_mentions.user_id":
+    "Retained attribution or request history; this column grants no matter membership.",
+  "comments.author_id":
+    "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_item_comments.author_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "legal_list_item_reviews.reviewer_id":
@@ -671,6 +679,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "sharepoint_sync_conflicts.user_id":
     "Retained attribution or request history; this column grants no matter membership.",
+  "sharepoint_write_runs.requested_by":
+    "Names whose connection performs the write; the run holds that member's current organization and matter access before it starts, so this column grants no matter membership.",
   "signal_events.actor_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "signals.assignee_user_id":
@@ -685,6 +695,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_fills.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "chat_run_on_user_choices.user_id":
+    "The person's own preference; current organization membership gates access.",
   "citation_style_user_choices.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_lookup_format_user_defaults.user_id":

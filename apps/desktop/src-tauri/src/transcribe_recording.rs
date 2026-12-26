@@ -112,13 +112,15 @@ pub enum Refused {
 pub enum FileChoice {
   Ready {
     /// Which choice this is: a start names it, so it never transcribes a
-    /// file chosen after the window last heard.
+    /// file chosen after the window last heard, and the window leaves out a
+    /// choice announced after a newer one.
     selection: u64,
     name: String,
     format: &'static str,
     duration_ms: Option<u64>,
   },
   Refused {
+    selection: u64,
     name: String,
     reason: Refused,
   },
@@ -537,6 +539,7 @@ fn inspect(path: &Path, selection: u64) -> (Option<Format>, FileChoice) {
     (
       None,
       FileChoice::Refused {
+        selection,
         name: name.clone(),
         reason,
       },
@@ -1464,7 +1467,7 @@ fn capture_live_mic(
   let recording_paused = &flags.paused;
   let abort = &flags.abort;
   let rate = recorder.rate.max(1);
-  let channels = recorder.channels.max(1);
+  let mut mixer = crate::dictation_audio::ChannelMixer::new(recorder.channels, rate);
   let mut segmenter = crate::dictation_pauses::Segmenter::new(rate);
   let mut total_frames: u64 = 0;
   let mut index: usize = 0;
@@ -1509,7 +1512,8 @@ fn capture_live_mic(
     std::thread::sleep(LIVE_POLL_INTERVAL);
     if recording_paused.load(Ordering::SeqCst) {
       let _ = recorder.take_level();
-      drop(recorder.take());
+      // The mix goes nowhere; the levels follow what is heard meanwhile.
+      drop(mixer.mix(&recorder.take()));
       drop(app.emit_to(
         TRANSCRIBE_WINDOW_LABEL,
         LIVE_LEVEL_EVENT,
@@ -1524,7 +1528,7 @@ fn capture_live_mic(
     if raw.is_empty() {
       continue;
     }
-    let mono = crate::dictation_audio::to_mono(&raw, channels);
+    let mono = mixer.mix(&raw);
     if let Some(writer) = wav_writer.as_mut() {
       writer.write_mono(&mono, rate);
     }
@@ -1563,7 +1567,7 @@ fn capture_live_mic(
     return;
   }
   if !tail_raw.is_empty() && !recording_paused.load(Ordering::SeqCst) {
-    let mono = crate::dictation_audio::to_mono(&tail_raw, channels);
+    let mono = mixer.mix(&tail_raw);
     if let Some(writer) = wav_writer.as_mut() {
       writer.write_mono(&mono, rate);
     }
@@ -2438,14 +2442,29 @@ mod tests {
   }
 
   #[test]
+  fn a_refused_choice_keeps_its_number() {
+    let (format, choice) = inspect(Path::new("no-such-folder/Memo.m4a"), 7);
+    assert!(format.is_none());
+    assert_eq!(
+      choice,
+      FileChoice::Refused {
+        selection: 7,
+        name: "Memo.m4a".to_string(),
+        reason: Refused::Unreadable,
+      }
+    );
+  }
+
+  #[test]
   fn the_window_reads_choices_and_outcomes_by_name() {
     let refused = FileChoice::Refused {
+      selection: 3,
       name: "Memo.ds2".to_string(),
       reason: Refused::Dictaphone,
     };
     assert_eq!(
       serde_json::to_value(&refused).unwrap(),
-      serde_json::json!({ "status": "refused", "name": "Memo.ds2", "reason": "dictaphone" })
+      serde_json::json!({ "status": "refused", "selection": 3, "name": "Memo.ds2", "reason": "dictaphone" })
     );
     let ready = FileChoice::Ready {
       selection: 4,

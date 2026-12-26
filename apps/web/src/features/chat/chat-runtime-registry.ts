@@ -606,19 +606,27 @@ export const showLocalChatMessages = (
 /**
  * What became of a new chat's first message, which the page sent before it
  * moved to the chat (`startRouteHandoffMessage`): `sent` once the server took
- * its turn, or stored the message before the request failed; `refused` when
+ * its turn or queued the message, or stored it before the request failed;
+ * `refused` when
  * the server refused it before storing anything. The chat then shows as the
  * server stores it, without the message, which goes back to the composer.
  */
 export const settleRouteHandoff = async (
   held: HeldChatRuntime,
   { accepted, message }: ChatRouteHandoff,
+  { readQueue }: { readQueue: () => Promise<void> },
 ): Promise<{ type: "sent" } | ({ type: "refused" } & ChatSendFailure)> => {
   // The runtime the send was handed to, never a later one (see
   // `HeldChatRuntime`).
   const { runtime } = builtRuntimeOf(held);
   const acceptance = await accepted;
   if (acceptance.status === "accepted") {
+    return { type: "sent" };
+  }
+  if (acceptance.status === "queued") {
+    // The queue first: the message is on screen throughout.
+    await readQueue();
+    await showStoredChatThread(runtime, []);
     return { type: "sent" };
   }
   await showStoredChatThread(runtime, []);
@@ -1288,6 +1296,7 @@ export const endSharedChatThreadOnDevice = ({
   ]);
   for (const draftKey of draftKeys) {
     draftStore.dropDraftMatters(draftKey);
+    draftStore.dropDraftPlace(draftKey);
     const draft = draftStore.getDraft(draftKey);
     if (draft === null) {
       continue;

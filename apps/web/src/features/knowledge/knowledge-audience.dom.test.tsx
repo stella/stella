@@ -525,7 +525,7 @@ describe("Knowledge for every visitor, on one live client", () => {
         view.getByRole("button", { name: CATALOGUE_TEMPLATE.title }),
       );
       expect(
-        view.getByRole("heading", { level: 2, name: "Templates" }),
+        view.getByRole("heading", { level: 1, name: "Templates" }),
       ).toBeDefined();
       expect(requests.filter(({ path }) => !isPublicRequest(path))).toEqual([]);
     } finally {

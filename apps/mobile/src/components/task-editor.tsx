@@ -32,6 +32,7 @@ import { SectionTitle } from "@/components/matter-team";
 import { PickerRow } from "@/components/picker-row";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { TaskAssignees } from "@/components/task-assignees";
+import { TaskComments } from "@/components/task-comments";
 import { TaskFieldRow } from "@/components/task-field-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
@@ -371,6 +372,7 @@ const TaskFields = ({
         source={source}
       />
       <LinkedItems task={task} />
+      <TaskComments matterId={matterId} source={source} taskId={taskId} />
       {deletable ? (
         <Button disabled={saving} onPress={remove} variant="destructive-ghost">
           {t("delete")}

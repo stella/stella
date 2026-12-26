@@ -23,6 +23,11 @@ export const API_TEST_PRELOADS = {
   postgres: "./src/tests/setup-postgres.ts",
   /** Reports the requests of a script under test instead of sending them. */
   recordOutboundFetch: "./src/tests/fixtures/record-outbound-fetch.ts",
+  /**
+   * Keeps the local test stack's global fetch on this computer; loaded after
+   * the Microsoft stand-in.
+   */
+  localStackFetch: "./src/tests/local-stack-fetch.ts",
 } as const;
 
 /** A registered preload, by name: runners pass it on as `API_TEST_PRELOADS[name]`. */

@@ -5,11 +5,10 @@ import { useTranslations } from "use-intl";
 
 import { ReferencePeek } from "@stll/decision-reader/reference-peek";
 import { Button } from "@stll/ui/button";
-import { cn } from "@stll/ui/utils";
+import { DOTTED_DETAIL_RULE_CLASS } from "@stll/ui/dotted-detail";
 
 import type { DecisionCitationRead } from "@/components/chat/chat-decision-citation-metadata.logic";
 import { citationNodeText } from "@/components/references/decision-citation-chip.logic";
-import { UNDERLINED_CITATION_CLASS_NAME } from "@/components/references/underlined-citation";
 import { detached } from "@/lib/detached";
 
 /**
@@ -95,10 +94,7 @@ export const UnreadInlineCitation = ({
     type: "text",
     element: (
       <span
-        className={cn(
-          UNDERLINED_CITATION_CLASS_NAME,
-          "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
-        )}
+        className={DOTTED_DETAIL_RULE_CLASS}
         data-citation-unread={view.type}
       />
     ),

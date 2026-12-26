@@ -246,6 +246,13 @@
         "withdrawn": "Vairs nav vajadzīgs: aģents turpināja bez šī soļa."
       },
       "sessionNotResumed": "Programmēšanas aģents jūsu datorā nevarēja atsākt no vietas, kur apstājās, tāpēc tas turpināja darbu, balstoties uz šīs tērzēšanas ziņām.",
+      "stateLimitUntil": "Limits sasniegts līdz {time}",
+      "stateNeedsLogin": "Jāpiesakās",
+      "stateNotInstalled": "Nav instalēts",
+      "stateOffline": "Dators ir bezsaistē",
+      "stateOrganizationOff": "Izslēdza jūsu organizācija",
+      "stateUnavailable": "Pašlaik nav pieejams",
+      "stateUnsupported": "Šī versija netiek atbalstīta",
       "status": {
         "failed": "Neizdevās",
         "interrupted": "Apturēts",
@@ -309,6 +316,7 @@
       "edit": "Rediģēt",
       "held": {
         "computer-away": "Gaida jūsu datoru: rindā esošās ziņas tiks nosūtītas, tiklīdz tas pieslēgsies.",
+        "computer_away_expired": "Nav nosūtīts: jūsu dators 3 dienu laikā nepieslēdzās. Turpiniet rindu, lai mēģinātu vēlreiz.",
         "member": "Rinda apturēta.",
         "send-refused": "Rinda apturēta: pirmo ziņu neizdevās nosūtīt. Rediģējiet vai noņemiet to un pēc tam turpiniet.",
         "turn-failed": "Rinda apturēta: pēdējā atbilde neizdevās. Turpiniet, lai nosūtītu nākamo ziņu.",
@@ -319,6 +327,7 @@
       "moveUp": "Pārvietot augšup",
       "noLongerQueued": "Šīs ziņas vairs nav rindā.",
       "notSent": "Neizdevās nosūtīt",
+      "notSentComputerAway": "Nav nosūtīts: jūsu dators 3 dienu laikā nepieslēdzās. Lai mēģinātu vēlreiz, izvēlieties “Sūtīt tūlīt”.",
       "notice": "Rindā: tiks nosūtīts, kad pabeigsies pašreizējā atbilde",
       "pause": "Apturēt rindu",
       "prompt": "Sūtīt, kad aģents pabeigs",
@@ -345,6 +354,14 @@
       "finished": "Pabeigts",
       "needsYou": "Gaida jūs",
       "openHint": "Atver sarunu"
+    },
+    "runOn": {
+      "checkFailed": "Neizdevās pārbaudīt jūsu datoru",
+      "chipLabel": "Darbojas: {place}",
+      "cloud": "Mākonis",
+      "localPlace": "Jūsu dators, {harness}",
+      "startedInCloud": "Šī jaunā tērzēšana sākās mākonī, jo {harness} jūsu datorā nav pieejams ({state})",
+      "startedInCloudCheckFailed": "Šī jaunā tērzēšana sākās mākonī, jo neizdevās pārbaudīt jūsu datoru"
     },
     "runsLoadFailed": "Neizdevās pārbaudīt, kuras sarunas gaida jūs.",
     "scanDocument": "Skenēt dokumentu",
@@ -377,7 +394,6 @@
       "coworkPlaceholder": "Rakstiet ziņu šeit",
       "description": "Izvēlieties, ko katra persona var darīt: lasīt tērzēšanu vai sadarboties tajā un sūtīt ziņas savā vārdā. Mainīt tās iestatījumus un kopīgot tālāk varat tikai jūs.",
       "everyoneInMatter": "Visi šajā lietā",
-      "formerMember": "Bijušais dalībnieks",
       "leave": "Pamest",
       "leaveDescription": "Jūs vairs neredzēsiet šo tērzēšanu, ja vien tā netiks atkal kopīgota ar jums.",
       "leaveFailed": "Neizdevās pamest tērzēšanu. Mēģiniet vēlreiz.",
@@ -578,7 +594,9 @@
     "uploadFailed": "Neizdevās apstrādāt failu"
   },
   "common": {
-    "previewTruncated": "Pilns teksts šajā priekšskatījumā nav pieejams."
+    "formerMember": "Bijušais dalībnieks",
+    "previewTruncated": "Pilns teksts šajā priekšskatījumā nav pieejams.",
+    "save": "Saglabāt"
   },
   "devicePrivacy": {
     "appLock": "Bloķēt ar biometriju vai piekļuves kodu",
@@ -1155,7 +1173,6 @@
     "pdfFailed": "PDF neizdevās izveidot. Mēģiniet vēlreiz.",
     "removePage": "Noņemt {number}. lappusi",
     "rotatePage": "Pagriezt {number}. lappusi",
-    "save": "Saglabāt",
     "saveTitle": "Saglabāt lietā",
     "share": "Kopīgot",
     "shareFailed": "PDF neizdevās kopīgot. Mēģiniet vēlreiz.",
@@ -1320,6 +1337,21 @@
     "assignFailed": "Uzdevumu neizdevās piešķirt. Mēģiniet vēlreiz.",
     "assignedTo": "Piešķirts",
     "cancel": "Atcelt",
+    "comments": {
+      "add": "Pievienot komentāru…",
+      "cannotBeUndone": "Šo darbību nevar atsaukt.",
+      "comment": "Komentārs",
+      "delete": "Dzēst komentāru",
+      "deleteFailed": "Komentārs netika izdzēsts. Mēģiniet vēlreiz.",
+      "deleteTitle": "Vai dzēst šo komentāru?",
+      "edit": "Rediģēt komentāru",
+      "edited": "Rediģēts",
+      "loadFailed": "Komentāri netika ielādēti.",
+      "noPerson": "Neviena ar šādu vārdu",
+      "peopleFailed": "Personu saraksts netika ielādēts.",
+      "saveFailed": "Komentārs netika saglabāts. Jūsu teksts joprojām ir šeit. Mēģiniet vēlreiz.",
+      "title": "Komentāri"
+    },
     "delete": "Dzēst uzdevumu",
     "deleteMessage": "Vai tiešām vēlaties dzēst “{name}”? Šo darbību nevar atsaukt.",
     "deleteTitle": "Vai dzēst uzdevumu?",
@@ -1407,7 +1439,6 @@
     "matterTitle": "Lieta",
     "newTimer": "Jauns taimeris",
     "retry": "Mēģināt vēlreiz",
-    "save": "Saglabāt",
     "start": "Sākt",
     "startFailed": "Taimeri neizdevās sākt. Mēģiniet vēlreiz.",
     "startTimer": "Sākt taimeri",

@@ -661,6 +661,8 @@
     "writeOff": "Odepsat"
   },
   "contacts": {
+    "addDetails": "Přidat údaje",
+    "addNote": "Přidat poznámku",
     "alsoPartyIn": "Také vystupuje jako strana v {count, plural, one {# dalším spisu} few {# dalších spisech} other {# dalších spisech} many {# dalšího spisu}}",
     "attorneys": {
       "none": "Nepřiřazen",
@@ -671,6 +673,7 @@
     "billing": {
       "addBankAccount": "Přidat bankovní účet",
       "noBillingData": "Žádné fakturační údaje.",
+      "ratePerHour": "{amount} za hodinu",
       "removeBankAccount": "Odebrat bankovní účet",
       "selectCurrencyForRate": "Pro nastavení hodinové sazby vyberte měnu.",
       "title": "Fakturační údaje"
@@ -686,13 +689,10 @@
       "addresses": "Adresy",
       "alreadyExists": "Tento kontaktní údaj už existuje.",
       "dataBoxPlaceholder": "ID datové schránky",
-      "dataBoxes": "Datové schránky",
       "emailPlaceholder": "jmeno@example.com",
-      "emails": "E-maily",
       "invalidDataBox": "ID datové schránky musí mít 7 písmen nebo číslic.",
       "invalidEmail": "Zadejte platnou e-mailovou adresu.",
       "phonePlaceholder": "+420…",
-      "phones": "Telefony",
       "title": "Komunikace"
     },
     "create": {
@@ -712,7 +712,6 @@
     "createPerson": "Vytvořit \"{name}\" jako osobu",
     "customFields": {
       "addField": "Přidat pole",
-      "empty": "Zatím žádná vlastní pole.",
       "label": "Název pole",
       "labelPlaceholder": "Název pole",
       "labelRequired": "Název pole je povinný.",
@@ -802,7 +801,6 @@
         "semicolon": "Odděleno středníky",
         "tab": "Odděleno tabulátory"
       },
-      "description": "Přiřaďte sloupce k polím stella, zkontrolujte každý řádek a poté importujte všechny platné kontakty.",
       "dropFile": "Přetáhněte sem soubor s kontakty",
       "fields": {
         "address_line_1": "Adresa – řádek 1",
@@ -874,10 +872,9 @@
     },
     "invalidDateOfBirth": "Zadejte platné datum narození.",
     "invalidNationalityCodes": "Zadejte platné kódy státní příslušnosti.",
-    "mattersAsClient": "Spisy jako klient",
     "newContact": "Nový kontakt",
+    "noActiveMatters": "Žádné aktivní spisy",
     "noContactsFound": "Žádné kontakty nenalezeny",
-    "noMattersAsClient": "Tento kontakt není klientem žádného spisu.",
     "personalDetails": "Osobní údaje",
     "phoneTypes": {
       "fax": "Fax",

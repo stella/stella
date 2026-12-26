@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 
 import type { ModelTask } from "@stll/ai-catalog";
-import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
+import {
+  defaultModelOf,
+  type DesktopRunnerHarnessReport,
+} from "@stll/api-contract/desktop-runner";
 import { Temporal } from "@stll/time";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -370,9 +373,7 @@ export const chooseComputer = ({
       ) {
         continue;
       }
-      const model =
-        report.models.find(({ isDefault }) => isDefault === true) ??
-        report.models.at(0);
+      const model = defaultModelOf(report.models);
       if (model !== undefined) {
         return {
           type: "computer",

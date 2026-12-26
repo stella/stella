@@ -102,6 +102,7 @@ export const ACTION_DESKTOP_PATHS = {
   "list-fact-extraction.background": COMPLETION,
   "report-export.start": AGENT,
   "report-export.background": AGENT,
+  "sharepoint-write.background": none("no_model"),
   "mcp.services/call": none("no_model"),
   "mcp.data/call": none("no_model"),
 } as const satisfies Record<ActionKind, DesktopPath>;

@@ -44,7 +44,10 @@ import type {
   RequestSecretDecision,
   SecretTargetResolution,
 } from "@/components/chat/chat-approval-context";
-import type { ChatSendGate } from "@/components/chat/chat-send-gate";
+import type {
+  ChatSendGate,
+  ChatSendPlace,
+} from "@/components/chat/chat-send-gate";
 import type { ChatTableChartProps } from "@/components/chat/chat-table-chart";
 import type {
   ApprovalToolName,
@@ -327,7 +330,9 @@ type UseChatSessionOptions = {
    * edited message. A message the page prepares asks before its uploads, and
    * the page does.
    */
-  sendGate: Pick<ChatSendGate, "ensureAvailable">;
+  sendGate: Pick<ChatSendGate, "awaitPlace">;
+  /** Whether the server stores the thread, as its last read said. */
+  threadExists: boolean;
   threadRef: ChatThreadRef;
   /** Where the conversation is shown; every send is timed under it. */
   timingSurface: ChatTimingSurface;
@@ -517,9 +522,9 @@ const EMPTY_CHAT_QUEUE: ChatQueue = { hold: null, items: [] };
 
 const actsOnEveryTurn = () => true;
 
-/** Whether a turn may start from the thread its member saw, or why not:
- *  `asked` is a second ask while the first one still waits. */
-type SendPermission = "open" | "asked" | "refused" | "moved_on";
+/** Whether a turn may start from the thread its member saw, and where it then
+ *  runs, or why not: `asked` is a second ask while the first one still waits. */
+type SendPermission = ChatSendPlace | { type: "asked" | "moved_on" };
 
 /** The thread's last message as shown. An accepted edit of an answer keeps
  *  its id and raises its revision; one that has just ended here carries no
@@ -544,6 +549,7 @@ export const useChatSession = ({
   onError,
   playbookPane,
   sendGate,
+  threadExists,
   threadRef,
   timingSurface,
   workspaceId,
@@ -971,8 +977,9 @@ export const useChatSession = ({
 
   // The chat's queue is the server's: it sends the first message as the
   // member once the turn has ended and nothing holds it. Read for a thread
-  // the server stores (one with messages), and again on every queue change
-  // and every turn's start or end (the user stream).
+  // the server stores, also one without messages (its first one may wait
+  // here), and again on every queue change and every turn's start or end (the
+  // user stream).
   const queueThread = useMemo(
     () => ({
       activeOrganizationId: organizationId,
@@ -984,12 +991,18 @@ export const useChatSession = ({
   const chatQueueView = queryView(
     useQuery({
       ...chatQueueOptions(queueThread),
-      enabled: messages.length > 0,
+      enabled: threadExists || messages.length > 0,
     }),
   );
   useQueryViewError(chatQueueView, "useChatSession:queue");
   const chatQueue: ChatQueue =
     chatQueueView.type === "items" ? chatQueueView.items : EMPTY_CHAT_QUEUE;
+  /** Whether the chat holds a message that was sent: something to read, name
+   *  the chat after or learn from. */
+  const hasSentMessages = messages.length > 0;
+  /** Whether the chat was begun: a message was sent, or still waits in the
+   *  queue. */
+  const hasSentOrQueuedMessages = hasSentMessages || chatQueue.items.length > 0;
   /** The queue as last read, for decisions made in event handlers. */
   const readQueue = useCallback(
     (): ChatQueue =>
@@ -1002,6 +1015,22 @@ export const useChatSession = ({
       queryKey: chatQueueOptions(queueThread).queryKey,
     });
   }, [queryClient, queueThread]);
+  /**
+   * Read the queue now, also before the page has seen the thread stored. The
+   * member is told when that fails: a message of theirs may wait unseen.
+   */
+  const readQueueAgain = useCallback(async () => {
+    const read = await Result.tryPromise(
+      async () =>
+        await queryClient.query({
+          ...chatQueueOptions(queueThread),
+          staleTime: 0,
+        }),
+    );
+    if (Result.isError(read)) {
+      notifyUserError(read.error, t("common.loadFailed"));
+    }
+  }, [queryClient, queueThread, t]);
   const draftManager = useOptionalChatEditorManager();
   /** Queued messages this page removed (or handed to a turn): their leaving
    *  the queue is no turn the server started. */
@@ -1162,7 +1191,9 @@ export const useChatSession = ({
     }
     detached(
       (async () => {
-        const settled = await settleRouteHandoff(chat, handoff);
+        const settled = await settleRouteHandoff(chat, handoff, {
+          readQueue: readQueueAgain,
+        });
         if (settled.type === "sent") {
           return;
         }
@@ -1197,6 +1228,7 @@ export const useChatSession = ({
     draftManager,
     notifySendRefused,
     holdsDraftMatters,
+    readQueueAgain,
     router,
     threadRef,
   ]);
@@ -1507,6 +1539,12 @@ export const useChatSession = ({
       if (acceptance.status === "accepted") {
         return CHAT_SEND_SENT;
       }
+      if (acceptance.status === "queued") {
+        // The queue first: the message is on screen throughout.
+        await readQueueAgain();
+        await showStoredChatThread(sender, shownBefore);
+        return CHAT_SEND_SENT;
+      }
       if (acceptance.status === "not_started") {
         // Nothing of it was shown or posted: the request the page was still
         // busy with goes first, and the queue sends this one after it.
@@ -1534,6 +1572,7 @@ export const useChatSession = ({
       notifyReplyKept,
       notifySendRefused,
       notifySteerRefused,
+      readQueueAgain,
       readThreadSend,
       steerQueuedMessage,
       t,
@@ -1776,29 +1815,30 @@ export const useChatSession = ({
   const isAskingToSendRef = useRef(false);
   const askToSend = useLatestCallback(async (): Promise<SendPermission> => {
     if (isAskingToSendRef.current) {
-      return "asked";
+      return { type: "asked" };
     }
     const seen = latestMessage(liveChat());
     const wasRunning = turnRuns();
     isAskingToSendRef.current = true;
-    const available = await sendGate.ensureAvailable().finally(() => {
+    const place = await sendGate.awaitPlace().finally(() => {
       isAskingToSendRef.current = false;
     });
-    if (!available) {
-      return "refused";
+    if (place.type === "held") {
+      return place;
     }
     const latest = latestMessage(liveChat());
     const hasMovedOn =
       latest.id !== seen.id ||
       latest.revision !== seen.revision ||
       (turnRuns() && !wasRunning);
-    return hasMovedOn ? "moved_on" : "open";
+    return hasMovedOn ? { type: "moved_on" } : place;
   });
 
   // A turn paused on its budget runs its next step only on the user's word:
   // Continue sends that word as their next message, which opens a new budget.
   const continuePausedTurn = useCallback(async () => {
-    if ((await askToSend()) !== "open") {
+    const permission = await askToSend();
+    if (permission.type !== "open") {
       return;
     }
     await sendMessage(
@@ -1807,12 +1847,14 @@ export const useChatSession = ({
         id: toSafeId<"chatMessage">(createUuid()),
       },
       THREAD_MESSAGE,
+      { body: { runTarget: permission.runTarget } },
     );
   }, [askToSend, sendMessage, t]);
 
   const resendLatestMessage = useCallback(
     async ({ messageId, sendMode }: ResendLatestMessageOptions = {}) => {
-      if ((await askToSend()) !== "open") {
+      const permission = await askToSend();
+      if (permission.type !== "open") {
         return;
       }
       // Reload regenerates the latest answer of the runtime it runs on, so a
@@ -1831,9 +1873,12 @@ export const useChatSession = ({
         return;
       }
 
-      await runtime.reload(
-        sendMode === undefined ? undefined : { body: { sendMode } },
-      );
+      await runtime.reload({
+        body: {
+          runTarget: permission.runTarget,
+          ...(sendMode === undefined ? {} : { sendMode }),
+        },
+      });
     },
     [askToSend, liveChat],
   );
@@ -2037,13 +2082,13 @@ export const useChatSession = ({
       output: AskUserOutput,
     ): Promise<ChatAnswerDelivery> => {
       const permission = await askToSend();
-      switch (permission) {
+      switch (permission.type) {
         case "open":
           break;
         case "asked":
           notifyUserProblem("chat-send", t(ANSWER_AGAIN_UNSENT_KEYS.not_sent));
           return "not_sent";
-        case "refused":
+        case "held":
           return "not_sent";
         case "moved_on":
           notifyUserProblem("chat-send", t(ANSWER_AGAIN_UNSENT_KEYS.closed));
@@ -2055,6 +2100,7 @@ export const useChatSession = ({
       const { delivery, error: refused } = await answerAskUserAgain({
         chat: liveChat(),
         output,
+        runTarget: permission.runTarget,
         sendMode: getSendMode?.(),
         toolCallId,
       });
@@ -2187,13 +2233,13 @@ export const useChatSession = ({
       edit: UserMessageEdit,
     ): Promise<UserMessageEditOutcome> => {
       const permission = await askToSend();
-      switch (permission) {
+      switch (permission.type) {
         case "open":
           break;
         case "asked":
           return { type: "request-failed", kind: "not_started" };
-        case "refused":
-          return { type: "ai-unavailable" };
+        case "held":
+          return { type: permission.reason };
         case "moved_on":
           return {
             type: "edit-refused",
@@ -2215,7 +2261,10 @@ export const useChatSession = ({
             buildEditedUserMessage({ edit, messageId }),
             { ...options, timingSurface },
           );
-          if (acceptance.status === "accepted") {
+          if (
+            acceptance.status === "accepted" ||
+            acceptance.status === "queued"
+          ) {
             // The edit's acceptance released the queue: nothing to resume.
             editPauseRef.current.paused = false;
             return { type: "accepted" };
@@ -2223,6 +2272,7 @@ export const useChatSession = ({
           await showStoredChatThread(sender, rewoundFrom);
           return userMessageEditFailure(acceptance.error);
         },
+        runTarget: permission.runTarget,
         sendMode: getSendMode?.(),
         target: { type: "user-message", messageId },
       });
@@ -2894,6 +2944,12 @@ export const useChatSession = ({
     refreshAnswers,
     error,
     messages,
+    hasSentMessages,
+    hasSentOrQueuedMessages,
+    /** Nothing was sent here yet; false while the queue is still read. */
+    isEmptyChat:
+      !hasSentOrQueuedMessages &&
+      !(threadExists && chatQueueView.type === "pending"),
     loadOlder,
     olderPages,
     olderCursor,

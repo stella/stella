@@ -49,8 +49,11 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { CHAT_THREAD_PARTICIPANT_ROLES, CHAT_THREAD_SHARE_REFUSAL_CODE } =
   await import("@stll/api-contract/chat-thread-shares");
-const { CHAT_SEND_QUEUES_INSTEAD_CODE } =
-  await import("@stll/api-contract/chat-queue");
+const {
+  CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_SEND_REFUSAL,
+  CHAT_SEND_QUEUES_INSTEAD_CODE,
+} = await import("@stll/api-contract/chat-queue");
 const { CHAT_TOOL_EXECUTOR_METADATA_KEY } =
   await import("@stll/api-contract/chat");
 const { CHAT_CONTINUATION_REJECTED_ERROR_CODE } =
@@ -78,6 +81,7 @@ const { propertiesOptions } =
 const { chatThreadOptions } = await import("@/features/chat/queries");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
+const { browserStorage } = await import("@/lib/account/browser-storage");
 const { setThreadActiveSkill, useThreadActiveSkillStore } =
   await import("@/features/chat/thread-active-skill-store");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -133,6 +137,7 @@ const savedThread = {
   olderCursor: null,
   reasoningEffort: null,
   runTarget: { kind: "cloud", approvals: "ask" },
+  runTargetSource: "chat",
   threadExists: true,
   threadRevision: "2026-10-10T12:00:00.000Z",
   usedAnonymization: false,
@@ -156,6 +161,8 @@ afterEach(() => {
   forks.length = 0;
   openedRouter = null;
   unexpected.length = 0;
+  // Where the page remembers that a chat was shared with the reader.
+  browserStorage("session")?.clear();
 });
 afterAll(async () => {
   // Drain scheduled React work before removing the DOM.
@@ -210,6 +217,9 @@ const installedSkill = {
   updatedAt: "2026-01-01T00:00:00.000Z",
 } as const satisfies SkillsResponse["installed"][number];
 
+type QueueResponse =
+  WebApiRoutes["chat"]["threads"][":threadId"]["queue"]["get"]["response"][200];
+
 type ServeOptions = {
   aiAvailable?: boolean;
   thread?: ThreadResponse;
@@ -222,6 +232,10 @@ type ServeOptions = {
   threadGone?: () => boolean;
   /** Who queued each message waiting in the chat, in queue order. */
   queuedBy?: readonly string[];
+  /** What holds the chat's queue as each read of it asks; nothing unless set. */
+  queueHold?: () => QueueResponse["hold"];
+  /** Whether a send waits for the member's computer instead of starting. */
+  holdSend?: () => void;
   /** The refusal every send answers with, as the API sends it. */
   refuseSend?: Record<string, unknown> & { status: number };
   /** What the read of the page before the newest answers. */
@@ -247,6 +261,8 @@ const serveSavedBuilder = ({
   skillsHeld,
   threadGone = () => false,
   queuedBy = [],
+  queueHold = () => null,
+  holdSend,
   refuseSend,
   older,
   rewrite,
@@ -317,6 +333,10 @@ const serveSavedBuilder = ({
       if (pathname.endsWith("/chat") && request.method === "POST") {
         const body: unknown = await request.json();
         sends.push(body);
+        if (holdSend !== undefined) {
+          holdSend();
+          return Response.json({ queued: true }, { status: 202 });
+        }
         if (refuseSend !== undefined) {
           const { status, ...refusal } = refuseSend;
           return Response.json(refusal, { status });
@@ -461,13 +481,14 @@ const serveSavedBuilder = ({
         request.method === "GET"
       ) {
         return Response.json({
-          hold: null,
+          hold: queueHold(),
           items: queuedBy.map((senderUserId, index) => ({
             attachmentCount: 0,
             createdAt: "2026-10-10T12:00:02.000Z",
             id: `00000000-0000-7000-8000-0000000000e${index}`,
             position: index + 1,
             preview: `Queued by ${senderUserId}`,
+            refusalCode: null,
             revision: 0,
             runTarget: null,
             senderUserId,
@@ -1045,6 +1066,83 @@ test("a reader of a shared chat reads it with no control that would change it", 
   expect(unexpected).toEqual([]);
 });
 
+const computerAwayHold = {
+  reason: CHAT_QUEUE_HOLD_REASON.computerAway,
+  refusalCode: null,
+  queuedMessageId: null,
+  turnId: null,
+} satisfies QueueResponse["hold"];
+
+const expiredHold = {
+  reason: CHAT_QUEUE_HOLD_REASON.sendRefused,
+  refusalCode: CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired,
+  queuedMessageId: toSafeId<"chatMessage">(
+    "00000000-0000-7000-8000-0000000000e0",
+  ),
+  turnId: null,
+} satisfies QueueResponse["hold"];
+
+/** The chat's first message waits in its queue: no message is stored yet. */
+const waitingFirstMessage = { ...savedThread, activeSkill: null };
+
+for (const { hold, notice, name } of [
+  {
+    name: "waits for the computer",
+    hold: computerAwayHold,
+    notice: messages.chat.queue.heldComputerAway,
+  },
+  {
+    name: "waited 3 days in vain",
+    hold: expiredHold,
+    notice: messages.chat.queue.heldComputerAwayExpired,
+  },
+]) {
+  test(`a chat opened while its first message ${name} shows that message, not the new-chat screen`, async () => {
+    serveSavedBuilder({
+      installed: [installedSkill],
+      thread: waitingFirstMessage,
+      queuedBy: [user.id],
+      queueHold: () => hold,
+    });
+    const ui = await openThreadPage(createClient());
+
+    expect(await ui.findByText(`Queued by ${user.id}`)).toBeTruthy();
+    expect(ui.getByText(notice)).toBeTruthy();
+    expect(
+      ui.getByRole("button", { name: messages.chat.queue.resume }),
+    ).toBeTruthy();
+    // What an empty chat offers (see "keeps the general prompts").
+    expect(ui.queryByText(installedSkill.name)).toBeNull();
+    expect(unexpected).toEqual([]);
+  });
+}
+
+test("a first message the server holds shows as waiting without a reload", async () => {
+  const queuedBy: string[] = [];
+  let hold: QueueResponse["hold"] = null;
+  const stored = { ...waitingFirstMessage, threadExists: false };
+  const thread: ThreadResponse = stored;
+  serveSavedBuilder({
+    thread,
+    queuedBy,
+    queueHold: () => hold,
+    holdSend: () => {
+      queuedBy.push(user.id);
+      hold = computerAwayHold;
+      thread.threadExists = true;
+    },
+  });
+  draftPrompt("Run later");
+  const ui = await openThreadPage(createClient());
+  expect(ui.queryByText(`Queued by ${user.id}`)).toBeNull();
+
+  await send(ui, 1);
+
+  expect(await ui.findByText(`Queued by ${user.id}`)).toBeTruthy();
+  expect(ui.getByText(messages.chat.queue.heldComputerAway)).toBeTruthy();
+  expect(unexpected).toEqual([]);
+});
+
 /** The same chat for someone it was shared with to co-work in. */
 const coworkThread = () =>
   ({
@@ -1237,6 +1335,7 @@ test.each([
               id: "00000000-0000-7000-8000-0000000000e9",
               position: 1,
               preview: words,
+              refusalCode: null,
               revision: 0,
               runTarget: null,
               senderUserId: user.id,
@@ -2122,6 +2221,7 @@ test("a steer a thread refresh overtakes declines the approval the page shows", 
           id: "00000000-0000-7000-8000-0000000000e9",
           position: 1,
           preview: "Only rulings from this year",
+          refusalCode: null,
           revision: 0,
           runTarget: null,
           senderUserId: user.id,

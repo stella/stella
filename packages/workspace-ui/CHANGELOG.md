@@ -1,5 +1,20 @@
 # @stll/workspace-ui
 
+## 0.29.0
+
+### Minor Changes
+
+- [#12710](https://github.com/stella/stella/pull/12710) [`2ea9c7c`](https://github.com/stella/stella/commit/2ea9c7cdaefc5efd4e938ff4ab8f5dd994404c63) Thanks [@jan-kubica](https://github.com/jan-kubica)! - One palette, the sky palette, replaces the Nord and Flexoki themes: eight colours in light and dark, each with a tint, soft, main and text step. `ColorPicker` offers those and gray, without a free colour field; `HexColorPicker` is gone. The options of a list can also be red, amber or green, which are the status colours (`OPTION_PRESETS`, `optionColors`). `paletteColorOf` says which palette colour an older name paints.
+
+  Removed from `@stll/ui`: the entrypoints `./hex-color-picker` and `./components/hex-color-picker` with `HexColorPicker`, `HexColorPickerLabels` and `HexColorPickerProps`; the exports `./color-picker#ColorPickerLabels`, `./components/color-picker#ColorPickerLabels`, `./color-picker#DefaultColorName` and `./components/color-picker#DefaultColorName` (use `PresetColorName`).
+
+### Patch Changes
+
+- Updated dependencies [[`93a6811`](https://github.com/stella/stella/commit/93a6811e9de25b5563ac3bd5aabc66b5cac4d45d), [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f), [`0065988`](https://github.com/stella/stella/commit/0065988b33a4384cf912b53e2333dcdb38a82649), [`b5b7f12`](https://github.com/stella/stella/commit/b5b7f122ecb5c543a8dfc2083df941d74d81a6e8), [`4f94d8f`](https://github.com/stella/stella/commit/4f94d8f70dd541f4867bc981452aa8db0be3efa6), [`2ea9c7c`](https://github.com/stella/stella/commit/2ea9c7cdaefc5efd4e938ff4ab8f5dd994404c63), [`8c98d78`](https://github.com/stella/stella/commit/8c98d782ec2aeb6aae0a532ecfe7a17ceba90eae)]:
+  - @stll/ui@0.134.0
+  - @stll/money@0.6.0
+  - @stll/calculations@0.1.9
+
 ## 0.28.1
 
 ### Patch Changes

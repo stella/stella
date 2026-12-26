@@ -17,6 +17,10 @@ import { declaredBreadcrumbs } from "@/components/breadcrumbs/app-breadcrumbs.lo
 import type { DeclaredBreadcrumb } from "@/components/breadcrumbs/app-breadcrumbs.logic";
 import { ChatBreadcrumb } from "@/components/breadcrumbs/chat-breadcrumb";
 import { ClausesBreadcrumb } from "@/components/breadcrumbs/clauses-breadcrumb";
+import {
+  CompanyBreadcrumb,
+  CompanyOriginContactBreadcrumb,
+} from "@/components/breadcrumbs/company-breadcrumb";
 import { ContactBreadcrumb } from "@/components/breadcrumbs/contact-breadcrumb";
 import { LibraryBreadcrumb } from "@/components/breadcrumbs/library-breadcrumb";
 import { PdfBreadcrumb } from "@/components/breadcrumbs/pdf-breadcrumb";
@@ -138,6 +142,9 @@ function renderBreadcrumb({
       );
     case "search-view":
       return <SearchViewBreadcrumb view={decision.view} />;
+    case "search-origin":
+      // One origin so far: a contact.
+      return <CompanyOriginContactBreadcrumb />;
     case "entity":
       return renderEntityBreadcrumb(decision.entity, params);
     case "knowledge-detail":
@@ -182,6 +189,8 @@ function renderKnowledgeDetailBreadcrumb(
   switch (detail) {
     case "clauses":
       return <ClausesBreadcrumb />;
+    case "company":
+      return <CompanyBreadcrumb />;
     case "library":
       return <LibraryBreadcrumb />;
     case "playbooks":

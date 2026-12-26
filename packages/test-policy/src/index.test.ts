@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   DEFAULT_TEST_SEED,
   readNumRunsFactor,
+  readReplayPath,
   replayForSeed,
   seedForRun,
   tearTestArgs,
@@ -44,4 +45,12 @@ test("a counterexample path applies only to its own seed", () => {
   expect(replayForSeed({ ...env, PROPERTY_TEST_PATH: "0:" }, -42).type).toBe(
     "invalid",
   );
+});
+
+test("a counterexample path reads as its position and shrink steps", () => {
+  expect(readReplayPath("8")).toEqual([8]);
+  expect(readReplayPath("0:12:3")).toEqual([0, 12, 3]);
+  for (const malformed of ["", "0:", "-1", "1.5", "1:x"]) {
+    expect(() => readReplayPath(malformed)).toThrow("Invalid format");
+  }
 });

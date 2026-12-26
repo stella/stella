@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode, Ref } from "react";
 
+import { ButtonFace } from "@stll/ui/control-face";
 import { Heading } from "@stll/ui/heading";
 import { FileSpreadsheetIcon, UploadIcon } from "@stll/ui/icons";
 import { Step, Steps } from "@stll/ui/steps";
@@ -43,6 +44,9 @@ export const ImportSteps = ({
 }) => (
   <Steps
     aria-label={label}
+    // A phone has room for the open step's name only; the others keep their
+    // number and are read out in full.
+    className="max-sm:flex"
     lang={lang}
     markerStyle={markerStyle}
     variant="progress"
@@ -50,10 +54,13 @@ export const ImportSteps = ({
     {IMPORT_STEP_KEYS.map((key, index) => (
       <Step
         aria-current={index === current ? "step" : undefined}
+        className={cn(index === current ? "max-sm:flex-1" : "max-sm:w-10")}
         key={key}
         status={stepStatus(index, current)}
       >
-        <PendingText barClassName="w-16" id={key} />
+        <span className={cn(index !== current && "max-sm:sr-only")}>
+          <PendingText barClassName="w-16" id={key} />
+        </span>
       </Step>
     ))}
   </Steps>
@@ -80,17 +87,9 @@ export const ContactImportShell = ({
   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
     <header className="border-b px-4 py-4 sm:px-6">
       <div className="mx-auto flex max-w-6xl flex-col gap-4">
-        <div>
-          <Heading level={1} variant="title">
-            <PendingText barClassName="w-40" id="contacts.importStudio.title" />
-          </Heading>
-          <p className="text-muted-foreground text-sm">
-            <PendingText
-              barClassName="w-72"
-              id="contacts.importStudio.description"
-            />
-          </p>
-        </div>
+        <Heading level={1} variant="title">
+          <PendingText barClassName="w-40" id="contacts.importStudio.title" />
+        </Heading>
         {steps}
       </div>
     </header>
@@ -123,15 +122,26 @@ export const UploadStepFrame = ({
   </section>
 );
 
+/** The picker button's words. */
+export const ChooseFileContent = () => (
+  <>
+    <UploadIcon />
+    <PendingText barClassName="w-20" id="common.chooseFile" />
+  </>
+);
+
 /**
  * The drop surface's content: the file glyph (or the loader in its place
  * while a file is read), what to drop, the files it takes and the picker's
  * words.
  */
 export const UploadDropSurface = ({
+  action,
   className,
   glyph,
 }: {
+  /** The picker's button, drawn on the surface that is itself the control. */
+  action: ReactNode;
   className?: string | undefined;
   /** In the file glyph's place: the loader while a file is read. */
   glyph?: ReactNode;
@@ -152,10 +162,7 @@ export const UploadDropSurface = ({
         id="contacts.importStudio.supportedFiles"
       />
     </span>
-    <span className="text-muted-foreground flex items-center gap-1.5 text-sm">
-      <UploadIcon className="size-4" />
-      <PendingText barClassName="w-20" id="common.chooseFile" />
-    </span>
+    {action}
   </span>
 );
 
@@ -172,7 +179,13 @@ const ContactImportPendingView = () => (
     <UploadStepFrame heading={null}>
       {/* The upload button's box: it stretches with the step. */}
       <span className="flex w-full flex-1 items-stretch">
-        <UploadDropSurface />
+        <UploadDropSurface
+          action={
+            <ButtonFace size="sm" variant="default">
+              <ChooseFileContent />
+            </ButtonFace>
+          }
+        />
       </span>
     </UploadStepFrame>
   </ContactImportShell>

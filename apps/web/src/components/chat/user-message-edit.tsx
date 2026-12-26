@@ -658,7 +658,7 @@ const useUserMessageEditSubmit = ({
         session.run(() => {
           inFlight.current = false;
           setPhase({ type: "editing" });
-          setFailure(outcome);
+          setFailure(outcome.type === "choice-unsettled" ? null : outcome);
         });
       }
     },

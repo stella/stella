@@ -1,8 +1,8 @@
 // Keep every document run queue on its one owner.
 //
 // A document run is a row a member queued over one document (a review, a list
-// verification, a fact extraction, a translation), executed once by a BullMQ
-// worker. `apps/api/src/lib/queue/document-run-queue.ts` owns that skeleton:
+// verification, a fact extraction, a translation, a write to SharePoint),
+// executed once by a BullMQ worker. `apps/api/src/lib/queue/document-run-queue.ts` owns that skeleton:
 // one attempt, the run id as the job id, the time budget, the stuck rules, the
 // worker's failure path and the recovery sweeps. A module that reads a
 // document run table and also builds a BullMQ queue or worker by hand would
@@ -46,6 +46,7 @@ const DOCUMENT_RUN_TABLES: ReadonlySet<string> = new Set([
   "documentTranslationRuns",
   "legalListGenerationRuns",
   "legalListVerificationRuns",
+  "sharepointWriteRuns",
 ]);
 
 /**

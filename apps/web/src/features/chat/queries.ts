@@ -16,9 +16,13 @@ import {
   type DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
 import {
+  CHAT_PLACE_CHOICE,
+  CHAT_RUN_TARGET_SOURCE,
   type ChatContextUsage,
   chatContextUsageSchema,
+  type ChatLastRunOn,
   type ChatRunTarget,
+  type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -35,6 +39,7 @@ import {
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
+import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { browserStateStorage } from "@/lib/account/browser-storage";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
@@ -220,6 +225,10 @@ type ThreadFetch = {
   reasoningEffort: ReasoningEffort | null;
   /** Where the thread's turns run; absent where only the cloud is offered. */
   runTarget?: ChatRunTarget | undefined;
+  /** Whether that is the thread's own, or where the server would start it. */
+  runTargetSource?: ChatRunTargetSource | undefined;
+  /** The last choice that start was decided on; null: never chose. */
+  lastRunOn?: ChatLastRunOn | null | undefined;
   /** Model-context estimate for the next send; null for a missing or empty
    *  thread (nothing to meter yet). */
   context: ValidatedChatContext | null;
@@ -278,15 +287,14 @@ export const fetchChatMessage = async ({
   };
 };
 
-const fetchThreadMessages = async (
+type ReadThreadMessagesOptions = {
+  allowMissingThread?: boolean | undefined;
+  signal: AbortSignal;
+};
+
+const readThreadMessages = async (
   key: ChatThreadKey,
-  {
-    allowMissingThread = false,
-    signal,
-  }: {
-    allowMissingThread?: boolean | undefined;
-    signal: AbortSignal;
-  },
+  { allowMissingThread = false, signal }: ReadThreadMessagesOptions,
 ): Promise<ThreadFetch> => {
   const response = await api.chat
     .threads({ threadId: key.threadId })
@@ -296,6 +304,7 @@ const fetchThreadMessages = async (
         ...(key.scope === "workspace"
           ? { workspaceId: toSafeId<"workspace">(key.workspaceId) }
           : {}),
+        placeChoice: CHAT_PLACE_CHOICE.offered,
       },
       fetch: { signal },
     });
@@ -345,8 +354,36 @@ const fetchThreadMessages = async (
     model: data.model,
     reasoningEffort: data.reasoningEffort,
     runTarget: data.runTarget,
+    runTargetSource: data.runTargetSource,
+    lastRunOn: data.lastRunOn,
     context: readChatContext(data.context),
   };
+};
+
+type FetchThreadMessagesOptions = ReadThreadMessagesOptions & {
+  /** Whose last Run on choice a chat without one of its own starts from. */
+  activeOrganizationId: string;
+};
+
+const fetchThreadMessages = async (
+  key: ChatThreadKey,
+  { activeOrganizationId, ...options }: FetchThreadMessagesOptions,
+): Promise<ThreadFetch> => {
+  const settleLastRunOn = options.allowMissingThread
+    ? unsettledLastRunOn(activeOrganizationId)
+    : null;
+  const thread = await readThreadMessages(key, options);
+  // Only a chat the server starts depends on the member's last choice; one
+  // with a place of its own never waits for it.
+  if (
+    settleLastRunOn === null ||
+    thread.runTargetSource === undefined ||
+    thread.runTargetSource === CHAT_RUN_TARGET_SOURCE.chat
+  ) {
+    return thread;
+  }
+  await settleLastRunOn();
+  return await readThreadMessages(key, options);
 };
 
 type OlderMessagesFetch = {
@@ -686,6 +723,10 @@ export type ChatThreadFetched = {
    * PATCH /chat/threads/:id/model.
    */
   runTarget?: ChatRunTarget | undefined;
+  /** Whether that is the thread's own, or where the server would start it. */
+  runTargetSource?: ThreadFetch["runTargetSource"];
+  /** The last choice that start was decided on; null: never chose. */
+  lastRunOn?: ThreadFetch["lastRunOn"];
   /**
    * Model-context estimate for the next send, driving the composer
    * meter. Null for a missing or empty thread (nothing to meter yet).
@@ -1201,6 +1242,7 @@ export const chatThreadOptions = ({
       queryFn: async ({ client, signal }): Promise<ChatThreadFetched> => {
         const readAt = nextChatThreadTick();
         const fetched = await fetchThreadMessages(key, {
+          activeOrganizationId,
           signal,
           allowMissingThread: context.allowMissingThread,
         });
@@ -1481,11 +1523,18 @@ export const chatDraftMetaOptions = ({
     queryOptions({
       queryKey: chatKeys.draftMeta(activeOrganizationId, threadRef),
       staleTime: Number.POSITIVE_INFINITY,
+      // Nothing says when one of the member's computers comes or goes, which
+      // decides where a draft starts: an opened one asks again.
+      gcTime: 0,
       queryFn: async ({ signal }) => {
+        await unsettledLastRunOn(activeOrganizationId)?.();
         const response = await api.chat
           .threads({ threadId: threadRef.threadId })
           .messages.get({
-            query: { allowMissingThread: true },
+            query: {
+              allowMissingThread: true,
+              placeChoice: CHAT_PLACE_CHOICE.offered,
+            },
             fetch: { signal },
           });
         const data = unwrapApiResponse(response);
@@ -1494,20 +1543,26 @@ export const chatDraftMetaOptions = ({
           webSearchEnabled: data.webSearchEnabled,
           model: data.model,
           reasoningEffort: data.reasoningEffort,
-          // Where the first send runs, as the draft's Run on choice stored it.
+          // Where the first send runs: as the draft's Run on choice stored it,
+          // or where the server starts one that stores none.
           runTarget: data.runTarget,
-          // A draft the server holds no row for starts from the member's last
-          // Run on choice instead.
-          threadExists: data.threadExists,
+          runTargetSource: data.runTargetSource,
+          lastRunOn: data.lastRunOn,
           // The draft's cache-stable context floor (system prompt + tools), so
           // the hero meter shows the honest baseline instead of 0% before send.
           context: readChatContext(data.context),
         };
       },
     }),
+    // Where it starts follows the member's last choice and their computers
+    // (the user), and what the organization's AI settings allow.
     threadRef.scope === "global"
       ? {
-          resources: [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.ORGANIZATION],
+          resources: [
+            RESOURCE_TYPE.CHAT_THREAD,
+            RESOURCE_TYPE.USER,
+            RESOURCE_TYPE.ORGANIZATION,
+          ],
           scope: { type: "organization", organizationId: activeOrganizationId },
           keptCurrentBy: [
             "forkChatThread",
@@ -1520,7 +1575,11 @@ export const chatDraftMetaOptions = ({
           scope: { type: "workspace", workspaceId: threadRef.workspaceId },
           organizationReads: {
             organizationId: activeOrganizationId,
-            resources: [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.ORGANIZATION],
+            resources: [
+              RESOURCE_TYPE.CHAT_THREAD,
+              RESOURCE_TYPE.USER,
+              RESOURCE_TYPE.ORGANIZATION,
+            ],
           },
           keptCurrentBy: [
             "forkChatThread",
@@ -1529,6 +1588,28 @@ export const chatDraftMetaOptions = ({
           ],
         },
   );
+
+const startedByServerSchema = v.object({
+  runTargetSource: v.picklist([
+    CHAT_RUN_TARGET_SOURCE.lastChoice,
+    CHAT_RUN_TARGET_SOURCE.available,
+  ]),
+});
+
+/** Asks again where each unopened new chat starts, once it is opened. */
+export const refreshUnshownChatStarts = async (
+  queryClient: QueryClient,
+  activeOrganizationId: string,
+): Promise<void> => {
+  await queryClient.invalidateQueries({
+    queryKey: chatKeys.threads(activeOrganizationId),
+    // One a composer shows, or a message still waits on, keeps its answer.
+    predicate: (query) =>
+      query.getObserversCount() === 0 &&
+      v.is(startedByServerSchema, query.state.data),
+    refetchType: "none",
+  });
+};
 
 type ChatThreadTitleOptionsArgs = {
   activeOrganizationId: string;
@@ -1731,6 +1812,7 @@ export const applyChatModelChange = ({
       model: string | null;
       reasoningEffort: ReasoningEffort | null;
       runTarget?: ChatRunTarget | undefined;
+      runTargetSource?: ChatRunTargetSource | undefined;
     },
     Error
   >;
@@ -1742,7 +1824,9 @@ export const applyChatModelChange = ({
           ...prev,
           model,
           reasoningEffort,
-          ...(runTarget === undefined ? {} : { runTarget }),
+          ...(runTarget === undefined
+            ? {}
+            : { runTarget, runTargetSource: CHAT_RUN_TARGET_SOURCE.chat }),
         }
       : prev,
   );

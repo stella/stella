@@ -53,7 +53,8 @@
     "rewriting": "Teksti sõnastatakse ümber…"
   },
   "aiDisclosure": {
-    "caseLaw": "Kohtulahendite AI-kokkuvõtted, -märkmed ja -analüüsid koostab stella; kohtud ei ole neid heaks kiitnud ja need ei kajasta kohtute endi arutluskäiku. Need on abivahendid õigusala spetsialistidele ning määravaks allikaks jääb lahendi tekst."
+    "caseLaw": "Kohtulahendite AI-kokkuvõtted, -märkmed ja -analüüsid koostab stella; kohtud ei ole neid heaks kiitnud ja need ei kajasta kohtute endi arutluskäiku. Need on abivahendid õigusala spetsialistidele ning määravaks allikaks jääb lahendi tekst.",
+    "title": "AI kirjutatud"
   },
   "capabilityActions": {
     "aiMissing": "Tehisintellekt pole seadistatud.",
@@ -786,12 +787,14 @@
       "editNeedsComposer": "Järjekorras oleva sõnumi muutmiseks avage see vestlus.",
       "heldByMember": "Järjekord on peatatud.",
       "heldComputerAway": "Ootame teie arvutit: järjekorras olevad sõnumid saadetakse, kui see ühendub.",
+      "heldComputerAwayExpired": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks jätkake järjekorda.",
       "heldSendRefused": "Järjekord on peatatud: esimest sõnumit ei õnnestunud saata. Muutke või eemaldage see ja seejärel jätkake.",
       "heldTurnFailed": "Järjekord on peatatud: viimane vastus ebaõnnestus. Järgmise sõnumi saatmiseks jätkake.",
       "heldTurnInterrupted": "Järjekord on peatatud: viimane vastus katkes. Järgmise sõnumi saatmiseks jätkake.",
       "heldUsageLimit": "Järjekord on peatatud: kasutuslimiit on täis. Jätkake, kui see lähtestub.",
       "noLongerQueued": "Seda sõnumit pole enam järjekorras.",
       "notSent": "Saatmine ebaõnnestus",
+      "notSentComputerAway": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks valige „Saada kohe“.",
       "pause": "Peata järjekord",
       "replaceDescription": "See vestlus ootab teie vastust. Kui saadate selle sõnumi kohe, tühistatakse küsimus või kinnitus, mida see ootab.",
       "replaceTitle": "Kas saata see sõnum kohe?",

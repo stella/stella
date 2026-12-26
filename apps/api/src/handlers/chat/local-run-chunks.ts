@@ -2850,7 +2850,7 @@ const unavailableHarnessFailure = (
  * computer and the insert of the run both answer through this, so one cause
  * reads the same to the member whichever of the two found it.
  */
-const startRefusalFailure = (
+export const startRefusalFailure = (
   refusal:
     LocalRunRouteRefusal | Exclude<StartLocalRunOutcome, { type: "assigned" }>,
 ): LocalRunFailure => {

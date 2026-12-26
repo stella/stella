@@ -56,13 +56,14 @@
     "declaration-property-value-disallowed-list": [
       {
         "text-transform": ["/uppercase/i"],
+        "/^(-webkit-)?text-decoration(-style)?$/": ["/\\bdotted\\b/i"],
         "/^transition(-property)?$/": [
           "/(^|[\\s,])all([\\s,]|$)/",
           "/(^|[\\s,])(min-|max-)?(width|height|top|right|bottom|left|inset|margin|padding|flex-basis|font-size)(-[a-z-]+)?([\\s,]|$)/"
         ]
       },
       {
-        "message": "conventions-ux: never transition `all` or a layout property (layout motion forces a recalculation on every frame), and never set text in capitals (write a code's capitals in its value). Found \"%s: %s\"."
+        "message": "conventions-ux: never transition `all` or a layout property (layout motion forces a recalculation on every frame), never set text in capitals (write a code's capitals in its value), and never draw a dotted underline (`DottedDetail` from `@stll/ui/dotted-detail` owns it). Found \"%s: %s\"."
       }
     ],
     "declaration-property-value-no-unknown": true,

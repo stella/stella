@@ -316,7 +316,7 @@ export const INVOICE_CREDITED_LINE_UNIQUE_INDEXES = [
 /** A change in the law leads to one proposal, from the instant this started. */
 export const SKILL_LAW_PROPOSAL_UNIQUE_INDEXES = [
   {
-    introducedBy: "20261226030150_skill_law_proposal_signal_index",
+    introducedBy: "20261226060000_skill_law_proposal_signal_index",
     createSql:
       'CREATE UNIQUE INDEX CONCURRENTLY "agent_skill_proposals_law_signal_uidx" ON public."agent_skill_proposals" USING btree ("organization_id", "law_signal_id") WHERE "law_signal_id" IS NOT NULL AND "created_at" >= to_timestamp(1799020800)',
     definitionBody:

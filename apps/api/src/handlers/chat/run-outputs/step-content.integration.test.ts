@@ -54,6 +54,7 @@ import {
   type DesktopRunnerDb,
   readOpenRunChatThread,
 } from "@/api/lib/desktop-runner/store";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { AGENT_RUN_TOKEN_PURPOSE } from "@/api/mcp/constants";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -261,6 +262,9 @@ const PNG = new Uint8Array(
 
 const text = (value: string) => new File([value], "content");
 
+/** Whether an image's write commits without the route hearing of it. */
+let losesImageAnswer = false;
+
 const stepControl = (): StepContentControl => ({
   storeStepText: async (options) =>
     Result.ok(await storeStepText(runnerDb(), options)),
@@ -268,8 +272,18 @@ const stepControl = (): StepContentControl => ({
     Result.ok(await recordStepTooLarge(runnerDb(), options)),
   openStepImage: async (options) =>
     Result.ok(await openStepImage(runnerDb(), options)),
-  storeStepImage: async (options) =>
-    Result.ok(await storeStepImage(runnerDb(), options)),
+  storeStepImage: async (options) => {
+    const stored = await storeStepImage(runnerDb(), options);
+    return losesImageAnswer
+      ? Result.err(
+          new DatabaseError({
+            message: "Database query failed",
+            cause: new TypeError("connection lost"),
+            code: "08006",
+          }),
+        )
+      : Result.ok(stored);
+  },
 });
 
 /** The computer a late request claims to be, and the moment it is judged at. */
@@ -457,6 +471,28 @@ describe("a run sending what a step produced", () => {
     // The step sent again keeps its image, and the second copy is removed.
     expect(await stateOf(await send())).toBe("stored");
     expect(await read(run, key)).toEqual(stored);
+    expect(await threadFiles(run.threadId)).toHaveLength(1);
+  });
+
+  test("keeps the image of a step that was stored when the write's answer was lost", async () => {
+    const run = await seedRun();
+    const key = stepKey();
+    losesImageAnswer = true;
+    try {
+      const response = await put(run.runId, key, {
+        token: tokenFor(run.runId),
+        kind: "image",
+        totalBytes: PNG.byteLength,
+        content: new File([PNG], "shot.png"),
+      });
+      expect(response.ok).toBe(false);
+    } finally {
+      losesImageAnswer = false;
+    }
+    expect(await read(run, key)).toMatchObject({
+      type: "image",
+      file: { fileName: "shot.png" },
+    });
     expect(await threadFiles(run.threadId)).toHaveLength(1);
   });
 

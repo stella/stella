@@ -845,6 +845,7 @@ export const createApprovalHarness = ({
     message,
     resume,
     runId,
+    runTarget,
     threadId,
   }: {
     activeFile?: IncomingActiveFile | undefined;
@@ -857,6 +858,8 @@ export const createApprovalHarness = ({
     /** A continuation names the interrupted run it resumes. */
     resume?: { interruptedRunId: string; items: InterruptResume } | undefined;
     runId: string;
+    /** Where the turn runs; where its thread runs when not named. */
+    runTarget?: ChatSendRequest["runTarget"];
     threadId: SafeId<"chatThread">;
   }): SendMessageCtx => {
     const continuation =
@@ -866,6 +869,7 @@ export const createApprovalHarness = ({
     const forwardedProps = {
       activeFile,
       ...(consult === undefined ? {} : { consult }),
+      ...(runTarget === undefined ? {} : { runTarget }),
       ...(answerAgain === undefined
         ? {}
         : { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain }),

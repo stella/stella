@@ -17,7 +17,9 @@ import {
 } from "@/connection/session";
 import { ApiRequestError } from "@/state/api-request";
 import {
+  chatQueueHoldNotice,
   queueChatMessage,
+  queuedMessageNotice,
   queuedMessageText,
   queuesInstead,
   readChatQueue,
@@ -63,8 +65,10 @@ describe("a send the server refused", () => {
       messageId: "0198c0de-0000-7000-8000-0000000000bb",
       text: "Check the annex.",
     };
+    const shownPlace = { kind: "local", harness: "codex" } as const;
     const { threadId, runId, ...forwarded } = chatSendBody({
       ...message,
+      shownPlace,
       runId: "0198c0de-0000-7000-8000-0000000000cc",
       threadId: "0198c0de-0000-7000-8000-0000000000dd",
     }).forwardedProps;
@@ -72,7 +76,7 @@ describe("a send the server refused", () => {
       threadId: "0198c0de-0000-7000-8000-0000000000dd",
       runId: "0198c0de-0000-7000-8000-0000000000cc",
     });
-    expect(queuedChatSend(message)).toEqual(forwarded);
+    expect(queuedChatSend({ ...message, shownPlace })).toEqual(forwarded);
   });
 });
 
@@ -186,6 +190,7 @@ describe("queueing a message", () => {
         ...phone,
         ...SAID,
         newMessageId: newMessageId(),
+        shownPlace: undefined,
       });
       return Result.isError(queued) ? queued.error.undelivered : "queued";
     };
@@ -381,5 +386,106 @@ describe("removing a queued message", () => {
           `DELETE /v1/chat/threads/t-1/queue/m-1?files=${files}&revision=3`,
       ),
     );
+  });
+});
+
+describe("what the queue says of messages that do not go", () => {
+  const EXPIRED = "computer_away_expired";
+  const expired = { id: "m-1", refusalCode: EXPIRED, senderUserId: "u-1" };
+  const waiting = { id: "m-2", refusalCode: null, senderUserId: "u-1" };
+  const refusedAs = (refusalCode: string) =>
+    ({
+      reason: "send-refused",
+      queuedMessageId: "m-1",
+      refusalCode,
+    }) as const;
+  const computerAway = {
+    reason: "computer-away",
+    queuedMessageId: null,
+    refusalCode: null,
+  } as const;
+  const isViewer = (senderUserId: string) => senderUserId === "u-1";
+
+  test("names the reason on the expired message alone while others still go", () => {
+    for (const hold of [null, computerAway]) {
+      expect(queuedMessageNotice({ hold, item: expired, maySend: true })).toBe(
+        "notSentComputerAway",
+      );
+      expect(
+        queuedMessageNotice({ hold, item: waiting, maySend: true }),
+      ).toBeNull();
+      // Whoever cannot send it is not told to.
+      expect(queuedMessageNotice({ hold, item: expired, maySend: false })).toBe(
+        "notSent",
+      );
+    }
+  });
+
+  test("marks every expired message under the queue's own notice", () => {
+    const hold = refusedAs(EXPIRED);
+    for (const id of ["m-1", "m-2"]) {
+      expect(
+        queuedMessageNotice({ hold, item: { ...expired, id }, maySend: true }),
+      ).toBe("notSent");
+    }
+  });
+
+  test("marks the message a hold names when the server says nothing of each", () => {
+    const hold = refusedAs(EXPIRED);
+    expect(
+      queuedMessageNotice({ hold, item: { id: "m-1" }, maySend: true }),
+    ).toBe("notSent");
+    expect(
+      queuedMessageNotice({ hold, item: { id: "m-2" }, maySend: true }),
+    ).toBeNull();
+  });
+
+  test("speaks of the member's computer and of the first message only where that is so", () => {
+    const noticeOf = (
+      hold: Parameters<typeof chatQueueHoldNotice>[0]["hold"],
+      items: Parameters<typeof chatQueueHoldNotice>[0]["items"],
+    ) => chatQueueHoldNotice({ hold, items, maySend: isViewer });
+    expect(noticeOf(refusedAs(EXPIRED), [expired])).toBe(
+      "held.computer_away_expired",
+    );
+    expect(
+      noticeOf(refusedAs(EXPIRED), [{ ...expired, senderUserId: "u-2" }]),
+    ).toBe("held.member");
+    expect(noticeOf(refusedAs("send_refused"), [expired, waiting])).toBe(
+      "held.send-refused",
+    );
+    expect(noticeOf(refusedAs("send_refused"), [waiting, expired])).toBe(
+      "held.member",
+    );
+    expect(noticeOf(computerAway, [waiting])).toBe("held.computer-away");
+  });
+});
+
+describe("reading a held queue", () => {
+  test("reads optional refusalCode including computer_away_expired and omitted values", async () => {
+    for (const hold of [
+      {
+        reason: "send-refused",
+        queuedMessageId: "m-1",
+        refusalCode: "computer_away_expired",
+      },
+      { reason: "send-refused", queuedMessageId: "m-1", refusalCode: null },
+      { reason: "send-refused", queuedMessageId: "m-1" },
+    ]) {
+      const fetch: Fetch = async () => Response.json({ items: [], hold });
+      const read = await readChatQueue({
+        commands: createChatCommandLedger({
+          digest: async (content) => content,
+        }),
+        fetch,
+        source: sourceFor(fetch),
+        threadId: "t-1",
+      });
+      expect(read.isOk()).toBe(true);
+      if (read.isOk()) {
+        expect(read.value.hold?.reason).toBe("send-refused");
+        expect(read.value.hold?.refusalCode).toBe(hold.refusalCode);
+      }
+    }
   });
 });

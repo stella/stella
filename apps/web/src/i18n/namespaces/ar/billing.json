@@ -661,6 +661,8 @@
     "writeOff": "شطب"
   },
   "contacts": {
+    "addDetails": "إضافة تفاصيل",
+    "addNote": "إضافة ملاحظة",
     "alsoPartyIn": "يظهر أيضاً كطرف في {count, plural, zero {# ملف قانوني آخر} one {ملف قانوني آخر واحد} two {ملفين قانونيين آخرين} few {# ملفات قانونية أخرى} many {# ملفًا قانونيًا آخر} other {# ملف قانوني آخر}}",
     "attorneys": {
       "none": "غير مُكلَّف",
@@ -671,6 +673,7 @@
     "billing": {
       "addBankAccount": "إضافة حساب مصرفي",
       "noBillingData": "لم تُحدَّد أي تفاصيل فوترة.",
+      "ratePerHour": "{amount} في الساعة",
       "removeBankAccount": "إزالة الحساب المصرفي",
       "selectCurrencyForRate": "اختر عملة لتحديد الأجر بالساعة.",
       "title": "تفاصيل الفوترة"
@@ -686,13 +689,10 @@
       "addresses": "العناوين",
       "alreadyExists": "وسيلة الاتصال هذه موجودة بالفعل.",
       "dataBoxPlaceholder": "معرّف صندوق البيانات",
-      "dataBoxes": "صناديق البيانات",
       "emailPlaceholder": "name@example.com",
-      "emails": "رسائل البريد الإلكتروني",
       "invalidDataBox": "يجب أن يتألف معرّف صندوق البيانات من 7 أحرف أو أرقام.",
       "invalidEmail": "أدخل عنوان بريد إلكتروني صالحاً.",
       "phonePlaceholder": "+420…",
-      "phones": "أرقام الهاتف",
       "title": "التواصل"
     },
     "create": {
@@ -712,7 +712,6 @@
     "createPerson": "إنشاء «{name}» كشخص",
     "customFields": {
       "addField": "إضافة حقل",
-      "empty": "لا توجد حقول مخصصة بعد.",
       "label": "اسم الحقل",
       "labelPlaceholder": "اسم الحقل",
       "labelRequired": "اسم الحقل مطلوب.",
@@ -802,7 +801,6 @@
         "semicolon": "مفصول بفواصل منقوطة",
         "tab": "مفصول بعلامات جدولة"
       },
-      "description": "طابق الأعمدة مع حقول stella، وراجع كل صف، ثم استورد جميع جهات الاتصال الصالحة.",
       "dropFile": "أفلت ملف جهات الاتصال هنا",
       "fields": {
         "address_line_1": "سطر العنوان 1",
@@ -874,10 +872,9 @@
     },
     "invalidDateOfBirth": "أدخل تاريخ ميلاد صحيحًا.",
     "invalidNationalityCodes": "أدخل رموز جنسية صالحة.",
-    "mattersAsClient": "الملفات القانونية بصفة عميل",
     "newContact": "جهة اتصال جديدة",
+    "noActiveMatters": "لا توجد ملفات قانونية نشطة",
     "noContactsFound": "لم يُعثر على أي جهات اتصال",
-    "noMattersAsClient": "جهة الاتصال هذه ليست عميلاً في أي ملف قانوني.",
     "personalDetails": "التفاصيل الشخصية",
     "phoneTypes": {
       "fax": "فاكس",

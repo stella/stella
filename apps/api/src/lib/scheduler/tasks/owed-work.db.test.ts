@@ -13,6 +13,7 @@ import { createTestState } from "@stll/test-state";
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  commentMentions,
   entities,
   entityVersions,
   flowDefinitions,
@@ -37,6 +38,7 @@ import { env } from "@/api/env";
 import createItemComment from "@/api/handlers/lists/items/comments/create";
 import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
 import addAssignee from "@/api/handlers/tasks/assignees/add";
+import createTaskComment from "@/api/handlers/tasks/comments/create";
 import presignUpload from "@/api/handlers/uploads/create";
 import finalizeUpload from "@/api/handlers/uploads/update";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -647,6 +649,91 @@ test("a removed connection's tokens are revoked later, until the provider agrees
     oauthClientSecretEncrypted: Buffer.from([9, 8]),
     oauthClientSecretIv: Buffer.from([7]),
   });
+});
+
+test("a colleague named in a task comment is told later, once, unless they were taken out or lost the matter", async () => {
+  await testDb
+    .insert(workspaceMembers)
+    .values({ workspaceId: ids.wsA1, userId: ids.userA2 });
+  const taskId = createSafeId<"entity">();
+  await testDb.insert(entities).values({
+    id: taskId,
+    workspaceId: ids.wsA1,
+    kind: "task",
+    name: "Zkontrolovat smlouvu",
+    createdBy: ids.userA1,
+  });
+  const named = {
+    body: "Podívej se, @Bob",
+    mentions: [{ userId: ids.userA2, start: 12, end: 16 }],
+  };
+  const comment = async () => {
+    const answer = await withLostCommitEffects(
+      async () =>
+        await createTaskComment.handler(
+          createTestHandlerContext<
+            Parameters<typeof createTaskComment.handler>[0]
+          >({
+            ...member(),
+            params: { workspaceId: ids.wsA1, taskId },
+            body: named,
+          }),
+        ),
+    );
+    if (!("id" in answer)) {
+      return panic("The comment was refused", answer);
+    }
+    return toSafeId<"comment">(answer.id);
+  };
+  const told = async () =>
+    await testDb
+      .select({
+        userId: notifications.userId,
+        kind: notifications.kind,
+        key: notifications.idempotencyKey,
+      })
+      .from(notifications)
+      .where(eq(notifications.entityId, taskId));
+  const recorded = async () =>
+    await testDb
+      .select()
+      .from(owedWork)
+      .where(eq(owedWork.kind, "task_comment_mention"));
+  const kept = await comment();
+  const takenOut = await comment();
+  await testDb
+    .delete(commentMentions)
+    .where(eq(commentMentions.commentId, takenOut));
+  expect(await told()).toEqual([]);
+  const rows = await recorded();
+  expect(rows).toHaveLength(2);
+
+  await runDue();
+
+  const once = [
+    { userId: ids.userA2, kind: "mention" as const, key: `mention:${kept}` },
+  ];
+  expect(await told()).toEqual(once);
+  expect(await recorded()).toEqual([]);
+
+  // The process ended after the notification and before the row was removed.
+  await testDb.insert(owedWork).values(rows);
+  await runDue();
+  expect(await told()).toEqual(once);
+
+  await comment();
+  await testDb
+    .delete(workspaceMembers)
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, ids.wsA1),
+        eq(workspaceMembers.userId, ids.userA2),
+      ),
+    );
+  await runDue();
+  expect(await told()).toEqual(once);
+  expect(await recorded()).toEqual([]);
+  return undefined;
 });
 
 test("work of a matter that was archived, or is another organization's, ends unrun", async () => {

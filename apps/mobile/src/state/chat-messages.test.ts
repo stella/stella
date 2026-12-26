@@ -5,6 +5,7 @@ import {
   type ChatLocalRunRequest,
   closedLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
+import type { ChatCloudStart } from "@stll/api-contract/chat-local-run-state";
 
 import type { Fetch } from "@/connection/http";
 import {
@@ -55,6 +56,32 @@ const sourceFor = (fetch: Fetch) => {
 };
 
 const CREATED_AT = "2026-10-20T10:00:00.000Z";
+
+const CODEX = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+} as const;
+
+/** The place of a thread whose page says `place` of it. */
+const placeFrom = async (place: object) => {
+  const fetch: Fetch = async () =>
+    Response.json({
+      messages: [],
+      olderCursor: null,
+      ...OWN_THREAD,
+      ...place,
+    });
+  const page = await readChatThread({
+    fetch,
+    matterId: undefined,
+    source: sourceFor(fetch),
+    threadId: "t1",
+  });
+  return page.unwrap().place;
+};
 
 describe("what a thread shows of a stored message", () => {
   test("joins its text parts and sums up the steps before them by their titles", () => {
@@ -465,7 +492,7 @@ describe("reading a thread", () => {
       type: "owner",
     });
     expect(calls).toEqual([
-      "https://stella.example.com/v1/chat/threads/t%201/messages?workspaceId=matter%201",
+      "https://stella.example.com/v1/chat/threads/t%201/messages?placeChoice=none&workspaceId=matter%201",
       "https://stella.example.com/v1/chat/threads/t%201/messages/older?before=cursor%2F1&workspaceId=matter%201",
     ]);
   });
@@ -634,8 +661,135 @@ describe("reading a thread", () => {
     ).toBe("not_steerable");
   });
 
+  test("says where the next message runs, and whether the thread stores it", async () => {
+    expect(
+      await placeFrom({ runTarget: CODEX, runTargetSource: "available" }),
+    ).toEqual({
+      type: "read",
+      runTarget: CODEX,
+      source: "available",
+    });
+    // A place this build cannot read is not shown as another one.
+    expect(
+      await placeFrom({
+        runTarget: { ...CODEX, harness: "new-agent" },
+        runTargetSource: "available",
+      }),
+    ).toEqual({ type: "unread" });
+    expect(
+      await placeFrom({ runTarget: CODEX, runTargetSource: "new_source" }),
+    ).toEqual({
+      type: "unread",
+    });
+  });
+
+  test("a server that names no source runs the message where its thread runs", async () => {
+    const notTaken = { type: "read", source: "not_taken" } as const;
+    expect(await placeFrom({})).toEqual({
+      ...notTaken,
+      runTarget: { kind: "cloud", approvals: "ask" },
+    });
+    expect(await placeFrom({ runTarget: CODEX })).toEqual({
+      ...notTaken,
+      runTarget: CODEX,
+    });
+    expect(
+      await placeFrom({ runTarget: { ...CODEX, harness: "new-agent" } }),
+    ).toEqual({ type: "unread" });
+  });
+
+  test("a new chat that passed over the computer last chosen says why", async () => {
+    const cloudStart = {
+      messages: [],
+      olderCursor: null,
+      ...OWN_THREAD,
+      runTarget: { kind: "cloud", approvals: "ask" },
+      runTargetSource: "available",
+      lastRunOn: {
+        kind: "local",
+        harness: "codex",
+        model: "gpt-5-codex",
+        reasoningEffort: null,
+      },
+    };
+    const passedOver = async (
+      page: Record<string, unknown>,
+      computers: () => Response,
+    ) => {
+      const asked: string[] = [];
+      const fetch: Fetch = async (url) => {
+        const { pathname } = new URL(url);
+        asked.push(pathname);
+        return pathname === "/v1/chat/local-runners"
+          ? computers()
+          : Response.json({ ...cloudStart, ...page });
+      };
+      const read = await readChatThread({
+        fetch,
+        matterId: undefined,
+        source: sourceFor(fetch),
+        threadId: "t1",
+      });
+      const { place } = read.unwrap();
+      return {
+        asked: asked.length,
+        why: place.type === "read" ? await place.passedOver : undefined,
+      };
+    };
+    const signedOut = (connected: boolean) => () =>
+      Response.json({
+        status: "enabled",
+        maxApprovals: "full_auto",
+        runners: [
+          {
+            desktopId: "d1",
+            appVersion: "1.0.0",
+            connected,
+            lastSeenAt: "2026-12-01T10:00:00.000Z",
+            harnesses: [
+              { id: "codex", version: "1.0.0", state: "needs_login" },
+            ],
+            linkedFolders: [],
+          },
+        ],
+      });
+    const because = (state: "needs_login" | "offline"): ChatCloudStart => ({
+      harness: "codex",
+      why: {
+        type: "unavailable",
+        state: { type: "harness", option: { harness: "codex", state } },
+      },
+    });
+
+    expect((await passedOver({}, signedOut(true))).why).toEqual(
+      because("needs_login"),
+    );
+    expect((await passedOver({}, signedOut(false))).why).toEqual(
+      because("offline"),
+    );
+    const down = () => new Response(null, { status: 500 });
+    expect((await passedOver({}, down)).why).toEqual({
+      harness: "codex",
+      why: { type: "check_failed" },
+    });
+    // Nobody was passed over, and nothing more is asked.
+    for (const page of [
+      { runTargetSource: "chat" },
+      { lastRunOn: { kind: "cloud" } },
+      { lastRunOn: null },
+    ]) {
+      expect(await passedOver(page, signedOut(true))).toEqual({
+        asked: 1,
+        why: undefined,
+      });
+    }
+  });
+
   test("a global thread is read without a matter", () => {
-    expect(messagesQuery({ matterId: undefined })).toBe("");
+    expect(messagesQuery({ matterId: undefined })).toBe("?placeChoice=none");
+    expect(
+      messagesQuery({ allowMissingThread: true, matterId: "matter 1" }),
+    ).toBe("?allowMissingThread=true&placeChoice=none&workspaceId=matter%201");
     expect(messagesQuery({ before: "c", matterId: undefined })).toBe(
       "?before=c",
     );

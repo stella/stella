@@ -4,7 +4,10 @@
     "scripts/api-suite-checkout.test.ts": [".github/workflows/**"],
     "scripts/api-test-durations-workflow.test.ts": ["**"],
     "scripts/api-test-impact.test.ts": ["**"],
-    "scripts/api-test-memory-workflow.test.ts": [".github/workflows/**"],
+    "scripts/api-test-memory-workflow.test.ts": [
+      ".github/workflows/**",
+      "scripts/gh-retry.sh"
+    ],
     "scripts/api-test-preloads.test.ts": ["**"],
     "scripts/api-test-timeout-guard.test.ts": ["**"],
     "scripts/api-worker-imports.test.ts": ["**"],
@@ -553,7 +556,8 @@
     "scripts/report-dependency-malware-failure.test.ts": ["**"],
     "scripts/request-wait-census.test.ts": [
       "apps/api/src/**",
-      "apps/web/src/**"
+      "apps/web/src/**",
+      "packages/**"
     ],
     "scripts/require-hook-deps.test.ts": ["**"],
     "scripts/require-json-import-attribute.test.ts": ["**"],

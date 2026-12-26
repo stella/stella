@@ -3,11 +3,14 @@ import * as v from "valibot";
 
 import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import {
+  CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_HOLD_REASONS,
+  CHAT_QUEUE_SEND_REFUSAL,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
   type ChatSendQueuesInsteadCode,
   type QueuedMessageFilesOnRemove,
 } from "@stll/api-contract/chat-queue";
+import type { ChatRunPlace } from "@stll/api-contract/chat-run-target";
 import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner";
 
 import type { Fetch } from "@/connection/http";
@@ -32,6 +35,8 @@ const queueItemSchema = v.object({
   sendMode: v.string(),
   /** Who queued it: in a shared chat, it may be a colleague. */
   senderUserId: v.string(),
+  /** Why this message does not go by itself, whatever holds the queue. */
+  refusalCode: v.optional(v.nullable(v.string())),
 });
 
 const queueSchema = v.object({
@@ -40,12 +45,70 @@ const queueSchema = v.object({
     v.object({
       reason: v.picklist(CHAT_QUEUE_HOLD_REASONS),
       queuedMessageId: v.nullable(v.string()),
+      refusalCode: v.optional(v.nullable(v.string())),
     }),
   ),
 });
 
 export type ChatQueue = v.InferOutput<typeof queueSchema>;
 export type ChatQueueItem = ChatQueue["items"][number];
+
+/**
+ * What the queue says for a hold. It speaks of the member's computer and of
+ * Resume only where one of the expired messages is theirs to send, and of the
+ * first message only where the refused one is first; else it says that the
+ * queue is paused, and the message concerned is marked.
+ */
+export const chatQueueHoldNotice = ({
+  hold,
+  items,
+  maySend,
+}: {
+  readonly hold: NonNullable<ChatQueue["hold"]>;
+  readonly items: readonly Pick<ChatQueueItem, "id" | "senderUserId">[];
+  /** Whether the member sends what `senderUserId` queued. */
+  readonly maySend: (senderUserId: string) => boolean;
+}) => {
+  if (hold.reason !== CHAT_QUEUE_HOLD_REASON.sendRefused) {
+    return `held.${hold.reason}` as const;
+  }
+  if (hold.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired) {
+    return items.some(({ senderUserId }) => maySend(senderUserId))
+      ? ("held.computer_away_expired" as const)
+      : ("held.member" as const);
+  }
+  return items.at(0)?.id === hold.queuedMessageId
+    ? ("held.send-refused" as const)
+    : ("held.member" as const);
+};
+
+/**
+ * What a queued message says of itself when it does not go in its turn; null
+ * for one that waits like any other. One that waited out its time for the
+ * computer says so beside messages that still go, whose notice is the
+ * queue's; where the queue's notice says it already, or the message is not
+ * the member's to send, the mark is short.
+ */
+export const queuedMessageNotice = ({
+  hold,
+  item,
+  maySend,
+}: {
+  readonly hold: ChatQueue["hold"];
+  readonly item: Pick<ChatQueueItem, "id" | "refusalCode">;
+  readonly maySend: boolean;
+}): "notSent" | "notSentComputerAway" | null => {
+  if (item.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired) {
+    return !maySend ||
+      hold?.refusalCode === CHAT_QUEUE_SEND_REFUSAL.computerAwayExpired
+      ? "notSent"
+      : "notSentComputerAway";
+  }
+  return hold?.reason === CHAT_QUEUE_HOLD_REASON.sendRefused &&
+    hold.queuedMessageId === item.id
+    ? "notSent"
+    : null;
+};
 
 /** How a message goes when its text is anonymized first (`sendMode`). */
 const CHAT_SEND_MODE_ANONYMIZED = "anonymized";
@@ -127,6 +190,7 @@ export const queueChatMessage = async ({
   commands,
   fetch,
   newMessageId,
+  shownPlace,
   source,
   ...said
 }: SaidMessage & {
@@ -134,6 +198,8 @@ export const queueChatMessage = async ({
   readonly fetch: QueueRequest["fetch"];
   /** The message's id, unless this is another try of an earlier one. */
   readonly newMessageId: string;
+  /** Where the thread showed that the message goes (`queuedShownPlace`). */
+  readonly shownPlace: ChatRunPlace | undefined;
   readonly source: QueueRequest["source"];
 }): Promise<Result<QueuedChatItem, RequestFailure>> => {
   const command = await sayMessage(said, { commands, newId: newMessageId });
@@ -144,7 +210,7 @@ export const queueChatMessage = async ({
   attempted();
   const queued = await enqueueChatMessage({
     fetch,
-    send: queuedChatSend({ ...said, messageId }),
+    send: queuedChatSend({ ...said, messageId, shownPlace }),
     source,
     threadId: said.threadId,
   });
@@ -270,14 +336,17 @@ export const holdChatQueue = async ({
   threadId,
 }: QueueRequest & { readonly hold: "pause" | "resume" }): Promise<
   Result<unknown, ApiError>
-> =>
-  await requestApi({
+> => {
+  const request = {
     fetch,
-    method: hold === "pause" ? "PUT" : "DELETE",
     path: `${queuePath(threadId)}/hold`,
     schema: doneSchema,
     source,
-  });
+  } as const;
+  return hold === "pause"
+    ? await requestApi({ ...request, method: "PUT" })
+    : await requestApi({ ...request, method: "DELETE" });
+};
 
 const textPartSchema = v.object({
   type: v.literal("text"),

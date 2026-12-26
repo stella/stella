@@ -199,7 +199,7 @@ const READS = [
   [
     "a new chat's settings",
     chatDraftMetaOptions({ ...chat, threadRef: { scope: "global", threadId } }),
-    [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.ORGANIZATION],
+    [RESOURCE_TYPE.CHAT_THREAD, RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
   ],
   [
     "the chat of a template",

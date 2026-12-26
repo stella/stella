@@ -246,6 +246,13 @@
         "withdrawn": "No longer needed: the agent went on without this step."
       },
       "sessionNotResumed": "The coding agent on your computer could not pick up where it left off, so it continued from the messages in this chat.",
+      "stateLimitUntil": "Limit reached until {time}",
+      "stateNeedsLogin": "Sign-in needed",
+      "stateNotInstalled": "Not installed",
+      "stateOffline": "Computer offline",
+      "stateOrganizationOff": "Turned off by your organization",
+      "stateUnavailable": "Not available right now",
+      "stateUnsupported": "This version is not supported",
       "status": {
         "failed": "Failed",
         "interrupted": "Stopped",
@@ -309,6 +316,7 @@
       "edit": "Edit",
       "held": {
         "computer-away": "Waiting for your computer: queued messages are sent once it connects.",
+        "computer_away_expired": "Not sent: your computer did not connect within 3 days. Resume to try again.",
         "member": "Queue paused.",
         "send-refused": "Queue paused: the first message could not be sent. Edit or remove it, then resume.",
         "turn-failed": "Queue paused: the last response failed. Resume to send the next message.",
@@ -319,6 +327,7 @@
       "moveUp": "Move up",
       "noLongerQueued": "That message is no longer queued.",
       "notSent": "Could not be sent",
+      "notSentComputerAway": "Not sent: your computer did not connect within 3 days. Choose Send now to try again.",
       "notice": "Queued: sends when the current response finishes",
       "pause": "Pause queue",
       "prompt": "Send when the agent finishes",
@@ -345,6 +354,14 @@
       "finished": "Finished",
       "needsYou": "Waiting for you",
       "openHint": "Opens the conversation"
+    },
+    "runOn": {
+      "checkFailed": "Couldn't check your computer",
+      "chipLabel": "Runs on: {place}",
+      "cloud": "Cloud",
+      "localPlace": "Your computer, {harness}",
+      "startedInCloud": "This new chat started in the cloud because {harness} on your computer is unavailable ({state})",
+      "startedInCloudCheckFailed": "This new chat started in the cloud because your computer could not be checked"
     },
     "runsLoadFailed": "Could not check which conversations are waiting for you.",
     "scanDocument": "Scan a document",
@@ -377,7 +394,6 @@
       "coworkPlaceholder": "Type your message here",
       "description": "Choose what each person can do: view the chat, or co-work in it and send messages as themselves. Only you can change its settings or share it further.",
       "everyoneInMatter": "Everyone in this matter",
-      "formerMember": "Former member",
       "leave": "Leave chat",
       "leaveDescription": "You will no longer see this chat unless it is shared with you again.",
       "leaveFailed": "You could not leave the chat. Try again.",
@@ -578,7 +594,9 @@
     "uploadFailed": "Failed to process file"
   },
   "common": {
-    "previewTruncated": "The full text is unavailable in this preview."
+    "formerMember": "Former member",
+    "previewTruncated": "The full text is unavailable in this preview.",
+    "save": "Save"
   },
   "devicePrivacy": {
     "appLock": "Lock with biometrics or passcode",
@@ -1155,7 +1173,6 @@
     "pdfFailed": "The PDF could not be made. Try again.",
     "removePage": "Remove page {number}",
     "rotatePage": "Rotate page {number}",
-    "save": "Save",
     "saveTitle": "Save to a matter",
     "share": "Share",
     "shareFailed": "The PDF could not be shared. Try again.",
@@ -1320,6 +1337,21 @@
     "assignFailed": "The task could not be assigned. Try again.",
     "assignedTo": "Assigned to",
     "cancel": "Cancel",
+    "comments": {
+      "add": "Add a comment…",
+      "cannotBeUndone": "This cannot be undone.",
+      "comment": "Comment",
+      "delete": "Delete comment",
+      "deleteFailed": "The comment was not deleted. Try again.",
+      "deleteTitle": "Delete this comment?",
+      "edit": "Edit comment",
+      "edited": "Edited",
+      "loadFailed": "Comments didn't load.",
+      "noPerson": "No one by that name",
+      "peopleFailed": "The list of people didn't load.",
+      "saveFailed": "The comment was not saved. Your text is still here. Try again.",
+      "title": "Comments"
+    },
     "delete": "Delete task",
     "deleteMessage": "Are you sure you want to delete “{name}”? This action cannot be undone.",
     "deleteTitle": "Delete task?",
@@ -1407,7 +1439,6 @@
     "matterTitle": "Matter",
     "newTimer": "New timer",
     "retry": "Try again",
-    "save": "Save",
     "start": "Start",
     "startFailed": "The timer could not be started. Try again.",
     "startTimer": "Start a timer",

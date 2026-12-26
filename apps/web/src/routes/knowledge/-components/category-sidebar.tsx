@@ -42,11 +42,18 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@stll/ui/menu";
+import {
+  fadeScrollEdges,
+  SCROLL_EDGE_FADE_CLASS,
+} from "@stll/ui/scroll-edge-fade";
+import { Toggle } from "@stll/ui/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import {
   CategoryMobileFilterBarFrame,
+  CategoryMobileFilterLabel,
   CategorySidebarDivider,
   CategorySidebarFooter,
   CategorySidebarFrame,
@@ -297,6 +304,9 @@ type CategoryMobileFilterBarProps = {
 const EMPTY_CATEGORY_MOBILE_EXTRA_FILTERS: readonly CategoryMobileExtraFilter[] =
   [];
 
+/** The filter that stands for no category filter. */
+const CATEGORY_FILTER_ALL = "all";
+
 export const CategoryMobileFilterBar = ({
   categories,
   selectedId,
@@ -313,104 +323,106 @@ export const CategoryMobileFilterBar = ({
   const hasActiveExtraFilter = resolvedExtraFilters.some(
     (filter) => filter.active,
   );
+  // "All" stands for no filter at all, so with only an extra filter on,
+  // none is chosen and "All" can be tapped to clear it.
+  const chosen =
+    selectedId ?? (hasActiveExtraFilter ? null : CATEGORY_FILTER_ALL);
+  const choose = (value: string) => {
+    if (value !== CATEGORY_FILTER_ALL) {
+      onSelect(value);
+      return;
+    }
+    if (onSelectAll) {
+      onSelectAll();
+      return;
+    }
+    onSelect(null);
+  };
 
   return (
-    <CategoryMobileFilterBarFrame rowClassName="overflow-x-auto">
-      <CategoryMobileFilterButton
-        active={selectedId === null && !hasActiveExtraFilter}
-        label={labels.all}
-        onSelect={() => {
-          if (onSelectAll) {
-            onSelectAll();
-            return;
+    <CategoryMobileFilterBarFrame
+      rowClassName={cn(
+        "overflow-x-auto [--fade-size:2.5rem]",
+        SCROLL_EDGE_FADE_CLASS,
+      )}
+      rowRef={fadeScrollEdges}
+    >
+      <ToggleGroup
+        appearance="strip"
+        aria-label={t("common.category")}
+        onValueChange={([value]) => {
+          // A press on the chosen filter leaves it chosen.
+          if (value !== undefined) {
+            choose(value);
           }
-          onSelect(null);
         }}
-      />
-      <CategoryMobileFilterButton
-        active={selectedId === "uncategorized"}
-        label={t("common.uncategorized")}
-        onSelect={() => onSelect("uncategorized")}
-      />
-      {categories.map((category) => (
-        <CategoryMobileFilterButton
-          active={selectedId === category.id}
-          key={`category:${category.id}`}
-          label={category.name}
-          onSelect={() => onSelect(category.id)}
+        value={chosen === null ? [] : [chosen]}
+      >
+        <CategoryMobileFilterItem
+          label={labels.all}
+          value={CATEGORY_FILTER_ALL}
         />
-      ))}
+        <CategoryMobileFilterItem
+          label={t("common.uncategorized")}
+          value="uncategorized"
+        />
+        {categories.map((category) => (
+          <CategoryMobileFilterItem
+            key={category.id}
+            label={category.name}
+            value={category.id}
+          />
+        ))}
+      </ToggleGroup>
       {resolvedExtraFilters.map((filter) => (
-        <CategoryMobileFilterButton
-          active={filter.active}
-          icon={filter.icon}
-          key={`extra:${filter.id}`}
-          label={filter.label}
-          onSelect={filter.onSelect}
-          variant="extra"
-        />
+        <Toggle
+          className="shrink-0"
+          key={filter.id}
+          onPressedChange={filter.onSelect}
+          pressed={filter.active}
+          size="xs"
+        >
+          {filter.icon}
+          <CategoryMobileFilterName label={filter.label} />
+        </Toggle>
       ))}
       {canCreate && (
         <Button
-          className="h-8 shrink-0"
+          className="shrink-0"
           onClick={onCreateCategory}
-          size="sm"
+          size="xs"
           type="button"
           variant="ghost"
         >
           <PlusIcon />
-          {labels.createCategory}
+          <CategoryMobileFilterLabel>
+            {labels.createCategory}
+          </CategoryMobileFilterLabel>
         </Button>
       )}
     </CategoryMobileFilterBarFrame>
   );
 };
 
-type CategoryMobileFilterButtonProps = {
-  label: string;
-  active: boolean;
-  onSelect: () => void;
-  icon?: ReactNode;
-  variant?: "default" | "extra";
-};
+const CategoryMobileFilterName = ({ label }: { label: string }) => (
+  <CategoryMobileFilterLabel>
+    <TruncatedText className="max-w-40" dir="auto">
+      {label}
+    </TruncatedText>
+  </CategoryMobileFilterLabel>
+);
 
-const CategoryMobileFilterButton = ({
-  onSelect,
+const CategoryMobileFilterItem = ({
   label,
-  active,
-  icon,
-  variant = "default",
-}: CategoryMobileFilterButtonProps) => {
-  // An inactive extra filter (a view, not a category) reads apart from the
-  // categories by a dashed outline, drawn over a borderless button.
-  const dashed = variant === "extra" && !active;
-  let buttonVariant: "default" | "ghost" | "outline" = "outline";
-  if (active) {
-    buttonVariant = "default";
-  } else if (dashed) {
-    buttonVariant = "ghost";
-  }
-
-  return (
-    <Button
-      aria-pressed={active}
-      className="shrink-0"
-      onClick={onSelect}
-      variant={buttonVariant}
-    >
-      {dashed && (
-        <span
-          aria-hidden="true"
-          className="border-input pointer-events-none absolute inset-0 rounded-[inherit] border border-dashed"
-        />
-      )}
-      {icon ?? null}
-      <TruncatedText className="max-w-40" dir="auto">
-        {label}
-      </TruncatedText>
-    </Button>
-  );
-};
+  value,
+}: {
+  label: string;
+  value: string;
+}) => (
+  <ToggleGroupItem value={value}>
+    <CategoryMobileFilterName label={label} />
+  </ToggleGroupItem>
+);
 
 // ── Drop target ─────────────────────────────────────
 

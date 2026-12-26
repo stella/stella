@@ -104,6 +104,10 @@ import { myTimeEntriesInfiniteOptions } from "@/lib/workspaces/queries/my-time-e
 import { myTimeSuggestionsOptions } from "@/lib/workspaces/queries/my-time-suggestions";
 import { reportExportsKeys } from "@/lib/workspaces/queries/report-exports";
 import {
+  taskCommentsOptions,
+  taskPeopleOptions,
+} from "@/lib/workspaces/queries/task-comments";
+import {
   timeApprovalPendingOptions,
   timeApprovalQueueOptions,
 } from "@/lib/workspaces/queries/time-approvals";
@@ -670,6 +674,29 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     ],
     opaqueKeys: { "claimCommentKeys.forClaim(key)": KEY_TYPE_HAS_USER },
   },
+  "tasks/comments/list.ts": {
+    kind: "keyed",
+    calls: ["api.tasks()().comments.get"],
+    files: ["lib/workspaces/queries/task-comments.ts"],
+    keys: () => [
+      taskCommentsOptions({
+        taskId: "task-probe",
+        viewer: { organizationId: ORG, userId: USER },
+        workspaceId: WORKSPACE,
+      }).queryKey,
+    ],
+  },
+  "tasks/people/list.ts": {
+    kind: "keyed",
+    calls: ["api.tasks().people.get"],
+    files: ["lib/workspaces/queries/task-comments.ts"],
+    keys: () => [
+      taskPeopleOptions({
+        viewer: { organizationId: ORG, userId: USER },
+        workspaceId: WORKSPACE,
+      }).queryKey,
+    ],
+  },
   "entities/annotations/list.ts": {
     kind: "keyed",
     calls: ["api.entities().entity().field().annotations.get"],
@@ -874,6 +901,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     opaqueKeys: { "searchKeys.query(params)": KEY_TYPE_HAS_USER },
     keys: () => [searchInfiniteOptions(SEARCH_PROBE).queryKey],
   },
+  "search/summary-chat.ts": { kind: "not-per-user", reason: WRITE },
   "search/results/list.ts": {
     kind: "no-web-caller",
     calls: ["api.search.post"],
@@ -922,6 +950,11 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     calls: ["api.sharepoint.connection.get"],
     files: [SHAREPOINT_QUERIES],
     keys: () => [sharepointAccessOptions(SHAREPOINT_VIEWER).queryKey],
+  },
+  "sharepoint/write-runs/get.ts": {
+    kind: "owned-id",
+    reason:
+      "read fresh by run id, never cached; a run answers only the member who started it",
   },
   "signals/count.ts": {
     kind: "keyed",
