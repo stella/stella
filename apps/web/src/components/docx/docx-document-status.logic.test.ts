@@ -62,8 +62,8 @@ describe("where the status of a document stands", () => {
 
   test("a failed save and a lost connection ask for something", () => {
     expect(STATUSES.filter(docxStatusNeedsAttention)).toEqual([
-      "saveFailed",
       "reconnecting",
+      "saveFailed",
     ]);
   });
 });

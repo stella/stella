@@ -193,7 +193,7 @@
       "`try`/`finally` without `catch` is not supported by React Compiler"
     ]
   },
-  "apps/web/src/routes/_protected.workspaces/-components/pdf-viewer-controls.tsx::PdfViewerControls": {
+  "apps/web/src/routes/_protected.workspaces/-components/use-print-file.ts::usePrintFile": {
     "memos": 0,
     "reasons": [
       "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"

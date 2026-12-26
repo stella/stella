@@ -20,6 +20,7 @@ import {
   resolveCrumbRenameShortcut,
 } from "@/components/breadcrumbs/pdf-breadcrumb.logic";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
+import { KEPT_CRUMB } from "@/components/breadcrumbs/shared";
 import { DocumentIcon } from "@/components/document-icon";
 import { DocxDocumentStatus } from "@/components/docx/docx-document-status";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
@@ -113,7 +114,7 @@ export const PdfBreadcrumb = () => {
   return (
     <>
       <BreadcrumbQueryContent view={fileNameView} />
-      <BreadcrumbItem className="min-w-16">
+      <BreadcrumbItem {...KEPT_CRUMB}>
         {/* The stored file's type, not the PDF the viewer renders from it. */}
         <DocumentIcon
           className="size-3.5 shrink-0"

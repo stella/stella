@@ -82,7 +82,8 @@ test.describe("Template Studio", () => {
       if (!closedViewport) {
         throw new Error("Template viewport did not mount");
       }
-      await page.getByTestId("toolbar-outline-toggle").click();
+      await page.getByRole("button", { name: "More formatting" }).click();
+      await page.getByRole("button", { name: "Contents", exact: true }).click();
       await expect(
         page.getByTestId("folio-outline").locator("select"),
       ).toBeVisible();

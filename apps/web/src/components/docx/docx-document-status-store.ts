@@ -20,7 +20,7 @@ export type DocxDocumentRoom = {
   leave: () => Promise<boolean>;
 };
 
-export type DocxDocumentReport = {
+type DocxDocumentReport = {
   room: DocxDocumentRoom | null;
   status: DocxDocumentStatus | null;
   surface: DocxEditorSurface;
