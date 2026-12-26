@@ -71,9 +71,7 @@ jobs:
 
       - name: Install mobile dependencies
         timeout-minutes: 10
-        uses: ./.github/actions/ci-install
-        with:
-          flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/mobile...","--filter","!stella"]'
+        run: bash scripts/retry.sh bun install --frozen-lockfile --ignore-scripts --filter '@stll/mobile...' --filter '!stella'
 
       - name: Build, sign in, share and relaunch
         id: journey
