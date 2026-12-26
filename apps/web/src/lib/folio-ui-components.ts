@@ -47,6 +47,8 @@ import { retainOutlinePageNumbers } from "@/components/docx/folio-outline-items.
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 
+import { FolioPopupContext } from "./folio-popup-context";
+
 const LocalizedColorPicker = ({
   onClear,
   presets,
@@ -139,7 +141,11 @@ const FolioPopoverPopup = ({
   createElement(
     PopoverPopup,
     { ...props, layer: "popup", padding: "none" },
-    createElement("div", { className }, children),
+    createElement(
+      FolioPopupContext,
+      { value: true },
+      createElement("div", { className }, children),
+    ),
   );
 
 /**

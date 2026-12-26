@@ -9,8 +9,8 @@ GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
-const { Popover, PopoverPopup } = await import("@stll/ui/popover");
 const { EvidenceReferencesButton } = await import("./evidence-references");
+const { folioUIComponents } = await import("@/lib/folio-ui-components");
 const { DocxZoomMenuRow } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/document/docx-zoom-menu-row");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
@@ -18,6 +18,8 @@ const englishMessages = await loadLocaleMessages("en");
 
 /** The line of the editor's "…" menu that holds the app's own controls. */
 const MENU_LINE_CLASS = "folio-toolbar-host";
+const MENU_LABEL = "More formatting";
+const EditorPopover = folioUIComponents.Popover;
 
 afterEach(cleanup);
 
@@ -29,15 +31,11 @@ test("the app's controls carry their names for the editor's menu", () => {
   render(
     <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <DocxZoomMenuRow />
-      <Popover defaultOpen>
-        <PopoverPopup>
-          <EvidenceReferencesButton
-            canInsert
-            hasReferences={false}
-            onClick={() => undefined}
-          />
-        </PopoverPopup>
-      </Popover>
+      <EvidenceReferencesButton
+        canInsert
+        hasReferences={false}
+        onClick={() => undefined}
+      />
     </IntlProvider>,
   );
   const row = screen.getByRole("group", { name: "Adjust zoom" });
@@ -64,8 +62,9 @@ test("the menu closes when the evidence dialog is asked for", async () => {
   let asked = 0;
   render(
     <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
-      <Popover defaultOpen>
-        <PopoverPopup>
+      <EditorPopover.Root>
+        <EditorPopover.Trigger aria-label={MENU_LABEL} />
+        <EditorPopover.Popup>
           <EvidenceReferencesButton
             canInsert
             hasReferences={false}
@@ -73,10 +72,11 @@ test("the menu closes when the evidence dialog is asked for", async () => {
               asked += 1;
             }}
           />
-        </PopoverPopup>
-      </Popover>
+        </EditorPopover.Popup>
+      </EditorPopover.Root>
     </IntlProvider>,
   );
+  fireEvent.click(screen.getByRole("button", { name: MENU_LABEL }));
   fireEvent.click(
     await screen.findByRole("button", { name: "Insert evidence reference" }),
   );
