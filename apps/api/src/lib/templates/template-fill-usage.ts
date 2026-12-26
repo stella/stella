@@ -35,7 +35,6 @@ import {
   buildAiOccurrenceAdapter,
 } from "@/api/lib/docx/ai-field-generator";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { RequestBudget } from "@/api/lib/load/request-budget";
 import {
   authorizeOperation,
   snapshotOperationInput,
@@ -127,6 +126,8 @@ type TemplateFillAiWiringArgs = {
   linkedSkills?: "applied" | "plain-text" | undefined;
   /** The caller's own cancellation or deadline for the whole fill. */
   operationSignal?: AbortSignal | undefined;
+  /** What the model work has of its request, for a fill that answers one. */
+  requestMs?: number | undefined;
   /** The request's own settings read, where it has one. */
   getOrgAISettings?: MemberCaller["getOrgAISettings"] | undefined;
   /** Admission seam; ordinary callers draw a `templates.fill` action. */
@@ -139,25 +140,6 @@ type TemplateFillAiWiring = {
   aiFill: AiFillAdmission<HandlerError>;
   /** Where the fill's AI work ran; null before any of it, or with none. */
   ranOn: MemberCalls["ranOn"];
-};
-
-/** Kept of a fill's request for converting the document and storing it. */
-const FILL_DOCUMENT_MS = 7000;
-
-/**
- * The `operationSignal` of a fill that answers one web request: its model
- * work, on the member's computer and in the cloud together, has the request's
- * time but for what the document needs after it. What is not written when it
- * ends is named in the result; a client that has gone ends it at once.
- */
-export const webFillSignal = (budget: RequestBudget): AbortSignal => {
-  const left = budget.remaining(FILL_DOCUMENT_MS);
-  return Result.isError(left)
-    ? AbortSignal.abort(left.error)
-    : AbortSignal.any([
-        budget.signal,
-        AbortSignal.timeout(left.value - FILL_DOCUMENT_MS),
-      ]);
 };
 
 /** What a member needs in a matter whose data a fill reads for a model. */
@@ -186,6 +168,7 @@ export const buildTemplateFillAiWiring = (
     documentLanguages,
     linkedSkills = "applied",
     operationSignal,
+    requestMs,
     getOrgAISettings = async () =>
       await scopedDb(
         async (tx) =>
@@ -219,6 +202,7 @@ export const buildTemplateFillAiWiring = (
                 workspaceIds: [workspaceId],
                 permissions: FILL_READS_PERMISSIONS,
               },
+        requestMs,
         safeDb,
         settings,
         task: "short-text",

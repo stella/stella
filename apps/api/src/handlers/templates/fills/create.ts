@@ -41,6 +41,7 @@ import {
   type SanitizedFileName,
   sanitizeFilename,
 } from "@/api/lib/sanitize-filename";
+import { webFillTime } from "@/api/lib/templates/fill-request-time";
 import {
   filledDocumentAuthority,
   lostDocumentAuthority,
@@ -61,10 +62,7 @@ import {
   fillTemplateDocx,
   loadStoredTemplateSource,
 } from "@/api/lib/templates/template-fill-service";
-import {
-  buildTemplateFillAiWiring,
-  webFillSignal,
-} from "@/api/lib/templates/template-fill-usage";
+import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 
 const fillToWorkspaceParamsSchema = workspaceParams({
   templateId: resourceIdSchema("template"),
@@ -348,7 +346,7 @@ export const createFillTemplateToWorkspace = (
       scopedDb,
       workspaceId,
       feature: "templates.fill",
-      operationSignal: webFillSignal(budget),
+      ...webFillTime(budget, "docx"),
       getOrgAISettings,
       completionDeps,
     });

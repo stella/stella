@@ -418,6 +418,11 @@ export type OpenMemberCallsOptions = Omit<
    * it expects in the cloud then asks no computer that got ready since.
    */
   startsOn?: MemberCallsStart | undefined;
+  /**
+   * What a request has for these calls, where it needs time of its own after
+   * them; a computer with a cloud model behind it then takes at most half.
+   */
+  requestMs?: number | undefined;
 };
 
 /**
@@ -435,7 +440,7 @@ export const memberCallsStart = async ({
   userId,
 }: Omit<
   OpenMemberCallsOptions,
-  "mode" | "reads" | "startsOn"
+  "mode" | "reads" | "requestMs" | "startsOn"
 >): Promise<MemberCallsStart> => {
   const deps = completionDeps(safeDb);
   const side = await actionComputerSide(deps, {
@@ -657,6 +662,7 @@ export const openMemberCalls = async ({
   mode,
   organizationId,
   reads,
+  requestMs = Number.POSITIVE_INFINITY,
   safeDb,
   settings: { orgAIConfig, orgAIConfigStatus },
   startsOn,
@@ -718,8 +724,8 @@ export const openMemberCalls = async ({
     Math.floor(
       openedAt +
         (cloudAnswers
-          ? REQUEST_COMPUTER_BEFORE_CLOUD_MS
-          : REQUEST_COMPUTER_MS) -
+          ? Math.min(REQUEST_COMPUTER_BEFORE_CLOUD_MS, requestMs / 2)
+          : Math.min(REQUEST_COMPUTER_MS, requestMs)) -
         base.now(),
     );
 

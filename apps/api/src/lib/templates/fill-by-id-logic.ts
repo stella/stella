@@ -15,12 +15,19 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ClauseBody } from "@/api/lib/clauses/types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
-import { convertToPdf } from "@/api/lib/files/gotenberg";
+import {
+  type RequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
 import {
   DOCX_EXT_RE,
   sanitizeFilenamePreservingExtension,
 } from "@/api/lib/sanitize-filename";
 import type { RenderedTemplateFill } from "@/api/lib/templates/fill-delivery";
+import {
+  convertFilledDocument,
+  webFillTime,
+} from "@/api/lib/templates/fill-request-time";
 import {
   freshLibraryUseOperationKey,
   recordLibraryUses,
@@ -48,8 +55,8 @@ export type FillByIdLogicProps = {
   };
   query: { format?: "docx" | "pdf" };
   recordAuditEvent: AuditRecorder;
-  /** Ends the fill's model work: its request's own limit. */
-  operationSignal?: AbortSignal | undefined;
+  /** The request's time, which the fill's model work and its document share. */
+  budget: RequestBudget;
 };
 
 /** `templates.fills.download`'s fill logic: the shared fill pipeline plus this
@@ -67,7 +74,7 @@ export const fillByIdLogic = async function* ({
   body: { values, clauseOverrides, applyLetterhead },
   query: { format = "docx" },
   recordAuditEvent,
-  operationSignal,
+  budget,
 }: FillByIdLogicProps) {
   if (Object.values(values).some(containsNull)) {
     return Result.err(
@@ -88,22 +95,28 @@ export const fillByIdLogic = async function* ({
     safeDb,
     scopedDb,
     feature: "templates.fill",
-    operationSignal,
+    ...webFillTime(budget, format),
     documentLanguages: source.documentLanguages,
   });
-  const result = await fillTemplateDocx({
-    source,
-    values,
-    scopedDb,
-    organizationId,
-    thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
-    clauseOverrides,
-    applyLetterhead,
-    // A required, user-entered field left absent or empty must never download
-    // as an invented value or a raw `{{marker}}`.
-    requiredFields: "enforce",
-    aiFill,
-  });
+  const result = yield* Result.await(
+    budget.read(async () =>
+      Result.ok(
+        await fillTemplateDocx({
+          source,
+          values,
+          scopedDb,
+          organizationId,
+          thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
+          clauseOverrides,
+          applyLetterhead,
+          // A required, user-entered field left absent or empty must never download
+          // as an invented value or a raw `{{marker}}`.
+          requiredFields: "enforce",
+          aiFill,
+        }),
+      ),
+    ),
+  );
 
   if ("requiredFieldsRejection" in result) {
     return Result.err(
@@ -135,46 +148,50 @@ export const fillByIdLogic = async function* ({
   const diagnostics = fillDiagnosticsOf(result);
 
   // The use, the fill row and the download audit are written once the file
-  // is ready to send: a PDF conversion that fails delivered nothing.
+  // is ready to send and there is time left to send it: a PDF conversion that
+  // fails, or a request out of time, delivered nothing.
   const recordDelivery = async function* <
     Response extends RenderedTemplateFill,
   >(response: Response) {
     yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await scopedDb(async (tx) => {
-            // A download from the template library: no workspace.
-            await recordTemplateFill({
-              tx,
-              templateId,
-              organizationId,
-              userId,
-              format,
-              diagnostics,
-              recordAuditEvent,
-              auditAction: AUDIT_ACTION.DOWNLOAD,
-            });
-            // A download leaves nothing durable to name it by: each one that
-            // reaches this point is its own use.
-            await recordLibraryUses({
-              tx,
-              organizationId,
-              userId,
-              uses: [
-                {
-                  item: { kind: "template", id: templateId },
-                  operationKey: freshLibraryUseOperationKey("download"),
-                },
-              ],
-            });
+      budget.store(
+        async () =>
+          await Result.tryPromise({
+            try: async () =>
+              await scopedDb(async (tx) => {
+                // A download from the template library: no workspace.
+                await recordTemplateFill({
+                  tx,
+                  templateId,
+                  organizationId,
+                  userId,
+                  format,
+                  diagnostics,
+                  recordAuditEvent,
+                  auditAction: AUDIT_ACTION.DOWNLOAD,
+                });
+                // A download leaves nothing durable to name it by: each one that
+                // reaches this point is its own use.
+                await recordLibraryUses({
+                  tx,
+                  organizationId,
+                  userId,
+                  uses: [
+                    {
+                      item: { kind: "template", id: templateId },
+                      operationKey: freshLibraryUseOperationKey("download"),
+                    },
+                  ],
+                });
+              }),
+            catch: (cause) =>
+              new HandlerError({
+                status: 500,
+                message: "Template fill audit failed",
+                cause,
+              }),
           }),
-        catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Template fill audit failed",
-            cause,
-          }),
-      }),
+      ),
     );
     return Result.ok(response);
   };
@@ -200,8 +217,11 @@ export const fillByIdLogic = async function* ({
         new HandlerError({ status: 422, message: "Template output invalid" }),
       );
     }
-    const pdfResult = await convertToPdf(scannedOutput.value);
+    const pdfResult = await convertFilledDocument(budget, scannedOutput.value);
     if (Result.isError(pdfResult)) {
+      if (pdfResult.error instanceof RequestOutOfTimeError) {
+        return Result.err(pdfResult.error);
+      }
       return Result.err(
         new HandlerError({
           status: 502,

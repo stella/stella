@@ -12,7 +12,7 @@ import {
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
 import { fillPreviewLogic } from "@/api/lib/templates/fill-preview-logic";
-import { webFillSignal } from "@/api/lib/templates/template-fill-usage";
+import { webFillTime } from "@/api/lib/templates/fill-request-time";
 
 const fillPreviewBodySchema = v.object({
   values: jsonObjectSchema,
@@ -80,7 +80,7 @@ export const createFillTemplatePreview = (
           body,
           getOrgAISettings,
           completionDeps,
-          operationSignal: webFillSignal(budget),
+          modelTime: webFillTime(budget, "docx"),
         }),
       );
       return Result.ok(preview);

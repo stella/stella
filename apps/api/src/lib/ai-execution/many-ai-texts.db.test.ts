@@ -43,6 +43,7 @@ import { resolveAiFields } from "@/api/lib/docx/resolve-ai-fields";
 import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { FILL_RESERVE_MS } from "@/api/lib/templates/fill-request-time";
 import { decideTemplateConditions } from "@/api/lib/templates/template-decide-conditions";
 import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
@@ -557,7 +558,7 @@ describe("work of many AI texts on the member's computer", () => {
     ]);
     expect(await previewCondition(served.deps, { templateId })).toEqual({
       state: "undecided",
-      reason: "no-backend",
+      reason: "at-generation",
     });
     expect(served.computer.received).toEqual([]);
     const filled = await fillTemplate(served.deps, templateId);
@@ -624,7 +625,7 @@ describe("work of many AI texts on the member's computer", () => {
             );
             const shown = v.parse(
               v.variant("state", [
-                v.object({ state: v.literal("undecided") }),
+                v.object({ state: v.literal("undecided"), reason: v.string() }),
                 v.object({
                   state: v.literal("decided"),
                   decidedBy: v.string(),
@@ -658,7 +659,7 @@ describe("work of many AI texts on the member's computer", () => {
               expect(filled).toMatchObject({ value: false });
               expect({ at, shown, sent }).toEqual({
                 at,
-                shown: { state: "undecided" },
+                shown: { state: "undecided", reason: "at-generation" },
                 sent: 0,
               });
             } else if (shown.state === "decided") {
@@ -672,6 +673,11 @@ describe("work of many AI texts on the member's computer", () => {
                 seen.generative_model += 1;
               }
             } else {
+              // No AI decides it later either.
+              expect({ at, reason: shown.reason }).not.toEqual({
+                at,
+                reason: "at-generation",
+              });
               expect({ at, filled }).toMatchObject({
                 at,
                 filled: { decidedBy: "undecided" },
@@ -921,6 +927,46 @@ describe("work of many AI texts on the member's computer", () => {
     });
     expect(asked.times).toBe(1);
     expect(work.ranOn()).toEqual({ target: "cloud" });
+  });
+
+  test("a fill that needs time after its texts leaves the cloud half of theirs", async () => {
+    const limitOf = async (requestMs?: number) => {
+      await using served = await serving([]);
+      const { calls } = await openMemberCalls({
+        actionKind: "templates.fill",
+        completionDeps: (safeDb) => ({ ...served.deps(safeDb), now: () => 0 }),
+        mode: "request",
+        organizationId: ids.orgA,
+        reads: null,
+        requestMs,
+        safeDb: memberSafeDb(),
+        settings: aiWorkSettings(keylessSettings(ORG_AI_CONFIG_STATUS.ok)),
+        task: "short-text",
+        userId: ids.userA1,
+      });
+      const asked = await calls.run({
+        signal: undefined,
+        call: async ({ cloudAnswers, deadlineMs }) =>
+          await Promise.resolve(Result.ok({ cloudAnswers, deadlineMs })),
+      });
+      return asked.unwrap();
+    };
+    // The owner gives the computer half of a limit the cloud shares.
+    withCloudModel();
+    expect(await limitOf()).toEqual({ cloudAnswers: true, deadlineMs: 40_000 });
+    expect(await limitOf(22_000)).toEqual({
+      cloudAnswers: true,
+      deadlineMs: 22_000,
+    });
+    withoutKey();
+    expect(await limitOf()).toEqual({
+      cloudAnswers: false,
+      deadlineMs: 45_000,
+    });
+    expect(await limitOf(22_000)).toEqual({
+      cloudAnswers: false,
+      deadlineMs: 22_000,
+    });
   });
 
   test("the first text of an export has as long on the computer as every later one", async () => {
@@ -1239,6 +1285,8 @@ describe("work of many AI texts on the member's computer", () => {
   /** The cloud writes two texts; the fill's time ends while it writes the third. */
   const endingAfterTwoTexts = async () => {
     const fillLimit = new AbortController();
+    const textsMs = REQUEST_WORK_LIMIT_MS - FILL_RESERVE_MS.docx;
+    let limitsSet = 0;
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     let asked = 0;
     const slow = await cloudAlone(async ({ abortSignal }) => {
@@ -1255,11 +1303,15 @@ describe("work of many AI texts on the member's computer", () => {
     });
     return {
       ...slow,
-      timeout: (ms: number) =>
-        // The model work alone, which ends before the request does.
-        ms > 40_000 && ms < REQUEST_WORK_LIMIT_MS - 5000
-          ? fillLimit.signal
-          : timeout(ms),
+      timeout: (ms: number) => {
+        // What the document leaves the texts, less the reads before them.
+        if (ms > textsMs || ms < textsMs - 2000) {
+          return timeout(ms);
+        }
+        limitsSet += 1;
+        return fillLimit.signal;
+      },
+      limitsSet: () => limitsSet,
     };
   };
 
@@ -1281,6 +1333,7 @@ describe("work of many AI texts on the member's computer", () => {
         Array.from({ length: 4 }, () => AI_FAILURE_CODES.deadline_exceeded),
       );
       expect(slow.cloud.dispatches).toBe(2);
+      expect(slow.limitsSet()).toBe(1);
     } finally {
       limits.mockRestore();
     }
@@ -1309,6 +1362,7 @@ describe("work of many AI texts on the member's computer", () => {
         JSON.stringify(result.structuredContent).match(/"interrupted"/gu),
       ).toHaveLength(4);
       expect(slow.cloud.dispatches).toBe(2);
+      expect(slow.limitsSet()).toBe(1);
     } finally {
       limits.mockRestore();
     }
