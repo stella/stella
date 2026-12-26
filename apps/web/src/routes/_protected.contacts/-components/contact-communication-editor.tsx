@@ -8,9 +8,17 @@ import {
   DATA_BOX_ID_LENGTH,
   STORED_DATA_BOX_ID_PATTERN,
 } from "@stll/api-contract/data-box";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { InboxIcon, MailIcon, PhoneIcon, Trash2Icon } from "@stll/ui/icons";
+import {
+  InboxIcon,
+  MailIcon,
+  PhoneIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
 import { normalizeOptionalArray, optionalArray } from "@/lib/arrays";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
@@ -20,8 +28,15 @@ import {
   EMAIL_SCHEMA,
   getContactMetadata,
 } from "@/routes/_protected.contacts/-components/contact-metadata";
+import {
+  DetailRows,
+  DetailSection,
+} from "@/routes/_protected.contacts/-components/detail-section.pending";
 import { EmailLink } from "@/routes/_protected.contacts/-components/email-link";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
+import { useCanEditContact } from "@/routes/_protected.contacts/-components/use-can-edit-contact";
+
+type ContactMethod = "email" | "phone" | "dataBox";
 
 export const ContactCommunicationEditor = ({
   contact,
@@ -30,6 +45,9 @@ export const ContactCommunicationEditor = ({
 }) => {
   const t = useTranslations();
   const { isPending, saveContactPatch } = useContactPatch(contact);
+  const canEdit = useCanEditContact();
+  // The one entry being added; a refused save opens it again with its text.
+  const [adding, setAdding] = useState<ContactMethod | null>(null);
   const [emailDraft, setEmailDraft] = useState("");
   const [phoneDraft, setPhoneDraft] = useState("");
   const [dataBoxDraft, setDataBoxDraft] = useState("");
@@ -70,9 +88,13 @@ export const ContactCommunicationEditor = ({
           },
         ],
       },
-      () => setEmailDraft(address),
+      () => {
+        setEmailDraft(address);
+        setAdding("email");
+      },
     );
     setEmailDraft("");
+    setAdding(null);
   };
 
   const addPhone = () => {
@@ -97,9 +119,13 @@ export const ContactCommunicationEditor = ({
           },
         ],
       },
-      () => setPhoneDraft(number),
+      () => {
+        setPhoneDraft(number);
+        setAdding("phone");
+      },
     );
     setPhoneDraft("");
+    setAdding(null);
   };
 
   const addDataBox = () => {
@@ -130,9 +156,13 @@ export const ContactCommunicationEditor = ({
           ],
         },
       },
-      () => setDataBoxDraft(id),
+      () => {
+        setDataBoxDraft(id);
+        setAdding("dataBox");
+      },
     );
     setDataBoxDraft("");
+    setAdding(null);
   };
 
   const removeEmail = (address: string) => {
@@ -155,135 +185,181 @@ export const ContactCommunicationEditor = ({
     });
   };
 
-  const hasContactMethods =
-    emails.length > 0 || phones.length > 0 || dataBoxes.length > 0;
+  const forms = {
+    email: (
+      <AddContactMethodForm
+        buttonLabel={t("contacts.communication.addEmail")}
+        disabled={isPending}
+        inputMode="email"
+        label={t("common.email")}
+        onClose={() => setAdding(null)}
+        onSubmit={addEmail}
+        onValueChange={setEmailDraft}
+        placeholder={t("contacts.communication.emailPlaceholder")}
+        value={emailDraft}
+      />
+    ),
+    phone: (
+      <AddContactMethodForm
+        buttonLabel={t("contacts.communication.addPhone")}
+        disabled={isPending}
+        inputMode="tel"
+        label={t("contacts.columns.phone")}
+        onClose={() => setAdding(null)}
+        onSubmit={addPhone}
+        onValueChange={setPhoneDraft}
+        placeholder={t("contacts.communication.phonePlaceholder")}
+        value={phoneDraft}
+      />
+    ),
+    dataBox: (
+      <AddContactMethodForm
+        buttonLabel={t("contacts.communication.addDataBox")}
+        disabled={isPending}
+        label={t("contacts.communication.dataBoxPlaceholder")}
+        maxLength={DATA_BOX_ID_LENGTH}
+        onClose={() => setAdding(null)}
+        onSubmit={addDataBox}
+        onValueChange={setDataBoxDraft}
+        placeholder={t("contacts.communication.dataBoxPlaceholder")}
+        value={dataBoxDraft}
+      />
+    ),
+  } as const satisfies Record<ContactMethod, ReactNode>;
 
+  const form = canEdit && adding !== null ? forms[adding] : null;
+  const hasContent =
+    form !== null ||
+    emails.length > 0 ||
+    phones.length > 0 ||
+    dataBoxes.length > 0;
+
+  if (!canEdit && !hasContent) {
+    return null;
+  }
   return (
-    <div className="space-y-4 text-sm">
-      <ContactMethodGroup title={t("contacts.communication.emails")}>
-        {emails.map((email) => (
-          <ContactMethodRow
-            disabled={isPending}
-            icon={MailIcon}
-            key={email.address}
-            onRemove={() => removeEmail(email.address)}
-          >
-            <EmailLink address={email.address} />
-            <span className="text-muted-foreground text-xs">
-              {t(`contacts.emailTypes.${email.type}`)}
-            </span>
-          </ContactMethodRow>
-        ))}
-        <AddContactMethodForm
-          buttonLabel={t("contacts.communication.addEmail")}
-          disabled={isPending}
-          inputMode="email"
-          label={t("common.email")}
-          onSubmit={addEmail}
-          onValueChange={setEmailDraft}
-          placeholder={t("contacts.communication.emailPlaceholder")}
-          value={emailDraft}
-        />
-      </ContactMethodGroup>
-
-      <ContactMethodGroup title={t("contacts.communication.phones")}>
-        {phones.map((phone) => (
-          <ContactMethodRow
-            disabled={isPending}
-            icon={PhoneIcon}
-            key={phone.number}
-            onRemove={() => removePhone(phone.number)}
-          >
-            <span className="min-w-0 break-all">{phone.number}</span>
-            <span className="text-muted-foreground text-xs">
-              {t(`contacts.phoneTypes.${phone.type}`)}
-            </span>
-          </ContactMethodRow>
-        ))}
-        <AddContactMethodForm
-          buttonLabel={t("contacts.communication.addPhone")}
-          disabled={isPending}
-          inputMode="tel"
-          label={t("contacts.columns.phone")}
-          onSubmit={addPhone}
-          onValueChange={setPhoneDraft}
-          placeholder={t("contacts.communication.phonePlaceholder")}
-          value={phoneDraft}
-        />
-      </ContactMethodGroup>
-
-      <ContactMethodGroup title={t("contacts.communication.dataBoxes")}>
-        {dataBoxes.map((dataBox) => (
-          <ContactMethodRow
-            disabled={isPending}
-            icon={InboxIcon}
-            key={dataBox.id}
-            onRemove={() => removeDataBox(dataBox.id)}
-          >
-            <span className="font-mono text-xs">{dataBox.id}</span>
-          </ContactMethodRow>
-        ))}
-        <AddContactMethodForm
-          buttonLabel={t("contacts.communication.addDataBox")}
-          disabled={isPending}
-          label={t("contacts.communication.dataBoxPlaceholder")}
-          maxLength={DATA_BOX_ID_LENGTH}
-          onSubmit={addDataBox}
-          onValueChange={setDataBoxDraft}
-          placeholder={t("contacts.communication.dataBoxPlaceholder")}
-          value={dataBoxDraft}
-        />
-      </ContactMethodGroup>
-
-      {!hasContactMethods && (
-        <p className="text-muted-foreground">{t("contacts.noContactsFound")}</p>
-      )}
-    </div>
+    <DetailSection
+      action={
+        canEdit ? (
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button size="sm" variant="ghost">
+                  <PlusIcon />
+                  {t("common.add")}
+                </Button>
+              }
+            />
+            <MenuPopup align="end">
+              <MenuItem onClick={() => setAdding("email")}>
+                <MailIcon />
+                {t("common.email")}
+              </MenuItem>
+              <MenuItem onClick={() => setAdding("phone")}>
+                <PhoneIcon />
+                {t("contacts.columns.phone")}
+              </MenuItem>
+              <MenuItem onClick={() => setAdding("dataBox")}>
+                <InboxIcon />
+                {t("contacts.communication.dataBoxPlaceholder")}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        ) : undefined
+      }
+      title={t("contacts.communication.title")}
+    >
+      {hasContent ? (
+        <DetailRows>
+          {emails.map((email) => (
+            <ContactMethodRow
+              disabled={isPending}
+              icon={MailIcon}
+              key={email.address}
+              kind={t(`contacts.emailTypes.${email.type}`)}
+              name={email.address}
+              onRemove={canEdit ? () => removeEmail(email.address) : undefined}
+            >
+              <EmailLink address={email.address} />
+            </ContactMethodRow>
+          ))}
+          {phones.map((phone) => (
+            <ContactMethodRow
+              disabled={isPending}
+              icon={PhoneIcon}
+              key={phone.number}
+              kind={t(`contacts.phoneTypes.${phone.type}`)}
+              name={phone.number}
+              onRemove={canEdit ? () => removePhone(phone.number) : undefined}
+            >
+              <BidiText className="min-w-0 break-all" direction="ltr">
+                {phone.number}
+              </BidiText>
+            </ContactMethodRow>
+          ))}
+          {dataBoxes.map((dataBox) => (
+            <ContactMethodRow
+              disabled={isPending}
+              icon={InboxIcon}
+              key={dataBox.id}
+              kind={t("contacts.communication.dataBoxPlaceholder")}
+              name={dataBox.id}
+              onRemove={canEdit ? () => removeDataBox(dataBox.id) : undefined}
+            >
+              <BidiText direction="ltr">{dataBox.id}</BidiText>
+            </ContactMethodRow>
+          ))}
+          {form}
+        </DetailRows>
+      ) : undefined}
+    </DetailSection>
   );
 };
-
-const ContactMethodGroup = ({
-  children,
-  title,
-}: {
-  children: ReactNode;
-  title: string;
-}) => (
-  <div className="space-y-2">
-    <p className="text-muted-foreground text-xs font-medium">{title}</p>
-    {children}
-  </div>
-);
 
 const ContactMethodRow = ({
   children,
   disabled,
   icon: Icon,
+  kind,
+  name,
   onRemove,
 }: {
   children: ReactNode;
   disabled: boolean;
   icon: LucideIcon;
-  onRemove: () => void;
+  /** What it is: an office line, a private address, a data box. */
+  kind: string;
+  /** The address, number or box itself, which its remove button names. */
+  name: string;
+  /** Absent for a reader who may not change the contact. */
+  onRemove: (() => void) | undefined;
 }) => {
   const t = useTranslations();
 
   return (
     <div className="group flex min-w-0 items-center gap-2">
-      <Icon className="text-muted-foreground size-4 shrink-0" />
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">{children}</div>
-      <Button
-        aria-label={t("common.delete")}
-        className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-        disabled={disabled}
-        disabledReason={t("common.saving")}
-        onClick={onRemove}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <Trash2Icon className="size-3.5" />
-      </Button>
+      <Icon
+        aria-hidden="true"
+        className="text-muted-foreground size-4 shrink-0"
+      />
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+        {children}
+        <span className="text-muted-foreground text-xs">{kind}</span>
+      </div>
+      {onRemove !== undefined && (
+        <Button
+          aria-label={t("common.removeNamed", { name })}
+          className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          disabled={disabled}
+          disabledReason={t("common.saving")}
+          onClick={onRemove}
+          size="icon-xs"
+          type="button"
+          variant="ghost"
+        >
+          <Trash2Icon className="size-3.5" />
+        </Button>
+      )}
     </div>
   );
 };

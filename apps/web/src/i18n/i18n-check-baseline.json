@@ -552,6 +552,9 @@
     "common.name": [
       "de"
     ],
+    "common.note": [
+      "fr"
+    ],
     "common.notes": [
       "fr"
     ],
@@ -1030,6 +1033,10 @@
       "es",
       "pt-BR"
     ],
+    "search.registryDetails.register": [
+      "de",
+      "et"
+    ],
     "settings.account.desktop": [
       "de",
       "it"
@@ -1356,9 +1363,6 @@
       "de",
       "fr",
       "pl"
-    ],
-    "common.note": [
-      "fr"
     ]
   },
   "unusedKeys": []

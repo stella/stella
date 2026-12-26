@@ -3,7 +3,7 @@ import { Fragment } from "react";
 import { useTranslations } from "use-intl";
 
 import { HeadnoteBlock } from "@stll/decision-reader/headnote-block";
-import type { HeadnoteOrigin } from "@stll/decision-reader/headnote-block";
+import type { HeadnoteOrigin } from "@stll/decision-reader/headnote-origin.logic";
 import type {
   AnalysisCitedSpan,
   DecisionAnalysis,
@@ -66,6 +66,7 @@ export const AiHeadnotes = ({
     <>
       {holding !== null && (
         <HeadnoteBlock
+          content="beside-decision"
           defaultOpen
           label={t("caseLaw.viewer.legalSentence")}
           origin={AI_ORIGIN}
@@ -87,6 +88,7 @@ export const AiHeadnotes = ({
           reader's way into a decision the court did not abstract. */}
       {abstract !== null && (
         <HeadnoteBlock
+          content="beside-decision"
           defaultOpen
           label={t("caseLaw.viewer.abstract")}
           origin={AI_ORIGIN}

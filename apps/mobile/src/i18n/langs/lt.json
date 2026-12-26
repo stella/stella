@@ -316,6 +316,7 @@
       "edit": "Redaguoti",
       "held": {
         "computer-away": "Laukiama jūsų kompiuterio: eilėje esančios žinutės bus išsiųstos, kai jis prisijungs.",
+        "computer_away_expired": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Tęskite eilę ir bandykite dar kartą.",
         "member": "Eilė pristabdyta.",
         "send-refused": "Eilė pristabdyta: pirmosios žinutės išsiųsti nepavyko. Pakeiskite ją arba pašalinkite, tada tęskite.",
         "turn-failed": "Eilė pristabdyta: paskutinis atsakymas nepavyko. Tęskite, kad išsiųstumėte kitą žinutę.",
@@ -326,6 +327,7 @@
       "moveUp": "Perkelti aukštyn",
       "noLongerQueued": "Šios žinutės eilėje nebėra.",
       "notSent": "Nepavyko išsiųsti",
+      "notSentComputerAway": "Neišsiųsta: jūsų kompiuteris neprisijungė per 3 dienas. Norėdami bandyti dar kartą, pasirinkite „Siųsti dabar“.",
       "notice": "Eilėje: bus išsiųsta, kai baigsis dabartinis atsakymas",
       "pause": "Pristabdyti eilę",
       "prompt": "Siųsti, kai agentas baigs",
@@ -392,7 +394,6 @@
       "coworkPlaceholder": "Rašykite žinutę čia",
       "description": "Pasirinkite, ką kiekvienas asmuo gali daryti: skaityti pokalbį arba bendradarbiauti jame ir siųsti žinutes savo vardu. Keisti jo nustatymus ir bendrinti toliau galite tik jūs.",
       "everyoneInMatter": "Visi šioje byloje",
-      "formerMember": "Buvęs narys",
       "leave": "Išeiti",
       "leaveDescription": "Šio pokalbio nebematysite, nebent jis vėl bus bendrinamas su jumis.",
       "leaveFailed": "Nepavyko išeiti iš pokalbio. Bandykite dar kartą.",
@@ -593,7 +594,9 @@
     "uploadFailed": "Nepavyko apdoroti failo"
   },
   "common": {
-    "previewTruncated": "Visas tekstas šioje peržiūroje nepasiekiamas."
+    "formerMember": "Buvęs narys",
+    "previewTruncated": "Visas tekstas šioje peržiūroje nepasiekiamas.",
+    "save": "Išsaugoti"
   },
   "devicePrivacy": {
     "appLock": "Užrakinti biometriniais duomenimis arba kodu",
@@ -1170,7 +1173,6 @@
     "pdfFailed": "Nepavyko sukurti PDF. Bandykite dar kartą.",
     "removePage": "Pašalinti puslapį {number}",
     "rotatePage": "Pasukti puslapį {number}",
-    "save": "Išsaugoti",
     "saveTitle": "Išsaugoti byloje",
     "share": "Bendrinti",
     "shareFailed": "Nepavyko bendrinti PDF. Bandykite dar kartą.",
@@ -1335,6 +1337,21 @@
     "assignFailed": "Užduoties priskirti nepavyko. Bandykite dar kartą.",
     "assignedTo": "Priskirta",
     "cancel": "Atšaukti",
+    "comments": {
+      "add": "Pridėti komentarą…",
+      "cannotBeUndone": "Šio veiksmo negalima atšaukti.",
+      "comment": "Komentaras",
+      "delete": "Ištrinti komentarą",
+      "deleteFailed": "Komentaras neištrintas. Bandykite dar kartą.",
+      "deleteTitle": "Ištrinti šį komentarą?",
+      "edit": "Redaguoti komentarą",
+      "edited": "Redaguota",
+      "loadFailed": "Komentarai neįkelti.",
+      "noPerson": "Nėra nieko tokiu vardu",
+      "peopleFailed": "Žmonių sąrašas neįkeltas.",
+      "saveFailed": "Komentaras neišsaugotas. Jūsų tekstas liko čia. Bandykite dar kartą.",
+      "title": "Komentarai"
+    },
     "delete": "Ištrinti užduotį",
     "deleteMessage": "Ar tikrai norite ištrinti „{name}“? Šio veiksmo negalima atšaukti.",
     "deleteTitle": "Ištrinti užduotį?",
@@ -1422,7 +1439,6 @@
     "matterTitle": "Byla",
     "newTimer": "Naujas laikmatis",
     "retry": "Bandyti dar kartą",
-    "save": "Išsaugoti",
     "start": "Paleisti",
     "startFailed": "Nepavyko paleisti laikmačio. Bandykite dar kartą.",
     "startTimer": "Paleisti laikmatį",

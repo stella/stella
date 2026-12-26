@@ -192,6 +192,15 @@ const signsOutOn =
     return true;
   };
 
+const notifyQueuedSend = (
+  onDraftAccepted: () => void,
+  changed: ReturnType<typeof useChanged>,
+) => {
+  onDraftAccepted();
+  changed("chatQueues");
+  changed("chats");
+};
+
 /** Tells the open stream's recovery when the app or the network returns. */
 const watchReturns = (
   recovery: () => ReturnType<typeof createTurnRecovery> | undefined,
@@ -337,6 +346,9 @@ export const useChatTurn = ({
             onEvent: turn.applyEvent,
             onMessageId: (named) => {
               turn.nameQuestion(opened, named);
+            },
+            onQueued: () => {
+              notifyQueuedSend(onDraftAccepted, changed);
             },
             onTurn: (accepted) => {
               accept(opened, accepted);
@@ -943,6 +955,13 @@ function turnStreams({
     read: Result<StreamEnd, StreamBreak>,
   ) => {
     if (!current(opened)) {
+      return;
+    }
+    // The message waits in the thread's queue: no turn started, so there is
+    // no answer to rejoin or to call failed. It stays on screen, answerless,
+    // until the thread was read with it.
+    if (Result.isOk(read) && read.value.queued) {
+      await finish(opened, "finished");
       return;
     }
     // A broken stream still names the last event it delivered, so the

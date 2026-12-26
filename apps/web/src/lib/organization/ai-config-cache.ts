@@ -1,7 +1,33 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
+
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
-import { aiConfigKeys } from "@/lib/organization/ai-config-queries";
+import { APIError } from "@/lib/errors/api";
+import {
+  aiConfigKeys,
+  aiConfigOptions,
+} from "@/lib/organization/ai-config-queries";
+import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
+
+/** Whether a save was refused because the stored configuration changed. */
+export const isAIConfigConflict = (error: unknown): boolean =>
+  APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
+
+/** The configuration as stored now, for the form a conflict refused. */
+export const readAIConfigAgain = async (
+  queryClient: QueryClient,
+  organizationId: string,
+): Promise<Result<OrganizationAIConfig, unknown>> =>
+  await Result.tryPromise({
+    try: async () =>
+      await queryClient.query({
+        ...aiConfigOptions({ organizationId }),
+        staleTime: 0,
+      }),
+    catch: (error: unknown) => error,
+  });
 
 /**
  * Every organization-scoped view derived from the AI provider configuration.

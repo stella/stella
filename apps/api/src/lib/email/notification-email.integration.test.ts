@@ -552,6 +552,7 @@ describe("notification channels", () => {
   test.each([
     NOTIFICATION_ENTITY_TYPE.DOCUMENT,
     NOTIFICATION_ENTITY_TYPE.ENTITY,
+    NOTIFICATION_ENTITY_TYPE.TASK,
   ])("a mention names its %s target", async (entityType) => {
     await setDetailsHidden(false);
     const [pointed] = await testDb

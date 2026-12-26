@@ -164,6 +164,7 @@ import {
 import { readQueryResult } from "@/lib/errors/query-result";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
+import { createUuid } from "@/lib/uuid";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
 import { chatCommandOf } from "./chat-command-content";
@@ -550,6 +551,9 @@ export type ChatSendFailure = { error: Error; undelivered: ChatUndelivered };
 
 export type ChatSendAcceptance =
   | { status: "accepted" }
+  /** The server stored the message in the thread's queue (for example,
+   *  waiting for an offline computer) and started no turn yet. */
+  | { status: "queued" }
   | ({ status: "failed" } & ChatSendFailure)
   /** The page's client was still busy with another request: nothing was shown
    *  or posted, and the message can wait for its turn in the queue. */
@@ -1444,6 +1448,10 @@ export const createChatRuntime = ({
           undelivered: answer.delivery,
         });
         return readQueryResult(Result.err(answer.error));
+      }
+      if (answer.type !== "replayed" && answer.response.status === 202) {
+        acceptance?.resolve({ status: "queued" });
+        return finishedChatRunResponse(command?.runId ?? createUuid());
       }
       acceptance?.resolve({ status: "accepted" });
       let response: Response;

@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { UNREADABLE_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -23,6 +24,10 @@ import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
+import {
+  isAIConfigConflict,
+  readAIConfigAgain,
+} from "@/lib/organization/ai-config-cache";
 import {
   aiAvailabilityOptions,
   updateCachedAIAvailability,
@@ -59,7 +64,8 @@ type SaveAIConfigBody = Parameters<
 >[0];
 
 type AIConfigChange =
-  { type: "remove" } | { type: "save"; body: SaveAIConfigBody };
+  | { type: "remove"; revision: string }
+  | { type: "save"; body: SaveAIConfigBody };
 
 const AI_CONFIG_MUTATION_OPTIONS = {
   exceptionScope: {
@@ -70,6 +76,7 @@ const AI_CONFIG_MUTATION_OPTIONS = {
 } as const;
 
 type AIConfigChangeOptions = {
+  revision: string;
   providers: ProviderCredentialDraft[];
   roleModels: RoleModelOverrides;
   decisionState: DecisionModelState;
@@ -78,14 +85,22 @@ type AIConfigChangeOptions = {
 };
 
 const aiConfigChange = ({
+  revision,
   providers,
   roleModels,
   decisionState,
   recoveryAction,
   invalidModelMessage,
 }: AIConfigChangeOptions): Result<AIConfigChange, APIError> => {
-  if (providers.length === 0 || recoveryAction === "remove") {
-    return Result.ok({ type: "remove" });
+  // Recovery removes a configuration that could not be read.
+  if (recoveryAction === "remove") {
+    return Result.ok({
+      type: "remove",
+      revision: UNREADABLE_AI_CONFIG_REVISION,
+    });
+  }
+  if (providers.length === 0) {
+    return Result.ok({ type: "remove", revision });
   }
   const serialized = serializeRoleOverrides({
     providers,
@@ -104,6 +119,7 @@ const aiConfigChange = ({
   return Result.ok({
     type: "save",
     body: {
+      revision,
       providers: serializeProviderDrafts(providers),
       overrideModels: serialized.overrides,
       ...(decision === undefined ? {} : { decision }),
@@ -114,10 +130,14 @@ const aiConfigChange = ({
 const sendAIConfigChange = async (change: AIConfigChange) => {
   switch (change.type) {
     case "remove":
-      unwrapApiResponse(
-        await api["organization-settings"]["ai-config"].delete({}),
-      );
-      return { type: "removed" } as const;
+      return {
+        type: "removed",
+        revision: unwrapApiResponse(
+          await api["organization-settings"]["ai-config"].delete({
+            revision: change.revision,
+          }),
+        ).revision,
+      } as const;
     case "save":
       return {
         type: "saved",
@@ -166,6 +186,9 @@ export const useAIConfigForm = ({
   const {
     recoveryAction,
     setRecoveryAction,
+    baseRevision,
+    setBaseRevision,
+    rebaseOnto,
     storedProviders,
     setStoredProviders,
     providers,
@@ -238,6 +261,7 @@ export const useAIConfigForm = ({
     setDecisionState({ kind: "untouched" });
     switch (sent.type) {
       case "removed":
+        setBaseRevision(sent.revision);
         setStoredProviders([]);
         setProviders([]);
         setRecoveryAction("keep");
@@ -251,6 +275,7 @@ export const useAIConfigForm = ({
           overrideModels: sent.config.overrideModels,
           providers: saved,
         });
+        setBaseRevision(sent.config.revision);
         setStoredProviders(saved);
         setProviders(saved);
         setRoleModels(savedOverrides);
@@ -281,6 +306,7 @@ export const useAIConfigForm = ({
         await aiMutation.mutateAsync(
           readQueryResult(
             aiConfigChange({
+              revision: baseRevision,
               providers,
               roleModels,
               decisionState,
@@ -293,9 +319,20 @@ export const useAIConfigForm = ({
     });
 
     if (Result.isError(sent)) {
-      setFeedback(
-        saveFailureFeedback(sent.error, common("somethingWentWrong")),
-      );
+      let failure = sent.error;
+      if (isAIConfigConflict(failure)) {
+        const latest = await readAIConfigAgain(queryClient, organizationId);
+        if (latest.isOk()) {
+          rebaseOnto(latest.value);
+          setFeedback({
+            status: "error",
+            message: t("aiConfig.changedMeanwhile"),
+          });
+          return "failed";
+        }
+        failure = latest.error;
+      }
+      setFeedback(saveFailureFeedback(failure, common("somethingWentWrong")));
       return "failed";
     }
     showSavedConfig(sent.value);

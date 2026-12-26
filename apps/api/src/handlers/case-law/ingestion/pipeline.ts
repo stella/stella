@@ -564,6 +564,7 @@ const runScopedIngestionPipeline = async ({
   const progress: {
     escalatedListingStopKind?: IngestionStopKind;
     completeListingObserved: boolean;
+    restartedWalk?: string;
   } = { completeListingObserved: false };
   let inserted = 0;
   let skipped = 0;
@@ -1827,6 +1828,10 @@ const runScopedIngestionPipeline = async ({
       break;
     }
     pagesProcessed++;
+    if (page.restartedWalk !== undefined) {
+      progress.restartedWalk = page.restartedWalk;
+      break;
+    }
     if (!page.nextCursor || recentCursors.has(page.nextCursor)) {
       break;
     }

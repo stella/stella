@@ -1286,10 +1286,10 @@ export const SearchDialog = ({
   // "Ask about these results" chat (POST /search/summary/chat) both
   // require chat:create; hide the AI summary control for roles that
   // lack it instead of surfacing a 403 on click.
-  const { ai: askCapability } = useActionCapabilities({
-    capability: "ai",
-    actionKind: "chat.send",
-  }).capabilities;
+  // Ask AI sends at once and offers no Run on choice; a chat opened about the
+  // summary is a thread whose composer does.
+  const { chat: chatCapability, cloudChat: askCapability } =
+    useActionCapabilities({ capability: "cloudChat" }).capabilities;
   const canSummarizeSearch = usePermissions({ chat: ["create"] });
   const showSearchSummary = canShowSearchSummary({
     canSummarizeSearch,
@@ -1495,7 +1495,7 @@ export const SearchDialog = ({
     const trimmedQuery = matterSearchQuery.trim();
     const summaryData = summarizeSearchMutation.data;
     if (
-      askCapability.type !== "available" ||
+      chatCapability.type !== "available" ||
       !summarizeSearchMutation.isSuccess ||
       summaryData === undefined ||
       !trimmedQuery ||
@@ -2718,7 +2718,7 @@ const SearchDialogFooter = ({
         )}
         {canAskAI && mode === "browse" && scope !== "registries" && (
           <CapabilityAction
-            action={{ capability: "ai", actionKind: "chat.send" }}
+            action={{ capability: "cloudChat" }}
             surface="control"
           >
             {(capabilityProps) => (

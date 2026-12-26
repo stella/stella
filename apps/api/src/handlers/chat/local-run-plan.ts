@@ -109,6 +109,11 @@ const refuse = (
   message: string,
 ) => Result.err(new HandlerError({ status, code, message }));
 
+export const resolveLocalRunControl = (
+  runtime?: Pick<ReturnType<typeof getDesktopRunnerControl>, "control">,
+): ReturnType<typeof getDesktopRunnerControl>["control"] =>
+  (runtime ?? getDesktopRunnerControl()).control;
+
 /**
  * Refuses an answer given again that would run on a computer: its agent starts
  * from a message, and accepting such a turn drops the history the answer

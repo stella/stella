@@ -130,6 +130,8 @@ export const TABLE_POLICY_SETTINGS_BASELINE: readonly string[] = [
   "legal_list_generation_candidates",
   "legal_list_generation_runs",
   "legal_list_generation_sources",
+  "comment_mentions",
+  "comments",
   "legal_list_item_comments",
   "legal_list_item_reviews",
   "legal_list_items",

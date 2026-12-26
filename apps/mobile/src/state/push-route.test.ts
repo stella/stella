@@ -19,6 +19,22 @@ describe("where a tapped notification leads", () => {
     });
   });
 
+  test("a mention in a task's comment opens the task in its matter", () => {
+    expect(
+      routeForPush({
+        stella: {
+          entityId: "t1",
+          entityType: "task",
+          kind: "mention",
+          workspaceId: "w1",
+        },
+      }),
+    ).toEqual({
+      params: { entityId: "t1", workspaceId: "w1" },
+      pathname: "/matter/[workspaceId]/[entityId]",
+    });
+  });
+
   test("a chat whose agent limit reset opens that chat, within its matter when it has one", () => {
     const chat = (workspaceId: string | null) =>
       routeForPush({

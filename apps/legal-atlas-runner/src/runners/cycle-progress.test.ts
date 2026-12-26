@@ -12,6 +12,7 @@ import {
   type CadenceStreaks,
   classifyCycleProductivity,
   CYCLE_CADENCE,
+  CYCLE_CADENCE_DELAY_MS,
   CYCLE_PRODUCTIVITY,
   cycleMadeProgress,
   type CycleResult,
@@ -384,6 +385,37 @@ describe("stepCadence", () => {
     expect(throttled).toEqual([]);
   });
 
+  test("a finished rolling walk waits between passes, whatever it wrote", () => {
+    const steps = CYCLES.filter(
+      (cycle) => cycle.outcome === CYCLE_OUTCOME.COMPLETED,
+    ).flatMap((cycle) =>
+      runCycles(
+        repeat({ ...cycle, restartedWalk: "recent" }, QUIET_THRESHOLD + 2),
+      ),
+    );
+
+    // Never sooner than the pass interval; a caught-up source keeps its day.
+    expect(
+      steps.filter(
+        (step) =>
+          CYCLE_CADENCE_DELAY_MS[step.cadence] <
+          CYCLE_CADENCE_DELAY_MS[CYCLE_CADENCE.WALK_RESTART],
+      ),
+    ).toEqual([]);
+    expect(new Set(steps.map((step) => step.cadence))).toEqual(
+      new Set([CYCLE_CADENCE.WALK_RESTART, CYCLE_CADENCE.CAUGHT_UP]),
+    );
+  });
+
+  test("a rolling walk still on its way through the window is not held back", () => {
+    const step = lastStep([
+      { ...SLOW_PRODUCTIVE_CYCLE, restartedWalk: "recent" },
+      SLOW_PRODUCTIVE_CYCLE,
+    ]);
+
+    expect(step.cadence).toBe(CYCLE_CADENCE.FAST);
+  });
+
   test("a quiet source reaches the caught-up cadence as before", () => {
     const steps = runCycles(repeat(QUIET_CYCLE, QUIET_THRESHOLD));
 
@@ -474,11 +506,13 @@ describe("stepCadence", () => {
 
   test("every declared cadence is reachable", () => {
     const reached = new Set(
-      CYCLES.flatMap((cycle) =>
-        runCycles(
-          repeat(cycle, Math.max(QUIET_THRESHOLD, UNPRODUCTIVE_THRESHOLD)),
-        ),
-      ).map((step) => step.cadence),
+      [...CYCLES, { ...SLOW_PRODUCTIVE_CYCLE, restartedWalk: "recent" }]
+        .flatMap((cycle) =>
+          runCycles(
+            repeat(cycle, Math.max(QUIET_THRESHOLD, UNPRODUCTIVE_THRESHOLD)),
+          ),
+        )
+        .map((step) => step.cadence),
     );
 
     expect([...reached].toSorted()).toEqual(

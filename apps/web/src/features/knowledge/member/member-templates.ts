@@ -31,8 +31,10 @@ const useTemplates = (
 ) => {
   const {
     data: templatesData,
-    isLoading,
+    isPending,
     isError,
+    isFetchNextPageError,
+    refetch,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
@@ -54,10 +56,10 @@ const useTemplates = (
       : [];
 
   const status = ((): KnowledgeSource<"templates">["status"] => {
-    if (isLoading) {
+    if (isPending) {
       return "loading";
     }
-    if (isError) {
+    if (templatesData === undefined) {
       return "error";
     }
     return "ready";
@@ -70,7 +72,9 @@ const useTemplates = (
     selectedCategoryId,
     hasNextPage,
     isFetchingNextPage,
+    hasFailedRead: isError && templatesData !== undefined,
     fetchNextPage,
+    retry: isFetchNextPageError ? fetchNextPage : refetch,
   };
 };
 

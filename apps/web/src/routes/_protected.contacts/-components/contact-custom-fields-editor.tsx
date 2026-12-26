@@ -15,11 +15,16 @@ import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { createUuid } from "@/lib/uuid";
 import { useContactPatch } from "@/routes/_protected.contacts/-components/contact-caches";
 import { getContactMetadata } from "@/routes/_protected.contacts/-components/contact-metadata";
-import { DetailSection } from "@/routes/_protected.contacts/-components/detail-section.pending";
+import {
+  DetailRows,
+  DetailSection,
+} from "@/routes/_protected.contacts/-components/detail-section.pending";
+import { InfoRow } from "@/routes/_protected.contacts/-components/info-row";
 import type {
   ContactCustomField,
   ContactData,
 } from "@/routes/_protected.contacts/-components/types";
+import { useCanEditContact } from "@/routes/_protected.contacts/-components/use-can-edit-contact";
 
 // A saved field's row and the row that adds one share their columns: label,
 // value, action.
@@ -34,10 +39,18 @@ export const ContactCustomFieldsEditor = ({
   const t = useTranslations();
   const { isPending, saveContactPatch, saveContactPatchAsync } =
     useContactPatch(contact);
+  const canEdit = useCanEditContact();
+  const [adding, setAdding] = useState(false);
   const [labelDraft, setLabelDraft] = useState("");
   const [valueDraft, setValueDraft] = useState("");
   const metadata = getContactMetadata(contact);
   const customFields = normalizeOptionalArray(metadata.customFields);
+
+  const closeAdding = () => {
+    setLabelDraft("");
+    setValueDraft("");
+    setAdding(false);
+  };
 
   const addCustomField = () => {
     const label = labelDraft.trim();
@@ -64,10 +77,10 @@ export const ContactCustomFieldsEditor = ({
       () => {
         setLabelDraft(label);
         setValueDraft(previousValueDraft);
+        setAdding(true);
       },
     );
-    setLabelDraft("");
-    setValueDraft("");
+    closeAdding();
   };
 
   const updateCustomField = async (
@@ -105,62 +118,87 @@ export const ContactCustomFieldsEditor = ({
     });
   };
 
+  if (!canEdit) {
+    return (
+      <DetailSection title={t("contacts.customFields.title")}>
+        <DetailRows>
+          {customFields.map(({ id, label, value }) => (
+            <InfoRow key={id} label={label} value={value} />
+          ))}
+        </DetailRows>
+      </DetailSection>
+    );
+  }
+
   return (
     <DetailSection
-      className="md:col-span-2"
+      action={
+        adding ? (
+          <Button onClick={closeAdding} size="sm" variant="ghost">
+            {t("common.cancel")}
+          </Button>
+        ) : (
+          <Button onClick={() => setAdding(true)} size="sm" variant="ghost">
+            <PlusIcon />
+            {t("contacts.customFields.addField")}
+          </Button>
+        )
+      }
+      surface="bare"
       title={t("contacts.customFields.title")}
     >
-      <div className="space-y-3">
-        {customFields.map((field) => {
-          const handleSave = async (patch: ContactCustomField) =>
-            await updateCustomField(field.id, patch);
-          return (
-            <CustomFieldRow
-              disabled={isPending}
-              field={field}
-              key={field.id}
-              onRemove={() => removeCustomField(field.id)}
-              onSave={handleSave}
-            />
-          );
-        })}
-        {customFields.length === 0 && (
-          <p className="text-muted-foreground text-sm">
-            {t("contacts.customFields.empty")}
-          </p>
-        )}
-        <Form
-          action={() => {
-            addCustomField();
-          }}
-        >
-          <div className={CUSTOM_FIELD_ROW_CLASS}>
-            <Input
-              aria-label={t("contacts.customFields.labelPlaceholder")}
-              disabled={isPending}
-              maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.label}
-              onChange={(event) => setLabelDraft(event.currentTarget.value)}
-              placeholder={t("contacts.customFields.labelPlaceholder")}
-              value={labelDraft}
-            />
-            <Input
-              aria-label={t("common.value")}
-              disabled={isPending}
-              maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.value}
-              onChange={(event) => setValueDraft(event.currentTarget.value)}
-              placeholder={t("common.value")}
-              value={valueDraft}
-            />
-            <AddCustomFieldSubmitButton
-              disabled={isPending || labelDraft.trim().length === 0}
-              disabledReason={
-                isPending ? t("common.saving") : t("common.enterName")
-              }
-              label={t("contacts.customFields.addField")}
-            />
-          </div>
-        </Form>
-      </div>
+      {(adding || customFields.length > 0) && (
+        <div className="space-y-3">
+          {customFields.map((field) => {
+            const handleSave = async (patch: ContactCustomField) =>
+              await updateCustomField(field.id, patch);
+            return (
+              <CustomFieldRow
+                disabled={isPending}
+                field={field}
+                key={field.id}
+                onRemove={() => removeCustomField(field.id)}
+                onSave={handleSave}
+              />
+            );
+          })}
+          {adding && (
+            <Form
+              action={() => {
+                addCustomField();
+              }}
+            >
+              <div className={CUSTOM_FIELD_ROW_CLASS}>
+                <Input
+                  aria-label={t("contacts.customFields.labelPlaceholder")}
+                  // The row opens on a press that asks for it.
+                  autoFocus
+                  disabled={isPending}
+                  maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.label}
+                  onChange={(event) => setLabelDraft(event.currentTarget.value)}
+                  placeholder={t("contacts.customFields.labelPlaceholder")}
+                  value={labelDraft}
+                />
+                <Input
+                  aria-label={t("common.value")}
+                  disabled={isPending}
+                  maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.value}
+                  onChange={(event) => setValueDraft(event.currentTarget.value)}
+                  placeholder={t("common.value")}
+                  value={valueDraft}
+                />
+                <AddCustomFieldSubmitButton
+                  disabled={isPending || labelDraft.trim().length === 0}
+                  disabledReason={
+                    isPending ? t("common.saving") : t("common.enterName")
+                  }
+                  label={t("contacts.customFields.addField")}
+                />
+              </div>
+            </Form>
+          )}
+        </div>
+      )}
     </DetailSection>
   );
 };
@@ -249,7 +287,7 @@ const CustomFieldRow = ({
         value={value}
       />
       <Button
-        aria-label={t("contacts.customFields.removeField")}
+        aria-label={t("common.removeNamed", { name: field.label })}
         disabled={disabled}
         disabledReason={t("common.saving")}
         onClick={onRemove}

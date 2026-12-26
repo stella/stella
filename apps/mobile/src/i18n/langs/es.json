@@ -316,6 +316,7 @@
       "edit": "Editar",
       "held": {
         "computer-away": "Esperando a tu ordenador: los mensajes en cola se envían en cuanto se conecte.",
+        "computer_away_expired": "No enviado: tu ordenador no se conectó en 3 días. Reanuda la cola para intentarlo de nuevo.",
         "member": "Cola en pausa.",
         "send-refused": "Cola en pausa: no se pudo enviar el primer mensaje. Edítalo o quítalo y luego reanuda.",
         "turn-failed": "Cola en pausa: la última respuesta falló. Reanúdala para enviar el siguiente mensaje.",
@@ -326,6 +327,7 @@
       "moveUp": "Mover arriba",
       "noLongerQueued": "Ese mensaje ya no está en la cola.",
       "notSent": "No se pudo enviar",
+      "notSentComputerAway": "No enviado: tu ordenador no se conectó en 3 días. Elige «Enviar ahora» para intentarlo de nuevo.",
       "notice": "En cola: se enviará cuando termine la respuesta actual",
       "pause": "Pausar la cola",
       "prompt": "Enviar cuando el agente termine",
@@ -392,7 +394,6 @@
       "coworkPlaceholder": "Escribe aquí tu mensaje",
       "description": "Elige qué puede hacer cada persona: ver el chat o colaborar en él y enviar mensajes en su propio nombre. Solo tú puedes cambiar su configuración o compartirlo con otros.",
       "everyoneInMatter": "Todas las personas de este asunto",
-      "formerMember": "Antiguo miembro",
       "leave": "Salir",
       "leaveDescription": "Dejarás de ver este chat salvo que vuelvan a compartirlo contigo.",
       "leaveFailed": "No se pudo salir del chat. Inténtalo de nuevo.",
@@ -593,7 +594,9 @@
     "uploadFailed": "Error al procesar el archivo"
   },
   "common": {
-    "previewTruncated": "El texto completo no está disponible en esta vista previa."
+    "formerMember": "Antiguo miembro",
+    "previewTruncated": "El texto completo no está disponible en esta vista previa.",
+    "save": "Guardar"
   },
   "devicePrivacy": {
     "appLock": "Bloquear con biometría o código",
@@ -1170,7 +1173,6 @@
     "pdfFailed": "No se pudo crear el PDF. Inténtelo de nuevo.",
     "removePage": "Quitar la página {number}",
     "rotatePage": "Girar la página {number}",
-    "save": "Guardar",
     "saveTitle": "Guardar en un asunto",
     "share": "Compartir",
     "shareFailed": "No se pudo compartir el PDF. Inténtelo de nuevo.",
@@ -1335,6 +1337,21 @@
     "assignFailed": "No se pudo asignar la tarea. Inténtelo de nuevo.",
     "assignedTo": "Asignada a",
     "cancel": "Cancelar",
+    "comments": {
+      "add": "Añadir comentario…",
+      "cannotBeUndone": "Esta acción no se puede deshacer.",
+      "comment": "Comentario",
+      "delete": "Eliminar comentario",
+      "deleteFailed": "El comentario no se ha eliminado. Inténtelo de nuevo.",
+      "deleteTitle": "¿Eliminar este comentario?",
+      "edit": "Editar comentario",
+      "edited": "Editado",
+      "loadFailed": "No se han cargado los comentarios.",
+      "noPerson": "Nadie con ese nombre",
+      "peopleFailed": "No se ha cargado la lista de personas.",
+      "saveFailed": "El comentario no se ha guardado. Su texto sigue aquí. Inténtelo de nuevo.",
+      "title": "Comentarios"
+    },
     "delete": "Eliminar tarea",
     "deleteMessage": "¿Está seguro de que desea eliminar «{name}»? Esta acción no se puede deshacer.",
     "deleteTitle": "¿Eliminar la tarea?",
@@ -1422,7 +1439,6 @@
     "matterTitle": "Asunto",
     "newTimer": "Nuevo temporizador",
     "retry": "Reintentar",
-    "save": "Guardar",
     "start": "Iniciar",
     "startFailed": "No se pudo iniciar el temporizador. Inténtelo de nuevo.",
     "startTimer": "Iniciar un temporizador",

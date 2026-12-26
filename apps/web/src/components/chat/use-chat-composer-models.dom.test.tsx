@@ -187,7 +187,10 @@ const renderComposer = (
       queryKey: ["composer-models-test", threadId, readId] as const,
       gcTime: 0,
       queryFn: async ({ queryKey, signal }): Promise<StoredChoice> => {
-        const read = await (storedReads.get(queryKey[2]) ??
+        // Any other chat the page shows meanwhile runs on stella.
+        const read = await ((threadId === threadRef.threadId
+          ? storedReads.get(queryKey[2])
+          : Promise.resolve(startsOn(IN_CLOUD))) ??
           Promise.resolve(AUTO_ON_STELLA));
         signal.throwIfAborted();
         return read;
@@ -486,11 +489,12 @@ test.each([
     const observers = () =>
       queryClient.getQueryCache().find({ queryKey, exact: true })?.observers
         .length ?? 0;
-    const leave = () => {
+    const leave = async () => {
       if (page === "is gone") {
         unmount();
       } else {
         rerender({ shownRef: otherRef });
+        await waitFor(() => expect(result.current.runTarget).toEqual(IN_CLOUD));
       }
       // Only the waiting send observes it now.
       expect(observers()).toBe(1);
@@ -499,12 +503,12 @@ test.each([
     const waiting = result.current.awaitRunTarget(async (target) => {
       asked.push(target);
       if (during === "question") {
-        leave();
+        await leave();
       }
       return true;
     });
     if (during === "read") {
-      leave();
+      await leave();
     }
     read.resolve(startsOn(CODEX));
 

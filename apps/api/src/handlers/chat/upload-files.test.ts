@@ -481,6 +481,7 @@ describe("chat attachment hydration", () => {
     const tx = {
       execute: async () => [],
       select: () => createSelectQueryMock([]),
+      selectDistinctOn: () => createSelectQueryMock([]),
       query: { chatThreads: { findFirst: async () => ({ organizationId }) } },
       delete: deleteMock,
       insert: insertMock,

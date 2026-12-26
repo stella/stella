@@ -190,7 +190,7 @@ test("shows the page to an enrolled account, with the switch in its header", asy
   ).toContain("Space");
 });
 
-test("the speech model's licence stays one focus away", async () => {
+test("the speech model's licence stays one press away", async () => {
   const { getByRole, findByText } = await renderSetting(ENABLED_SNAPSHOT);
 
   const title = getByRole("button", {
@@ -198,7 +198,7 @@ test("the speech model's licence stays one focus away", async () => {
   });
   await act(async () => {
     title.focus();
-    fireEvent.focus(title);
+    fireEvent.click(title);
   });
 
   expect(

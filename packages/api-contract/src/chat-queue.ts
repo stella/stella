@@ -1,3 +1,5 @@
+import { DAY_IN_MS } from "@stll/time";
+
 /**
  * Messages a member queued in a chat thread, kept by the server. A queued
  * message is not part of the conversation until it is sent: the server sends
@@ -13,6 +15,14 @@ export const CHAT_QUEUE_LIMIT = 20;
  * several people work in no one fills the queue for the others.
  */
 export const CHAT_QUEUE_PER_SENDER_LIMIT = 10;
+
+/**
+ * How long a queued message waits for its sender's computer before only the
+ * member's Resume or Send now lets it go; the messages behind it go on
+ * without it. Only time spent waiting for the
+ * computer counts, not time behind a turn or a pause.
+ */
+export const CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS = 3 * DAY_IN_MS;
 
 /**
  * Why a thread's queue waits although its turn has ended. Each is shown with
@@ -36,11 +46,11 @@ export const CHAT_QUEUE_HOLD_REASON = {
   turnInterrupted: "turn-interrupted",
   /** The member paused the queue. */
   member: "member",
-  /** Sending the first message was refused; `refusalCode` says why. */
+  /** Sending the next message was refused; `refusalCode` says why. */
   sendRefused: "send-refused",
   /** The member's usage limit stops the next turn. */
   usageLimit: "usage-limit",
-  /** The first message runs on a computer of the member that is not connected. */
+  /** The next message runs on a computer of the member that is not connected. */
   computerAway: "computer-away",
 } as const satisfies Record<string, ChatQueueHoldReason>;
 
@@ -110,6 +120,8 @@ export const CHAT_QUEUE_SEND_REFUSAL = {
   memberUnavailable: "member_unavailable",
   /** The send was refused without a code of its own. */
   refused: "send_refused",
+  /** The member's computer did not connect within `CHAT_QUEUE_COMPUTER_AWAY_HOLD_MS`. */
+  computerAwayExpired: "computer_away_expired",
 } as const;
 
 /** Text of a queued message shown in the queue, at most this long. */
