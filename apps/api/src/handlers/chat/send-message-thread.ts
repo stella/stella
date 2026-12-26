@@ -179,17 +179,21 @@ export const readThreadValidationState = async ({
           values: thread.messages,
           caseLawDb,
         });
-        const activeTurn = await tx.query.chatTurns.findFirst({
-          where: {
-            threadId: { eq: threadId },
-            status: { in: [...ACTIVE_CHAT_TURN_STATUSES] },
-            OR: [
-              { userMessageId: { eq: messageId } },
-              { assistantMessageId: { eq: messageId } },
-            ],
-          },
-          columns: { placedApprovals: true },
-        });
+        // A turn's row commits with its message, so a new message has none.
+        const activeTurn =
+          thread.messages.length === 0
+            ? undefined
+            : await tx.query.chatTurns.findFirst({
+                where: {
+                  threadId: { eq: threadId },
+                  status: { in: [...ACTIVE_CHAT_TURN_STATUSES] },
+                  OR: [
+                    { userMessageId: { eq: messageId } },
+                    { assistantMessageId: { eq: messageId } },
+                  ],
+                },
+                columns: { placedApprovals: true },
+              });
         return {
           activeTurn:
             activeTurn === undefined

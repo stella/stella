@@ -3,7 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract";
-import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
+import {
+  ASK_USER_TOOL_NAME,
+  CHAT_TOOL_EXECUTOR_METADATA_KEY,
+} from "@stll/api-contract/chat";
 import { chatCloudRunTarget } from "@stll/api-contract/chat-run-target";
 import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
 import { createTestClock } from "@stll/test-kit";
@@ -278,6 +281,9 @@ describe.skipIf(!runPostgresTests)(
                           {
                             arguments: "{}",
                             id: ASK_CALL_ID,
+                            metadata: {
+                              [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client",
+                            },
                             name: ASK_USER_TOOL_NAME,
                             state: "input-complete",
                             type: "tool-call",
