@@ -2,13 +2,11 @@
 //
 // Shared transport limits live beside the shapes they constrain.
 
+import type { McpCliAnnotation } from "./generated/mcp-cli-annotation.js";
 import type { McpCliToolScope } from "./generated/mcp-contract.js";
 
 /** A JSON Schema fragment, as emitted by the MCP tool registry's prop builders. */
 export type JsonSchema = Record<string, unknown>;
-
-/** Maximum finite transport deadline an API capability may project into the CLI. */
-export const MAX_REQUEST_TIMEOUT_MS = 600_000;
 
 /** The MCP scope strings a tool annotation can require (client-side precheck only). */
 export type ToolScope = McpCliToolScope;
@@ -29,65 +27,8 @@ export type RegistryToolListing = {
   };
 };
 
-/** One required-enum subcommand produced by a discriminator split (spec S2). */
-export type DiscriminatorSubcommand = {
-  command: string;
-  destructive?: boolean;
-  include?: readonly string[];
-  required?: readonly string[];
-};
-
-/** Baked-in per-tool annotation (spec S1), keyed by tool name and merged with the listing. */
-export type ToolAnnotation = {
-  feature?: string;
-  featureId?: string;
-  command: readonly string[];
-  additionalScopes?: readonly ToolScope[];
-  downloadable?: true;
-  /** API-owned finite transport deadline for this generated tool. */
-  requestTimeoutMs?: number;
-  excluded?: true;
-  scope?: ToolScope;
-  itemsKey?: string;
-  columns?: readonly string[];
-  /** See the API-side annotation: where the windowed text lives in the payload. */
-  windowedText?: { textPath: string };
-  paginationless?: true;
-  /** See the API-side annotation: a per-entry cursor cannot be followed. */
-  perEntryCursor?: true;
-  inputOnly?: readonly string[];
-  discriminator?: {
-    prop: string;
-    subcommands: Record<string, DiscriminatorSubcommand>;
-  };
-  flagRename?: Record<string, string>;
-  /** See the API-side annotation: the base64 prop `--file <path>` fills. */
-  localFileBase64Prop?: string;
-  /**
-   * The tool is not destructive itself but gates SOME calls behind its
-   * `confirm` arg (per-target destructiveness, e.g. the capability executors). The
-   * leaf accepts `--yes` (injects `confirm: true` upfront) and, on a
-   * `confirmation_required` envelope at a TTY, prompts and retries once.
-   */
-  confirmPassthrough?: true;
-  /** See the API-side annotation: summary lines plus tables for a record that holds tables. */
-  composite?: CompositeView;
-};
-
-/** One table of a composite result; see the API-side `McpCliCompositeSection`. */
-type CompositeSection = {
-  title: string;
-  /** Dot path to an array of records; a `[]` segment spreads an array. */
-  rows: string;
-  /** Dot paths read from each row; `^.` reads the record it was gathered from. */
-  columns: readonly string[];
-};
-
-/** A record rendered as summary lines and tables; see the API-side `McpCliCompositeView`. */
-export type CompositeView = {
-  summary: readonly string[];
-  sections: readonly [CompositeSection, ...CompositeSection[]];
-};
+export type ToolAnnotation = McpCliAnnotation<ToolScope>;
+export type CompositeView = NonNullable<ToolAnnotation["composite"]>;
 
 /** One generated CLI flag, derived from an `inputSchema` prop (spec S3). */
 export type FlagSpec = {

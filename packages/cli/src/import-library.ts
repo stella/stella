@@ -4,6 +4,10 @@ import * as v from "valibot";
 
 import type { CliActionAdmissionRefusal } from "./action-admission-refusal.js";
 import {
+  libraryImportPlanSchema,
+  metadataSource,
+} from "./generated/library-import-plan.js";
+import {
   LIBRARY_IMPORT_MAX_FILES,
   LIBRARY_MARKDOWN_MAX_MEGABYTES,
   LIBRARY_PARSE_STATUSES,
@@ -30,8 +34,6 @@ export const CLI_LIBRARY_IMPORT_MODES = [
 export type CliLibraryImportMode = (typeof CLI_LIBRARY_IMPORT_MODES)[number];
 
 export type CliLibraryWorkKind = (typeof LIBRARY_WORK_KINDS)[number];
-
-type LibraryParseStatus = (typeof LIBRARY_PARSE_STATUSES)[number];
 
 const EXTENSION_TO_MIME: ReadonlyMap<string, string> = new Map(
   Object.entries(LIBRARY_SOURCE_MIME_BY_EXTENSION),
@@ -85,96 +87,23 @@ export type ImportLibraryInput = {
   readonly dryRun?: boolean | undefined;
 };
 
-type InspectWarning = {
-  readonly kind: string;
-  readonly message: string;
-};
+// Preserve the immutable view of parsed JSON exposed by the CLI.
+type ImmutableResponse<T> = T extends string
+  ? T
+  : T extends object
+    ? { readonly [K in keyof T]: ImmutableResponse<T[K]> }
+    : T;
+type InspectLibraryResponse = ImmutableResponse<
+  v.InferOutput<typeof inspectLibraryResponseSchema>
+>;
+type InspectGroupProposal = InspectLibraryResponse["plan"]["groups"][number];
+type InspectPlannedPart = InspectGroupProposal["parts"][number];
 
-type InspectPlannedPart = {
-  readonly fileIndex: number;
-  readonly logicalPartId: string;
-  readonly ordinal: number;
-  readonly filename: string;
-  readonly partLabel: string;
-  readonly volumeLabel: string | null;
-  readonly sequenceNumber: number | null;
-  readonly warnings: readonly InspectWarning[];
-};
-
-type InspectGroupProposal = {
-  readonly groupId: string;
-  readonly suggestedTitle: string;
-  readonly titleSource: string;
-  readonly authors: readonly string[];
-  readonly editionLabel: string | null;
-  readonly publicationYear: number | null;
-  readonly editorialCutoffDate: string | null;
-  readonly publisher: string | null;
-  readonly isbn: string | null;
-  readonly language: string | null;
-  readonly jurisdiction: string | null;
-  readonly primaryActEli: string | null;
-  readonly parts: readonly InspectPlannedPart[];
-  readonly warnings: readonly InspectWarning[];
-};
-
-type StatedLinkCounts = {
-  readonly stated: number;
-  readonly found: number;
-  readonly notChecked: number;
-  readonly notFound: number;
-};
-
-/** What was stored of the links to the law the files state. */
-type StoredStatedLinks =
-  | ({ readonly type: "stored" } & StatedLinkCounts)
-  | {
-      readonly type: "not_stored";
-    };
-
-/** What becomes of the links to the law a Markdown book states. */
-type StatedLinkReport =
-  | (StatedLinkCounts & {
-      readonly type: "checked";
-      readonly unconfirmed: readonly {
-        readonly line: number;
-        readonly text: string;
-        readonly address: string | null;
-        readonly reason: string;
-      }[];
-      readonly truncated: boolean;
-    })
-  | { readonly type: "unreadable"; readonly message: string }
-  | { readonly type: "unavailable" };
-
-type InspectLibraryResponse = {
-  readonly files: readonly {
-    readonly filename: string;
-    readonly frontMatterProblems: readonly {
-      readonly field: string;
-      readonly line: number;
-    }[];
-    readonly statedLinks: StatedLinkReport | null;
-  }[];
-  readonly plan: {
-    readonly recommendedMode:
-      "one_book" | "separate_books" | "attach_existing_edition";
-    readonly totalFiles: number;
-    readonly groups: readonly InspectGroupProposal[];
-  };
-};
-
-type CommitLibraryImportResult = {
-  readonly workId: string;
-  readonly editionId: string;
-  readonly revisionId: string;
-  readonly partCount: number;
-  readonly parseStatus: LibraryParseStatus;
-  readonly parseError: string | null;
-  readonly sectionCount: number;
+type CommitLibraryImportResult = ImmutableResponse<
+  v.InferOutput<typeof commitLibraryImportResponseSchema>
+> & {
   readonly mode: CliLibraryImportMode;
   readonly title?: string | undefined;
-  readonly statedLinks: StoredStatedLinks;
   readonly collectionIds?: readonly string[];
   readonly collectionError?: string | undefined;
 };
@@ -231,36 +160,30 @@ export const createImportLibraryDependencies = ({
   readLocalFile: readBoundedLocalFile,
 });
 
+// Older previews omit suggestedTarget. Dry-run has always exposed only the
+// warning kind and message, including kinds introduced by newer servers.
+const previewGroup = libraryImportPlanSchema.entries.groups.item;
+const previewPart = previewGroup.entries.parts.item;
+const warnings = previewGroup.entries.warnings.item.options;
 const inspectWarningSchema = v.object({
-  kind: v.string(),
-  message: v.string(),
+  kind: v.union([
+    v.picklist(warnings.map((variant) => variant.entries.kind.literal)),
+    v.pipe(v.string(), v.brand("UnrecognizedWarningKind")),
+  ]),
+  message: warnings[0].entries.message,
 });
-
-const inspectPlannedPartSchema = v.object({
-  fileIndex: v.number(),
-  logicalPartId: v.string(),
-  ordinal: v.number(),
-  filename: v.string(),
-  partLabel: v.string(),
-  volumeLabel: v.nullable(v.string()),
-  sequenceNumber: v.nullable(v.number()),
-  warnings: v.array(inspectWarningSchema),
-});
-
 const inspectGroupProposalSchema = v.object({
-  groupId: v.string(),
-  suggestedTitle: v.string(),
-  titleSource: v.string(),
-  authors: v.array(v.string()),
-  editionLabel: v.nullable(v.string()),
-  publicationYear: v.nullable(v.number()),
-  editorialCutoffDate: v.nullable(v.string()),
-  publisher: v.nullable(v.string()),
-  isbn: v.nullable(v.string()),
-  language: v.nullable(v.string()),
-  jurisdiction: v.nullable(v.string()),
-  primaryActEli: v.nullable(v.string()),
-  parts: v.array(inspectPlannedPartSchema),
+  ...v.omit(previewGroup, ["suggestedTarget"]).entries,
+  titleSource: v.union([
+    metadataSource,
+    v.pipe(v.string(), v.brand("UnrecognizedMetadataSource")),
+  ]),
+  parts: v.array(
+    v.object({
+      ...previewPart.entries,
+      warnings: v.array(inspectWarningSchema),
+    }),
+  ),
   warnings: v.array(inspectWarningSchema),
 });
 
@@ -305,12 +228,7 @@ const inspectLibraryResponseSchema = v.object({
     }),
   ),
   plan: v.object({
-    recommendedMode: v.picklist([
-      "one_book",
-      "separate_books",
-      "attach_existing_edition",
-    ]),
-    totalFiles: v.number(),
+    ...libraryImportPlanSchema.entries,
     groups: v.array(inspectGroupProposalSchema),
   }),
 });

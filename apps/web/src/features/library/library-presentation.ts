@@ -6,6 +6,7 @@ import type {
   LibraryEditionReading,
   LibraryWorkKind,
 } from "@stll/api-contract/library";
+import type { LibraryMetadataSource } from "@stll/api-contract/library-import-plan";
 
 import type { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -155,16 +156,7 @@ export const METADATA_SOURCE_LABELS = {
   front_matter: "internalLibrary.metadataFromFileHeader",
   pdf_info: "internalLibrary.metadataFromPdfProperties",
   title_page: "internalLibrary.metadataFromTitlePage",
-} as const satisfies Record<string, TranslationKey>;
-
-/** The import's answer is assigned to it, so a source without words fails. */
-export type LibraryMetadataSource = keyof typeof METADATA_SOURCE_LABELS;
-
-/** What the import found odd about the files; the API's own text is English. */
-export type LibraryImportWarning =
-  | { kind: "duplicate_file"; existingWorkTitle: string }
-  | { kind: "duplicate_number"; number: number }
-  | { kind: "missing_number"; number: number };
+} as const satisfies Record<LibraryMetadataSource, TranslationKey>;
 
 export const formatByteSize = (bytes: number): string => {
   if (bytes < 1024) {
