@@ -1464,7 +1464,7 @@ fn capture_live_mic(
   let recording_paused = &flags.paused;
   let abort = &flags.abort;
   let rate = recorder.rate.max(1);
-  let channels = recorder.channels.max(1);
+  let mut mixer = crate::dictation_audio::ChannelMixer::new(recorder.channels, rate);
   let mut segmenter = crate::dictation_pauses::Segmenter::new(rate);
   let mut total_frames: u64 = 0;
   let mut index: usize = 0;
@@ -1524,7 +1524,7 @@ fn capture_live_mic(
     if raw.is_empty() {
       continue;
     }
-    let mono = crate::dictation_audio::to_mono(&raw, channels);
+    let mono = mixer.mix(&raw);
     if let Some(writer) = wav_writer.as_mut() {
       writer.write_mono(&mono, rate);
     }
@@ -1563,7 +1563,7 @@ fn capture_live_mic(
     return;
   }
   if !tail_raw.is_empty() && !recording_paused.load(Ordering::SeqCst) {
-    let mono = crate::dictation_audio::to_mono(&tail_raw, channels);
+    let mono = mixer.mix(&tail_raw);
     if let Some(writer) = wav_writer.as_mut() {
       writer.write_mono(&mono, rate);
     }
