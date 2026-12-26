@@ -1403,19 +1403,19 @@ describe("a muted task", () => {
     expect(
       await file([
         assigned(silenced, ids.userA1),
+        // In one batch with news that stays silent.
+        mentioned(silenced, ids.userA1),
         assigned(silenced, ids.userAdmin),
         assigned(other, ids.userA1),
       ]),
     ).toEqual({
       told: new Set([ids.userA1, ids.userAdmin]),
       stored: new Set([
+        `${ids.userA1} mention ${silenced}`,
         `${ids.userAdmin} task_assigned ${silenced}`,
         `${ids.userA1} task_assigned ${other}`,
       ]),
     });
-    expect((await file([mentioned(silenced, ids.userA1)])).stored).toContain(
-      `${ids.userA1} mention ${silenced}`,
-    );
   });
 
   test("silenced alone, it wakes no device and no inbox", async () => {
