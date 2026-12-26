@@ -25,7 +25,6 @@
       "empty": "Nada aguarda aprovação neste caso.",
       "emptyWeek": "Nada aguarda aprovação nesta semana. O tempo enviado aparece aqui.",
       "everyone": "Todos",
-      "failed": "A alteração não foi salva. Tente novamente.",
       "myTime": "Meu tempo",
       "pending": "{count, plural, one {# lançamento para aprovar} other {# lançamentos para aprovar} many {# lançamentos para aprovar}}",
       "refusals": {

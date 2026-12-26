@@ -46,7 +46,7 @@ export const useSetTaskMuteState = () => {
         fingerprintKey: "useSetTaskMuteState:failure",
         scope: { type: "handler", handlerId: "useSetTaskMuteState:failure" },
       });
-      notifyUserError(error, t("notifications.mute.failed"));
+      notifyUserError(error, t("common.changeNotSaved"));
     },
     // Also after a failure: the answer may be lost and the change kept.
     onSettled: async () => {

@@ -13,6 +13,7 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { ownTaskMute } from "@/api/lib/notifications/notification-mutes";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -77,9 +78,8 @@ const updateTaskMuteState = createSafeHandler(
     accountAccess: ACCOUNT_ACCESS.sandbox,
     access: "write",
     aggregateMutation: {
-      type: "independent",
-      reason:
-        "Adds or removes the caller's own mute of one task; the unique key makes a repeat change nothing, and no other row depends on it.",
+      type: "aggregate",
+      aggregates: ["workspace", "entity"],
     },
     realtime: noResourceSetUpdates(
       "Per-reader state: the reader's own devices read their notifications again on the user event this handler sends.",
@@ -108,6 +108,20 @@ const updateTaskMuteState = createSafeHandler(
     const organizationId = session.activeOrganizationId;
     const changed = yield* Result.await(
       resultTx(safeDb, async (tx) => {
+        // Holds the task while its mute is written, so that one deleted
+        // meanwhile is not found. The matter first, as a deletion locks them.
+        await withAggregateLock({
+          aggregate: "workspace",
+          id: { id: workspaceId, organizationId },
+          mode: "key share",
+          tx,
+        });
+        await withAggregateLock({
+          aggregate: "entity",
+          id: { id: taskId, workspaceId },
+          mode: "key share",
+          tx,
+        });
         const tasks = await tx
           .select({ id: entities.id })
           .from(entities)

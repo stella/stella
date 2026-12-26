@@ -96,7 +96,6 @@
     "loadOlder": "Wczytaj starsze",
     "markAllRead": "Oznacz wszystkie jako przeczytane",
     "mute": {
-      "failed": "Zmiana nie została zapisana. Spróbuj ponownie.",
       "mute": "Wycisz to zadanie. Wzmianki nadal będą zgłaszane.",
       "muted": "Wyciszone",
       "unmute": "Wyciszone. Wyłącz wyciszenie tego zadania"

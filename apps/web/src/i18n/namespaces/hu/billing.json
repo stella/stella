@@ -25,7 +25,6 @@
       "empty": "Ebben az ügyben semmi nem vár jóváhagyásra.",
       "emptyWeek": "Ezen a héten semmi sem vár jóváhagyásra. A beküldött idő itt jelenik meg.",
       "everyone": "Mindenki",
-      "failed": "A módosítás nem lett mentve. Próbálja újra.",
       "myTime": "Saját idő",
       "pending": "{count, plural, one {# jóváhagyandó bejegyzés} other {# jóváhagyandó bejegyzés}}",
       "refusals": {

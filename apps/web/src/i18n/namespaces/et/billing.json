@@ -25,7 +25,6 @@
       "empty": "Selles toimikus ei oota midagi kinnitamist.",
       "emptyWeek": "Sel nädalal ei oota midagi kinnitamist. Esitatud aeg ilmub siia.",
       "everyone": "Kõik",
-      "failed": "Muudatust ei salvestatud. Proovige uuesti.",
       "myTime": "Minu aeg",
       "pending": "{count, plural, one {# kanne kinnitamiseks} other {# kannet kinnitamiseks}}",
       "refusals": {

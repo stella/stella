@@ -25,7 +25,6 @@
       "empty": "In dieser Akte wartet nichts auf Freigabe.",
       "emptyWeek": "Diese Woche wartet nichts auf Freigabe. Eingereichte Zeit erscheint hier.",
       "everyone": "Alle",
-      "failed": "Die Änderung wurde nicht gespeichert. Versuchen Sie es erneut.",
       "myTime": "Meine Zeit",
       "pending": "{count, plural, one {# Eintrag zur Freigabe} other {# Einträge zur Freigabe}}",
       "refusals": {

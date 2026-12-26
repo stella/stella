@@ -96,7 +96,6 @@
     "loadOlder": "Charger les plus anciennes",
     "markAllRead": "Tout marquer comme lu",
     "mute": {
-      "failed": "La modification n'a pas été enregistrée. Réessayez.",
       "mute": "Désactiver les notifications de cette tâche. Les mentions vous seront toujours signalées.",
       "muted": "En sourdine",
       "unmute": "En sourdine. Réactiver les notifications de cette tâche"

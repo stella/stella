@@ -988,7 +988,7 @@ describe("expense approval", () => {
     );
 
     const alert = await testing.screen.findByRole("alert");
-    expect(alert.textContent).toBe(messages.billing.approval.failed);
+    expect(alert.textContent).toBe(messages.common.changeNotSaved);
     expect(
       rowOf("Timekeeper One: Expense expense-billed").contains(alert),
     ).toBe(true);
@@ -1026,7 +1026,7 @@ describe("expense approval", () => {
 
     await releaseHeld(0);
     const alert = await testing.screen.findByRole("alert");
-    expect(alert.textContent).toBe(messages.billing.approval.failed);
+    expect(alert.textContent).toBe(messages.common.changeNotSaved);
     await releaseHeld(1);
     await testing.waitFor(() =>
       expect(

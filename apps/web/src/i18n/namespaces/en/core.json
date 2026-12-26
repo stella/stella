@@ -78,6 +78,7 @@
     "category": "Category",
     "categoryName": "Category name",
     "changeColor": "Change color",
+    "changeNotSaved": "The change was not saved. Try again.",
     "changedTo": "changed to",
     "chooseAction": "Choose an action to confirm.",
     "chooseFile": "Choose file",

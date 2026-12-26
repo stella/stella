@@ -96,7 +96,6 @@
     "loadOlder": "Ältere laden",
     "markAllRead": "Alle als gelesen markieren",
     "mute": {
-      "failed": "Die Änderung wurde nicht gespeichert. Versuchen Sie es erneut.",
       "mute": "Diese Aufgabe stummschalten. Erwähnungen werden Ihnen weiterhin gemeldet.",
       "muted": "Stumm",
       "unmute": "Stumm. Stummschaltung dieser Aufgabe aufheben"

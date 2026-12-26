@@ -78,6 +78,7 @@
     "category": "Categoría",
     "categoryName": "Nombre de categoría",
     "changeColor": "Cambiar color",
+    "changeNotSaved": "No se pudo guardar el cambio. Inténtelo de nuevo.",
     "changedTo": "cambiado a",
     "chooseAction": "Seleccione la acción que desea confirmar.",
     "chooseFile": "Elegir archivo",

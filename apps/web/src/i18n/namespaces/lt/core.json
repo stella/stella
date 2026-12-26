@@ -78,6 +78,7 @@
     "category": "Kategorija",
     "categoryName": "Kategorijos pavadinimas",
     "changeColor": "Pakeisti spalvą",
+    "changeNotSaved": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
     "changedTo": "pakeista į",
     "chooseAction": "Pasirinkite veiksmą, kurį norite patvirtinti.",
     "chooseFile": "Pasirinkti failą",

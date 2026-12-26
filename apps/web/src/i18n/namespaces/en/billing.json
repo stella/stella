@@ -25,7 +25,6 @@
       "empty": "Nothing on this matter is waiting for approval.",
       "emptyWeek": "Nothing is waiting for approval this week. Submitted time shows up here.",
       "everyone": "Everyone",
-      "failed": "The change was not saved. Try again.",
       "myTime": "My time",
       "pending": "{count, plural, one {# entry to approve} other {# entries to approve}}",
       "refusals": {

@@ -78,6 +78,7 @@
     "category": "Kategooria",
     "categoryName": "Kategooria nimi",
     "changeColor": "Muuda värvi",
+    "changeNotSaved": "Muudatust ei salvestatud. Proovige uuesti.",
     "changedTo": "muudetud väärtuseks",
     "chooseAction": "Valige kinnitatav toiming.",
     "chooseFile": "Vali fail",

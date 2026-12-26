@@ -25,7 +25,6 @@
       "empty": "V spise nič nečaká na schválenie.",
       "emptyWeek": "Tento týždeň nečaká nič na schválenie. Odoslaný čas sa zobrazí tu.",
       "everyone": "Všetci",
-      "failed": "Zmenu sa nepodarilo uložiť. Skúste to znova.",
       "myTime": "Môj čas",
       "pending": "{count, plural, one {# záznam na schválenie} few {# záznamy na schválenie} many {# záznamu na schválenie} other {# záznamov na schválenie}}",
       "refusals": {

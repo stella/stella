@@ -96,7 +96,6 @@
     "loadOlder": "Régebbiek betöltése",
     "markAllRead": "Összes megjelölése olvasottként",
     "mute": {
-      "failed": "A módosítás nem lett mentve. Próbálja újra.",
       "mute": "Feladat némítása. Az említésekről továbbra is értesítést kap.",
       "muted": "Némítva",
       "unmute": "Némítva. Feladat némításának feloldása"

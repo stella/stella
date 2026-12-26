@@ -96,7 +96,6 @@
     "loadOlder": "Cargar anteriores",
     "markAllRead": "Marcar todo como leído",
     "mute": {
-      "failed": "El cambio no se guardó. Inténtelo de nuevo.",
       "mute": "Silenciar esta tarea. Se le seguirá avisando de las menciones.",
       "muted": "Silenciada",
       "unmute": "Silenciada. Reactivar las notificaciones de esta tarea"

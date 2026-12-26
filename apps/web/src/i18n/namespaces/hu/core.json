@@ -78,6 +78,7 @@
     "category": "Kategória",
     "categoryName": "Kategória neve",
     "changeColor": "Szín módosítása",
+    "changeNotSaved": "A módosítás nem lett mentve. Próbálja újra.",
     "changedTo": "erre módosítva:",
     "chooseAction": "Válassza ki a megerősítendő műveletet.",
     "chooseFile": "Fájl kiválasztása",

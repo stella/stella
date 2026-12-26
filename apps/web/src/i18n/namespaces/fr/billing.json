@@ -25,7 +25,6 @@
       "empty": "Rien n’attend d’approbation dans ce dossier.",
       "emptyWeek": "Rien n’attend d’approbation cette semaine. Le temps soumis apparaît ici.",
       "everyone": "Tout le monde",
-      "failed": "La modification n’a pas été enregistrée. Réessayez.",
       "myTime": "Mon temps",
       "pending": "{count, plural, one {# entrée à approuver} other {# entrées à approuver} many {# entrées à approuver}}",
       "refusals": {

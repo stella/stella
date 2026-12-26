@@ -25,7 +25,6 @@
       "empty": "Šioje byloje nieko nelaukia patvirtinimo.",
       "emptyWeek": "Šią savaitę nieko nelaukia patvirtinimo. Pateiktas laikas rodomas čia.",
       "everyone": "Visi",
-      "failed": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
       "myTime": "Mano laikas",
       "pending": "{count, plural, one {# įrašas laukia patvirtinimo} few {# įrašai laukia patvirtinimo} many {# įrašo laukia patvirtinimo} other {# įrašų laukia patvirtinimo}}",
       "refusals": {

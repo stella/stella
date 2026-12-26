@@ -96,7 +96,6 @@
     "loadOlder": "Laadi vanemad",
     "markAllRead": "Märgi kõik loetuks",
     "mute": {
-      "failed": "Muudatust ei salvestatud. Proovige uuesti.",
       "mute": "Vaigista see ülesanne. Mainimistest teavitatakse teid ikka.",
       "muted": "Vaigistatud",
       "unmute": "Vaigistatud. Tühista selle ülesande vaigistus"

@@ -78,6 +78,7 @@
     "category": "Kategorija",
     "categoryName": "Kategorijas nosaukums",
     "changeColor": "Mainīt krāsu",
+    "changeNotSaved": "Izmaiņas netika saglabātas. Mēģiniet vēlreiz.",
     "changedTo": "mainīts uz",
     "chooseAction": "Atlasiet apstiprināmo darbību.",
     "chooseFile": "Izvēlēties failu",

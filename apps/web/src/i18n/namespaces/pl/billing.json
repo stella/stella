@@ -25,7 +25,6 @@
       "empty": "W tej sprawie nic nie czeka na zatwierdzenie.",
       "emptyWeek": "W tym tygodniu nic nie czeka na zatwierdzenie. Przesłany czas pojawi się tutaj.",
       "everyone": "Wszyscy",
-      "failed": "Nie udało się zapisać zmiany. Spróbuj ponownie.",
       "myTime": "Mój czas",
       "pending": "{count, plural, one {# wpis do zatwierdzenia} few {# wpisy do zatwierdzenia} many {# wpisów do zatwierdzenia} other {# wpisu do zatwierdzenia}}",
       "refusals": {
