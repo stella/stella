@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 
 import {
-  countRequests,
+  countServedRequests,
   countStackUse,
   isServing,
   stackUseRoot,
@@ -24,7 +24,7 @@ const onUse = countStackUse({
 Bun.serve = new Proxy(Bun.serve, {
   apply: (serve, receiver, [options]: unknown[]): unknown => {
     const server: unknown = Reflect.apply(serve, receiver, [
-      countRequests(options, onUse),
+      countServedRequests(options, onUse),
     ]);
     servers.push(server);
     return server;

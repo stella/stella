@@ -261,7 +261,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   !(value instanceof Response);
 
 /** `Bun.serve` options whose handlers call `onUse` for all but the probes. */
-export const countRequests = (
+export const countServedRequests = (
   options: unknown,
   onUse: () => void,
 ): Record<string, unknown> => {

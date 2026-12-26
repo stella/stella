@@ -13,7 +13,7 @@ import path from "node:path";
 import { devStatePath } from "./dev-runtime";
 import {
   addUnusedTime,
-  countRequests,
+  countServedRequests,
   countStackUse,
   isKeptRunning,
   isStackUnused,
@@ -174,7 +174,7 @@ describe("recorded use", () => {
 test("counts every request but the probes, on routes and on fetch", async () => {
   let uses = 0;
   const server = Bun.serve({
-    ...countRequests(
+    ...countServedRequests(
       {
         routes: {
           "/health": { GET: () => new Response("ok") },
