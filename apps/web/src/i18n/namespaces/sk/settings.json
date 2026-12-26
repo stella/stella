@@ -80,14 +80,15 @@
     "emptyUnread": "Žiadne neprečítané oznámenia",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi>: nový komentár k úlohe",
       "flowRunAwaitingApproval": "Pracovný postup <bdi>{flowName}</bdi> čaká na vaše schválenie",
       "flowRunCompleted": "Pracovný postup <bdi>{flowName}</bdi> bol dokončený",
       "flowRunFailed": "Pracovný postup <bdi>{flowName}</bdi> zlyhal",
       "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
-      "mention": "<bdi>{actorName}</bdi> vás spomenul v komentári",
+      "mention": "<bdi>{actorName}</bdi>: zmienka o vás v komentári",
       "reportExportFailed": "Export správy zlyhal",
       "reportExportSucceeded": "Vaša správa je pripravená",
-      "taskAssigned": "<bdi>{actorName}</bdi> vám priradil úlohu"
+      "taskAssigned": "<bdi>{actorName}</bdi>: nová úloha pre vás"
     },
     "loadOlder": "Načítať staršie",
     "markAllRead": "Označiť všetko ako prečítané",
@@ -100,6 +101,10 @@
         "announcement": {
           "description": "Keď vaša organizácia zverejní oznámenie.",
           "title": "Oznámenia organizácie"
+        },
+        "comment": {
+          "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",
+          "title": "Komentáre k úlohám"
         },
         "flowRunAwaitingApproval": {
           "description": "Keď workflow čaká na vaše schválenie.",

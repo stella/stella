@@ -80,6 +80,7 @@
     "emptyUnread": "Nessuna notifica non letta",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> ha commentato un’attività",
       "flowRunAwaitingApproval": "Il flusso di lavoro <bdi>{flowName}</bdi> attende la tua approvazione",
       "flowRunCompleted": "Il flusso di lavoro <bdi>{flowName}</bdi> è terminato",
       "flowRunFailed": "Il flusso di lavoro <bdi>{flowName}</bdi> non è riuscito",
@@ -100,6 +101,10 @@
         "announcement": {
           "description": "Quando la tua organizzazione pubblica un annuncio.",
           "title": "Annunci"
+        },
+        "comment": {
+          "description": "Quando qualcuno commenta una tua attività o una che hai commentato.",
+          "title": "Commenti alle attività"
         },
         "flowRunAwaitingApproval": {
           "description": "Quando un workflow attende la tua approvazione.",

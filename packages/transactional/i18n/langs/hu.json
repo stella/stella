@@ -50,6 +50,7 @@
     "announcement": "Közlemény",
     "assignedBy": "Kiosztotta",
     "chat": "Csevegés",
+    "commentBy": "Megjegyzés szerzője",
     "item": "Elem",
     "matter": "Ügy",
     "mentionedBy": "Megemlítette",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "A szervezete közleményt tett közzé",
+    "comment": "Új megjegyzés érkezett egy feladathoz",
     "flowRunAwaitingApproval": "Egy munkafolyamat a jóváhagyására vár",
     "flowRunCompleted": "Egy munkafolyamat befejeződött",
     "flowRunFailed": "Egy munkafolyamat sikertelen",

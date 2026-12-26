@@ -678,6 +678,7 @@
       "selectCurrencyForRate": "Seleziona una valuta per impostare una tariffa oraria.",
       "title": "Dati di fatturazione"
     },
+    "changedMeanwhile": "Il dato è cambiato durante la modifica, quindi la tua versione non è stata salvata. Controlla cosa mostra ora la pagina e riprova.",
     "columns": {
       "phone": "Telefono"
     },

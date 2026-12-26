@@ -50,6 +50,7 @@
     "announcement": "Annuncio",
     "assignedBy": "Assegnata da",
     "chat": "Chat",
+    "commentBy": "Commento di",
     "item": "Elemento",
     "matter": "Pratica",
     "mentionedBy": "Menzionato da",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "La tua organizzazione ha pubblicato un annuncio",
+    "comment": "C’è un nuovo commento su un’attività",
     "flowRunAwaitingApproval": "Un flusso di lavoro è in attesa della tua approvazione",
     "flowRunCompleted": "Un flusso di lavoro è terminato",
     "flowRunFailed": "Un flusso di lavoro non è riuscito",

@@ -20,6 +20,7 @@ import {
 } from "@/api/db/schema";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
+import { maskRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
 import {
   type DesktopRunnerDb,
   persistRunMessage,
@@ -43,7 +44,12 @@ const DAY_MS = 86_400_000;
 
 /** How the fake computer answers the completions it takes. */
 export type ComputerBehaviour =
-  | { type: "answer"; text: string }
+  | {
+      type: "answer";
+      text: string;
+      /** Runs once the computer has taken the run, before its answer. */
+      beforeAnswer?: () => Promise<void>;
+    }
   | {
       type: "finish";
       outcome: "limit_reached" | "needs_login" | "failed";
@@ -233,6 +239,9 @@ export const serveCompletions = (
           now,
           leaseMs: DESKTOP_RUNNER_TIMING.leaseMs,
         });
+        if (behaviour.type === "answer") {
+          await behaviour.beforeAnswer?.();
+        }
         const messages =
           behaviour.type === "answer"
             ? [
@@ -271,7 +280,7 @@ export const serveCompletions = (
           if (message.type === "run.event" || message.type === "run.finished") {
             await persistRunMessage(store, {
               binding,
-              message,
+              message: maskRunMessage(message),
               now,
               leaseMs: DESKTOP_RUNNER_TIMING.leaseMs,
               limits: DESKTOP_RUNNER_LIMITS,

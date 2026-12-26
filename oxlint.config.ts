@@ -6999,6 +6999,14 @@ const config = {
       files: ["apps/web/src/routes/law/**/*.{ts,tsx}"],
       rules: {
         "no-raw-public-law-seo/no-raw-public-law-seo": "error",
+      },
+    },
+    {
+      files: [
+        "apps/web/src/routes/law/**/*.{ts,tsx}",
+        "apps/web/src/features/case-law/components/case-viewer/decision-workspace.tsx",
+      ],
+      rules: {
         "no-restricted-imports": [
           "error",
           {
@@ -7015,6 +7023,15 @@ const config = {
               webPermissionGrantIssuerImport,
               webUseIntlFormatterImport,
               webUseIntlLocaleImport,
+              ...[
+                "@/lib/auth",
+                "@/lib/auth-queries",
+                "@/routes/-auth-context",
+              ].map((name) => ({
+                name,
+                message:
+                  "Keep session reads in member components so the public reader can render without an account.",
+              })),
               {
                 name: "@/lib/api",
                 importNames: ["api"],

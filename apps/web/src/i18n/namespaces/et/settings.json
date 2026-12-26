@@ -80,6 +80,7 @@
     "emptyUnread": "Lugemata teavitusi pole",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
       "flowRunAwaitingApproval": "Töövoog <bdi>{flowName}</bdi> ootab teie kinnitust",
       "flowRunCompleted": "Töövoog <bdi>{flowName}</bdi> on lõpetatud",
       "flowRunFailed": "Töövoog <bdi>{flowName}</bdi> ebaõnnestus",
@@ -100,6 +101,10 @@
         "announcement": {
           "description": "Kui teie organisatsioon avaldab teadaande.",
           "title": "Teadaanded"
+        },
+        "comment": {
+          "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",
+          "title": "Ülesannete kommentaarid"
         },
         "flowRunAwaitingApproval": {
           "description": "Kui töövoog ootab teie kinnitust.",

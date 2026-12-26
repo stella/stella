@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import * as p from "drizzle-orm/pg-core";
 
+import type { ReportExportErrorCode } from "@stll/api-contract/report-export-error";
+
 import {
   entityFeatureGateChecks,
   entityFeatureGateColumns,
@@ -115,6 +117,9 @@ export const reportExports = p.pgTable(
     format: p.text("format", { enum: REPORT_EXPORT_FORMATS }),
     aiNarrative: p.boolean("ai_narrative"),
     error: p.text("error"),
+    // The refusal code of a failed export's AI texts, by which the client
+    // names the reason in the member's language; null for any other failure.
+    errorCode: p.text("error_code").$type<ReportExportErrorCode>(),
     resultEntityId: safeUuid<"entity">("result_entity_id").references(
       (): AnyPgColumn => entities.id,
       { onDelete: "set null" },

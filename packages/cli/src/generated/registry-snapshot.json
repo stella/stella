@@ -1941,6 +1941,9 @@
         "contactId": {
           "type": "string"
         },
+        "updatedAt": {
+          "type": "string"
+        },
         "external": {
           "type": ["object", "null"],
           "properties": {
@@ -2038,6 +2041,7 @@
       },
       "required": [
         "contactId",
+        "updatedAt",
         "external",
         "type",
         "displayName",
@@ -7398,7 +7402,7 @@
       "inputOnly": ["values"]
     },
     "name": "preview_template_conditions",
-    "description": "Ask what current values decide without filling. Returns every AI condition with `path`, `label`, and either `state: \"decided\"`, its `value`, `decidedBy` (`user`, `decision_model`, or `generative_model`), and `probability` for model answers; or `state: \"undecided\"` and `reason` (`failed` or `refusal`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in `values` wins. Nothing is written.",
+    "description": "Ask what current values decide without filling. Returns each AI condition's `path`, `label` and either `state: \"decided\"`, `value`, `decidedBy` (`user`, `decision_model`, `generative_model`), and `probability` for model answers; or `state: \"undecided\"` and `reason` (`failed`, `refusal`, `at_generation`: the fill decides). The generative model answers what the decision model cannot. Consumes AI usage. Booleans in `values` win. Writes nothing.",
     "inputSchema": {
       "type": "object",
       "required": ["template_id", "values"],
@@ -7463,7 +7467,8 @@
                   "no_decision_model",
                   "below_floor",
                   "failed",
-                  "refusal"
+                  "refusal",
+                  "at_generation"
                 ],
                 "type": "string"
               }
@@ -10904,6 +10909,10 @@
           "format": "uuid",
           "description": "Update ID; omit to create"
         },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from read_contact or save_contact"
+        },
         "type": {
           "enum": ["person", "organization"],
           "type": "string",
@@ -11081,9 +11090,12 @@
           "properties": {
             "contactId": {
               "type": "string"
+            },
+            "updatedAt": {
+              "type": "string"
             }
           },
-          "required": ["contactId"]
+          "required": ["contactId", "updatedAt"]
         },
         {
           "type": "object",

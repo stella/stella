@@ -50,6 +50,7 @@
     "announcement": "Ogłoszenie",
     "assignedBy": "Przypisane przez",
     "chat": "Czat",
+    "commentBy": "Autor komentarza",
     "item": "Element",
     "matter": "Sprawa",
     "mentionedBy": "Wspomniane przez",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Twoja organizacja opublikowała ogłoszenie",
+    "comment": "Do zadania dodano nowy komentarz",
     "flowRunAwaitingApproval": "Przepływ pracy czeka na Twoje zatwierdzenie",
     "flowRunCompleted": "Przepływ pracy został zakończony",
     "flowRunFailed": "Przepływ pracy nie powiódł się",

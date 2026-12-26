@@ -91,6 +91,10 @@ import {
   markFolderRestoreNotesTold,
   mayHaveReachedComputer,
 } from "@/api/lib/desktop-runner/folder-restores";
+import type {
+  MaskedRunMessage,
+  SequencedRunMessage,
+} from "@/api/lib/desktop-runner/run-output-mask";
 import { DESKTOP_RUNNER_RUN_TRANSITIONS } from "@/api/lib/desktop-runner/run-transitions";
 import {
   DESKTOP_RUNNER_LEASED_RUN_STATES,
@@ -1217,16 +1221,6 @@ export const recordRunRejected = async (
       : { type: "invalid_state", state: run.state };
   });
 
-export type SequencedRunMessage = Extract<
-  DesktopRunnerDesktopMessage,
-  {
-    type:
-      | typeof DESKTOP_RUNNER_DESKTOP_MESSAGE.runEvent
-      | typeof DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest
-      | typeof DESKTOP_RUNNER_DESKTOP_MESSAGE.runFinished;
-  }
->;
-
 /** What persisting one sequenced run message did. */
 export type PersistedRunMessage =
   | { type: "persisted"; seq: number }
@@ -1251,7 +1245,7 @@ const SEQUENCED_RUN_STATES = [
 type AdvanceOptions = {
   tx: Transaction;
   binding: RunnerBinding;
-  message: SequencedRunMessage;
+  message: MaskedRunMessage;
   /** UTF-8 bytes of the message as stored. */
   bytes: number;
   now: Date;
@@ -1391,7 +1385,8 @@ const requestIdOf = (message: SequencedRunMessage): string | null => {
 
 type PersistRunMessageOptions = {
   binding: RunnerBinding;
-  message: SequencedRunMessage;
+  /** Masked: what a run produced is stored without the credentials in it. */
+  message: MaskedRunMessage;
   now: Date;
   leaseMs: number;
   limits: RunStorageLimits;

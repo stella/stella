@@ -50,6 +50,7 @@
     "announcement": "Anuncio",
     "assignedBy": "Asignada por",
     "chat": "Chat",
+    "commentBy": "Comentario de",
     "item": "Elemento",
     "matter": "Asunto",
     "mentionedBy": "Mencionado por",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Tu organización ha publicado un anuncio",
+    "comment": "Hay un comentario nuevo en una tarea",
     "flowRunAwaitingApproval": "Un flujo de trabajo espera tu aprobación",
     "flowRunCompleted": "Un flujo de trabajo ha finalizado",
     "flowRunFailed": "Un flujo de trabajo ha fallado",

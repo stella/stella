@@ -50,6 +50,7 @@
     "announcement": "الإعلان",
     "assignedBy": "تم الإسناد بواسطة",
     "chat": "الدردشة",
+    "commentBy": "تعليق من",
     "item": "العنصر",
     "matter": "الملف القانوني",
     "mentionedBy": "تمت الإشارة بواسطة",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "نشرت مؤسستك إعلانًا",
+    "comment": "هناك تعليق جديد على مهمة",
     "flowRunAwaitingApproval": "مسار عمل بانتظار موافقتك",
     "flowRunCompleted": "اكتمل مسار عمل",
     "flowRunFailed": "فشل مسار عمل",

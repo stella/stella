@@ -1,4 +1,4 @@
-Await the user lookup in better-auth 1.7.30 `internalAdapter.findUserById`,
+Await the user lookup in better-auth 1.7.31 `internalAdapter.findUserById`,
 so the async stack keeps the caller and the query counter
 (apps/api/src/lib/db-query-counter.ts) attributes user lookups to it.
 Remove when upstream awaits the lookup in findUserById.

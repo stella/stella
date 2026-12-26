@@ -46,7 +46,13 @@ type MarkerOccurrence = {
 };
 
 type AiOccurrenceAdaptation =
-  { type: "adapted"; renderings: string[] } | { type: "failed" };
+  | { type: "adapted"; renderings: string[] }
+  | {
+      type: "failed";
+      /** Why, where the adapter knows more than that it failed. */
+      message?: string | undefined;
+      code?: AiFieldError["code"];
+    };
 
 export type AiOccurrenceAdapter = (input: {
   /** The user-entered canonical value to adapt. */
@@ -157,7 +163,15 @@ export const adaptAiFields = async ({
         valuePath: field.path,
         itemIndex: null,
         reason: "generation-failed",
-        message: AI_FIELD_ADAPTATION_FAILURE_MESSAGE,
+        message: [
+          AI_FIELD_ADAPTATION_FAILURE_MESSAGE,
+          adaptation.type === "failed" ? adaptation.message : undefined,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        ...(adaptation.type === "failed" && adaptation.code !== undefined
+          ? { code: adaptation.code }
+          : {}),
       });
       continue;
     }

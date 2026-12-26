@@ -50,6 +50,7 @@
     "announcement": "Teadaanne",
     "assignedBy": "Määraja",
     "chat": "Vestlus",
+    "commentBy": "Kommenteerija",
     "item": "Üksus",
     "matter": "Toimik",
     "mentionedBy": "Mainija",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Teie organisatsioon avaldas teadaande",
+    "comment": "Ülesandele lisati uus kommentaar",
     "flowRunAwaitingApproval": "Töövoog ootab teie kinnitust",
     "flowRunCompleted": "Töövoog on lõpetatud",
     "flowRunFailed": "Töövoog ebaõnnestus",
