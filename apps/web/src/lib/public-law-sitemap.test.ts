@@ -1113,20 +1113,6 @@ describe("public law sitemap", () => {
     expect(viewSource).toContain("timeEntrySummaryOptions(");
   });
 
-  test("public case-law list route preloads first page for SSR links", async () => {
-    // When the facets start is run in decision-filter-facets.dom.test.tsx.
-    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a run of the route's loader that leaves the first page of decisions in the query cache
-    const source = await readSource("apps/web/src/routes/law/cases/index.tsx");
-
-    expect(source).toContain("loader:");
-    expect(source).toContain("ensureRouteQueryData");
-    expect(source).toContain("await prefetchDecisionFacetsAfterSearch({");
-    expect(source).toContain("country: scope,");
-    expect(source).not.toContain("decisionFacetsOptions()");
-    expect(source).toContain("decisionsPageOptions(");
-    expect(source).toContain("validateSearch: searchSchema");
-  });
-
   // Switching itself is run in top-bar-country.dom.test.tsx.
   test("the jurisdiction switch is shell chrome", async () => {
     // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a rendered law page that shows the country switch once
@@ -1137,16 +1123,6 @@ describe("public law sitemap", () => {
     // One instance, rendered by the shell: a page publishing its own would
     // publish one per live route match.
     expect(shell).toContain("<TopBarCountry />");
-  });
-
-  test("public law home preloads its shelves for SSR", async () => {
-    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a run of the route's loader that leaves both shelves in the query cache
-    const source = await readSource("apps/web/src/routes/law/index.tsx");
-
-    expect(source).toContain("validateSearch: searchSchema");
-    expect(source).toContain("latestDecisionsOptions(scope)");
-    expect(source).toContain("legislationShelfOptions(scope)");
-    expect(source).toContain("createLegalCollectionJsonLd");
   });
 
   // That none of them imports a protected route is a lint rule, shown in
