@@ -769,6 +769,7 @@
       "contacts.create.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
       "contacts.import.body.rows.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
       "contacts.update.body.dateOfBirth": "a birth date may be known only to the year or month, so it is a partial date",
+      "contacts.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "flows.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "organization-settings.billing-drafts.update.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
       "playbooks.approve.body.expectedUpdatedAt": "the record's last update as the caller read it, an ISO date-time compared exactly to refuse a stale write",
