@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  onlineManager,
   QueryClient,
   QueryObserver,
 } from "@tanstack/react-query";
@@ -7,9 +8,12 @@ import type { QueryKey } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
+import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { waitFor } from "@stll/test-kit";
 
 import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
+import { detached } from "@/lib/detached";
 import { toSafeId } from "@/lib/safe-id";
 import {
   searchAggregationsOptions,
@@ -26,7 +30,9 @@ import {
   overviewOptions,
   workspaceOptions,
   workspacesOptions,
+  workspacesRouteOptions,
 } from "@/lib/workspaces/queries";
+import type { WorkspacesData } from "@/lib/workspaces/queries";
 import { legalListsOptions } from "@/lib/workspaces/queries/legal-lists";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { timeApprovalQueueOptions } from "@/lib/workspaces/queries/time-approvals";
@@ -373,6 +379,265 @@ describe("answers that name a matter closed to the reader", () => {
     stop();
     queryClient.clear();
   });
+});
+
+describe("answers a suspense view shows", () => {
+  type Matter = WorkspacesData["workspaces"][number];
+  const matter = (id: string, name: string): Matter => ({
+    client: null,
+    clientId: null,
+    color: null,
+    createdAt: "2026-09-01T09:00:00.000Z",
+    entityCount: 0,
+    id: toSafeId<"workspace">(id),
+    lastActivityAt: "2026-10-01T09:00:00.000Z",
+    leadUserId: null,
+    members: [],
+    name,
+    nextDeadline: null,
+    openTaskCount: 0,
+    reference: "M-2026-001",
+    status: "active",
+    visibility: MATTER_VISIBILITY.allMembers,
+  });
+  const listOf = (...workspaces: Matter[]): WorkspacesData => ({
+    creationCapacity: { canCreate: true, limit: 1000 },
+    workspaces,
+  });
+  const ENDED = matter(WORKSPACE_ID, "Lease renewal Vinohrady");
+  const KEPT = matter("kept", "Shareholder dispute Brno");
+  const BOTH = listOf(ENDED, KEPT);
+  const REST = listOf(KEPT);
+  const ACTIVE = workspacesRouteOptions(ORGANIZATION_ID);
+  const ARCHIVED = workspacesRouteOptions(ORGANIZATION_ID, "archived");
+
+  type Question = { queryKey: QueryKey; meta?: ResourceQueryMeta };
+
+  /** Reads are answered by hand, in the order they were asked. */
+  const suspenseView = (
+    { meta, queryKey }: Question = ACTIVE,
+    data: unknown = BOTH,
+  ) => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(queryKey, data);
+    const reads: ReturnType<typeof Promise.withResolvers<unknown>>[] = [];
+    const observer = new QueryObserver<unknown>(queryClient, {
+      queryKey,
+      ...(meta !== undefined && { meta }),
+      queryFn: async () => {
+        const read = Promise.withResolvers<unknown>();
+        reads.push(read);
+        return await read.promise;
+      },
+      staleTime: Infinity,
+      suspense: true,
+    });
+    const shown: unknown[] = [];
+    const stop = observer.subscribe((result) => {
+      shown.push(result.data);
+    });
+    return {
+      observer,
+      queryClient,
+      reads,
+      shown,
+      cached: () => queryClient.getQueryData(queryKey),
+      startReading: async () => {
+        detached(
+          queryClient.invalidateQueries({ queryKey }),
+          "matter-list-test.read",
+        );
+        await waitFor(() => reads.at(0), { description: "the first read" });
+      },
+      settled: async () =>
+        await waitFor(
+          () => (queryClient.isFetching() === 0 ? true : undefined),
+          { description: "the reads to end" },
+        ),
+      close: () => {
+        stop();
+        queryClient.clear();
+      },
+    };
+  };
+
+  test.each([
+    { list: "active", question: ACTIVE, fails: false },
+    { list: "active", question: ACTIVE, fails: true },
+    { list: "archived", question: ARCHIVED, fails: false },
+  ])(
+    "the $list matter list loses the matter at once and is read again, failing: $fails",
+    async ({ fails, question }) => {
+      const view = suspenseView(question);
+
+      dropEndedMatterAnswers(view.queryClient, WORKSPACE_ID);
+      expect(view.cached()).toEqual(REST);
+      expect(view.observer.getCurrentResult().data).toEqual(REST);
+
+      await waitFor(() => view.reads.at(0), { description: "the read" });
+      if (fails) {
+        view.reads.at(0)?.reject(new TypeError("The connection closed"));
+      } else {
+        view.reads.at(0)?.resolve(REST);
+      }
+      await view.settled();
+      expect(view.observer.getCurrentResult()).toMatchObject({
+        data: REST,
+        status: fails ? "error" : "success",
+      });
+      expect(view.reads).toHaveLength(1);
+      expect(view.shown).not.toContain(undefined);
+      view.close();
+    },
+  );
+
+  test("a matter list being read loses the matter at once, and again if the answer names it", async () => {
+    const view = suspenseView();
+    await view.startReading();
+
+    dropEndedMatterAnswers(view.queryClient, WORKSPACE_ID);
+    expect(view.cached()).toEqual(REST);
+    expect(view.observer.getCurrentResult().data).toEqual(REST);
+
+    view.reads.at(0)?.resolve(BOTH);
+    await waitFor(() => view.reads.at(1), { description: "the second read" });
+    expect(view.cached()).toEqual(REST);
+    view.reads.at(1)?.resolve(REST);
+    await view.settled();
+    expect(view.cached()).toEqual(REST);
+    expect(view.shown).not.toContain(undefined);
+    view.close();
+  });
+
+  test.each([{ waiting: false }, { waiting: true }])(
+    "a matter list loses the matter at once while offline, a read waiting: $waiting",
+    async ({ waiting }) => {
+      const wasOnline = onlineManager.isOnline();
+      onlineManager.setOnline(false);
+      const view = suspenseView();
+      try {
+        if (waiting) {
+          await view.queryClient.invalidateQueries({
+            queryKey: ACTIVE.queryKey,
+          });
+          expect(view.observer.getCurrentResult().fetchStatus).toBe("paused");
+          expect(view.cached()).toEqual(BOTH);
+        }
+
+        dropEndedMatterAnswers(view.queryClient, WORKSPACE_ID);
+
+        expect(view.cached()).toEqual(REST);
+        expect(view.observer.getCurrentResult()).toMatchObject({
+          data: REST,
+          fetchStatus: "paused",
+        });
+        expect(view.reads).toHaveLength(0);
+      } finally {
+        view.close();
+        onlineManager.setOnline(wasOnline);
+      }
+    },
+  );
+
+  test("a matter list that names the matter elsewhere is emptied", () => {
+    const view = suspenseView(
+      ACTIVE,
+      listOf(ENDED, matter("kept", `Follows ${WORKSPACE_ID}`)),
+    );
+    dropEndedMatterAnswers(view.queryClient, WORKSPACE_ID);
+    expect(view.cached()).toBeUndefined();
+    view.close();
+  });
+
+  const organizationReads = {
+    resourceReads: {
+      resources: [RESOURCE_TYPE.WORKSPACE],
+      scope: { type: "organization", organizationId: ORGANIZATION_ID },
+    },
+  } satisfies ResourceQueryMeta;
+  test.each<[string, unknown]>([
+    [
+      "chat thread",
+      {
+        messages: [
+          { id: "m1", parts: [{ type: "tool", workspaceId: WORKSPACE_ID }] },
+          {
+            id: "m2",
+            parts: [{ type: "text", text: "The lease ends in May." }],
+          },
+        ],
+      },
+    ],
+    [
+      "list read in pages",
+      {
+        pages: [
+          { items: [KEPT], nextCursor: `after:${WORKSPACE_ID}` },
+          { items: [ENDED], nextCursor: null },
+        ],
+        pageParams: [null, "2"],
+      },
+    ],
+  ])("a %s that names the matter is emptied", (name, data) => {
+    const view = suspenseView(
+      { queryKey: [name], meta: organizationReads },
+      data,
+    );
+    dropEndedMatterAnswers(view.queryClient, WORKSPACE_ID);
+    expect(view.cached()).toBeUndefined();
+    expect(view.observer.getCurrentResult().data).toBeUndefined();
+    view.close();
+  });
+
+  test.each([{ reading: false }, { reading: true }])(
+    "after a delete the matter list comes from a read started since, one under way: $reading",
+    async ({ reading }) => {
+      const view = suspenseView();
+      if (reading) {
+        await view.startReading();
+      }
+      const before = view.reads.length;
+
+      let deleted = false;
+      const deleting = (async () => {
+        await deleteMatterQueries({
+          activeOrganizationId: ORGANIZATION_ID,
+          queryClient: view.queryClient,
+          userId: USER_ID,
+          workspaceId: WORKSPACE_ID,
+        });
+        deleted = true;
+      })();
+      await waitFor(() => view.reads.at(before), {
+        description: "a read since the delete",
+      });
+      expect(view.cached()).toEqual(REST);
+
+      // Answered without the matter, so only its age tells it apart.
+      const old = listOf(matter("old", "Tenancy Olomouc"));
+      for (const read of view.reads.slice(0, before)) {
+        read.resolve(old);
+      }
+      await waitFor(
+        () => {
+          for (const read of view.reads.slice(before)) {
+            read.resolve(REST);
+          }
+          return deleted ? true : undefined;
+        },
+        { description: "the delete to settle" },
+      );
+      await deleting;
+      await view.settled();
+
+      expect(view.cached()).toEqual(REST);
+      expect(view.shown).not.toContainEqual(old);
+      expect(view.shown).not.toContain(undefined);
+      view.close();
+    },
+  );
 });
 
 describe("deleted entity query ownership", () => {

@@ -1425,6 +1425,7 @@
     "doneBodyWindows": "stella desktop finden Sie im Infobereich. Liegt das Symbol unter ^, ziehen Sie es auf die Taskleiste.",
     "doneTitle": "Alles bereit",
     "enablingDictation": "Diktierfunktion wird aktiviert…",
+    "errorClose": "Dieses Fenster konnte nicht geschlossen werden. Versuchen Sie es erneut oder starten Sie stella desktop neu.",
     "errorLoad": "stella desktop konnte die Einrichtung nicht laden.",
     "fixBody": "stella desktop braucht sie für etwas, das Sie eingerichtet haben. Schalten Sie sie wieder ein oder wählen Sie „Nicht jetzt“, damit nicht mehr gefragt wird.",
     "fixTitle": "Eine Berechtigung wurde ausgeschaltet",

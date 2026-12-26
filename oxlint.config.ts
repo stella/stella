@@ -2985,9 +2985,12 @@ const config = {
       },
     },
     {
-      // The API and the packages it runs in-process; test sources as
-      // `isTestFile` names them are out of scope.
-      files: ["apps/api/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      // The API, the web, phone and desktop apps, and the packages; test
+      // sources as `isTestFile` names them are out of scope.
+      files: [
+        "apps/{api,desktop,mobile,web}/src/**/*.{ts,tsx}",
+        "packages/*/src/**/*.{ts,tsx}",
+      ],
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "**/*.type-test.ts",

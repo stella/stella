@@ -539,4 +539,16 @@ describe("editing a draft invoice line", () => {
     expect(screen.queryByRole("button")).toBeNull();
     expect(within(document.body).getByText("Lease review")).toBeTruthy();
   });
+
+  test.each([
+    { unit: "h", shown: "0.0041 hr" },
+    { unit: "pcs", shown: "0.0041 pcs" },
+  ])(
+    "a small quantity of $unit is never shown as nothing",
+    ({ unit, shown }) => {
+      mount(draftLine({ quantity: "0.0041", unit }), false);
+
+      expect(document.body.textContent).toContain(shown);
+    },
+  );
 });

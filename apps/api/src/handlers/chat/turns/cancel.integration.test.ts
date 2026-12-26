@@ -9,6 +9,7 @@ import {
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -212,7 +213,7 @@ const CLIENT_CALL = {
   metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
 } satisfies ChatPart;
 const APPROVAL_CALL = {
-  approval: { id: "call-delete", needsApproval: true },
+  approval: { id: engineApprovalId("call-delete"), needsApproval: true },
   arguments: JSON.stringify({ name: "NDA" }),
   id: "call-delete",
   input: { name: "NDA" },
@@ -281,7 +282,9 @@ const stop = async ({
       params: { threadId, turnId },
       request: new Request(
         `http://localhost/v1/chat/threads/${threadId}/turns/${turnId}/cancel`,
-        { method: "POST" },
+        {
+          method: "POST",
+        },
       ),
       route:
         "/v1/chat/threads/:threadId/turns/:turnId/cancel" satisfies ApiRoutePath,

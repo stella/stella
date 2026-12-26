@@ -231,6 +231,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   leaveChatThread: {
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
+  // What people say about a chat's messages; naming someone can share it too.
+  createThreadComment: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  updateThreadComment: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  deleteThreadComment: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
   // The member's own reminder for when a chat's usage limit resets.
   changeChatLimitReminder: {
     resources: [RESOURCE_TYPE.CHAT_THREAD],

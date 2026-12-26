@@ -15,6 +15,7 @@ import {
 export type ChangeKind =
   | "chatBackgroundTasks"
   | "chats"
+  | "chatComments"
   | "chatQueues"
   | "chatShares"
   | "documents"
@@ -44,6 +45,7 @@ const ChangesContext = createContext<Changes | null>(null);
 const NONE: Readonly<Record<ChangeKind, number>> = {
   chatBackgroundTasks: 0,
   chats: 0,
+  chatComments: 0,
   chatQueues: 0,
   chatShares: 0,
   documents: 0,

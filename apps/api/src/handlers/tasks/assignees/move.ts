@@ -23,6 +23,7 @@ import {
   oweTaskAssigned,
   startTaskAssigned,
 } from "@/api/lib/tasks/assignment-notifications";
+import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 
 const moveAssigneeBodySchema = v.object({
   taskId: resourceIdSchema("entity"),
@@ -98,14 +99,14 @@ export const moveAssigneeHandler = async function* ({
         };
       }
 
-      if (fromUserId !== null) {
-        await removeTaskAssignment({
+      const removed =
+        fromUserId !== null &&
+        (await removeTaskAssignment({
           tx,
           workspaceId,
           entityId: taskId,
           userId: fromUserId,
-        });
-      }
+        }));
 
       const written =
         toUserId === null
@@ -123,14 +124,14 @@ export const moveAssigneeHandler = async function* ({
             });
 
       const events: AuditEvent[] = [];
-      if (fromUserId !== null) {
+      if (removed) {
         events.push({
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
           resourceId: taskId,
           metadata: {
             kind: "task",
-            change: "assignee-removed",
+            change: TASK_ASSIGNEE_AUDIT_CHANGE.REMOVED,
             assigneeUserId: fromUserId,
           },
         });
@@ -142,7 +143,7 @@ export const moveAssigneeHandler = async function* ({
           resourceId: taskId,
           metadata: {
             kind: "task",
-            change: "assignee-added",
+            change: TASK_ASSIGNEE_AUDIT_CHANGE.ADDED,
             assigneeUserId: toUserId,
             role: TASK_ASSIGNEE_ROLE.ASSIGNEE,
           },

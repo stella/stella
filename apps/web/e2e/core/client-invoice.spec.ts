@@ -115,9 +115,10 @@ test(
       .getByRole("button", { name: "Continue to issue" })
       .click(ready);
     await expect(
-      composer.getByText(
-        /^Excl\. VAT \D*9,000\.00\D* · VAT \D*1,890\.00\D* · Total \D*10,890\.00/u,
-      ),
+      composer.getByRole("heading", { name: /^\D*10,890\.00\D*$/u }),
+    ).toBeVisible(ready);
+    await expect(
+      composer.getByText(/^Excl\. VAT \D*9,000\.00\D* · VAT \D*1,890\.00\D*$/u),
     ).toBeVisible(ready);
 
     const issue = composer.getByRole("button", {

@@ -1,39 +1,60 @@
-import { Skeleton } from "@stll/ui/skeleton";
+import type { ReactNode } from "react";
+
+import { FaceLabelPending } from "@stll/ui/control-face";
+import { Heading } from "@stll/ui/heading";
+import { List, ListItemSkeleton } from "@stll/ui/list-shell";
+
+import { PendingText } from "@/components/pending-text";
 
 const CORRESPONDENCE_SKELETON_ROWS = 5;
 
-/** The message list while it loads. */
-export const CorrespondenceListSkeleton = () => (
-  <div className="space-y-2">
-    {Array.from(
-      { length: CORRESPONDENCE_SKELETON_ROWS },
-      (_, row) => `row-${row}`,
-    ).map((rowKey) => (
-      <div
-        className="flex h-16 items-center gap-4 rounded-lg border px-4"
-        key={rowKey}
-      >
-        <div className="flex-1 space-y-2">
-          <Skeleton className="h-4 w-56" />
-          <Skeleton className="h-3 w-36" />
-        </div>
-        <Skeleton className="h-3 w-20" />
-      </div>
-    ))}
+/** The view's one column, in both phases. */
+export const CorrespondenceViewBody = ({
+  children,
+}: {
+  children: ReactNode;
+}) => (
+  <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8">
+    {children}
   </div>
 );
 
-/** The correspondence view while it loads: the address card, the drop area and the list. */
-export const CorrespondenceViewSkeleton = () => (
-  <div className="space-y-5 p-4 sm:p-6">
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
-      <div className="space-y-2">
-        <Skeleton className="h-4 w-32" />
-        <Skeleton className="h-4 w-48" />
-      </div>
-      <Skeleton className="h-9 w-24 rounded-md" />
-    </div>
-    <Skeleton className="h-11 w-full rounded-md" />
-    <CorrespondenceListSkeleton />
+/** What can be done with the matter's address; first, if there is none yet,
+ *  that there is none. */
+export const MatterAddressFrame = ({
+  children,
+  label,
+}: {
+  children: ReactNode;
+  label?: ReactNode;
+}) => (
+  <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 text-sm">
+    {label !== undefined && (
+      <span className="text-muted-foreground">{label}</span>
+    )}
+    <div className="flex min-h-8 min-w-0 items-center gap-1">{children}</div>
   </div>
+);
+
+export const MatterAddressPending = () => (
+  <MatterAddressFrame>
+    <PendingText barClassName="w-48" id="correspondence.copyAddress" />
+  </MatterAddressFrame>
+);
+
+/** The correspondence view while it loads: its line, the address, the rows. */
+export const CorrespondenceViewSkeleton = () => (
+  <CorrespondenceViewBody>
+    <div className="flex flex-col gap-1">
+      <Heading level={2} variant="title">
+        <FaceLabelPending className="w-64 max-w-full" />
+      </Heading>
+      <MatterAddressPending />
+    </div>
+    <List aria-hidden="true">
+      {Array.from({ length: CORRESPONDENCE_SKELETON_ROWS }, (_, row) => (
+        <ListItemSkeleton index={row} key={row} trailing="text" />
+      ))}
+    </List>
+  </CorrespondenceViewBody>
 );

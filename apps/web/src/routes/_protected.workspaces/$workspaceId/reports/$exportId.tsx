@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { loadRouteResource } from "@/lib/errors/route-resource";
+import { preloadRouteResource } from "@/lib/errors/route-resource";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { reportExportRecoveryOptions } from "@/lib/workspaces/queries/report-exports";
 
@@ -12,7 +12,10 @@ export const Route = createFileRoute(
 )({
   component: ReportExportRecoveryPage,
   loader: async ({ context, params }) => {
-    await loadRouteResource({
+    // A read that failed otherwise is said by the page itself.
+    await preloadRouteResource({
+      fingerprintKey: "workspaces.workspaceId.reports.exportId.loader:failure",
+      routeTemplate: "/_protected/workspaces/$workspaceId/reports/$exportId",
       ids: [params.workspaceId, params.exportId],
       load: async () =>
         await ensureRouteQueryData(

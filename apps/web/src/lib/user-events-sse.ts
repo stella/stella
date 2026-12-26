@@ -20,7 +20,10 @@ import { activeChatRunsOptions } from "@/features/chat/active-runs";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { evictChatThreadServerQueries } from "@/features/chat/chat-runtime-registry";
 import { readCachedChatThread } from "@/features/chat/queries";
-import { lawSuggestionComputerRefresh } from "@/features/law-suggestions/law-suggestion-computer-query";
+import {
+  lawSuggestionComputerOptions,
+  lawSuggestionComputerRefresh,
+} from "@/features/law-suggestions/law-suggestion-computer-query";
 import {
   captureSessionQueryOwner,
   isObservedSessionQueryOwner,
@@ -43,6 +46,9 @@ type UserEventRefresh = {
   queryKey: QueryKey;
   prepare?: () => void;
 } & ResourceRefreshContext;
+
+/** Why a query is refreshed: its event came, or some may have been missed. */
+type RefreshCause = "event" | "reopen";
 
 const USER_SSE_EVENT_SOURCE_INIT = {
   withCredentials: true,
@@ -335,13 +341,26 @@ export const useUserEventRefreshes = ({
     queryKey: chatKeys.backgroundTaskCounts(organizationId, userId),
   });
 
+  // Each open chat reads what people said beside it again.
+  const chatComments = (): UserEventRefresh => ({
+    queryKey: chatKeys.commentLists(organizationId, userId),
+  });
+
   // Each open chat reads its own queue again.
   const chatQueues = (): UserEventRefresh => ({
     queryKey: chatKeys.queues(organizationId, userId),
   });
 
-  const lawSuggestionComputer = (): UserEventRefresh =>
-    lawSuggestionComputerRefresh({ organizationId, queryClient, userId });
+  // Its own event reads the state on every page. A reopened stream only reads
+  // it again where the page follows a suggestion: AI availability, read again
+  // then too, says whether another began.
+  const lawSuggestionComputer = (cause: RefreshCause): UserEventRefresh =>
+    cause === "event"
+      ? lawSuggestionComputerRefresh({ organizationId, queryClient, userId })
+      : {
+          queryKey: lawSuggestionComputerOptions({ organizationId, userId })
+            .queryKey,
+        };
 
   // The timers reader declares its resource, so the refresh names the query.
   const timers = (owner: ResourceQueryOwner): UserEventRefresh[] =>
@@ -355,31 +374,33 @@ export const useUserEventRefreshes = ({
   const refreshes = {
     [USER_EVENT_READ.ACTIVE_CHAT_RUNS]: () => [activeChatRuns()],
     [USER_EVENT_READ.CHAT_BACKGROUND_TASKS]: () => [backgroundTasks()],
+    [USER_EVENT_READ.CHAT_COMMENTS]: () => [chatComments()],
     [USER_EVENT_READ.CHAT_QUEUES]: () => [chatQueues()],
     [USER_EVENT_READ.CHAT_THREADS]: () => [
       chatThreadLists(),
       ...sharedChatThreads(),
     ],
-    [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: () => [lawSuggestionComputer()],
+    [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: (_owner, cause) => [
+      lawSuggestionComputer(cause),
+    ],
     [USER_EVENT_READ.NOTIFICATIONS]: () => [notifications()],
     [USER_EVENT_READ.TIMERS]: timers,
   } satisfies Record<
     UserEventRead,
-    (owner: ResourceQueryOwner) => UserEventRefresh[]
+    (owner: ResourceQueryOwner, cause: RefreshCause) => UserEventRefresh[]
   >;
 
   useUserEventsSSE(
     { organizationId, userId },
     {
       onEvent: ({ type }, owner) =>
-        USER_EVENT_READS[type].flatMap((read) => refreshes[read](owner)),
+        USER_EVENT_READS[type].flatMap((read) =>
+          refreshes[read](owner, "event"),
+        ),
       onResync: (owner) => [
-        notifications(),
-        activeChatRuns(),
-        chatThreadLists(),
-        ...sharedChatThreads(),
-        backgroundTasks(),
-        chatQueues(),
+        ...Object.values(refreshes).flatMap((refresh) =>
+          refresh(owner, "reopen"),
+        ),
         ...organizationResourceQueryActions({
           queryClient,
           organizationId,

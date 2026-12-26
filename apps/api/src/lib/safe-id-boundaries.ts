@@ -319,6 +319,11 @@ export const brandPersistedLegislationDocumentId = (
 ): SafeId<"legislationDocument"> =>
   toSafeId<"legislationDocument">(legislationDocumentId);
 
+export const brandPersistedLegislationMatterLinkId = (
+  legislationMatterLinkId: string,
+): SafeId<"legislationMatterLink"> =>
+  toSafeId<"legislationMatterLink">(legislationMatterLinkId);
+
 /** A legislation source id an operator typed, or null when it is no UUID. */
 export const brandValidatedLegislationSourceId = (
   sourceId: string,

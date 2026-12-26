@@ -17,6 +17,7 @@ import {
 } from "@/api/lib/entities/comments/mentions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { oweWork, startOwedWork } from "@/api/lib/idempotency/owed-work";
+import { TASK_COMMENT_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { listItem } from "@/api/lib/tasks/work-task";
 
 const createTaskComment = createSafeHandler(
@@ -104,7 +105,11 @@ const createTaskComment = createSafeHandler(
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
           resourceId: taskId,
-          metadata: { kind: "task", change: "comment-added", commentId: id },
+          metadata: {
+            kind: "task",
+            change: TASK_COMMENT_AUDIT_CHANGE.ADDED,
+            commentId: id,
+          },
         });
         await oweWork(tx, {
           kind: "task_comment",

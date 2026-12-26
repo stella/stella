@@ -1,10 +1,6 @@
-import { Suspense } from "react";
 import type { ReactNode } from "react";
 
-import {
-  useInfiniteQuery,
-  useSuspenseInfiniteQuery,
-} from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   getRouteApi,
   Link,
@@ -43,6 +39,7 @@ import { CollectionEmpty } from "@/components/collection-empty";
 import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { EmptyScreen } from "@/components/empty-screen";
 import { InvoicesPreview } from "@/components/empty-screen-scenes";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
@@ -50,6 +47,7 @@ import { useDayReading } from "@/lib/organization/day-reading";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { queryView } from "@/lib/query-view.logic";
+import { useQueryViewError } from "@/lib/use-query-view";
 import {
   INVOICES_PAGE_SIZE,
   invoicesInfiniteOptions,
@@ -207,15 +205,13 @@ const InvoiceListPage = ({
         />
       }
     >
-      <Suspense fallback={<InvoicesBodySkeleton />}>
-        <InvoicesBody
-          createDisabledReason={createDisabledReason}
-          documentType={documentType}
-          grant={grant}
-          onClearFilter={() => changeDocumentType(null)}
-          workspaceId={workspaceId}
-        />
-      </Suspense>
+      <InvoicesBody
+        createDisabledReason={createDisabledReason}
+        documentType={documentType}
+        grant={grant}
+        onClearFilter={() => changeDocumentType(null)}
+        workspaceId={workspaceId}
+      />
       {prefillAccess.type === "granted" && (
         <AdvanceInvoiceDialog
           grant={prefillAccess.grant}
@@ -284,7 +280,7 @@ type InvoicesBodyProps = {
 const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
   const t = useTranslations();
   const navigate = useNavigate();
-  const { data, hasNextPage } = useSuspenseInfiniteQuery(
+  const everyInvoice = useInfiniteQuery(
     invoicesInfiniteOptions(list.grant, {
       workspaceId: list.workspaceId,
       limit: INVOICES_PAGE_SIZE,
@@ -292,6 +288,16 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
     }),
   );
   const { today } = useDayReading(Temporal.Now.timeZoneId());
+  const view = queryView(everyInvoice);
+  useQueryViewError(view, "InvoicesBody:query");
+  if (everyInvoice.data === undefined) {
+    return view.type === "pending" ? (
+      <InvoicesBodySkeleton />
+    ) : (
+      <QueryViewFeedback view={view} />
+    );
+  }
+  const { data, hasNextPage } = everyInvoice;
   const invoices = data.pages.flatMap((page) => page.items);
 
   if (invoices.length === 0) {
@@ -334,11 +340,7 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
           }
         />
       )}
-      <ListSurface>
-        <Suspense fallback={<InvoicesTableSkeleton />}>
-          <InvoicesList {...list} today={today} />
-        </Suspense>
-      </ListSurface>
+      <InvoicesList {...list} today={today} />
     </>
   );
 };
@@ -441,34 +443,47 @@ const InvoicesList = ({
     totalAmount: (invoice) =>
       formatCurrencyAmount(invoice.matterShare, invoice.currency),
   };
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useSuspenseInfiniteQuery(
-      invoicesInfiniteOptions(grant, {
-        workspaceId,
-        limit: INVOICES_PAGE_SIZE,
-        documentType,
-      }),
+  const listed = useInfiniteQuery(
+    invoicesInfiniteOptions(grant, {
+      workspaceId,
+      limit: INVOICES_PAGE_SIZE,
+      documentType,
+    }),
+  );
+  const view = queryView(listed);
+  useQueryViewError(view, "InvoicesList:query");
+  if (listed.data === undefined) {
+    return view.type === "pending" ? (
+      <ListSurface>
+        <InvoicesTableSkeleton />
+      </ListSurface>
+    ) : (
+      <QueryViewFeedback view={view} />
     );
+  }
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = listed;
   const invoices = data.pages.flatMap((page) => page.items);
 
   if (invoices.length === 0) {
     return (
-      <CollectionEmpty
-        elsewhere={null}
-        filters={{
-          active: documentType !== null,
-          onClear: onClearFilter,
-          resultsAfterClear: "available",
-        }}
-        layout="page"
-        noRecords={t("workspaces.views.noFilterResults")}
-        search={null}
-      />
+      <ListSurface>
+        <CollectionEmpty
+          elsewhere={null}
+          filters={{
+            active: documentType !== null,
+            onClear: onClearFilter,
+            resultsAfterClear: "available",
+          }}
+          layout="page"
+          noRecords={t("workspaces.views.noFilterResults")}
+          search={null}
+        />
+      </ListSurface>
     );
   }
 
   return (
-    <>
+    <ListSurface>
       <InvoicesTableShell>
         {invoices.map((invoice) => (
           <TableRow
@@ -510,6 +525,6 @@ const InvoicesList = ({
           </Button>
         </BillingListFooter>
       )}
-    </>
+    </ListSurface>
   );
 };

@@ -117,9 +117,6 @@ test(
           ? first.correspondenceId
           : panic(`The email was not filed: ${JSON.stringify(first)}`);
       await expect(message).toHaveCount(1, ready);
-      await expect(message).toContainText(
-        `Forwarded by ${member} · authenticated`,
-      );
       await expect(message).toContainText(CLIENT);
       // A mail provider may hand over the same message twice.
       expect(await deliver(member, `Fwd: ${SUBJECT}`)).toEqual([
@@ -135,10 +132,13 @@ test(
       await expect(message).toHaveCount(1, ready);
 
       await message.click(ready);
-      const filers = page
-        .locator("section")
-        .filter({ has: page.getByRole("heading", { name: "Filers" }) });
-      await expect(filers).toContainText(MEMBER, ready);
+      const filing = page.locator("section").filter({
+        has: page.getByRole("heading", { name: "How it was filed" }),
+      });
+      await expect(filing).toContainText(MEMBER, ready);
+      await expect(filing).toContainText(
+        `Forwarded by ${member} · authenticated`,
+      );
       await expect(page.getByText(BODY)).toBeVisible(ready);
       await expect(
         page.getByRole("button", { name: ATTACHMENT, exact: true }),

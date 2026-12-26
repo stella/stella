@@ -1543,6 +1543,12 @@ describe("endSharedChatThreadOnDevice", () => {
           messageId: "m-1",
           revision: 1,
         }),
+        comments: chatKeys.comments(activeOrganizationId, userId, ref.threadId),
+        commentPeople: chatKeys.commentPeople(
+          activeOrganizationId,
+          userId,
+          ref.threadId,
+        ),
         answerHistory: chatKeys.answerHistory({
           activeOrganizationId,
           userId,

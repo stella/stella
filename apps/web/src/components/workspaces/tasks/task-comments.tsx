@@ -1,22 +1,16 @@
-import { useState } from "react";
-
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { commentParts } from "@stll/api-contract/comments";
 import type { CommentContent } from "@stll/api-contract/comments";
 import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
-import { ReviewCommentCard } from "@stll/ui/review-comment-card";
 
 import { CommentBox } from "@/components/comments/comment-box";
+import { CommentRow } from "@/components/comments/comment-row";
 import type { CommentPeople } from "@/components/comments/people-list";
-import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { ReferenceChip } from "@/components/references/reference-chip";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useRelativeTime } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
@@ -117,81 +111,14 @@ const TaskCommentRow = ({
   comment: TaskComment;
   people: CommentPeople;
 }) => {
-  const t = useTranslations();
-  const relativeTime = useRelativeTime();
-  const [state, setState] = useState<"shown" | "editing" | "deleting">("shown");
   const update = useUpdateTaskComment({ workspaceId, taskId });
   const remove = useDeleteTaskComment({ workspaceId, taskId });
-  const time = relativeTime(comment.createdAt);
-  const save = async (content: CommentContent) => {
-    const saved = await update({ commentId: comment.id, content });
-    if (Result.isOk(saved)) {
-      setState("shown");
-    }
-    return saved;
-  };
-  const confirmDelete = async () => {
-    await remove(comment.id);
-    return "done" as const;
-  };
-
-  if (state === "editing") {
-    return (
-      <div className="px-3 py-2">
-        <CommentBox
-          initial={{ body: comment.body, mentions: comment.mentions }}
-          label={t("legalReader.annotations.editComment")}
-          onCancel={() => setState("shown")}
-          onSubmit={save}
-          people={people}
-          submitLabel={t("common.save")}
-        />
-      </div>
-    );
-  }
   return (
-    <>
-      <ReviewCommentCard
-        author={{
-          deleted: comment.authorId === null,
-          image: comment.authorImage,
-          name: comment.authorName ?? t("avt.history.formerMember"),
-        }}
-        body={
-          <span className="leading-5 whitespace-pre-wrap">
-            {commentParts(comment).map((part) =>
-              part.type === "person" ? (
-                <ReferenceChip
-                  interactive={false}
-                  key={part.start}
-                  reference={{
-                    type: "user",
-                    userId: part.userId,
-                    label: part.name,
-                  }}
-                />
-              ) : (
-                part.text
-              ),
-            )}
-          </span>
-        }
-        canDelete={comment.mine}
-        deleteLabel={t("common.deleteComment")}
-        editLabel={t("legalReader.annotations.editComment")}
-        formattedTime={
-          comment.editedAt === null ? time : `${time} · ${t("common.edited")}`
-        }
-        onDelete={() => setState("deleting")}
-        onEdit={comment.mine ? () => setState("editing") : undefined}
-        timestamp={comment.createdAt}
-      />
-      <DeleteCommentConfirm
-        failureFallback={t("tasks.commentDeleteFailed")}
-        onConfirm={confirmDelete}
-        onOpenChange={(open) => setState(open ? "deleting" : "shown")}
-        open={state === "deleting"}
-      />
-    </>
+    <CommentRow
+      comment={comment}
+      onDelete={remove}
+      onSave={update}
+      people={people}
+    />
   );
 };

@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import {
+  INVOICE_HOUR_UNIT,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_QUANTITY_PATTERN,
 } from "@stll/api-contract";
@@ -16,7 +17,6 @@ import {
   parseLocaleDecimal,
   parseLocaleMinorUnits,
 } from "@stll/money";
-import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Field, FieldError } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -25,6 +25,7 @@ import { Input } from "@stll/ui/input";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
   InvoiceActionButton,
+  InvoiceConfirm,
   useInvoiceBlock,
 } from "@/features/billing/invoice-transition";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
@@ -40,6 +41,7 @@ import {
 } from "@/lib/resource-query-roots.logic";
 import { schemaFormOptions } from "@/lib/schema";
 import { useResourceMutation } from "@/lib/workspace-realtime";
+import { formatHours } from "@/lib/workspaces/format-duration";
 import type { invoiceByIdOptions } from "@/lib/workspaces/queries/invoices";
 
 type InvoiceLine = Awaited<
@@ -242,20 +244,17 @@ export const InvoiceLineEditor = ({
   }, [editable, isDirtyOrSaving, line.id, onDirtyChange]);
 
   if (!editable) {
+    const rate = formatCurrencyAmount(line.unitPrice, currency);
     return (
-      <div className="grid grid-cols-1 gap-2 border-b p-4 last:border-0 sm:grid-cols-[1fr_7rem_9rem_9rem]">
-        <p dir="auto">{line.description}</p>
-        <p className="text-end tabular-nums">
-          {format.number(
-            parseDecimalToken(line.quantity, { sign: "unsigned" }).unwrap(
-              "Stored invoice quantity must be a finite non-negative decimal",
-            ),
-          )}{" "}
-          {line.unit}
+      <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 border-b px-4 py-3 text-sm last:border-0 sm:grid-cols-[1fr_7rem_9rem_9rem]">
+        <p className="col-span-2 sm:col-span-1" dir="auto">
+          {line.description}
         </p>
-        <p className="text-end tabular-nums">
-          {formatCurrencyAmount(line.unitPrice, currency)}
+        <p className="tabular-nums sm:text-end">
+          <BilledQuantity line={line} />
+          <span className="text-muted-foreground sm:hidden"> × {rate}</span>
         </p>
+        <p className="hidden text-end tabular-nums sm:block">{rate}</p>
         <p className="text-end tabular-nums">
           {formatCurrencyAmount(line.grossAmount, currency)}
         </p>
@@ -324,7 +323,7 @@ export const InvoiceLineEditor = ({
               </Field>
             )}
           </form.Field>
-          <p className="self-center text-end tabular-nums">
+          <p className="self-center text-end text-sm tabular-nums">
             {formatCurrencyAmount(line.grossAmount, currency)}
           </p>
         </div>
@@ -348,7 +347,7 @@ export const InvoiceLineEditor = ({
             </p>
           )}
           {!isFlatFeeLine && (
-            <DestructiveConfirm
+            <InvoiceConfirm
               cancelLabel={t("common.cancel")}
               confirmLabel={t("billing.invoices.removeLine")}
               description={t(
@@ -417,4 +416,22 @@ export const InvoiceLineEditor = ({
       </Form>
     </div>
   );
+};
+
+/** How much was billed, as exactly as the invoice stores it. */
+const BilledQuantity = ({
+  line,
+}: {
+  line: Pick<InvoiceLine, "quantity" | "unit">;
+}) => {
+  const format = useFormatter();
+  const quantity = parseDecimalToken(line.quantity, {
+    sign: "unsigned",
+  }).unwrap("Stored invoice quantity must be a finite non-negative decimal");
+  const maximumFractionDigits = INVOICE_LINE_INPUT_LIMITS.quantityScale;
+  return line.unit === INVOICE_HOUR_UNIT
+    ? formatHours(quantity, maximumFractionDigits)
+    : [format.number(quantity, { maximumFractionDigits }), line.unit]
+        .filter((part) => part !== null)
+        .join(" ");
 };

@@ -91,8 +91,7 @@ test(
     try {
       const invoicePath = `/workspaces/${matter.id}/invoices/${invoice.id}`;
       const theirInvoice = theirs.getByRole("heading", {
-        name: "Invoice detail",
-        exact: true,
+        name: /^\d{4}-0001$/u,
       });
       /** Without the right the address leads to the matter instead. */
       const expectSentToMatter = async () => {

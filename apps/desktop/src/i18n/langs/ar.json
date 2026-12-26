@@ -1425,6 +1425,7 @@
     "doneBodyWindows": "تجد stella desktop في منطقة الإشعارات. إن اختفت أيقونته تحت ^، فاسحبها إلى شريط المهام.",
     "doneTitle": "كل شيء جاهز",
     "enablingDictation": "جارٍ تشغيل الإملاء…",
+    "errorClose": "تعذّر إغلاق هذه النافذة. حاول مرة أخرى، أو أعد تشغيل stella desktop.",
     "errorLoad": "تعذّر على stella desktop تحميل الإعداد.",
     "fixBody": "يحتاج stella desktop إليه لشيء أعددته. أعد تشغيله، أو اختر «ليس الآن» حتى لا نسأل مجدداً.",
     "fixTitle": "تم إيقاف إذن",

@@ -10,6 +10,7 @@ const pushDataSchema = v.object({
   workspaceId: v.nullish(v.string()),
   entityType: v.nullish(v.string()),
   entityId: v.nullish(v.string()),
+  commentId: v.nullish(v.string()),
   documentCommentId: v.nullish(v.string()),
   documentPropertyId: v.nullish(v.string()),
 });
@@ -27,6 +28,7 @@ export const routeForPush = (data: unknown): Href => {
     return "/";
   }
   const {
+    commentId,
     documentCommentId,
     documentPropertyId,
     entityId,
@@ -42,10 +44,13 @@ export const routeForPush = (data: unknown): Href => {
     // A matter's chat reads only within its matter.
     return {
       pathname: "/thread/[threadId]",
-      params:
-        workspaceId === null || workspaceId === undefined
-          ? { threadId: entityId }
-          : { matterId: workspaceId, threadId: entityId },
+      params: {
+        ...(workspaceId === null || workspaceId === undefined
+          ? {}
+          : { matterId: workspaceId }),
+        ...(commentId === null || commentId === undefined ? {} : { commentId }),
+        threadId: entityId,
+      },
     };
   }
   if (workspaceId === null || workspaceId === undefined) {

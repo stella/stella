@@ -278,6 +278,14 @@
     "chatAbout": "Įterpti į DI pokalbį",
     "choosePromptImprovementStrategy": "Užklausos tobulinimo parinktys",
     "commandsSection": "Komandos",
+    "comments": {
+      "cannotOpenYet": "{names}: dar nėra prieigos prie šio pokalbio.",
+      "earlierVersion": "Komentarai apie ankstesnę atsakymo versiją",
+      "notSharedYet": "Dar nebendrinama",
+      "onlyPeople": "Tai mato tik žmonės.",
+      "shareAndComment": "Bendrinti peržiūrai ir komentuoti",
+      "shareExplained": "Bendrinant matomas visas pokalbis, taip pat ir vėlesnės žinutės. DI čia nebenaudos jūsų asmeninės atminties ir jungčių."
+    },
     "composer": {
       "waitForChat": "Palaukite, kol pokalbyje bus galima išsiųsti žinutę."
     },

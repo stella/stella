@@ -114,6 +114,7 @@ export {
   INVOICE_DUE_DAY_PRESETS,
   EXPENSE_CATEGORIES,
   INVOICE_LANGUAGES,
+  INVOICE_HOUR_UNIT,
   INVOICE_LINE_SOURCE,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_QUANTITY_PATTERN,
@@ -553,6 +554,7 @@ export { OCR_EXPORT_STATUSES } from "./ocr-export";
 export type { OcrExportStatus } from "./ocr-export";
 export {
   chatBackgroundTasksChangedRealtimeEvent,
+  chatCommentsChangedRealtimeEvent,
   chatQueueChangedRealtimeEvent,
   chatRunsChangedRealtimeEvent,
   chatThreadsChangedRealtimeEvent,

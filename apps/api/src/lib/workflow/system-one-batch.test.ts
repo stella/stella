@@ -50,6 +50,7 @@ const docxFile: PreparedDocxFile = {
   fileFieldId: fieldId,
   fileId: "file-0",
   simplifiedName: "F0",
+  paragraphHashes: new Map(),
   blocks: [
     block("b1", "The purchase price is 1 250 000 CZK."),
     block("b2", "   "),

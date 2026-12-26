@@ -2,14 +2,15 @@
   "correspondence": {
     "addressNotConfigured": "اضبط المراسلات الواردة قبل إنشاء عنوان.",
     "addressTitle": "عنوان البريد الإلكتروني للملف",
-    "assertedOriginal": "الترويسات الأصلية (كما أوردها مُعيد التوجيه)",
     "attachmentCountMismatch": "المرفقات في الرسالة الأصلية: {expected, number}. المرفقات المحفوظة هنا: {linked, number}. راجع الرسالة الأصلية.",
     "authResults": {
       "fail": "فاشل",
+      "none": "لا يوجد تحقق متاح",
       "pass": "ناجح",
       "unknown": "غير محدد"
     },
     "backToList": "العودة إلى المراسلات",
+    "copyAddress": "نسخ عنوان البريد الإلكتروني للملف",
     "courtPortal": {
       "details": "ألصق تفاصيل تبليغ واحد. ستُحفظ في ملف نصي مع إيصال EPOK والمرفقات التي تختارها.",
       "invalid": "أدرج حقل Identyfikator وحقل Sygnatura مرة واحدة لكل منهما في سطرين منفصلين، بحد أقصى {limit, number} حرفًا إجمالًا.",
@@ -56,7 +57,7 @@
       },
       "title": "الرسائل المرفوضة"
     },
-    "empty": "لا توجد مراسلات بعد.",
+    "emptyDescription": "تُحفظ هنا الرسائل المرسلة إلى هذا الملف مع مرفقاتها، فلا يضطر أحد إلى البحث في صندوق بريد.",
     "filers": "مقدمو المراسلات",
     "forwardedBy": "تمت إعادة التوجيه بواسطة <address>{sender}</address>",
     "forwardedByAuthenticated": "تمت إعادة التوجيه بواسطة <address>{sender}</address> · تمت المصادقة",
@@ -64,6 +65,7 @@
     "invalidDeliveryArchive": "اختر أرشيف ZIP قابلًا للقراءة من e-Doręczenia يحتوي على رسالة PPSA-E واحدة بصيغة PDF بحد أقصى {size, number} ميغابايت و{entries, number} عنصرًا.",
     "markHandled": "تحديد كمُعالج",
     "markNew": "تحديد كجديد",
+    "newMessages": "{count, plural, zero {{shown} رسالة جديدة} one {{shown} رسالة جديدة} two {{shown} رسالة جديدة} few {{shown} رسائل جديدة} many {{shown} رسالة جديدة} other {{shown} رسالة جديدة}}",
     "noAddress": "لا يوجد عنوان بريد إلكتروني نشط.",
     "openSourceFile": "فتح ملف البريد الإلكتروني",
     "originalSender": "المرسل الأصلي",
@@ -76,9 +78,11 @@
     "rotateAddress": "تغيير العنوان",
     "rotateConsequence": "يحصل الملف القانوني على عنوان جديد. لن تصل الرسائل المرسلة إلى العنوان القديم إلى الملف القانوني بعد الآن. لا يمكن التراجع عن هذا الإجراء.",
     "rotateTitle": "تغيير العنوان {address}؟",
+    "senderUnconfirmed": "قد لا تكون هذه الرسالة من <address>{sender}</address> فعلًا.",
     "sentAt": "أُرسل في",
+    "sentTo": "إلى <name>{recipients}</name>",
+    "sentToWithCopies": "إلى <name>{recipients}</name>، نسخة إلى <name>{copies}</name>",
     "sharedMailboxFiler": "صندوق بريد مشترك {address}، وافق عليه {approver}",
-    "statedInFile": "الترويسات (كما وردت في الملف)",
     "states": {
       "handled": "مُعالج"
     },
@@ -1145,7 +1149,18 @@
           "pending": "الموافقة قيد الانتظار",
           "rejected": "رُفضت الموافقة"
         },
+        "assignees": {
+          "added": "أسند إلى {name}",
+          "addedUnnamed": "أسند إلى أحد الأشخاص",
+          "removed": "ألغى الإسناد إلى {name} في",
+          "removedUnnamed": "ألغى إسنادًا في"
+        },
         "automatedService": "خدمة آلية",
+        "comments": {
+          "added": "علّق على",
+          "deleted": "حذف تعليقًا على",
+          "edited": "عدّل تعليقًا على"
+        },
         "deletedUser": "مستخدم محذوف",
         "details": {
           "approval": "الموافقة",
@@ -1163,8 +1178,12 @@
           "decided": "بتّ في {count, plural, zero {لا نتائج} one {نتيجة واحدة} two {نتيجتين} few {# نتائج} many {# نتيجة} other {# نتيجة}} في مراجعة المستند",
           "started": "بدأ مراجعة المستند"
         },
+        "documentTranslation": {
+          "started": "بدأ ترجمة المستند"
+        },
         "empty": "لا يوجد نشاط في هذا الملف القانوني بعد.",
         "fields": {
+          "assignee": "المُكلَّف",
           "dueDate": "تاريخ الاستحقاق",
           "name": "الاسم",
           "parentFolder": "المجلد الأصل",
@@ -1205,6 +1224,7 @@
           "chat": "دردشة",
           "mcp": "أداة متصلة"
         },
+        "targetDeleted": "محذوف",
         "targets": {
           "automation": "الأتمتة",
           "correspondence": "المراسلة",
@@ -1641,6 +1661,14 @@
         "loadingTemplates": "جارٍ تحميل القوالب…",
         "noTemplates": "لا توجد قوالب تقارير متاحة.",
         "openReport": "فتح التقرير",
+        "page": {
+          "exportAgain": "صدّره مرة أخرى من الملف القانوني.",
+          "failed": "تعذّر إنشاء التقرير",
+          "gone": "لم يعد هذا التقرير متاحًا",
+          "preparing": "جارٍ إعداد تقريرك",
+          "preparingDetail": "يمكنك مغادرة هذه الصفحة. يُنشأ التقرير في الخلفية.",
+          "title": "تصدير التقرير إلى ملف"
+        },
         "submit": "تصدير التقرير",
         "templateLabel": "قالب التقرير",
         "title": "تصدير التقرير",

@@ -6,6 +6,7 @@ import { MODEL_OVERRIDE_GROUPS } from "@stll/ai-catalog";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_TOOL_DECLINED_ERROR } from "@stll/api-contract/chat-declined-call";
 import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import type { ApiRouteKey } from "@/api/http/api-route-types";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -41,14 +42,18 @@ const pendingCall = {
   name: SMOKE_APPROVAL_TOOL_NAME,
   arguments: '{"name":"Deployment Check"}',
   state: "approval-requested",
-  approval: { id: "approval-1", needsApproval: true },
+  approval: { id: engineApprovalId("call-1"), needsApproval: true },
 };
 
 /** A declined call as the thread serves it (`declineToolCall`). */
 const declinedCall = {
   ...pendingCall,
   state: "error",
-  approval: { id: "approval-1", needsApproval: true, approved: false },
+  approval: {
+    id: engineApprovalId("call-1"),
+    needsApproval: true,
+    approved: false,
+  },
   output: { error: CHAT_TOOL_DECLINED_ERROR },
 };
 
@@ -165,7 +170,9 @@ describe("readTurnStream", () => {
   test("reads the whole stream", async () => {
     expect(
       await readTurnStream(streamOf(["data: 1\n\n", "data: 2\n\n"])),
-    ).toEqual({ text: "data: 1\n\ndata: 2\n\n" });
+    ).toEqual({
+      text: "data: 1\n\ndata: 2\n\n",
+    });
   });
 
   test("stops a stream past the byte cap", async () => {
@@ -233,7 +240,7 @@ describe("evaluatePendingApproval", () => {
     const { check, pending } = evaluatePendingApproval(pendingThread());
     expect(check.ok).toBe(true);
     expect(pending).toMatchObject({
-      approvalId: "approval-1",
+      approvalId: "approval_call-1",
       callId: "call-1",
     });
   });
@@ -285,7 +292,11 @@ describe("buildDeclineBody", () => {
       parts: [
         {
           ...pendingCall,
-          approval: { id: "approval-1", needsApproval: true, approved: false },
+          approval: {
+            id: engineApprovalId("call-1"),
+            needsApproval: true,
+            approved: false,
+          },
           state: "approval-responded",
         },
       ],
@@ -294,7 +305,7 @@ describe("buildDeclineBody", () => {
       parentRunId: "run-1",
       resume: [
         {
-          interruptId: "approval-1",
+          interruptId: "approval_call-1",
           payload: { approved: false },
           status: "resolved",
         },
@@ -486,7 +497,7 @@ describe("evaluateFollowUpTurn", () => {
           {
             ...delegationCall,
             state: "approval-requested",
-            approval: { id: "approval-2", needsApproval: true },
+            approval: { id: engineApprovalId("call-2"), needsApproval: true },
             output: undefined,
           },
         ],
@@ -737,7 +748,10 @@ describe("runAIChatJourney", () => {
       request: deployment.request,
     });
     expect(checks.find(({ name }) => name === "AI chat journey")).toMatchObject(
-      { ok: false, detail: "aborted: request timed out" },
+      {
+        ok: false,
+        detail: "aborted: request timed out",
+      },
     );
     expect(deployment.calls.slice(-4)).toEqual([
       "REFRESH session",

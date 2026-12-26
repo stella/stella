@@ -23,6 +23,7 @@ import {
   oweTaskAssigned,
   startTaskAssigned,
 } from "@/api/lib/tasks/assignment-notifications";
+import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { includes } from "@/api/lib/type-guards";
 
 const addAssigneeBodySchema = v.object({
@@ -109,7 +110,7 @@ export const addAssigneeHandler = async function* ({
         resourceId: body.taskId,
         metadata: {
           kind: "task",
-          change: "assignee-added",
+          change: TASK_ASSIGNEE_AUDIT_CHANGE.ADDED,
           assigneeUserId: body.userId,
           role,
         },

@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { ensurePermissionGrant } from "@/lib/auth-queries";
-import { loadRouteResource } from "@/lib/errors/route-resource";
+import { preloadRouteResource } from "@/lib/errors/route-resource";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { invoiceByIdOptions } from "@/lib/workspaces/queries/invoices";
 
@@ -24,9 +24,11 @@ export const Route = createFileRoute(
     if (grant === null) {
       return;
     }
-    // Prime the invoice query the detail view suspends on so the fetch starts
-    // during navigation instead of after the component mounts and suspends.
-    await loadRouteResource({
+    // A read that failed otherwise is said by the page itself.
+    await preloadRouteResource({
+      fingerprintKey:
+        "workspaces.workspaceId.invoices.invoiceId.loader:failure",
+      routeTemplate: "/_protected/workspaces/$workspaceId/invoices/$invoiceId",
       ids: [params.workspaceId, params.invoiceId],
       load: async () =>
         await ensureRouteQueryData(

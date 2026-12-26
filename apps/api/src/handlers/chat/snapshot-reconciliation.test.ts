@@ -10,6 +10,8 @@ import type {
 import { deepEquals } from "bun";
 import { expect, test } from "bun:test";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
+
 import {
   createSnapshotActivityReconciler,
   reconcileSnapshotCall,
@@ -114,7 +116,11 @@ const selected = {
   arguments: '{"query":"complete"}',
   input: { query: "complete" },
   metadata: { provider: "selected" },
-  approval: { id: "selected-approval", needsApproval: true, approved: true },
+  approval: {
+    id: engineApprovalId("selected"),
+    needsApproval: true,
+    approved: true,
+  },
   state: "complete",
   output: { answer: "selected" },
   resultMetadata: { _meta: { source: "selected" } },
@@ -126,7 +132,7 @@ const other = {
   arguments: '{"query":',
   input: { query: "older" },
   metadata: { provider: "older" },
-  approval: { id: "other-approval", needsApproval: true },
+  approval: { id: engineApprovalId("other"), needsApproval: true },
   state: "input-streaming",
   output: { answer: "older" },
   resultMetadata: { _meta: { source: "older" } },
@@ -188,7 +194,7 @@ test("a settled call keeps its result metadata through a later snapshot", () => 
 test("absent selected fields stay absent and decisions survive requested-only replay", () => {
   const absentFields = {
     type: "tool-call",
-    id: "call",
+    id: other.id,
     name: "lookup",
     arguments: "{}",
     state: "input-complete",

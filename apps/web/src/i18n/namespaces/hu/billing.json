@@ -102,7 +102,6 @@
       "teamCodes": "A csapat számlázási kódjai",
       "teamCodesDescription": "Minden ügyben elérhetők az ügy saját kódjai mellett."
     },
-    "decimalHours": "({hours} ó)",
     "deleteSelected": "Kijelöltek törlése",
     "duration": "Időtartam",
     "editEntry": "Bejegyzés szerkesztése",
@@ -173,11 +172,9 @@
       "issuedTitle": "A(z) {number} számla kiállítva",
       "issuedWithoutNumberTitle": "Számla kiállítva",
       "lines": "Számlatételek",
-      "loggedHours": "{hours} óra rögzítve",
+      "loggedHours": "{hours} rögzítve",
       "noCharge": "Díjmentes",
       "noClient": "Ennek az ügynek nincs ügyfele, így a számlának még nincs vevője.",
-      "noExpenses": "Ebben az ügyben nincs jóváhagyott, még nem számlázott költség.",
-      "noTime": "Ebben az ügyben nincs jóváhagyott, még nem számlázott idő.",
       "noVat": "ÁFA nélkül",
       "notReadyDescription": "Most elmentheti piszkozatként, és kiállíthatja, amint ez be van állítva.",
       "notReadyTitle": "Még nem állítható ki",
@@ -185,7 +182,7 @@
       "openInvoice": "Számla megnyitása",
       "otherCurrency": "{count, plural, one {# tétel} other {# tétel}} {currency} helyett más pénznemben van rögzítve, ezek külön számlára várnak.",
       "outsideScope": "Az ÁFA hatályán kívül, 0 %",
-      "pendingApprovals": "{count, plural, one {# tétel vár} other {# tétel vár}} jóváhagyásra. Jóváhagyások áttekintése.",
+      "pendingApprovals": "{count, plural, one {# várakozó tétel} other {# várakozó tétel}} áttekintése",
       "rate": "Óradíj",
       "readyDescription": "Kiállításkor a számla megkapja a sorszámtartomány következő számát, és zárolódik. A piszkozat továbbra is szerkeszthető.",
       "readyTitle": "Kiállításra kész",
@@ -206,9 +203,8 @@
       "tax": "Adó és pénznem",
       "taxableSupplyDate": "Teljesítés dátuma",
       "timeEntries": "Időbejegyzések",
-      "timeSummary": "{count, plural, one {# bejegyzés} other {# bejegyzés}} · {hours} óra",
+      "timeSummary": "{count, plural, one {# bejegyzés} other {# bejegyzés}} · {hours}",
       "title": "Új számla",
-      "totalsSummary": "Nettó {net} · ÁFA {vat} · Összesen {total}",
       "vat": "ÁFA-kezelés",
       "vatRate": "{rate} % ÁFA",
       "vatReasons": {
@@ -220,7 +216,8 @@
         "outsideScope": "Az ügyfél adószáma az EU-n kívül van nyilvántartva, ezért a teljesítés helye külföldön van",
         "reverseCharge": "Az ügyfél áfaazonosítója másik országban van nyilvántartva",
         "sellerNotVatPayer": "Az eladó nem áfaalany"
-      }
+      },
+      "vatSummary": "Nettó {net} · ÁFA {vat}"
     },
     "invoiceNarrative": "Számla szövege",
     "invoiceNarrativePlaceholder": "Ügyféllel közölt leírás (nem kötelező)",
@@ -232,6 +229,7 @@
         "fillIn": "Adjon meg leírást és összeget"
       },
       "allDocuments": "Minden bizonylattípus",
+      "amountInclVat": "Összeg áfával",
       "confirmDelete": "Ezzel véglegesen törlődik ez a számlatervezet, és az összes tétel kapcsolata megszűnik. Ez a művelet nem vonható vissza.",
       "confirmVoid": "A számla érvénytelenítésével az összes időbejegyzés és kiadás leválik, és visszakerül az előző státuszba.",
       "createInvoice": "Számla létrehozása",
@@ -282,8 +280,8 @@
         "xlsxLines": "Számlatételek (XLSX)"
       },
       "finalize": "Véglegesítés",
+      "finalizedHere": "A(z) {number} számla véglegesítve. Ha visszaállítja tervezetre, megtartja ezt a számot.",
       "invoiceDate": "Számla kelte",
-      "invoiceDetail": "Számla részletei",
       "invoiceNumber": "Számlaszám",
       "issueCreditNote": "Jóváírás kiállítása",
       "lineOverrides": {
@@ -294,6 +292,8 @@
       "linkedExpenses": "Kapcsolt kiadások",
       "linkedTimeEntries": "Kapcsolt időbejegyzések",
       "markSent": "Megjelölés elküldöttként",
+      "markSentConsequence": "A stella nem küld el semmit. Ezután a számla már nem állítható vissza tervezetre.",
+      "markSentTitle": "Megjelöli ezt a számlát elküldöttként?",
       "newAdvance": "Új előlegszámla",
       "noEntries": "Nincs ehhez a számlához kapcsolt tétel",
       "noNumberYet": "Még nincs száma",
@@ -305,7 +305,6 @@
         "amountTooHigh": "Az összeg meghaladja a(z) {amount} hátralékot.",
         "confirmVoid": "A kifizetés sztornózottként nyilvántartásban marad, és többé nem számít bele ennek a számlának a kiegyenlítésébe.",
         "credited": "Jóváírva",
-        "empty": "Még nincs rögzített kifizetés",
         "method": "Fizetési mód",
         "methods": {
           "bank_transfer": "Banki átutalás",
@@ -314,12 +313,13 @@
           "other": "Egyéb mód"
         },
         "outstandingAmount": "Hátralék: {amount}",
+        "outstandingOf": "Hátralék: {amount} / {total}",
+        "paidAmount": "Kifizetve {amount}",
         "paidOn": "Fizetés dátuma",
         "partiallyPaid": "Részben kifizetve",
         "record": "Kifizetés rögzítése",
         "refundAmount": "Visszatérítendő {amount}",
         "refundDue": "Visszatérítendő",
-        "summary": "Kifizetve {paid}, hátralék {outstanding}",
         "title": "Kifizetések",
         "unconfirmed": "Lehet, hogy a fizetést már rögzítettük. Újabb próbálkozás előtt ellenőrizze a számlához tartozó fizetéseket.",
         "void": "Kifizetés sztornózása",
@@ -355,7 +355,6 @@
       "sendByEmail": "Küldés e-mailben",
       "sending": {
         "failed": "A számlát nem sikerült elküldeni",
-        "historyEmpty": "Ezt a számlát még nem küldték el e-mailben.",
         "historyTitle": "E-mailben elküldve",
         "linkInfo": "A címzettek biztonságos linket kapnak a számla megtekintéséhez és letöltéséhez. Az e-mailhez semmi nincs csatolva.",
         "linkStatus": {
@@ -535,7 +534,6 @@
     "refunds": {
       "confirmVoid": "Az összeg ismét esedékes lesz.",
       "date": "Visszatérítés dátuma",
-      "empty": "Nincs rögzített visszatérítés",
       "record": "Visszatérítés rögzítése",
       "summary": "Visszatérítve {amount}",
       "title": "Visszatérítések",
@@ -938,7 +936,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Ezt a számlát teljes egészében jóváírták; nincs fizetendő összeg.",
+    "credited": "Ezt a számlát teljes egészében jóváírták",
+    "creditedDescription": "Nincs fizetendő összeg.",
     "downloadEInvoice": {
       "isdoc": "ISDOC letöltése",
       "peppol_sk": "E-számla letöltése (Peppol)",
@@ -959,8 +958,9 @@
         "title": "Ez a link már nem érhető el"
       }
     },
-    "overpaid": "{amount} összeggel többet fizetett az esedékesnél; a feladó ennyivel tartozik Önnek.",
-    "paid": "Ez a számla ki van fizetve.",
+    "overpaid": "{amount} összeggel többet fizetett az esedékesnél",
+    "overpaidDescription": "A feladó ennyivel tartozik Önnek.",
+    "paid": "Ez a számla ki van fizetve",
     "paymentQr": "Fizetési QR-kód",
     "validUntil": "Ez a link eddig érvényes: {date}."
   }

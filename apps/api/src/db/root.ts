@@ -60,6 +60,10 @@ import {
   sweepComputerAwayThreadsOnTx,
   sweepThreadsWithDueQueueOnTx,
 } from "@/api/lib/db/chat-queue-system";
+import {
+  readChatThreadPeopleOnTx,
+  readChatThreadReadersOnTx,
+} from "@/api/lib/db/chat-thread-people";
 import { sweepHandedOverChatTurnsOnTx } from "@/api/lib/db/chat-turn-handover-system";
 import { recordLegalResolveAuditInTransaction } from "@/api/lib/db/legal-resolve-audit";
 import type { LegalResolveAudit } from "@/api/lib/db/legal-resolve-audit";
@@ -380,6 +384,25 @@ export const readChatQueueAudience = async (
   await withAggregateTransaction(
     rootDb,
     async (tx) => await readChatQueueAudienceOnTx({ ...options, tx }),
+  );
+/**
+ * Whom a comment in a thread can name, for someone who reads the thread: a
+ * participant's own connection sees only the share that names them.
+ */
+export const readChatThreadPeople = async (
+  options: Omit<Parameters<typeof readChatThreadPeopleOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await readChatThreadPeopleOnTx({ ...options, tx }),
+  );
+/** Everyone who reads a thread, whatever their role in it. Ids only. */
+export const readChatThreadReaders = async (
+  options: Omit<Parameters<typeof readChatThreadReadersOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await readChatThreadReadersOnTx({ ...options, tx }),
   );
 export const holdChatQueueOfUnavailableMember = async (
   options: Omit<Parameters<typeof holdQueueOfUnavailableMemberOnTx>[0], "tx">,

@@ -434,5 +434,9 @@
   {
     "file": "apps/api/src/handlers/entities/hidden-text/get.ts",
     "reason": "not a row projection: the field row only decides access, and the answer is a typed union built by an exhaustive switch over the stored check's outcome; no row is returned"
+  },
+  {
+    "file": "apps/api/src/handlers/tasks/comments/list.ts",
+    "reason": "reads only the task's own id, to refuse a task the caller cannot open; the comment rows and their totality guards are in apps/api/src/lib/entities/comments/read.ts"
   }
 ]

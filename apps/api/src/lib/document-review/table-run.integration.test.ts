@@ -703,6 +703,7 @@ describe("opening runs for a files table", () => {
       staged: 0,
       skippedForPendingLimit: 0,
       skippedForUnreadableReference: 0,
+      refused: [],
     });
 
     const decidedAt = new Date("2026-04-30T09:05:00.000Z");
@@ -748,6 +749,7 @@ describe("opening runs for a files table", () => {
       staged: 0,
       skippedForPendingLimit: 0,
       skippedForUnreadableReference: 0,
+      refused: [],
     });
 
     const carried = await testDb
