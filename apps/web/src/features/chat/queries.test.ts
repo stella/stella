@@ -5,7 +5,7 @@ import {
   queryOptions,
   replaceEqualDeep,
 } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, spyOn } from "bun:test";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
@@ -5596,6 +5596,68 @@ describe("file thread binding", () => {
         runTargetSource: "chat",
       });
     }
+  });
+
+  test("a file's chat sends to the cloud when its read names no place", async () => {
+    const storedThreadId = "018f0000-0000-7000-8000-0000000000f1";
+    const {
+      runTarget: _place,
+      runTargetSource: _source,
+      ...reply
+    } = fileThreadResponse(storedThreadId);
+    const sent: unknown[] = [];
+    globalThis.fetch = Object.assign(
+      async (...[input, init]: Parameters<typeof fetch>) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        if (url.includes("/tool-grants")) {
+          return Response.json({ grants: [] });
+        }
+        if (!new URL(url).pathname.endsWith("/chat")) {
+          return Response.json(reply);
+        }
+        sent.push(parseJsonRequestBody(init));
+        const run = {
+          threadId: storedThreadId,
+          runId: parseChatRequestRunId(init),
+        };
+        return createSseResponse([
+          { type: "RUN_STARTED", ...run },
+          { type: "RUN_FINISHED", ...run, finishReason: "stop" },
+        ]);
+      },
+      { preconnect: previousFetch.preconnect },
+    );
+    const client = new QueryClient();
+    const queryKey = await openFile(client, true);
+    const data = client.getQueryData(queryKey) ?? panic("The chat was read");
+    expect(data).toMatchObject({
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+      runTargetSource: "available",
+    });
+
+    const runtime = acquireChatRuntime({
+      activeOrganizationId: "org-1",
+      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
+      data,
+      key: {
+        scope: "workspace",
+        threadId: toChatThreadId(storedThreadId),
+        workspaceId: fileKey.workspaceId,
+      },
+      queryClient: client,
+    });
+    const started = (
+      await runtime.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222f1"),
+      )
+    ).unwrap();
+    await started.stream;
+
+    expect(sent).toHaveLength(1);
+    expect(sent.at(0)).toMatchObject({
+      forwardedProps: { runTarget: { kind: "cloud" } },
+    });
+    expect(runtime.getSnapshot().error).toBeUndefined();
   });
 
   /** What happened to the chat's entry while the lookup was on its way. */

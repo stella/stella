@@ -293,6 +293,31 @@ type ReadThreadMessagesOptions = {
   signal: AbortSignal;
 };
 
+type ThreadPlace = Pick<ThreadFetch, "runTarget" | "runTargetSource">;
+
+/**
+ * Where a chat's read says its next turn runs.
+ *
+ * Boundary: during a rollout, or after the API alone is rolled back, this page
+ * can read from an API that sends no place for a file's chat, and none of a
+ * chat's `runTargetSource`. No place is stella's cloud, chosen by nobody; a
+ * place without a source is the chat's own. Remove this once every running API
+ * sends both: one release after the one that ships it.
+ */
+const threadPlaceOf = ({
+  runTarget,
+  runTargetSource,
+}: Partial<ThreadPlace>): ThreadPlace =>
+  runTarget === undefined
+    ? {
+        runTarget: CHAT_CLOUD_RUN_TARGET,
+        runTargetSource: CHAT_RUN_TARGET_SOURCE.available,
+      }
+    : {
+        runTarget,
+        runTargetSource: runTargetSource ?? CHAT_RUN_TARGET_SOURCE.chat,
+      };
+
 const readThreadMessages = async (
   key: ChatThreadKey,
   { allowMissingThread = false, signal }: ReadThreadMessagesOptions,
@@ -356,8 +381,7 @@ const readThreadMessages = async (
     webSearchEnabled: data.webSearchEnabled,
     model: data.model,
     reasoningEffort: data.reasoningEffort,
-    runTarget: data.runTarget,
-    runTargetSource: data.runTargetSource,
+    ...threadPlaceOf(data),
     lastRunOn: data.lastRunOn,
     context: readChatContext(data.context),
   };
@@ -503,8 +527,7 @@ const fetchFileChatThread = async (
     webSearchEnabled: data.webSearchEnabled,
     model: data.model,
     reasoningEffort: data.reasoningEffort,
-    runTarget: data.runTarget,
-    runTargetSource: data.runTargetSource,
+    ...threadPlaceOf(data),
     context: readChatContext(data.context),
   };
 };
@@ -986,8 +1009,7 @@ export const materializeFileChatThread = async ({
         webSearchEnabled: data.webSearchEnabled,
         model: data.model,
         reasoningEffort: data.reasoningEffort,
-        runTarget: data.runTarget,
-        runTargetSource: data.runTargetSource,
+        ...threadPlaceOf(data),
         context: readChatContext(data.context),
       },
       hasDocxEditSurface,
@@ -1565,8 +1587,7 @@ export const chatDraftMetaOptions = ({
           reasoningEffort: data.reasoningEffort,
           // Where the first send runs: as the draft's Run on choice stored it,
           // or where the server starts one that stores none.
-          runTarget: data.runTarget,
-          runTargetSource: data.runTargetSource,
+          ...threadPlaceOf(data),
           lastRunOn: data.lastRunOn,
           // The draft's cache-stable context floor (system prompt + tools), so
           // the hero meter shows the honest baseline instead of 0% before send.
