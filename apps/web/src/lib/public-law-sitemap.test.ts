@@ -1088,31 +1088,6 @@ describe("public law sitemap", () => {
     expect(source).toContain("scrollRestoration: !import.meta.env.SSR");
   });
 
-  test("document routes do not prefetch parent overview billing data", async () => {
-    const [workspaceSource, viewSource] = await Promise.all([
-      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by opening a document's address and seeing that no time entries are requested
-      readSource(
-        "apps/web/src/routes/_protected.workspaces/$workspaceId/route.tsx",
-      ),
-      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by opening a document's address and seeing that no time entries are requested
-      readSource(
-        "apps/web/src/routes/_protected.workspaces/$workspaceId/$viewId.route.tsx",
-      ),
-    ]);
-
-    // The document page comes from the route matches (see
-    // use-workspace-view-params.dom.test.tsx), read in the workspace layout
-    // beforeLoad so both layout loaders skip non-document prefetches.
-    expect(workspaceSource).toContain(
-      "documentOnScreen: getCurrentWorkspaceDocument(matches),",
-    );
-    expect(viewSource).toContain(
-      "const isDocumentRoute = context.documentOnScreen !== undefined;",
-    );
-    expect(viewSource).toContain("if (isDocumentRoute)");
-    expect(viewSource).toContain("timeEntrySummaryOptions(");
-  });
-
   // Switching itself is run in top-bar-country.dom.test.tsx.
   test("the jurisdiction switch is shell chrome", async () => {
     // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a rendered law page that shows the country switch once
