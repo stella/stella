@@ -3,23 +3,24 @@
 set -euo pipefail
 base=${1:?expected a base revision or --all}
 paths=$(mktemp)
-trap 'rm -f "$paths"' EXIT
+trap 'rm -f "$paths" "$paths.docker"' EXIT
+docker=false
 if [[ $base == --all ]]; then
   bun "$(dirname "$0")/tracked-sources.ts" >"$paths"
+  docker=true
 else
   git diff --no-renames --name-only --diff-filter=AMT -z "$base" -- >"$paths"
+  # A Dockerfile, its lint or the pinned tool that changed or is gone checks
+  # every Dockerfile.
+  git diff --no-renames --name-only "$base" -- '*Dockerfile' '*Dockerfile.*' '.hadolint.y*ml' \
+    scripts/check-hadolint.sh scripts/ci/check-sources.sh scripts/ci/source-tools.sh >"$paths.docker"
+  if [[ -s $paths.docker ]]; then docker=true; fi
 fi
 shell_files=()
 swift_files=()
 sql_files=()
 migrations=()
-docker=false
 while IFS= read -r -d '' file; do
-  # A change to a Dockerfile, its lint or the pinned tool checks every Dockerfile.
-  case "$file" in
-    *Dockerfile | *Dockerfile.* | .hadolint.y*ml) docker=true ;;
-    scripts/check-hadolint.sh | scripts/ci/check-sources.sh | scripts/ci/source-tools.sh) docker=true ;;
-  esac
   case "$file" in
     *.sh | apps/api/docker/collab) shell_files+=("./$file") ;;
     *.swift) swift_files+=("./$file") ;;

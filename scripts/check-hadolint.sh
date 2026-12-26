@@ -7,7 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 tools=$(mktemp -d)
 trap 'rm -rf "$tools"' EXIT
 
-git ls-files -z -- '*Dockerfile' 'Dockerfile.*' '*/Dockerfile.*' \
+git ls-files -z -- '*Dockerfile' '*Dockerfile.*' \
   ':(exclude)*.dockerignore' >"$tools/tracked"
 dockerfiles=()
 while IFS= read -r -d '' file; do

@@ -45,7 +45,7 @@ if grep -Eq 'old.sql|test.sql' calls; then
   exit 1
 fi
 mkdir -p docker/audit scripts/ci
-for file in docker/audit/Dockerfile docker/sandbox.Dockerfile Dockerfile.dev .hadolint.yaml \
+for file in docker/audit/Dockerfile docker/sandbox.Dockerfile docker/api.Dockerfile.prod Dockerfile.dev .hadolint.yaml \
   scripts/check-hadolint.sh scripts/ci/check-sources.sh scripts/ci/source-tools.sh; do
   touch "$file"
   before=$(git write-tree)
@@ -54,6 +54,16 @@ for file in docker/audit/Dockerfile docker/sandbox.Dockerfile Dockerfile.dev .ha
   bash "$runner" "$before"
   grep -q '^hadolint$' calls || {
     echo "A change to $file must check the Dockerfiles" >&2
+    exit 1
+  }
+done
+for file in docker/audit/Dockerfile .hadolint.yaml; do
+  before=$(git write-tree)
+  git rm -q --cached "$file"
+  rm "$file" calls
+  bash "$runner" "$before"
+  grep -q '^hadolint$' calls || {
+    echo "Deleting $file must check the Dockerfiles" >&2
     exit 1
   }
 done

@@ -31,7 +31,7 @@ if HADOLINT_BIN="$root/hadolint" bash scripts/check-hadolint.sh; then
 fi
 
 touch -- Dockerfile Dockerfile.dev Dockerfile.dockerignore .dockerignore untracked.Dockerfile \
-  docker/Dockerfile docker/Dockerfile.prod docker/Dockerfile.dockerignore \
+  docker/Dockerfile docker/Dockerfile.prod docker/api.Dockerfile.prod docker/Dockerfile.dockerignore \
   'docker/žluťoučký kůň.Dockerfile' '--config=x.Dockerfile'
 git add -- . ':(exclude)untracked.Dockerfile'
 HADOLINT_BIN="$root/hadolint" bash scripts/check-hadolint.sh
@@ -43,6 +43,7 @@ warning
 ./Dockerfile.dev
 ./docker/Dockerfile
 ./docker/Dockerfile.prod
+./docker/api.Dockerfile.prod
 ./docker/žluťoučký kůň.Dockerfile
 FILES
 LC_ALL=C sort "$HADOLINT_CALLS" | diff "$root/expected" -
