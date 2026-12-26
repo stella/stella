@@ -37,6 +37,17 @@ const text = (delta: string, messageId = "answer"): Chunk => ({
   delta,
 });
 
+/** A socket's mask, answering the messages to store as a list. */
+const outputMask = () => {
+  const mask = createRunOutputMask();
+  return {
+    next: (message: SequencedRunMessage): MaskedRunMessage[] => {
+      const { earlier, current } = mask.next(message);
+      return [earlier, current].filter((settled) => settled !== null);
+    },
+  };
+};
+
 const deltaOf = (message: MaskedRunMessage): string => {
   const delta =
     message.type === "run.event" ? message.chunk["delta"] : undefined;
@@ -69,7 +80,7 @@ describe("a run's text in pieces", () => {
             ...cuts.map((cut) => cut % whole.length).toSorted((a, b) => a - b),
             whole.length,
           ];
-          const mask = createRunOutputMask();
+          const mask = outputMask();
           const stored = edges
             .slice(1)
             .flatMap((end, index) =>
@@ -94,13 +105,13 @@ describe("a run's text in pieces", () => {
   });
 
   test("a piece that ends plainly is passed on at once", () => {
-    const mask = createRunOutputMask();
+    const mask = outputMask();
     const [first] = mask.next(event(1, text("Kupní cena je splatná. ")));
     expect(first && deltaOf(first)).toBe("Kupní cena je splatná. ");
   });
 
   test("a piece kept back comes out before whatever follows it", () => {
-    const mask = createRunOutputMask();
+    const mask = outputMask();
     expect(mask.next(event(1, text("Two reasons:")))).toEqual([]);
     const finished = mask.next({
       type: "run.finished",
@@ -117,7 +128,7 @@ describe("a run's text in pieces", () => {
 
   test("a message between two pieces does not let the rest through", () => {
     const { github } = CREDENTIALS;
-    const mask = createRunOutputMask();
+    const mask = outputMask();
     const messages = [
       event(1, text(`token ${github.slice(0, 10)}`)),
       event(2, text("Reading the file. ", "aside")),
@@ -132,7 +143,7 @@ describe("a run's text in pieces", () => {
 
   test("two runs of one computer do not mix", () => {
     const { npm } = CREDENTIALS;
-    const mask = createRunOutputMask();
+    const mask = outputMask();
     expect(mask.next(event(1, text(npm.slice(0, 12))))).toEqual([]);
     const other = mask.next(event(1, text("Hotovo. "), OTHER_RUN_ID));
     expect(other.map(({ runId }) => runId)).toEqual([OTHER_RUN_ID]);
@@ -144,9 +155,9 @@ describe("a run's text in pieces", () => {
     const { slack } = CREDENTIALS;
     const first = event(1, text(`key ${slack.slice(0, 9)}`));
     const second = event(2, text(`${slack.slice(9)} ok`));
-    expect(createRunOutputMask().next(first)).toEqual([]);
+    expect(outputMask().next(first)).toEqual([]);
     // The socket closed with the piece neither stored nor acknowledged.
-    const mask = createRunOutputMask();
+    const mask = outputMask();
     const messages = [first, second].flatMap((message) => mask.next(message));
     expect(messages.map(deltaOf).join("")).toBe(`key ${REDACTED} ok`);
   });
@@ -175,7 +186,7 @@ describe("a run message on its own", () => {
       },
     ];
     for (const chunk of chunks) {
-      const [stored] = createRunOutputMask().next(event(1, chunk));
+      const [stored] = outputMask().next(event(1, chunk));
       const written = JSON.stringify(stored);
       expect(written).toContain(REDACTED);
       expect(written).not.toContain(anthropic);

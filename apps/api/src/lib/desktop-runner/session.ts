@@ -812,11 +812,13 @@ const storeSequenced = async (
     close(state, policyViolation("unfoldable_chunk"));
     return;
   }
-  for (const masked of state.outputMask.next(message)) {
-    if (state.phase.type === "closed") {
-      return;
-    }
-    await storeMasked(state, masked);
+  const { earlier, current } = state.outputMask.next(message);
+  if (earlier !== null) {
+    await storeMasked(state, earlier);
+  }
+  // Storing the earlier message may have closed the socket.
+  if (current !== null && state.phase.type !== "closed") {
+    await storeMasked(state, current);
   }
 };
 

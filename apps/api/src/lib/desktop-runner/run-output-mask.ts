@@ -273,9 +273,16 @@ const beyond = (shown: string, masked: string): string => {
   return masked.slice(shared);
 };
 
+/** What is to be stored now that a message arrived. */
+export type SettledRunMessages = {
+  /** The message kept back before it, which is stored first. */
+  earlier: MaskedRunMessage | null;
+  /** The message itself; `null` while it is kept back. */
+  current: MaskedRunMessage | null;
+};
+
 export type RunOutputMask = {
-  /** The messages to store now that `message` arrived, in their order. */
-  readonly next: (message: SequencedRunMessage) => MaskedRunMessage[];
+  readonly next: (message: SequencedRunMessage) => SettledRunMessages;
 };
 
 /**
@@ -318,11 +325,11 @@ export const createRunOutputMask = (): RunOutputMask => {
     texts: RunTexts,
     { event, key, delta }: TextPiece,
     before: string,
-  ): MaskedRunMessage[] => {
+  ): MaskedRunMessage | null => {
     const passed = texts.passed.get(key);
     if (passed !== undefined) {
       const masked = passOn(texts, key, `${passed.text}${delta}`);
-      return [withDelta(event, beyond(passed.shown, masked))];
+      return withDelta(event, beyond(passed.shown, masked));
     }
     const text = `${before}${delta}`;
     if (
@@ -330,16 +337,16 @@ export const createRunOutputMask = (): RunOutputMask => {
       text.length <= MAX_HELD_CHARS
     ) {
       texts.held = { event, key, text };
-      return [];
+      return null;
     }
-    return [withDelta(event, passOn(texts, key, text))];
+    return withDelta(event, passOn(texts, key, text));
   };
 
   return {
     next: (message) => {
       const texts = follow(message.runId);
       if (texts === null) {
-        return [maskRunMessage(message)];
+        return { earlier: null, current: maskRunMessage(message) };
       }
       const { held } = texts;
       texts.held = null;
@@ -351,17 +358,17 @@ export const createRunOutputMask = (): RunOutputMask => {
       ) {
         const start = openCredentialStart(held.text);
         const settled = sanitizeOutputCredentials(held.text.slice(0, start));
-        return [
-          withDelta(held.event, settled),
-          ...nextPiece(texts, piece, held.text.slice(start)),
-        ];
+        return {
+          earlier: withDelta(held.event, settled),
+          current: nextPiece(texts, piece, held.text.slice(start)),
+        };
       }
-      const released =
+      const earlier =
         held === null
-          ? []
-          : [withDelta(held.event, passOn(texts, held.key, held.text))];
+          ? null
+          : withDelta(held.event, passOn(texts, held.key, held.text));
       if (piece !== null) {
-        return [...released, ...nextPiece(texts, piece, "")];
+        return { earlier, current: nextPiece(texts, piece, "") };
       }
       if (message.type === DESKTOP_RUNNER_DESKTOP_MESSAGE.runFinished) {
         runs.delete(message.runId);
@@ -372,7 +379,7 @@ export const createRunOutputMask = (): RunOutputMask => {
           texts.passed.delete(ended);
         }
       }
-      return [...released, maskRunMessage(message)];
+      return { earlier, current: maskRunMessage(message) };
     },
   };
 };
