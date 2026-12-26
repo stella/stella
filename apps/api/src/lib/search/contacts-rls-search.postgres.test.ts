@@ -10,7 +10,11 @@ import {
   workspaces,
   workspaceSearchDocuments,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { lockContactsForSearchOnTx } from "@/api/lib/db/aggregate-lock";
+import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { rebuildSupplementalSearchIndex } from "@/api/lib/search/index-global";
 import {
   createSearchProjectionRepairDeps,
@@ -58,6 +62,24 @@ describe.skipIf(!enabled)("contact search under forced row security", () => {
           createdAt: new Date(),
         },
       ]);
+
+      // The role production writes projections with: the owner of the tables,
+      // which row security binds on contacts and on no table of a chat.
+      const roles = await db.execute(sql`
+        SELECT rolsuper OR rolbypassrls AS exempt,
+          (SELECT array_agg(relation.relname::text ORDER BY relation.relname)
+           FROM pg_class relation
+           WHERE relation.relowner = role.oid
+             AND relation.relforcerowsecurity
+             AND relation.relname IN (
+               'chat_messages', 'chat_message_search_documents',
+               'chat_threads', 'chat_thread_search_documents', 'contacts',
+               'search_projection_repair_queue'
+             )) AS forced
+        FROM pg_roles role
+        WHERE role.rolname = current_user
+      `);
+      expect([...roles]).toEqual([{ exempt: false, forced: ["contacts"] }]);
 
       try {
         await db.transaction(async (tx) => {
@@ -138,6 +160,35 @@ describe.skipIf(!enabled)("contact search under forced row security", () => {
             role: "opposing_party",
           },
         ]);
+
+        const held = async (
+          tx: Pick<Transaction, "execute">,
+          organizationId: SafeId<"organization">,
+        ) => [
+          ...(await lockContactsForSearchOnTx({
+            contactIds: [contactA, contactB],
+            organizationId,
+            tx,
+          })),
+        ];
+        expect(
+          await withOwnerOrganizationScope(
+            db,
+            organizationA,
+            async (tx) => await held(tx, organizationA),
+          ),
+        ).toEqual([contactA]);
+        expect(
+          await withOwnerOrganizationScope(
+            db,
+            organizationA,
+            async (tx) => await held(tx, organizationB),
+          ),
+        ).toEqual([]);
+        // Without the scope the owner sees no contact at all.
+        expect(
+          await db.transaction(async (tx) => await held(tx, organizationA)),
+        ).toEqual([]);
 
         const deps = createSearchProjectionRepairDeps(db);
         await db.transaction(async (tx) => {

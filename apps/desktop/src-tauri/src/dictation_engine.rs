@@ -30,7 +30,7 @@ use tauri::AppHandle;
 use crate::{
   clipboard,
   dictation::{self, Command, Failed, Failure, Phase, SpeakerLanguage},
-  dictation_audio::{level_dbfs, to_mono},
+  dictation_audio::{ChannelMixer, level_dbfs},
   dictation_citations,
   dictation_cleanup::{self, CleanedUp},
   dictation_cloud::{self, CloudSession, Destination},
@@ -652,6 +652,7 @@ fn end(
 /// speech it completes goes to the background to be transcribed.
 struct Capture {
   recorder: Recorder,
+  mixer: ChannelMixer,
   segmenter: Segmenter,
   live: Live<Engines>,
   language: SpeakerLanguage,
@@ -684,7 +685,7 @@ fn words_of(custom_words: &[crate::dictation_words::CustomWord]) -> Vec<String> 
 
 impl Capture {
   fn listen(&mut self) {
-    let mono = to_mono(&self.recorder.take(), self.recorder.channels);
+    let mono = self.mixer.mix(&self.recorder.take());
     self.recorded += mono.len();
     for stretch in self.segmenter.push(&mono) {
       self.live.send(stretch);
@@ -791,6 +792,7 @@ fn begin(
   })?;
   Ok(Capture {
     segmenter: Segmenter::new(recorder.rate),
+    mixer: ChannelMixer::new(recorder.channels, recorder.rate),
     recorder,
     live,
     language,
@@ -833,6 +835,7 @@ fn finish(
   } = delivery;
   let Capture {
     recorder,
+    mut mixer,
     mut segmenter,
     mut live,
     language,
@@ -867,7 +870,7 @@ fn finish(
   if sounded {
     dictation_sounds::play(Cue::Stop);
   }
-  for stretch in segmenter.push(&to_mono(&last, channels)) {
+  for stretch in segmenter.push(&mixer.mix(&last)) {
     live.send(stretch);
   }
   let rest = segmenter.finish();
@@ -2408,18 +2411,17 @@ const fn ends_capture(kind: cpal::ErrorKind) -> bool {
 
 /// Adapts interleaved audio from a reopened stream to the tape's original
 /// sample rate and channel count so capture bridges cleanly across a
-/// Bluetooth profile switch (for example 48 kHz A2DP to 16 kHz HFP).
+/// Bluetooth profile switch (for example 48 kHz A2DP to 16 kHz HFP). `mixer`
+/// belongs to the reopened stream; the tape gets its mix on every channel,
+/// which leaves the weights of the tape's own mixer as they were.
 fn adapt_reopened_samples(
   samples: &[f32],
-  source_channels: usize,
+  mixer: &mut ChannelMixer,
   source_rate: u32,
   target_channels: usize,
   target_rate: u32,
 ) -> Vec<f32> {
-  if source_channels == target_channels && source_rate == target_rate {
-    return samples.to_vec();
-  }
-  let mono = to_mono(samples, source_channels);
+  let mono = mixer.mix(samples);
   let resampled = if source_rate == target_rate {
     mono
   } else {
@@ -2474,6 +2476,7 @@ where
   let sink = Arc::clone(&tape);
   let failed = tape;
   let needs_adapt = source_channels != target_channels || source_rate != target_rate;
+  let mut mixer = ChannelMixer::new(source_channels, source_rate);
   device
     .build_input_stream(
       *config,
@@ -2497,7 +2500,7 @@ where
             .collect::<Vec<_>>();
           let adapted = adapt_reopened_samples(
             &raw,
-            source_channels,
+            &mut mixer,
             source_rate,
             target_channels,
             target_rate,
@@ -3071,15 +3074,34 @@ mod tests {
 
   #[test]
   fn reopened_hfp_samples_adapt_to_original_tape_rate_and_channels() {
-    // Same format passes through untouched.
-    assert_eq!(
-      adapt_reopened_samples(&[0.25, -0.25], 2, 48_000, 2, 48_000),
-      vec![0.25, -0.25]
-    );
     // 16 kHz mono HFP reopened into a 48 kHz stereo tape expands cleanly.
     let hfp = vec![0.5_f32; 160];
-    let adapted = adapt_reopened_samples(&hfp, 1, 16_000, 2, 48_000);
+    let mut mixer = ChannelMixer::new(1, 16_000);
+    let adapted = adapt_reopened_samples(&hfp, &mut mixer, 16_000, 2, 48_000);
     assert_eq!(adapted.len(), 160 * 3 * 2);
+  }
+
+  #[test]
+  fn a_reopened_stream_leaves_the_weights_of_the_tape_as_they_were() {
+    let voice = crate::dictation_audio::tone_at_dbfs(-50.0, 500, 48_000);
+    let on_input = |channels: usize, live: usize| {
+      voice
+        .iter()
+        .flat_map(|sample| {
+          (0..channels).map(move |channel| if channel == live { *sample } else { 0.0 })
+        })
+        .collect::<Vec<_>>()
+    };
+    let mut tape = ChannelMixer::new(6, 48_000);
+    let mut reopened = ChannelMixer::new(4, 48_000);
+    let adapted =
+      adapt_reopened_samples(&on_input(4, 3), &mut reopened, 48_000, 6, 48_000);
+    // The first layout, another one, and the first again.
+    for piece in [on_input(6, 1), adapted, on_input(6, 1)] {
+      let mono = tape.mix(&piece);
+      let lost = level_dbfs(&voice[..2_400]) - level_dbfs(&mono[..2_400]);
+      assert!(lost.abs() < 0.5, "{lost} dB lost as the piece begins");
+    }
   }
 
   #[test]
