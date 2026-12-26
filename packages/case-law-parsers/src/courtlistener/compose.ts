@@ -43,7 +43,7 @@ import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import { normalizeWordHyphens } from "@stll/legal-ast/word-hyphens";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import { withoutCaptions } from "./caption-paragraphs";
+import { captionPlan, withoutCaptions } from "./caption-paragraphs";
 import { createColumnWork } from "./column-work";
 import {
   composeFrontMatter,
@@ -457,22 +457,22 @@ export const composeCourtListenerText = (
   );
   const blocks: Block[] = [];
   const sections: DecisionSection[] = [];
+  const existing = shown.flatMap(({ selection }) =>
+    selection.text.units.flatMap((unit) => [...unit.blocks]),
+  );
   const front = composeFrontMatter({
     budget,
     source: frontMatter,
-    existing: shown.flatMap(({ selection }) =>
-      selection.text.units.flatMap((unit) => [...unit.blocks]),
-    ),
+    existing,
   });
   if (front.status === "held") {
     return hold(front.reason);
   }
   // Only headmatter equality removes a paragraph; repeated body language is
   // never deduplicated. Scope construction follows removal, so no stale IDs remain.
-  const captionText = new Set(
-    front.blocks
-      .filter((block) => block.id.startsWith("cl-headmatter-"))
-      .map((block) => block.plainText),
+  const { captions: captionText, transfer } = captionPlan(
+    front.blocks,
+    existing,
   );
   const composed = [
     ...shown,
@@ -486,7 +486,7 @@ export const composeCourtListenerText = (
       selection,
       choice,
       captions,
-      ...withoutCaptions(selection.text.units, captions),
+      ...withoutCaptions(selection.text.units, captions, transfer),
     };
   });
   const otherColumns = otherColumnsOf({

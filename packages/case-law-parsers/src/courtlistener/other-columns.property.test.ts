@@ -9,6 +9,7 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { COLUMN_WORK_LIMIT, createColumnWork } from "./column-work";
 import { composeCourtListenerText } from "./compose";
 import type { CourtListenerFrontMatter } from "./front-matter";
+import { COURTLISTENER_HTML_PARSERS } from "./html";
 import type { OpinionRow } from "./opinion-row";
 import {
   OTHER_COLUMN_STATUS,
@@ -111,6 +112,32 @@ const letterCount = (text: string): number =>
 
 /** The shapes in which the columns of one opinion differ, on invented text. */
 describe("columns of one opinion", () => {
+  for (const field of [
+    ...Object.keys(COURTLISTENER_HTML_PARSERS),
+    "xml_harvard",
+  ]) {
+    test(`${field} keeps each caption page on a unique survivor`, () => {
+      const marked = `<page-number label="21">*21</page-number>${CAPTION}<page-number label="22">*22</page-number>`;
+      const wrap = field === "xml_harvard" ? xml : html;
+      for (const copies of [1, 2]) {
+        const { blocks } = composeAll(
+          [{ columns: { [field]: wrap(marked, ORDER) }, type: "020lead" }],
+          {
+            headmatter: html(...Array.from({ length: copies }, () => CAPTION)),
+          },
+        );
+        const captions = blocks.filter((block) => block.plainText === CAPTION);
+        expect(captions).toHaveLength(copies === 1 ? 1 : 3);
+        const last = captions.at(-1);
+        expect(
+          last?.type === "paragraph" &&
+            last.inlines
+              .filter((item) => item.type === "page-anchor")
+              .map((item) => item.label),
+        ).toEqual(["21", "22"]);
+      }
+    });
+  }
   test("the same words in other typography leave nothing to report", () => {
     const read = compose({
       xml_harvard: xml(FACTS, REASONS, ORDER),
