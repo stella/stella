@@ -1,9 +1,23 @@
+import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
 import type { PublisherSummaryRole } from "@stll/legal-ast/document-ast";
 
 import { SUPPLEMENT_PIECE_IDS } from "./reader-text-pieces.logic";
 import type { TopMatterSource } from "./reader-text-pieces.logic";
-import type { ReaderDecision } from "./reader-types";
+
+/**
+ * What the rule reads of a decision. Named here rather than taken from the
+ * reader's own type, which reaches its components: the API checks this rule
+ * too, without a browser's types.
+ */
+type HeadnoteDecision = {
+  bodySource?: DecisionBodySource;
+  court: string;
+  courtAbbreviation: string | null;
+  courtTier: CourtTierLabel;
+  source?: { adapterKey: string };
+  sourceAttributionUrl: string | null;
+};
 
 /** The court's own chip, where the registry abbreviates it. */
 type CourtChip = { abbreviation: string; tier: CourtTierLabel };
@@ -96,7 +110,7 @@ const courtWritten = (
     bodySource,
     court,
     source: publisher,
-  }: Pick<ReaderDecision, "bodySource" | "court" | "source">,
+  }: Pick<HeadnoteDecision, "bodySource" | "court" | "source">,
 ): CourtWritten | null => {
   const written =
     publisher === undefined
@@ -134,7 +148,7 @@ export const courtHeadnoteOrigin = (
     courtAbbreviation,
     courtTier,
     court,
-  }: Pick<ReaderDecision, "court" | "courtAbbreviation" | "courtTier">,
+  }: Pick<HeadnoteDecision, "court" | "courtAbbreviation" | "courtTier">,
   standing: CourtTextStanding,
 ): Extract<HeadnoteOrigin, { type: "court" }> => ({
   type: "court",
@@ -149,7 +163,7 @@ export const courtHeadnoteOrigin = (
 const publishedAt = ({
   bodySource,
   sourceAttributionUrl: url,
-}: Pick<ReaderDecision, "bodySource" | "sourceAttributionUrl">):
+}: Pick<HeadnoteDecision, "bodySource" | "sourceAttributionUrl">):
   string | null =>
   bodySource?.textSource === "collection" || url === null || !URL.canParse(url)
     ? null
@@ -158,7 +172,7 @@ const publishedAt = ({
 /** Who wrote a section the decision opens with. */
 export const topMatterOrigin = (
   source: TopMatterSource,
-  decision: ReaderDecision,
+  decision: HeadnoteDecision,
 ): HeadnoteOrigin => {
   const written = courtWritten(source, decision);
   return written === null
