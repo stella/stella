@@ -1,6 +1,6 @@
 {
   "metric": "no-db-await-in-loop-suppressions",
   "file": "apps/api/src/lib/agent-skills/law-suggestion-computer.ts",
-  "delta": 2,
-  "reason": "The first member who may edit the skill and whose computer is ready ends the search, so each member's rights are read under their own row security in turn, and the next page leaves out those already looked at."
+  "delta": 1,
+  "reason": "The first member whose computer is ready ends the search, so the next page is read only when nobody on the last one was, and it leaves out those already looked at."
 }

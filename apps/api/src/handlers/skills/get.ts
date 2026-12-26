@@ -21,6 +21,10 @@ import {
   libraryEditorJoins,
   toLibraryEditor,
 } from "@/api/lib/library/last-editor";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 
 const getSkillParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -50,6 +54,15 @@ const config = {
   params: getSkillParamsSchema,
   query: v.strictObject({ state: skillStateQuery() }),
 } satisfies HandlerConfig;
+
+const UNANSWERED_AGENT_SKILL_COLUMNS = [
+  // Tenant id: the caller already knows its active organization.
+  "organizationId",
+  // Runtime configuration from the frontmatter, read on the server only.
+  "metadata",
+  // The opaque `copyVersion` carries this count.
+  "copyWrites",
+] as const satisfies readonly (keyof typeof agentSkills.$inferSelect)[];
 
 const getSkill = createSafeRootHandler(
   config,
@@ -127,7 +140,7 @@ const getSkill = createSafeRootHandler(
             }),
           )
         : null;
-    return Result.ok({
+    const answer = {
       ...toAgentSkillResponse(skill, contents.resources),
       copyVersion,
       draft: contents.draft,
@@ -136,7 +149,34 @@ const getSkill = createSafeRootHandler(
       editAccess,
       updatedBy:
         contents.editor === undefined ? null : toLibraryEditor(contents.editor),
-    });
+    };
+    // What the answer says beside the row: other tables and the caller's rights.
+    type AnswerRow = typeof agentSkills.$inferSelect &
+      Pick<
+        typeof answer,
+        | "resources"
+        | "copyVersion"
+        | "draft"
+        | "citesLaw"
+        | "lawSuggestionWaitsUntil"
+        | "editAccess"
+      >;
+    type ExcusedColumn = (typeof UNANSWERED_AGENT_SKILL_COLUMNS)[number];
+    true satisfies UnprojectedColumns<
+      AnswerRow,
+      typeof answer,
+      ExcusedColumn
+    > extends never
+      ? true
+      : never;
+    true satisfies UnbackedProjectionKeys<
+      AnswerRow,
+      typeof answer,
+      ExcusedColumn
+    > extends never
+      ? true
+      : never;
+    return Result.ok(answer);
   },
 );
 

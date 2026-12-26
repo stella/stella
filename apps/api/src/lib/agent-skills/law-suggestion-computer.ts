@@ -87,7 +87,7 @@ export const chooseLawComputer = async (
     });
     for (const userId of next) {
       asked.push(userId);
-      // db-await-in-loop: members are asked in turn, and the first ready one ends it
+      // Members are asked in turn, and the first ready one ends it.
       const side = await sideOf(userId);
       if (side.type === "computer") {
         return { type: "member", member: { organizationId, userId } };
