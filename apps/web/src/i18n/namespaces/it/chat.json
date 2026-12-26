@@ -399,6 +399,8 @@
     "dictationDenied": "La dettatura richiede il microfono. Consentilo per questo sito nel browser.",
     "dictationFailed": "Non è stato possibile trascrivere la registrazione. Riprova.",
     "dictationFinish": "Dettatura terminata",
+    "dictationMicrophoneEnded": "Il microfono ha smesso di funzionare. La registrazione fatta finora è in fase di trascrizione.",
+    "dictationMicrophoneMuted": "Il microfono è disattivato. Riattivalo per continuare a dettare.",
     "dictationNoMicrophone": "Nessun microfono trovato. Collega un microfono e riprova.",
     "dictationSilent": "Non è stato rilevato alcun parlato.",
     "dictationTranscribing": "Trascrizione in corso…",

@@ -399,6 +399,8 @@
     "dictationDenied": "El dictado necesita el micrófono. Permítelo para este sitio en tu navegador.",
     "dictationFailed": "No se pudo transcribir la grabación. Inténtalo de nuevo.",
     "dictationFinish": "Terminar dictado",
+    "dictationMicrophoneEnded": "El micrófono dejó de funcionar. Se está transcribiendo lo grabado hasta ahora.",
+    "dictationMicrophoneMuted": "El micrófono está silenciado. Actívalo para seguir dictando.",
     "dictationNoMicrophone": "No se encontró ningún micrófono. Conecta un micrófono e inténtalo de nuevo.",
     "dictationSilent": "No se oyó ninguna voz.",
     "dictationTranscribing": "Transcribiendo…",

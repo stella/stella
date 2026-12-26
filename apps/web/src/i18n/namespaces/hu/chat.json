@@ -399,6 +399,8 @@
     "dictationDenied": "A diktáláshoz mikrofon kell. Engedélyezze ehhez a webhelyhez a böngészőjében.",
     "dictationFailed": "A felvételt nem sikerült átírni. Próbáld újra.",
     "dictationFinish": "Diktálás befejezése",
+    "dictationMicrophoneEnded": "A mikrofon leállt. Az eddigi felvétel átírása folyamatban van.",
+    "dictationMicrophoneMuted": "A mikrofon némítva van. A diktálás folytatásához kapcsolja be.",
     "dictationNoMicrophone": "Nem található mikrofon. Csatlakoztasson egy mikrofont, majd próbálja újra.",
     "dictationSilent": "Nem hallatszott beszéd.",
     "dictationTranscribing": "Átírás…",

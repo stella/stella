@@ -399,6 +399,8 @@
     "dictationDenied": "Diktovanie potrebuje mikrofón. Povoľte ho pre túto stránku v prehliadači.",
     "dictationFailed": "Nahrávku sa nepodarilo prepísať. Skúste to znova.",
     "dictationFinish": "Dokončiť diktovanie",
+    "dictationMicrophoneEnded": "Mikrofón prestal fungovať. Doterajšia nahrávka sa prepisuje.",
+    "dictationMicrophoneMuted": "Mikrofón je stlmený. Zapnite ho, aby ste mohli ďalej diktovať.",
     "dictationNoMicrophone": "Nenašiel sa žiadny mikrofón. Pripojte mikrofón a skúste to znova.",
     "dictationSilent": "Nezachytila sa žiadna reč.",
     "dictationTranscribing": "Prepisujem…",
