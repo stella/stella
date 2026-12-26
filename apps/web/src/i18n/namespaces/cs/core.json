@@ -805,6 +805,7 @@
     "failedToSaveTemplate": "Nepodařilo se uložit vzor",
     "failedToStartWorkflow": "Nepodařilo se spustit pracovní postup",
     "matterNotFound": "Spis nenalezen",
+    "printFailed": "Dokument se nepodařilo vytisknout",
     "uploadFailed": "Nahrávání selhalo"
   },
   "feedback": {

@@ -805,6 +805,7 @@
     "failedToSaveTemplate": "Nepavyko išsaugoti šablono",
     "failedToStartWorkflow": "Nepavyko paleisti darbo eigos",
     "matterNotFound": "Byla nerasta",
+    "printFailed": "Nepavyko išspausdinti dokumento",
     "uploadFailed": "Įkėlimas nepavyko"
   },
   "feedback": {

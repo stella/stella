@@ -18,6 +18,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { ZoomInIcon } from "@stll/ui/icons";
 import { useTaskDisplayName } from "@stll/ui/task-name";
 import "@stll/folio-react/editor.css";
 
@@ -36,7 +37,10 @@ import {
 
 import { openEntityInInspector } from "@/components/chat/entity-open";
 import { shouldUseDocxBrowserEditor } from "@/components/docx/docx-browser-editor.logic";
-import { DocxEditorActionBar } from "@/components/docx/docx-editor-action-bar";
+import {
+  DocxEditorActionBar,
+  DocxEditorMenuRow,
+} from "@/components/docx/docx-editor-action-bar";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import type { DocxEditorSlotBindings } from "@/components/docx/docx-editor-host.logic";
@@ -950,7 +954,12 @@ function RouteComponentInner({
                 {/* The zoom is the route's, so it stays in this subtree and
                     is published into the hosted editor's action bar. */}
                 <DocxEditorActionBar document={docxDocument}>
-                  <DocumentZoomControls />
+                  <DocxEditorMenuRow
+                    icon={<ZoomInIcon />}
+                    label={t("folio.adjustZoom")}
+                  >
+                    <DocumentZoomControls />
+                  </DocxEditorMenuRow>
                 </DocxEditorActionBar>
               </VersionDropZone>
             );

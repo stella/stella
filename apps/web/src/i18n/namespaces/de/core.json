@@ -805,6 +805,7 @@
     "failedToSaveTemplate": "Vorlage konnte nicht gespeichert werden",
     "failedToStartWorkflow": "Arbeitsablauf konnte nicht gestartet werden",
     "matterNotFound": "Akte nicht gefunden",
+    "printFailed": "Das Dokument konnte nicht gedruckt werden",
     "uploadFailed": "Upload fehlgeschlagen"
   },
   "feedback": {

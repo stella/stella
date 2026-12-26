@@ -348,6 +348,7 @@
   "folio": {
     "acceptChange": "Änderung annehmen",
     "accessDenied": "Zugriff verweigert. Möglicherweise haben Sie keine Berechtigung für diese Datei.",
+    "adjustZoom": "Zoom anpassen",
     "alignCenter": "Zentriert",
     "alignLeft": "Linksbündig",
     "alignRight": "Rechtsbündig",
@@ -403,12 +404,6 @@
     "editSessionReleased": "Dieses Dokument wurde an anderer Stelle zum Bearbeiten geöffnet, daher ist dieser Tab schreibgeschützt.",
     "editSessionReleasedUnsaved": "Ihre nicht gespeicherten Änderungen bleiben hier erhalten.",
     "editSessionReopen": "Erneut zum Bearbeiten öffnen",
-    "editor": {
-      "outlineDepthAll": "Alle Ebenen",
-      "outlineDepthLabel": "Gliederungstiefe",
-      "outlineDepthThree": "1–3",
-      "outlineDepthTwo": "1–2"
-    },
     "evidenceInDifferentMatter": "Diese Referenz gehört zu einer anderen Akte.",
     "evidenceReferences": "Beweisverweise",
     "evidenceUnavailable": "Dieser Beweisverweis kann in dieser Akte nicht geöffnet werden.",

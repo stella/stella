@@ -805,6 +805,7 @@
     "failedToSaveTemplate": "Neizdevās saglabāt veidni",
     "failedToStartWorkflow": "Neizdevās palaist darbplūsmu",
     "matterNotFound": "Lieta nav atrasta",
+    "printFailed": "Neizdevās izdrukāt dokumentu",
     "uploadFailed": "Augšupielāde neizdevās"
   },
   "feedback": {

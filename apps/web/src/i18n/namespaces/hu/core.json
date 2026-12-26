@@ -805,6 +805,7 @@
     "failedToSaveTemplate": "Nem sikerült menteni a sablont",
     "failedToStartWorkflow": "Nem sikerült elindítani a munkafolyamatot",
     "matterNotFound": "Ügy nem található",
+    "printFailed": "A dokumentumot nem sikerült kinyomtatni",
     "uploadFailed": "Feltöltés sikertelen"
   },
   "feedback": {

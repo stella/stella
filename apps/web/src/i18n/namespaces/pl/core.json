@@ -805,6 +805,7 @@
     "failedToSaveTemplate": "Nie udało się zapisać szablonu",
     "failedToStartWorkflow": "Nie udało się uruchomić procesu",
     "matterNotFound": "Sprawa nie została znaleziona",
+    "printFailed": "Nie udało się wydrukować dokumentu",
     "uploadFailed": "Przesyłanie nie powiodło się"
   },
   "feedback": {

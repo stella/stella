@@ -38,7 +38,7 @@ export const usePrintFile = ({ fieldId, workspaceId }: UsePrintFileOptions) => {
           handlerId: "usePrintFile:failure",
         },
       });
-      notifyUserError(error, t("errors.actionFailed"));
+      notifyUserError(error, t("errors.printFailed"));
     } finally {
       setIsPrinting(false);
     }

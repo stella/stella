@@ -805,6 +805,7 @@
     "failedToSaveTemplate": "تعذّر حفظ القالب",
     "failedToStartWorkflow": "تعذّر بدء سير العمل",
     "matterNotFound": "لم يتم العثور على الملف القانوني",
+    "printFailed": "تعذّرت طباعة المستند",
     "uploadFailed": "فشل الرفع"
   },
   "feedback": {

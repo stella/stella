@@ -308,6 +308,19 @@ test("a finished save is a quiet word on a computer and none on a phone", async 
   expect(phone.ui.queryByText(messages.folio.synced)).toBeNull();
 });
 
+test("a document nobody else is in keeps no room for people", async () => {
+  for (const isPhone of [true, false]) {
+    const { openMenu, row } = await mount({
+      isPhone,
+      status: null,
+      surface: "fullView",
+    });
+    await openMenu();
+    expect(within(row).queryByRole("list", { hidden: true })).toBeNull();
+    cleanup();
+  }
+});
+
 const rowButtons = (row: HTMLElement) =>
   within(row)
     .getAllByRole("button")

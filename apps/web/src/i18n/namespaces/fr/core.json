@@ -805,6 +805,7 @@
     "failedToSaveTemplate": "Impossible d’enregistrer le modèle",
     "failedToStartWorkflow": "Impossible de démarrer le flux de travail",
     "matterNotFound": "Dossier introuvable",
+    "printFailed": "Le document n’a pas pu être imprimé",
     "uploadFailed": "Échec de l'import"
   },
   "feedback": {

@@ -27,12 +27,6 @@ import {
 import { ToolbarIconAction } from "@stll/ui/toolbar-icon-action";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
-import {
-  DocxDocumentPeople,
-  otherDocxDocumentPeople,
-  useDocxDocumentPeople,
-} from "@/components/docx/docx-document-people";
-import type { CollaborationPresenceUser } from "@/components/docx/docx-document-people";
 import { useDocxDocumentStatusStore } from "@/components/docx/docx-document-status-store";
 import type { DocxDocumentRoom } from "@/components/docx/docx-document-status-store";
 import { docxEditorHostKey } from "@/components/docx/docx-editor-host.logic";
@@ -50,6 +44,12 @@ import { TranslateDocumentDialog } from "@/components/translate-document-dialog"
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
+import {
+  DocxDocumentPeople,
+  otherDocxDocumentPeople,
+  useDocxDocumentPeople,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/document/docx-document-people";
+import type { CollaborationPresenceUser } from "@/routes/_protected.workspaces/$workspaceId/-components/document/docx-document-people";
 import { usePrintFile } from "@/routes/_protected.workspaces/-components/use-print-file";
 
 type DocumentFileActionsProps = {

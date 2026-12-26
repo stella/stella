@@ -106,21 +106,27 @@ export const DocxDocumentPeople = ({
   people,
 }: {
   people: readonly CollaborationPresenceUser[];
-}) => (
-  <ul className="overlap-stack shrink-0 px-2">
-    {people.map((person) => (
-      <Tooltip key={person.id}>
-        <TooltipTrigger
-          render={<li aria-label={person.name} className="rounded-full" />}
-        >
-          <UserIdentityAvatar
-            className="text-3xs size-7"
-            image={person.image}
-            name={person.name}
-          />
-        </TooltipTrigger>
-        <TooltipPopup>{person.name}</TooltipPopup>
-      </Tooltip>
-    ))}
-  </ul>
-);
+}) => {
+  // Its padding alone would take room from the file name.
+  if (people.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="overlap-stack shrink-0 px-2">
+      {people.map((person) => (
+        <Tooltip key={person.id}>
+          <TooltipTrigger
+            render={<li aria-label={person.name} className="rounded-full" />}
+          >
+            <UserIdentityAvatar
+              className="text-3xs size-7"
+              image={person.image}
+              name={person.name}
+            />
+          </TooltipTrigger>
+          <TooltipPopup>{person.name}</TooltipPopup>
+        </Tooltip>
+      ))}
+    </ul>
+  );
+};

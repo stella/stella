@@ -805,6 +805,7 @@
     "failedToSaveTemplate": "Impossibile salvare il modello",
     "failedToStartWorkflow": "Impossibile avviare il flusso di lavoro",
     "matterNotFound": "Pratica non trovata",
+    "printFailed": "Impossibile stampare il documento",
     "uploadFailed": "Caricamento non riuscito"
   },
   "feedback": {

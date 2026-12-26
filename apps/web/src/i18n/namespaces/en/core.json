@@ -805,6 +805,7 @@
     "failedToSaveTemplate": "Failed to save template",
     "failedToStartWorkflow": "Failed to start workflow",
     "matterNotFound": "Matter not found",
+    "printFailed": "The document could not be printed",
     "uploadFailed": "Upload failed"
   },
   "feedback": {

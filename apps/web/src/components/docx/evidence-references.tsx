@@ -19,6 +19,7 @@ import {
 import { useDebouncedCallback, useMountEffect } from "@stll/ui/effects";
 import { Link2Icon, PlusIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { openSourceBoundEntityFile } from "@/components/chat/entity-open";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
@@ -62,12 +63,18 @@ export const EvidenceReferencesButton = ({
   return (
     <Button
       aria-label={label}
+      // In the editor's "…" menu: a whole row with its name, as wide as the
+      // rows the editor draws itself.
+      className="[.folio-toolbar-host_&]:-mx-2 [.folio-toolbar-host_&]:h-9 [.folio-toolbar-host_&]:w-[calc(100%+1rem)] [.folio-toolbar-host_&]:max-w-none [.folio-toolbar-host_&]:justify-start"
       onClick={onClick}
       size="icon"
       variant="ghost"
       tooltip={label}
     >
-      <Link2Icon />
+      <Link2Icon className="[.folio-toolbar-host_&]:ms-2 [.folio-toolbar-host_&]:me-2.5" />
+      <span className="hidden min-w-0 text-sm font-normal [.folio-toolbar-host_&]:flex">
+        <TruncatedText>{label}</TruncatedText>
+      </span>
     </Button>
   );
 };
