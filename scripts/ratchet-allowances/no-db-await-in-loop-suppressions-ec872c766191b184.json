@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/matter-reference.ts",
+  "delta": 3,
+  "reason": "Number allocation locks one page of ledger entries at a time, attempts one insert under a savepoint and reads visible conflicts once per page only after a unique collision. Inserts must be sequential to create exactly one matter, including when a reference belongs to a matter outside the current view. At most 11 pages of 100 references are considered. The numbering integration tests cover the last usable reference and exhaustion."
+}

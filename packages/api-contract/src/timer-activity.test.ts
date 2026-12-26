@@ -5,6 +5,7 @@ import {
   clockOf,
   elapsedSeconds,
   keyboardTimerAction,
+  TIMER_ACTIVITY_ACTIONS,
   TIMER_ACTIVITY_TEXT_MAX_LENGTH,
   timerActivityActionSchema,
   timerActivityActionTarget,
@@ -16,6 +17,7 @@ import type {
   TimerActivityLabels,
   TimerActivityTimer,
 } from "./timer-activity";
+import targets from "./timer-activity-targets.fixtures.json";
 
 const NOW = Date.parse("2026-10-28T10:00:00Z");
 
@@ -58,7 +60,7 @@ const activity = (
 const RUNNING = timer({
   accumulatedSeconds: 600,
   description: "Draft the reply",
-  id: "t1",
+  id: "01930d31-0b22-7000-8000-0123456789ab",
   lastResumedAt: "2026-10-28T09:55:00Z",
   matterId: "m1",
   state: "running",
@@ -92,7 +94,7 @@ describe("the timer's Live Activity", () => {
   test("counts a running timer on from when it would have started", () => {
     expect(activity([RUNNING])).toEqual({
       actionLabel: "Pause",
-      actionTarget: "stella-timer:pause:t1",
+      actionTarget: `stella-timer:pause:${RUNNING.id}`,
       actions: true,
       clock: "0:15:00",
       countingFromMs: NOW - 900_000,
@@ -100,7 +102,7 @@ describe("the timer's Live Activity", () => {
       link: "app.stll.dev://timers",
       running: true,
       status: "Running",
-      timerId: "t1",
+      timerId: RUNNING.id,
       title: "Draft the reply",
     });
   });
@@ -130,7 +132,7 @@ describe("the timer's Live Activity", () => {
     const shown = activity([RUNNING], "hidden");
     expect(shown).toEqual({
       actionLabel: "Pause",
-      actionTarget: "stella-timer:pause:t1",
+      actionTarget: `stella-timer:pause:${RUNNING.id}`,
       actions: true,
       clock: "0:15:00",
       countingFromMs: NOW - 900_000,
@@ -138,7 +140,7 @@ describe("the timer's Live Activity", () => {
       link: "app.stll.dev://timers",
       running: true,
       status: "Running",
-      timerId: "t1",
+      timerId: RUNNING.id,
       title: "Timer",
     });
     expect(JSON.stringify(shown)).not.toMatch(/Draft|Pronájem/u);
@@ -174,11 +176,30 @@ describe("the timer's Live Activity", () => {
   });
 
   test("offers to resume a paused timer, and names the button's target", () => {
-    const shown = activity([timer({ accumulatedSeconds: 60, id: "t9" })]);
+    const id = "12345678-9abc-4def-8123-456789abcdef";
+    const shown = activity([timer({ accumulatedSeconds: 60, id })]);
     expect(shown?.actionLabel).toBe("Resume");
-    expect(timerActivityActionTarget("resume", "t9")).toBe(
-      "stella-timer:resume:t9",
-    );
+    expect(shown?.actions).toBe(true);
+    expect(shown?.actionTarget).toBe(`stella-timer:resume:${id}`);
+  });
+
+  test("keeps the clock without a button for an invalid timer id", () => {
+    expect(activity([{ ...RUNNING, id: "t1" }])).toMatchObject({
+      actions: false,
+      actionTarget: "",
+      clock: "0:15:00",
+    });
+  });
+
+  test("emits the targets the native observer reads for every action", () => {
+    expect(targets.valid.map(({ action }) => action)).toEqual([
+      ...TIMER_ACTIVITY_ACTIONS,
+    ]);
+    for (const { action, timerId, target } of targets.valid) {
+      const parsed = v.parse(v.picklist(TIMER_ACTIVITY_ACTIONS), action);
+      expect(target).toBe(timerActivityActionTarget(parsed, timerId));
+      expect(v.is(timerActivityActionSchema, { action, timerId })).toBe(true);
+    }
   });
 
   test("with none running, shows the paused timer with the most time, still", () => {

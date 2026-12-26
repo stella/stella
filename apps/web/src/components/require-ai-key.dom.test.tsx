@@ -615,12 +615,21 @@ test("a provider under another provider reuses the outer gate", async () => {
 const { AIProviderSettingsBoundary: AIProviderSettingsAdmission } =
   await import("@/routes/_protected.settings/organization/-components/organization/ai-provider-settings-boundary");
 
-/** The settings boundary with a stand-in for the settings' pending phase. */
+/** Where AI runs: beside the settings while they show, else on its own. */
+const WHERE_AI_RUNS = messages.settings.organization.desktopAIActions.title;
+
+/** The settings boundary with stand-ins for its slots. */
 const AIProviderSettingsBoundary = ({ children }: PropsWithChildren) => (
   <AIProviderSettingsAdmission
     pending={<p role="status">{messages.common.loading}</p>}
+    withheld={<p>{WHERE_AI_RUNS}</p>}
   >
-    {children}
+    {({ hidden }) => (
+      <>
+        {children}
+        {!hidden && <p>{WHERE_AI_RUNS}</p>}
+      </>
+    )}
   </AIProviderSettingsAdmission>
 );
 
@@ -1456,6 +1465,7 @@ test.each(settingsReadFailures)(
     expect(
       screen.queryByRole("button", { name: messages.common.cancel }),
     ).toBeNull();
+    expect(screen.getAllByText(WHERE_AI_RUNS)).toHaveLength(1);
     expect(aiConfigRequests).toBe(0);
     availabilityStatus = 200;
     providerConfiguration = capability;
@@ -1469,6 +1479,7 @@ test.each(settingsReadFailures)(
     expect(
       screen.queryByRole("button", { name: messages.common.cancel }) !== null,
     ).toBe(capability === "allowed");
+    expect(screen.getAllByText(WHERE_AI_RUNS)).toHaveLength(1);
     queryClient.clear();
   },
 );
@@ -1515,6 +1526,7 @@ test("settings admission keeps unsaved edits through a failed refresh", async ()
   });
   expect(await screen.findByRole("alert")).toBeDefined();
   expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getAllByText(WHERE_AI_RUNS)).toHaveLength(1);
   availabilityStatus = 200;
   await pressControl(
     screen.getByRole("button", { name: messages.common.retry }),

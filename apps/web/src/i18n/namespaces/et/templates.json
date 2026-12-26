@@ -364,7 +364,9 @@
     "comments": {
       "addPlaceholder": "Lisa kommentaar…",
       "cancel": "Tühista",
+      "gone": "Seda kommentaari ei ole enam dokumendis.",
       "hideAll": "Peida kommentaarid",
+      "mentionsNotSent": "Kommentaaris mainitud inimesi ei õnnestunud teavitada.",
       "moreReplies": "{count, plural, one {veel # vastus} other {veel # vastust}}",
       "noComments": "Kommentaare veel pole.",
       "reply": "Vasta",
@@ -633,7 +635,6 @@
     "sourceDocument": "Lähte-DOCX",
     "stellaDescription": "stella täielik neutraalne juriidiliste dokumentide vorming",
     "stellaStyle": "stella Style",
-    "title": "Stiilikomplektid",
     "untitledDocument": "Pealkirjata dokument"
   },
   "templates": {

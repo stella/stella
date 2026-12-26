@@ -66,6 +66,8 @@ apps/api/src/lib/email/correspondence/provenance.ts
 apps/api/src/lib/email/correspondence/realtime.ts
 apps/api/src/lib/email/correspondence/uploaded-content.ts
 apps/api/src/lib/entities/comments/audience.ts
+apps/api/src/lib/entities/comments/document-mention-work.ts
+apps/api/src/lib/entities/comments/document-mentions.ts
 apps/api/src/lib/entities/comments/mention-work.ts
 apps/api/src/lib/entities/comments/mentions.ts
 apps/api/src/lib/entities/comments/people.ts

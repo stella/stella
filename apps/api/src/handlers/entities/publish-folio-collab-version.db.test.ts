@@ -34,11 +34,13 @@ import {
   fileComparisonUploads,
   folioCollabPublications,
   folioCollabRooms,
+  notifications,
   pendingUploads,
   properties,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import type { CommentMentionIntent } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { updateDocumentProperties } from "@/api/handlers/files/update-document-properties";
 import { clearLinkedAgentWrite } from "@/api/handlers/sharepoint/sync/agent-write";
@@ -49,22 +51,34 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { reserveObjectCleanupIntent } from "@/api/lib/buffer-intent-reconciliation";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
+import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
+import { recordDocumentCommentMentions } from "@/api/lib/entities/comments/document-mentions";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { createFileKey } from "@/api/lib/file-key";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import * as roomOwner from "@/api/lib/folio-collab-rooms";
+import { runOwedWork } from "@/api/lib/idempotency/owed-work";
 import * as extractionOwner from "@/api/lib/search/process-extraction";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import {
+  COMMENT_DATE,
+  commentedDocx,
+} from "@/api/tests/helpers/commented-docx";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -373,6 +387,177 @@ test("the checkpoint becomes the current version, and the room goes on from it",
   });
 });
 
+/** The document as it was when the room opened, holding `comments`. */
+const startFrom = async (
+  { versionId, workspaceId }: Room,
+  comments: Parameters<typeof commentedDocx>[0],
+) => {
+  const [file] = await testDb
+    .select({ content: fields.content })
+    .from(fields)
+    .where(eq(fields.entityVersionId, versionId));
+  if (file?.content.type !== "file") {
+    panic("The document has no file");
+  }
+  store.put(
+    envBase.S3_BUCKET,
+    createFileKey({
+      fileId: file.content.id,
+      mimeType: DOCX_MIME_TYPE,
+      organizationId: ids.orgA,
+      workspaceId,
+    }),
+    await commentedDocx(comments),
+    DOCX_MIME_TYPE,
+  );
+};
+
+const publishCheckpoint = async (room: Room) => {
+  const { docxCheckpointSha256Hex } = await readRoom(room);
+  await withLostCommitEffects(
+    async () =>
+      await publish(room, Bun.randomUUIDv7(), {
+        expectedSha256Hex:
+          docxCheckpointSha256Hex ?? panic("The checkpoint was not stored"),
+      }),
+  );
+  return (await readDocument(room)).current;
+};
+
+const toldOf = async (room: Room) =>
+  await testDb
+    .select({
+      userId: notifications.userId,
+      documentComment: notifications.documentComment,
+    })
+    .from(notifications)
+    .where(eq(notifications.entityId, room.entityId));
+
+const runMentions = async (sourceId: string) =>
+  await runOwedWork(executeRowsDatabase(testDb), documentCommentMentionWork, {
+    sourceId,
+  });
+
+/** A room with a colleague to name, and what its author asks to be told. */
+const openCommentedRoom = async () => {
+  const room = await openRoom();
+  await testDb.insert(workspaceMembers).values({
+    id: createSafeId<"workspaceMember">(),
+    workspaceId: room.workspaceId,
+    userId: ids.userA2,
+  });
+  const named = (commentId: number) => ({
+    id: createSafeId<"documentCommentMention">(),
+    authorId: ids.userA1,
+    commentId,
+    label: "@Bob",
+    userId: ids.userA2,
+    writtenAs: "Eva",
+  });
+  const wait = async (intents: CommentMentionIntent[]) =>
+    await testDb
+      .update(folioCollabRooms)
+      .set({ commentMentionIntents: intents })
+      .where(eq(folioCollabRooms.id, room.roomId));
+  return { named, room, wait };
+};
+
+const COMMENT = { id: 7, paraId: "5A3B1C2D", text: "Prosím ověřit, @Bob" };
+
+test("a shared edit tells whom its comments name once a published version holds them", async () => {
+  const { named, room, wait } = await openCommentedRoom();
+  await startFrom(room, []);
+  await saveCheckpoint(room, await commentedDocx([COMMENT]));
+  // The second comment was written after the checkpoint was stored.
+  const later = named(8);
+  await wait([named(7), later]);
+  const current = await publishCheckpoint(room);
+  expect(await toldOf(room)).toEqual([]);
+
+  // Its number is taken by a new comment before the first is told.
+  const reused = named(7);
+  const { commentMentionIntents } = await readRoom(room);
+  await wait([...(commentMentionIntents ?? []), reused]);
+  expect(await runMentions(current)).toBe("done");
+
+  expect(await toldOf(room)).toEqual([
+    {
+      userId: ids.userA2,
+      documentComment: {
+        date: COMMENT_DATE,
+        paraId: COMMENT.paraId,
+        propertyId: room.propertyId,
+      },
+    },
+  ]);
+  expect((await readRoom(room)).commentMentionIntents).toEqual([later, reused]);
+});
+
+test("in a shared edit neither a colleague's comment nor one from before it tells anybody", async () => {
+  const { named, room, wait } = await openCommentedRoom();
+  const colleagues = {
+    ...COMMENT,
+    id: 9,
+    paraId: "5A3B1C2E",
+    author: "Adam",
+  };
+  await startFrom(room, [COMMENT]);
+  await saveCheckpoint(room, await commentedDocx([COMMENT, colleagues]));
+  await wait([named(7), named(9)]);
+  expect(await runMentions(await publishCheckpoint(room))).toBe("done");
+  expect(await toldOf(room)).toEqual([]);
+});
+
+test("names sent to a shared edit wait for its next version, and are looked for only in one it published", async () => {
+  const { room } = await openCommentedRoom();
+  const comment = { ...COMMENT, author: "User A1", text: "Ask @User A2" };
+  const send = async () =>
+    (
+      await testDb.transaction(
+        async (tx) =>
+          await recordDocumentCommentMentions({
+            commentId: comment.id,
+            holder: { type: "room", roomId: room.roomId },
+            organizationId: ids.orgA,
+            tx: testTransaction(tx),
+            userId: ids.userA1,
+            userIds: [ids.userA2],
+            workspaceId: room.workspaceId,
+          }),
+      )
+    ).unwrap().owedSourceId;
+  await startFrom(room, []);
+  expect(await send()).toBeNull();
+  await saveCheckpoint(room, await commentedDocx([comment]));
+  await publishCheckpoint(room);
+  const late = (await send()) ?? panic("Nothing was owed");
+  expect(await runMentions(late)).toBe("done");
+  expect(await toldOf(room)).toEqual([
+    {
+      userId: ids.userA2,
+      documentComment: {
+        date: COMMENT_DATE,
+        paraId: comment.paraId,
+        propertyId: room.propertyId,
+      },
+    },
+  ]);
+  expect((await readRoom(room)).commentMentionIntents).toBeNull();
+
+  // The comment is deleted and a new one takes its number before the next
+  // version: the published one still holds the first, already told of.
+  const next = { ...comment, paraId: "5A3B1C2E", text: "And this, @User A2" };
+  const early = (await send()) ?? panic("Nothing was owed");
+  expect(await runMentions(early)).toBe("done");
+  expect((await readRoom(room)).commentMentionIntents).toHaveLength(1);
+  await saveCheckpoint(room, await commentedDocx([next]));
+  expect(await runMentions(await publishCheckpoint(room))).toBe("done");
+  expect(
+    (await toldOf(room)).map(({ documentComment }) => documentComment?.paraId),
+  ).toEqual([comment.paraId, next.paraId]);
+  expect((await readRoom(room)).commentMentionIntents).toBeNull();
+});
+
 /** The room's edited state, stored after the version it edits was saved. */
 const leaveUnsavedText = async ({ roomId, workspaceId }: Room) => {
   const editedState = new TextEncoder().encode("edited together");
@@ -423,12 +608,13 @@ describe("restoring an older version of a document edited together", () => {
   });
 
   test("a saved room nobody is in goes on from the restored version", async () => {
-    const room = await openRoom();
+    const { named, room, wait } = await openCommentedRoom();
     await publish(room, Bun.randomUUIDv7());
     await testDb
       .update(entities)
       .set({ name: "Nájemní smlouva 2026" })
       .where(eq(entities.id, room.entityId));
+    await wait([named(7)]);
 
     expect(await restore(room, room.versionId)).toMatchObject({
       versionNumber: 3,
@@ -442,6 +628,8 @@ describe("restoring an older version of a document edited together", () => {
       // The name of the document now, not of the version restored.
       fileName: "Nájemní smlouva 2026.docx",
       sourceVersionId: restored.current,
+      // Its comments are numbered afresh: nobody waits under an old number.
+      commentMentionIntents: null,
       seedState: "empty",
       yjsSnapshotUpdatedAt: null,
     });

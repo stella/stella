@@ -63,7 +63,13 @@ const rowStatusLabel = ({
   return ROW_LABELLED_STATUSES.has(displayStatus) ? label(displayStatus) : null;
 };
 
-type StatuteVersionMenuProps = {
+/**
+ * What names the version on a phone: the trigger itself, or the day picker
+ * it stands beside, which leaves the trigger its chevron there.
+ */
+type StatuteVersionPhoneName = "trigger" | "day-picker";
+
+type StatuteVersionListProps = {
   currentVersionId: string;
   /**
    * Sets another version beside the one on screen, named by the day its
@@ -74,6 +80,10 @@ type StatuteVersionMenuProps = {
   versions: readonly PublicStatuteVersion[];
 };
 
+type StatuteVersionMenuProps = StatuteVersionListProps & {
+  phoneName: StatuteVersionPhoneName;
+};
+
 /**
  * Compact top-bar history for one legislative Work. Version selection lives
  * here so the document itself does not grow a second navigation control.
@@ -82,6 +92,7 @@ export const StatuteVersionMenu = ({
   currentVersionId,
   onCompare,
   onVersionChange,
+  phoneName,
   versions,
 }: StatuteVersionMenuProps) => {
   const versionLabel = useStatuteVersionLabel();
@@ -98,7 +109,10 @@ export const StatuteVersionMenu = ({
   }
 
   return (
-    <StatuteVersionMenuPopover triggerLabel={versionLabel(currentVersion)}>
+    <StatuteVersionMenuPopover
+      phoneName={phoneName}
+      triggerLabel={versionLabel(currentVersion)}
+    >
       <StatuteVersionList
         currentVersionId={currentVersionId}
         onCompare={onCompare}
@@ -133,6 +147,7 @@ export const useStatuteVersionLabel = () => {
 
 type StatuteVersionMenuPopoverProps = PropsWithChildren<{
   onOpenChange?: (open: boolean) => void;
+  phoneName: StatuteVersionPhoneName;
   triggerLabel: string;
 }>;
 
@@ -140,13 +155,19 @@ type StatuteVersionMenuPopoverProps = PropsWithChildren<{
 export const StatuteVersionMenuPopover = ({
   children,
   onOpenChange,
+  phoneName,
   triggerLabel,
 }: StatuteVersionMenuPopoverProps) => (
   <Popover {...(onOpenChange === undefined ? {} : { onOpenChange })}>
     <PopoverTrigger
       render={
         <Button size="sm" variant="ghost">
-          <TruncatedText className="max-w-52 tabular-nums">
+          <TruncatedText
+            className={cn(
+              "max-w-52 tabular-nums",
+              phoneName === "day-picker" && "max-md:sr-only",
+            )}
+          >
             {triggerLabel}
           </TruncatedText>
           <ChevronDownIcon className="size-3.5" />
@@ -170,7 +191,7 @@ export const StatuteVersionList = ({
   onCompare,
   onVersionChange,
   versions,
-}: StatuteVersionMenuProps) => {
+}: StatuteVersionListProps) => {
   const t = useTranslations();
   const versionLabel = useStatuteVersionLabel();
   const rows = versions.map((version) => {

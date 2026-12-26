@@ -937,11 +937,11 @@ mechanics, and similar), not gaps in coverage.
 | Reason | Count |
 | --- | --- |
 | account_lifecycle | 8 |
-| agent_autonomy_ceiling | 5 |
+| agent_autonomy_ceiling | 8 |
 | assistant_chat | 31 |
 | auth_plumbing | 69 |
 | billing_ui | 1 |
-| chat_thread_ui | 57 |
+| chat_thread_ui | 58 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 31 |
@@ -956,7 +956,7 @@ mechanics, and similar), not gaps in coverage.
 | public_indexing | 15 |
 | realtime_stream | 11 |
 | search_ui | 28 |
-| session_token_exchange | 27 |
+| session_token_exchange | 28 |
 | ui_navigation_state | 16 |
 | upload_mechanics | 41 |
 | url_preview | 2 |

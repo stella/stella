@@ -28,7 +28,7 @@ const { databaseRelations } = await import("@/api/db/database-relations");
 const { caseLawDecisions, caseLawSources, caseLawDecisionMassime } =
   await import("@/api/db/schema");
 const { resolvedDecisionBodyOf } =
-  await import("@/api/handlers/case-law/decisions/body-payload");
+  await import("@/api/lib/case-law/decision-body-payload");
 const { readDecisionHandler } =
   await import("@/api/handlers/case-law/decisions/get");
 const { decisionDocumentState, readGatedDecisionWithDocument } =

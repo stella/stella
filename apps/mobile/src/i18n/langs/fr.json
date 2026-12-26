@@ -54,6 +54,12 @@
     "attachment": "Pièce jointe",
     "attachmentReading": "Préparation…",
     "attachmentUploading": "Envoi…",
+    "background": {
+      "running": "{count, plural, one {# tâche en arrière-plan en cours} other {# tâches en arrière-plan en cours} many {# tâches en arrière-plan en cours}}",
+      "stopFailed": "{count, plural, one {Impossible d'arrêter # tâche en arrière-plan} other {Impossible d'arrêter # tâches en arrière-plan} many {Impossible d'arrêter # tâches en arrière-plan}}",
+      "stopping": "{count, plural, one {Arrêt de # tâche en arrière-plan…} other {Arrêt de # tâches en arrière-plan…} many {Arrêt de # tâches en arrière-plan…}}",
+      "undelivered": "Votre ordinateur s'est déconnecté avant de confirmer l'arrêt. {count, plural, one {# tâche en arrière-plan y est peut-être encore en cours.} other {# tâches en arrière-plan y sont peut-être encore en cours.} many {# tâches en arrière-plan y sont peut-être encore en cours.}}"
+    },
     "composerMenu": "Ouvrir le menu des pièces jointes et des outils",
     "composerPlaceholder": "Demander à stella",
     "dictate": "Dicter",
@@ -219,6 +225,7 @@
         "retrying": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative.",
         "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number}).",
         "signInEnding": "L’agent de code de votre ordinateur vous demandera de vous reconnecter entre le {from} et le {until}. Connectez-vous depuis stella desktop avant cette date.",
+        "silent": "L’agent de code de votre ordinateur n’a rien envoyé depuis un moment. Il est peut-être encore en train de travailler.",
         "skillsUnavailable": "Vos compétences n’ont pas pu être chargées pour ce message : l’agent a donc travaillé sans elles."
       },
       "output": {
@@ -615,6 +622,10 @@
       "dark": "Apparence : sombre",
       "light": "Apparence : claire",
       "system": "Apparence : automatique"
+    },
+    "comments": {
+      "gone": "Ce commentaire n’est plus dans le document.",
+      "notTold": "Les personnes mentionnées dans le commentaire n’ont pas pu être prévenues."
     },
     "details": "Détails",
     "edit": {
@@ -1402,9 +1413,9 @@
     "markedDone": "Tâche terminée",
     "matterTitle": "Dossier",
     "mattersFailed": "Vos dossiers n’ont pas pu être chargés.",
-    "membersFailed": "Les membres du dossier n’ont pas pu être chargés.",
     "name": "Nom de la tâche",
     "newTask": "Nouvelle tâche",
+    "noAccess": "Pas d’accès",
     "nobody": "Non attribué",
     "openMatter": "Ouvrir le dossier",
     "pickDescription": "Choisissez une tâche dans la liste pour l’afficher ici.",

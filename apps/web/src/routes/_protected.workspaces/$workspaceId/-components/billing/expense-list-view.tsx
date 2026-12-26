@@ -1,9 +1,10 @@
 import { useState } from "react";
 
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { BILLING_STATUS } from "@stll/api-contract";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "@stll/ui/dialog";
@@ -12,11 +13,20 @@ import { PlusIcon } from "@stll/ui/icons";
 import { ExpenseForm } from "@/components/billing/expense-form";
 import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  ENDED_EDIT_KEYS,
+  type EndedEdit,
+  useReadAgain,
+} from "@/components/billing/use-read-again";
 import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { useSharedFlight } from "@/hooks/use-single-flight";
+import { isRecordChanged } from "@/lib/errors/api";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { isNonEmptyPatch } from "@/lib/mutation-command";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import {
+  type SeenExpense,
   useCreateExpense,
   useDeleteExpense,
   useUpdateExpense,
@@ -25,6 +35,7 @@ import { expensesOptions } from "@/lib/workspaces/queries/expenses";
 import { ExpenseRow } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/expense-row";
 import { useMatterNameMap } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/matter-name-map";
 
+import { changedExpenseValues } from "./expense-form.logic";
 import { ExpenseListFrame } from "./expense-row.pending";
 
 type ExpenseListViewProps = {
@@ -35,6 +46,31 @@ type ExpenseListViewProps = {
   matterId?: string;
 };
 
+type Expense = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof expensesOptions>["queryFn"]>>
+>[number];
+
+type EditedExpense = {
+  /** As last read for the form: a live update must not look edited. */
+  opened: Expense;
+  /** What the person had changed when the expense was read again. */
+  kept?: Partial<ExpenseFormValues>;
+  /** What someone else has changed since the form first opened. */
+  stored?: Partial<ExpenseFormValues>;
+  /** Approved or gone meanwhile: only what was typed is left. */
+  ended?: EndedEdit;
+};
+
+const formValuesOf = (expense: Expense): ExpenseFormValues => ({
+  matterId: expense.matterId ?? "",
+  dateIncurred: expense.dateIncurred,
+  money: { amount: expense.amount, currency: expense.currency },
+  category: expense.category,
+  description: expense.description,
+  billable: expense.billable,
+  markup: expense.markup,
+});
+
 export const ExpenseListView = ({
   grant,
   workspaceId,
@@ -44,15 +80,16 @@ export const ExpenseListView = ({
 }: ExpenseListViewProps) => {
   const t = useTranslations();
   const [formOpen, setFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<EditedExpense | null>(null);
+  const editingId = editing?.opened.id ?? null;
+  const queryClient = useQueryClient();
   const timezoneId = Temporal.Now.timeZoneId();
 
-  const { data: expenses } = useSuspenseQuery(
-    expensesOptions(grant, {
-      workspaceId,
-      filters: { dateFrom, dateTo, ...(matterId ? { matterId } : {}) },
-    }),
-  );
+  const listOptions = expensesOptions(grant, {
+    workspaceId,
+    filters: { dateFrom, dateTo, ...(matterId ? { matterId } : {}) },
+  });
+  const { data: expenses } = useSuspenseQuery(listOptions);
 
   const matterNameMap = useMatterNameMap(workspaceId);
 
@@ -66,6 +103,7 @@ export const ExpenseListView = ({
     JSON.stringify([workspaceId, formOpen, editingId]),
   );
   const save = useSharedFlight(saveKey(editingId ?? "new"));
+  const readAgain = useReadAgain();
   const updateExpense = useUpdateExpense();
   const deleteExpense = useDeleteExpense();
 
@@ -83,9 +121,8 @@ export const ExpenseListView = ({
     }));
   })();
 
-  const editingExpense = editingId
-    ? expenses.find((e) => e.id === editingId)
-    : null;
+  const handleDelete = async (seen: SeenExpense) =>
+    await deleteExpense.mutateAsync({ workspaceId, seen });
 
   // Validation can finish after the dialog has been replaced. Only its
   // current visit may start a write or dismiss the editor.
@@ -108,35 +145,83 @@ export const ExpenseListView = ({
     });
   };
 
-  const handleEdit = async ({
-    matterId: selectedId,
-    ...values
-  }: ExpenseFormValues) => {
-    if (!editingId || !owner.isCurrent()) {
+  /** The draft as stored now, on whatever day or work item. */
+  const readDraft = async (id: string) =>
+    (
+      await queryClient.query({
+        ...expensesOptions(grant, {
+          workspaceId,
+          filters: { status: BILLING_STATUS.DRAFT },
+        }),
+        staleTime: 0,
+      })
+    ).find((expense) => expense.id === id);
+
+  /** The expense changed under the form: its new values, and what was typed. */
+  const reopenEdit = async (
+    edited: EditedExpense,
+    values: ExpenseFormValues,
+  ) => {
+    const again = await readAgain({
+      refused: edited.opened.updatedAt,
+      read: async () => await readDraft(edited.opened.id),
+      // Only drafts were asked for.
+      missing: "not-draft",
+    });
+    if (!owner.isCurrent() || again.type === "unread") {
       return;
     }
-    const id = editingId;
-    await save.run(async () => {
-      const result = await Result.tryPromise(
-        async () =>
-          await updateExpense.mutateAsync({
-            workspaceId,
-            id,
-            ...values,
-            ...(editingExpense?.matterReference?.type === "unavailable" &&
-            selectedId === ""
-              ? {}
-              : { matterId: selectedId }),
-          }),
-      );
-      if (Result.isOk(result) && owner.isCurrent()) {
-        setEditingId(null);
-      }
+    if (again.type === "ended") {
+      setEditing({ ...edited, ended: again.reason });
+      return;
+    }
+    const current = again.stored;
+    const before = formValuesOf(edited.opened);
+    const now = formValuesOf(current);
+    setEditing({
+      opened: current,
+      kept: changedExpenseValues(before, values),
+      stored: { ...edited.stored, ...changedExpenseValues(before, now) },
     });
   };
 
-  const handleDelete = async (id: string) =>
-    await deleteExpense.mutateAsync({ workspaceId, id });
+  const handleEdit = async (values: ExpenseFormValues) => {
+    if (editing === null || !owner.isCurrent()) {
+      return;
+    }
+    const { opened } = editing;
+    // A work item the person cannot see is "" in the form both times, so it
+    // is never sent.
+    const changed = changedExpenseValues(formValuesOf(opened), values);
+    if (!isNonEmptyPatch(changed)) {
+      setEditing(null);
+      return;
+    }
+    await save.run(async () => {
+      const result = await Result.tryPromise({
+        try: async () =>
+          await updateExpense.mutateAsync({
+            workspaceId,
+            seen: { id: opened.id, updatedAt: opened.updatedAt },
+            ...changed,
+          }),
+        catch: (error: unknown): unknown => error,
+      });
+      const conflict = Result.isError(result) && isRecordChanged(result.error);
+      if (conflict) {
+        notifyUserProblem("expected", t("billing.quickEntry.changed"));
+      }
+      if (!owner.isCurrent()) {
+        return;
+      }
+      if (Result.isOk(result)) {
+        setEditing(null);
+      } else if (conflict) {
+        // The refusal read the list again; the form goes on from there.
+        await reopenEdit(editing, values);
+      }
+    });
+  };
 
   return (
     <ExpenseListFrame
@@ -170,7 +255,7 @@ export const ExpenseListView = ({
                 key={expense.id}
                 matterName={matterName}
                 onDelete={handleDelete}
-                onEdit={setEditingId}
+                onEdit={() => setEditing({ opened: expense })}
               />
             );
           })}
@@ -204,35 +289,30 @@ export const ExpenseListView = ({
       <Dialog
         onOpenChange={(open) => {
           if (!open) {
-            setEditingId(null);
+            setEditing(null);
           }
         }}
-        open={editingId !== null}
+        open={editing !== null}
       >
         <DialogPopup aria-label={t("billing.editEntry")} className="max-w-md">
           <div className="p-4">
             <DialogTitle className="mb-4" size="sm">
               {t("billing.editEntry")}
             </DialogTitle>
-            {editingExpense && (
+            {editing !== null && (
               <ExpenseForm
                 contextState={
-                  editingExpense.matterReference?.type === "unavailable"
+                  editing.opened.matterReference?.type === "unavailable"
                     ? "unavailable"
                     : "available"
                 }
-                defaultValues={{
-                  matterId: editingExpense.matterId ?? "",
-                  dateIncurred: editingExpense.dateIncurred,
-                  amount: editingExpense.amount,
-                  currency: editingExpense.currency,
-                  category: editingExpense.category,
-                  description: editingExpense.description,
-                  billable: editingExpense.billable,
-                  markup: editingExpense.markup,
-                }}
+                defaultValues={formValuesOf(editing.opened)}
+                editedValues={editing.kept}
+                storedValues={editing.stored}
+                refusal={editing.ended && t(ENDED_EDIT_KEYS[editing.ended])}
+                key={editing.opened.updatedAt}
                 busy={save.pending}
-                onCancel={() => setEditingId(null)}
+                onCancel={() => setEditing(null)}
                 onSubmit={handleEdit}
                 timezoneId={timezoneId}
                 workspaceId={workspaceId}

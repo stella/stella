@@ -27,7 +27,7 @@ test(
     await apiPost(request, "/organization-settings/desktop-ai-actions", {
       policy: "off",
     });
-    await page.goto("/settings/organization/ai", { waitUntil: "commit" });
+    await page.goto("/settings/organization/models", { waitUntil: "commit" });
     const lawSwitch = page.getByRole("switch", { name: lawSuggestions.title });
     await expect(lawSwitch).toBeVisible(ready);
     await expect(lawSwitch).toBeDisabled();
@@ -56,9 +56,7 @@ test(
     await page.goto("/settings/organization/anonymization", {
       waitUntil: "commit",
     });
-    const termInput = page.getByPlaceholder(
-      "Term to always mask (e.g. team name)",
-    );
+    const termInput = page.getByPlaceholder("Name or word", { exact: true });
     await expect(termInput).toBeVisible(ready);
     await termInput.fill(PROTECTED_TERM);
     await page.getByRole("button", { name: "Add", exact: true }).click(ready);

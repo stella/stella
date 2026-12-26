@@ -21,6 +21,7 @@
       "approveAll": "{count, plural, one {Approve # entry} other {Approve all # entries}}",
       "approveSelected": "Approve {count, plural, one {# selected entry} other {# selected entries}}",
       "billedTotal": "{duration} billed",
+      "choiceLeft": "The entries you selected are no longer in this list.",
       "empty": "Nothing on this matter is waiting for approval.",
       "emptyWeek": "Nothing is waiting for approval this week. Submitted time shows up here.",
       "everyone": "Everyone",
@@ -28,6 +29,7 @@
       "myTime": "My time",
       "pending": "{count, plural, one {# entry to approve} other {# entries to approve}}",
       "refusals": {
+        "changed": "This entry changed. Have a look and approve again.",
         "invalidEntry": "Add a description and check the work date, then approve the entry.",
         "notApprover": "Only the entry's assigned approver or an administrator can approve it.",
         "notFound": "This entry no longer exists. Refresh the list.",
@@ -39,6 +41,7 @@
       "returnComment": "Reason for returning",
       "returnCommentRequired": "Enter a reason for returning the time.",
       "returnRefusals": {
+        "changed": "This entry changed. Have a look and return it again.",
         "invalidEntry": "Check the entry's work date, then return it.",
         "notApprover": "Only the entry's assigned approver or an administrator can return it.",
         "notFound": "This entry no longer exists, so it cannot be returned. Refresh the list.",
@@ -431,15 +434,19 @@
       "title": "Number series"
     },
     "quickEntry": {
+      "changed": "This entry changed. Have a look and try again.",
       "editWindowLimit": "Time can be recorded up to {days, plural, one {# day} other {# days}} back, from {date}. For older dates, ask an administrator.",
       "entrySaved": "Time entry saved",
       "expenseSaved": "Expense saved",
       "expenseTitle": "Add expense",
       "futureDate": "Choose today or an earlier date.",
+      "gone": "This entry was deleted or moved elsewhere. What you typed is still here to copy.",
       "invalidDate": "Choose a valid work date.",
       "lockedThroughLimit": "Time is locked through {date}. Choose a later date.",
       "minimumUnit": "Time is rounded up to the minimum billing unit.",
       "narrativeRequired": "Add a description before saving time.",
+      "noLongerDraft": "This entry can no longer be changed. What you typed is still here to copy.",
+      "notReadAgain": "The changed entry could not be read. What you typed is still here. Save again to retry.",
       "outsideEditWindow": "This date is outside the editing window. Ask an administrator to make the change.",
       "periodLocked": "This month is locked.",
       "positiveDurationRequired": "Enter a duration greater than zero.",
@@ -448,6 +455,9 @@
       "recordedOutsideWindow": "This entry is more than {days, plural, one {# day} other {# days}} old, so you cannot change it or move it to another day. Ask an administrator to do it.",
       "saveAndAddExpense": "Save and add expense",
       "saveAndNew": "Save and add another",
+      "storedNow": "Changed meanwhile to: <bdi>{value}</bdi>",
+      "unopenedItem": "an item you cannot open",
+      "useStored": "Use this",
       "viewDay": "View day"
     },
     "rates": {

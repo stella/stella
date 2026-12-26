@@ -353,6 +353,9 @@ export type HarnessFailure =
  *   be started, so the agent works without it.
  * - `sign_in_ending`: the harness's sign-in ends soon, at some instant from
  *   `from` to `until` (ISO 8601); the member signs in again before then.
+ * - `silent`: nothing came from the harness for a while though no tool runs
+ *   and nothing waits on the member; `over` once it is heard again. Said by
+ *   the turn's lifecycle, never by an adapter.
  */
 export type HarnessNotice =
   | { kind: "retrying"; attempt: number | null; maxAttempts: number | null }
@@ -364,7 +367,8 @@ export type HarnessNotice =
       kind: "capability_unavailable";
       capability: ChatLocalRunNoticeCapability;
     }
-  | { kind: "sign_in_ending"; from: string; until: string };
+  | { kind: "sign_in_ending"; from: string; until: string }
+  | { kind: "silent"; status: "silent" | "over" };
 
 export type HarnessEvent =
   | {

@@ -253,7 +253,7 @@ type UploadSingleFileOptions = {
 
 type PrepareSingleFileEntityUploadOptions = UploadSingleFileOptions;
 
-const prepareSingleFileEntityUpload = async ({
+export const prepareSingleFileEntityUpload = async ({
   file,
   workspaceId,
   propertyId,
@@ -303,7 +303,7 @@ type PutFileEntityOptions = {
   signal: AbortSignal;
 };
 
-const putFileEntity = async ({
+export const putFileEntity = async ({
   file,
   workspaceId,
   grant,
@@ -363,7 +363,7 @@ type FinalizeFileEntityOptions = {
   signal: AbortSignal;
 };
 
-const finalizeFileEntity = async ({
+export const finalizeFileEntity = async ({
   workspaceId,
   uploadId,
   signal,

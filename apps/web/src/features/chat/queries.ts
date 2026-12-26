@@ -35,6 +35,7 @@ import {
   type ChatThreadAccess,
   type ChatThreadAuthorship,
 } from "@stll/api-contract/chat-thread-shares";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
@@ -201,6 +202,8 @@ type ThreadFetch = {
   activeTurnId: SafeId<"chatTurn"> | null;
   /** Whether that turn takes a message mid-turn, as the server knows it. */
   activeTurnSteering: ChatTurnSteering;
+  /** The level that turn runs at; null when none is active or it is unsaid. */
+  activeTurnApprovals: DesktopRunnerApprovalMode | null;
   attachedFiles: ChatThreadAttachedFiles;
   /** Where this thread's opening history came from. */
   forkProvenance: ForkProvenance;
@@ -316,6 +319,7 @@ const readThreadMessages = async (
       activeSkill: null,
       activeTurnId: null,
       activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
+      activeTurnApprovals: null,
       attachedFiles: EMPTY_ATTACHED_FILES,
       forkProvenance: { type: "none" },
       messages: [],
@@ -340,6 +344,7 @@ const readThreadMessages = async (
     activeSkill: data.activeSkill,
     activeTurnId: data.activeTurnId,
     activeTurnSteering: data.activeTurnSteering,
+    activeTurnApprovals: data.activeTurnApprovals,
     attachedFiles: data.attachedFiles,
     forkProvenance: data.forkProvenance,
     messages: deserializeChatMessages(data.messages),
@@ -440,6 +445,7 @@ type FileChatThreadFetchResult = {
    *  mounts a local draft and the thread is materialized on first send. */
   threadId: ChatThreadId | null;
   activeTurnId: SafeId<"chatTurn"> | null;
+  activeTurnApprovals: DesktopRunnerApprovalMode | null;
   /** The rest mirror `ChatThreadFetched` so the initial message page the
    *  server already loaded (see `read-file-thread.ts` /
    *  `resolve-file-thread.ts`) can seed `chatThreadOptions`' cache
@@ -486,6 +492,7 @@ const fetchFileChatThread = async (
   return {
     threadId: data.threadId === null ? null : toChatThreadId(data.threadId),
     activeTurnId: data.activeTurnId,
+    activeTurnApprovals: data.activeTurnApprovals,
     attachedFiles: data.attachedFiles,
     messages: deserializeChatMessages(data.messages),
     olderCursor: data.olderCursor,
@@ -657,6 +664,12 @@ export type ChatThreadFetched = {
    */
   activeTurnSteering?: ChatTurnSteering | undefined;
   /**
+   * The permission level that turn runs at, as the server placed it: its
+   * thread's level can have changed since. Null when no turn is active or the
+   * server does not know it.
+   */
+  activeTurnApprovals?: DesktopRunnerApprovalMode | null | undefined;
+  /**
    * The files the thread attached, for the header's file stack. Read with
    * the page because older messages page in on demand, so the transcript
    * alone cannot list them; refreshed with the page after every turn.
@@ -814,6 +827,7 @@ const seedFileThreadMessageCache = ({
       access: OWN_THREAD_ACCESS,
       authorship: OWNER_AUTHORSHIP,
       activeTurnId: fetched.activeTurnId,
+      activeTurnApprovals: fetched.activeTurnApprovals,
       attachedFiles: fetched.attachedFiles,
       messages: sanitizeRunningToolCalls(fetched),
       olderCursor: fetched.olderCursor,
@@ -955,6 +969,7 @@ export const materializeFileChatThread = async ({
       client,
       fetched: {
         activeTurnId: data.activeTurnId,
+        activeTurnApprovals: data.activeTurnApprovals,
         attachedFiles: data.attachedFiles,
         messages: deserializeChatMessages(data.messages),
         olderCursor: data.olderCursor,

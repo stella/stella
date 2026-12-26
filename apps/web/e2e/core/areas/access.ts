@@ -62,8 +62,9 @@ export const accessArea = {
     },
     [tags.firmTools]: {
       screens: [
-        "/settings/organization/ai",
+        "/settings/organization/models",
         "/settings/organization/connections",
+        "/settings/organization/sharepoint",
         "/settings/organization/tools",
       ],
     },
@@ -87,8 +88,18 @@ export const accessArea = {
       queues: ["account-exports", "organization-data-exports"],
     },
     [tags.memberRemoved]: { screens: ["/settings/organization/members"] },
-    [tags.firmIdentity]: { screens: ["/settings/organization/audit-logs"] },
-    [tags.dictationWords]: { screens: ["/settings/organization/dictation"] },
+    [tags.firmIdentity]: {
+      screens: [
+        "/settings/organization/security",
+        "/settings/organization/audit-logs",
+      ],
+    },
+    [tags.dictationWords]: {
+      screens: [
+        "/settings/organization/ai",
+        "/settings/organization/dictation",
+      ],
+    },
     [tags.permissionsTwoPeople]: { screens: ["/workspaces"] },
     [tags.notifications]: {
       screens: ["/settings/account/notifications"],
@@ -104,6 +115,7 @@ export const accessArea = {
     [tags.matterNumbers]: {
       screens: [
         "/admin/matter-numbering",
+        "/settings/organization/matters",
         "/settings/organization/matter-numbering",
       ],
     },

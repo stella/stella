@@ -6,7 +6,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
-  url: "http://localhost:3000/settings/organization/ai",
+  url: "http://localhost:3000/settings/organization/models",
 });
 const { cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");

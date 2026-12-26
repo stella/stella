@@ -47,6 +47,8 @@ type ChooseLawComputerOptions = {
   mayEdit: (userId: SafeId<"user">) => Promise<boolean>;
   readComputer: ReadLawComputer;
   now: Date;
+  /** Members whose call was refused in this try: others go before it ends. */
+  refused?: readonly SafeId<"user">[];
   /** Members read at once; a try goes on until it looked at every one. */
   page?: number;
 };
@@ -63,11 +65,16 @@ export const chooseLawComputer = async (
     mayEdit,
     readComputer,
     now,
+    refused = [],
     page = CONNECTED_MEMBERS_PER_READ,
   }: ChooseLawComputerOptions,
 ): Promise<LawComputerChoice> => {
+  const sideOf = async (userId: SafeId<"user">): Promise<ComputerSide> =>
+    (await mayEdit(userId))
+      ? await readComputer({ organizationId, userId })
+      : { type: "gap", gap: { type: "no_acting_member" } };
   let gap: ComputerGap | null = null;
-  const asked: SafeId<"user">[] = [];
+  const asked = [...refused];
   let next: SafeId<"user">[];
   do {
     // db-await-in-loop: the next page leaves out everybody looked at before
@@ -81,16 +88,14 @@ export const chooseLawComputer = async (
     for (const userId of next) {
       asked.push(userId);
       // db-await-in-loop: members are asked in turn, and the first ready one ends it
-      if (!(await mayEdit(userId))) {
-        gap ??= { type: "no_acting_member" };
-        continue;
-      }
-      // db-await-in-loop: members are asked in turn, and the first ready one ends it
-      const side = await readComputer({ organizationId, userId });
+      const side = await sideOf(userId);
       if (side.type === "computer") {
         return { type: "member", member: { organizationId, userId } };
       }
-      gap = side.gap;
+      // What a computer says goes before a member who may not write it.
+      if (gap === null || side.gap.type !== "no_acting_member") {
+        gap = side.gap;
+      }
     }
   } while (next.length === page);
   const agreed = await readAgreedMembers(db, organizationId, now);

@@ -270,7 +270,6 @@ const writeMoves = async (
             from: [BILLING_STATUS.DRAFT],
             to: TIME_ENTRY_REVIEW_TRANSITIONS.submit.to,
             guard: submitGuard(scope),
-            set: { updatedAt: now },
           },
           recordTransitionAuditEvent: recordStatusMoves(
             toSubmit,
@@ -294,7 +293,6 @@ const writeMoves = async (
               returnedAt: null,
               returnedByUserId: null,
               returnComment: null,
-              updatedAt: now,
             },
           },
           recordTransitionAuditEvent: recordStatusMoves(

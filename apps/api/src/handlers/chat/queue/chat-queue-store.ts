@@ -15,6 +15,7 @@ import {
   CHAT_RUN_TARGET_KIND,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import {
   chatQueuedMessages,
@@ -31,6 +32,13 @@ import {
   queuedChatSendSchema,
 } from "@/api/handlers/chat/chat-schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readLocalRunApprovalCeilingOnTx } from "@/api/lib/chat/local-run-approval-ceiling";
+import {
+  acceptedQueuedLevel,
+  chatRunTargetOf,
+  editedQueuedPlace,
+  heldToAccepted,
+} from "@/api/lib/chat/run-target";
 import { headOf } from "@/api/lib/chat/text-head";
 import {
   chatThreadWriterColumns,
@@ -62,6 +70,7 @@ export type ChatQueueItem = {
   revision: number;
   preview: string;
   attachmentCount: number;
+  /** The target it names, at the level it was accepted at, at most. */
   runTarget: NonNullable<QueuedChatSend["runTarget"]> | null;
   /** Whether it goes anonymized; a client hands a running turn only a
    *  message queued to be sent raw. */
@@ -144,6 +153,7 @@ const itemOfRow = (row: {
   position: number;
   revision: number;
   request: unknown;
+  acceptedApprovals: DesktopRunnerApprovalMode | null;
   userId: string;
   computerWait: ComputerWait;
   createdAt: Date;
@@ -156,7 +166,10 @@ const itemOfRow = (row: {
     revision: row.revision,
     preview: headOf(text, CHAT_QUEUE_PREVIEW_MAX_CHARS),
     attachmentCount: send.message.parts.filter(isChatAttachmentPart).length,
-    runTarget: send.runTarget ?? null,
+    runTarget:
+      send.runTarget === undefined
+        ? null
+        : heldToAccepted(send.runTarget, row.acceptedApprovals),
     sendMode: send.sendMode,
     senderUserId: row.userId,
     refusalCode:
@@ -181,6 +194,7 @@ const QUEUE_ROW_COLUMNS = {
   position: chatQueuedMessages.position,
   revision: chatQueuedMessages.revision,
   request: chatQueuedMessages.request,
+  acceptedApprovals: chatQueuedMessages.acceptedApprovals,
   userId: chatQueuedMessages.userId,
   computerWait: computerWaitSql,
   createdAt: chatQueuedMessages.createdAt,
@@ -340,7 +354,8 @@ export const checkEnqueueOnTx = async ({
 /**
  * Store `send` at the free `position` at the queue's end that
  * `checkEnqueueOnTx` answered under the same thread lock, with the chat files
- * its enqueue stored (`uploadedFileIds`).
+ * its enqueue stored (`uploadedFileIds`) and the level it is accepted at. What
+ * the send itself changes of its thread is stored before.
  */
 export const insertQueuedChatMessageOnTx = async ({
   id,
@@ -358,6 +373,8 @@ export const insertQueuedChatMessageOnTx = async ({
       .select({
         organizationId: chatThreads.organizationId,
         workspaceId: chatThreads.workspaceId,
+        chatLocalRunTarget: chatThreads.chatLocalRunTarget,
+        chatCloudApprovals: chatThreads.chatCloudApprovals,
       })
       .from(chatThreads)
       .where(eq(chatThreads.id, threadId))
@@ -366,6 +383,10 @@ export const insertQueuedChatMessageOnTx = async ({
   if (thread === undefined) {
     return panic("A locked chat thread is not readable");
   }
+  const limit = await readLocalRunApprovalCeilingOnTx(
+    tx,
+    thread.organizationId,
+  );
   // audit: skip — the queue route records the enqueue on the thread in this transaction
   const [inserted] = await tx
     .insert(chatQueuedMessages)
@@ -377,6 +398,12 @@ export const insertQueuedChatMessageOnTx = async ({
       threadId,
       position,
       request: send,
+      acceptedApprovals: acceptedQueuedLevel({
+        limit,
+        send,
+        shownPlace: send.shownPlace,
+        thread: chatRunTargetOf(thread),
+      }),
       uploadedFileIds: [...uploadedFileIds],
       // One that joins a queue waiting for the computer waits for it from now.
       computerWaitStartedAt: waitsForComputer(send)
@@ -412,7 +439,9 @@ export type QueuedMessageChange =
   | { type: "changed"; item: ChatQueueItem }
   | { type: "sent" }
   | { type: "stale" }
-  | { type: "not-found" };
+  | { type: "not-found" }
+  /** The edit moves the message to another agent without naming the target. */
+  | { type: "target-required" };
 
 /** The stored revision of queued message `id`, or none when it is not queued. */
 export const readQueuedChatMessageRevisionOnTx = async ({
@@ -437,8 +466,15 @@ export const readQueuedChatMessageRevisionOnTx = async ({
       .limit(1)
   ).at(0)?.revision;
 
-/** Queued message `id` whole, with its revision, or none when it is not
- *  queued. */
+type StoredQueuedChatSend = {
+  /** The level it was accepted at; null for a row stored without one. */
+  accepted: DesktopRunnerApprovalMode | null;
+  revision: number;
+  send: QueuedChatSend;
+};
+
+/** Queued message `id` whole, with its revision and the level it was accepted
+ *  at, or none when it is not queued. */
 export const readQueuedChatSendOnTx = async ({
   id,
   threadId,
@@ -447,10 +483,11 @@ export const readQueuedChatSendOnTx = async ({
   id: SafeId<"chatMessage">;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<{ revision: number; send: QueuedChatSend } | undefined> => {
+}): Promise<StoredQueuedChatSend | undefined> => {
   const row = (
     await tx
       .select({
+        accepted: chatQueuedMessages.acceptedApprovals,
         request: chatQueuedMessages.request,
         revision: chatQueuedMessages.revision,
       })
@@ -465,7 +502,40 @@ export const readQueuedChatSendOnTx = async ({
   ).at(0);
   return row === undefined
     ? undefined
-    : { revision: row.revision, send: parseQueuedChatSend(row.request) };
+    : {
+        accepted: row.accepted,
+        revision: row.revision,
+        send: parseQueuedChatSend(row.request),
+      };
+};
+
+type EditedQueuedSend = {
+  accepted: DesktopRunnerApprovalMode;
+  send: QueuedChatSend;
+};
+
+/**
+ * An edit of a queued message as its row stores it, or none when the edit has
+ * to name its target (`editedQueuedPlace`).
+ */
+const editedSendOf = (
+  { accepted, send: stored }: StoredQueuedChatSend,
+  edited: QueuedChatSend,
+): EditedQueuedSend | undefined => {
+  const outcome = editedQueuedPlace({ accepted, edited, stored });
+  if (outcome.type === "target-required") {
+    return undefined;
+  }
+  const { runTarget: _named, shownPlace: _shown, ...said } = edited;
+  const { runTarget, shownPlace } = outcome.place;
+  return {
+    accepted: outcome.accepted,
+    send: {
+      ...said,
+      ...(runTarget === undefined ? {} : { runTarget }),
+      ...(shownPlace === undefined ? {} : { shownPlace }),
+    },
+  };
 };
 
 /**
@@ -478,7 +548,7 @@ export const readQueuedChatSendOnTx = async ({
 export const replaceQueuedChatMessageOnTx = async ({
   expectedRevision,
   id,
-  send,
+  send: edited,
   threadId,
   tx,
 }: {
@@ -488,11 +558,24 @@ export const replaceQueuedChatMessageOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<QueuedMessageChange> => {
+  const stored = await readQueuedChatSendOnTx({ id, threadId, tx });
+  if (stored === undefined) {
+    return await missingQueuedMessageOnTx({ id, threadId, tx });
+  }
+  if (stored.revision !== expectedRevision) {
+    return { type: "stale" };
+  }
+  const change = editedSendOf(stored, edited);
+  if (change === undefined) {
+    return { type: "target-required" };
+  }
+  const { accepted, send } = change;
   // audit: skip — the queue route records the edit on the thread in this transaction
   const [updated] = await tx
     .update(chatQueuedMessages)
     .set({
       request: send,
+      acceptedApprovals: accepted,
       revision: sql`${chatQueuedMessages.revision} + 1`,
       ...(waitsForComputer(send)
         ? {
@@ -529,7 +612,9 @@ const missingQueuedMessageOnTx = async ({
   id: SafeId<"chatMessage">;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-}): Promise<Exclude<QueuedMessageChange, { type: "changed" }>> => {
+}): Promise<
+  Extract<QueuedMessageChange, { type: "sent" | "stale" | "not-found" }>
+> => {
   const queued = await tx
     .select({ id: chatQueuedMessages.id })
     .from(chatQueuedMessages)

@@ -29,6 +29,8 @@ const snapshot: MailSnapshot = {
   bodyText: "Please review the attached draft.",
   cc: [],
   conversationId: null,
+  draftKind: "reply",
+  fieldsKey: "",
   fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Client" },
   internetMessageId: "<msg-1@example.com>",
@@ -56,6 +58,7 @@ describe("readMessageFile", () => {
     });
 
     expect(message.source).toBe("mailbox");
+    expect(message.attachedFiles).toBe(1);
     expect(message.file.name).toBe("SPA review.eml");
     expect(message.file.type).toBe("message/rfc822");
     expect(new Uint8Array(await message.file.arrayBuffer())).toEqual(mime);
@@ -69,6 +72,7 @@ describe("readMessageFile", () => {
           attachment.isInline
             ? {
                 attachmentId: attachment.id,
+                name: attachment.name,
                 reason: `${attachment.name}: inline attachment skipped`,
                 type: "skipped" as const,
               }
@@ -88,9 +92,7 @@ describe("readMessageFile", () => {
     });
 
     expect(message.source).toBe("rebuilt");
-    expect(message.skippedAttachments).toEqual([
-      "logo.png: inline attachment skipped",
-    ]);
+    expect(message.skippedAttachments).toEqual(["logo.png"]);
     const raw = await message.file.text();
     expect(raw).toContain("Message-ID: <msg-1@example.com>");
     expect(raw).toContain('filename="draft.pdf"');

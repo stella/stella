@@ -54,6 +54,12 @@
     "attachment": "Anhang",
     "attachmentReading": "Wird vorbereitet…",
     "attachmentUploading": "Wird hochgeladen…",
+    "background": {
+      "running": "{count, plural, one {# Hintergrundaufgabe läuft} other {# Hintergrundaufgaben laufen}}",
+      "stopFailed": "{count, plural, one {# Hintergrundaufgabe konnte nicht gestoppt werden} other {# Hintergrundaufgaben konnten nicht gestoppt werden}}",
+      "stopping": "{count, plural, one {# Hintergrundaufgabe wird gestoppt…} other {# Hintergrundaufgaben werden gestoppt…}}",
+      "undelivered": "Ihr Computer ging offline, bevor er das Stoppen bestätigt hat. {count, plural, one {Dort läuft möglicherweise noch # Hintergrundaufgabe.} other {Dort laufen möglicherweise noch # Hintergrundaufgaben.}}"
+    },
     "composerMenu": "Menü für Anhänge und Werkzeuge öffnen",
     "composerPlaceholder": "stella fragen",
     "dictate": "Diktieren",
@@ -219,6 +225,7 @@
         "retrying": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut.",
         "retryingAttempt": "Das Modell antwortet nicht. Der Coding-Agent auf Ihrem Computer versucht es erneut (Versuch {attempt, number} von {maxAttempts, number}).",
         "signInEnding": "Der Coding-Agent auf Ihrem Computer verlangt zwischen {from} und {until} eine erneute Anmeldung. Melden Sie sich vorher über stella desktop an.",
+        "silent": "Der Coding-Agent auf Ihrem Computer hat seit einer Weile nichts gesendet. Möglicherweise arbeitet er noch.",
         "skillsUnavailable": "Ihre Skills konnten für diese Nachricht nicht geladen werden. Der Agent hat daher ohne sie gearbeitet."
       },
       "output": {
@@ -615,6 +622,10 @@
       "dark": "Darstellung: dunkel",
       "light": "Darstellung: hell",
       "system": "Darstellung: automatisch"
+    },
+    "comments": {
+      "gone": "Dieser Kommentar ist nicht mehr im Dokument.",
+      "notTold": "Die im Kommentar erwähnten Personen konnten nicht benachrichtigt werden."
     },
     "details": "Details",
     "edit": {
@@ -1402,9 +1413,9 @@
     "markedDone": "Aufgabe erledigt",
     "matterTitle": "Akte",
     "mattersFailed": "Ihre Akten konnten nicht geladen werden.",
-    "membersFailed": "Die Mitglieder der Akte konnten nicht geladen werden.",
     "name": "Name der Aufgabe",
     "newTask": "Neue Aufgabe",
+    "noAccess": "Kein Zugriff",
     "nobody": "Nicht zugewiesen",
     "openMatter": "Akte öffnen",
     "pickDescription": "Wählen Sie eine Aufgabe aus der Liste, um sie hier zu sehen.",

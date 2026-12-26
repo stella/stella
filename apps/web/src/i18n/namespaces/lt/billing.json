@@ -21,6 +21,7 @@
       "approveAll": "{count, plural, one {Patvirtinti # įrašą} few {Patvirtinti visus # įrašus} many {Patvirtinti visus # įrašo} other {Patvirtinti visus # įrašų}}",
       "approveSelected": "Patvirtinti {count, plural, one {# pasirinktą įrašą} few {# pasirinktus įrašus} many {# pasirinkto įrašo} other {# pasirinktų įrašų}}",
       "billedTotal": "Apmokestinta {duration}",
+      "choiceLeft": "Pasirinktų įrašų šiame sąraše nebėra.",
       "empty": "Šioje byloje nieko nelaukia patvirtinimo.",
       "emptyWeek": "Šią savaitę nieko nelaukia patvirtinimo. Pateiktas laikas rodomas čia.",
       "everyone": "Visi",
@@ -28,6 +29,7 @@
       "myTime": "Mano laikas",
       "pending": "{count, plural, one {# įrašas laukia patvirtinimo} few {# įrašai laukia patvirtinimo} many {# įrašo laukia patvirtinimo} other {# įrašų laukia patvirtinimo}}",
       "refusals": {
+        "changed": "Įrašas pasikeitė. Peržiūrėkite ir patvirtinkite jį iš naujo.",
         "invalidEntry": "Pridėkite aprašymą ir patikrinkite darbo datą, tada patvirtinkite įrašą.",
         "notApprover": "Šį įrašą gali patvirtinti tik jam priskirtas tvirtintojas arba administratorius.",
         "notFound": "Šio įrašo nebėra. Atnaujinkite sąrašą.",
@@ -39,6 +41,7 @@
       "returnComment": "Grąžinimo priežastis",
       "returnCommentRequired": "Įveskite darbo laiko įrašo grąžinimo priežastį.",
       "returnRefusals": {
+        "changed": "Įrašas pasikeitė. Peržiūrėkite ir grąžinkite jį iš naujo.",
         "invalidEntry": "Patikrinkite įrašo darbo datą ir tada jį grąžinkite.",
         "notApprover": "Šį įrašą gali grąžinti tik jam priskirtas tvirtintojas arba administratorius.",
         "notFound": "Šio įrašo nebėra, todėl jo grąžinti negalima. Atnaujinkite sąrašą.",
@@ -431,15 +434,19 @@
       "title": "Numerių serijos"
     },
     "quickEntry": {
+      "changed": "Įrašas pasikeitė. Peržiūrėkite ir bandykite dar kartą.",
       "editWindowLimit": "Laiką galima registruoti ne daugiau kaip {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}} atgal (anksčiausia data: {date}). Dėl ankstesnių datų kreipkitės į administratorių.",
       "entrySaved": "Laiko įrašas išsaugotas",
       "expenseSaved": "Išlaida išsaugota",
       "expenseTitle": "Pridėti išlaidą",
       "futureDate": "Pasirinkite šiandieną arba ankstesnę datą.",
+      "gone": "Šis įrašas ištrintas arba perkeltas kitur. Jūsų įvestas tekstas liko čia, galite jį nukopijuoti.",
       "invalidDate": "Pasirinkite galiojančią darbo datą.",
       "lockedThroughLimit": "Laikas užrakintas iki {date} imtinai. Pasirinkite vėlesnę datą.",
       "minimumUnit": "Laikas apvalinamas į didesnę pusę iki mažiausio atsiskaitymo vieneto.",
       "narrativeRequired": "Prieš išsaugodami laiką pridėkite aprašymą.",
+      "noLongerDraft": "Šio įrašo keisti nebegalima. Tai, ką įvedėte, lieka čia nukopijuoti.",
+      "notReadAgain": "Pakeisto įrašo nepavyko nuskaityti. Jūsų įvestas tekstas liko čia. Įrašykite dar kartą.",
       "outsideEditWindow": "Ši data nepatenka į redagavimo terminą. Paprašykite administratoriaus atlikti pakeitimą.",
       "periodLocked": "Šis mėnuo užrakintas.",
       "positiveDurationRequired": "Įveskite trukmę, didesnę už nulį.",
@@ -448,6 +455,9 @@
       "recordedOutsideWindow": "Šis įrašas senesnis nei {days, plural, one {# diena} few {# dienos} many {# dienos} other {# dienų}}, todėl negalite jo keisti ar perkelti į kitą dieną. Paprašykite tai padaryti administratoriaus.",
       "saveAndAddExpense": "Išsaugoti ir pridėti išlaidą",
       "saveAndNew": "Išsaugoti ir pridėti kitą įrašą",
+      "storedNow": "Per tą laiką pakeista: <bdi>{value}</bdi>",
+      "unopenedItem": "elementas, kurio negalite atidaryti",
+      "useStored": "Naudoti šią reikšmę",
       "viewDay": "Peržiūrėti dieną"
     },
     "rates": {

@@ -12,7 +12,8 @@ const config = {
     "suggested wording for skills when a provision they cite changes, until " +
     "when you stopped it, and whether it writes one now. `answer` is " +
     "never_asked until you answer. `organization` says whether the " +
-    "organization has these suggestions turned on. Send `revision` back to agree.",
+    "organization has these suggestions turned on, and `agentsOnComputer` " +
+    "whether your computer takes AI actions there at all. Send `revision` back to agree.",
   // permissions-exempt: the read reaches nothing but the caller's own answer
   // (user + organization RLS), so workspace:read is the grant.
   permissions: { workspace: ["read"] },

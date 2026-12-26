@@ -462,6 +462,20 @@ export const API_OAUTH_ROUTES = {
     handler: "apps/api/src/handlers/chat/send-message.ts",
     uncataloged: "realtime_stream",
   },
+  // What the agent left running on the member's computer, and its stop. The
+  // stop is only for the mobile app's token, as the answer to a request is.
+  "GET /v1/chat/threads/:threadId/background-tasks": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/threads/background-tasks.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "POST /v1/chat/threads/:threadId/background-tasks/stop": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/threads/stop-background-tasks.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
   "GET /v1/chat/threads/:threadId/turns/:turnId/resume": {
     scope: "stella:chat",
     handler: "apps/api/src/handlers/chat/turns/resume.ts",

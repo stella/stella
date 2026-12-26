@@ -5,7 +5,7 @@ import type { SsoProtocol } from "@stll/api-contract/sso";
 
 import { SSO_SETUP_KIND } from "@/features/sso/sso-setup-kinds";
 import type { SsoSetupKind } from "@/features/sso/sso-setup-kinds";
-import { SSO_CONNECTION_ID_PATTERN } from "@/routes/_protected.settings/-organization.sso-search.logic";
+import { SSO_CONNECTION_ID_PATTERN } from "@/features/sso/sso-setup-search.logic";
 
 /*
  * The organization SSO setup guide's rules, without React: which steps each

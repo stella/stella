@@ -108,6 +108,43 @@ describe("a Czech caption stored run on", () => {
   });
 });
 
+describe("a case number line the court set apart", () => {
+  const docket = (id: string, text: string): ParagraphBlock => ({
+    ...paragraph(id, [text]),
+    role: "case-number",
+  });
+
+  test("belongs to the caption however it is spelled", () => {
+    const caption = detectDecisionCaption(
+      [
+        docket("c0", "č. j. 10 As 124/2025 – 45"),
+        paragraph("c1", ["ČESKÁ REPUBLIKA ROZSUDEK JMÉNEM REPUBLIKY"]),
+      ],
+      CZ_CAPTION_FORMS,
+    );
+    expect(linesOf(caption)?.at(0)).toEqual({
+      id: "c0",
+      lines: [[CAPTION_LINE_KIND.CASE_NUMBER, "č. j. 10 As 124/2025 – 45"]],
+    });
+    expect(caption?.blocks).toHaveLength(2);
+  });
+
+  test("printed in bold above the caption leaves the caption as it is", () => {
+    const text = "10 As 124/2025 - 45";
+    const caption = detectDecisionCaption(
+      [
+        {
+          ...docket("c0", text),
+          inlines: [{ type: "bold", children: [{ type: "text", text }] }],
+        },
+        paragraph("c1", ["ČESKÁ REPUBLIKA ROZSUDEK JMÉNEM REPUBLIKY"]),
+      ],
+      CZ_CAPTION_FORMS,
+    );
+    expect(caption?.blocks.map(({ block }) => block.id)).toEqual(["c1"]);
+  });
+});
+
 describe("a Slovak caption stored run on", () => {
   test("reads as its printed lines", () => {
     const caption = detectDecisionCaption(

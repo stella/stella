@@ -26,6 +26,10 @@ import {
   chatToolExecutor,
 } from "@stll/api-contract/chat";
 import {
+  CHAT_BACKGROUND_STOP_CONFIRM_MS,
+  type ChatBackgroundTasks,
+} from "@stll/api-contract/chat-background-tasks";
+import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequestAnswer,
   chatLocalRunRequestAnswerSchema,
@@ -501,6 +505,7 @@ type FakeDesktop = {
     activeRuns?: { runId: string; lastSeq: number }[],
     protocol?: number,
     capabilities?: readonly DesktopRunnerHarnessCapability[],
+    desktopCapabilities?: readonly string[],
   ) => Promise<void>;
   close: () => Promise<Closed>;
 };
@@ -606,6 +611,7 @@ const openDesktop = async (
       activeRuns = [],
       protocol = DESKTOP_RUNNER_PROTOCOL.current,
       capabilities = ["approvals", "interrupt"],
+      desktopCapabilities = [],
     ) => {
       // Each hello is the most recently seen runner, so routing picks it.
       clock.now += 1000;
@@ -627,6 +633,7 @@ const openDesktop = async (
           { id: "claude-code", state: "needs_login", version: "2.1.0" },
         ],
         activeRuns,
+        capabilities: desktopCapabilities,
       });
       await receive("welcome");
     },
@@ -797,6 +804,7 @@ const ofRun = (runId: string) => (message: DesktopRunnerServerMessage) => {
     case "ack":
     case "folder.restore":
     case "folder.diff":
+    case "run.background_stop":
       return message.runId === runId;
     default:
       message satisfies never;
@@ -6791,7 +6799,215 @@ describe("chat turns on a computer", () => {
     ).toEqual([]);
     expect(
       (await counted.readBackgroundTasks({ owner, threadId })).unwrap(),
-    ).toBe(20);
+    ).toEqual({ count: 20, stop: "unavailable" });
+  });
+
+  describe("a stop of a chat's background work", () => {
+    /** The time a computer has to answer a stop, and a moment more. */
+    const pastTheAnswerTime = () => {
+      clock.now += CHAT_BACKGROUND_STOP_CONFIRM_MS + 1;
+    };
+    const readBackground = async (threadId: SafeId<"chatThread">) =>
+      (await control.readBackgroundTasks({ owner, threadId })).unwrap();
+    const pressStop = async (threadId: SafeId<"chatThread">) =>
+      (await control.stopBackgroundTasks({ owner, threadId })).unwrap();
+    const untilBackground = async (
+      threadId: SafeId<"chatThread">,
+      expected: ChatBackgroundTasks,
+    ) => {
+      await waitFor(
+        async () =>
+          Bun.deepEquals(await readBackground(threadId), expected)
+            ? true
+            : undefined,
+        { description: `the chat to read ${JSON.stringify(expected)}` },
+      );
+    };
+    const connect = async (
+      desktopId: string,
+      capabilities: readonly string[] = ["background_stop"],
+    ) => {
+      const desktop = await openDesktop(chatInstance, desktopId);
+      await desktop.hello([], undefined, undefined, capabilities);
+      return desktop;
+    };
+    /** A run of a new chat that ended and left `count` tasks on `desktop`. */
+    const leftRunning = async (
+      { desktopId, desktop }: { desktopId: string; desktop: FakeDesktop },
+      count = 2,
+    ) => {
+      const threadId = await newThread();
+      const runId = await assignRun(desktopId);
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      desktop.send({
+        type: "run.finished",
+        runId,
+        seq: 1,
+        outcome: "completed",
+        harnessSessionId: null,
+      });
+      await desktop.receive("ack", ofRun(runId));
+      // The chat's own run, as a chat turn would have started it.
+      await db
+        .update(desktopRunnerRuns)
+        .set({ chatThreadId: threadId })
+        .where(eq(desktopRunnerRuns.runId, runId));
+      desktop.send({ type: "run.background", runId, count });
+      await waitFor(
+        async () =>
+          (await readBackground(threadId)).count === count ? true : undefined,
+        { description: "the chat's background count" },
+      );
+      return { threadId, runId };
+    };
+    const newComputer = async (capabilities?: readonly string[]) => {
+      const desktopId = Bun.randomUUIDv7();
+      const desktop = await connect(desktopId, capabilities);
+      return { desktopId, desktop };
+    };
+    /** The stops this socket was sent; a run's start says all before it came. */
+    const stopsSent = async (machine: {
+      desktopId: string;
+      desktop: FakeDesktop;
+    }) => {
+      const marker = await assignRun(machine.desktopId);
+      await machine.desktop.receive("run.start", ofRun(marker));
+      return machine.desktop.received.flatMap((message) =>
+        message.type === "run.background_stop" ? [message.runId] : [],
+      );
+    };
+
+    test("reaches the run's own computer once however often it is pressed, and the count stays until the computer says 0", async () => {
+      const machine = await newComputer();
+      const { threadId, runId } = await leftRunning(machine);
+      // Another chat's work on the same computer.
+      const other = await leftRunning(machine, 1);
+      expect(await readBackground(threadId)).toEqual({
+        count: 2,
+        stop: "available",
+      });
+      const pressed = await Promise.all([
+        pressStop(threadId),
+        pressStop(threadId),
+      ]);
+      expect(pressed).toEqual([
+        { count: 2, stop: "stopping" },
+        { count: 2, stop: "stopping" },
+      ]);
+      expect(await stopsSent(machine)).toEqual([runId]);
+      // One of the two ended: the stop still goes on.
+      machine.desktop.send({ type: "run.background", runId, count: 1 });
+      await untilBackground(threadId, { count: 1, stop: "stopping" });
+      machine.desktop.send({ type: "run.background", runId, count: 0 });
+      await untilBackground(threadId, { count: 0, stop: "unavailable" });
+      expect(await readBackground(other.threadId)).toEqual({
+        count: 1,
+        stop: "available",
+      });
+      // The work ended: a late press asks for nothing.
+      expect(await pressStop(threadId)).toEqual({
+        count: 0,
+        stop: "unavailable",
+      });
+      expect(await stopsSent(machine)).toEqual([runId]);
+    });
+
+    test("another member's stop of the chat reaches no computer", async () => {
+      const machine = await newComputer();
+      const { threadId } = await leftRunning(machine);
+      const stranger = { ...owner, userId: ids.userB1 };
+      expect(
+        (
+          await control.stopBackgroundTasks({ owner: stranger, threadId })
+        ).unwrap(),
+      ).toEqual({ count: 0, stop: "unavailable" });
+      expect(await stopsSent(machine)).toEqual([]);
+      expect(await readBackground(threadId)).toEqual({
+        count: 2,
+        stop: "available",
+      });
+    });
+
+    test("a computer whose app takes no stop is not asked, and offers none", async () => {
+      const machine = await newComputer([]);
+      const { threadId } = await leftRunning(machine);
+      const untouched = { count: 2, stop: "unavailable" } as const;
+      expect(await readBackground(threadId)).toEqual(untouched);
+      expect(await pressStop(threadId)).toEqual(untouched);
+      expect(await stopsSent(machine)).toEqual([]);
+    });
+
+    test("one the computer does not answer in time reads as failed with its count, and can be pressed again", async () => {
+      const machine = await newComputer();
+      const { threadId, runId } = await leftRunning(machine);
+      await pressStop(threadId);
+      await machine.desktop.receive("run.background_stop", ofRun(runId));
+      pastTheAnswerTime();
+      expect(await readBackground(threadId)).toEqual({
+        count: 2,
+        stop: "failed",
+      });
+      expect(await pressStop(threadId)).toEqual({ count: 2, stop: "stopping" });
+      expect(await stopsSent(machine)).toEqual([runId, runId]);
+    });
+
+    test("one whose computer goes away keeps its count, says it was not delivered, and is not carried out later", async () => {
+      const machine = await newComputer();
+      const { threadId, runId } = await leftRunning(machine);
+      await pressStop(threadId);
+      await machine.desktop.close();
+      expect(await readBackground(threadId)).toEqual({
+        count: 2,
+        stop: "stopping",
+      });
+      pastTheAnswerTime();
+      await untilBackground(threadId, { count: 2, stop: "undelivered" });
+      // Pressed again, nothing can take it.
+      expect(await pressStop(threadId)).toEqual({
+        count: 2,
+        stop: "undelivered",
+      });
+      const desktop = await connect(machine.desktopId);
+      expect(
+        await stopsSent({ desktopId: machine.desktopId, desktop }),
+      ).toEqual([]);
+      desktop.send({ type: "run.background", runId, count: 2 });
+      await untilBackground(threadId, { count: 2, stop: "available" });
+    });
+
+    test("one whose computer reconnects in time is sent again, and its count holds meanwhile", async () => {
+      const machine = await newComputer();
+      const { threadId, runId } = await leftRunning(machine);
+      await pressStop(threadId);
+      await machine.desktop.receive("run.background_stop", ofRun(runId));
+      await machine.desktop.close();
+      const desktop = await connect(machine.desktopId);
+      await desktop.receive("run.background_stop", ofRun(runId));
+      expect(await readBackground(threadId)).toEqual({
+        count: 2,
+        stop: "stopping",
+      });
+      desktop.send({ type: "run.background", runId, count: 0 });
+      await untilBackground(threadId, { count: 0, stop: "unavailable" });
+    });
+
+    test("a message sent while stopping gives its own run's work a stop of its own", async () => {
+      const machine = await newComputer();
+      const { threadId, runId } = await leftRunning(machine);
+      await pressStop(threadId);
+      // The chat's next run took the process before the stop came: the first
+      // run's count is 0, and what runs on is the next one's.
+      const next = await leftRunning(machine);
+      await db
+        .update(desktopRunnerRuns)
+        .set({ chatThreadId: threadId })
+        .where(eq(desktopRunnerRuns.runId, next.runId));
+      machine.desktop.send({ type: "run.background", runId, count: 0 });
+      await untilBackground(threadId, { count: 2, stop: "available" });
+      expect(await pressStop(threadId)).toEqual({ count: 2, stop: "stopping" });
+      expect(await stopsSent(machine)).toEqual([runId, next.runId]);
+    });
   });
 
   test("the composer's computer list reads the same however much the computers ran", async () => {

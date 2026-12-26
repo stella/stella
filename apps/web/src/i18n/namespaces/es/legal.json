@@ -27,7 +27,6 @@
       "generate": "Generar sumarios con IA",
       "invitation": "Con una cuenta gratuita, la IA prepara notas de trabajo sobre esta resolución.",
       "noCurrentSection": "No hay ninguna sección actual a la que pueda ir.",
-      "topics": "Temas",
       "treatment": "Tratamiento posterior"
     },
     "analyzing": "Analizando…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Resumen",
+      "abstractAndTopics": "Resumen y temas",
+      "aiWordsDetail": "No son palabras del tribunal, y el tribunal no las ha aprobado. Lo que cuenta es el texto de la resolución.",
+      "aiWordsTitle": "Escrito por IA a partir de esta resolución",
       "appealReviews": {
         "conflict": "La información sobre la revisión es incompleta o contradictoria. Es necesario verificar el resultado.",
         "overturned": "Revocada o modificada",
@@ -418,6 +420,8 @@
       "judges": "Jueces",
       "legalArea": "Área jurídica",
       "legalSentence": "Fundamento jurídico",
+      "legalSentenceAbstractAndTopics": "Fundamento jurídico, resumen y temas",
+      "legalSentenceAndAbstract": "Fundamento jurídico y resumen",
       "metadataOmitted": "Elementos omitidos o abreviados: {count, number}",
       "paragraphReference": "Párrafo {number}",
       "popularName": "Nombre popular",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Referencia con cita",
       "quoteWithCitation": "Cita textual con referencia",
       "textOnly": "Solo texto"
-    }
+    },
+    "textSize": "Tamaño del texto"
   },
   "publicTools": {
     "addSkill": "Añadir una habilidad",

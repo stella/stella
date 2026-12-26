@@ -69,6 +69,7 @@ import {
   installPgliteCaseLawParsedSourceInvalidation,
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
+  installPgliteCaseLawRereadTriggers,
   installPgliteCaseLawRetiredDecisions,
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
@@ -516,6 +517,8 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT INSERT ON TABLE "case_law_removed_decisions" TO stella_ingestion`,
   `GRANT SELECT, UPDATE, DELETE ON TABLE "case_law_dropped_copies" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_saved_states" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_reread_runs" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_reread_items" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_isir_attachment_raw" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_isir_attachment_raw_scans" TO stella_ingestion`,
   `GRANT UPDATE (${schema.INVOICE_SEND_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "invoice_sends" TO stella`,
@@ -1164,6 +1167,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawCoverageSummary(db);
   await installPgliteCaseLawObservationFence(db);
   await installPgliteCaseLawParsedSourceInvalidation(db);
+  await installPgliteCaseLawRereadTriggers(db);
   await installPgliteCaseLawDroppedCopies(db);
   await installPgliteCaseLawContentChangedAt(db);
   await installPgliteCaseLawVisibilityRevisionFence(db);

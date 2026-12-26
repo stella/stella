@@ -3,6 +3,7 @@ import {
   and,
   asc,
   eq,
+  getColumns,
   inArray,
   isNotNull,
   isNull,
@@ -38,6 +39,7 @@ import {
   wakeWaitingLawDrafts,
 } from "@/api/lib/agent-skills/law-member-computers";
 import {
+  type ComputerRefusal,
   draftSkillLawProposal,
   type GenerateLawRevision,
   type GenerateOnComputer,
@@ -82,6 +84,11 @@ import {
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { readLeading } from "@/api/lib/db/read-bounded";
+import {
+  type TimestampCasToken,
+  timestampCasToken,
+  timestampMatchesCasToken,
+} from "@/api/lib/db/timestamp-cas";
 import { SKILL_PROPOSAL_TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { derivedAiLegislationVersion } from "@/api/lib/legal-search/legislation-redistribution";
@@ -130,6 +137,10 @@ const skillPredicate = (job: Job) =>
     eq(skills.id, job.skillId),
     eq(skills.organizationId, job.organizationId),
   );
+const skillIdOf = ({ skillId, organizationId }: Job) => ({
+  id: skillId,
+  organizationId,
+});
 const claimed = (job: Job) =>
   and(
     eq(jobs.signalId, job.signalId),
@@ -139,6 +150,9 @@ const claimed = (job: Job) =>
       ? isNull(jobs.proposalId)
       : eq(jobs.proposalId, job.proposalId),
   );
+
+/** A job with the exact time its lease ends, as stored. */
+type LeasedJob = Job & { leaseEnds: TimestampCasToken };
 
 /** Moves the lease of the try `job` was read at; undefined once another has it. */
 const moveLease = async (
@@ -151,7 +165,10 @@ const moveLease = async (
     .update(jobs)
     .set(next)
     .where(claimed(job))
-    .returning();
+    .returning({
+      ...getColumns(jobs),
+      leaseEnds: timestampCasToken(jobs.runAt),
+    });
   return lease;
 };
 
@@ -228,7 +245,7 @@ const giveBack = async (job: Job, { db, now }: DraftClock) => {
  * the claim keeps its earlier time.
  */
 const waitForComputer = async (
-  job: Job,
+  job: LeasedJob,
   resumesAt: Date | null,
   { db, now }: DraftClock,
 ) => {
@@ -236,8 +253,7 @@ const waitForComputer = async (
     const until = sql`least(coalesce(${jobs.waitsUntil}, ${now().toISOString()}::timestamptz), ${resumesAt?.toISOString() ?? null}::timestamptz)`;
     await moveLease(tx, job, {
       attempts: job.attempts - 1,
-      // oxlint-disable-next-line no-truncated-timestamp-comparison/no-date-under-timestamp-cast -- the claim wrote this time from a Date, so the column holds the same milliseconds
-      runAt: sql`CASE WHEN ${jobs.runAt} = ${job.runAt.toISOString()}::timestamptz THEN ${until} ELSE ${jobs.runAt} END`,
+      runAt: sql`CASE WHEN ${timestampMatchesCasToken(jobs.runAt, job.leaseEnds)} THEN ${until} ELSE ${jobs.runAt} END`,
     });
   });
 };
@@ -353,7 +369,7 @@ const activate = async (
     lawWatchAuditBindings(job.organizationId),
   );
   return await withAggregateTransaction(db, async (tx) => {
-    const skill = await lockSkillForPublication(tx, skillPredicate(job));
+    const skill = await lockSkillForPublication(tx, skillIdOf(job));
     const proposal = await lockSkillProposal(tx, predicate);
     if (!skill || !proposal || proposal.status !== "scheduled") {
       await retire(tx, job);
@@ -516,36 +532,40 @@ type OnComputerOptions = Pick<
   "db" | "generateOnComputer" | "now" | "readComputer"
 > & { authorId: SafeId<"user">; request: DraftRequest };
 
-/** Asks one member's computer, chosen now, for the draft. */
-const draftOnComputer = async (
+/** How long a draft waits when a call was refused for a passing reason. */
+const REFUSED_FOR_NOW_MS = 5 * MINUTE_MS;
+
+/** A call refused before its run began: the next member may be asked. */
+type RefusedCall = {
+  type: "call_refused";
+  userId: SafeId<"user">;
+  gap: ComputerGap;
+  resumesAt: Date;
+};
+
+const earliest = (times: readonly (Date | null)[]) =>
+  times
+    .filter((time) => time !== null)
+    .toSorted((a, b) => a.getTime() - b.getTime())
+    .at(0) ?? null;
+
+/** Asks one member's computer for the draft. */
+const askMemberComputer = async (
   job: Job,
+  owner: LawMember,
   {
-    authorId,
     db,
     generateOnComputer = generateOnMemberComputer,
     now,
-    readComputer = async (reader) => await readLawComputerSide(reader),
     request,
   }: OnComputerOptions,
-): Promise<ComputerDraft> => {
-  const { organizationId } = job;
-  const choice = await chooseLawComputer(db, {
-    organizationId,
-    authorId,
-    mayEdit: async (candidate) => await mayEdit(job, candidate),
-    readComputer,
-    now: now(),
-  });
-  if (choice.type === "none") {
-    return { type: "not_asked", gap: choice.gap, resumesAt: choice.resumesAt };
-  }
-  const { member: owner } = choice;
+): Promise<ComputerDraft | RefusedCall> => {
   const run: {
     /** Holds the member's computer; the run's own id once it was taken. */
     id: string;
     held: "not_yet" | "held";
-    gap: ComputerGap | null;
-  } = { id: Bun.randomUUIDv7(), held: "not_yet", gap: null };
+    refusal: ComputerRefusal | null;
+  } = { id: Bun.randomUUIDv7(), held: "not_yet", refusal: null };
   // Only a run that was held is over. Without one nothing changed for the
   // drafts that wait, and waking them would only wake this one again.
   const end = async () => {
@@ -590,11 +610,14 @@ const draftOnComputer = async (
           runId: run.id,
           next: runId,
         });
+        if (!kept) {
+          return { type: "stopped_by_member" };
+        }
         run.id = runId;
-        return kept ? null : { type: "stopped_by_member" };
+        return null;
       });
       if (generated.isErr()) {
-        run.gap = generated.error;
+        run.refusal = generated.error;
       }
       return generated;
     },
@@ -622,16 +645,79 @@ const draftOnComputer = async (
       reason satisfies never;
       return panic("Unknown reason a law change was not drafted");
   }
-  const gap = run.gap ?? { type: "invalid_answer" };
+  const gap = run.refusal?.gap ?? { type: "invalid_answer" };
   if (run.held === "not_yet") {
-    // Refused before the run began, for a reason no computer reports the end
-    // of, such as a used up budget: asked again tomorrow, not every minute.
-    return { type: "not_asked", gap, resumesAt: nextUtcDay(now()) };
+    // No computer reports the end of such a refusal, so the draft has a time.
+    const at = now();
+    return {
+      type: "call_refused",
+      userId: owner.userId,
+      gap,
+      resumesAt:
+        run.refusal?.askAgain === "tomorrow"
+          ? nextUtcDay(at)
+          : new Date(at.getTime() + REFUSED_FOR_NOW_MS),
+    };
   }
   const goesOn =
     (await memberTakesLawRuns(db, owner, now())) &&
     (await mayEdit(job, owner.userId));
   return goesOn ? { type: "failed", gap } : { type: "member_ended" };
+};
+
+/** Asks the next computer a call of this try was not refused for. */
+const askNextComputer = async (
+  job: Job,
+  options: OnComputerOptions,
+  refused: readonly SafeId<"user">[],
+): Promise<ComputerDraft | RefusedCall> => {
+  const {
+    authorId,
+    db,
+    now,
+    readComputer = async (reader) => await readLawComputerSide(reader),
+  } = options;
+  const choice = await chooseLawComputer(db, {
+    organizationId: job.organizationId,
+    authorId,
+    mayEdit: async (candidate) => await mayEdit(job, candidate),
+    readComputer,
+    now: now(),
+    refused,
+  });
+  return choice.type === "none"
+    ? { type: "not_asked", gap: choice.gap, resumesAt: choice.resumesAt }
+    : await askMemberComputer(job, choice.member, options);
+};
+
+/** Asks the members' computers in turn, until a run began or none is left. */
+const draftOnComputer = async (
+  job: Job,
+  options: OnComputerOptions,
+): Promise<ComputerDraft> => {
+  const calls: RefusedCall[] = [];
+  let asked: ComputerDraft | RefusedCall;
+  do {
+    // db-await-in-loop: one member after the other, and only while calls are refused
+    asked = await askNextComputer(
+      job,
+      options,
+      calls.map((call) => call.userId),
+    );
+    if (asked.type === "call_refused") {
+      calls.push(asked);
+    }
+  } while (asked.type === "call_refused");
+  return asked.type === "not_asked"
+    ? {
+        type: "not_asked",
+        gap: calls.at(0)?.gap ?? asked.gap,
+        resumesAt: earliest([
+          asked.resumesAt,
+          ...calls.map(({ resumesAt }) => resumesAt),
+        ]),
+      }
+    : asked;
 };
 
 type SaveOptions = DraftClock & {
@@ -676,7 +762,17 @@ const saveDraft = async (
     const recordAuditEvent = createBackgroundAuditRecorder(
       lawWatchAuditBindings(organizationId),
     );
-    const skill = await lockSkillForPublication(tx, skillPredicate(job));
+    // Off means off. An AI action a member started may finish on a computer
+    // after its switch went off; nobody asked for this one, so an answer that
+    // comes after a switch went off is not stored. The settings stay as read
+    // here until the proposal is.
+    await withAggregateLock({
+      aggregate: "organizationSettings",
+      id: organizationId,
+      mode: "share",
+      tx,
+    });
+    const skill = await lockSkillForPublication(tx, skillIdOf(job));
     const [pin] = await tx
       .select({ id: citations.id })
       .from(citations)
@@ -692,16 +788,6 @@ const saveDraft = async (
       await retire(tx, job);
       return "superseded";
     }
-    // Off means off. An AI action a member started may finish on a computer
-    // after its switch went off; nobody asked for this one, so an answer that
-    // comes after a switch went off is not stored. The settings stay as read
-    // here until the proposal is.
-    await withAggregateLock({
-      aggregate: "organizationSettings",
-      id: organizationId,
-      mode: "share",
-      tx,
-    });
     if (await dropUnwantedDraft(tx, signalId, now())) {
       return "switched_off";
     }
@@ -802,7 +888,7 @@ const readOwnKey = async (
       .limit(1)
   ).length > 0;
 
-const draft = async (job: Job, options: DraftOptions) => {
+const draft = async (job: LeasedJob, options: DraftOptions) => {
   const {
     db,
     generate,

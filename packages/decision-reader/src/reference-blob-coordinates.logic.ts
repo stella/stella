@@ -5,7 +5,7 @@ import { parseCaseLawDecisionAst } from "@stll/legal-ast/case-law-reader";
 import { captureReferenceCoordinateSnapshot } from "@stll/legal-atlas/reference-blob";
 import type { ReferenceCoordinateSnapshot } from "@stll/legal-atlas/reference-blob";
 
-import type { ReaderTextDecision } from "./reader-text-pieces.logic";
+import type { ReferenceReaderInput } from "./reference-blob-projection.logic";
 import {
   admitReferenceReaderInput,
   projectReferenceReaderPieces,
@@ -31,7 +31,7 @@ const unavailable = (
     }),
   );
 export type ProjectDecisionReferenceCoordinatesOptions = {
-  decision: ReaderTextDecision;
+  decision: ReferenceReaderInput;
   decisionDate: string | null;
 };
 const isRecord = (value: unknown): value is Record<string, unknown> =>

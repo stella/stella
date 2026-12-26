@@ -357,6 +357,18 @@ test("scoped upload versions succeed with SELECT-only organization privileges", 
 });
 
 describe("numbering paths preserve issued stamps across counter state", () => {
+  // Check uniqueness across the whole scenario set, even when tests run in shuffled order.
+  afterAll(async () => {
+    const versions = await testDb
+      .select({ stamp: entityVersions.stamp })
+      .from(entityVersions)
+      .where(inArray(entityVersions.workspaceId, createdWorkspaceIds));
+    const stamps = versions.flatMap(({ stamp }) =>
+      stamp === null ? [] : [stamp],
+    );
+    expect(stamps.length).toBeGreaterThan(0);
+    expect(new Set(stamps).size).toBe(stamps.length);
+  });
   test.each(cases.map((scenario, index) => ({ scenario, index })))(
     "real numbering paths: %j",
     async ({ scenario, index }) => {
@@ -642,6 +654,42 @@ describe("numbering paths preserve issued stamps across counter state", () => {
   );
 });
 
+test("automatic numbering skips explicit matter references before their first document", async () => {
+  const pattern = "PATH-IMPORTED-{SEQ}";
+  await testDb
+    .update(organizationSettings)
+    .set({ matterNumberPattern: pattern, matterNumberPadding: 3 })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  const org = ids;
+  const database = testDb;
+  for (const reference of ["PATH-IMPORTED-001", undefined]) {
+    const workspaceId = createSafeId<"workspace">();
+    createdWorkspaceIds.push(workspaceId);
+    expectOk(
+      await Result.gen(() =>
+        createWorkspaceHandler({
+          userEmail: "standard@example.test",
+          safeDb: asTestRaw(createSafeDb(database, [], org.orgA, org.userA1)),
+          organizationId: org.orgA,
+          userId: org.userA1,
+          recordAuditEvent,
+          workspaceId,
+          body: {
+            name: "Reference assignment",
+            filePropertyName: "Documents",
+            ...(reference ? { reference } : {}),
+          },
+        }),
+      ),
+    );
+    const [row] = await testDb
+      .select({ reference: workspaces.reference })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId));
+    expect(row?.reference).toBe(reference ?? "PATH-IMPORTED-002");
+  }
+});
+
 test("matter creation skips an already numbered reference candidate", async () => {
   const pattern = "PATH-CREATE-SKIP-{SEQ}";
   const candidate = "PATH-CREATE-SKIP-001";
@@ -691,18 +739,6 @@ test("matter creation skips an already numbered reference candidate", async () =
       ),
     );
   expect(ledger?.lastValue).toBe(5);
-});
-
-test("every full stamp issued in the organization is unique", async () => {
-  const versions = await testDb
-    .select({ stamp: entityVersions.stamp })
-    .from(entityVersions)
-    .where(inArray(entityVersions.workspaceId, createdWorkspaceIds));
-  const stamps = versions.flatMap(({ stamp }) =>
-    stamp === null ? [] : [stamp],
-  );
-  expect(stamps.length).toBeGreaterThan(0);
-  expect(new Set(stamps).size).toBe(stamps.length);
 });
 
 test.each([

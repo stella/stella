@@ -345,7 +345,7 @@ export const OnboardingWizard = () => {
             stellaToast.add({
               title: t("onboarding.aiSubscriptionFailed", {
                 feature: t("settings.account.betaLocalAgents"),
-                page: t("settings.account.beta"),
+                page: t("common.profile"),
               }),
               type: "warning",
             });

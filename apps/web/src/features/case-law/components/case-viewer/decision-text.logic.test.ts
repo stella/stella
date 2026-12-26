@@ -5,7 +5,6 @@ import {
   annotationsOverlappingTextSpan,
   apparatusBlockIds,
   decisionCaseName,
-  decisionDisplayReference,
   footnoteParts,
   resolveDecisionLinkOverlaps,
 } from "@stll/decision-reader/decision-text.logic";
@@ -15,7 +14,6 @@ import {
 } from "@stll/decision-reader/headnote-origin.logic";
 import { editorialSupplementBlocks } from "@stll/decision-reader/reader-text-pieces.logic";
 import { visibleDecisionBlocks } from "@stll/legal-ast/case-law-reader";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type {
   Block,
   DocumentAst,
@@ -118,25 +116,13 @@ const astOf = (blocks: Block[]): DocumentAst => ({
 test("storage-resolved fulltext placement keeps the rendered paragraph ids and characters", () => {
   const fulltext =
     "  Žalobce použil § 42.\nPokračování věty.\n\n\nOdkaz na 2 As 2/2025.  ";
-  const blocks = visibleDecisionBlocks(
-    null,
-    DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-    fulltext,
-  );
+  const blocks = visibleDecisionBlocks(null, fulltext);
   expect(buildDocumentAstSearchPieces(blocks)).toEqual([
     { id: "fulltext:0", text: "  Žalobce použil § 42.\nPokračování věty." },
     { id: "fulltext:1", text: "Odkaz na 2 As 2/2025.  " },
   ]);
-  expect(
-    visibleDecisionBlocks(null, DECISION_IDENTIFIER_TYPES.CASE_NUMBER, null),
-  ).toEqual([]);
-  expect(
-    visibleDecisionBlocks(
-      astOf([]),
-      DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      fulltext,
-    ),
-  ).toEqual(blocks);
+  expect(visibleDecisionBlocks(null, null)).toEqual([]);
+  expect(visibleDecisionBlocks(astOf([]), fulltext)).toEqual(blocks);
 });
 
 describe("citable case name", () => {
@@ -163,57 +149,6 @@ describe("citable case name", () => {
 
   test("an unparsed document has no case name", () => {
     expect(decisionCaseName({ ast: null, caseNumber: "C-311/18" })).toBeNull();
-  });
-});
-
-const caseNumberHeader = (plainText: string): Block => ({
-  anchorId: "case-number",
-  id: "case-number",
-  inlines: [{ text: plainText, type: "text" }],
-  plainText,
-  role: "case-number",
-  type: "paragraph",
-});
-
-describe("the reference line's reference", () => {
-  test("a docket primary takes the document's own case-number header", () => {
-    expect(
-      decisionDisplayReference({
-        ast: astOf([caseNumberHeader("sp. zn. 1 As 1/2026")]),
-        caseNumber: "1 As 1/2026",
-        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      }),
-    ).toBe("sp. zn. 1 As 1/2026");
-  });
-
-  test("a reference number primary keeps the spelling its decision prints", () => {
-    expect(
-      decisionDisplayReference({
-        ast: astOf([caseNumberHeader("DECYZJA nr DOK - 1/2020")]),
-        caseNumber: "DOK-1/2020",
-        caseNumberType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
-      }),
-    ).toBe("DECYZJA nr DOK - 1/2020");
-  });
-
-  test("a citation primary is not displaced by the docket header", () => {
-    expect(
-      decisionDisplayReference({
-        ast: astOf([caseNumberHeader("No. 1")]),
-        caseNumber: "347 U.S. 483",
-        caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-      }),
-    ).toBe("347 U.S. 483");
-  });
-
-  test("falls back to the stored primary when the document has no header", () => {
-    expect(
-      decisionDisplayReference({
-        ast: null,
-        caseNumber: "1 As 1/2026",
-        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      }),
-    ).toBe("1 As 1/2026");
   });
 });
 
@@ -352,30 +287,12 @@ const ast = {
 } as const satisfies DocumentAst;
 
 describe("visible decision blocks", () => {
-  test("keeps semantic headings while removing separately rendered metadata", () => {
-    expect(
-      visibleDecisionBlocks(ast, DECISION_IDENTIFIER_TYPES.CASE_NUMBER).map(
-        (block) => block.id,
-      ),
-    ).toEqual(["title", "body"]);
-  });
-
-  test("an authority's reference number primary is its printed number line", () => {
-    expect(
-      visibleDecisionBlocks(
-        ast,
-        DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
-      ).map((block) => block.id),
-    ).toEqual(["title", "body"]);
-  });
-
-  test("keeps the docket header when the primary reference is not a docket", () => {
-    expect(
-      visibleDecisionBlocks(
-        ast,
-        DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-      ).map((block) => block.id),
-    ).toEqual(["case-number", "title", "body"]);
+  test("keeps the printed case number and headings, and leaves out related proceedings", () => {
+    expect(visibleDecisionBlocks(ast).map((block) => block.id)).toEqual([
+      "case-number",
+      "title",
+      "body",
+    ]);
   });
 
   test("leaves canonical section types unchanged", () => {
@@ -411,10 +328,7 @@ describe("visible decision blocks", () => {
     } as const satisfies DocumentAst;
 
     expect(
-      visibleDecisionBlocks(
-        legacyAst,
-        DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      ).map((block) => ({
+      visibleDecisionBlocks(legacyAst).map((block) => ({
         anchorId: block.anchorId,
         level: block.type === "heading" ? block.level : null,
         text: block.plainText,
@@ -440,9 +354,7 @@ describe("visible decision blocks", () => {
         type: "heading",
       },
     ]);
-    expect(
-      visibleDecisionBlocks(legacyAst, DECISION_IDENTIFIER_TYPES.CASE_NUMBER),
-    ).toEqual(legacyAst.blocks);
+    expect(visibleDecisionBlocks(legacyAst)).toEqual(legacyAst.blocks);
   });
 });
 

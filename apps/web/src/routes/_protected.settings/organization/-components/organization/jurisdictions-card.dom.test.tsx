@@ -48,6 +48,12 @@ const settingsBody = () => ({
   timeNarrativeRequired: false,
 });
 
+// The person sits in Czechia, so the list opens with the countries of this test.
+Object.defineProperty(navigator, "languages", {
+  configurable: true,
+  value: ["en-CZ"],
+});
+
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);

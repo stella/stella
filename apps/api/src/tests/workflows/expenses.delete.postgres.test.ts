@@ -6,6 +6,7 @@ import { unwrapStatus } from "@/api/http/status";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { withExpenseWorkflow } from "@/api/tests/helpers/expense-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { refusesStaleWrite } from "@/api/tests/helpers/stale-write";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
@@ -25,6 +26,7 @@ testPostgresWriteWorkflow(
         memberId,
         makeMemberLead,
         recordAsMember,
+        versionOf,
       }) => {
         const input = (role: "intern" | "owner") =>
           createTestHandlerContext<Parameters<typeof deleteExpense.handler>[0]>(
@@ -94,7 +96,31 @@ testPostgresWriteWorkflow(
         });
         deepStrictEqual((await read()).expenses, { [neighborId]: draft });
 
+        // Deleting a draft never writes off one approved meanwhile, and a
+        // draft that changed is shown first.
+        const removeSeen = async (expectedUpdatedAt: string | null) =>
+          await deleteExpense.handler(
+            createTestHandlerContext<
+              Parameters<typeof deleteExpense.handler>[0]
+            >({
+              ...context("DELETE", "owner"),
+              body: {
+                id: neighborId,
+                expectedUpdatedAt,
+                expectedStatus: BILLING_STATUS.DRAFT,
+              },
+            }),
+          );
+        await refusesStaleWrite({
+          read,
+          write: async () => await removeSeen("2026-01-01T00:00:00.000Z"),
+        });
+
         await approve(neighborId);
+        await refusesStaleWrite({
+          read,
+          write: async () => await removeSeen(await versionOf(neighborId)),
+        });
         await refusesMember();
         const writtenOff = { code: undefined, value: { deleted: false } };
         deepStrictEqual(await remove("owner"), writtenOff);

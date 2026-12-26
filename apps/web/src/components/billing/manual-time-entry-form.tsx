@@ -16,8 +16,10 @@ import { Label } from "@stll/ui/label";
 
 import { DurationInput } from "@/components/billing/duration-input";
 import { MissingRateNotice } from "@/components/billing/missing-rate-notice";
+import { StoredNow } from "@/components/billing/stored-now";
 import { TimeEntryDateField } from "@/components/billing/time-entry-date-field";
 import { TimeEntryNarrativeField } from "@/components/billing/time-entry-narrative-field";
+import { useStoredTimeEntry } from "@/components/billing/use-stored-time-entry";
 import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
 import {
@@ -46,6 +48,15 @@ type ManualTimeEntryFormProps = {
   /** The zone the caller sends with the day picked here. */
   timezoneId: string;
   defaultValues: ManualTimeEntryValues;
+  /**
+   * What the person had already changed when the entry was read again; it
+   * stays in the form, over the new values, and counts as not saved.
+   */
+  editedValues?: Partial<ManualTimeEntryValues> | undefined;
+  /** What someone else changed meanwhile, said where it was edited here too. */
+  storedValues?: Partial<ManualTimeEntryValues> | undefined;
+  /** Why the entry can no longer be saved; what was typed stays. */
+  refusal?: string | undefined;
   /** A matter picker outside the form must guard changes that remount it. */
   dirtyRef?: Ref<boolean>;
   /** The day is fixed by the caller (a suggestion belongs to its day). */
@@ -123,6 +134,9 @@ export const ManualTimeEntryForm = ({
   recordedDay,
   timezoneId,
   defaultValues,
+  editedValues,
+  storedValues,
+  refusal,
   dirtyRef,
   dateLocked = false,
   autofocusDuration = false,
@@ -142,15 +156,35 @@ export const ManualTimeEntryForm = ({
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
   const dates = useTimeEntryDates({ timezoneId, recordedDay });
-  const [dateWorked, setDateWorked] = useState(defaultValues.dateWorked);
+  const initial = { ...defaultValues, ...editedValues };
+  const [dateWorked, setDateWorked] = useState(initial.dateWorked);
   const [durationMinutes, setDurationMinutes] = useState(
-    defaultValues.durationMinutes,
+    initial.durationMinutes,
   );
-  const [narrative, setNarrative] = useState(defaultValues.narrative);
+  const [narrative, setNarrative] = useState(initial.narrative);
   const [narrativeLanguage, setNarrativeLanguage] = useState(
-    defaultValues.narrativeLanguage,
+    initial.narrativeLanguage,
   );
-  const [billable, setBillable] = useState(defaultValues.billable);
+  const [billable, setBillable] = useState(initial.billable);
+
+  const stored = useStoredTimeEntry({
+    stored: storedValues,
+    edited: editedValues,
+    current: {
+      dateWorked,
+      durationMinutes,
+      narrative,
+      narrativeLanguage,
+      billable,
+    },
+    take: {
+      dateWorked: setDateWorked,
+      durationMinutes: setDurationMinutes,
+      narrative: setNarrative,
+      narrativeLanguage: setNarrativeLanguage,
+      billable: setBillable,
+    },
+  });
 
   const dateRefusal = dates.refusalOf(dateWorked);
 
@@ -165,6 +199,7 @@ export const ManualTimeEntryForm = ({
   const missingRateMessage = useMissingRateMessage();
 
   const valid =
+    refusal === undefined &&
     rate.status === "ready" &&
     dateRefusal === null &&
     Number.isInteger(durationMinutes) &&
@@ -193,15 +228,17 @@ export const ManualTimeEntryForm = ({
     onSubmit: submit(onSubmit),
   });
   const { pending } = submission;
-  const saveDisabledReason = timeEntrySaveDisabledReason({
-    pending,
-    rateStatus: rate.status,
-    missingRateMessage,
-    dateRefusal,
-    durationMinutes,
-    tCommon,
-    tBilling,
-  });
+  const saveDisabledReason =
+    refusal ??
+    timeEntrySaveDisabledReason({
+      pending,
+      rateStatus: rate.status,
+      missingRateMessage,
+      dateRefusal,
+      durationMinutes,
+      tCommon,
+      tBilling,
+    });
 
   const dirty =
     dateWorked !== defaultValues.dateWorked ||
@@ -227,16 +264,20 @@ export const ManualTimeEntryForm = ({
       <BlockingFields pending={pending}>
         <div className="flex min-w-0 flex-col gap-4">
           {leading}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <TimeEntryDateField
-              dates={dates}
-              id={`${fieldId}-date`}
-              locked={dateLocked || dates.editRefusal !== null}
-              onChange={setDateWorked}
-              picker={submission.picker("dateWorked")}
-              refusal={dateRefusal}
-              value={dateWorked}
-            />
+          {/* Two digits and the longest unit word fit each half of the duration. */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_3fr]">
+            <div className="flex flex-col gap-1.5">
+              <TimeEntryDateField
+                dates={dates}
+                id={`${fieldId}-date`}
+                locked={dateLocked || dates.editRefusal !== null}
+                onChange={setDateWorked}
+                picker={submission.picker("dateWorked")}
+                refusal={dateRefusal}
+                value={dateWorked}
+              />
+              <StoredNow change={stored.dateWorked} />
+            </div>
             <div className="flex flex-col gap-1.5">
               <Label id={`${fieldId}-duration-label`}>
                 {tBilling("duration")}
@@ -248,6 +289,7 @@ export const ManualTimeEntryForm = ({
                 onChange={setDurationMinutes}
                 value={durationMinutes}
               />
+              <StoredNow change={stored.durationMinutes} />
             </div>
           </div>
 
@@ -258,6 +300,8 @@ export const ManualTimeEntryForm = ({
             onChange={setNarrative}
             onLanguageChange={setNarrativeLanguage}
             narrativeLanguage={narrativeLanguage}
+            storedLanguage={stored.narrativeLanguage}
+            storedNarrative={stored.narrative}
             value={narrative}
             workspaceId={workspaceId}
           />
@@ -276,6 +320,7 @@ export const ManualTimeEntryForm = ({
               {tBilling("billable")}
             </Label>
           </div>
+          <StoredNow change={stored.billable} />
           {rate.view !== null && <QueryViewFeedback view={rate.view} />}
           {missingRate && (
             <MissingRateNotice
@@ -288,6 +333,11 @@ export const ManualTimeEntryForm = ({
           )}
         </div>
 
+        {refusal !== undefined && (
+          <p className="text-destructive text-sm" role="alert">
+            {refusal}
+          </p>
+        )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button
             disabled={pending}

@@ -43,10 +43,12 @@ export type LawComputerAnswer = {
   object?: unknown;
   /** What happens between the run's start and its answer. */
   meanwhile?: ((userId: UserId) => Promise<void>) | undefined;
+  /** What happens after the computer is held and before it names the run. */
+  beforeTaken?: () => Promise<void>;
   /** The run ends without an answer. */
   fails?: boolean;
-  /** The computer is asked, and the call is refused before a run begins. */
-  refused?: boolean;
+  /** The call for this member is refused before a run begins. */
+  refused?: (userId: UserId) => "soon" | "tomorrow" | null;
 };
 
 /**
@@ -236,28 +238,34 @@ export const lawMembersOf = (
       object = LAW_REVISION,
       meanwhile,
       fails = false,
-      refused = false,
+      beforeTaken,
+      refused = () => null,
     }: LawComputerAnswer = {}): {
       readComputer: ReadLawComputer;
       generateOnComputer: GenerateOnComputer;
     } => ({
       readComputer: readSide,
       generateOnComputer: async ({ userId, beforeEachDispatch }, runTaken) => {
-        if (refused) {
-          return Result.err({ type: "failed" });
+        const askAgain = refused(userId);
+        if (askAgain !== null) {
+          return Result.err({ gap: { type: "failed" }, askAgain });
         }
         if ((await beforeEachDispatch()).isErr()) {
-          return Result.err({ type: "stopped_by_member" });
+          return Result.err({
+            gap: { type: "stopped_by_member" },
+            askAgain: "soon",
+          });
         }
         asked.push(userId);
+        await beforeTaken?.();
         const runId = Bun.randomUUIDv7();
         const gap = await runTaken(runId);
         if (gap !== null) {
-          return Result.err(gap);
+          return Result.err({ gap, askAgain: "soon" });
         }
         await meanwhile?.(userId);
         return fails
-          ? Result.err({ type: "failed" })
+          ? Result.err({ gap: { type: "failed" }, askAgain: "soon" })
           : Result.ok({
               object,
               execution: {

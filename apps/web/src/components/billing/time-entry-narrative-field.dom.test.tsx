@@ -1,7 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
-import { UI_LANGUAGES } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
@@ -104,18 +103,17 @@ const optionTexts = (ui: ReturnType<typeof testing.render>) =>
   ui.queryAllByRole("option").map((option) => option.textContent);
 
 describe("time entry narrative language", () => {
-  test("offers the short list of shipped languages, not every ISO language", async () => {
+  test("opens with the likely languages, and a search finds no other than the shipped ones", async () => {
     const { input, ui } = renderField({ locale: "en", initial: null });
     await openList(input);
 
-    await testing.waitFor(() =>
-      expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length),
-    );
-    const texts = optionTexts(ui);
-    expect(texts).toContain("CzechCS");
-    expect(texts).toContain("EnglishEN");
-    expect(texts.some((text) => text.startsWith("Afar"))).toBe(false);
-    expect(texts.some((text) => text.startsWith("Avestan"))).toBe(false);
+    // Nothing is known of the organization here but the language of the app.
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["EnglishEN"]));
+    ui.getByText(englishMessages.common.searchFinds.languages);
+    await type(input, "Czech");
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["CzechCS"]));
+    await type(input, "Afar");
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual([]));
   });
 
   test("finds a language by its own name or its code in an English interface", async () => {
@@ -133,10 +131,8 @@ describe("time entry narrative language", () => {
     await openList(input);
 
     await testing.waitFor(() =>
-      expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length),
+      expect(optionTexts(ui)).toEqual(["ČeštinaCS", "AngličtinaEN"]),
     );
-    expect(optionTexts(ui)).toContain("ČeštinaCS");
-    expect(optionTexts(ui)).toContain("AngličtinaEN");
   });
 
   test("keeps showing a stored language outside the list, and saves a new pick", async () => {
@@ -144,12 +140,13 @@ describe("time entry narrative language", () => {
     expect(input.value).toBe("Dutch");
     await openList(input);
 
+    // The stored language is offered first and marked as the selected row.
     await testing.waitFor(() =>
-      expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
+      expect(optionTexts(ui)).toEqual(["SelectedDutchNL", "EnglishEN"]),
     );
-    // The stored language is offered and marked as the selected row.
-    expect(optionTexts(ui)).toContain("SelectedDutchNL");
 
+    await type(input, "Czech");
+    await testing.waitFor(() => expect(optionTexts(ui)).toEqual(["CzechCS"]));
     const czech = ui
       .queryAllByRole("option")
       .find((option) => option.textContent === "CzechCS");

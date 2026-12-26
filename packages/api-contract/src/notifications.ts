@@ -56,6 +56,18 @@ const NOTIFICATION_KIND_RANK = {
   [NOTIFICATION_KIND.ANNOUNCEMENT]: 10,
 } as const satisfies Record<NotificationKind, number>;
 
+/**
+ * A comment in a document's file, as a notification points at it. `paraId` is
+ * the `w14:paraId` the file names the comment by; it stays across versions. A
+ * later comment can take the id of a deleted one, so `date`, as the file spells
+ * it, tells the two apart; null in a comment that has none.
+ */
+export type DocumentCommentRef = {
+  date: string | null;
+  paraId: string;
+  propertyId: string;
+};
+
 /** The key each kind's title and description sit under in every client's
  *  messages (`notifications.preferences.kinds.<key>`), so the web and the
  *  phone name a kind with the same words. */
@@ -74,11 +86,11 @@ export const NOTIFICATION_KIND_MESSAGE_KEY = {
 
 /** The order kinds are listed in where a person chooses how each reaches
  *  them, on every client. */
-export const NOTIFICATION_KIND_ORDER: readonly NotificationKind[] =
-  NOTIFICATION_KINDS.toSorted(
-    (left, right) =>
-      NOTIFICATION_KIND_RANK[left] - NOTIFICATION_KIND_RANK[right],
-  );
+export const NOTIFICATION_KIND_ORDER: readonly NotificationKind[] = [
+  ...NOTIFICATION_KINDS,
+].sort(
+  (left, right) => NOTIFICATION_KIND_RANK[left] - NOTIFICATION_KIND_RANK[right],
+);
 
 /**
  * The entity a notification points at. Closed so a pointer can only name a

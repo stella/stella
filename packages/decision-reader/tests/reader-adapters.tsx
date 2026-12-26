@@ -56,6 +56,8 @@ export const fakeReaderAdapters = {
       "Further text of this decision from the source",
     "caseLaw.reader.searchAdaptation": "The text was adapted for search.",
     "caseLaw.notesFilter.ai": "AI",
+    "caseLaw.viewer.aiWordsTitle": "Written by AI from this decision",
+    "caseLaw.viewer.aiWordsDetail": "These are not the court’s words.",
     "caseLaw.viewer.courtWordsNotPart":
       "The court says this text is for information only and is not part of the decision.",
     "caseLaw.viewer.courtWordsTitle": "Written by the court",

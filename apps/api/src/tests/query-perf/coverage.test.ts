@@ -370,6 +370,7 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
       scaleViolations({
         size: size ?? panic("Missing first measurement"),
         double: double ?? panic("Missing second measurement"),
+        indexSearches: "uncounted",
       }),
     ).toEqual([]);
   }, 360_000); // timeout: two fixtures seed 540,040 decisions in 5,000-row per-source chunks; measured SQL keeps its 30-second deadline.

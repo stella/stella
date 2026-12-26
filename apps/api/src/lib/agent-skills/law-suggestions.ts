@@ -161,7 +161,7 @@ export const lawWatchAuditBindings = (organizationId: SafeId<"organization">) =>
   }) as const;
 
 /** The model call of the draft's last try may still be answered. */
-const beingWritten = (now: Date) =>
+export const beingWritten = (now: Date) =>
   and(
     isNotNull(jobs.callStartedAt),
     sql`${jobs.runAt} > ${now.toISOString()}::timestamptz`,
@@ -372,12 +372,16 @@ const placeStands = (tx: Transaction, place: LawCallPlace) =>
 /**
  * The day's last call was started: what waits for a computer cannot start
  * before the next day, so that time does not count as waiting. Locked in one
- * order, as every write of several waiting drafts is.
+ * order, as every write of several waiting drafts is, together with the draft
+ * the call is for: its row is written next, whether or not it waits.
  */
 const extendWaiting = async (
   tx: Transaction,
-  organizationId: SafeId<"organization">,
-  now: Date,
+  {
+    organizationId,
+    signalId,
+    now,
+  }: Pick<StartLawSuggestionCallOptions, "organizationId" | "signalId" | "now">,
 ) => {
   const lostMs = nextUtcDay(now).getTime() - now.getTime();
   // audit: skip - until when a draft waits is internal coordination.
@@ -386,7 +390,12 @@ const extendWaiting = async (
     .set({
       waitsUntil: sql`${jobs.waitsUntil} + ${lostMs} * interval '1 millisecond'`,
     })
-    .where(inArray(jobs.signalId, waitingLawDraftsInOrder(tx, organizationId)));
+    .where(
+      inArray(
+        jobs.signalId,
+        waitingLawDraftsInOrder(tx, organizationId, { and: signalId }),
+      ),
+    );
 };
 
 /**
@@ -437,7 +446,7 @@ export const startLawSuggestionCall = async (
     return false;
   }
   if (started.startedCalls === MAX_LAW_SUGGESTION_CALLS_PER_DAY) {
-    await extendWaiting(tx, organizationId, now);
+    await extendWaiting(tx, { organizationId, signalId, now });
   }
   await recordAuditGroups({
     tx,

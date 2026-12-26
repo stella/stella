@@ -45,13 +45,6 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
-      - name: Select individual projects
-        id: projects
-        env:
-          TYPE_COST_PROJECTS: ${{ inputs.projects }}
-        run: |
-          matrix=$(python3 scripts/type-cost-projects.py)
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@3696140ee165bd795c038c15e48d33806a8856ac
         with:
@@ -61,6 +54,13 @@ jobs:
         run: bash scripts/retry.sh bun ci --ignore-scripts
         env:
           NPM_TOKEN: ""
+      - name: Select individual projects
+        id: projects
+        env:
+          TYPE_COST_PROJECTS: ${{ inputs.projects }}
+        run: |
+          matrix=$(bun scripts/type-cost-projects.ts)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - name: Configure flaky-test quarantine
         uses: ./.github/actions/flaky-test-quarantine
 

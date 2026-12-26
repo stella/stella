@@ -12525,7 +12525,7 @@
       "scope": "matters_write"
     },
     "name": "save_task",
-    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a matter member by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
+    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a colleague by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -12624,7 +12624,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 320,
-          "description": "Organization member ID or email; must belong to the matter"
+          "description": "Organization member ID or email; must have matter access"
         },
         "remove_assignee_user_id": {
           "type": "string",
@@ -16593,7 +16593,7 @@
         "reassign_to": {
           "type": "string",
           "minLength": 1,
-          "description": "Reassign work to this member; omit to unassign"
+          "description": "Takes over work, needs access; omit to unassign"
         },
         "confirm": {
           "type": "boolean",

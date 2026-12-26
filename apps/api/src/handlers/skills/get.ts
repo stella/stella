@@ -121,6 +121,7 @@ const getSkill = createSafeRootHandler(
       citesLaw && editAccess === "content"
         ? yield* Result.await(
             readLawDraftWait({
+              now: new Date(),
               organizationId: session.activeOrganizationId,
               of: { skillId: skill.id },
             }),

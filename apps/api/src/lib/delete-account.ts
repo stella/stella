@@ -4,9 +4,8 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 
-import { member, organization, user } from "@/api/db/auth-schema";
+import { member, organization } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
-import { workspaceMembers, workspaces } from "@/api/db/schema";
 import {
   createAccountDeletionCleanupRequestDeps,
   enqueueAccountDeletionCleanup,
@@ -33,12 +32,12 @@ import {
   deletePushDevices,
   deleteSearchHistory,
   deleteUserFiles,
+  readTaskHandOver,
   reassignActiveTaskAssignmentsAndDropMemberships,
   recordAccountDeletionRequest,
   resetFolioCollabUserState,
   revokeAuthCredentialsAndInvitations,
   revokeOAuthTokensAndGrants,
-  selectActiveTaskAssignments,
 } from "@/api/lib/account-deletion-steps";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -51,7 +50,6 @@ import {
 import { lockAccountDirectoryRows } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
-import { LIMITS } from "@/api/lib/limits";
 import { tryLockAccountMemberCleanup } from "@/api/lib/member-assignment-offboarding";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
@@ -173,7 +171,7 @@ export type WorkspaceMemberInfo = {
 };
 
 /**
- * Fetches active tasks assigned to the user along with other workspace members for reassignment.
+ * Fetches the active tasks assigned to the user and who can take each of them over.
  */
 export const getPendingTasksAndMembers = async (
   currentUserId: string,
@@ -184,79 +182,7 @@ export const getPendingTasksAndMembers = async (
   >
 > =>
   await Result.tryPromise({
-    try: async () => {
-      const userAssignments = await selectActiveTaskAssignments(
-        rootDb,
-        currentUserId,
-      );
-
-      if (userAssignments.length > LIMITS.accountDeletionTaskAssignmentsMax) {
-        throw new HandlerError({
-          status: 400,
-          message:
-            "Too many active task assignments to reassign during account deletion.",
-        });
-      }
-
-      const tasks = userAssignments.map((assignment) => ({
-        assigneeId: assignment.assigneeId,
-        entityId: assignment.entityId,
-        role: assignment.role,
-        taskName: assignment.taskName,
-        workspaceId: assignment.workspaceId,
-        workspaceName: assignment.workspaceName,
-      }));
-
-      const workspaceIds = [
-        ...new Set(userAssignments.map((a) => a.workspaceId)),
-      ];
-
-      const otherMembers =
-        workspaceIds.length > 0
-          ? await rootDb
-              .select({
-                workspaceId: workspaceMembers.workspaceId,
-                userId: user.id,
-                userName: user.name,
-              })
-              .from(workspaceMembers)
-              .innerJoin(
-                workspaces,
-                eq(workspaces.id, workspaceMembers.workspaceId),
-              )
-              .innerJoin(
-                member,
-                and(
-                  eq(member.organizationId, workspaces.organizationId),
-                  eq(member.userId, workspaceMembers.userId),
-                ),
-              )
-              .innerJoin(user, eq(user.id, workspaceMembers.userId))
-              .where(
-                and(
-                  inArray(workspaceMembers.workspaceId, workspaceIds),
-                  ne(workspaceMembers.userId, currentUserId),
-                ),
-              )
-              .limit(LIMITS.accountDeletionTaskReassignmentCandidatesMax + 1)
-          : [];
-
-      if (
-        otherMembers.length >
-        LIMITS.accountDeletionTaskReassignmentCandidatesMax
-      ) {
-        throw new HandlerError({
-          status: 400,
-          message:
-            "Too many workspace members to load for account deletion task reassignment.",
-        });
-      }
-
-      return {
-        tasks,
-        members: otherMembers,
-      };
-    },
+    try: async () => await readTaskHandOver(rootDb, currentUserId),
     catch: (err) =>
       err instanceof HandlerError
         ? err

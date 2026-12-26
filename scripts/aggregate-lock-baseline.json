@@ -1254,12 +1254,6 @@
     "reason": "builder-for in apps/api/src/handlers/views/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/work-obligations/update.ts",
-    "fingerprint": "8cb37bd4204d381df342a95228ed6cbab3a032a07f6c905e66652caea369aab5",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/work-obligations/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/workspaces/correspondence/address/create.ts",
     "fingerprint": "3752cb2be4510907a8e1011dd226e529ae15516186845065e7a6ab1d3fa45d8a",
     "count": 1,
@@ -1365,12 +1359,6 @@
   {
     "file": "apps/api/src/lib/account-deletion-steps.ts",
     "fingerprint": "80599c3620cfb22fda568ea0297e4c333bd1ca9d5893e919f57d3a8db08357a0",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/account-deletion-steps.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/account-deletion-steps.ts",
-    "fingerprint": "bbe1f8af6ad3d6ae5baaba61845c26cddab88a22dc3bafae92f44d62a510ce4f",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/account-deletion-steps.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
@@ -2669,12 +2657,6 @@
     "reason": "builder-for in apps/api/src/lib/tasks/assignment-membership.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/lib/tasks/assignment-membership.ts",
-    "fingerprint": "b78303d3aaacabed8be16931e9396afee6d004388708574aa0d472c58335eefe",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/tasks/assignment-membership.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/tasks/update-task.ts",
     "fingerprint": "1b65cf7dd7d06fd390b4b445f9dddb7a05335fbb07bbb7b12fba8e0a3373cefb",
     "count": 1,
@@ -2799,12 +2781,6 @@
   {
     "file": "apps/api/src/lib/work-obligations/legacy-work-obligation.ts",
     "fingerprint": "07a55904cb8c5100a81541c16a0e7b05123c34672dbb2410e8fab84e6bdf3b39",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/work-obligations/legacy-work-obligation.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/work-obligations/legacy-work-obligation.ts",
-    "fingerprint": "b9bced7e75bbc78e856791523dcb21b4a246fc02dc524398721b30006cfb00ea",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/work-obligations/legacy-work-obligation.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },

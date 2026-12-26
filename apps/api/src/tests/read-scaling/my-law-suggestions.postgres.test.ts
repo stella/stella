@@ -32,9 +32,15 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           const at200 = await scenario.measure(large);
           expect(at10.statements).toBeGreaterThan(0);
           expect(at10.transactionRoundTrips).toBeGreaterThan(0);
-          expect(readScalingViolations({ small: at10, large: at200 })).toEqual(
-            [],
-          );
+          expect(
+            readScalingViolations({
+              small: at10,
+              large: at200,
+              // One optional feature read, one RLS setup, then the answer, the
+              // organization's policy and the member's own agents setting.
+              budget: { maxStatements: 5, maxTransactionRoundTrips: 2 },
+            }),
+          ).toEqual([]);
         } finally {
           for (const fixture of fixtures) {
             // db-await-in-loop: two fixtures are removed one after the other

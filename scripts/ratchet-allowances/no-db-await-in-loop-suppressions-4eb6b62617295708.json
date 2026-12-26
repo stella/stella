@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/agent-skills/law-proposals.ts",
+  "delta": 1,
+  "reason": "Members' computers are asked one after the other: another member is asked only when the call for the one before was refused before it began, so a draft never runs on two computers."
+}

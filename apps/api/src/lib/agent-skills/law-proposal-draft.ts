@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/ai-generation/provenance";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
+import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { LIMITS } from "@/api/lib/limits";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
@@ -308,6 +309,32 @@ const NOT_STARTED = {
   type: "stopped_by_member",
 } as const satisfies ComputerGap;
 
+/**
+ * Why a computer gave no revision, and when a call refused before its run is
+ * worth another try.
+ */
+export type ComputerRefusal = {
+  gap: ComputerGap;
+  askAgain: "soon" | "tomorrow";
+};
+
+/** What passes by itself in minutes, and what a day or a person changes. */
+const ASK_AGAIN = {
+  busy: "soon",
+  store_unavailable: "soon",
+  organization_state_unreadable: "soon",
+  lease_lost: "soon",
+  period_exhausted: "tomorrow",
+  daily_exhausted: "tomorrow",
+  not_enabled: "tomorrow",
+  not_on_plan: "tomorrow",
+  configuration_incomplete: "tomorrow",
+  feature_disabled: "tomorrow",
+} as const satisfies Record<
+  ActionAdmissionError["reason"],
+  ComputerRefusal["askAgain"]
+>;
+
 /** Why the computer gave no revision, from what its call failed with. */
 const gapOf = (error: unknown): ComputerGap => {
   if (!(error instanceof ActionUnavailableError)) {
@@ -316,6 +343,11 @@ const gapOf = (error: unknown): ComputerGap => {
   const { reason } = error;
   return reason.type === "barred" ? { type: "no_acting_member" } : reason;
 };
+
+const refusalOf = (error: unknown): ComputerRefusal => ({
+  gap: gapOf(error),
+  askAgain: ActionAdmissionError.is(error) ? ASK_AGAIN[error.reason] : "soon",
+});
 
 /** Asks the organization's own provider, with its own key. */
 export const generateInCloud = async (
@@ -328,7 +360,7 @@ export type GenerateOnComputer = (
   input: ModelInput,
   runTaken: (runId: string) => Promise<ComputerGap | null>,
   services?: LawRevisionServices,
-) => Promise<Result<GeneratedRevision, ComputerGap>>;
+) => Promise<Result<GeneratedRevision, ComputerRefusal>>;
 
 /** Asks the computer of the member the draft acts for, and only that. */
 export const generateOnMemberComputer: GenerateOnComputer = async (
@@ -339,14 +371,14 @@ export const generateOnMemberComputer: GenerateOnComputer = async (
   const generated = await Result.tryPromise({
     try: async () =>
       await generateRevision(input, { type: "computer", runTaken }, services),
-    catch: gapOf,
+    catch: refusalOf,
   });
   if (generated.isErr()) {
     return Result.err(generated.error);
   }
   const revision = generated.value;
   return revision.isErr()
-    ? Result.err(gapOf(revision.error))
+    ? Result.err(refusalOf(revision.error))
     : Result.ok(revision.value);
 };
 

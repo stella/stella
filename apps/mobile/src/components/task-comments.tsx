@@ -5,6 +5,12 @@ import { randomUUID } from "expo-crypto";
 import { Alert, View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
+import {
+  personQuery,
+  settledDraft,
+  withBody,
+  withPerson,
+} from "@stll/api-contract/comment-draft";
 import { commentParts } from "@stll/api-contract/comments";
 import type { CommentContent } from "@stll/api-contract/comments";
 import { peopleMatching } from "@stll/api-contract/list-search";
@@ -24,12 +30,6 @@ import { useSession } from "@/connection/session-provider";
 import { PencilIcon, Trash2Icon } from "@/icons.gen";
 import { createPutIntent } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
-import {
-  personQuery,
-  settledDraft,
-  withBody,
-  withPerson,
-} from "@/state/comment-draft";
 import {
   createTaskComment,
   deleteTaskComment,

@@ -5,9 +5,12 @@ import {
   API_VERSION_CONFLICT_ERROR_CODE,
   RESOURCE_TYPE,
 } from "@stll/api-contract";
+import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 
+import { user } from "@/api/db/auth-schema";
 import {
   agentSkillLawMemberSettings,
+  featureEnrolments,
   organizationSettings,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -16,7 +19,7 @@ import getMyLawSuggestions from "@/api/handlers/organization-settings/my-law-sug
 import stopMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/stop/create";
 import updateMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/update";
 import { readLawComputer } from "@/api/lib/agent-skills/law-member-computers";
-import { type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -92,6 +95,7 @@ const CONFLICT = {
 test("nobody is agreed until they say so, and a member reads their own answer alone", async () => {
   expect(await read(ids.userA1)).toEqual({
     organization: "off",
+    agentsOnComputer: "off",
     answer: "never_asked",
     pausedUntil: null,
     running: "idle",
@@ -158,7 +162,7 @@ test("a screen that did not see the member decline cannot agree again for them",
   expect(await answer(ids.userA1, { answer: "declined" })).toMatchObject({
     answer: "declined",
   });
-  const seen = agreed !== null && "revision" in agreed ? agreed.revision : null;
+  const seen = "revision" in agreed ? agreed.revision : null;
   expect(seen).toBeString();
   for (const revision of [seen, null]) {
     // db-await-in-loop: two attempts against the same stored answer
@@ -195,4 +199,52 @@ test("a stop lasts until the next day, needs an agreement, and ends the run", as
       }),
     ),
   );
+});
+
+test("the answer says whether the member's computer takes AI actions, by their own setting and the organization's", async () => {
+  const agents = {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    featureId: DESKTOP_RUNNER_FEATURE_ID,
+  };
+  const verifyEmail = async (emailVerified: boolean) => {
+    await testDb
+      .update(user)
+      .set({ emailVerified })
+      .where(eq(user.id, ids.userA1));
+  };
+  const allow = async (desktopAIActions: "off" | "preferred") => {
+    await testDb
+      .update(organizationSettings)
+      .set({ desktopAIActions })
+      .where(eq(organizationSettings.organizationId, ids.orgA));
+  };
+  await testDb
+    .insert(organizationSettings)
+    .values({
+      id: createSafeId<"organizationSettings">(),
+      organizationId: ids.orgA,
+    })
+    .onConflictDoNothing();
+  await verifyEmail(true);
+  try {
+    expect(await read(ids.userA1)).toMatchObject({ agentsOnComputer: "off" });
+    await testDb.insert(featureEnrolments).values(agents);
+    expect(await read(ids.userA1)).toMatchObject({ agentsOnComputer: "on" });
+    expect(await read(ids.userA2)).toMatchObject({ agentsOnComputer: "off" });
+    expect(
+      await answer(ids.userA1, { answer: "agreed", revision: null }),
+    ).toMatchObject({ agentsOnComputer: "on" });
+    await allow("off");
+    expect(await stop(ids.userA1)).toMatchObject({ agentsOnComputer: "off" });
+    expect(await answer(ids.userA1, { answer: "declined" })).toMatchObject({
+      agentsOnComputer: "off",
+    });
+  } finally {
+    await allow("preferred");
+    await verifyEmail(false);
+    await testDb
+      .delete(featureEnrolments)
+      .where(eq(featureEnrolments.userId, ids.userA1));
+  }
 });

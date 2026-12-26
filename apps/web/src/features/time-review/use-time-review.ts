@@ -8,6 +8,14 @@ import type {
   TimeReturnRefusal,
 } from "@stll/api-contract/time-entries";
 
+import {
+  EVERY_ENTRY,
+  isChosen,
+  isChosenBefore,
+  type ReviewChoice,
+  withChecked,
+  withoutSettled,
+} from "@/features/time-review/review-choice.logic";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
@@ -27,6 +35,7 @@ const REFUSAL_KEYS = {
   unpriced: "billing.approval.refusals.unpriced",
   time_period_locked: "billing.globalTimer.periodLocked",
   invalid_entry: "billing.approval.refusals.invalidEntry",
+  version_conflict: "billing.approval.refusals.changed",
 } as const satisfies Record<TimeApprovalRefusal, TranslationKey>;
 
 // A return reports only these, in its own words.
@@ -38,6 +47,7 @@ const RETURN_REFUSAL_KEYS = {
   running_timer: "billing.approval.returnRefusals.runningTimer",
   time_period_locked: "billing.approval.returnRefusals.timePeriodLocked",
   invalid_entry: "billing.approval.returnRefusals.invalidEntry",
+  version_conflict: "billing.approval.returnRefusals.changed",
 } as const satisfies Record<TimeReturnRefusal, TranslationKey>;
 
 const isRefusal = (code: string | undefined): code is TimeApprovalRefusal =>
@@ -100,23 +110,18 @@ type ReviewBatch<TRefusal extends string> = {
 /**
  * Approving and returning time, shared by the matter's approval view and the
  * approver's page: per-row pending state, per-row refusals, bounded batches
- * for both decisions, and the selection they act on.
+ * for both decisions, and the choice each list acts on.
  */
 export const useTimeReview = () => {
   const itemErrors = useItemErrors();
   const pending = usePendingRows();
   const approve = useApproveTimeEntries();
   const returnEntries = useReturnTimeEntries();
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
-
-  const uncheck = (ids: readonly string[]) =>
-    setChecked((current) => {
-      const next = new Set(current);
-      for (const id of ids) {
-        next.delete(id);
-      }
-      return next;
-    });
+  const t = useTranslations();
+  /** What is chosen in each list; a list without one means all of it. */
+  const [choices, setChoices] = useState<ReadonlyMap<string, ReviewChoice>>(
+    new Map(),
+  );
 
   /** Shows each entry's refusal, or the failure on all of them. */
   const settle = async <TRefusal extends string>(
@@ -146,7 +151,20 @@ export const useTimeReview = () => {
         ),
       ),
     );
-    uncheck(ids);
+    // What was refused stays checked beside its reason, so the next press on
+    // the main button still acts on this choice and never on the whole list.
+    const settled = outcome.batch.results.flatMap(({ id, status }) =>
+      status === "refused" ? [] : [id],
+    );
+    setChoices(
+      (current) =>
+        new Map(
+          [...current].map(([list, choice]) => [
+            list,
+            withoutSettled(choice, settled),
+          ]),
+        ),
+    );
   };
 
   // The API takes a bounded batch; a larger selection goes out in batches,
@@ -166,30 +184,19 @@ export const useTimeReview = () => {
     ) {
       const batch = targets
         .slice(start, start + TIME_ENTRIES_APPROVAL_BATCH_MAX)
-        .map(({ id, workspaceId }) => ({ id, workspaceId }));
+        .map(({ id, updatedAt, workspaceId }) => ({
+          id,
+          updatedAt,
+          workspaceId,
+        }));
       const ids = batch.map(({ id }) => id);
       requests.push(pending.track(ids, settle(ids, send(batch), refusalText)));
     }
     return requests;
   };
 
-  return {
-    errors: itemErrors.errors,
+  const actions = {
     isPending: pending.has,
-    isChecked: (id: string) => checked.has(id),
-    setChecked: (id: string, value: boolean) =>
-      setChecked((current) => {
-        const next = new Set(current);
-        if (value) {
-          next.add(id);
-        } else {
-          next.delete(id);
-        }
-        return next;
-      }),
-    /** The checked entries still on screen, in the order given. */
-    selectedOf: <T extends TimeEntryReviewTarget>(rows: readonly T[]) =>
-      rows.filter(({ id }) => checked.has(id)),
     approve: (targets: readonly TimeEntryReviewTarget[]) => {
       const requests = inBatches(
         targets,
@@ -222,6 +229,38 @@ export const useTimeReview = () => {
       }
     },
   };
+
+  return {
+    /** The review of one list, whose main button acts on its own choice. */
+    of: (list: string, rows: readonly TimeEntryReviewTarget[]) => {
+      const choice = choices.get(list) ?? EVERY_ENTRY;
+      const choose = (next: (current: ReviewChoice) => ReviewChoice) =>
+        setChoices((current) =>
+          new Map(current).set(list, next(current.get(list) ?? EVERY_ENTRY)),
+        );
+      return {
+        ...actions,
+        choice,
+        clear: () => choose(() => EVERY_ENTRY),
+        isChecked: (row: TimeEntryReviewTarget) => isChosen(choice, row),
+        setChecked: (entry: TimeEntryReviewTarget, value: boolean) => {
+          itemErrors.show([entry.id], {});
+          choose((current) => withChecked(current, { entry, value, rows }));
+        },
+        /**
+         * What to say beside the entry: why the last action refused it, or
+         * that it changed after it was checked, which unchecked it.
+         */
+        noteOf: (row: TimeEntryReviewTarget) =>
+          itemErrors.errors[row.id] ??
+          (isChosenBefore(choice, row) && !pending.has(row.id)
+            ? t("billing.quickEntry.changed")
+            : undefined),
+      };
+    },
+  };
 };
 
-export type TimeReview = ReturnType<typeof useTimeReview>;
+export type TimeReviews = ReturnType<typeof useTimeReview>;
+
+export type TimeReview = ReturnType<TimeReviews["of"]>;

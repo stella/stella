@@ -20,6 +20,7 @@
       "harness.process_granted",
       "folder.restore",
       "folder.diff",
+      "background.stop",
       "dictation.warm",
       "dictation.cool",
       "dictation.clean_up",
@@ -508,6 +509,10 @@
         "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f"
       },
       {
+        "type": "background.stop",
+        "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f"
+      },
+      {
         "type": "dictation.warm",
         "harness": "claude-code",
         "executable": "/data/harness/claude-code/2.1.341/claude",
@@ -775,6 +780,11 @@
       {
         "name": "dictation cleanup without a transcript",
         "line": "{\"type\":\"dictation.clean_up\",\"requestId\":\"6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f\",\"owner\":\"3c1f0a9e5b7d\",\"request\":{\"transcript\":\"\"}}",
+        "reason": "invalid"
+      },
+      {
+        "name": "background stop that names no run",
+        "line": "{\"type\":\"background.stop\"}",
         "reason": "invalid"
       },
       {

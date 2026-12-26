@@ -278,7 +278,7 @@
     "newEntry": "Új bejegyzés",
     "nextDay": "Következő nap",
     "noMatters": "Nincs találat. Próbáljon más keresést.",
-    "notAvailableHint": "A rögzítéshez kapcsolja be a Tevékenységet a stella alkalmazásban: Beállítások › Fiók › Béta funkciók. Ehhez az Idő és számlázás funkció szükséges.",
+    "notAvailableHint": "A rögzítéshez kapcsolja be a Tevékenységet a stella alkalmazásban: Beállítások › Profil › Béta funkciók. Ehhez az Idő és számlázás funkció szükséges.",
     "notRecording": "Nincs rögzítés",
     "openAccessibilitySettings": "Kisegítő lehetőségek beállításainak megnyitása",
     "otherAccountHistory": "{days, plural, one {# mentett nap maradt ezen az eszközön.} other {# mentett nap maradt ezen az eszközön.}}",
@@ -1312,7 +1312,7 @@
   "notification": {
     "activityStoppedKeychainBodyMac": "A kulcskarika nem válaszolt időben. A Tevékenység újra rögzít, amint válaszol.",
     "activityStoppedKeychainBodyPc": "A számítógép jelszótárolója nem válaszolt időben. A Tevékenység újra rögzít, amint válaszol.",
-    "activityStoppedNotAvailableBody": "A Tevékenység nincs bekapcsolva ehhez a fiókhoz. Kapcsolja be a stella alkalmazásban: Beállítások › Fiók › Béta funkciók; ehhez az Idő és számlázás funkció szükséges. Ami eddig rögzítésre került, ezen a számítógépen marad.",
+    "activityStoppedNotAvailableBody": "A Tevékenység nincs bekapcsolva ehhez a fiókhoz. Kapcsolja be a stella alkalmazásban: Beállítások › Profil › Béta funkciók; ehhez az Idő és számlázás funkció szükséges. Ami eddig rögzítésre került, ezen a számítógépen marad.",
     "activityStoppedNotConfirmedBody": "Az alkalmazás indulása óta a stella nem volt elérhető. A Tevékenység újra rögzít, amint lehetséges.",
     "activityStoppedPolicyBody": "A szervezete kikapcsolta a Tevékenységet ezen a számítógépen. Ami eddig rögzítésre került, ezen a számítógépen marad.",
     "activityStoppedReconnectBody": "Csatlakozzon újra a stella-fiókjához a rögzítés folytatásához.",

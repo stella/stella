@@ -80,8 +80,15 @@ const workerAnswer = fc.constantFrom(
   "revision",
   "revision",
   "nothing",
-  "refused",
+  "refused-today",
+  "refused-for-now",
 );
+
+/** When a call refused before its run is made again. */
+const REFUSALS = {
+  "refused-today": "tomorrow",
+  "refused-for-now": "soon",
+} as const;
 
 /** A worker takes a ring: the newest one, or one that was taken before. */
 const workerAction = fc.record({
@@ -226,7 +233,15 @@ const createWorld = async (db: GatedTestDb) => {
       case "clock":
         state.now += step.minutes * MINUTE_MS;
         return;
-      default:
+      case "agree":
+      case "agents-off":
+      case "agents-on":
+      case "connect":
+      case "decline":
+      case "disconnect":
+      case "leave":
+      case "lose-edit":
+      case "stop":
         break;
     }
     const person = known[step.member] ?? panic("Unknown member");
@@ -398,16 +413,32 @@ const createWorld = async (db: GatedTestDb) => {
             // db-await-in-loop: the steps of one order
             await watch();
             break;
-          default:
+          case "agents-off":
+          case "agents-on":
+          case "agree":
+          case "clock":
+          case "computers":
+          case "connect":
+          case "decline":
+          case "disconnect":
+          case "key":
+          case "leave":
+          case "lose-edit":
+          case "stop":
+          case "switch":
             // db-await-in-loop: the steps of one order
             await act(step);
         }
       }
     };
+    const refusal =
+      answer === "refused-today" || answer === "refused-for-now"
+        ? REFUSALS[answer]
+        : null;
     const fake = members.computers({
       meanwhile,
       fails: answer === "nothing",
-      refused: answer === "refused",
+      refused: () => refusal,
     });
     const outcome = await runSkillLawDraft({
       db,
@@ -501,7 +532,19 @@ const createWorld = async (db: GatedTestDb) => {
         case "work":
           await work(next);
           break;
-        default:
+        case "agents-off":
+        case "agents-on":
+        case "agree":
+        case "clock":
+        case "computers":
+        case "connect":
+        case "decline":
+        case "disconnect":
+        case "key":
+        case "leave":
+        case "lose-edit":
+        case "stop":
+        case "switch":
           await act(next);
       }
       await checkEnds();
@@ -541,7 +584,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         async ({ openClient }) => {
           const { db } = openClient();
           await assertProperty(
-            "law suggestions keep consent, one proposal per change and the daily limit in any order",
+            "one proposal per change at most, only from who agrees and may edit, five calls a day, two days of waiting in all",
             fc.asyncProperty(
               fc.constantFrom("computer", "computer", "key", "nobody"),
               fc.array(action, { minLength: 8, maxLength: 24 }),

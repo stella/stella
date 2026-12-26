@@ -278,7 +278,7 @@
     "newEntry": "Nowy wpis",
     "nextDay": "Następny dzień",
     "noMatters": "Nie znaleziono spraw. Spróbuj innego wyszukiwania.",
-    "notAvailableHint": "Aby rejestrować, włącz Aktywność w aplikacji stella w sekcji Ustawienia › Konto › Funkcje beta. Wymaga funkcji Czas i rozliczenia.",
+    "notAvailableHint": "Aby rejestrować, włącz Aktywność w aplikacji stella w sekcji Ustawienia › Profil › Funkcje beta. Wymaga funkcji Czas i rozliczenia.",
     "notRecording": "Bez rejestrowania",
     "openAccessibilitySettings": "Otwórz ustawienia dostępności",
     "otherAccountHistory": "Zapisane na tym urządzeniu: {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}.",
@@ -1312,7 +1312,7 @@
   "notification": {
     "activityStoppedKeychainBodyMac": "Pęk kluczy nie odpowiedział na czas. Aktywność wznowi rejestrowanie, gdy tylko odpowie.",
     "activityStoppedKeychainBodyPc": "Magazyn haseł tego komputera nie odpowiedział na czas. Aktywność wznowi rejestrowanie, gdy tylko odpowie.",
-    "activityStoppedNotAvailableBody": "Aktywność nie jest włączona dla tego konta. Włącz ją w aplikacji stella w sekcji Ustawienia › Konto › Funkcje beta; wymaga funkcji Czas i rozliczenia. To, co zostało zarejestrowane, pozostaje na tym komputerze.",
+    "activityStoppedNotAvailableBody": "Aktywność nie jest włączona dla tego konta. Włącz ją w aplikacji stella w sekcji Ustawienia › Profil › Funkcje beta; wymaga funkcji Czas i rozliczenia. To, co zostało zarejestrowane, pozostaje na tym komputerze.",
     "activityStoppedNotConfirmedBody": "Od uruchomienia aplikacji nie udało się połączyć ze stella. Aktywność wznowi rejestrowanie, gdy tylko będzie to możliwe.",
     "activityStoppedPolicyBody": "Twoja organizacja wyłączyła Aktywność na tym komputerze. To, co zostało zarejestrowane, pozostaje na tym komputerze.",
     "activityStoppedReconnectBody": "Połącz się ponownie z kontem stella, aby kontynuować rejestrowanie.",

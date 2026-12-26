@@ -40,6 +40,7 @@ const getSignal = createSafeRootHandler(
       row.kind === SIGNAL_KIND.LAW_CHANGE
         ? yield* Result.await(
             readLawDraftWait({
+              now: new Date(),
               organizationId: session.activeOrganizationId,
               of: { signalId: row.id },
             }),

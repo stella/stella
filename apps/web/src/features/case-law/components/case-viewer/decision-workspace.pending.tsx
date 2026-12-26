@@ -1,10 +1,8 @@
-import { FaceLabelPending } from "@stll/ui/control-face";
 import { cn } from "@stll/ui/utils";
 
 import {
-  LEGAL_READER_CONTENT_CLEARANCE_CLASS_NAME,
   LEGAL_READER_LAYOUT_CLASS_NAME,
-  LegalReaderControlsPending,
+  LEGAL_READER_PAGE_TOP_CLASS_NAME,
   READER_PAGE_COLUMN_CLASS_NAME,
   ReaderScrollViewport,
 } from "@/components/legal-reader/legal-reader-controls.pending";
@@ -36,24 +34,20 @@ export const DECISION_READER_GRID_TEMPLATE =
 export const DECISION_NOTES_COLUMN_CLASS_NAME =
   "relative flex flex-col max-lg:hidden";
 
-/** The paper the decision is set on, clear of the controls bar. */
+/** The paper the decision is set on. */
 export const DECISION_PAPER_CLASS_NAME = cn(
   "reader-paper min-w-0 pb-8",
   READER_PAGE_COLUMN_CLASS_NAME,
-  LEGAL_READER_CONTENT_CLEARANCE_CLASS_NAME,
+  LEGAL_READER_PAGE_TOP_CLASS_NAME,
 );
 
-/** The court and reference line the text opens with, set at its end, as
- *  `DecisionText` in `@stll/decision-reader` sets it. */
-const DECISION_REFERENCE_LINE_CLASS_NAME =
-  "reader-chrome text-muted-foreground mb-4 text-end text-xs italic";
-
 /**
- * `DecisionWorkspace` before its decision is read: the controls bar, the
- * notes column at its default width (empty: what it holds is the decision's
- * analysis and the reader's notes), and the paper with the reference line
- * and paragraphs in placeholder. The outline rail is not drawn: it floats
- * over the text at the measured positions of the decision's own headings.
+ * `DecisionWorkspace` before its decision is read: the notes column at its
+ * default width (empty: what it holds is the decision's analysis and the
+ * reader's notes), and the paper with paragraphs in placeholder from the line
+ * the decision starts at. Whether a legal sentence leads is not known yet, so
+ * none is announced. The outline rail is not drawn: it floats over the text
+ * at the measured positions of the decision's own headings.
  */
 export const DecisionWorkspacePending = () => (
   <div className="flex h-full flex-col overflow-hidden">
@@ -63,7 +57,6 @@ export const DecisionWorkspacePending = () => (
         "--reader-aside-width": `${String(DECISION_NOTES_COLUMN_DEFAULT_WIDTH)}px`,
       }}
     >
-      <LegalReaderControlsPending />
       <div className="h-full">
         {/* The chat's host around the scroll container, as on the page. */}
         <div className="relative h-full w-full">
@@ -74,10 +67,12 @@ export const DecisionWorkspacePending = () => (
             >
               <div className={DECISION_NOTES_COLUMN_CLASS_NAME} />
               <div className={DECISION_PAPER_CLASS_NAME}>
-                <div aria-hidden="true" style={READER_BODY_STYLE}>
-                  <div className={DECISION_REFERENCE_LINE_CLASS_NAME}>
-                    <FaceLabelPending className="w-48" />
-                  </div>
+                {/* The paragraphs' own line, inside their section edge. */}
+                <div
+                  aria-hidden="true"
+                  className="ps-3.5"
+                  style={READER_BODY_STYLE}
+                >
                   <ReaderParagraphsPending />
                 </div>
               </div>

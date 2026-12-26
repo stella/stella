@@ -27,7 +27,6 @@
       "generate": "Ułóż tezy w AI",
       "invitation": "Z bezpłatnym kontem AI przygotuje robocze notatki do tego orzeczenia.",
       "noCurrentSection": "Nie ma bieżącej sekcji, do której można przejść.",
-      "topics": "Tematy",
       "treatment": "Późniejsze orzecznictwo"
     },
     "analyzing": "Analizowanie…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Streszczenie",
+      "abstractAndTopics": "Streszczenie i tematy",
+      "aiWordsDetail": "To nie są słowa sądu i sąd ich nie zatwierdził. Rozstrzyga tekst orzeczenia.",
+      "aiWordsTitle": "Tekst AI na podstawie tego orzeczenia",
       "appealReviews": {
         "conflict": "Informacje o kontroli orzeczenia są niepełne lub sprzeczne. Wynik kontroli wymaga weryfikacji.",
         "overturned": "Uchylone lub zmienione",
@@ -418,6 +420,8 @@
       "judges": "Sędziowie",
       "legalArea": "Dziedzina prawa",
       "legalSentence": "Teza orzeczenia",
+      "legalSentenceAbstractAndTopics": "Teza orzeczenia, streszczenie i tematy",
+      "legalSentenceAndAbstract": "Teza orzeczenia i streszczenie",
       "metadataOmitted": "Liczba pominiętych lub skróconych pozycji: {count, number}",
       "paragraphReference": "Akapit {number}",
       "popularName": "Nazwa potoczna",
@@ -1769,7 +1773,8 @@
       "citationWithQuote": "Odesłanie z cytatem",
       "quoteWithCitation": "Cytat z odesłaniem",
       "textOnly": "Tylko tekst"
-    }
+    },
+    "textSize": "Rozmiar tekstu"
   },
   "publicTools": {
     "addSkill": "Dodaj umiejętność",

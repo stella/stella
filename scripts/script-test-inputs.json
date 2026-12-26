@@ -150,6 +150,10 @@
     "scripts/check-split-buttons.test.ts": ["**"],
     "scripts/check-staged-secrets.test.ts": ["**"],
     "scripts/check-staging-deploy-decision.test.ts": ["**"],
+    "scripts/check-sources.test.sh": [
+      "scripts/ci/check-sources.sh",
+      "scripts/ci/tracked-sources.ts"
+    ],
     "scripts/check-standalone-lockfiles.test.ts": ["**"],
     "scripts/check-standalone-negated-shell.test.ts": ["**"],
     "scripts/check-stll-quarantine-excludes.test.ts": ["**"],
@@ -373,6 +377,7 @@
     "scripts/journey-free-surfaces.test.ts": ["**"],
     "scripts/knip-exports-ratchet.test.ts": ["**"],
     "scripts/landing-deploy-scope.test.ts": ["**"],
+    "scripts/language-coverage.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
@@ -505,6 +510,9 @@
     "scripts/ratchet-scan.test.ts": ["**"],
     "scripts/realtime-invalidation-census.test.ts": ["**"],
     "scripts/refresh-pr-decision.test.sh": ["**"],
+    "scripts/refresh-rust-toolchain.test.sh": [
+      "scripts/ci/refresh-rust-toolchain.sh"
+    ],
     "scripts/refresh-upstream-pins.test.ts": [
       ".github/workflows/refresh-upstream-pins.yml",
       "packages/deadlines/scripts/export-holidays.py",

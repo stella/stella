@@ -9,6 +9,7 @@ import {
   RowsSection,
   SelectRow,
   ShortcutRow,
+  TextFieldRow,
   ToggleRow,
 } from "./index";
 import type { RowState } from "./index";
@@ -17,6 +18,41 @@ const REASON = "Turn on sync to change this";
 const DISABLED: RowState = { type: "disabled", reason: REASON };
 const PENDING: RowState = { type: "pending" };
 const noop = () => undefined;
+
+test("a menu is as wide as a text field, and both fill a narrow window", () => {
+  const classesOf = (markup: string, pattern: RegExp) =>
+    (pattern.exec(markup)?.[1] ?? "").split(" ");
+  const menu = renderToStaticMarkup(
+    <SelectRow
+      onChange={noop}
+      options={[{ label: "On", value: "on" }]}
+      presentation="menu"
+      title="Mode"
+      value="on"
+    />,
+  );
+  const field = renderToStaticMarkup(
+    <TextFieldRow
+      controlId="name"
+      description=""
+      dir="auto"
+      maxLength={10}
+      onSave={noop}
+      state={{ type: "ready" }}
+      title="Name"
+      value=""
+    />,
+  );
+  const trigger = classesOf(
+    /<button[^>]*data-slot="select-trigger"[^>]*>/u.exec(menu)?.[0] ?? "",
+    /class="([^"]*)"/u,
+  );
+  const box = classesOf(field, /<div class="(ms-auto [^"]*)"/u);
+  for (const width of ["w-64", "max-sm:w-full"]) {
+    expect(trigger).toContain(width);
+    expect(box).toContain(width);
+  }
+});
 
 /** Every row kind with an interactive control, in the given state. */
 const rowsIn = (state: RowState) =>
@@ -173,4 +209,21 @@ describe("a row's state", () => {
       expect(hasInactiveControl(markup)).toBe(false);
     },
   );
+});
+
+test("a row that leads to an address is the app's link, with its value inside", () => {
+  const pattern = "{YYYY}".repeat(20);
+  const markup = renderToStaticMarkup(
+    <LinkRow
+      link={<a href="/numbering" />}
+      title="Matter numbering"
+      value={pattern}
+    />,
+  );
+  expect(markup).not.toContain("<button");
+  expect(markup).toContain('href="/numbering"');
+  expect(markup).toMatch(
+    /<a [^>]*>.*Matter numbering.*wrap-anywhere[^>]*>\{YYYY\}.*<\/a>/u,
+  );
+  expect(markup).not.toContain("disabled=");
 });

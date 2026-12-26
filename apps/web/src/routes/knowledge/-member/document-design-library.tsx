@@ -188,7 +188,7 @@ export const DocumentDesignLibrary = ({
     );
   const styleSets = (
     <StyleSetSection
-      title={t("styleSets.title")}
+      title={t("knowledge.library.kinds.styles.title")}
       actions={
         styleActions && (
           <Menu>

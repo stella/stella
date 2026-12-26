@@ -10,6 +10,7 @@ import {
   CHAT_QUEUE_ERROR_CODE,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
 } from "@stll/api-contract/chat-queue";
+import { isApprovalModeWithin } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_MESSAGE_REWRITE_REMOVED_MAX,
   type ChatMessageRewriteKind,
@@ -111,8 +112,8 @@ import {
   type ThreadDataScopeRevision,
 } from "@/api/lib/chat/data-scope";
 import { joinChatRefContexts } from "@/api/lib/chat/ref-token";
-import { chatRunTargetOf } from "@/api/lib/chat/run-target";
-import { lockedChatThreadContextModeOnTx } from "@/api/lib/chat/thread-access";
+import { lockedChatThreadOnTx } from "@/api/lib/chat/thread-access";
+import type { LockedChatThread } from "@/api/lib/chat/thread-access";
 import {
   type ChatThreadNamesAdded,
   type ChatThreadNamesRead,
@@ -1586,6 +1587,14 @@ type AcceptedMessageClaim = ChatTurnWrites & {
   execution: ChatTurnExecution;
 };
 
+/** Why a send is not accepted: refused, or accepted by an earlier attempt. */
+type AcceptanceRefusal = HandlerError<409> | ChatCommandReplayedError;
+
+/** Refuses a send with `refusal`, or as the replay its command turns out to be. */
+type RefuseAcceptance = (
+  refusal: HandlerError<409>,
+) => Promise<AcceptanceRefusal>;
+
 /** How accepting a message ended under the thread lock. */
 type AcceptedMessageClaimOutcome = Result<
   AcceptedMessageClaim,
@@ -1637,8 +1646,8 @@ export const memberMessageRefusal = (
   new HandlerError({ status: 409, ...MEMBER_MESSAGE_REFUSAL[admission] });
 
 /**
- * Lock-time acceptance found that the thread moved to a different run target
- * since a server-started turn was prepared.
+ * Lock-time acceptance found that the thread moved to a different run target,
+ * or the approval limit was lowered, since a server-started turn was prepared.
  */
 export class ServerStartedTurnPlaceChangedError extends TaggedError(
   "ServerStartedTurnPlaceChangedError",
@@ -1652,68 +1661,183 @@ const serverStartedTurnNotDue = (): HandlerError<409> =>
     message: "The turn the server would start is no longer due",
   });
 
-type ServerStartedTurnPlaceCheck = "same-place" | "moved" | "thread-gone";
-
-/**
- * A server-started turn that took its place from the thread must still match
- * where the thread runs under the lock: if the member moved it since
- * preparation, leave the message queued and let the drain try again.
- */
-const checkServerStartedTurnPlaceOnTx = async ({
-  source,
-  threadId,
-  tx,
-}: {
-  source: ChatTurnSource;
-  threadId: SafeId<"chatThread">;
-  tx: Transaction;
-}): Promise<ServerStartedTurnPlaceCheck> => {
-  if (source.type === "member") {
-    return "same-place";
-  }
-  const lockedThread = await tx.query.chatThreads.findFirst({
-    where: { id: { eq: threadId } },
-    columns: { chatLocalRunTarget: true, chatCloudApprovals: true },
-  });
-  if (lockedThread === undefined) {
-    return "thread-gone";
-  }
-  return source.placement.matchesThread(chatRunTargetOf(lockedThread))
-    ? "same-place"
-    : "moved";
+type RequireTurnPlaceOptions = {
+  acceptance: ChatTurnAcceptance;
+  /** The refusal of a member's send whose chat changed. */
+  changed: HandlerError<409>;
+  refuse: RefuseAcceptance;
+  /** The thread as its lock holds it. */
+  thread: LockedChatThread;
 };
 
-const requireServerStartedTurnPlaceOnTx = async ({
-  source,
-  threadId,
-  tx,
-}: {
-  source: ChatTurnSource;
-  threadId: SafeId<"chatThread">;
-  tx: Transaction;
-}): Promise<
-  Result<void, HandlerError<404> | ServerStartedTurnPlaceChangedError>
+/**
+ * Whether a new turn may still run where it was prepared to. One the server
+ * starts must match the thread's place, or its message stays queued for the
+ * drain to try again. A member's own keeps its place, and a level it took from
+ * the thread stays within the thread's. Either stays within the organization's
+ * limit.
+ */
+const requireTurnPlace = async ({
+  acceptance: { placement, source },
+  changed,
+  refuse,
+  thread: { approvalCeiling, runTarget },
+}: RequireTurnPlaceOptions): Promise<
+  Result<void, AcceptanceRefusal | ServerStartedTurnPlaceChangedError>
 > => {
-  const placeCheck = await checkServerStartedTurnPlaceOnTx({
-    source,
+  const isMember = source.type === "member";
+  if (!isMember && !source.placement.matchesThread(runTarget)) {
+    return Result.err(
+      new ServerStartedTurnPlaceChangedError({
+        message:
+          "The chat moved to a different place before the turn was accepted",
+      }),
+    );
+  }
+  if (
+    placement === undefined ||
+    (placement.isLevelWithin(runTarget) &&
+      isApprovalModeWithin(placement.runTarget.approvals, approvalCeiling))
+  ) {
+    return Result.ok();
+  }
+  return Result.err(
+    isMember
+      ? await refuse(changed)
+      : new ServerStartedTurnPlaceChangedError({
+          message:
+            "The approval limit was lowered before the turn was accepted",
+        }),
+  );
+};
+
+type TakePlannedThreadOnTxOptions = Pick<
+  PersistAcceptedMessageWithClaimProps,
+  "plannedContextMode" | "plannedOnHistory" | "turnAcceptance"
+> & {
+  pings: ChatRunPings;
+  refuse: RefuseAcceptance;
+  refuseTurn: (refusal: ChatTurnRefusal) => HandlerError<409>;
+  tx: Transaction;
+};
+
+/**
+ * Takes the thread lock for a new turn, while the thread is still the one its
+ * send was planned on: its history, its context mode and what the turn may do.
+ */
+const takePlannedThreadOnTx = async ({
+  pings,
+  plannedContextMode,
+  plannedOnHistory,
+  refuse,
+  refuseTurn,
+  turnAcceptance,
+  tx,
+}: TakePlannedThreadOnTxOptions): Promise<
+  Result<
+    void,
+    HandlerError<404> | AcceptanceRefusal | ServerStartedTurnPlaceChangedError
+  >
+> => {
+  const { threadId } = turnAcceptance;
+  const reservation = await reservePlannedChatTurnOnTx({
+    history: plannedOnHistory,
+    pings,
     threadId,
     tx,
   });
-  switch (placeCheck) {
-    case "same-place":
-      return Result.ok();
-    case "thread-gone":
-      return Result.err(chatThreadNotFound());
-    case "moved":
-      return Result.err(
-        new ServerStartedTurnPlaceChangedError({
-          message:
-            "The chat moved to a different place before the turn was accepted",
-        }),
-      );
+  if (reservation === "thread-gone") {
+    return Result.err(chatThreadNotFound());
+  }
+  if (reservation !== "reserved") {
+    return Result.err(await refuse(refuseTurn(reservation)));
+  }
+  const thread = await lockedChatThreadOnTx({ threadId, tx });
+  if (thread === null) {
+    return Result.err(chatThreadNotFound());
+  }
+  const changed = refuseTurn("history-changed");
+  // The thread was shared, or stopped being shared, since the send read it: its
+  // plan drew on a context the thread no longer allows.
+  if (thread.contextMode !== plannedContextMode) {
+    return Result.err(await refuse(changed));
+  }
+  return await requireTurnPlace({
+    acceptance: turnAcceptance,
+    changed,
+    refuse,
+    thread,
+  });
+};
+
+type RefuseUnlessReceiptedOnTxOptions = Pick<
+  PersistAcceptedMessageWithClaimProps,
+  "command"
+> & {
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+};
+
+/**
+ * A retry that lost the race to its own first attempt is refused (the thread
+ * changed, or its turn runs); the first attempt's receipt, committed before the
+ * thread lock was released, says so.
+ */
+const refuseUnlessReceiptedOnTx =
+  ({
+    command,
+    threadId,
+    tx,
+  }: RefuseUnlessReceiptedOnTxOptions): RefuseAcceptance =>
+  async (refusal) =>
+    (command === undefined
+      ? undefined
+      : await chatCommandReceiptOutcomeOnTx({ command, threadId, tx })) ??
+    refusal;
+
+type RewriteRefusalOnTxOptions = Pick<
+  PersistAcceptedMessageWithClaimProps,
+  "turnAcceptance"
+> & {
+  /** Undefined for a send that rewrites nothing. */
+  keeping: Awaited<ReturnType<typeof chatRewriteKeepingOnTx>> | undefined;
+  refuse: RefuseAcceptance;
+  refuseTurn: (refusal: ChatTurnRefusal) => HandlerError<409>;
+  removedMessages: number;
+  tx: Transaction;
+};
+
+/**
+ * Why a rewrite must wait, if it must. One that keeps an edit history (in a
+ * shared thread, or one that already has it) waits for other people's unsettled
+ * turn and for their queued messages, which were written after the history it
+ * replaces. Copies for a legal hold never refuse the send.
+ */
+const rewriteRefusalOnTx = async ({
+  keeping,
+  refuse,
+  refuseTurn,
+  removedMessages,
+  turnAcceptance: { threadId, userId },
+  tx,
+}: RewriteRefusalOnTxOptions): Promise<AcceptanceRefusal | undefined> => {
+  if (keeping?.type !== "edit-history") {
+    return undefined;
+  }
+  if (removedMessages > CHAT_MESSAGE_REWRITE_REMOVED_MAX) {
+    return await refuse(rewriteTooLongError());
+  }
+  const waitsFor = await sharedRewriteWaitsForOnTx({ threadId, tx, userId });
+  switch (waitsFor) {
+    case "nothing":
+      return undefined;
+    case "others-turn":
+      return await refuse(refuseTurn("turn-running"));
+    case "others-queue":
+      return await refuse(rewriteWhileOthersQueuedError());
     default:
-      placeCheck satisfies never;
-      return panic("Unhandled server-started turn place check");
+      waitsFor satisfies never;
+      return panic("Unhandled shared rewrite wait");
   }
 };
 
@@ -1849,23 +1973,13 @@ export const persistAcceptedMessageWithClaim = async ({
     async (pings) =>
       await safeDb(async (tx): Promise<AcceptedMessageClaimOutcome> => {
         await fenceMarkedContentOnTx({ ...persistenceProps, tx });
-        // A retry that lost the race to its own first attempt is refused
-        // below (the thread changed, or its turn runs); the first attempt's
-        // receipt, committed before the thread lock was released, says so.
-        const receipted = async () =>
-          command === undefined
-            ? undefined
-            : await chatCommandReceiptOutcomeOnTx({
-                command,
-                threadId: turnAcceptance.threadId,
-                tx,
-              });
-        // What a rewrite keeps is decided under the thread lock before the
-        // reservation, which supersedes a turn waiting on its sender. One
-        // that keeps an edit history (in a shared thread, or one that already
-        // has it) waits for other people's unsettled turn and for their
-        // queued messages, which were written after the history it replaces.
-        // Copies for a legal hold never refuse the send.
+        const refuse = refuseUnlessReceiptedOnTx({
+          command,
+          threadId: turnAcceptance.threadId,
+          tx,
+        });
+        // What a rewrite keeps, decided under the thread lock before the
+        // reservation, which supersedes a turn waiting on its sender.
         const rewrite =
           placement.type === CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite
             ? {
@@ -1878,62 +1992,28 @@ export const persistAcceptedMessageWithClaim = async ({
                 }),
               }
             : undefined;
-        if (rewrite?.keeping.type === "edit-history") {
-          if (deleteMessageIds.length > CHAT_MESSAGE_REWRITE_REMOVED_MAX) {
-            return Result.err((await receipted()) ?? rewriteTooLongError());
-          }
-          const waitsFor = await sharedRewriteWaitsForOnTx({
-            threadId: turnAcceptance.threadId,
-            tx,
-            userId: turnAcceptance.userId,
-          });
-          switch (waitsFor) {
-            case "nothing":
-              break;
-            case "others-turn":
-              return Result.err(
-                (await receipted()) ?? refuseTurn("turn-running"),
-              );
-            case "others-queue":
-              return Result.err(
-                (await receipted()) ?? rewriteWhileOthersQueuedError(),
-              );
-            default:
-              waitsFor satisfies never;
-              return panic("Unhandled shared rewrite wait");
-          }
+        const rewriteRefusal = await rewriteRefusalOnTx({
+          keeping: rewrite?.keeping,
+          refuse,
+          refuseTurn,
+          removedMessages: deleteMessageIds.length,
+          turnAcceptance,
+          tx,
+        });
+        if (rewriteRefusal !== undefined) {
+          return Result.err(rewriteRefusal);
         }
-        const reservation = await reservePlannedChatTurnOnTx({
-          history: plannedOnHistory,
+        const thread = await takePlannedThreadOnTx({
           pings,
-          threadId: turnAcceptance.threadId,
+          plannedContextMode,
+          plannedOnHistory,
+          refuse,
+          refuseTurn,
+          turnAcceptance,
           tx,
         });
-        if (reservation === "thread-gone") {
-          return Result.err(chatThreadNotFound());
-        }
-        if (reservation !== "reserved") {
-          return Result.err((await receipted()) ?? refuseTurn(reservation));
-        }
-        // The thread was shared, or stopped being shared, since the send read
-        // it: its plan drew on a context the thread no longer allows.
-        if (
-          (await lockedChatThreadContextModeOnTx({
-            threadId: turnAcceptance.threadId,
-            tx,
-          })) !== plannedContextMode
-        ) {
-          return Result.err(
-            (await receipted()) ?? refuseTurn("history-changed"),
-          );
-        }
-        const place = await requireServerStartedTurnPlaceOnTx({
-          source: turnAcceptance.source,
-          threadId: turnAcceptance.threadId,
-          tx,
-        });
-        if (Result.isError(place)) {
-          return place;
+        if (Result.isError(thread)) {
+          return thread;
         }
         const taken = await claimTurnSourceOnTx({
           command,
@@ -2036,7 +2116,7 @@ export const persistAcceptedMessageWithClaim = async ({
           userId: turnAcceptance.userId,
           workspaceId: turnAcceptance.workspaceId,
         });
-        if (execution === null || execution === "thread-gone") {
+        if (execution === null || typeof execution === "string") {
           panic("Newly accepted chat turn lost execution ownership");
         }
         if (command !== undefined) {
@@ -2079,6 +2159,20 @@ export const persistAcceptedMessageWithClaim = async ({
     );
   });
   return Result.ok(result.value.value);
+};
+
+const unclaimedTurnError = (
+  reason: "thread-gone" | "level-changed",
+): HandlerError<404 | 409> => {
+  switch (reason) {
+    case "thread-gone":
+      return chatThreadNotFound();
+    case "level-changed":
+      return refuseChatTurn("history-changed");
+    default:
+      reason satisfies never;
+      return panic("Unhandled unclaimed chat turn");
+  }
 };
 
 type ClaimStoredMessageTurnProps = Omit<
@@ -2130,8 +2224,8 @@ export const claimStoredMessageTurn = async ({
   if (Result.isError(claimed)) {
     return Result.err(claimed.error);
   }
-  if (claimed.value === "thread-gone") {
-    return Result.err(chatThreadNotFound());
+  if (typeof claimed.value === "string") {
+    return Result.err(unclaimedTurnError(claimed.value));
   }
   return Result.ok(claimed.value?.execution ?? null);
 };
@@ -2189,8 +2283,8 @@ export const persistClaimedReplayMessage = async ({
   if (Result.isError(result)) {
     return Result.err(result.error);
   }
-  if (result.value === "thread-gone") {
-    return Result.err(chatThreadNotFound());
+  if (typeof result.value === "string") {
+    return Result.err(unclaimedTurnError(result.value));
   }
   if (result.value === null) {
     // The turn no longer waits: when this answer's own first attempt took

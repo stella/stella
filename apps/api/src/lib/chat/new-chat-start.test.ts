@@ -253,6 +253,23 @@ describe("the agent a message was shown, with no model named", () => {
   ])("$name", ({ agent, options }) => {
     expect(agentOnComputer(options)).toEqual(agent);
   });
+
+  test("is read from the one computer it must run on", () => {
+    const first = computer(ready("codex", ["ask"]));
+    const second = computer(ready("codex", ["full_auto"]));
+    const levelsOn = (desktopId?: string) => {
+      const read = agentOnComputer({
+        desktopId,
+        harness: "codex",
+        lastChoice: null,
+        runners: [first, second],
+      });
+      return read.type === "found" ? read.approvalModes : read.type;
+    };
+    expect(levelsOn()).toEqual(["ask"]);
+    expect(levelsOn(second.desktopId)).toEqual(["full_auto"]);
+    expect(levelsOn(Bun.randomUUIDv7())).toBe("not-reported");
+  });
 });
 
 describe("where a new chat starts", () => {
