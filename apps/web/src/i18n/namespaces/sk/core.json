@@ -116,8 +116,6 @@
     "connect": "Pripojiť",
     "connected": "Pripojené",
     "connecting": "Pripája sa…",
-    "connectionLost": "Spojenie stratené",
-    "connectionLostDescription": "Stratili sme spojenie so serverom. Automaticky opakujeme.",
     "contactUs": "Kontaktujte nás",
     "convertTo": "Previesť na",
     "copied": "Skopírované",
@@ -407,6 +405,7 @@
     "nextMatch": "Ďalší výskyt",
     "noAuthor": "Bez autora",
     "noChangesToSave": "Žiadne zmeny na uloženie.",
+    "noConnection": "Aplikácia stella nie je pripojená",
     "noDateToClear": "Nie je zadaný žiadny dátum.",
     "noFileChosen": "Nebol vybraný žiadny súbor",
     "noFiltersToClear": "Nie sú nastavené žiadne filtre.",
@@ -455,6 +454,7 @@
     "reason": "Dôvod",
     "recommended": "Odporúčané",
     "reconnect": "Pripojiť znova",
+    "reconnectFailed": "Niekoľko pokusov o obnovenie spojenia zlyhalo.",
     "reconnecting": "Obnovenie spojenia…",
     "reference": "Referencia",
     "refresh": "Obnoviť",
@@ -908,10 +908,12 @@
   "routeError": {
     "backToMatters": "Späť na spisy",
     "copyReference": "Kopírovať referenciu chyby",
-    "descriptionAdministrator": "Skúste to znova. Ak problém pretrváva, vráťte sa k svojim spisom alebo kontaktujte správcu s nižšie uvedenou referenciou.",
-    "descriptionNone": "Skúste to znova. Ak problém pretrváva, vráťte sa k svojim spisom.",
-    "descriptionReport": "Skúste to znova. Ak problém pretrváva, vráťte sa k svojim spisom alebo ho nahláste s nižšie uvedenou referenciou.",
+    "descriptionAdministrator": "Skúste to o chvíľu znova. Ak sa to opakuje, pošlite správcovi referenciu z časti Detaily.",
+    "descriptionNone": "Skúste to o chvíľu znova.",
+    "descriptionReport": "Skúste to o chvíľu znova. Ak sa to opakuje, nahláste to v časti Detaily.",
     "errorReferencePending": "Počkajte, kým sa zobrazí identifikátor chyby.",
+    "notAvailable": "Táto stránka nie je dostupná",
+    "notAvailableDescription": "Bola presunutá alebo vymazaná, alebo s vami nebola zdieľaná.",
     "reference": "Referencia chyby",
     "reportProblem": "Nahlásiť problém",
     "title": "Túto stránku sa nepodarilo otvoriť"
@@ -1037,6 +1039,8 @@
     }
   },
   "session": {
+    "ended": "Vaše prihlásenie sa skončilo",
+    "endedDescription": "Po prihlásení sa vrátite na túto stránku.",
     "expired": "Vaše prihlásenie vypršalo",
     "expiredDescription": "Prihláste sa na novej karte. To, čo ste napísali, na tejto stránke zostane.",
     "noOrganization": {

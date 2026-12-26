@@ -246,7 +246,6 @@
     "apps/web/src/components/pdf/peek/peek-pdf-viewer.tsx": 1,
     "apps/web/src/components/public-law-table/public-law-results-toolbar.pending.tsx": 1,
     "apps/web/src/components/require-ai-key.tsx": 1,
-    "apps/web/src/components/route-components.tsx": 1,
     "apps/web/src/components/search-dialog-preview.tsx": 2,
     "apps/web/src/components/search-dialog.tsx": 2,
     "apps/web/src/components/search-matter-preview.tsx": 1,

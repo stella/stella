@@ -451,7 +451,7 @@ const shownBy = (
       return { text: FAILED_TITLE };
     case "absent":
     case "missing":
-      return { text: messages.errors.api.notFound };
+      return { text: messages.routeError.notAvailable };
     default: {
       state satisfies never;
       return panic(`Unhandled state: ${String(state)}`);

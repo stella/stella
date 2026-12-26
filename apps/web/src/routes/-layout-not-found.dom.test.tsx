@@ -27,7 +27,7 @@ const { Route: newSkillRoute } =
 afterEach(cleanup);
 afterAll(unregisterDomEnvironment);
 
-const NOT_FOUND = messages.errors.api.notFound;
+const NOT_FOUND = messages.routeError.notAvailable;
 
 /** Opens `path` where the layout's pages stand in the app frame's main part. */
 const open = async (

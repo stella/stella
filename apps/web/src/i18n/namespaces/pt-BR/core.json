@@ -116,8 +116,6 @@
     "connect": "Conectar",
     "connected": "Conectado",
     "connecting": "Conectando…",
-    "connectionLost": "Conexão perdida",
-    "connectionLostDescription": "Perdemos a conexão com o servidor. Tentando novamente automaticamente.",
     "contactUs": "Entre em contato",
     "convertTo": "Converter para",
     "copied": "Copiado",
@@ -407,6 +405,7 @@
     "nextMatch": "Próxima ocorrência",
     "noAuthor": "Sem autor",
     "noChangesToSave": "Nenhuma alteração para salvar.",
+    "noConnection": "Sem conexão com stella",
     "noDateToClear": "Não há data para limpar.",
     "noFileChosen": "Nenhum arquivo selecionado",
     "noFiltersToClear": "Não há filtros para limpar.",
@@ -455,6 +454,7 @@
     "reason": "Motivo",
     "recommended": "Recomendados",
     "reconnect": "Reconectar",
+    "reconnectFailed": "Várias tentativas de reconexão falharam.",
     "reconnecting": "Reconectando…",
     "reference": "Referência",
     "refresh": "Atualizar",
@@ -908,10 +908,12 @@
   "routeError": {
     "backToMatters": "Voltar aos casos",
     "copyReference": "Copiar referência do erro",
-    "descriptionAdministrator": "Tente novamente. Se o problema continuar, volte aos seus casos ou entre em contato com o administrador usando a referência abaixo.",
-    "descriptionNone": "Tente novamente. Se o problema continuar, volte aos seus casos.",
-    "descriptionReport": "Tente novamente. Se o problema continuar, volte aos seus casos ou relate-o usando a referência abaixo.",
+    "descriptionAdministrator": "Tente novamente daqui a pouco. Se continuar acontecendo, envie ao administrador a referência em Detalhes.",
+    "descriptionNone": "Tente novamente daqui a pouco.",
+    "descriptionReport": "Tente novamente daqui a pouco. Se continuar acontecendo, relate em Detalhes.",
     "errorReferencePending": "Aguarde até que a referência do erro apareça.",
+    "notAvailable": "Esta página não está disponível",
+    "notAvailableDescription": "Ela foi movida ou excluída, ou não foi compartilhada com você.",
     "reference": "Referência do erro",
     "reportProblem": "Relatar problema",
     "title": "Não foi possível abrir esta página"
@@ -1037,6 +1039,8 @@
     }
   },
   "session": {
+    "ended": "Sua sessão terminou",
+    "endedDescription": "Depois de entrar, você volta para esta página.",
     "expired": "Sua sessão expirou",
     "expiredDescription": "Entre em uma nova aba. O que você digitou continua nesta página.",
     "noOrganization": {
