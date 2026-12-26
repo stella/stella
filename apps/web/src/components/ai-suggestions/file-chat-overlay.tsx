@@ -6,6 +6,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestions";
+import type { ExternalChatEditorContext as ActiveExternal } from "@stll/api-contract/chat-external";
 import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
@@ -223,16 +224,6 @@ type ActiveFile = {
   fileFieldId?: string | undefined;
   fileName: string;
   supportsDocxEdits?: boolean | undefined;
-};
-
-type ActiveExternal = {
-  connectorSlug?: string | undefined;
-  provider?: string | undefined;
-  snippet?: string | undefined;
-  sourceToolName?: string | undefined;
-  text?: string | undefined;
-  title: string;
-  url: string;
 };
 
 // No tools are auto-blocked when an active file is present. The

@@ -1202,6 +1202,10 @@ describe("buildSendRequestBody", () => {
         }),
         getActiveExternal: () => ({
           connectorSlug: undefined,
+          provider: "reader",
+          sourceToolName: "lookup",
+          snippet: "",
+          text: undefined,
           title: "Source",
           url: "https://example.com",
         }),
@@ -1240,6 +1244,9 @@ describe("buildSendRequestBody", () => {
       activeDecision: { decisionId: "decision-A" },
       activeStatute: { documentId: "statute-A" },
       activeExternal: {
+        provider: "reader",
+        sourceToolName: "lookup",
+        snippet: "",
         title: "Source",
         url: "https://example.com",
       },
@@ -1274,6 +1281,7 @@ describe("buildSendRequestBody", () => {
     expect(body.activeFile).not.toHaveProperty("fileFieldId");
     expect(body.activeFile).not.toHaveProperty("supportsDocxEdits");
     expect(body.activeExternal).not.toHaveProperty("connectorSlug");
+    expect(body.activeExternal).not.toHaveProperty("text");
     expect(body.activeSkill).not.toHaveProperty("skillId");
     expect(body.activeFile?.docxEditSnapshot).not.toHaveProperty(
       "canApplyEdits",

@@ -80,6 +80,8 @@ type ScriptedStep = {
   /** Splits text into enough chunks to exercise delivery batching. */
   textChunks?: readonly string[];
   text?: string | undefined;
+  /** Text the model writes after its tool calls, in the same response. */
+  textAfterCalls?: string | undefined;
   toolCalls: readonly {
     arguments: string;
     /**
@@ -134,7 +136,8 @@ const untilAborted = async (signal: AbortSignal | undefined) =>
 /**
  * The events a provider adapter emits for one step, in the order the
  * Anthropic adapter emits them: the thinking block (with its signature), the
- * text block, then each tool call.
+ * text block, each tool call, then any later text block, which opens again
+ * under the same message id.
  *
  * @yields Each provider event of the step, ending with its `RUN_FINISHED`.
  */
@@ -259,6 +262,23 @@ async function* scriptedStepChunks({
             toolName: call.toolName,
           }),
     };
+  }
+  if (step.textAfterCalls !== undefined) {
+    yield {
+      type: EventType.TEXT_MESSAGE_START,
+      messageId,
+      role: "assistant",
+      model,
+      timestamp,
+    };
+    yield {
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId,
+      delta: step.textAfterCalls,
+      model,
+      timestamp,
+    };
+    yield { type: EventType.TEXT_MESSAGE_END, messageId, model, timestamp };
   }
   if (step.pause?.at === "after-tool-end") {
     await step.pause.wait();
