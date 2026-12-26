@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "The notification email worker claims a notification row before it sends the email and gives the claim back when the mail service refuses it. Both writes are delivery bookkeeping on the recipient's own row, set by the worker and never by a person, and change no shared resource; an audit event per email would record no decision."
+}
