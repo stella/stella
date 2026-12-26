@@ -51,19 +51,10 @@ const normalize = (path: string) =>
  * the same row wins over a filename in another column.
  */
 export const checkRoomIndex = (tree: DroppedFileTree, rows: string[][]) => {
-  const paths = new Map<string, number>();
-  for (const { pathSegments } of tree.files) {
-    // Include the full export path, the path below the export root, and the leaf.
-    for (const i of new Set([0, 1, pathSegments.length - 1])) {
-      if (i >= pathSegments.length) {
-        continue;
-      }
-      const suffix = normalize(pathSegments.slice(i).join("/"));
-      paths.set(suffix, (paths.get(suffix) ?? 0) + 1);
-    }
-  }
+  const { paths, unlisted } = indexPaths(tree);
 
   const unchecked: string[] = [];
+  const repeated: string[] = [];
   let total = 0;
   for (const [position, row] of rows.entries()) {
     const cells = row.map(normalize).filter(Boolean);
@@ -79,15 +70,53 @@ export const checkRoomIndex = (tree: DroppedFileTree, rows: string[][]) => {
       continue;
     }
     total++;
-    const specific = cells.filter(
-      (cell) =>
-        cell.includes("/") && (paths.has(cell) || /\.[^./\s]+$/u.test(cell)),
-    );
-    const matches = new Set(specific.length ? specific : candidates);
-    const [match] = matches;
-    if (!match || matches.size !== 1 || paths.get(match) !== 1) {
+    const match = matchingPath(cells, candidates, paths);
+    if (!match) {
       unchecked.push(row.join(" · "));
+    } else if (!unlisted.delete(match)) {
+      repeated.push(row.join(" · "));
     }
   }
-  return { total, matched: total - unchecked.length, unchecked };
+  return {
+    total,
+    matched: tree.files.length - unlisted.size,
+    unchecked,
+    repeated,
+    unlisted: [...unlisted],
+  };
+};
+
+const indexPaths = (tree: DroppedFileTree) => {
+  const paths = new Map<string, string | null>();
+  const unlisted = new Set<string>();
+  for (const { pathSegments } of tree.files) {
+    const original = pathSegments.join("/");
+    unlisted.add(original);
+    // Include the full export path, the path below the export root, and the leaf.
+    for (const i of new Set([0, 1, pathSegments.length - 1])) {
+      if (i >= pathSegments.length) {
+        continue;
+      }
+      const suffix = normalize(pathSegments.slice(i).join("/"));
+      paths.set(suffix, paths.has(suffix) ? null : original);
+    }
+  }
+
+  return { paths, unlisted };
+};
+
+const matchingPath = (
+  cells: string[],
+  candidates: string[],
+  paths: Map<string, string | null>,
+) => {
+  const specific = cells.filter(
+    (cell) =>
+      cell.includes("/") && (paths.has(cell) || /\.[^./\s]+$/u.test(cell)),
+  );
+  const matches = new Set(
+    (specific.length ? specific : candidates).map((cell) => paths.get(cell)),
+  );
+  const [match] = matches;
+  return matches.size === 1 ? match : null;
 };

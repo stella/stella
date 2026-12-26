@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { sha256Hex } from "@stll/sha256/browser";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -35,14 +36,18 @@ import {
 } from "@stll/ui/table";
 
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { contactsOptions } from "@/lib/contacts/queries";
+import { contactsKeys, contactsOptions } from "@/lib/contacts/queries";
 import { downloadFile } from "@/lib/utils";
-import { useCreateWorkspace } from "@/lib/workspaces/mutations";
+import {
+  classifyMatterFailure,
+  useCreateWorkspace,
+} from "@/lib/workspaces/mutations";
 import {
   workspacesKeys,
   workspacesRouteOptions,
 } from "@/lib/workspaces/queries";
 
+import { LinkedImport } from "./linked-import";
 import { matterImportCatalog } from "./matter-import-catalog";
 import {
   hasColumnConflict,
@@ -54,7 +59,14 @@ import {
   runMatterImport,
   UNMAPPED,
 } from "./matter-import.logic";
-import { MATTER_SOURCE_ACCEPT, readMatterSource } from "./matter-source";
+import {
+  loadProfile,
+  MATTER_SOURCE_ACCEPT,
+  matterReport,
+  readMappingFile,
+  readMatterSource,
+  restoreMatterReport,
+} from "./matter-source";
 
 type MatterImportProps = {
   open: boolean;
@@ -75,7 +87,12 @@ export const MatterImport = ({ open, onOpenChange }: MatterImportProps) => {
   );
 };
 
-type Spreadsheet = Parameters<typeof previewMatters>[0] & { headers: string[] };
+type Spreadsheet = Parameters<typeof previewMatters>[0] & {
+  headers: string[];
+  sourceIds: string[];
+  inputFingerprint: string;
+  workspaceIds: Set<string>;
+};
 
 const reviewSheet = (sheet: Spreadsheet) => {
   const preview = previewMatters(sheet);
@@ -89,96 +106,11 @@ const ImportDialog = ({
 }: Pick<MatterImportProps, "onOpenChange"> & { organizationId: string }) => {
   const t = matterImportCatalog.useTranslations();
   const common = useTranslations("common");
-  const queryClient = useQueryClient();
-  const create = useCreateWorkspace({ refresh: "manual" });
-  const [file, setFile] = useState<File | null>(null);
-  const [review, setReview] = useState<ReturnType<typeof reviewSheet> | null>(
-    null,
-  );
-  const [error, setError] = useState<"fileError" | "lookupError" | null>(null);
-  const [reading, setReading] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [results, setResults] = useState<MatterResult[] | null>(null);
-  const [page, setPage] = useState(0);
-  const batch = useRef<AbortController | null>(null);
-  useMountEffect(() => () => batch.current?.abort());
 
-  const readFile = async (selected: File) => {
-    setFile(selected);
-    setReview(null);
-    setPage(0);
-    setError(null);
-    setReading(true);
-    const parsed = await readMatterSource(selected);
-    if (
-      Result.isError(parsed) ||
-      !parsed.value.headers.length ||
-      !parsed.value.rows.some((row) => row.some((cell) => cell.trim()))
-    ) {
-      setError("fileError");
-      setReading(false);
-      return;
-    }
-    const lookup = await Result.tryPromise(
-      async () =>
-        await Promise.all([
-          queryClient.fetchQuery({
-            ...workspacesRouteOptions(organizationId),
-            staleTime: 0,
-          }),
-          queryClient.fetchQuery({
-            ...workspacesRouteOptions(
-              organizationId,
-              WORKSPACE_STATUS.archived,
-            ),
-            staleTime: 0,
-          }),
-          // Check every contact page before treating a display name as unique.
-          queryClient.fetchInfiniteQuery({
-            ...contactsOptions(organizationId),
-            staleTime: 0,
-            pages: Number.MAX_SAFE_INTEGER,
-          }),
-        ]),
-    );
-    setReading(false);
-    if (Result.isError(lookup)) {
-      setError("lookupError");
-      return;
-    }
-    const [active, archived, contacts] = lookup.value;
-    setReview(
-      reviewSheet({
-        ...parsed.value,
-        contacts: contacts.pages.flatMap(({ items }) =>
-          items.map(({ id, displayName }) => ({ id, displayName })),
-        ),
-        existing: [...active.workspaces, ...archived.workspaces],
-      }),
-    );
-  };
-
-  const { sheet, preview = [], ready = 0, skipped = 0 } = review ?? {};
-  const start = async () => {
-    if (batch.current) {
-      return;
-    }
-    const controller = new AbortController();
-    batch.current = controller;
-    setProgress(0);
-    const completed = await runMatterImport({
-      preview,
-      signal: controller.signal,
-      create: create.mutateAsync,
-      onProgress: setProgress,
-    });
-    await queryClient.invalidateQueries({ queryKey: workspacesKeys.all });
-    setResults(completed);
-    setPage(0);
-    setProgress(null);
-  };
-  const running = progress !== null;
-
+  const review = useImportReview(organizationId);
+  const batch = useMatterBatch(review.preview);
+  const { running, results, start } = batch;
+  const { sheet, ready, reading, error } = review;
   return (
     <Dialog
       open
@@ -198,64 +130,8 @@ const ImportDialog = ({
           )}
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4">
-          {!results && (
-            <FileInput
-              accept={MATTER_SOURCE_ACCEPT}
-              chooseLabel={t("matterImport.choose")}
-              disabled={reading || running}
-              emptyLabel={t("matterImport.formats")}
-              file={file}
-              onFileChange={readFile}
-            />
-          )}
-          {reading && <p role="status">{t("matterImport.reading")}</p>}
-          {error && (
-            <p className="text-destructive" role="alert">
-              {t(`matterImport.${error}`)}
-            </p>
-          )}
-          {sheet && !results && (
-            <ColumnMapping
-              sheet={sheet}
-              disabled={running}
-              onChange={(mapping) => {
-                setReview(reviewSheet({ ...sheet, mapping }));
-                setPage(0);
-              }}
-            />
-          )}
-          {results && (
-            <p role="status">
-              {t("matterImport.result", {
-                created: results.filter((row) => row.status === "created")
-                  .length,
-                failed: results.filter((row) => row.status === "failed").length,
-                skipped,
-              })}
-            </p>
-          )}
-          {progress !== null && (
-            <p role="status">
-              {t("matterImport.progress", {
-                completed: progress,
-                total: ready,
-              })}
-            </p>
-          )}
-          {preview.length > 0 && !running && (
-            <>
-              {!results && (
-                <p role="status">
-                  {t("matterImport.summary", { ready, skipped })}
-                </p>
-              )}
-              <Rows
-                rows={results ?? preview}
-                page={page}
-                onPageChange={setPage}
-              />
-            </>
-          )}
+          <ImportInputs review={review} running={running} results={results} />
+          <ReviewRows review={review} batch={batch} />
         </DialogPanel>
         {!running && (
           <DialogFooter>
@@ -266,16 +142,16 @@ const ImportDialog = ({
               <Button
                 variant="outline"
                 onClick={() => {
-                  const report = results.map((row) => ({
-                    sourceId: row.sourceId,
-                    row: row.row,
-                    status: row.status,
-                    ...(row.status === "created"
-                      ? { workspaceId: row.workspaceId }
-                      : {}),
-                  }));
+                  if (!sheet) {
+                    return;
+                  }
+                  const report = matterReport(results, {
+                    organizationId,
+                    inputFingerprint: sheet.inputFingerprint,
+                    mapping: sheet.mapping,
+                  });
                   downloadFile(
-                    new Blob([JSON.stringify(report, null, 2)], {
+                    new Blob([JSON.stringify(report)], {
                       type: "application/json",
                     }),
                     "matter-import-results.json",
@@ -285,7 +161,7 @@ const ImportDialog = ({
                 {common("download")} <bdi>JSON</bdi>
               </Button>
             )}
-            {!results && ready > 0 && (
+            {!results && !reading && !error && ready > 0 && (
               <Button onClick={start}>
                 {t("matterImport.start", { count: ready })}
               </Button>
@@ -294,6 +170,354 @@ const ImportDialog = ({
         )}
       </DialogPopup>
     </Dialog>
+  );
+};
+
+const loadImportContext = async (
+  organizationId: string,
+  selected: File,
+  queryClient: QueryClient,
+) => {
+  const contactList = contactsOptions(organizationId);
+  const lookup = await Result.tryPromise(
+    async () =>
+      await Promise.all([
+        queryClient.fetchQuery({
+          ...workspacesRouteOptions(organizationId),
+          staleTime: 0,
+        }),
+        queryClient.fetchQuery({
+          ...workspacesRouteOptions(organizationId, WORKSPACE_STATUS.archived),
+          staleTime: 0,
+        }),
+        // Check every contact page before treating a display name as unique.
+        queryClient.fetchInfiniteQuery({
+          ...contactList,
+          queryKey: [...contactsKeys.lists(organizationId), "matter-import"],
+          gcTime: 0,
+          staleTime: 0,
+          pages: Number.MAX_SAFE_INTEGER,
+        }),
+        sha256Hex(selected),
+      ]),
+  );
+  if (Result.isError(lookup)) {
+    return null;
+  }
+  const [active, archived, contacts, inputFingerprint] = lookup.value;
+  const finalPage = contacts.pages.at(-1);
+  if (!finalPage || finalPage.nextCursor !== null) {
+    return null;
+  }
+  const existing = [...active.workspaces, ...archived.workspaces];
+  const capacity = active.creationCapacity.canCreate
+    ? Math.max(0, active.creationCapacity.limit - existing.length)
+    : 0;
+  return {
+    contacts: contacts.pages.flatMap(({ items }) =>
+      items.map(({ id, displayName }) => ({ id, displayName })),
+    ),
+    existing,
+    capacity,
+    inputFingerprint,
+    workspaceIds: new Set(existing.map((matter) => matter.id)),
+  };
+};
+
+const useImportReview = (organizationId: string) => {
+  const queryClient = useQueryClient();
+  const [file, setFile] = useState<File | null>(null);
+  const [review, setReview] = useState<ReturnType<typeof reviewSheet> | null>(
+    null,
+  );
+  const [error, setError] = useState<
+    "fileError" | "lookupError" | "profileError" | null
+  >(null);
+  const [reading, setReading] = useState(false);
+  const [page, setPage] = useState(0);
+  const [profile, setProfile] = useState<File | null>(null);
+  const readFile = async (selected: File) => {
+    setFile(selected);
+    setProfile(null);
+    setReview(null);
+    setPage(0);
+    setError(null);
+    setReading(true);
+    const parsed = await readMatterSource(selected);
+    if (
+      Result.isError(parsed) ||
+      !parsed.value.headers.length ||
+      !parsed.value.rows.some((row) => row.some((cell) => cell.trim()))
+    ) {
+      setError("fileError");
+      setReading(false);
+      return;
+    }
+    const context = await loadImportContext(
+      organizationId,
+      selected,
+      queryClient,
+    );
+    setReading(false);
+    if (!context) {
+      setError("lookupError");
+      return;
+    }
+    setReview(reviewSheet({ ...parsed.value, ...context }));
+  };
+
+  const { sheet, preview = [], ready = 0, skipped = 0 } = review ?? {};
+  const restore = async (selected: File) => {
+    if (!sheet) {
+      return;
+    }
+    setProfile(selected);
+    setError(null);
+    setReading(true);
+    const parsed = await readMappingFile(selected);
+    setReading(false);
+    if (parsed.isErr()) {
+      setError("profileError");
+      return;
+    }
+    const input = parsed.value;
+    const restored = Array.isArray(input)
+      ? restoreMatterReport({
+          input,
+          sourceIds: sheet.sourceIds,
+          headers: sheet.headers,
+          organizationId,
+          inputFingerprint: sheet.inputFingerprint,
+          workspaceIds: sheet.workspaceIds,
+        })
+      : null;
+    const mapping = restored?.mapping ?? loadProfile(input, sheet.headers);
+    if (!mapping) {
+      setError("profileError");
+      return;
+    }
+    setReview(
+      reviewSheet({
+        ...sheet,
+        mapping,
+        ...(restored && { imported: restored.imported }),
+      }),
+    );
+    setPage(0);
+  };
+
+  const changeMapping = (mapping: MatterMapping) => {
+    if (!sheet) {
+      return;
+    }
+    setError(null);
+    setProfile(null);
+    setReview(reviewSheet({ ...sheet, imported: new Map(), mapping }));
+    setPage(0);
+  };
+  return {
+    sheet,
+    preview,
+    ready,
+    skipped,
+    profile,
+    reading,
+    error,
+    file,
+    readFile,
+    restore,
+    changeMapping,
+    page,
+    setPage,
+  };
+};
+
+const useMatterBatch = (preview: MatterPreview[]) => {
+  const queryClient = useQueryClient();
+  const batch = useRef<AbortController | null>(null);
+  const create = useCreateWorkspace({
+    refresh: "manual",
+    getSignal: () => batch.current?.signal,
+  });
+  const [progress, setProgress] = useState<number | null>(null);
+  const [results, setResults] = useState<MatterResult[] | null>(null);
+  useMountEffect(() => () => batch.current?.abort());
+
+  const start = async () => {
+    if (batch.current) {
+      return;
+    }
+    const controller = new AbortController();
+    batch.current = controller;
+    setProgress(0);
+    const completed = await runMatterImport({
+      preview,
+      signal: controller.signal,
+      create: create.mutateAsync,
+      classifyFailure: classifyMatterFailure,
+      onProgress: setProgress,
+    });
+    await queryClient.invalidateQueries({ queryKey: workspacesKeys.all });
+    setResults(completed);
+
+    setProgress(null);
+  };
+  const running = progress !== null;
+  const interrupted = results?.some(
+    (row) => row.status === "pending" || row.status === "unconfirmed",
+  );
+
+  const cancel = () => batch.current?.abort();
+  return { progress, running, interrupted, results, start, cancel };
+};
+
+type ReviewState = ReturnType<typeof useImportReview>;
+
+const ImportInputs = ({
+  review,
+  running,
+  results,
+}: {
+  review: ReviewState;
+  running: boolean;
+  results: MatterResult[] | null;
+}) => {
+  const t = matterImportCatalog.useTranslations();
+  const {
+    file,
+    readFile,
+    reading,
+    error,
+    sheet,
+    profile,
+    restore,
+    changeMapping,
+  } = review;
+  return (
+    <>
+      {!file && <LinkedImport />}
+      {!results && (
+        <FileInput
+          accept={MATTER_SOURCE_ACCEPT}
+          chooseLabel={t("matterImport.choose")}
+          disabled={reading || running}
+          emptyLabel={t("matterImport.formats")}
+          file={file}
+          onFileChange={readFile}
+        />
+      )}
+      {reading && <p role="status">{t("matterImport.reading")}</p>}
+      {error && (
+        <p className="text-destructive" role="alert">
+          {t(`matterImport.${error}`)}
+        </p>
+      )}
+      {sheet && !results && !running && (
+        <div className="flex flex-wrap gap-2">
+          <FileInput
+            accept=".json"
+            file={profile}
+            chooseLabel={t("matterImport.restore")}
+            emptyLabel={t("matterImport.profile")}
+            disabled={reading}
+            onFileChange={restore}
+          />
+          {sheet.mapping.name !== UNMAPPED &&
+            !hasColumnConflict(sheet.mapping) && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  downloadFile(
+                    new Blob(
+                      [
+                        JSON.stringify({
+                          version: 1,
+                          headers: sheet.headers,
+                          mapping: sheet.mapping,
+                        }),
+                      ],
+                      { type: "application/json" },
+                    ),
+                    "matter-mapping.json",
+                  )
+                }
+              >
+                {t("matterImport.save")}
+              </Button>
+            )}
+        </div>
+      )}
+      {sheet && !results && (
+        <ColumnMapping
+          sheet={sheet}
+          disabled={reading || running}
+          onChange={(mapping) => {
+            changeMapping(mapping);
+          }}
+        />
+      )}
+    </>
+  );
+};
+
+type BatchState = ReturnType<typeof useMatterBatch>;
+
+const ReviewRows = ({
+  review,
+  batch,
+}: {
+  review: ReviewState;
+  batch: BatchState;
+}) => {
+  const t = matterImportCatalog.useTranslations();
+  const { ready, preview, skipped, page, setPage } = review;
+  const { results, interrupted, progress, running, cancel } = batch;
+  const [resultPage, setResultPage] = useState(0);
+  return (
+    <>
+      {interrupted && <p role="alert">{t("matterImport.stopped")}</p>}
+      {results && (
+        <p role="status">
+          {t("matterImport.result", {
+            created: results.filter((row) => row.status === "created").length,
+            failed: results.filter(
+              (row) => row.status === "failed" || row.status === "unconfirmed",
+            ).length,
+            skipped: results.filter(
+              (row) =>
+                row.status !== "failed" &&
+                row.status !== "created" &&
+                row.status !== "unconfirmed",
+            ).length,
+          })}
+        </p>
+      )}
+      {progress !== null && (
+        <div className="flex items-center justify-between">
+          <p role="status">
+            {t("matterImport.progress", {
+              completed: progress,
+              total: ready,
+            })}
+          </p>
+          <Button variant="outline" onClick={cancel}>
+            {t("matterImport.cancel")}
+          </Button>
+        </div>
+      )}
+      {preview.length > 0 && !running && (
+        <>
+          {!results && (
+            <p role="status">{t("matterImport.summary", { ready, skipped })}</p>
+          )}
+          <Rows
+            rows={results ?? preview}
+            page={results ? resultPage : page}
+            onPageChange={results ? setResultPage : setPage}
+          />
+        </>
+      )}
+    </>
   );
 };
 

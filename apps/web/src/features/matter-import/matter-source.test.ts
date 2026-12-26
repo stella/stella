@@ -2,7 +2,13 @@ import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import { previewMatters, runMatterImport } from "./matter-import.logic";
-import { prepareMatterSource, readMatterSource } from "./matter-source";
+import {
+  loadProfile,
+  matterReport,
+  prepareMatterSource,
+  readMatterSource,
+  restoreMatterReport,
+} from "./matter-source";
 
 test("independent readers share validation, client matching and creation", async () => {
   const table = await readMatterSource(
@@ -76,4 +82,66 @@ test("ambiguous source keys and unflattened records are refused before preview",
     );
     expect(result.isErr()).toBe(true);
   }
+});
+
+test("table rows retain blank lines and records count from the first object", async () => {
+  const table = await readMatterSource(new File(["name\n\nA"], "a.csv"));
+  const records = await readMatterSource(
+    new File(['[{"name":"A"}]'], "a.json"),
+  );
+  expect(table.unwrap().rowNumbers.at(-1)).toBe(3);
+  expect(records.unwrap().rowNumbers).toEqual([1]);
+});
+
+test("profiles follow reordered headers but reject missing or ambiguous fields", () => {
+  const profile = {
+    version: 1,
+    headers: ["X", "Y"],
+    mapping: { name: 0, reference: 1, client: -1 },
+  };
+  expect(loadProfile(profile, ["Y", "X"])).toEqual({
+    name: 1,
+    reference: 0,
+    client: -1,
+  });
+  expect(loadProfile(profile, ["X", "X", "Y"])).toBeNull();
+  expect(loadProfile(profile, ["X"])).toBeNull();
+});
+
+test("resume reuses confirmed workspace IDs only for the same organization and file", async () => {
+  const data = {
+    organizationId: "org",
+    inputFingerprint: "file",
+    mapping: { name: 0, client: -1, reference: -1 },
+  };
+  const preview = previewMatters({
+    ...data,
+    rows: [["A"], ["B"]],
+    contacts: [],
+    existing: [],
+  });
+  const controller = new AbortController();
+  const results = await runMatterImport({
+    preview,
+    signal: controller.signal,
+    create: async () => {
+      controller.abort();
+      return { id: "workspace" };
+    },
+    onProgress: () => {},
+  });
+  const context = {
+    ...data,
+    input: matterReport(results, data),
+    sourceIds: ["2", "3"],
+    headers: ["name"],
+    workspaceIds: new Set(["workspace"]),
+  };
+  expect(restoreMatterReport(context)?.imported.get("2")).toBe("workspace");
+  expect(
+    restoreMatterReport({ ...context, organizationId: "other" }),
+  ).toBeNull();
+  expect(
+    restoreMatterReport({ ...context, inputFingerprint: "changed" }),
+  ).toBeNull();
 });

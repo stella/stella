@@ -1,6 +1,6 @@
 import { RECOGNISED_DOCUMENT_FORMATS } from "@stll/api-contract/document-format";
 import { UPLOAD_DOCUMENT_MAX_BYTES } from "@stll/api-contract/limits";
-import { ZipArchive } from "@stll/docx-core/zip";
+import { ZipArchive, ZipError } from "@stll/docx-core/zip";
 
 import { ClientOperationError } from "@/lib/errors/client";
 
@@ -9,18 +9,38 @@ const mimeByExtension = new Map(
     format.extensions.map((ext) => [ext, format.mimeTypes[0]] as const),
   ),
 );
-const MAX_ROOM_BYTES = 256 * 1024 * 1024;
+export const MAX_ROOM_BYTES = 256 * 1024 * 1024;
+export const MAX_ROOM_ENTRIES = 10_000;
+
+export const roomZipFailure = (error: unknown) => {
+  if (ClientOperationError.is(error) && error.action === "room-size") {
+    return "archiveLimit";
+  }
+  if (ZipError.is(error)) {
+    if (error.reason === "entry-too-large") {
+      return "fileLimit";
+    }
+    if (
+      ["too-many-entries", "total-too-large", "compression-ratio"].includes(
+        error.reason,
+      )
+    ) {
+      return "archiveLimit";
+    }
+  }
+  return "failed";
+};
 
 export const readRoomZip = async (file: File) => {
   if (file.size > MAX_ROOM_BYTES) {
     throw new ClientOperationError({
-      action: "read-room",
+      action: "room-size",
       message: "Room archive is too large",
     });
   }
   const archive = await ZipArchive.read(await file.arrayBuffer(), {
     limits: {
-      maxEntries: 10_000,
+      maxEntries: MAX_ROOM_ENTRIES,
       maxTotalBytes: MAX_ROOM_BYTES,
       maxEntryBytes: UPLOAD_DOCUMENT_MAX_BYTES,
     },

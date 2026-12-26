@@ -4,6 +4,11 @@
     "description": "Vali ZIP-arhiiv või kaust. Kaustastruktuur säilib. Enne üleslaadimist saad võrrelda failiteid loendiga.",
     "index": "Kontrolli loendit (CSV, XLSX)",
     "matches": "Ühe kindla failiga sobivaid ridu loendis: {matched} / {total}",
-    "failed": "Valikut ei saanud lugeda. Vali teine fail või kaust."
+    "failed": "Valikut ei saanud lugeda. Vali teine fail või kaust.",
+    "archiveLimit": "ZIP-arhiivi piirang enne ja pärast lahtipakkimist on {size} MB ja {entries} kirjet. Paki arhiiv lahti ja vali kaust.",
+    "indexLimit": "Vali kuni {size} MB suurune loend, milles on kuni 10 000 andmerida.",
+    "unmatched": "Ühese vasteta read",
+    "repeated": "Korduvad viited samale failile",
+    "unlisted": "Loendist puuduvad failid"
   }
 }

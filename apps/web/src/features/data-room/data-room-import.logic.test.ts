@@ -58,15 +58,28 @@ describe("data room import", () => {
         ["4", "Missing.pdf"],
         ["5", "Room/Sales/Terms.pdf"],
         ["6", "Café.pdf", "Other/Café.pdf"],
+        ["7", "Room/HR/Terms.pdf"],
+        ["8", "Room/HR/Terms.pdf"],
       ]),
     ).toEqual({
       matched: 3,
-      total: 6,
+      total: 8,
+      repeated: ["7 · Room/HR/Terms.pdf", "8 · Room/HR/Terms.pdf"],
+      unlisted: [],
       unchecked: [
         "2 · Terms.pdf",
         "4 · Missing.pdf",
         "6 · Café.pdf · Other/Café.pdf",
       ],
+    });
+    expect(
+      checkRoomIndex(tree, [["File"], ["HR/Terms.pdf"], ["Terms.pdf"]]),
+    ).toEqual({
+      matched: 1,
+      total: 2,
+      unchecked: ["Terms.pdf"],
+      repeated: [],
+      unlisted: ["Room/Sales/Terms.pdf", "Room/Sales/Café.pdf"],
     });
     expect(tree.files).toHaveLength(3);
   });

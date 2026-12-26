@@ -1,0 +1,19 @@
+{
+  "linked": {
+    "contact": "Kontakt",
+    "destination": "Některý spis chybí, je neaktivní nebo patří jiné organizaci.",
+    "document": "Dokument",
+    "example": "Stáhnout příklad",
+    "instructions": "Vyberte přehled spisů a soubor JSON se záznamy. Přidejte uvedené dokumenty. Kontakty se vytvoří jako nové záznamy a faktury jako koncepty.",
+    "interrupted": "Import se zastavil u tohoto záznamu. Před pokračováním zkontrolujte jeho stav.",
+    "invalid": "Zkontrolujte formát JSON, jedinečnost identifikátorů a názvy dokumentů.",
+    "invoice": "Koncept faktury",
+    "manifest": "Propojené záznamy",
+    "mismatch": "Soubor s průběhem importu neodpovídá zadaným údajům nebo tomuto účtu.",
+    "receipt": "Soubor s průběhem importu (volitelné)",
+    "report": "Přehled spisů",
+    "task": "Úkol",
+    "time": "Časový záznam",
+    "title": "Importovat propojené záznamy"
+  }
+}

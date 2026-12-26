@@ -1,0 +1,19 @@
+{
+  "linked": {
+    "contact": "Contatto",
+    "destination": "Una pratica è mancante, inattiva o appartiene a un’altra organizzazione.",
+    "document": "Documento",
+    "example": "Scarica esempio",
+    "instructions": "Scegli il report delle pratiche e un file JSON con i record. Aggiungi i documenti indicati. I contatti verranno creati come nuovi record e le fatture come bozze.",
+    "interrupted": "L’importazione si è interrotta a questo record. Verifica il suo stato prima di riprendere.",
+    "invalid": "Verifica il formato JSON, l’univocità degli ID e i nomi dei documenti.",
+    "invoice": "Bozza di fattura",
+    "manifest": "Record collegati",
+    "mismatch": "Il file di avanzamento non corrisponde a questi dati o a questo account.",
+    "receipt": "File di avanzamento (facoltativo)",
+    "report": "Report delle pratiche",
+    "task": "Attività",
+    "time": "Registrazione del tempo",
+    "title": "Importa record collegati"
+  }
+}

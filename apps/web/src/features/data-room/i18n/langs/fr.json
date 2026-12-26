@@ -4,6 +4,11 @@
     "description": "Choisissez une archive ZIP ou un dossier. L’arborescence sera conservée. Avant l’envoi, vous pouvez comparer les chemins des fichiers à un index.",
     "index": "Vérifier l’index (CSV, XLSX)",
     "matches": "Lignes de l’index correspondant à un seul fichier : {matched} sur {total}",
-    "failed": "Impossible de lire la sélection. Choisissez un autre fichier ou dossier."
+    "failed": "Impossible de lire la sélection. Choisissez un autre fichier ou dossier.",
+    "archiveLimit": "Limites de l’archive ZIP avant et après extraction : {size} Mo et {entries} entrées. Décompressez l’archive et choisissez le dossier.",
+    "indexLimit": "Choisissez un index de {size} Mo et de 10 000 lignes de données au maximum.",
+    "unmatched": "Lignes sans correspondance unique",
+    "repeated": "Références répétées au même fichier",
+    "unlisted": "Fichiers absents de l’index"
   }
 }

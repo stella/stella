@@ -4,6 +4,10 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { ZIP_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
+import {
+  UPLOAD_DOCUMENT_MAX_BYTES,
+  UPLOAD_FILE_MIN_BYTES,
+} from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -22,6 +26,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import type { DroppedFileTree } from "@/hooks/external-file-drop.logic";
+import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-file-entities";
 
@@ -110,119 +115,112 @@ const ImportPanel = ({
     null,
   );
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
 
-  const read = async (load: () => Promise<void>) => {
-    setFailed(false);
-    setLoading(true);
-    const result = await Result.tryPromise(load);
-    setLoading(false);
-    if (result.isErr()) {
-      setFailed(true);
-    }
-  };
+  const fileLimit = t("workspaces.files.fileTooLarge", {
+    limit: UPLOAD_DOCUMENT_MAX_BYTES / (1024 * 1024),
+  });
 
   const preview = (entries: RoomEntry[]) => {
     const next = roomTree(entries);
+    const invalid = next?.files.find(
+      ({ file }) =>
+        file.size < UPLOAD_FILE_MIN_BYTES ||
+        file.size > UPLOAD_DOCUMENT_MAX_BYTES,
+    );
+    if (invalid) {
+      const problem =
+        invalid.file.size < UPLOAD_FILE_MIN_BYTES
+          ? t("workspaces.files.emptyFile")
+          : fileLimit;
+      setFailure(`${invalid.file.name} · ${problem}`);
+      setTree(null);
+      return;
+    }
     setTree(next);
-    setFailed(!next);
+    setFailure(next ? null : room("dataRoomImport.failed"));
   };
 
-  const comparison = tree && index && checkRoomIndex(tree, index.rows);
-  const ready = tree && !loading && !failed && !blocked;
+  const readArchive = async (file: File) => {
+    setTree(null);
+    const { readRoomZip, roomZipFailure, MAX_ROOM_BYTES, MAX_ROOM_ENTRIES } =
+      await import("@/lib/read-room-zip");
+    const zip = await Result.tryPromise(async () => await readRoomZip(file));
+    if (zip.isOk()) {
+      preview(zip.value);
+      return;
+    }
+    const issue = roomZipFailure(zip.error.cause);
+    if (issue === "archiveLimit") {
+      setFailure(
+        room("dataRoomImport.archiveLimit", {
+          size: MAX_ROOM_BYTES / (1024 * 1024),
+          entries: MAX_ROOM_ENTRIES,
+        }),
+      );
+    } else if (issue === "fileLimit") {
+      setFailure(`${file.name} · ${fileLimit}`);
+    } else {
+      setFailure(`${file.name} · ${room("dataRoomImport.failed")}`);
+    }
+  };
+
+  const readIndex = async (file: File) => {
+    setIndex(null);
+    const {
+      readImportTable,
+      exceedsImportTableLimits,
+      MAX_IMPORT_TABLE_BYTES,
+    } = await import("@/lib/read-import-table");
+    const table = await Result.tryPromise(
+      async () => await readImportTable(file),
+    );
+    if (table.isOk()) {
+      setIndex({ name: file.name, rows: table.value });
+    } else if (exceedsImportTableLimits(table.error.cause)) {
+      setFailure(
+        room("dataRoomImport.indexLimit", {
+          size: MAX_IMPORT_TABLE_BYTES / (1024 * 1024),
+        }),
+      );
+    } else {
+      setFailure(`${file.name} · ${room("dataRoomImport.failed")}`);
+    }
+  };
+
+  const select = async (file: File, kind: "archive" | "index") => {
+    setFailure(null);
+    setLoading(true);
+    const result = await Result.tryPromise(async () => {
+      if (kind === "archive") {
+        await readArchive(file);
+      } else {
+        await readIndex(file);
+      }
+    });
+    setLoading(false);
+    if (result.isErr()) {
+      setFailure(`${file.name} · ${room("dataRoomImport.failed")}`);
+    }
+  };
+
+  const ready = tree && !loading && !failure && !blocked;
 
   return (
     <>
       <DialogPanel className="flex flex-col gap-3">
-        <div className="flex flex-wrap gap-2">
-          <Button
-            disabled={loading}
-            disabledReason={t("common.loading")}
-            onClick={() =>
-              openFilePicker({
-                accept: ".zip",
-                onPick: (files) => {
-                  const file = files[0];
-                  setTree(null);
-                  detached(
-                    read(async () => {
-                      const { readRoomZip } =
-                        await import("@/lib/read-room-zip");
-                      preview(await readRoomZip(file));
-                    }),
-                    "data-room.read-zip",
-                  );
-                },
-              })
-            }
-            variant="outline"
-          >
-            <bdi>{ZIP_FILE_FORMAT.label}</bdi>
-          </Button>
-          <Button
-            disabled={loading}
-            disabledReason={t("common.loading")}
-            onClick={() => {
-              // openFilePicker only handles individual files.
-              const input = document.createElement("input");
-              input.type = "file";
-              input.webkitdirectory = true;
-              input.hidden = true;
-              input.addEventListener("cancel", () => input.remove(), {
-                once: true,
-              });
-              input.addEventListener(
-                "change",
-                () => {
-                  input.remove();
-                  preview(
-                    Array.from(input.files ?? [], (file) => ({
-                      file,
-                      path: file.webkitRelativePath,
-                    })),
-                  );
-                },
-                { once: true },
-              );
-              document.body.append(input);
-              input.click();
-            }}
-            variant="outline"
-          >
-            <EntityKindIcon kind="folder" folderState="expanded" />
-            {t("common.folder")}
-          </Button>
-          <Button
-            disabled={loading}
-            disabledReason={t("common.loading")}
-            onClick={() =>
-              openFilePicker({
-                accept: ".csv,.tsv,.xlsx",
-                onPick: (files) => {
-                  const file = files[0];
-                  setIndex(null);
-                  detached(
-                    read(async () => {
-                      const { readImportTable } =
-                        await import("@/lib/read-import-table");
-                      const rows = await readImportTable(file);
-                      setIndex({ name: file.name, rows });
-                    }),
-                    "data-room.read-index",
-                  );
-                },
-              })
-            }
-            variant="ghost"
-          >
-            {room("dataRoomImport.index")}
-          </Button>
-        </div>
+        <SourceButtons
+          loading={loading}
+          onFolder={preview}
+          onPick={(file, kind) =>
+            detached(select(file, kind), "data-room.select")
+          }
+        />
         {loading && <p role="status">{t("common.loading")}</p>}
-        {failed && (
+        {failure && (
           <div className="flex items-center gap-2" role="alert">
-            {room("dataRoomImport.failed")}
-            <Button onClick={() => setFailed(false)} size="xs" variant="ghost">
+            {failure}
+            <Button onClick={() => setFailure(null)} size="xs" variant="ghost">
               {t("common.close")}
             </Button>
           </div>
@@ -234,7 +232,7 @@ const ImportPanel = ({
             </TruncatedText>
             <Button
               onClick={() => {
-                setFailed(false);
+                setFailure(null);
                 setIndex(null);
               }}
               size="xs"
@@ -244,45 +242,8 @@ const ImportPanel = ({
             </Button>
           </div>
         )}
-        {comparison && (
-          <div role="status">
-            {room("dataRoomImport.matches", {
-              matched: comparison.matched,
-              total: comparison.total,
-            })}
-            {comparison.unchecked.length > 0 && (
-              <ScrollArea axis="vertical" className="max-h-28">
-                <ul className="text-muted-foreground text-sm">
-                  {[...new Set(comparison.unchecked)]
-                    .slice(0, 50)
-                    .map((row) => (
-                      <li dir="auto" key={row}>
-                        {row}
-                      </li>
-                    ))}
-                </ul>
-              </ScrollArea>
-            )}
-          </div>
-        )}
-        {tree && (
-          <div>
-            {t("workspaces.filesystem.fileCount", { count: tree.files.length })}
-            <ScrollArea axis="vertical" className="max-h-48">
-              <ul className="text-muted-foreground text-sm">
-                {tree.files.slice(0, 100).map(({ pathSegments }) => (
-                  <li
-                    className="wrap-anywhere"
-                    dir="auto"
-                    key={pathSegments.join("/")}
-                  >
-                    {pathSegments.join("/")}
-                  </li>
-                ))}
-              </ul>
-            </ScrollArea>
-          </div>
-        )}
+        {tree && index && <IndexStatus tree={tree} rows={index.rows} />}
+        {tree && <FilePreview tree={tree} />}
       </DialogPanel>
       <DialogFooter>
         <Button onClick={onCancel} variant="ghost">
@@ -301,5 +262,155 @@ const ImportPanel = ({
         </Button>
       </DialogFooter>
     </>
+  );
+};
+
+const SourceButtons = ({
+  loading,
+  onFolder,
+  onPick,
+}: {
+  loading: boolean;
+  onFolder: (entries: RoomEntry[]) => void;
+  onPick: (file: File, kind: "archive" | "index") => void;
+}) => {
+  const t = useTranslations();
+  const room = dataRoomCatalog.useTranslations();
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button
+        disabled={loading}
+        disabledReason={t("common.loading")}
+        onClick={() =>
+          openFilePicker({
+            accept: ".zip",
+            onPick: (files) => onPick(files[0], "archive"),
+          })
+        }
+        variant="outline"
+      >
+        <bdi>{ZIP_FILE_FORMAT.label}</bdi>
+      </Button>
+      <Button
+        disabled={loading}
+        disabledReason={t("common.loading")}
+        onClick={() => {
+          // openFilePicker only handles individual files.
+          const input = document.createElement("input");
+          input.type = "file";
+          input.webkitdirectory = true;
+          input.hidden = true;
+          input.addEventListener("cancel", () => input.remove(), {
+            once: true,
+          });
+          input.addEventListener(
+            "change",
+            () => {
+              input.remove();
+              onFolder(
+                Array.from(input.files ?? [], (file) => ({
+                  file,
+                  path: file.webkitRelativePath,
+                })),
+              );
+            },
+            { once: true },
+          );
+          document.body.append(input);
+          input.click();
+        }}
+        variant="outline"
+      >
+        <EntityKindIcon kind="folder" folderState="expanded" />
+        {t("common.folder")}
+      </Button>
+      <Button
+        disabled={loading}
+        disabledReason={t("common.loading")}
+        onClick={() =>
+          openFilePicker({
+            accept: ".csv,.tsv,.xlsx",
+            onPick: (files) => onPick(files[0], "index"),
+          })
+        }
+        variant="ghost"
+      >
+        {room("dataRoomImport.index")}
+      </Button>
+    </div>
+  );
+};
+
+const IndexStatus = ({
+  tree,
+  rows,
+}: {
+  tree: DroppedFileTree;
+  rows: string[][];
+}) => {
+  const room = dataRoomCatalog.useTranslations();
+  const comparison = checkRoomIndex(tree, rows);
+  return (
+    <div role="status">
+      {room("dataRoomImport.matches", {
+        matched: comparison.matched,
+        total: comparison.total,
+      })}
+      <IssueList
+        rows={comparison.unchecked}
+        label={room("dataRoomImport.unmatched")}
+      />
+      <IssueList
+        rows={comparison.repeated}
+        label={room("dataRoomImport.repeated")}
+      />
+      <IssueList
+        rows={comparison.unlisted}
+        label={room("dataRoomImport.unlisted")}
+      />
+    </div>
+  );
+};
+
+const IssueList = ({ label, rows }: { label: string; rows: string[] }) => {
+  const format = useFormatter();
+  if (!rows.length) {
+    return null;
+  }
+  return (
+    <div className="mt-2 text-sm">
+      {label} ({format.number(rows.length)})
+      <ScrollArea axis="vertical" className="max-h-28">
+        <ul className="text-muted-foreground text-sm">
+          {[...new Set(rows)].slice(0, 50).map((row) => (
+            <li className="wrap-anywhere" dir="auto" key={row}>
+              {row}
+            </li>
+          ))}
+        </ul>
+      </ScrollArea>
+    </div>
+  );
+};
+
+const FilePreview = ({ tree }: { tree: DroppedFileTree }) => {
+  const t = useTranslations();
+  return (
+    <div>
+      {t("workspaces.filesystem.fileCount", { count: tree.files.length })}
+      <ScrollArea axis="vertical" className="max-h-48">
+        <ul className="text-muted-foreground text-sm">
+          {tree.files.slice(0, 100).map(({ pathSegments }) => (
+            <li
+              className="wrap-anywhere"
+              dir="auto"
+              key={pathSegments.join("/")}
+            >
+              {pathSegments.join("/")}
+            </li>
+          ))}
+        </ul>
+      </ScrollArea>
+    </div>
   );
 };

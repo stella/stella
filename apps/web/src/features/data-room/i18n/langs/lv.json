@@ -4,6 +4,11 @@
     "description": "Izvēlieties ZIP arhīvu vai mapi. Mapju struktūra tiks saglabāta. Pirms augšupielādes varat salīdzināt failu ceļus ar sarakstu.",
     "index": "Pārbaudīt sarakstu (CSV, XLSX)",
     "matches": "Saraksta rindas, kas atbilst tieši vienam failam: {matched} no {total}",
-    "failed": "Neizdevās nolasīt atlasīto saturu. Izvēlieties citu failu vai mapi."
+    "failed": "Neizdevās nolasīt atlasīto saturu. Izvēlieties citu failu vai mapi.",
+    "archiveLimit": "ZIP arhīva ierobežojums pirms un pēc atspiešanas ir {size} MB un {entries} ieraksti. Atspiediet arhīvu un izvēlieties mapi.",
+    "indexLimit": "Izvēlieties sarakstu, kura lielums nepārsniedz {size} MB un kurā ir līdz 10 000 datu rindu.",
+    "unmatched": "Rindas bez viennozīmīgas atbilstības",
+    "repeated": "Atkārtotas atsauces uz to pašu failu",
+    "unlisted": "Sarakstā neiekļautie faili"
   }
 }

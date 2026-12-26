@@ -3,8 +3,12 @@ import * as v from "valibot";
 
 import { ClientOperationError } from "@/lib/errors/client";
 
-import { suggestMatterMapping } from "./matter-import.logic";
-import type { MatterMapping } from "./matter-import.logic";
+import {
+  hasColumnConflict,
+  suggestMatterMapping,
+  UNMAPPED,
+} from "./matter-import.logic";
+import type { MatterMapping, MatterResult } from "./matter-import.logic";
 
 /**
  * A reader owns the source format. It can flatten linked records, supply
@@ -15,7 +19,7 @@ export type MatterSource<Input> = (input: Input) => Promise<
   Result<
     {
       headers: string[];
-      records: { id: string; cells: string[] }[];
+      records: { id: string; cells: string[]; row?: number }[];
       mapping?: MatterMapping;
     },
     ClientOperationError
@@ -63,23 +67,28 @@ export const prepareMatterSource = async <Input>(
     rows: records.map((record) => record.cells),
     mapping,
     sourceIds: [...ids],
+    rowNumbers: records.map((record, i) => record.row ?? i + 1),
   });
 };
 
 const spreadsheet: MatterSource<File> = async (file) => {
   const table = await Result.tryPromise(async () => {
-    const { readImportTable } = await import("@/lib/read-import-table");
-    return await readImportTable(file);
+    const { readImportTableWithRows } = await import("@/lib/read-import-table");
+    return await readImportTableWithRows(file);
   });
   if (table.isErr()) {
     return Result.err(invalidRecords());
   }
-  const [headers = [], ...rows] = table.value;
+  const { headers, rows, rowNumbers } = table.value;
   // A spreadsheet has no guaranteed identifier. These keys refer only to
   // this input, never to the same position in a subsequent export.
   return Result.ok({
     headers,
-    records: rows.map((cells, index) => ({ id: String(index + 2), cells })),
+    records: rows.map((cells, index) => ({
+      id: String(rowNumbers[index]),
+      row: rowNumbers[index] ?? index + 2,
+      cells,
+    })),
   });
 };
 
@@ -122,7 +131,7 @@ const jsonRecords: MatterSource<File> = async (file) => {
   }
   const records = [];
   for (const [index, record] of data.entries()) {
-    const id = record.id;
+    const id = record["id"];
     if (
       typeof id === "boolean" ||
       (typeof id === "number" && !Number.isSafeInteger(id))
@@ -130,6 +139,7 @@ const jsonRecords: MatterSource<File> = async (file) => {
       return Result.err(invalidRecords());
     }
     records.push({
+      row: index + 1,
       id:
         id === undefined || id === null
           ? `row:${String(index + 1)}`
@@ -157,4 +167,144 @@ export const readMatterSource = async (file: File) => {
     return Result.err(invalidRecords());
   }
   return prepareMatterSource(reader, file);
+};
+
+const mappingSchema = v.strictObject({
+  name: v.number(),
+  client: v.number(),
+  reference: v.number(),
+});
+const validMapping = (mapping: MatterMapping, columnCount: number) =>
+  mapping.name !== UNMAPPED &&
+  !hasColumnConflict(mapping) &&
+  Object.values(mapping).every(
+    (i) => Number.isInteger(i) && i >= UNMAPPED && i < columnCount,
+  );
+
+export const readMappingFile = async (file: File) => {
+  if (file.size > 16 * 1024 * 1024) {
+    return Result.err(invalidRecords());
+  }
+  return await Result.tryPromise(async (): Promise<unknown> =>
+    JSON.parse(await file.text()),
+  );
+};
+
+export const loadProfile = (input: unknown, headers: string[]) => {
+  const profile = v.safeParse(
+    v.strictObject({
+      version: v.literal(1),
+      headers: v.array(v.string()),
+      mapping: mappingSchema,
+    }),
+    input,
+  );
+  if (
+    !profile.success ||
+    !validMapping(profile.output.mapping, profile.output.headers.length)
+  ) {
+    return null;
+  }
+  const { headers: saved, mapping } = profile.output;
+  if (
+    saved.length === headers.length &&
+    saved.every((value, i) => value === headers[i])
+  ) {
+    return mapping;
+  }
+  const remap = (index: number) => {
+    if (index === UNMAPPED) {
+      return UNMAPPED;
+    }
+    const field = saved[index];
+    if (
+      !field ||
+      saved.indexOf(field) !== saved.lastIndexOf(field) ||
+      !headers.includes(field) ||
+      headers.indexOf(field) !== headers.lastIndexOf(field)
+    ) {
+      return null;
+    }
+    return headers.indexOf(field);
+  };
+  const name = remap(mapping.name);
+  const reference = remap(mapping.reference);
+  const client = remap(mapping.client);
+  if (name === null || reference === null || client === null) {
+    return null;
+  }
+  return { name, reference, client };
+};
+
+type ReportContext = {
+  organizationId: string;
+  inputFingerprint: string;
+  mapping: MatterMapping;
+};
+
+export const matterReport = (results: MatterResult[], context: ReportContext) =>
+  results.map((record) => ({
+    ...context,
+    sourceId: record.sourceId,
+    row: record.row,
+    status: record.status,
+    workspaceId: record.status === "created" ? record.workspaceId : null,
+  }));
+
+const reportSchema = v.array(
+  v.object({
+    organizationId: v.string(),
+    sourceId: v.string(),
+    row: v.number(),
+    inputFingerprint: v.string(),
+    status: v.string(),
+    workspaceId: v.nullable(v.string()),
+    mapping: mappingSchema,
+  }),
+);
+
+type RestoreOptions = Omit<ReportContext, "mapping"> & {
+  sourceIds: string[];
+  headers: string[];
+  input: unknown;
+  workspaceIds: Set<string>;
+};
+export const restoreMatterReport = ({
+  input,
+  sourceIds,
+  organizationId,
+  inputFingerprint,
+  headers,
+  workspaceIds,
+}: RestoreOptions) => {
+  const checked = v.safeParse(reportSchema, input);
+  if (!checked.success) {
+    return null;
+  }
+  const mapping = checked.output.at(0)?.mapping;
+  if (!mapping || !validMapping(mapping, headers.length)) {
+    return null;
+  }
+  const allowed = new Set(sourceIds);
+  const imported = new Map<string, string>();
+  for (const record of checked.output) {
+    if (
+      record.organizationId !== organizationId ||
+      record.inputFingerprint !== inputFingerprint ||
+      !allowed.delete(record.sourceId) ||
+      record.mapping.name !== mapping.name ||
+      record.mapping.client !== mapping.client ||
+      record.mapping.reference !== mapping.reference ||
+      record.status === "unconfirmed"
+    ) {
+      return null;
+    }
+    if (record.status === "created") {
+      if (!record.workspaceId || !workspaceIds.has(record.workspaceId)) {
+        return null;
+      }
+      imported.set(record.sourceId, record.workspaceId);
+    }
+  }
+  return { mapping, imported };
 };

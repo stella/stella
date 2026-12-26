@@ -4,6 +4,11 @@
     "description": "Pasirinkite ZIP archyvą arba aplanką. Aplankų struktūra išliks. Prieš įkeldami galite palyginti failų kelius su sąrašu.",
     "index": "Tikrinti sąrašą (CSV, XLSX)",
     "matches": "Sąrašo eilutės, atitinkančios tik vieną failą: {matched} iš {total}",
-    "failed": "Nepavyko perskaityti pasirinktų duomenų. Pasirinkite kitą failą arba aplanką."
+    "failed": "Nepavyko perskaityti pasirinktų duomenų. Pasirinkite kitą failą arba aplanką.",
+    "archiveLimit": "ZIP archyvo dydis prieš išskleidžiant ir išskleidus negali viršyti {size} MB, o įrašų skaičius – {entries}. Išskleiskite archyvą ir pasirinkite aplanką.",
+    "indexLimit": "Pasirinkite iki {size} MB dydžio sąrašą, kuriame yra ne daugiau kaip 10 000 duomenų eilučių.",
+    "unmatched": "Eilutės be vienareikšmio atitikmens",
+    "repeated": "Pasikartojančios nuorodos į tą patį failą",
+    "unlisted": "Sąraše nepaminėti failai"
   }
 }

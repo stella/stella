@@ -131,17 +131,24 @@ type RowIssue =
   | "longReference"
   | "unknownClient"
   | "ambiguousClient"
+  | "capacity"
   | "duplicate";
 type ReadyMatter = MatterRow & { status: "ready"; clientId?: string };
-export type MatterPreview = ReadyMatter | (MatterRow & { status: RowIssue });
+type ImportedMatter = MatterRow & { status: "created"; workspaceId: string };
+export type MatterPreview =
+  ReadyMatter | ImportedMatter | (MatterRow & { status: RowIssue });
 export type MatterResult = MatterRow &
   (
-    { status: RowIssue | "failed" } | { status: "created"; workspaceId: string }
+    | { status: RowIssue | "failed" | "unconfirmed" | "pending" }
+    | { status: "created"; workspaceId: string }
   );
 
 type PreviewOptions = {
   rows: string[][];
   sourceIds?: string[];
+  rowNumbers?: number[];
+  imported?: Map<string, string>;
+  capacity?: number;
   mapping: MatterMapping;
   contacts: { id: string; displayName: string }[];
   existing: {
@@ -158,6 +165,9 @@ const matterKey = (name: string, clientId?: string | null) =>
 export const previewMatters = ({
   rows,
   sourceIds,
+  rowNumbers,
+  imported,
+  capacity = Number.POSITIVE_INFINITY,
   mapping,
   contacts,
   existing,
@@ -177,18 +187,33 @@ export const previewMatters = ({
     existing.map((matter) => normalize(matter.reference ?? "")).filter(Boolean),
   );
   const preview: MatterPreview[] = [];
-  for (const [index, cells] of rows.entries()) {
+  let available = capacity;
+  // Reserve explicit references first, even where an unnumbered row with
+  // the same name occurs earlier. The preview stays in source order.
+  const sourceRows = [...rows.entries()];
+  const withReference = ([, cells]: [number, string[]]) =>
+    Boolean(cells[mapping.reference]?.trim());
+  const ordered = [
+    ...sourceRows.filter(withReference),
+    ...sourceRows.filter((row) => !withReference(row)),
+  ];
+  for (const [index, cells] of ordered) {
     if (!cells.some((cell) => cell.trim())) {
       continue;
     }
     const value = (column: number) => cells[column]?.trim() ?? "";
     const record = {
-      row: index + 2,
+      row: rowNumbers?.[index] ?? index + 2,
       sourceId: sourceIds?.[index] ?? String(index + 2),
       name: value(mapping.name),
       reference: value(mapping.reference),
       client: value(mapping.client),
     };
+    const workspaceId = imported?.get(record.sourceId);
+    if (workspaceId) {
+      preview.push({ ...record, status: "created", workspaceId });
+      continue;
+    }
     const name = v.safeParse(nameSchema, record.name);
     if (!name.success || !name.output.trim()) {
       preview.push({ ...record, status: "invalidName" });
@@ -209,17 +234,22 @@ export const previewMatters = ({
     }
     const key = matterKey(record.name, clientId);
     const reference = normalize(record.reference);
-    if (names.has(key) || references.has(reference)) {
+    if (reference ? references.has(reference) : names.has(key)) {
       preview.push({ ...record, status: "duplicate" });
       continue;
     }
+    if (available <= 0) {
+      preview.push({ ...record, status: "capacity" });
+      continue;
+    }
+    available -= 1;
     names.add(key);
     if (reference) {
       references.add(reference);
     }
     preview.push({ ...record, status: "ready", ...(clientId && { clientId }) });
   }
-  return preview;
+  return preview.toSorted((a, b) => a.row - b.row);
 };
 
 type ImportOptions = {
@@ -231,43 +261,58 @@ type ImportOptions = {
     reference?: string;
   }) => Promise<{ id: string }>;
   onProgress: (completed: number) => void;
+  classifyFailure?: (error: unknown) => "failed" | "stop" | "unconfirmed";
 };
 
 export const runMatterImport = async ({
   preview,
   create,
   onProgress,
+  classifyFailure,
   signal,
 }: ImportOptions) => {
-  const results: MatterResult[] = [];
+  const results: MatterResult[] = preview.map((row) =>
+    row.status === "ready" ? { ...row, status: "pending" } : row,
+  );
+  const queued = preview.flatMap((row, index) =>
+    row.status === "ready" ? [{ matter: row, index }] : [],
+  );
+  // An automatic reference can consume one explicitly supplied by a later row.
+  const ordered = [
+    ...queued.filter(({ matter }) => matter.reference),
+    ...queued.filter(({ matter }) => !matter.reference),
+  ];
   let completed = 0;
-  for (const matter of preview) {
+  for (const { matter, index } of ordered) {
     if (signal?.aborted) {
       break;
     }
-    if (matter.status !== "ready") {
-      results.push(matter);
-      continue;
-    }
-    const result = await Result.tryPromise(
-      async () =>
+    const result = await Result.tryPromise({
+      try: async () =>
         await create({
           name: matter.name,
           ...(matter.clientId && { clientId: matter.clientId }),
           ...(matter.reference && { reference: matter.reference }),
         }),
-    );
+      catch: (reason) => classifyFailure?.(reason) ?? "unconfirmed",
+    });
     if (Result.isError(result)) {
-      results.push({ ...matter, status: "failed" });
+      results[index] = {
+        ...matter,
+        status: result.error === "stop" ? "failed" : result.error,
+      };
     } else {
-      results.push({
+      results[index] = {
         ...matter,
         status: "created",
         workspaceId: result.value.id,
-      });
+      };
     }
     completed += 1;
     onProgress(completed);
+    if (Result.isError(result) && result.error !== "failed") {
+      break;
+    }
   }
   return results;
 };

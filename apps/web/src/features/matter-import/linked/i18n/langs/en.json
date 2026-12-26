@@ -1,0 +1,19 @@
+{
+  "linked": {
+    "contact": "Contact",
+    "destination": "A matter is missing, inactive or belongs to another organization.",
+    "document": "Document",
+    "example": "Download example",
+    "instructions": "Choose the matter report and a JSON file of records. Add the referenced documents. Contacts are created as new records and invoices as drafts.",
+    "interrupted": "Stopped at this record. Check its status before resuming.",
+    "invalid": "Check the JSON, unique IDs and document names.",
+    "invoice": "Draft invoice",
+    "manifest": "Linked records",
+    "mismatch": "The progress file does not match these inputs or this account.",
+    "receipt": "Progress file (optional)",
+    "report": "Matter report",
+    "task": "Task",
+    "time": "Time entry",
+    "title": "Import linked records"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "linked": {
+    "contact": "Contato",
+    "destination": "Um caso está ausente, está inativo ou pertence a outra organização.",
+    "document": "Documento",
+    "example": "Baixar exemplo",
+    "instructions": "Escolha o relatório de casos e um arquivo JSON com os registros. Adicione os documentos mencionados. Os contatos serão criados como novos registros e as faturas como rascunhos.",
+    "interrupted": "A importação parou neste registro. Confira o status dele antes de retomar.",
+    "invalid": "Confira o formato JSON, verifique se os IDs são únicos e revise os nomes dos documentos.",
+    "invoice": "Rascunho de fatura",
+    "manifest": "Registros vinculados",
+    "mismatch": "O arquivo de progresso não corresponde a esses dados ou a esta conta.",
+    "receipt": "Arquivo de progresso (opcional)",
+    "report": "Relatório de casos",
+    "task": "Tarefa",
+    "time": "Registro de tempo",
+    "title": "Importar registros vinculados"
+  }
+}

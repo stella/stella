@@ -4,6 +4,11 @@
     "description": "Vyberte archiv ZIP nebo složku. Struktura složek se zachová. Před nahráním můžete cesty k souborům porovnat se seznamem.",
     "index": "Porovnat se seznamem (CSV, XLSX)",
     "matches": "Řádky seznamu přiřazené právě jednomu souboru: {matched} z {total}",
-    "failed": "Výběr se nepodařilo načíst. Vyberte jiný soubor nebo složku."
+    "failed": "Výběr se nepodařilo načíst. Vyberte jiný soubor nebo složku.",
+    "archiveLimit": "Archiv ZIP může mít před rozbalením i po něm nejvýše {size} MB a obsahovat až {entries} položek. Rozbalte ho a vyberte složku.",
+    "indexLimit": "Vyberte seznam do {size} MB s nejvýše 10 000 řádky dat.",
+    "unmatched": "Řádky bez jednoznačné shody",
+    "repeated": "Opakované odkazy na stejný soubor",
+    "unlisted": "Soubory chybějící v seznamu"
   }
 }

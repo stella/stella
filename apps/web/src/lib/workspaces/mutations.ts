@@ -16,6 +16,8 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import {
   APIError,
+  apiRetryDelayMs,
+  RETRY_AFTER_MS_DETAIL,
   shouldRetryAPIRequest,
   toAPIError,
   unwrapApiResponse,
@@ -40,21 +42,72 @@ type CreateWorkspaceVars = {
   visibility?: MatterVisibility;
 };
 
+const importRetryDelay = (attempt: number, error: unknown) => {
+  const retryAfter = APIError.is(error)
+    ? error.details?.[RETRY_AFTER_MS_DETAIL]
+    : undefined;
+  return typeof retryAfter === "number" && retryAfter > 0
+    ? retryAfter
+    : apiRetryDelayMs(attempt, error);
+};
+
+const importRetry = (attempt: number, error: unknown) => {
+  if (
+    !APIError.is(error) ||
+    attempt >= 3 ||
+    importRetryDelay(attempt, error) > 60_000
+  ) {
+    return false;
+  }
+  return (
+    error.code === IDEMPOTENCY_IN_PROGRESS_CODE ||
+    shouldRetryAPIRequest(attempt, error)
+  );
+};
+
+export const classifyMatterFailure = (error: unknown) => {
+  if (
+    !APIError.is(error) ||
+    error.transportKind !== undefined ||
+    error.status >= 500 ||
+    error.code === IDEMPOTENCY_IN_PROGRESS_CODE
+  ) {
+    return "unconfirmed";
+  }
+  if (error.status === 409 || error.status === 422 || error.status === 404) {
+    return "failed";
+  }
+  return "stop";
+};
+
 export const useCreateWorkspace = ({
   refresh = "automatic",
-}: { refresh?: "automatic" | "manual" } = {}) => {
+  getSignal,
+}: {
+  refresh?: "automatic" | "manual";
+  getSignal?: () => AbortSignal | undefined;
+} = {}) => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
   return useIdempotentMutation({
+    ...(refresh === "manual" && {
+      // The mutation captures one submission before the first attempt. Its
+      // retries must replay that key, including after a lost response.
+      retry: (attempt: number, error: unknown) =>
+        !getSignal?.()?.aborted && importRetry(attempt, error),
+      retryDelay: importRetryDelay,
+      networkMode: "always" as const,
+    }),
     mutationFn: resourceMutation({
       mutation: "createWorkspace",
       queryClient,
-      scope: { type: "organization" },
+      scope: { type: "organization", refresh },
       mutationFn: async (
         vars: CreateWorkspaceVars,
         request: IdempotentRequest,
       ) => {
+        getSignal?.()?.throwIfAborted();
         // The server mints the id; a retry under the same Idempotency-Key
         // replays the first answer instead of opening a second matter.
         const created = unwrapApiResponse(
@@ -94,7 +147,9 @@ export const useCreateWorkspace = ({
         fingerprintKey: "useCreateWorkspace:failure",
         scope: { type: "handler", handlerId: "useCreateWorkspace:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      if (refresh === "automatic") {
+        notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      }
     },
   });
 };

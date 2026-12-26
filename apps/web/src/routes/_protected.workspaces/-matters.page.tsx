@@ -158,7 +158,7 @@ const MattersContent = ({
   const canOpenCreateMatter =
     canCreateMatter && data.creationCapacity.canCreate;
 
-  const importAction = canOpenCreateMatter ? (
+  const importAction = canCreateMatter ? (
     <matterImportCatalog.Provider fallback={null}>
       <ImportButton onClick={() => setImportOpen(true)} />
     </matterImportCatalog.Provider>

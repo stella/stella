@@ -4,6 +4,11 @@
     "description": "Wybierz archiwum ZIP lub folder. Struktura folderów zostanie zachowana. Przed przesłaniem możesz porównać ścieżki plików ze spisem.",
     "index": "Sprawdź spis (CSV, XLSX)",
     "matches": "Wiersze spisu pasujące do dokładnie jednego pliku: {matched} z {total}",
-    "failed": "Nie udało się odczytać wybranych danych. Wybierz inny plik lub folder."
+    "failed": "Nie udało się odczytać wybranych danych. Wybierz inny plik lub folder.",
+    "archiveLimit": "Limit archiwum ZIP przed rozpakowaniem i po nim to {size} MB i {entries} wpisów. Rozpakuj archiwum i wybierz folder.",
+    "indexLimit": "Wybierz spis o rozmiarze do {size} MB, zawierający maksymalnie 10 000 wierszy danych.",
+    "unmatched": "Wiersze bez jednoznacznego dopasowania",
+    "repeated": "Powtórne odwołania do tego samego pliku",
+    "unlisted": "Pliki, których brakuje w spisie"
   }
 }

@@ -1,0 +1,19 @@
+{
+  "linked": {
+    "contact": "Kontakt",
+    "destination": "Toimik puudub, on mitteaktiivne või kuulub teisele organisatsioonile.",
+    "document": "Dokument",
+    "example": "Laadi näide alla",
+    "instructions": "Vali toimikute aruanne ja kirjetega JSON-fail. Lisa viidatud dokumendid. Kontaktid luuakse uute kirjetena ja arved mustanditena.",
+    "interrupted": "Import peatus selle kirje juures. Enne jätkamist kontrolli kirje olekut.",
+    "invalid": "Kontrolli JSON-vormingut, ID-de kordumatust ja dokumentide nimesid.",
+    "invoice": "Arve mustand",
+    "manifest": "Seotud kirjed",
+    "mismatch": "Edenemisfail ei vasta nendele sisendandmetele või sellele kontole.",
+    "receipt": "Edenemisfail (valikuline)",
+    "report": "Toimikute aruanne",
+    "task": "Ülesanne",
+    "time": "Ajakirje",
+    "title": "Impordi seotud kirjed"
+  }
+}

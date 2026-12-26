@@ -101,11 +101,12 @@ describe("matter import", () => {
           ? await Promise.reject(new TypeError("Refused creation"))
           : { id: "new-id" };
       },
+      classifyFailure: () => "failed",
       onProgress: (n) => progress.push(n),
     });
     expect(writes).toEqual([
-      { name: "First" },
       { name: "Second", reference: "007", clientId: "client-a" },
+      { name: "First" },
     ]);
     expect(progress).toEqual([1, 2]);
     expect(results.map((row) => row.status)).toEqual([
@@ -131,6 +132,55 @@ describe("matter import", () => {
       },
       onProgress: (n) => expect(n).toBe(1),
     });
-    expect(results.map((row) => row.name)).toEqual(["One"]);
+    expect(results.map((row) => row.status)).toEqual(["created", "pending"]);
   });
+});
+
+test("references distinguish same-name matters after a server rename, and the capacity bound applies once", () => {
+  const rows = [
+    ["Appeal", "A", "Éva"],
+    ["Appeal", "B", "Éva"],
+    ["Other", "a"],
+    ["Third"],
+  ];
+  const preview = previewMatters({ ...base, rows, capacity: 2 });
+  expect(preview.map((record) => record.status)).toEqual([
+    "ready",
+    "ready",
+    "duplicate",
+    "capacity",
+  ]);
+  const existing = [
+    ...base.existing,
+    { name: "Appeal (2)", reference: "A", clientId: "client-a" },
+  ];
+  expect(
+    previewMatters({ ...base, existing, rows }).map((record) => record.status),
+  ).toEqual(["duplicate", "ready", "duplicate", "ready"]);
+});
+
+test("unconfirmed and terminal failures stop before issuing further writes and retain every source key", async () => {
+  const verify = async (issue: "stop" | "unconfirmed") => {
+    const results = await runMatterImport({
+      preview: previewMatters({ ...base, rows: [["One"], ["Two"]] }),
+      create: async () =>
+        await Promise.reject(new TypeError("Connection closed")),
+      classifyFailure: () => issue,
+      onProgress: (n) => expect(n).toBe(1),
+    });
+    expect(results.map((record) => record.status)).toEqual([
+      issue === "stop" ? "failed" : "unconfirmed",
+      "pending",
+    ]);
+  };
+  await verify("stop");
+  await verify("unconfirmed");
+});
+
+test("a later explicit reference takes precedence over an unnumbered row with the same title", () => {
+  expect(
+    previewMatters({ ...base, rows: [["One"], ["One", "9"]] }).map(
+      (record) => record.status,
+    ),
+  ).toEqual(["duplicate", "ready"]);
 });

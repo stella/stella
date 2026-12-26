@@ -4,6 +4,11 @@
     "description": "Escolha um arquivo ZIP ou uma pasta. A estrutura de pastas será mantida. Antes do envio, você pode comparar os caminhos dos arquivos com um índice.",
     "index": "Verificar índice (CSV, XLSX)",
     "matches": "Linhas do índice que correspondem a um único arquivo: {matched} de {total}",
-    "failed": "Não foi possível ler a seleção. Escolha outro arquivo ou pasta."
+    "failed": "Não foi possível ler a seleção. Escolha outro arquivo ou pasta.",
+    "archiveLimit": "Limites do ZIP antes e depois da extração: {size} MB e {entries} entradas. Descompacte o arquivo e selecione a pasta.",
+    "indexLimit": "Escolha um índice de até {size} MB com no máximo 10.000 linhas de dados.",
+    "unmatched": "Linhas sem correspondência única",
+    "repeated": "Referências repetidas ao mesmo arquivo",
+    "unlisted": "Arquivos ausentes do índice"
   }
 }

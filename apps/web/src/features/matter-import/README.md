@@ -5,7 +5,7 @@ optional reference and optional client. Review the rows and confirm the count
 before creating anything. A client must match one existing contact by name.
 Missing or ambiguous matches are skipped. Leaving the client column unmapped
 creates matters without clients. The preview checks visible active and archived
-matters and earlier valid rows for a matching reference or name and client.
+matters and earlier valid rows for a matching reference or a matching name and client when no reference is supplied. Distinct references can share a name.
 
 ## Input
 
@@ -30,8 +30,8 @@ Each supplied id must be unique within the input.
 ```
 
 The downloadable JSON report records each source ID, row, outcome and,
-on success, the created workspace ID. Spreadsheet rows use the logical record
-number including the header. JSON objects without an ID get a positional key.
+on success, the created workspace ID. XLSX rows use worksheet row numbers. Delimited files use
+the starting line of each record. JSON objects without an ID get a positional key.
 These keys are local to the input. Save the report before closing the dialog
 if later imports need to link related records. The server creates each matter
 independently. A failed row leaves earlier successes in place.
@@ -45,3 +45,34 @@ Register file extensions in the readers map. Other input types can call
 prepareMatterSource directly. Keep lookups, validation, duplicate checks and
 writes in the shared previewMatters and runMatterImport steps. The contract
 test in matter-source.test.ts runs three different inputs through these steps.
+
+## Saving mappings and continuing a run
+
+Download the column profile after mapping a table. Load it after selecting the
+next export with the same headings. To resume an interrupted batch, load its
+result report with the unchanged input in the same organization. If a reply
+was lost and remains unconfirmed, check the destination before trying again.
+
+## Linked records
+
+Download the matter result report. Open **Import matters**, choose **Import
+linked records**, and select that report and a second JSON file. Use the
+provided example as a starting point. Each record needs a unique string
+`id` within its kind and destination. Set `matterId` to the report's
+`sourceId`. Only newly created or restored active matters in this
+organization are resolved. Review each destination before confirming.
+
+- A contact creates a new contact and links it in the other role.
+- A task can include an ISO due date, priority and status.
+- A time entry records the importing user's work in minutes with its date,
+  time zone, narrative and billing flag.
+- A document names a separately selected file. Use unique file names.
+- A draft invoice takes either existing approved time entry IDs or one manual
+  line. Amounts are in minor currency units and tax rates in basis points.
+  Importing creates drafts only and does not issue or send invoices.
+
+Download the progress file after stopping. To continue, supply it with the
+same matter report, records and document bytes using the same account. The
+importer skips completed records. A contact, upload or draft can complete a
+first step before a later step fails. Check these before retrying, particularly
+after the server's one-day replay window. Keep reports private.
