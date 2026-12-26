@@ -938,7 +938,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Ši sąskaita visiškai kredituota; mokėti nieko nereikia.",
+    "credited": "Ši sąskaita visiškai kredituota",
+    "creditedDescription": "Mokėti nieko nereikia.",
     "downloadEInvoice": {
       "isdoc": "Atsisiųsti ISDOC",
       "peppol_sk": "Atsisiųsti e. sąskaitą (Peppol)",
@@ -959,8 +960,9 @@
         "title": "Ši nuoroda nebepasiekiama"
       }
     },
-    "overpaid": "Sumokėjote {amount} daugiau nei reikėjo; siuntėjas jums skolingas šią sumą.",
-    "paid": "Ši sąskaita apmokėta.",
+    "overpaid": "Sumokėjote {amount} daugiau nei reikėjo",
+    "overpaidDescription": "Siuntėjas jums skolingas šią sumą.",
+    "paid": "Ši sąskaita apmokėta",
     "paymentQr": "Mokėjimo QR kodas",
     "validUntil": "Ši nuoroda galioja iki {date}."
   }

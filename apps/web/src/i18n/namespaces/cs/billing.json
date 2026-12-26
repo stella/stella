@@ -938,7 +938,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Tato faktura je plně dobropisována; nic není k úhradě.",
+    "credited": "Tato faktura je plně dobropisována",
+    "creditedDescription": "Nic není k úhradě.",
     "downloadEInvoice": {
       "isdoc": "Stáhnout ISDOC",
       "peppol_sk": "Stáhnout e-fakturu (Peppol)",
@@ -959,8 +960,9 @@
         "title": "Tento odkaz už není dostupný"
       }
     },
-    "overpaid": "Zaplatili jste o {amount} více, než bylo splatné; odesílatel vám tuto částku dluží.",
-    "paid": "Tato faktura je uhrazená.",
+    "overpaid": "Zaplatili jste o {amount} více, než bylo splatné",
+    "overpaidDescription": "Odesílatel vám tuto částku dluží.",
+    "paid": "Tato faktura je uhrazená",
     "paymentQr": "QR kód pro platbu",
     "validUntil": "Odkaz je platný do {date}."
   }
