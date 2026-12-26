@@ -6,7 +6,10 @@ import { entities, workspaceMembers, workspaces } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import type { TaskAssigneeRole } from "@/api/lib/entity-constants";
-import { writeTaskAssignments } from "@/api/lib/tasks/assignment-membership";
+import {
+  lockAssignablePeople,
+  writeTaskAssignments,
+} from "@/api/lib/tasks/assignment-membership";
 import {
   oweTaskAssigned,
   taskAssignedNotifications,
@@ -89,7 +92,11 @@ if (!databaseUrl || !runPostgresTests) {
             const tx = testTransaction(raw);
             const written = await writeTaskAssignments({
               tx,
-              workspaceId,
+              assignable: await lockAssignablePeople({
+                tx,
+                workspaceId,
+                userIds: [colleagueId],
+              }),
               assignments: [{ entityId: taskId, userId: colleagueId, role }],
             });
             const owed = await oweTaskAssigned(tx, {

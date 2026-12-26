@@ -66,13 +66,15 @@ if (!databaseUrl || !runPostgresTests) {
         })),
       );
       const assignable = async () =>
-        await db.transaction(
-          async (tx) =>
-            await lockAssignablePeople({
-              tx: testTransaction(tx),
-              workspaceId,
-              userIds: everyone,
-            }),
+        new Set(
+          await db.transaction(
+            async (tx) =>
+              await lockAssignablePeople({
+                tx: testTransaction(tx),
+                workspaceId,
+                userIds: everyone,
+              }),
+          ),
         );
       const setVisibility = async (
         visibility: "assigned_only" | "admins_and_assigned" | "all_members",
@@ -140,7 +142,11 @@ if (!databaseUrl || !runPostgresTests) {
           const tx = testTransaction(raw);
           const written = await writeTaskAssignments({
             tx,
-            workspaceId,
+            assignable: await lockAssignablePeople({
+              tx,
+              workspaceId,
+              userIds: [people.colleague],
+            }),
             assignments: [
               {
                 entityId: taskId,

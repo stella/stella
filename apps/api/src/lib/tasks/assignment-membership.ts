@@ -3,7 +3,7 @@ import type { SQL } from "drizzle-orm";
 
 import { member, user } from "@/api/db/auth-schema";
 import { abortTransaction } from "@/api/db/safe-db";
-import { taskAssignees, workspaceMembers, workspaces } from "@/api/db/schema";
+import { taskAssignees, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { holdOrganizationMembers } from "@/api/lib/db/aggregate-lock";
@@ -19,8 +19,9 @@ export const ASSIGNEE_WITHOUT_ACCESS_MESSAGE =
   "User cannot open this matter. Choose someone who can, or add them to the matter first.";
 
 /**
- * Assignment writes lock workspace KEY SHARE, then organization membership,
- * matter membership and entity.
+ * Assignment writes lock workspace KEY SHARE, then organization membership and
+ * entity. They leave matter memberships alone: every removal of one holds its
+ * workspace UPDATE, so none ends while the write holds the workspace.
  * Removal holds workspace UPDATE, then membership, run, step, obligation and assignment.
  * Workflow writes use workspace KEY SHARE -> run -> step -> obligation ->
  * entity; removal uses the same prefix before cancelling runs and clearing grants.
@@ -29,6 +30,22 @@ export const ASSIGNEE_WITHOUT_ACCESS_MESSAGE =
  * advisory/UPDATE without waiting (retryable 409 on contention), then
  * matter memberships before obligations and assignments.
  */
+class HeldAssignablePeople extends Set<string> {
+  readonly workspaceId: SafeId<"workspace">;
+
+  constructor(workspaceId: SafeId<"workspace">, userIds: readonly string[]) {
+    super(userIds);
+    this.workspaceId = workspaceId;
+  }
+}
+
+/**
+ * Who a task in this matter can go to, checked and held by
+ * `lockAssignablePeople` until the transaction ends. An assignment write asks
+ * for it, so none can skip the check or repeat it.
+ */
+export type AssignablePeople = Readonly<HeldAssignablePeople>;
+
 type LockAssignablePeopleOptions = {
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
@@ -44,7 +61,7 @@ export const lockAssignablePeople = async ({
   tx,
   workspaceId,
   userIds,
-}: LockAssignablePeopleOptions): Promise<ReadonlySet<string>> => {
+}: LockAssignablePeopleOptions): Promise<AssignablePeople> => {
   const workspacesLocked = await tx
     .select({ organizationId: workspaces.organizationId })
     .from(workspaces)
@@ -52,11 +69,11 @@ export const lockAssignablePeople = async ({
     .for("key share");
   const workspace = workspacesLocked.at(0);
   if (!workspace) {
-    return new Set<string>();
+    return new HeldAssignablePeople(workspaceId, []);
   }
   const uniqueIds = [...new Set(userIds)].toSorted();
   if (uniqueIds.length === 0) {
-    return new Set<string>();
+    return new HeldAssignablePeople(workspaceId, []);
   }
   // Removal from the organization locks only the matters it finds the person
   // in. One they reach by role alone is not among them until this write
@@ -67,18 +84,6 @@ export const lockAssignablePeople = async ({
     organizationIds: [workspace.organizationId],
     userIds: uniqueIds,
   });
-  await tx
-    .select({ userId: workspaceMembers.userId })
-    .from(workspaceMembers)
-    .where(
-      and(
-        eq(workspaceMembers.workspaceId, workspaceId),
-        inArray(workspaceMembers.userId, uniqueIds),
-      ),
-    )
-    .orderBy(workspaceMembers.userId)
-    .limit(uniqueIds.length)
-    .for("key share");
   const people = await tx
     .select({ userId: member.userId })
     .from(member)
@@ -93,7 +98,10 @@ export const lockAssignablePeople = async ({
       ),
     )
     .limit(uniqueIds.length);
-  return new Set(people.map((row) => row.userId));
+  return new HeldAssignablePeople(
+    workspaceId,
+    people.map((row) => row.userId),
+  );
 };
 
 type SelectTaskRecipientsOptions = {
@@ -131,7 +139,8 @@ export const selectTaskRecipients = async (
 
 type WriteTaskAssignmentsOptions = {
   tx: Transaction;
-  workspaceId: SafeId<"workspace">;
+  /** From `lockAssignablePeople` in this same transaction. */
+  assignable: AssignablePeople;
   assignments: readonly {
     entityId: SafeId<"entity">;
     userId: string;
@@ -154,18 +163,13 @@ export type WrittenTaskAssignment = {
 
 export const writeTaskAssignments = async ({
   tx,
-  workspaceId,
+  assignable,
   assignments,
 }: WriteTaskAssignmentsOptions): Promise<WrittenTaskAssignment[]> => {
   // audit: skip - createTaskEntityHandler, addAssigneeHandler and moveAssigneeHandler record task events in the same transaction.
   if (assignments.length === 0) {
     return [];
   }
-  const assignable = await lockAssignablePeople({
-    tx,
-    workspaceId,
-    userIds: assignments.map((row) => row.userId),
-  });
   if (assignments.some((row) => !assignable.has(row.userId))) {
     abortTransaction(
       new HandlerError({
@@ -178,7 +182,12 @@ export const writeTaskAssignments = async ({
   // nothing, so callers see only the assignments this write changed.
   return await tx
     .insert(taskAssignees)
-    .values(assignments.map((assignment) => ({ ...assignment, workspaceId })))
+    .values(
+      assignments.map((assignment) => ({
+        ...assignment,
+        workspaceId: assignable.workspaceId,
+      })),
+    )
     .onConflictDoUpdate({
       target: [taskAssignees.entityId, taskAssignees.userId],
       set: { role: sql`excluded.role` },

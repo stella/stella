@@ -303,15 +303,7 @@ describe("moveAssigneeHandler", () => {
     // run inside ONE transaction — the fix for the two-transaction TOCTOU
     // gap between validating and writing.
     expect(getCallCount()).toBe(1);
-    expect(lockedTables).toEqual([
-      workspaces,
-      member,
-      workspaceMembers,
-      entities,
-      workspaces,
-      member,
-      workspaceMembers,
-    ]);
+    expect(lockedTables).toEqual([workspaces, member, entities]);
     expect(deletedWhere).toHaveLength(1);
     expect(insertedValues).toEqual([
       expect.objectContaining({

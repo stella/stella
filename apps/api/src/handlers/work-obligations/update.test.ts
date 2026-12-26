@@ -106,10 +106,5 @@ test("locks the delegated owner's membership before the obligation", async () =>
   );
 
   expect(result).toEqual({ success: true });
-  expect(lockOrder).toEqual([
-    workspaces,
-    member,
-    workspaceMembers,
-    workObligations,
-  ]);
+  expect(lockOrder).toEqual([workspaces, member, workObligations]);
 });

@@ -474,7 +474,7 @@ export type ReassignActiveTaskAssignmentsParams = {
  * `LIMITS.accountDeletionTaskAssignmentsMax` so callers can refuse an
  * over-limit handoff.
  */
-export const selectActiveTaskAssignments = async (
+const selectActiveTaskAssignments = async (
   db: Pick<Transaction, "select">,
   currentUserId: string,
 ) =>

@@ -2657,12 +2657,6 @@
     "reason": "builder-for in apps/api/src/lib/tasks/assignment-membership.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/lib/tasks/assignment-membership.ts",
-    "fingerprint": "b78303d3aaacabed8be16931e9396afee6d004388708574aa0d472c58335eefe",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/tasks/assignment-membership.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/tasks/update-task.ts",
     "fingerprint": "1b65cf7dd7d06fd390b4b445f9dddb7a05335fbb07bbb7b12fba8e0a3373cefb",
     "count": 1,

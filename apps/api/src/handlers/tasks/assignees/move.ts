@@ -65,7 +65,7 @@ export const moveAssigneeHandler = async function* ({
 
   const txResult = yield* Result.await(
     safeDb(async (tx): Promise<MoveAssigneeTxResult> => {
-      const members = await lockAssignablePeople({
+      const assignable = await lockAssignablePeople({
         tx,
         workspaceId,
         userIds: toUserId === null ? [] : [toUserId],
@@ -90,7 +90,7 @@ export const moveAssigneeHandler = async function* ({
         return { ok: false, status: 409, message: "Task is read-only" };
       }
 
-      if (toUserId !== null && !members.has(toUserId)) {
+      if (toUserId !== null && !assignable.has(toUserId)) {
         return {
           ok: false,
           status: 400,
@@ -112,7 +112,7 @@ export const moveAssigneeHandler = async function* ({
           ? []
           : await writeTaskAssignments({
               tx,
-              workspaceId,
+              assignable,
               assignments: [
                 {
                   entityId: taskId,

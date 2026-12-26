@@ -374,12 +374,12 @@ export const createTaskEntityHandler = async function* ({
       if (!idsToLoad.includes(userId)) {
         idsToLoad.push(userId);
       }
-      const assignableIds = await lockAssignablePeople({
+      const assignable = await lockAssignablePeople({
         tx,
         workspaceId,
         userIds: idsToLoad,
       });
-      if (idsToValidate.some((id) => !assignableIds.has(id))) {
+      if (idsToValidate.some((id) => !assignable.has(id))) {
         return {
           ok: false as const,
           status: 400 as const,
@@ -389,11 +389,11 @@ export const createTaskEntityHandler = async function* ({
       const validAssigneeIds =
         body.assigneeIds === undefined &&
         !features.governedWorkflow &&
-        assignableIds.has(userId)
+        assignable.has(userId)
           ? [userId]
           : requestedAssigneeIds;
       const ownerUserId =
-        body.ownerUserId ?? (assignableIds.has(userId) ? userId : null);
+        body.ownerUserId ?? (assignable.has(userId) ? userId : null);
 
       if (body.listId) {
         const list = await tx.query.legalLists.findFirst({
@@ -513,7 +513,7 @@ export const createTaskEntityHandler = async function* ({
 
       const writtenAssignments = await writeTaskAssignments({
         tx,
-        workspaceId,
+        assignable,
         assignments: validAssigneeIds.map((assigneeId) => ({
           entityId,
           userId: assigneeId,
