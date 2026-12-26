@@ -5556,6 +5556,29 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   }
 };
 
+/**
+ * Keep a chat while its search documents are written. A deletion holds the
+ * chat's row before its cascade reaches those documents, and an edit that
+ * removes messages holds it too, so a writer that starts here meets them at
+ * the row and never at a document. `FOR KEY SHARE` lets a plain update of the
+ * chat through. False when the chat is gone.
+ */
+export const lockChatThreadForSearchOnTx = async ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Pick<Transaction, "select">;
+}): Promise<boolean> => {
+  assertChatRowBeforeMatterRows(tx, threadId);
+  const rows = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, threadId))
+    .for("key share");
+  return rows.length === 1;
+};
+
 /** Lock the member within the caller's lifecycle or access-hold sequence. */
 export const lockMemberAccessRow = async ({
   purpose = "actor",

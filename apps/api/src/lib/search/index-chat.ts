@@ -8,7 +8,9 @@ import { captureError } from "@/api/lib/analytics/capture";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  lockChatThreadForSearchOnTx,
   withAggregateLock,
+  withAggregateSavepoint,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -40,29 +42,43 @@ type ChatSearchMessageRow = {
 type ChatIndexDatabase = Pick<typeof rootDb, "execute" | "select">;
 
 /**
- * How one rebuild reaches the database. A refresh writes as it goes and
- * yields to a document of a later thread time. A repair writes for one
- * revision of the thread's mark: each step runs in its own transaction, behind
- * every other repair of the thread, and only while the mark still holds that
- * revision. So the last edit's repair writes last, whatever the clocks of the
- * servers said. An edit takes no part in this order; one that deletes messages
- * waits only for a step that is writing those messages' documents.
+ * How one rebuild reaches the database. Each step runs in its own transaction
+ * and holds the thread's row against a deletion from its first statement, so
+ * it takes the row and the documents in the deletion's order. A refresh yields
+ * to a document of a later thread time. A repair writes for one revision of
+ * the thread's mark: behind every other repair of the thread, and only while
+ * the mark still holds that revision. So the last edit's repair writes last,
+ * whatever the clocks of the servers said. An edit takes no part in this
+ * order: a plain update of the thread never waits for a step, and one that
+ * locks the thread's row waits for the step under way, not for the rebuild.
  */
 type ChatIndexRun = {
   type: "refresh" | "repair";
   step: <T>(
+    threadId: SafeId<"chatThread">,
     work: (database: ChatIndexDatabase) => Promise<T>,
   ) => Promise<ChatIndexStep<T>>;
 };
 
-/** `superseded`: the mark is gone or names a newer edit, whose repair has
- *  the thread now. */
+/** `superseded`: the thread is gone, or the mark is gone or names a newer
+ *  edit, whose repair has the thread now. */
 type ChatIndexStep<T> = { status: "done"; value: T } | { status: "superseded" };
 
-/** For a thread the index holds nothing or an old form of. */
-export const refreshRun = (database: ChatIndexDatabase): ChatIndexRun => ({
+/**
+ * For a thread the index holds nothing or an old form of. Given a transaction,
+ * the steps are its savepoints and the thread's row stays held to its end, so
+ * that transaction must hold none of the thread's search documents before.
+ */
+export const refreshRun = (
+  database: Pick<typeof rootDb, "transaction">,
+): ChatIndexRun => ({
   type: "refresh",
-  step: async (work) => ({ status: "done", value: await work(database) }),
+  step: async (threadId, work) =>
+    await withAggregateSavepoint(database, async (tx) =>
+      (await lockChatThreadForSearchOnTx({ threadId, tx }))
+        ? { status: "done", value: await work(tx) }
+        : { status: "superseded" },
+    ),
 });
 
 const repairRun = (
@@ -70,11 +86,14 @@ const repairRun = (
   database: Pick<typeof rootDb, "transaction">,
 ): ChatIndexRun => ({
   type: "repair",
-  step: async (work) =>
+  step: async (threadId, work) =>
     await withAggregateTransaction(database, async (tx) => {
+      if (!(await lockChatThreadForSearchOnTx({ threadId, tx }))) {
+        return { status: "superseded" };
+      }
       await withAggregateLock({
         aggregate: "chatThreadSearchRebuild",
-        id: toSafeId<"chatThread">(sourceId),
+        id: threadId,
         tx,
       });
       const current = await tx
@@ -116,6 +135,7 @@ export const upsertChatThreadSearchDocument = async (
   run: ChatIndexRun = refreshRun(rootDb),
 ): Promise<void> => {
   const read = await run.step(
+    threadId,
     async (database) =>
       await database
         .select({
@@ -141,7 +161,7 @@ export const upsertChatThreadSearchDocument = async (
   if (searchableText === null) {
     return;
   }
-  await run.step(async (database) => {
+  await run.step(threadId, async (database) => {
     await database.execute(sql`
       INSERT INTO chat_thread_search_documents (
         thread_id, title, searchable_text, preview_generation, updated_at, tsv
@@ -205,8 +225,8 @@ export const repairChatThreadSearchDocument = async (
  *  `(created_at, id)` order and the same cap is applied. Once the cap is
  *  reached we stop accumulating thread text (further messages cannot
  *  change a `slice(0, cap)` result) but keep paging so every message
- *  still gets a per-message search document. `null` once a newer edit's
- *  repair has the thread.
+ *  still gets a per-message search document. `null` once a step is
+ *  superseded.
  *
  *  Note: the previous build ordered messages by `created_at` only, with
  *  no tiebreaker, so the relative order of same-timestamp messages was
@@ -238,7 +258,7 @@ const rollUpThreadText = async ({
       : sql`thread_id = ${threadId}`;
 
     // db-await-in-loop: one keyset page and its batched write per iteration
-    const step = await run.step(async (database) => {
+    const step = await run.step(threadId, async (database) => {
       const messages = await database.execute<ChatSearchMessageRow>(sql`
         SELECT id, role, content, created_at::text AS "createdAtToken"
         FROM chat_messages
@@ -350,7 +370,7 @@ const upsertChatMessageSearchDocuments = async ({
  *  looping. */
 type BackfillChatThreadSearchIndexOptions = {
   signal?: AbortSignal;
-  database?: Pick<typeof rootDb, "execute" | "select">;
+  database?: Pick<typeof rootDb, "execute" | "transaction">;
 };
 
 // oxlint-disable-next-line require-search-scope/require-search-scope -- tenant-wide repair job, not a request path: it selects only the ids of threads whose projection row is missing or stale and returns no projection content to any caller

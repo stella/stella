@@ -941,6 +941,32 @@ test("a chat repair of an earlier edit writes nothing once a later edit is marke
   expect(await queueRows()).toEqual([]);
 });
 
+test.each([1, 2, 3])(
+  "a chat repair whose chat is deleted before its step %i writes nothing and is done",
+  async (deletedBefore) => {
+    const chat = await seedThread(threadId(40), "Lease questions");
+    await seedMessage(messageId(41), chat, "Rent of the office");
+    await markThread(chat);
+
+    let steps = 0;
+    const outcome = await drainSearchProjectionRepairQueue({
+      deps: pgliteSearchRepairDeps(client, {
+        beforeTransaction: async () => {
+          steps += 1;
+          if (steps === deletedBefore) {
+            await db.delete(chatThreads).where(eq(chatThreads.id, chat));
+          }
+        },
+      }),
+    });
+
+    expect(steps).toBe(deletedBefore);
+    expect(outcome).toEqual({ failed: 0, repaired: 1 });
+    expect(await indexedThread(chat)).toEqual({ messages: [], thread: [] });
+    expect(await queueRows()).toEqual([]);
+  },
+);
+
 // The thread's time comes from the clock of the server that wrote it, so a
 // later edit can carry an earlier time.
 test("a chat repair writes the last edit whatever time it carries", async () => {

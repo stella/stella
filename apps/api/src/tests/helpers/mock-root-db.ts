@@ -12,14 +12,22 @@ const rootDbTransactionMock = mock(
   async (
     runTransaction: (tx: {
       execute: typeof rootDbExecuteMock;
+      select: typeof rootDbSelectMock;
     }) => Promise<unknown>,
-  ) => await runTransaction({ execute: rootDbExecuteMock }),
+  ) =>
+    await runTransaction({
+      execute: rootDbExecuteMock,
+      select: rootDbSelectMock,
+    }),
 );
 const rootDbLimitMock = mock(
   async (): Promise<Record<string, unknown>[]> =>
     await Promise.resolve([{ searchableText: "Document content" }]),
 );
-const rootDbWhereMock = mock(() => ({ limit: rootDbLimitMock }));
+const rootDbWhereMock = mock(() => ({
+  for: rootDbLimitMock,
+  limit: rootDbLimitMock,
+}));
 const rootDbFromMock = mock(() => ({ where: rootDbWhereMock }));
 const rootDbSelectMock = mock(() => ({ from: rootDbFromMock }));
 const rootDbCaseLawDecisionFindFirstMock = mock(
@@ -57,15 +65,23 @@ export const clearRootDbMocks = () => {
     async (
       runTransaction: (tx: {
         execute: typeof rootDbExecuteMock;
+        select: typeof rootDbSelectMock;
       }) => Promise<unknown>,
-    ) => await runTransaction({ execute: rootDbExecuteMock }),
+    ) =>
+      await runTransaction({
+        execute: rootDbExecuteMock,
+        select: rootDbSelectMock,
+      }),
   );
   rootDbSelectMock.mockClear();
   rootDbSelectMock.mockImplementation(() => ({ from: rootDbFromMock }));
   rootDbFromMock.mockClear();
   rootDbFromMock.mockImplementation(() => ({ where: rootDbWhereMock }));
   rootDbWhereMock.mockClear();
-  rootDbWhereMock.mockImplementation(() => ({ limit: rootDbLimitMock }));
+  rootDbWhereMock.mockImplementation(() => ({
+    for: rootDbLimitMock,
+    limit: rootDbLimitMock,
+  }));
   rootDbLimitMock.mockClear();
   rootDbLimitMock.mockImplementation(
     async (): Promise<Record<string, unknown>[]> =>
