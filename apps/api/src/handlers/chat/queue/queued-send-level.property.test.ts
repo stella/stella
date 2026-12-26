@@ -314,6 +314,12 @@ test("a queued message names nothing for its chat to store", async () => {
   );
 });
 
+/** A message or an edit, often one that shows a place and says nothing else. */
+const saidArb: fc.Arbitrary<Queued> = fc.oneof(
+  queuedArb,
+  targetArb.map((shown): Queued => ({ shownPlace: chatRunPlaceOf(shown) })),
+);
+
 /** Whether an edit names no target yet shows an agent the row does not go to. */
 const showsAnotherAgent = (stored: Queued, edited: Queued): boolean => {
   const { runTarget, shownPlace } = edited;
@@ -343,8 +349,8 @@ test("an edited message keeps the place it does not name again, and never runs a
   await assertProperty(
     "an edited message keeps the place it does not name again, and never runs above the level it was accepted at or any it was edited with",
     fc.asyncProperty(
-      queuedArb,
-      fc.array(queuedArb, { maxLength: 4 }),
+      saidArb,
+      fc.array(saidArb, { maxLength: 4 }),
       settingsArb,
       settingsArb,
       async (queued, edits, queuedAt, now) => {
