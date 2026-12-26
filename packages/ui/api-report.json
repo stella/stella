@@ -12773,12 +12773,32 @@
       "file": "./src/lib/scroll-edge-fade.d.ts",
       "exports": [
         {
+          "name": "SCROLL_BLOCK_FADE_CLASS",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "SCROLL_EDGE_FADE_CLASS",
           "kind": "variable",
           "space": "value"
         },
         {
+          "name": "fadeScrollBlock",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
           "name": "fadeScrollEdges",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "inTransition",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "writeScrollBlockFade",
           "kind": "variable",
           "space": "value"
         },
@@ -14976,7 +14996,7 @@
     "./src/lib/overlay-layer.d.ts": "export declare const BOARD_DRAG_OVERLAY_Z_INDEX = 75;\nexport declare const SHELL_CHROME_LAYER_CLASS_NAME = \"z-30\";\nexport declare const OVERLAY_LAYER_CLASS_NAMES: {\n    readonly \"chrome-raised\": \"z-[81]\";\n    readonly \"search-child\": \"z-[100]\";\n    readonly chrome: \"z-[80]\";\n    readonly default: \"z-[85]\";\n    readonly popup: \"z-[100]\";\n    readonly search: \"z-[86]\";\n};\nexport type OverlayLayer = keyof typeof OVERLAY_LAYER_CLASS_NAMES;\nexport declare const OVERLAY_COLLISION_PADDING = 8;\n",
     "./src/lib/panel-inset.d.ts": "export declare const DOCUMENT_PANEL_BOTTOM_INSET = \"--document-panel-bottom-inset\";\nexport declare const DOCUMENT_PANEL_SAFE_BOTTOM = \"max(env(safe-area-inset-bottom, 0px), var(--document-panel-bottom-inset, 0px))\";\nexport declare const publishDocumentPanelInset: (element: HTMLDivElement | null) => (() => void) | undefined;\n",
     "./src/lib/positioner-sizing.d.ts": "export declare const CONTENT_SIZED_POSITIONER_CLASS_NAME = \"w-max max-w-(--available-width)\";\nexport declare const IN_FLOW_POPUP_CLASS_NAME = \"relative!\";\n",
-    "./src/lib/scroll-edge-fade.d.ts": "export declare const SCROLL_EDGE_FADE_CLASS = \"mask-l-from-[calc(100%-min(var(--fade-size,1.5rem),var(--scroll-fade-left,0px)))] mask-r-from-[calc(100%-min(var(--fade-size,1.5rem),var(--scroll-fade-right,0px)))]\";\nexport declare const writeScrollEdgeFade: (node: HTMLElement) => void;\nexport declare const fadeScrollEdges: (node: HTMLElement | null) => (() => void) | undefined;\n",
+    "./src/lib/scroll-edge-fade.d.ts": "export declare const SCROLL_EDGE_FADE_CLASS = \"mask-l-from-[calc(100%-min(var(--fade-size,1.5rem),var(--scroll-fade-left,0px)))] mask-r-from-[calc(100%-min(var(--fade-size,1.5rem),var(--scroll-fade-right,0px)))]\";\nexport declare const SCROLL_BLOCK_FADE_CLASS = \"mask-t-from-[calc(100%-min(var(--fade-size,1.5rem),var(--scroll-fade-top,0px)))] mask-b-from-[calc(100%-min(var(--fade-size,1.5rem),var(--scroll-fade-bottom,0px)))]\";\nexport declare const writeScrollEdgeFade: (node: HTMLElement) => void;\nexport declare const writeScrollBlockFade: (node: HTMLElement) => void;\nexport declare const inTransition: (node: HTMLElement) => boolean;\nexport declare const fadeScrollEdges: (node: HTMLElement | null) => (() => void) | undefined;\nexport declare const fadeScrollBlock: (node: HTMLElement | null) => (() => void) | undefined;\n",
     "./src/lib/sideways-scroller.d.ts": "export declare const SIDEWAYS_SCROLLER_ATTRIBUTE = \"data-scrolls-sideways\";\nexport declare const SIDEWAYS_SCROLLER_PROPS: {\n    readonly \"data-scrolls-sideways\": \"\";\n};\n",
     "./src/lib/touch-target.d.ts": "export declare const TOUCH_TARGET_REACH_PX = 2;\nexport declare const TOUCH_TARGET_CLASS = \"pointer-coarse:after:absolute pointer-coarse:after:-inset-0.5\";\nexport declare const TOUCH_TARGET_BEHIND_CLASS = \"pointer-coarse:after:absolute pointer-coarse:after:-inset-0.5 pointer-coarse:after:-z-10\";\n",
     "./src/lib/typed-character.d.ts": "export type TypedCharacterEvent = Pick<KeyboardEvent, \"altKey\" | \"ctrlKey\" | \"getModifierState\" | \"isComposing\" | \"key\" | \"metaKey\">;\nexport declare const typedCharacter: (event: TypedCharacterEvent) => null | string;\n",
