@@ -236,6 +236,16 @@ const serve = ({
                     revision: 0,
                     role: "user",
                   },
+                  {
+                    createdAt: "2026-10-10T12:00:01.000Z",
+                    edited: false,
+                    id: toSafeId<"chatMessage">(
+                      "00000000-0000-7000-8000-000000000302",
+                    ),
+                    parts: [{ content: ANSWER, type: "text" }],
+                    revision: 0,
+                    role: "assistant",
+                  },
                 ],
                 threadExists: true,
               } satisfies ThreadResponse),
@@ -290,6 +300,20 @@ const serve = ({
             { message: "The message was not stored" },
             { status: 500 },
           );
+        }
+        const sent = v.safeParse(
+          v.object({
+            forwardedProps: v.object({
+              contextMatterIds: v.array(v.string()),
+            }),
+          }),
+          body,
+        );
+        if (sent.success) {
+          state.takenWithMatters =
+            sent.output.forwardedProps.contextMatterIds.map((id) =>
+              toSafeId<"workspace">(id),
+            );
         }
         const runId =
           typeof body === "object" &&

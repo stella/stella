@@ -131,11 +131,7 @@ import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
-import {
-  readDraftMatters,
-  useChatDraftStore,
-  useDraftMatters,
-} from "@/lib/chat-draft-store";
+import { useChatDraftStore, useDraftMatters } from "@/lib/chat-draft-store";
 import {
   type ChatThreadRef,
   createChatThreadId,
@@ -232,21 +228,6 @@ const WebSearchSeedLifecycle = ({ seed }: { seed: () => void }) => {
 const latestMessageId = (messages: readonly { id: string }[]): string | null =>
   messages.at(-1)?.id ?? null;
 
-/**
- * The matters of a chat whose first message waits unsent, and the setter for
- * those a refusal hands back. The setter is this visit's, so a late refusal
- * never sets another thread's matters.
- */
-const useWaitingMatters = (threadKey: string) => {
-  const [returned, setReturned] = useKeyedState<readonly string[] | null>(
-    threadKey,
-    () => readDraftMatters(threadKey) ?? null,
-  );
-  // Another view of the chat may change them while this page is open.
-  const waiting = useDraftMatters(threadKey);
-  return [waiting ?? returned, setReturned] as const;
-};
-
 export const ChatThreadPage = ({
   threadRef,
   workspaceId,
@@ -287,7 +268,9 @@ export const ChatThreadPage = ({
   const [contextMatterIds, setContextMatterIds] = useKeyedState<
     readonly string[] | null
   >(threadKey, null);
-  const [draftMatterIds, returnDraftMatters] = useWaitingMatters(threadKey);
+  // The matters of a chat the server does not have yet. Another view of the
+  // chat may change them while this page is open.
+  const draftMatterIds = useDraftMatters(threadKey);
   const chooseContextMatters = (matterIds: readonly string[]) => {
     const chosen = resolveChatContextMatterIds(threadRef, matterIds);
     setContextMatterIds(chosen);
@@ -334,8 +317,8 @@ export const ChatThreadPage = ({
   }, [serverHasMatters, threadKey]);
   const selectedContextMatterIds = resolveChatContextMatterIds(
     threadRef,
-    contextMatterIds ??
-      (serverHasMatters ? null : draftMatterIds) ??
+    (serverHasMatters ? null : draftMatterIds) ??
+      contextMatterIds ??
       data.contextMatterIds,
   );
   const getContextMatterIds = useLatestCallback(() => selectedContextMatterIds);
@@ -452,7 +435,7 @@ export const ChatThreadPage = ({
     timingSurface: "chat-thread",
     conversationId: threadRef.threadId,
     getContextMatterIds,
-    onContextMattersReturned: returnDraftMatters,
+    holdsDraftMatters: true,
     getSendMode,
     initialOlderCursor: data.olderCursor,
     playbookPane: "auto-open",
@@ -809,11 +792,7 @@ export const ChatThreadPage = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      const outcome = await sendMessage(message.value, destination);
-      if (outcome.kind === "sent") {
-        useChatDraftStore.getState().dropDraftMatters(threadKey);
-      }
-      return outcome;
+      return await sendMessage(message.value, destination);
     },
   );
   const handleSend = useLatestCallback(

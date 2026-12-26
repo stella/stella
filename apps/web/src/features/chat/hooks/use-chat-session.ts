@@ -301,13 +301,12 @@ type UseChatSessionOptions = {
   getEditApplyMode?: (() => ChatEditApplyMode) | undefined;
   getContextMatterIds?: (() => readonly string[]) | undefined;
   /**
-   * Hears the matters a new chat's refused first message was sent with: the
-   * server stored no chat to read them from. They also wait with the chat's
-   * draft (`readDraftMatters`) for a page opened later. A surface that keeps
-   * its matters itself leaves it out.
+   * Whether a new chat's matters wait with its draft (`useDraftMatters`) from
+   * its first message until the server has them: of a refused message it
+   * stores no chat to read them from. A surface that keeps its matters itself
+   * leaves it out.
    */
-  onContextMattersReturned?:
-    ((matterIds: readonly string[]) => void) | undefined;
+  holdsDraftMatters?: boolean | undefined;
   getSendMode?: (() => ChatSendMode) | undefined;
   /** Cursor for the first older page, seeded from the thread fetch. */
   initialOlderCursor: string | null;
@@ -538,7 +537,7 @@ export const useChatSession = ({
   conversationId,
   getDocxEditRepresentation,
   getContextMatterIds,
-  onContextMattersReturned,
+  holdsDraftMatters = false,
   getEditApplyMode,
   getSendMode,
   initialOlderCursor,
@@ -1154,20 +1153,17 @@ export const useChatSession = ({
       return;
     }
     const threadKey = getChatThreadKey(threadRef);
-    const { dropDraftMatters, holdDraftMatters } = useChatDraftStore.getState();
     const { contextMatterIds } = handoff;
     // Held from the start: the member may leave before the server answers.
-    if (
-      onContextMattersReturned !== undefined &&
-      contextMatterIds !== undefined
-    ) {
-      holdDraftMatters(threadKey, contextMatterIds);
+    if (holdsDraftMatters && contextMatterIds !== undefined) {
+      useChatDraftStore
+        .getState()
+        .holdDraftMatters(threadKey, contextMatterIds);
     }
     detached(
       (async () => {
         const settled = await settleRouteHandoff(chat, handoff);
         if (settled.type === "sent") {
-          dropDraftMatters(threadKey);
           return;
         }
         notifySendRefused(
@@ -1189,12 +1185,6 @@ export const useChatSession = ({
                 )
             : undefined,
         );
-        if (
-          onContextMattersReturned !== undefined &&
-          contextMatterIds !== undefined
-        ) {
-          onContextMattersReturned(contextMatterIds);
-        }
         draftManager?.returnMessageToThread(
           threadRef,
           composerDraftOfParts(messagePartsOf(handoff.message)),
@@ -1206,7 +1196,7 @@ export const useChatSession = ({
     chat,
     draftManager,
     notifySendRefused,
-    onContextMattersReturned,
+    holdsDraftMatters,
     router,
     threadRef,
   ]);
