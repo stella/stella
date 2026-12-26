@@ -1,0 +1,7 @@
+{
+  "id": "law-suggestion-queue",
+  "owner": "jan-kubica",
+  "reason": "The browser fixtures hold no change in a cited law, so no journey can reach this queue yet; law-suggestion-queue.postgres.test.ts covers its drafts.",
+  "expiresAt": "2027-01-21T00:00:00.000Z",
+  "covers": ["queue:skill-law-suggestions"]
+}

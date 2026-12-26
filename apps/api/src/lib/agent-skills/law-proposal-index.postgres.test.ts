@@ -22,7 +22,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "the index of one proposal per law signal",
   () => {
     // timeout: ten generated histories, each with an index build and a draft
-    test("proposals from before the rule stay as they are, and none is added", async () => {
+    test("law proposals stored before the unique index keep their rows", async () => {
       await withWaiting(async ({ db, openClient, fixture, signalId }) => {
         const { sql: client } = openClient({ max: 1 });
         await assertProperty(
