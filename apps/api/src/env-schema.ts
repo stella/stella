@@ -39,6 +39,7 @@ import {
   resolveInboundMailReceiving,
 } from "@/api/lib/email/inbound/receiving-config";
 import { emailAddressSchema } from "@/api/lib/email/normalized-email";
+import { NOTIFICATION_EMAIL_DELAY_SECONDS } from "@/api/lib/email/notification-email-delay";
 import { converterSettingsSchema } from "@/api/lib/files/converter-settings";
 import { isTimestampAuthorityUrlList } from "@/api/lib/files/pdf-signing/timestamp-authority-urls";
 import {
@@ -324,6 +325,16 @@ export const envApiServerSchema = {
   E2E_DISABLE_AUTH_RATE_LIMIT: v.optional(
     v.pipe(v.string(), v.parseBoolean()),
     "false",
+  ),
+  /** Shortens the wait before a notification is emailed; it can never extend it. */
+  E2E_NOTIFICATION_EMAIL_DELAY_SECONDS: v.optional(
+    v.pipe(
+      v.string(),
+      v.digits(),
+      v.toNumber(),
+      v.minValue(1),
+      v.maxValue(NOTIFICATION_EMAIL_DELAY_SECONDS),
+    ),
   ),
   /** Shortens the life of an unopened signing link; it can never extend it. */
   E2E_PDF_SIGNING_HANDOFF_SECONDS: v.optional(
@@ -1187,6 +1198,7 @@ type EnvApiInvariantInput = WebSessionEnvironment &
     BETTER_AUTH_URL: string;
     DEV_PUBLIC_LAW_CONNECT_COMMAND?: string | undefined;
     E2E_DISABLE_AUTH_RATE_LIMIT: boolean;
+    E2E_NOTIFICATION_EMAIL_DELAY_SECONDS?: number | undefined;
     E2E_PDF_SIGNING_HANDOFF_SECONDS?: number | undefined;
     EMAIL_PROVIDER?: "ses" | "smtp" | undefined;
     FEATURE_ACTION_ADMISSION?: boolean | undefined;
@@ -1462,16 +1474,21 @@ const delegatedInvariantViolation = (
 
 type TestOnlySettings = {
   E2E_DISABLE_AUTH_RATE_LIMIT: boolean;
+  E2E_NOTIFICATION_EMAIL_DELAY_SECONDS?: number | undefined;
   E2E_PDF_SIGNING_HANDOFF_SECONDS?: number | undefined;
 };
 
 /** The name of a set test-only setting, for the refusal outside local work. */
 const testOnlySetting = ({
   E2E_DISABLE_AUTH_RATE_LIMIT,
+  E2E_NOTIFICATION_EMAIL_DELAY_SECONDS,
   E2E_PDF_SIGNING_HANDOFF_SECONDS,
 }: TestOnlySettings) => {
   if (E2E_DISABLE_AUTH_RATE_LIMIT) {
     return "E2E_DISABLE_AUTH_RATE_LIMIT";
+  }
+  if (E2E_NOTIFICATION_EMAIL_DELAY_SECONDS !== undefined) {
+    return "E2E_NOTIFICATION_EMAIL_DELAY_SECONDS";
   }
   return E2E_PDF_SIGNING_HANDOFF_SECONDS === undefined
     ? null
@@ -1501,6 +1518,7 @@ export const envApiInvariantViolation = ({
   BETTER_AUTH_URL,
   DEV_PUBLIC_LAW_CONNECT_COMMAND,
   E2E_DISABLE_AUTH_RATE_LIMIT,
+  E2E_NOTIFICATION_EMAIL_DELAY_SECONDS,
   E2E_PDF_SIGNING_HANDOFF_SECONDS,
   EMAIL_PROVIDER,
   FEATURE_ACTION_ADMISSION,
@@ -1626,6 +1644,7 @@ export const envApiInvariantViolation = ({
   if (!(localDevOpen && nodeEnv === NODE_ENV.development)) {
     const testOnly = testOnlySetting({
       E2E_DISABLE_AUTH_RATE_LIMIT,
+      E2E_NOTIFICATION_EMAIL_DELAY_SECONDS,
       E2E_PDF_SIGNING_HANDOFF_SECONDS,
     });
     if (testOnly !== null) {
