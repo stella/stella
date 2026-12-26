@@ -41,6 +41,7 @@ import { createDetached } from "@stll/errors";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { waitFor } from "@stll/test-kit";
 
+import { backgroundTasksReach } from "../../../scripts/background-count";
 import {
   FAKE_CODEX_VERSION,
   FAKE_COMPLETION_VERSION,
@@ -80,11 +81,7 @@ import {
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
-import type {
-  HarnessLiveSession,
-  HarnessTurn,
-  HarnessTurnInput,
-} from "../adapter";
+import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import {
   harnessBoundary,
   type HarnessEvent,
@@ -3181,13 +3178,6 @@ describe("Codex subagents after a turn", () => {
     return { ...started, live, nextTurn };
   };
 
-  /** The next count the session reports. */
-  const nextCount = async (live: HarnessLiveSession) => {
-    const { promise, resolve } = Promise.withResolvers<number>();
-    live.watch(resolve);
-    return await promise;
-  };
-
   test.each([
     "subagent_outlives_turn",
     "subagent_activity_outlives_turn",
@@ -3195,8 +3185,7 @@ describe("Codex subagents after a turn", () => {
     "%s: the process stays until a turn has read the report",
     async (scenario) => {
       const { live, nextTurn, launches, received } = await keptBy(scenario);
-      expect(live.backgroundTasks).toBe(1);
-      expect(await nextCount(live)).toBe(0);
+      await backgroundTasksReach(live, 0);
       expect(live.status).toBe("open");
 
       const unread = await released((await nextTurn()).unwrap());
@@ -3215,9 +3204,7 @@ describe("Codex subagents after a turn", () => {
 
   test("a report that comes while the turn ends still waits for the next turn", async () => {
     const { live } = await keptBy("subagent_ends_with_turn");
-    if (live.backgroundTasks > 0) {
-      expect(await nextCount(live)).toBe(0);
-    }
+    await backgroundTasksReach(live, 0);
     expect(live.status).toBe("open");
   });
 
@@ -3281,7 +3268,7 @@ describe("Codex subagents after a turn", () => {
     const { live, nextTurn, received } = await keptBy(
       "own_turn_during_model_list",
     );
-    expect(await nextCount(live)).toBe(0);
+    await backgroundTasksReach(live, 0);
     const next = await nextTurn(live, {
       inputFiles: [
         { type: "image", mediaType: "image/png", base64: "iVBORw0K" },

@@ -15,6 +15,7 @@ import * as v from "valibot";
 
 import { deferred, settledWithin, withFakeServer } from "@stll/test-kit";
 
+import { backgroundTasksReach } from "../../../scripts/background-count";
 import { FAKE_FUTURE_RESET } from "../../../scripts/fake-codex-app-server";
 import {
   FAKE_STELLA_SERVER,
@@ -919,15 +920,8 @@ describe.skipIf(skipReason !== null)(
             kept.push(live);
             expect(live.backgroundTasks).toBe(1);
 
-            const ended = deferred<number>();
-            live.watch(ended.resolve);
             rest.resolve();
-            expect(
-              await settledWithin(ended.promise, {
-                description: "the end of the subagent's work",
-                timeoutMs: HANG_GUARD_MS,
-              }),
-            ).toBe(0);
+            await backgroundTasksReach(live, 0);
             // Its report is in the process alone, so the process stays.
             expect(live.status).toBe("open");
 
