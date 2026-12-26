@@ -2081,6 +2081,11 @@ jobs:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
+      - name: Lint tracked Dockerfiles with Hadolint
+        id: hadolint
+        timeout-minutes: 5
+        run: bash scripts/check-hadolint.sh
+
       - &setup_bun_from_manifest
         name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
