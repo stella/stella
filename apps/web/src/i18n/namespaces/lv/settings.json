@@ -82,6 +82,8 @@
     "emptyUnread": "Nav neizlasītu paziņojumu",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> komentēja tērzēšanā",
+      "chatShared": "<bdi>{actorName}</bdi> kopīgoja ar jums tērzēšanu",
       "comment": "<bdi>{actorName}</bdi> komentēja uzdevumu",
       "flowRunAwaitingApproval": "Darbplūsma <bdi>{flowName}</bdi> gaida jūsu apstiprinājumu",
       "flowRunCompleted": "Darbplūsma <bdi>{flowName}</bdi> ir pabeigta",
@@ -103,6 +105,14 @@
         "announcement": {
           "description": "Kad jūsu organizācija publicē paziņojumu.",
           "title": "Paziņojumi organizācijai"
+        },
+        "chatComment": {
+          "description": "Kad kāds komentē jūsu tērzēšanā vai pēc jūsu komentāra kopīgotā tērzēšanā.",
+          "title": "Komentāri tērzēšanās"
+        },
+        "chatShared": {
+          "description": "Kad kāds jums personīgi kopīgo tērzēšanu.",
+          "title": "Ar jums kopīgotās tērzēšanas"
         },
         "comment": {
           "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",

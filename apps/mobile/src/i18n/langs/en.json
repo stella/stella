@@ -1064,6 +1064,14 @@
           "description": "When your organization posts an announcement.",
           "title": "Announcements"
         },
+        "chatComment": {
+          "description": "When someone comments in your chat, or after your comment in a shared one.",
+          "title": "Chat comments"
+        },
+        "chatShared": {
+          "description": "When someone shares a chat with you by name.",
+          "title": "Chats shared with you"
+        },
         "comment": {
           "description": "When someone comments on your task or on one you commented on.",
           "title": "Task comments"

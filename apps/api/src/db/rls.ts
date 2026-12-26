@@ -743,6 +743,52 @@ const commentMentionAuthorCheck = sql`EXISTS (
       (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
 )`;
 
+// A comment in a chat thread belongs to no matter's rows, so the workspace
+// policies never admit it; whoever reads the thread reads the comment.
+const threadCommentCheck = sql`(
+  workspace_id IS NULL AND ${chatDerivedThreadReadCheck(sql`comments.thread_id`)}
+)`;
+
+// The comment is read under its own policies, which hold its reader to the
+// thread.
+const threadCommentMentionCheck = sql`(
+  workspace_id IS NULL AND EXISTS (
+    SELECT 1 FROM public.comments c
+    WHERE c.id = comment_mentions.comment_id AND c.workspace_id IS NULL
+  )
+)`;
+
+/** The rows of no matter, for whoever `check` lets read their thread. */
+const threadRowPolicies = (tableName: string, check: SQL) => [
+  p.pgPolicy(`${tableName}_thread_select`, {
+    for: "select",
+    to: stella,
+    using: check,
+  }),
+  p.pgPolicy(`${tableName}_thread_insert`, {
+    for: "insert",
+    to: stella,
+    withCheck: check,
+  }),
+  p.pgPolicy(`${tableName}_thread_update`, {
+    for: "update",
+    to: stella,
+    using: check,
+    withCheck: check,
+  }),
+  p.pgPolicy(`${tableName}_thread_delete`, {
+    for: "delete",
+    to: stella,
+    using: check,
+  }),
+];
+
+export const threadCommentPolicies = () =>
+  threadRowPolicies("comments", threadCommentCheck);
+
+export const threadCommentMentionPolicies = () =>
+  threadRowPolicies("comment_mentions", threadCommentMentionCheck);
+
 /**
  * Beside the workspace policies, which let everyone who can open the matter
  * read: a row is written, changed and deleted only by its author.
@@ -1331,11 +1377,17 @@ export const libraryUsageEventPolicies = () => [
   }),
 ];
 
-// A notification that points into a matter is visible, and can be marked
-// read, only while the recipient can still access that matter. Rows with no
-// matter pointer keep the plain recipient and organization pins.
+// A notification that points at a chat is visible, and can be marked read,
+// only while the recipient can still read that chat, which reaching its matter
+// does not settle. One that points elsewhere into a matter follows access to
+// that matter. Rows with no pointer keep the plain recipient and organization
+// pins.
 const notificationVisibleCheck = sql`(
-  ${userOrganizationCheck} AND (workspace_id IS NULL OR ${workspaceCheck})
+  ${userOrganizationCheck} AND
+  CASE WHEN entity_type = 'chat_thread'
+    THEN ${chatDerivedThreadReadCheck(sql`notifications.entity_id::uuid`)}
+    ELSE (workspace_id IS NULL OR ${workspaceCheck})
+  END
 )`;
 
 export const notificationPolicies = () => [

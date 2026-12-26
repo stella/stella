@@ -25,6 +25,7 @@ import {
   MessageSquareIcon,
   SquareCheckIcon,
   TriangleAlertIcon,
+  UsersIcon,
   WorkflowIcon,
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
@@ -325,6 +326,8 @@ const NotificationRow = ({ notification, onRead }: NotificationRowProps) => {
 const NOTIFICATION_MARK = {
   [NOTIFICATION_KIND.MENTION]: { icon: AtSignIcon, tone: null },
   [NOTIFICATION_KIND.COMMENT]: { icon: MessageSquareIcon, tone: null },
+  [NOTIFICATION_KIND.CHAT_COMMENT]: { icon: MessageSquareIcon, tone: null },
+  [NOTIFICATION_KIND.CHAT_SHARED]: { icon: UsersIcon, tone: null },
   [NOTIFICATION_KIND.TASK_ASSIGNED]: { icon: SquareCheckIcon, tone: null },
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: {
     icon: FileCheckIcon,
@@ -355,6 +358,8 @@ const notificationActor = ({ kind, metadata }: Notification): string | null => {
   if (
     kind !== NOTIFICATION_KIND.MENTION &&
     kind !== NOTIFICATION_KIND.COMMENT &&
+    kind !== NOTIFICATION_KIND.CHAT_COMMENT &&
+    kind !== NOTIFICATION_KIND.CHAT_SHARED &&
     kind !== NOTIFICATION_KIND.TASK_ASSIGNED
   ) {
     return null;
@@ -598,6 +603,8 @@ const NotificationLink = ({
 const NOTIFICATION_MESSAGE_KEY = {
   [NOTIFICATION_KIND.MENTION]: "notifications.kind.mention",
   [NOTIFICATION_KIND.COMMENT]: "notifications.kind.comment",
+  [NOTIFICATION_KIND.CHAT_COMMENT]: "notifications.kind.chatComment",
+  [NOTIFICATION_KIND.CHAT_SHARED]: "notifications.kind.chatShared",
   [NOTIFICATION_KIND.TASK_ASSIGNED]: "notifications.kind.taskAssigned",
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]:
     "notifications.kind.reportExportSucceeded",
@@ -662,6 +669,16 @@ const NotificationMessage = ({
       });
     case NOTIFICATION_KIND.COMMENT:
       return t.rich("notifications.kind.comment", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.CHAT_COMMENT:
+      return t.rich("notifications.kind.chatComment", {
+        actorName: parameter(metadata, "actorName"),
+        bdi,
+      });
+    case NOTIFICATION_KIND.CHAT_SHARED:
+      return t.rich("notifications.kind.chatShared", {
         actorName: parameter(metadata, "actorName"),
         bdi,
       });

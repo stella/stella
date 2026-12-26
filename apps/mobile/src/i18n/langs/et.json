@@ -1064,6 +1064,14 @@
           "description": "Kui teie organisatsioon avaldab teadaande.",
           "title": "Teadaanded"
         },
+        "chatComment": {
+          "description": "Kui keegi kommenteerib teie vestluses või pärast teie kommentaari jagatud vestluses.",
+          "title": "Kommentaarid vestlustes"
+        },
+        "chatShared": {
+          "description": "Kui keegi jagab vestlust nimeliselt teiega.",
+          "title": "Teiega jagatud vestlused"
+        },
         "comment": {
           "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",
           "title": "Ülesannete kommentaarid"

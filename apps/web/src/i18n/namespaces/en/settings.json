@@ -82,6 +82,8 @@
     "emptyUnread": "No unread notifications",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> commented in a chat",
+      "chatShared": "<bdi>{actorName}</bdi> shared a chat with you",
       "comment": "<bdi>{actorName}</bdi> commented on a task",
       "flowRunAwaitingApproval": "Workflow <bdi>{flowName}</bdi> is waiting for your approval",
       "flowRunCompleted": "Workflow <bdi>{flowName}</bdi> finished",
@@ -103,6 +105,14 @@
         "announcement": {
           "description": "When your organization posts an announcement.",
           "title": "Announcements"
+        },
+        "chatComment": {
+          "description": "When someone comments in your chat, or after your comment in a shared one.",
+          "title": "Chat comments"
+        },
+        "chatShared": {
+          "description": "When someone shares a chat with you by name.",
+          "title": "Chats shared with you"
         },
         "comment": {
           "description": "When someone comments on your task or on one you commented on.",

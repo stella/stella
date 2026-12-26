@@ -1064,6 +1064,14 @@
           "description": "Amikor a szervezete közleményt tesz közzé.",
           "title": "Közlemények"
         },
+        "chatComment": {
+          "description": "Amikor valaki megjegyzést ír az Ön csevegésében, vagy az Ön megjegyzése után egy megosztott csevegésben.",
+          "title": "Megjegyzések csevegésekben"
+        },
+        "chatShared": {
+          "description": "Amikor valaki név szerint megoszt Önnel egy csevegést.",
+          "title": "Önnel megosztott csevegések"
+        },
         "comment": {
           "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
           "title": "Megjegyzések feladatokhoz"

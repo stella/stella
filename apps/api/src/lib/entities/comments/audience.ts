@@ -4,7 +4,7 @@ import { and, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 
 import { member, user } from "@/api/db/auth-schema";
-import { commentMentions, comments } from "@/api/db/schema";
+import { commentMentions, comments, entities } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { defineOwedWork } from "@/api/lib/idempotency/owed-work";
@@ -40,9 +40,10 @@ export const readTaskCommentAudience = async (
     .select({
       actorId: member.userId,
       actorName: user.name,
-      taskId: comments.entityId,
+      taskId: entities.id,
     })
     .from(comments)
+    .innerJoin(entities, eq(entities.id, comments.entityId))
     .innerJoin(
       member,
       and(

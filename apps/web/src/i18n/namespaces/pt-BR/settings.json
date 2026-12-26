@@ -82,6 +82,8 @@
     "emptyUnread": "Nenhuma notificação não lida",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> comentou em um chat",
+      "chatShared": "<bdi>{actorName}</bdi> compartilhou um chat com você",
       "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
       "flowRunAwaitingApproval": "O fluxo de trabalho <bdi>{flowName}</bdi> aguarda sua aprovação",
       "flowRunCompleted": "O fluxo de trabalho <bdi>{flowName}</bdi> foi concluído",
@@ -103,6 +105,14 @@
         "announcement": {
           "description": "Quando sua organização publica um comunicado.",
           "title": "Comunicados"
+        },
+        "chatComment": {
+          "description": "Quando alguém comenta no seu chat ou depois do seu comentário em um chat compartilhado.",
+          "title": "Comentários em chats"
+        },
+        "chatShared": {
+          "description": "Quando alguém compartilha um chat com você pelo nome.",
+          "title": "Chats compartilhados com você"
         },
         "comment": {
           "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",

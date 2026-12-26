@@ -474,6 +474,16 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // The body and the people named are replaced whole; a repeat names nobody
+  // new. A repeated delete answers that the comment is gone.
+  "PATCH /v1/chat/threads/:threadId/comments/:commentId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/chat/threads/:threadId/comments/:commentId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/chat/threads/:threadId/read-state": {
     type: "non-replay",
     reason: "current-state",

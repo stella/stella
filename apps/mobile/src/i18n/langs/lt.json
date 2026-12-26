@@ -1064,6 +1064,14 @@
           "description": "Kai jūsų organizacija paskelbia skelbimą.",
           "title": "Skelbimai"
         },
+        "chatComment": {
+          "description": "Kai kas nors pakomentuoja jūsų pokalbyje arba po jūsų komentaro bendrinamame pokalbyje.",
+          "title": "Komentarai pokalbiuose"
+        },
+        "chatShared": {
+          "description": "Kai kas nors asmeniškai su jumis pasidalija pokalbiu.",
+          "title": "Su jumis bendrinami pokalbiai"
+        },
         "comment": {
           "description": "Kai kas nors pakomentuoja jūsų užduotį arba užduotį, kurią komentavote.",
           "title": "Užduočių komentarai"

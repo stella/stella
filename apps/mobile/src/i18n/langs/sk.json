@@ -1064,6 +1064,14 @@
           "description": "Keď vaša organizácia zverejní oznámenie.",
           "title": "Oznámenia organizácie"
         },
+        "chatComment": {
+          "description": "Keď niekto pridá komentár vo vašom chate alebo pod váš komentár v zdieľanom chate.",
+          "title": "Komentáre v chatoch"
+        },
+        "chatShared": {
+          "description": "Keď s vami niekto menovite začne zdieľať chat.",
+          "title": "Chaty zdieľané s vami"
+        },
         "comment": {
           "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",
           "title": "Komentáre k úlohám"

@@ -1064,6 +1064,14 @@
           "description": "Kad jūsu organizācija publicē paziņojumu.",
           "title": "Paziņojumi organizācijai"
         },
+        "chatComment": {
+          "description": "Kad kāds komentē jūsu tērzēšanā vai pēc jūsu komentāra kopīgotā tērzēšanā.",
+          "title": "Komentāri tērzēšanās"
+        },
+        "chatShared": {
+          "description": "Kad kāds jums personīgi kopīgo tērzēšanu.",
+          "title": "Ar jums kopīgotās tērzēšanas"
+        },
         "comment": {
           "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",
           "title": "Uzdevumu komentāri"

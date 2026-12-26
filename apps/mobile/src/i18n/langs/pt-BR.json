@@ -1064,6 +1064,14 @@
           "description": "Quando sua organização publica um comunicado.",
           "title": "Comunicados"
         },
+        "chatComment": {
+          "description": "Quando alguém comenta no seu chat ou depois do seu comentário em um chat compartilhado.",
+          "title": "Comentários em chats"
+        },
+        "chatShared": {
+          "description": "Quando alguém compartilha um chat com você pelo nome.",
+          "title": "Chats compartilhados com você"
+        },
         "comment": {
           "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
           "title": "Comentários em tarefas"

@@ -55,6 +55,7 @@
     "matter": "Akte",
     "mentionedBy": "Erwähnt von",
     "report": "Bericht",
+    "sharedBy": "Geteilt von",
     "task": "Aufgabe",
     "workflow": "Arbeitsablauf"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "Ihre Organisation nimmt Details in Benachrichtigungs-E-Mails auf. Ein Admin kann sie in den Organisationseinstellungen ausschalten.",
     "line": {
       "announcement": "Öffnen Sie stella, um sie zu lesen.",
+      "chatShared": "Öffnen Sie stella, um den Chat zu lesen.",
       "flowRunAwaitingApproval": "Öffnen Sie stella, um den Schritt zu prüfen und freizugeben.",
       "flowRunCompleted": "Öffnen Sie stella, um das Ergebnis zu sehen.",
       "flowRunFailed": "Öffnen Sie stella, um zu sehen, was schiefgelaufen ist.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "Ihre Organisation hat eine Ankündigung veröffentlicht",
+    "chatComment": "Es gibt einen neuen Kommentar in einem Chat",
+    "chatShared": "Ein Chat wurde mit Ihnen geteilt",
     "comment": "Es gibt einen neuen Kommentar zu einer Aufgabe",
     "flowRunAwaitingApproval": "Ein Workflow wartet auf Ihre Freigabe",
     "flowRunCompleted": "Ein Workflow wurde abgeschlossen",

@@ -137,6 +137,17 @@ const pointedName = async (
     ? await read(tx, source.entityId)
     : undefined;
 
+const pointedChatTitle = async (
+  tx: Transaction,
+  source: NotificationDetailSource,
+) =>
+  await pointedName(
+    tx,
+    source,
+    NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+    chatTitle,
+  );
+
 type DetailPlan = readonly [NotificationDetailField, string | undefined][];
 
 const detailPlan = async (
@@ -168,6 +179,7 @@ const detailPlan = async (
               entityName,
             )),
         ],
+        [NOTIFICATION_DETAIL_FIELD.CHAT, await pointedChatTitle(tx, source)],
         [
           NOTIFICATION_DETAIL_FIELD.MENTIONED_BY,
           metadataText(metadata, "actorName"),
@@ -186,6 +198,22 @@ const detailPlan = async (
         ],
         [
           NOTIFICATION_DETAIL_FIELD.COMMENT_BY,
+          metadataText(metadata, "actorName"),
+        ],
+      ];
+    case NOTIFICATION_KIND.CHAT_COMMENT:
+      return [
+        [NOTIFICATION_DETAIL_FIELD.CHAT, await pointedChatTitle(tx, source)],
+        [
+          NOTIFICATION_DETAIL_FIELD.COMMENT_BY,
+          metadataText(metadata, "actorName"),
+        ],
+      ];
+    case NOTIFICATION_KIND.CHAT_SHARED:
+      return [
+        [NOTIFICATION_DETAIL_FIELD.CHAT, await pointedChatTitle(tx, source)],
+        [
+          NOTIFICATION_DETAIL_FIELD.SHARED_BY,
           metadataText(metadata, "actorName"),
         ],
       ];
@@ -229,15 +257,7 @@ const detailPlan = async (
       ];
     case NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET:
       return [
-        [
-          NOTIFICATION_DETAIL_FIELD.CHAT,
-          await pointedName(
-            tx,
-            source,
-            NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
-            chatTitle,
-          ),
-        ],
+        [NOTIFICATION_DETAIL_FIELD.CHAT, await pointedChatTitle(tx, source)],
       ];
     case NOTIFICATION_KIND.ANNOUNCEMENT:
       return [

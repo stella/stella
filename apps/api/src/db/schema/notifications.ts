@@ -63,11 +63,14 @@ export const notifications = p.pgTable(
      * is deleted: `ON DELETE SET NULL` keeps matter deletion unblocked and
      * leaves the row as a linkless message rather than removing the history.
      * While set, the recipient must still be able to access the matter for
-     * the row to be read or marked read (`notificationPolicies`).
+     * the row to be read or marked read, and a pointer to a chat asks for the
+     * chat itself (`notificationPolicies`).
      */
     workspaceId: safeWorkspaceId("workspace_id").references(
       () => workspaces.id,
-      { onDelete: "set null" },
+      {
+        onDelete: "set null",
+      },
     ),
     kind: p.text({ enum: NOTIFICATION_KINDS }).notNull(),
     /** Exactly the ICU parameters this kind's message renders. */

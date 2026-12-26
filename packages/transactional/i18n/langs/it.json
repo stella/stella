@@ -55,6 +55,7 @@
     "matter": "Pratica",
     "mentionedBy": "Menzionato da",
     "report": "Report",
+    "sharedBy": "Condiviso da",
     "task": "Attività",
     "workflow": "Flusso di lavoro"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "La tua organizzazione include i dettagli nelle email di notifica. Un amministratore può disattivarli nelle impostazioni dell’organizzazione.",
     "line": {
       "announcement": "Apri stella per leggerlo.",
+      "chatShared": "Apri stella per leggere la chat.",
       "flowRunAwaitingApproval": "Apri stella per esaminare il passaggio e approvarlo.",
       "flowRunCompleted": "Apri stella per vedere il risultato.",
       "flowRunFailed": "Apri stella per vedere cosa non ha funzionato.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "La tua organizzazione ha pubblicato un annuncio",
+    "chatComment": "C’è un nuovo commento in una chat",
+    "chatShared": "È stata condivisa una chat con te",
     "comment": "C’è un nuovo commento su un’attività",
     "flowRunAwaitingApproval": "Un flusso di lavoro è in attesa della tua approvazione",
     "flowRunCompleted": "Un flusso di lavoro è terminato",

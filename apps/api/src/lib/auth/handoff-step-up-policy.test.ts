@@ -115,7 +115,8 @@ describe("handoff sessions require recent account authentication", () => {
       const threadPath = path
         .replace(/^\/v1/u, "")
         .replace(":threadId", "thread-id")
-        .replace(":userId", "member-id");
+        .replace(":userId", "member-id")
+        .replace(":messageId", "message-id");
       for (const prefix of ["", "/v1", "/api", "/api/v1"]) {
         const input = {
           request: request(method, prefix + threadPath),

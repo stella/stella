@@ -1064,6 +1064,14 @@
           "description": "Gdy Twoja organizacja opublikuje ogłoszenie.",
           "title": "Ogłoszenia"
         },
+        "chatComment": {
+          "description": "Gdy ktoś doda komentarz w Twoim czacie lub po Twoim komentarzu w udostępnionym czacie.",
+          "title": "Komentarze w czatach"
+        },
+        "chatShared": {
+          "description": "Gdy ktoś udostępni czat imiennie Tobie.",
+          "title": "Czaty udostępnione Tobie"
+        },
         "comment": {
           "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",
           "title": "Komentarze do zadań"

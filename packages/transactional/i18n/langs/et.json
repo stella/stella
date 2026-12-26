@@ -55,6 +55,7 @@
     "matter": "Toimik",
     "mentionedBy": "Mainija",
     "report": "Aruanne",
+    "sharedBy": "Jagaja",
     "task": "Ülesanne",
     "workflow": "Töövoog"
   },
@@ -63,6 +64,7 @@
     "detailsNotice": "Teie organisatsioon lisab teavitusmeilidesse üksikasjad. Administraator saab need organisatsiooni seadetes välja lülitada.",
     "line": {
       "announcement": "Ava stella, et seda lugeda.",
+      "chatShared": "Ava stella, et vestlust lugeda.",
       "flowRunAwaitingApproval": "Ava stella, et samm üle vaadata ja kinnitada.",
       "flowRunCompleted": "Ava stella, et tulemust näha.",
       "flowRunFailed": "Ava stella, et näha, mis valesti läks.",
@@ -93,6 +95,8 @@
   },
   "pushAlert": {
     "announcement": "Teie organisatsioon avaldas teadaande",
+    "chatComment": "Vestlusesse lisati uus kommentaar",
+    "chatShared": "Teiega jagati vestlust",
     "comment": "Ülesandele lisati uus kommentaar",
     "flowRunAwaitingApproval": "Töövoog ootab teie kinnitust",
     "flowRunCompleted": "Töövoog on lõpetatud",

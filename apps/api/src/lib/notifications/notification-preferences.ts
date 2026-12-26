@@ -39,11 +39,14 @@ const channels = (
  * asks something of the person; a chat they asked to hear about once their
  * agent can continue also reaches their phone, and an export they started
  * mails them its outcome, since they asked for both. A comment that names
- * nobody reaches the phone but sends no email unless they ask for it.
+ * nobody reaches the phone but sends no email unless they ask for it, and
+ * neither does a chat shared with them.
  */
 export const NOTIFICATION_CHANNEL_DEFAULTS = {
   [NOTIFICATION_KIND.MENTION]: channels(true, true, true),
   [NOTIFICATION_KIND.COMMENT]: channels(true, true, false),
+  [NOTIFICATION_KIND.CHAT_COMMENT]: channels(true, true, false),
+  [NOTIFICATION_KIND.CHAT_SHARED]: channels(true, true, false),
   [NOTIFICATION_KIND.TASK_ASSIGNED]: channels(true, true, true),
   [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: channels(true, true, true),
   [NOTIFICATION_KIND.FLOW_RUN_FAILED]: channels(true, true, false),
@@ -98,6 +101,8 @@ export const resolveNotificationPreferences = (
   return {
     [NOTIFICATION_KIND.MENTION]: entry(NOTIFICATION_KIND.MENTION),
     [NOTIFICATION_KIND.COMMENT]: entry(NOTIFICATION_KIND.COMMENT),
+    [NOTIFICATION_KIND.CHAT_COMMENT]: entry(NOTIFICATION_KIND.CHAT_COMMENT),
+    [NOTIFICATION_KIND.CHAT_SHARED]: entry(NOTIFICATION_KIND.CHAT_SHARED),
     [NOTIFICATION_KIND.TASK_ASSIGNED]: entry(NOTIFICATION_KIND.TASK_ASSIGNED),
     [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: entry(
       NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED,

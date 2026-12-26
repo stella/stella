@@ -1064,6 +1064,14 @@
           "description": "Wenn Ihre Organisation eine Ankündigung veröffentlicht.",
           "title": "Ankündigungen"
         },
+        "chatComment": {
+          "description": "Wenn jemand in Ihrem Chat oder nach Ihrem Kommentar in einem geteilten Chat kommentiert.",
+          "title": "Kommentare in Chats"
+        },
+        "chatShared": {
+          "description": "Wenn jemand einen Chat namentlich mit Ihnen teilt.",
+          "title": "Mit Ihnen geteilte Chats"
+        },
         "comment": {
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
           "title": "Kommentare zu Aufgaben"

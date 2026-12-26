@@ -1064,6 +1064,14 @@
           "description": "Quand votre organisation publie une annonce.",
           "title": "Annonces"
         },
+        "chatComment": {
+          "description": "Quand quelqu’un commente dans votre conversation ou après votre commentaire dans une conversation partagée.",
+          "title": "Commentaires dans les conversations"
+        },
+        "chatShared": {
+          "description": "Quand quelqu’un partage nommément une conversation avec vous.",
+          "title": "Conversations partagées avec vous"
+        },
         "comment": {
           "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
           "title": "Commentaires sur les tâches"
