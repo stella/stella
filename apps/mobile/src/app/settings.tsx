@@ -21,6 +21,7 @@ import { AppUpdateBanner } from "@/components/app-update-banner";
 import { DevicePrivacySetting } from "@/components/device-privacy-setting";
 import { DictationSetting } from "@/components/dictation-setting";
 import { screenStyles } from "@/components/empty-state-screen";
+import { LawSuggestionsOnComputerSetting } from "@/components/law-suggestions-on-computer-setting";
 import { NotificationPreferencesSetting } from "@/components/notification-preferences-setting";
 import { useCurrentUser } from "@/components/role";
 import { UserAvatar } from "@/components/user-avatar";
@@ -41,6 +42,7 @@ import {
   TIMER_ACTIVITY_PUSH,
   writeTimerActivityDetails,
 } from "@/native/timer-activity-device";
+import { lawSuggestionComputerFor } from "@/state/law-suggestion-computer";
 import { notificationPreferencesFor } from "@/state/notification-preferences";
 import type { NotificationPreferencesStore } from "@/state/notification-preferences";
 import { useUiColors } from "@/theme";
@@ -142,6 +144,13 @@ const SettingsScreen = () => {
               />
             ) : null}
           </View>
+        ) : null}
+
+        {session !== null && state.status === "signed-in" ? (
+          <LawSuggestionsOnComputerSetting
+            key={`law-suggestions-${session.signInId}`}
+            store={lawSuggestionComputerFor(state.source)}
+          />
         ) : null}
 
         {session === null ? null : (

@@ -158,8 +158,9 @@ const useRunsStream = (
     [USER_EVENT_READ.CHAT_THREADS]: () => {
       changed("chats");
     },
-    // No screen reads it yet.
-    [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: () => undefined,
+    [USER_EVENT_READ.LAW_SUGGESTION_COMPUTER]: () => {
+      changed("lawSuggestions");
+    },
     // The app hears of notifications through push.
     [USER_EVENT_READ.NOTIFICATIONS]: () => undefined,
     // Read by an open chat's own background count, not by this list.
@@ -180,6 +181,7 @@ const useRunsStream = (
   const onResync = useLatestCallback(reread);
   const onReopen = useLatestCallback(() => {
     changed("chats");
+    changed("lawSuggestions");
     changed("timers");
   });
   const signOut = useLatestCallback((refused: AccessTokenSource) => {
