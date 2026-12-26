@@ -3,7 +3,8 @@
 //
 //   bun run agent:up       start (or reuse) this checkout's seeded stack;
 //                          `-- --local-runner` adds a stand-in computer
-//                          (agent-local-runner.ts)
+//                          (agent-local-runner.ts); it stops after two
+//                          hours without use, unless `-- --keep-running`
 //   bun run agent:status   print the live URLs and credentials paths
 //   bun run agent:down     stop the stack this checkout started
 //   bun run agent:reset    recreate a worktree stack from the seed alone
@@ -75,6 +76,13 @@ import {
   SEAL_FILE,
   stackShutdownReason,
 } from "./dev-runtime";
+import {
+  KEEP_RUNNING_FLAG,
+  recordCommandUse,
+  setKeepRunning,
+  STOP_UNUSED_ENV,
+  wasStoppedUnused,
+} from "./dev-stack-use";
 
 const RUNNER_SCRIPT = "packages/scripts/src/dev-runner.ts";
 const DRIVE_SCRIPT = "apps/web/e2e/agent/drive.ts";
@@ -209,7 +217,11 @@ const spawnRunner = async ({ root, skipInstall }: StartRunnerOptions) => {
       cwd: root,
       detached: true,
       stdio: ["ignore", log, log],
-      env: { ...process.env, [DEV_SESSION_ID_ENV]: sessionId },
+      env: {
+        ...process.env,
+        [DEV_SESSION_ID_ENV]: sessionId,
+        [STOP_UNUSED_ENV]: "true",
+      },
     },
   );
   closeSync(log);
@@ -488,7 +500,9 @@ const ensureAgentKey = async (root: string, apiUrl: string) => {
   writeFileSync(
     devStatePath(root, AGENT_KEY_FILE),
     `${JSON.stringify(agentKey, null, 2)}\n`,
-    { mode: 0o600 },
+    {
+      mode: 0o600,
+    },
   );
   return agentKey;
 };
@@ -502,9 +516,18 @@ const agentEnv = ({ apiKey, runtime }: AgentEnvOptions) => ({
   STELLA_SERVER_URL: runtime.apiUrl ?? "",
 });
 
-const requireRuntime = async (root: string) =>
-  (await liveRuntime(root)) ??
-  fail("No stack is running for this checkout; run `bun run agent:up`");
+const requireRuntime = async (root: string) => {
+  // First, so a stack about to stop for want of use sees this one.
+  recordCommandUse(root);
+  return (
+    (await liveRuntime(root)) ??
+    fail(
+      wasStoppedUnused(root)
+        ? "The stack stopped after 2 h without use; its data is kept. Run `bun run agent:up`, with `-- --keep-running` to keep it until `agent:down`"
+        : "No stack is running for this checkout; run `bun run agent:up`",
+    )
+  );
+};
 
 const requireAgentEnv = async (root: string) => {
   const runtime = await requireRuntime(root);
@@ -550,11 +573,18 @@ const up = async (root: string, args: readonly string[]) => {
       checkoutExists: true,
       ownerAlive:
         previous.ownerPid === null ? null : isPidAlive(previous.ownerPid),
+      unused: false,
     }) === "owner-exited"
   ) {
     await down(root);
   }
+  recordCommandUse(root);
+  const keepRunning = args.includes(KEEP_RUNNING_FLAG);
   const reused = await liveRuntime(root);
+  // Joining a stack that is kept running does not end that.
+  if (reused === null || keepRunning) {
+    setKeepRunning(root, keepRunning);
+  }
   const starting = readStartingRunner(root);
   const runtime =
     reused ??
