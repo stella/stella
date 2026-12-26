@@ -2014,7 +2014,11 @@ const fileDeliveredVersion = async ({
     encryption: delivered.encryption,
     scanWarnings: delivered.scanWarnings,
     source: null,
-    writePolicy: { type: "replace-current-file" },
+    writePolicy: {
+      type: "replace-current-file",
+      // A chat's file keeps its address, so a run can ask for it again.
+      sameBytes: delivered.chatFileId === null ? "new-version" : "keep-current",
+    },
     // No link to the chat's file: a later version may hold other bytes. While
     // this one is current, saving the file finds the document by its bytes.
     provenance:

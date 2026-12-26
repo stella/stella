@@ -15,7 +15,9 @@ import { sha256Hex } from "@stll/sha256/bun";
 import {
   auditLogs,
   chatFileDocuments,
+  desktopRunnerRuns,
   entities,
+  entityVersions,
   properties,
   userFiles,
   workspaceMembers,
@@ -183,6 +185,106 @@ test("a run saves a file of its chat once, and is told of the document when it a
   expect(repeated).toContain("conflict");
   expect(repeated).toContain(entityId);
   expect(await linksOf(fileId)).toEqual(links);
+});
+
+test("two calls at once save a file as one document", async () => {
+  const { runId, threadId } = await startRun();
+  const fileId = await deliverFile(threadId);
+  const before = await db.$count(entities, eq(entities.workspaceId, matterId));
+  const call = { args: argsFor(chatFileAddress(fileId)), runId };
+
+  const answers = await Promise.all([callTool(call), callTool(call)]);
+
+  const links = await linksOf(fileId);
+  expect(links).toHaveLength(1);
+  const entityId = links.at(0)?.entityId ?? "";
+  // One made the document, the other was told of it.
+  for (const answer of answers) {
+    expect(answer).toContain(entityId);
+  }
+  expect(answers.filter((answer) => answer.includes("conflict"))).toHaveLength(
+    1,
+  );
+  expect(await db.$count(entities, eq(entities.workspaceId, matterId))).toBe(
+    before + 1,
+  );
+});
+
+test("a file saved again as a version, at once or later, keeps the version it made", async () => {
+  const { runId, threadId } = await startRun();
+  const [original, revised, other] = [
+    await deliverFile(threadId),
+    await deliverFile(threadId),
+    await deliverFile(threadId),
+  ];
+  await callTool({ args: argsFor(chatFileAddress(original)), runId });
+  const documentId = toSafeId<"entity">(
+    (await linksOf(original)).at(0)?.entityId ?? "",
+  );
+  const versions = async () =>
+    await db
+      .select({ id: entityVersions.id })
+      .from(entityVersions)
+      .where(eq(entityVersions.entityId, documentId))
+      .orderBy(entityVersions.versionNumber);
+  const saveVersion = async (fileId: SafeId<"userFile">) =>
+    await callTool({
+      args: { document_id: documentId, download_url: chatFileAddress(fileId) },
+      runId,
+    });
+
+  const answers = await Promise.all([
+    saveVersion(revised),
+    saveVersion(revised),
+  ]);
+  answers.push(await saveVersion(revised));
+
+  expect(await versions()).toHaveLength(2);
+  const madeId = (await versions()).at(-1)?.id ?? "";
+  for (const answer of answers) {
+    expect(answer).toContain(madeId);
+    expect(answer).toContain("versionNumber");
+  }
+
+  // Only the current version counts: earlier bytes come back as a new one.
+  await saveVersion(other);
+  await saveVersion(revised);
+  expect(await versions()).toHaveLength(4);
+});
+
+test("a run that ended can save nothing", async () => {
+  const { runId, threadId } = await startRun();
+  const [asDocument, asVersion] = [
+    await deliverFile(threadId),
+    await deliverFile(threadId),
+  ];
+  await callTool({ args: argsFor(chatFileAddress(asDocument)), runId });
+  const documentId = toSafeId<"entity">(
+    (await linksOf(asDocument)).at(0)?.entityId ?? "",
+  );
+  await db
+    .update(desktopRunnerRuns)
+    .set({ state: "finished", outcome: "completed" })
+    .where(eq(desktopRunnerRuns.runId, runId));
+
+  const refusals = [
+    await callTool({ args: argsFor(chatFileAddress(asVersion)), runId }),
+    await callTool({
+      args: {
+        document_id: documentId,
+        download_url: chatFileAddress(asVersion),
+      },
+      runId,
+    }),
+  ];
+
+  for (const refusal of refusals) {
+    expect(refusal).toContain("The file is not one this call can save.");
+  }
+  expect(await linksOf(asVersion)).toEqual([]);
+  expect(
+    await db.$count(entityVersions, eq(entityVersions.entityId, documentId)),
+  ).toBe(1);
 });
 
 test("a run cannot save a file of another chat of the same member", async () => {

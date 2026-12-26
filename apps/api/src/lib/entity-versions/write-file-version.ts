@@ -53,7 +53,15 @@ import { thumbnailDerivativeStateForFile } from "@/api/lib/files/image-derivativ
 import { FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS } from "@/api/lib/folio-collab-room-contract";
 
 export type FileVersionWritePolicy =
-  | { type: "replace-current-file" }
+  | {
+      type: "replace-current-file";
+      /**
+       * `keep-current`: a file with the current version's bytes makes no
+       * version, and the answer names the current one. For a write that may
+       * be repeated or sent twice at once.
+       */
+      sameBytes?: "new-version" | "keep-current" | undefined;
+    }
   | {
       type: "replace-current-file-from-version";
       expectedCurrentVersionId: SafeId<"entityVersion">;
@@ -254,6 +262,15 @@ const isAutomaticRoomPublication = (
   writePolicy.type === "collaboration-room-publish" &&
   (metadata === undefined ||
     (metadata.label === undefined && metadata.description === undefined));
+
+/** Whether a file with the current version's bytes answers with that version. */
+const keepsSameBytes = (
+  writePolicy: FileVersionWritePolicy,
+  metadata: WriteFileVersionInput["versionMetadata"],
+) =>
+  isAutomaticRoomPublication(writePolicy, metadata) ||
+  (writePolicy.type === "replace-current-file" &&
+    writePolicy.sameBytes === "keep-current");
 
 type ComparisonReplayResult =
   | Extract<WriteFileVersionResult, { status: "replayed" }>
@@ -650,11 +667,11 @@ export const writeFileVersion = async ({
   if (targetsFileProperty && !fileField) {
     return { status: "target-file-not-found" };
   }
-  // Two collaborators can leave the same room in succession. Compare the
-  // bytes under the entity lock, after checking the base and write policy.
+  // Two collaborators can leave the same room in succession, and a save can
+  // be repeated. Compare the bytes under the entity lock, after checking the base and write policy.
   // An explicitly labelled publication still records its requested metadata.
   if (
-    isAutomaticRoomPublication(writePolicy, versionMetadata) &&
+    keepsSameBytes(writePolicy, versionMetadata) &&
     fileField?.content.type === "file" &&
     fileField.content.sha256Hex === sha256Hex
   ) {
