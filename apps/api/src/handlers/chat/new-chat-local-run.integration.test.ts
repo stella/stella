@@ -77,9 +77,13 @@ import { queuedSendBody } from "@/api/handlers/chat/queue/chat-queue-drain";
 import {
   enqueueChatMessageOnTx,
   parseQueuedChatSend,
+  readChatQueueOnTx,
   replaceQueuedChatMessageOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
-import { placeQueuedSend } from "@/api/handlers/chat/queue/queued-send-place";
+import {
+  agentOnComputerReader,
+  placeQueuedSend,
+} from "@/api/handlers/chat/queue/queued-send-place";
 import replaceQueuedChatMessage from "@/api/handlers/chat/queue/replace";
 import { storeQueuedSend } from "@/api/handlers/chat/queue/store-queued-send";
 import { localRunInstructions } from "@/api/handlers/chat/run-instructions";
@@ -105,6 +109,7 @@ import { TENANT_ID_REDACTION_PLACEHOLDER } from "@/api/lib/chat/model-ingress-gu
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   chatRunTargetOf,
+  resentTurnRunTarget,
   storedChatRunTarget,
 } from "@/api/lib/chat/run-target";
 import {
@@ -1337,6 +1342,23 @@ describe("a direct send bound for an offline computer", () => {
       .where(eq(chatQueuedMessages.threadId, threadId))
       .orderBy(chatQueuedMessages.position);
 
+  /** The member's computer, its agent offering `approvalModes`. */
+  const computerOffering =
+    (approvalModes: readonly DesktopRunnerApprovalMode[]) => async () =>
+      await Promise.resolve(
+        Result.ok([
+          {
+            desktopId: DESKTOP_ID,
+            appVersion: "1.0.0",
+            connected: true,
+            lastSeenAt: new Date(0),
+            harnesses: [{ ...CODEX_READY, approvalModes: [...approvalModes] }],
+            linkedFolders: [],
+            approvedFolderIds: [],
+          },
+        ]),
+      );
+
   /**
    * What the queue's sender does once the computer is back: the message is
    * placed as the drain places it, by what the thread stores by then.
@@ -1364,26 +1386,8 @@ describe("a direct send bound for an offline computer", () => {
         owner,
         readApprovalCeiling: async () =>
           await Promise.resolve(Result.ok("full_auto" as const)),
-        readMemberRunners: async () =>
-          await Promise.resolve(
-            Result.ok([
-              {
-                desktopId: DESKTOP_ID,
-                appVersion: "1.0.0",
-                connected: true,
-                lastSeenAt: new Date(0),
-                // Every level, so nothing but the message's place limits it.
-                harnesses: [
-                  {
-                    ...CODEX_READY,
-                    approvalModes: [...DESKTOP_RUNNER_APPROVAL_MODES],
-                  },
-                ],
-                linkedFolders: [],
-                approvedFolderIds: [],
-              },
-            ]),
-          ),
+        // Every level, so nothing but the message's place limits it.
+        readMemberRunners: computerOffering(DESKTOP_RUNNER_APPROVAL_MODES),
         send,
         shownPlace: send.shownPlace,
         thread:
@@ -2080,6 +2084,29 @@ describe("a direct send bound for an offline computer", () => {
     },
   );
 
+  test("the queue shows a named target at the level the message was accepted at", async () => {
+    const shownTarget = async (threadId: SafeId<"chatThread">) =>
+      (
+        await testDb.transaction(
+          async (tx) =>
+            await readChatQueueOnTx({ threadId, tx: testTransaction(tx) }),
+        )
+      ).items.at(0)?.runTarget;
+    const lower = await chatRunningOn(CODEX);
+    await queueMessage(lower, FULL_AUTO);
+    expect(await shownTarget(lower)).toEqual(CODEX);
+
+    const asNamed = await chatRunningOn(FULL_AUTO);
+    await queueMessage(asNamed, FULL_AUTO);
+    expect(await shownTarget(asNamed)).toEqual(FULL_AUTO);
+
+    await testDb
+      .update(chatQueuedMessages)
+      .set({ acceptedApprovals: null })
+      .where(eq(chatQueuedMessages.threadId, asNamed));
+    expect(await shownTarget(asNamed)).toEqual(CODEX);
+  });
+
   test("a chat's first queued message is accepted at the level it gives the chat", async () => {
     const threadId = newThreadId();
     await testDb.insert(chatThreads).values({
@@ -2207,15 +2234,49 @@ describe("a direct send bound for an offline computer", () => {
   test.each<{
     ranAt: DesktopRunnerApprovalMode | null;
     runsOn: ChatRunTarget;
+    offered: readonly DesktopRunnerApprovalMode[];
     resumesAt: DesktopRunnerApprovalMode;
   }>([
-    { ranAt: "ask", runsOn: FULL_AUTO, resumesAt: "ask" },
-    { ranAt: null, runsOn: FULL_AUTO, resumesAt: "ask" },
-    { ranAt: "full_auto", runsOn: FULL_AUTO, resumesAt: "full_auto" },
-    { ranAt: "full_auto", runsOn: CODEX, resumesAt: "ask" },
+    {
+      ranAt: "ask",
+      runsOn: FULL_AUTO,
+      offered: DESKTOP_RUNNER_APPROVAL_MODES,
+      resumesAt: "ask",
+    },
+    {
+      ranAt: null,
+      runsOn: FULL_AUTO,
+      offered: DESKTOP_RUNNER_APPROVAL_MODES,
+      resumesAt: "ask",
+    },
+    {
+      ranAt: "full_auto",
+      runsOn: FULL_AUTO,
+      offered: DESKTOP_RUNNER_APPROVAL_MODES,
+      resumesAt: "full_auto",
+    },
+    {
+      ranAt: "full_auto",
+      runsOn: CODEX,
+      offered: DESKTOP_RUNNER_APPROVAL_MODES,
+      resumesAt: "ask",
+    },
+    {
+      ranAt: "auto",
+      runsOn: FULL_AUTO,
+      offered: ["ask", "full_auto"],
+      resumesAt: "ask",
+    },
+    // None within its level: routing then says what keeps the turn.
+    {
+      ranAt: "ask",
+      runsOn: FULL_AUTO,
+      offered: ["full_auto"],
+      resumesAt: "ask",
+    },
   ])(
-    "a turn a usage limit stopped at $ranAt is sent again at $resumesAt in a chat now at $runsOn.approvals",
-    async ({ ranAt, resumesAt, runsOn }) => {
+    "a turn a usage limit stopped at $ranAt is sent again at $resumesAt in a chat now at $runsOn.approvals whose agent offers $offered",
+    async ({ offered, ranAt, resumesAt, runsOn }) => {
       const threadId = await chatRunningOn(runsOn);
       const userMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
       const assistantMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
@@ -2263,10 +2324,22 @@ describe("a direct send bound for an offline computer", () => {
           }),
       );
 
-      expect(read).toMatchObject({
-        type: "due",
-        runsOn: { ...CODEX, approvals: resumesAt },
-      });
+      const due = read.type === "due" ? read : panic("The resend is due");
+      const placement = (
+        await resentTurnRunTarget<unknown>({
+          accepted: due.accepted,
+          readAgentOnComputer: agentOnComputerReader({
+            caller: { safeDb },
+            owner: { organizationId: ids.orgA, userId: ids.userA1 },
+            readMemberRunners: computerOffering(offered),
+          }),
+          readApprovalCeiling: async () =>
+            await Promise.resolve(Result.ok("full_auto" as const)),
+          thread: due.threadRunTarget,
+        })
+      ).unwrap();
+
+      expect(placement.runTarget).toEqual({ ...CODEX, approvals: resumesAt });
     },
   );
 

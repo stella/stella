@@ -9,7 +9,10 @@ import {
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
-import { DESKTOP_RUNNER_HARNESS_STATE } from "@stll/api-contract/desktop-runner";
+import {
+  DESKTOP_RUNNER_HARNESS_STATE,
+  type DesktopRunnerApprovalMode,
+} from "@stll/api-contract/desktop-runner";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import type {
@@ -24,6 +27,7 @@ import type {
   LocalRunRoute,
   LocalRunTarget,
 } from "@/api/handlers/chat/local-run-route";
+import { agentOnComputerReader } from "@/api/handlers/chat/queue/queued-send-place";
 import type sendMessage from "@/api/handlers/chat/send-message";
 import { createResponseSet } from "@/api/http/context";
 import { status, unwrapStatus } from "@/api/http/status";
@@ -36,8 +40,7 @@ import {
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import {
   chatRunTargetOf,
-  heldToAccepted,
-  turnRunTarget,
+  resentTurnRunTarget,
 } from "@/api/lib/chat/run-target";
 import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member";
 import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
@@ -74,6 +77,10 @@ export type ChatLimitResumeDependencies = {
     owner: { organizationId: SafeId<"organization">; userId: SafeId<"user"> };
     target: LocalRunTarget;
   }) => Promise<Result<LocalRunRoute, unknown>>;
+  /** The member's computers, connected or not, most recently seen first. */
+  readMemberRunners: Parameters<
+    typeof agentOnComputerReader
+  >[0]["readMemberRunners"];
   /** Drops the request of a member who can no longer act (the owner connection's door). */
   discard: typeof discardChatLimitResume;
   now: () => Date;
@@ -172,8 +179,11 @@ type ChatLimitResumeRead =
       type: "due";
       workspaceId: SafeId<"workspace"> | null;
       usedAnonymization: boolean;
-      /** Where the thread runs now, at the stopped turn's level at most. */
-      runsOn: ChatRunTarget;
+      /** Where the thread runs now, as it stores it. */
+      threadRunTarget: ChatRunTarget;
+      /** The level the stopped turn was placed at; null for one stored
+       *  without. */
+      accepted: DesktopRunnerApprovalMode | null;
       /** The stopped turn's message as the thread stores it, as Resend sends it. */
       message: {
         id: string;
@@ -184,9 +194,7 @@ type ChatLimitResumeRead =
 
 /**
  * The stopped turn's message and where its thread runs, while that turn is
- * still the thread's latest and failed. The member did not click this resend, so
- * it runs at the level the stopped turn was placed at, at most. The caller
- * holds the thread lock.
+ * still the thread's latest and failed. The caller holds the thread lock.
  */
 export const readChatLimitResumeOnTx = async ({
   threadId,
@@ -245,7 +253,8 @@ export const readChatLimitResumeOnTx = async ({
     type: "due",
     workspaceId: thread.workspaceId,
     usedAnonymization: thread.usedAnonymization,
-    runsOn: heldToAccepted(chatRunTargetOf(thread), latest.placedApprovals),
+    threadRunTarget: chatRunTargetOf(thread),
+    accepted: latest.placedApprovals,
     message: {
       id: asked.id,
       role: "user",
@@ -367,13 +376,18 @@ export const resumeChatAfterLimit = async ({
       return panic("Unhandled limit resume read");
   }
   const resend = read.value;
-  // The stopped turn's level was picked under the ceiling of its day: the
-  // resend names none, so a limit lowered since holds it too.
-  const placed = await turnRunTarget({
+  // The member does not click this resend: it runs within the stopped turn's
+  // level, and a chat or limit lowered since lowers it.
+  const placed = await resentTurnRunTarget<unknown>({
+    accepted: resend.accepted,
+    readAgentOnComputer: agentOnComputerReader({
+      caller,
+      owner,
+      readMemberRunners: dependencies.readMemberRunners,
+    }),
     readApprovalCeiling: async () =>
       await readLocalRunApprovalCeiling(caller.safeDb, owner.organizationId),
-    send: {},
-    thread: resend.runsOn,
+    thread: resend.threadRunTarget,
   });
   if (placed.isErr()) {
     return retryLater("run-target", placed.error);

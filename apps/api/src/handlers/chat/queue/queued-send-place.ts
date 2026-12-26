@@ -8,11 +8,39 @@ import type { SessionMemberCaller } from "@/api/lib/auth";
 import { readChatLastRunOn } from "@/api/lib/chat/last-run-on";
 import { agentOnComputer } from "@/api/lib/chat/new-chat-start";
 import {
+  type AgentOnComputer,
+  type AgentSought,
   queuedTurnRunTarget,
   type TurnPlacement,
 } from "@/api/lib/chat/run-target";
 import type { MemberRunner, RunOwner } from "@/api/lib/desktop-runner/store";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
+
+type AgentOnComputerReaderOptions = {
+  caller: Pick<SessionMemberCaller, "safeDb">;
+  owner: RunOwner;
+  readMemberRunners: (
+    owner: RunOwner,
+  ) => Promise<Result<readonly MemberRunner[], unknown>>;
+};
+
+/** Reads what the member's computers offer of an agent, for a turn the server
+ *  places. */
+export const agentOnComputerReader =
+  ({ caller, owner, readMemberRunners }: AgentOnComputerReaderOptions) =>
+  async ({
+    desktopId,
+    harness,
+  }: AgentSought): Promise<Result<AgentOnComputer, unknown>> =>
+    await Result.gen(async function* () {
+      const runners = yield* Result.await(readMemberRunners(owner));
+      const lastChoice = yield* Result.await(
+        caller.safeDb(async (tx) => await readChatLastRunOn(tx, owner)),
+      );
+      return Result.ok(
+        agentOnComputer({ desktopId, harness, lastChoice, runners }),
+      );
+    });
 
 type PlaceQueuedSendOptions = Pick<
   Parameters<typeof queuedTurnRunTarget>[0],
@@ -50,16 +78,11 @@ export const placeQueuedSend = async ({
 }: PlaceQueuedSendOptions): Promise<Result<QueuedSendPlace, unknown>> => {
   const placed = await queuedTurnRunTarget<unknown>({
     ...queued,
-    readAgentOnComputer: async ({ desktopId, harness }) =>
-      await Result.gen(async function* () {
-        const runners = yield* Result.await(readMemberRunners(owner));
-        const lastChoice = yield* Result.await(
-          caller.safeDb(async (tx) => await readChatLastRunOn(tx, owner)),
-        );
-        return Result.ok(
-          agentOnComputer({ desktopId, harness, lastChoice, runners }),
-        );
-      }),
+    readAgentOnComputer: agentOnComputerReader({
+      caller,
+      owner,
+      readMemberRunners,
+    }),
   });
   return placed.map((place): QueuedSendPlace => {
     if (place.type === "placed") {

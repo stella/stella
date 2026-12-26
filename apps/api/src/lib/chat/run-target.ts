@@ -319,6 +319,39 @@ const atOfferedLevel = async <E>(
   });
 };
 
+/**
+ * Where a stopped turn's message runs when the server sends it again: where its
+ * thread runs, at the highest level the agent there offers within the stopped
+ * turn's, the thread's and the organization's. An agent that offers none keeps
+ * the level: routing says what keeps the turn.
+ */
+export const resentTurnRunTarget = async <E>({
+  accepted,
+  readAgentOnComputer,
+  readApprovalCeiling,
+  thread,
+}: {
+  /** The level the stopped turn ran at; null for one stored without. */
+  accepted: DesktopRunnerApprovalMode | null;
+  readAgentOnComputer: ReadAgentOnComputer<E>;
+  readApprovalCeiling: () => Promise<Result<DesktopRunnerApprovalMode, E>>;
+  /** The thread's stored target. */
+  thread: ChatRunTarget;
+}): Promise<Result<TurnPlacement, E>> =>
+  await Result.gen(async function* () {
+    const placement = yield* Result.await(
+      turnRunTarget({
+        readApprovalCeiling,
+        send: {},
+        thread: heldToAccepted(thread, accepted),
+      }),
+    );
+    const offered = yield* Result.await(
+      atOfferedLevel(placement, readAgentOnComputer),
+    );
+    return Result.ok(offered.type === "placed" ? offered.placement : placement);
+  });
+
 type NamedQueuedTurnOptions<E> = {
   named: ChatRunTarget;
   readAgentOnComputer: ReadAgentOnComputer<E>;
@@ -327,17 +360,17 @@ type NamedQueuedTurnOptions<E> = {
 };
 
 /**
- * A thread's target for a message the server sends later without a click of
- * its member: at `accepted`, the level the message was sent at, at most. One
- * whose level is not known runs at Ask at most.
+ * A target for a message the server sends later without a click of its member:
+ * at `accepted`, the level the message was sent at, at most. One whose level is
+ * not known runs at Ask at most.
  */
 export const heldToAccepted = (
-  thread: ChatRunTarget,
+  target: ChatRunTarget,
   accepted: DesktopRunnerApprovalMode | null,
 ): ChatRunTarget => ({
-  ...thread,
+  ...target,
   approvals: approvalModeWithin({
-    mode: thread.approvals,
+    mode: target.approvals,
     ceiling: accepted ?? CHAT_LOWEST_APPROVAL_CEILING,
   }),
 });

@@ -37,6 +37,7 @@ import {
   acceptedQueuedLevel,
   chatRunTargetOf,
   editedQueuedPlace,
+  heldToAccepted,
 } from "@/api/lib/chat/run-target";
 import { headOf } from "@/api/lib/chat/text-head";
 import {
@@ -69,6 +70,7 @@ export type ChatQueueItem = {
   revision: number;
   preview: string;
   attachmentCount: number;
+  /** The target it names, at the level it was accepted at, at most. */
   runTarget: NonNullable<QueuedChatSend["runTarget"]> | null;
   /** Whether it goes anonymized; a client hands a running turn only a
    *  message queued to be sent raw. */
@@ -151,6 +153,7 @@ const itemOfRow = (row: {
   position: number;
   revision: number;
   request: unknown;
+  acceptedApprovals: DesktopRunnerApprovalMode | null;
   userId: string;
   computerWait: ComputerWait;
   createdAt: Date;
@@ -163,7 +166,10 @@ const itemOfRow = (row: {
     revision: row.revision,
     preview: headOf(text, CHAT_QUEUE_PREVIEW_MAX_CHARS),
     attachmentCount: send.message.parts.filter(isChatAttachmentPart).length,
-    runTarget: send.runTarget ?? null,
+    runTarget:
+      send.runTarget === undefined
+        ? null
+        : heldToAccepted(send.runTarget, row.acceptedApprovals),
     sendMode: send.sendMode,
     senderUserId: row.userId,
     refusalCode:
@@ -188,6 +194,7 @@ const QUEUE_ROW_COLUMNS = {
   position: chatQueuedMessages.position,
   revision: chatQueuedMessages.revision,
   request: chatQueuedMessages.request,
+  acceptedApprovals: chatQueuedMessages.acceptedApprovals,
   userId: chatQueuedMessages.userId,
   computerWait: computerWaitSql,
   createdAt: chatQueuedMessages.createdAt,
