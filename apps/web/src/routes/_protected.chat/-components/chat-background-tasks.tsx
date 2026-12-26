@@ -1,11 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { ChatBackgroundTasks as BackgroundTasks } from "@stll/api-contract/chat-background-tasks";
+import { Button } from "@stll/ui/button";
 import { StatusMark } from "@stll/ui/status-mark";
 
 import { Message, MessageContent } from "@/components/ai-elements/message";
-import { chatBackgroundTasksOptions } from "@/features/chat/background-tasks";
+import {
+  chatBackgroundTasksOptions,
+  type ChatBackgroundTasksThread,
+  useStopChatBackgroundTasks,
+} from "@/features/chat/background-tasks";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
@@ -27,7 +36,6 @@ export const ChatBackgroundTasks = ({
   threadId: string;
   generationActive: boolean;
 }) => {
-  const t = useTranslations();
   const user = useMaybeAuthenticatedUser();
   const thread =
     user === null
@@ -44,20 +52,103 @@ export const ChatBackgroundTasks = ({
     }),
   );
   useQueryViewError(view, "ChatBackgroundTasks:query");
-  const count = view.type === "items" ? view.items.count : 0;
-  if (generationActive || count === 0) {
+  const tasks = view.type === "items" ? view.items : null;
+  if (
+    generationActive ||
+    thread === null ||
+    tasks === null ||
+    tasks.count === 0
+  ) {
     return null;
   }
   return (
     <Message from="assistant">
       <MessageContent>
-        <div className="text-muted-foreground flex items-center gap-2 text-xs">
-          <span className="flex items-center gap-2" role="status">
-            <StatusMark status="pending" />
-            {t("chat.localRun.backgroundTasks", { count })}
-          </span>
-        </div>
+        <BackgroundTasksLine tasks={tasks} thread={thread} />
       </MessageContent>
     </Message>
   );
+};
+
+const STATUS_ID = "chat-background-tasks";
+
+/**
+ * What runs, and the one control that ends it all. The control is there only
+ * while pressing it can reach the computer; the count stays until the
+ * computer says the work ended.
+ */
+const BackgroundTasksLine = ({
+  tasks: { count, stop },
+  thread,
+}: {
+  tasks: BackgroundTasks;
+  thread: ChatBackgroundTasksThread;
+}) => {
+  const t = useTranslations();
+  const { mutate } = useStopChatBackgroundTasks(thread);
+  const { runSettled, pending } = useSingleFlight();
+  const line = lineOf(pending ? "stopping" : stop);
+  return (
+    <div className="text-muted-foreground flex items-center gap-2 text-xs">
+      <span className="flex items-center gap-2" id={STATUS_ID} role="status">
+        <StatusMark status={line.mark} />
+        <span className="tabular-nums">{t(line.text, { count })}</span>
+      </span>
+      {line.action !== null && (
+        <Button
+          aria-describedby={STATUS_ID}
+          onClick={() => {
+            detached(
+              runSettled((settled) =>
+                mutate(undefined, { onSettled: settled }),
+              ),
+              "chat-background-tasks.stop",
+            );
+          }}
+          size="xs"
+          variant="ghost"
+        >
+          {t(line.action)}
+        </Button>
+      )}
+    </div>
+  );
+};
+
+const lineOf = (stop: BackgroundTasks["stop"]) => {
+  switch (stop) {
+    case "unavailable":
+      return {
+        mark: "pending",
+        text: "chat.localRun.backgroundTasks",
+        action: null,
+      } as const;
+    case "available":
+      return {
+        mark: "pending",
+        text: "chat.localRun.backgroundTasks",
+        action: "chat.stopResponse",
+      } as const;
+    case "stopping":
+      return {
+        mark: "running",
+        text: "chat.localRun.backgroundStopping",
+        action: null,
+      } as const;
+    case "failed":
+      return {
+        mark: "failed",
+        text: "chat.localRun.backgroundStopFailed",
+        action: "common.tryAgain",
+      } as const;
+    case "undelivered":
+      return {
+        mark: "failed",
+        text: "chat.localRun.backgroundStopUndelivered",
+        action: null,
+      } as const;
+    default:
+      stop satisfies never;
+      return panic("Unknown state of a chat's background work");
+  }
 };

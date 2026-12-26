@@ -127,6 +127,17 @@ export const desktopRunners = p.pgTable.withRLS(
      * none, and the computer reports the live ones again after `welcome`.
      */
     backgroundTasks: jsonb("background_tasks").notNull().default({}),
+    /**
+     * When the member last asked to stop what a run left running in the
+     * background, by run id. Only runs `background_tasks` counts have one:
+     * the run's count of 0 takes it away.
+     */
+    backgroundStops: jsonb("background_stops").notNull().default({}),
+    /**
+     * What the desktop said in its latest `hello` that it can do beside
+     * running harnesses (`DESKTOP_RUNNER_CAPABILITIES`).
+     */
+    capabilities: p.text().array().notNull().default([]),
     connectedAt: timestamptz("connected_at").notNull(),
     /** Renewed by the socket's heartbeat; routing ignores a stale runner. */
     lastSeenAt: timestamptz("last_seen_at").notNull(),

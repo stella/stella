@@ -156,6 +156,10 @@ wire_values!(HarnessCapability {
   PartialAnswers => "partial_answers",
 });
 
+// What the desktop can do beside running harnesses: the API sends
+// `run.background_stop` only to one that lists `background_stop`.
+wire_values!(DesktopCapability { BackgroundStop => "background_stop" });
+
 wire_values!(RejectReason {
   HarnessNotInstalled => "harness_not_installed",
   HarnessNeedsLogin => "harness_needs_login",
@@ -443,6 +447,8 @@ pub(crate) struct Hello {
   pub(crate) active_runs: Vec<ActiveRun>,
   #[serde(default)]
   pub(crate) linked_folders: Vec<LinkedFolderReport>,
+  #[serde(default)]
+  pub(crate) capabilities: Vec<DesktopCapability>,
 }
 
 /// A folder the member linked on this computer, as the API knows it: its id
@@ -989,6 +995,7 @@ wire_union!(ServerMessage tagged "type" {
   Ack(Ack) => "ack",
   FolderRestore(FolderRestore) => "folder.restore",
   FolderDiff(FolderDiff) => "folder.diff",
+  RunBackgroundStop(RunRef) => "run.background_stop",
 });
 
 #[cfg(test)]
@@ -1078,6 +1085,10 @@ mod tests {
       (
         "harnessCapabilities",
         names(HarnessCapability::ALL.iter().map(|value| value.wire_name())),
+      ),
+      (
+        "desktopCapabilities",
+        names(DesktopCapability::ALL.iter().map(|value| value.wire_name())),
       ),
       (
         "harnessUnavailableReasons",

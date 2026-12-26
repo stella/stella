@@ -1,14 +1,24 @@
-import { queryOptions } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
-import type { ChatBackgroundTasks } from "@stll/api-contract/chat-background-tasks";
+import {
+  CHAT_BACKGROUND_STOP_CONFIRM_MS,
+  type ChatBackgroundTasks,
+} from "@stll/api-contract/chat-background-tasks";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
+import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-type ChatBackgroundTasksThread = {
+export type ChatBackgroundTasksThread = {
   activeOrganizationId: string;
   userId: string;
   threadId: string;
@@ -40,6 +50,45 @@ export const chatBackgroundTasksOptions = ({
           await thread["background-tasks"].get({ fetch: { signal } }),
         );
       },
+      // The computer's answer is announced; that none came in time is not.
+      refetchInterval: ({ state }) =>
+        state.data?.stop === "stopping"
+          ? CHAT_BACKGROUND_STOP_CONFIRM_MS
+          : false,
     }),
     { type: "independent" },
   );
+
+/**
+ * Ask the member's computer to end what the chat's agent left running there.
+ * The count is read again rather than taken from the answer: the work may
+ * have ended, and been read as ended, while the answer was on its way.
+ */
+export const useStopChatBackgroundTasks = (
+  thread: ChatBackgroundTasksThread,
+) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const { queryKey } = chatBackgroundTasksOptions(thread);
+  return useMutation({
+    mutationFn: async () => {
+      const chat = api.chat.threads({
+        threadId: toSafeId<"chatThread">(thread.threadId),
+      });
+      return unwrapApiResponse(await chat["background-tasks"].stop.post());
+    },
+    onError: (error) => {
+      getAnalytics().captureError(error, {
+        fingerprintKey: "useStopChatBackgroundTasks:failure",
+        scope: {
+          type: "handler",
+          handlerId: "useStopChatBackgroundTasks:failure",
+        },
+      });
+      notifyUserError(error, t("errors.actionFailed"));
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey });
+    },
+  });
+};

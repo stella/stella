@@ -343,6 +343,10 @@ impl HarnessHost for RecordingHost {
     self.take(format!("cancel {run_id}"))
   }
 
+  fn stop_background(&self, run_id: &str) -> Forwarded {
+    self.take(format!("stop background {run_id}"))
+  }
+
   fn token(&self, refresh: RunTokenRefresh) -> Forwarded {
     self.take(format!("token {}", refresh.expires_at))
   }
@@ -1550,6 +1554,44 @@ async fn a_stop_the_host_did_not_take_holds_back_nothing_of_the_runs_the_api_kee
   let mut connection = gateway.accept().await;
   let hello = connection.hello().await;
   assert_eq!(hello["activeRuns"].as_array().unwrap().len(), 3);
+  runner.stop().await;
+}
+
+#[tokio::test]
+async fn a_background_stop_is_answered_only_once_the_work_ended() {
+  let gateway = Gateway::bind().await;
+  let host = Arc::new(RecordingHost::default());
+  let mut setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
+  let runner = setup.start(&gateway);
+  let mut connection = gateway.accept().await;
+  let hello = connection.hello().await;
+  assert_eq!(hello["capabilities"], json!(["background_stop"]));
+  connection.welcome(&[]).await;
+  let stop = json!({"type": "run.background_stop", "runId": RUN});
+
+  // Nothing of the run is left here, which is the answer.
+  connection.send(stop.clone()).await;
+  let none = connection.receive_type("run.background").await;
+  assert_eq!((&none["runId"], &none["count"]), (&json!(RUN), &json!(0)));
+  assert_eq!(host.calls(), Vec::<String>::new());
+
+  let reports = AccountReports::new(ACCOUNT.to_owned(), Arc::clone(&setup.journal));
+  reports.background(RUN.to_owned(), 2);
+  assert_eq!(connection.receive_type("run.background").await["count"], 2);
+  // Asked, and nothing said until the work changes.
+  connection.send(stop).await;
+  let other = "0192f3a0-6b1c-7d2e-8f30-0000000000c3";
+  connection
+    .send(json!({"type": "run.background_stop", "runId": other}))
+    .await;
+  assert_eq!(
+    connection.receive_type("run.background").await["runId"],
+    other
+  );
+  assert_eq!(host.calls(), vec![format!("stop background {RUN}")]);
+  reports.background(RUN.to_owned(), 0);
+  let ended = connection.receive_type("run.background").await;
+  assert_eq!((&ended["runId"], &ended["count"]), (&json!(RUN), &json!(0)));
   runner.stop().await;
 }
 

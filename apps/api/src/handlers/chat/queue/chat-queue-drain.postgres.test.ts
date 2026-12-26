@@ -663,6 +663,7 @@ const connectRunner = async ({
       harnesses: [...harnesses],
       linkedFolders: [...linkedFolders],
       activeRuns: [],
+      capabilities: [],
     },
     now,
     leaseMs: DESKTOP_RUNNER_TIMING.leaseMs,

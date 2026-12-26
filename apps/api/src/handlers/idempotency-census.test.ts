@@ -725,6 +725,11 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "stream",
   },
+  // A repeat within the time a stop has to be answered asks nothing new.
+  "POST /v1/chat/threads/:threadId/background-tasks/stop": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/chat/threads/:threadId/turns/:turnId/cancel": {
     type: "non-replay",
     reason: "stream",
