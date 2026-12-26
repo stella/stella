@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import {
   CHAT_THREAD_PARTICIPANT_ROLE,
@@ -122,7 +122,12 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-const DRAWS_ON = [[], ["home"], ["other"], ["deleting"]] as const;
+// A list may hold a null, which reaches nothing.
+const DRAWS_ON = [[], ["home"], ["other"], ["deleting"], [null]] as const;
+const matterList = (names: (typeof DRAWS_ON)[number]) => {
+  const ids = names.map((name) => (name === null ? "NULL" : matters[name]));
+  return sql`${`{${ids.join(",")}}`}::uuid[]`;
+};
 const SHARES = ["none", "member", "matter", "other-matter"] as const;
 const CASES = ([null, "home", "deleting"] as const).flatMap((matter) =>
   DRAWS_ON.flatMap((data) =>
@@ -149,8 +154,8 @@ const seedThread = async ({
     organizationId,
     userId: people.owner.id,
     workspaceId: shared === "other-matter" ? matters.other : workspaceId,
-    dataWorkspaceIds: data.map((name) => matters[name]),
-    contextMatterIds: pinned.map((name) => matters[name]),
+    dataWorkspaceIds: matterList(data),
+    contextMatterIds: matterList(pinned),
     title: "Vady díla: promlčení",
   });
   const share = {
