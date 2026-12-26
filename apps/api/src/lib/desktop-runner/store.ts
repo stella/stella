@@ -22,6 +22,7 @@ import {
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
+import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { BROWSER_SITE_GRANTS_MAX } from "@stll/api-contract/browser-site-grants";
 import {
   CHAT_BACKGROUND_STOP_CONFIRM_MS,
@@ -264,7 +265,7 @@ const backgroundStopsSince = (now: Date) =>
   new Date(now.getTime() - CHAT_BACKGROUND_STOP_CONFIRM_MS);
 
 const backgroundStopsSchema = v.pipe(
-  v.record(v.string(), v.pipe(v.string(), v.isoTimestamp())),
+  v.record(v.string(), apiDateTimeSchema),
   v.check(
     (stops) => Object.keys(stops).length <= MAX_BACKGROUND_RUNS,
     "Too many runs with a background stop",
