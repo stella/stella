@@ -428,6 +428,7 @@
     "none": "Nessuno",
     "notConnected": "Non connesso",
     "notNow": "Non ora",
+    "notSaved": "Non salvato",
     "notStated": "Non indicato",
     "note": "Nota",
     "notes": "Note",
@@ -818,6 +819,7 @@
     "failedToSaveTemplate": "Impossibile salvare il modello",
     "failedToStartWorkflow": "Impossibile avviare il flusso di lavoro",
     "matterNotFound": "Pratica non trovata",
+    "printFailed": "Impossibile stampare il documento",
     "uploadFailed": "Caricamento non riuscito"
   },
   "feedback": {

@@ -428,6 +428,7 @@
     "none": "لا شيء",
     "notConnected": "غير متصل",
     "notNow": "ليس الآن",
+    "notSaved": "لم يُحفظ",
     "notStated": "غير مذكور",
     "note": "ملاحظة",
     "notes": "الملاحظات",
@@ -818,6 +819,7 @@
     "failedToSaveTemplate": "تعذّر حفظ القالب",
     "failedToStartWorkflow": "تعذّر بدء سير العمل",
     "matterNotFound": "لم يتم العثور على الملف القانوني",
+    "printFailed": "تعذّرت طباعة المستند",
     "uploadFailed": "فشل الرفع"
   },
   "feedback": {

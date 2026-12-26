@@ -428,6 +428,7 @@
     "none": "Puudub",
     "notConnected": "Pole ühendatud",
     "notNow": "Mitte praegu",
+    "notSaved": "Salvestamata",
     "notStated": "Pole märgitud",
     "note": "Märkus",
     "notes": "Märkused",
@@ -818,6 +819,7 @@
     "failedToSaveTemplate": "Malli salvestamine ebaõnnestus",
     "failedToStartWorkflow": "Töövoo käivitamine ebaõnnestus",
     "matterNotFound": "Toimikut ei leitud",
+    "printFailed": "Dokumendi printimine ebaõnnestus",
     "uploadFailed": "Üleslaadimine ebaõnnestus"
   },
   "feedback": {

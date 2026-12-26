@@ -428,6 +428,7 @@
     "none": "None",
     "notConnected": "Not connected",
     "notNow": "Not now",
+    "notSaved": "Not saved",
     "notStated": "Not stated",
     "note": "Note",
     "notes": "Notes",
@@ -818,6 +819,7 @@
     "failedToSaveTemplate": "Failed to save template",
     "failedToStartWorkflow": "Failed to start workflow",
     "matterNotFound": "Matter not found",
+    "printFailed": "The document could not be printed",
     "uploadFailed": "Upload failed"
   },
   "feedback": {

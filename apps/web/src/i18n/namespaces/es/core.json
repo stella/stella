@@ -428,6 +428,7 @@
     "none": "Ninguno",
     "notConnected": "No conectado",
     "notNow": "Ahora no",
+    "notSaved": "No guardado",
     "notStated": "No indicado",
     "note": "Nota",
     "notes": "Notas",
@@ -818,6 +819,7 @@
     "failedToSaveTemplate": "No se pudo guardar la plantilla",
     "failedToStartWorkflow": "No se pudo iniciar el flujo de trabajo",
     "matterNotFound": "Asunto no encontrado",
+    "printFailed": "No se pudo imprimir el documento",
     "uploadFailed": "Error al subir"
   },
   "feedback": {

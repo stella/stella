@@ -428,6 +428,7 @@
     "none": "Nincs",
     "notConnected": "Nincs csatlakoztatva",
     "notNow": "Most nem",
+    "notSaved": "Nincs mentve",
     "notStated": "Nincs megadva",
     "note": "Megjegyzés",
     "notes": "Megjegyzések",
@@ -818,6 +819,7 @@
     "failedToSaveTemplate": "Nem sikerült menteni a sablont",
     "failedToStartWorkflow": "Nem sikerült elindítani a munkafolyamatot",
     "matterNotFound": "Ügy nem található",
+    "printFailed": "A dokumentumot nem sikerült kinyomtatni",
     "uploadFailed": "Feltöltés sikertelen"
   },
   "feedback": {

@@ -428,6 +428,7 @@
     "none": "Keine",
     "notConnected": "Nicht verbunden",
     "notNow": "Nicht jetzt",
+    "notSaved": "Nicht gespeichert",
     "notStated": "Nicht angegeben",
     "note": "Notiz",
     "notes": "Notizen",
@@ -818,6 +819,7 @@
     "failedToSaveTemplate": "Vorlage konnte nicht gespeichert werden",
     "failedToStartWorkflow": "Arbeitsablauf konnte nicht gestartet werden",
     "matterNotFound": "Akte nicht gefunden",
+    "printFailed": "Das Dokument konnte nicht gedruckt werden",
     "uploadFailed": "Upload fehlgeschlagen"
   },
   "feedback": {

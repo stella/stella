@@ -428,6 +428,7 @@
     "none": "Nav",
     "notConnected": "Nav pievienots",
     "notNow": "Ne tagad",
+    "notSaved": "Nav saglabāts",
     "notStated": "Nav norādīts",
     "note": "Piezīme",
     "notes": "Piezīmes",
@@ -818,6 +819,7 @@
     "failedToSaveTemplate": "Neizdevās saglabāt veidni",
     "failedToStartWorkflow": "Neizdevās palaist darbplūsmu",
     "matterNotFound": "Lieta nav atrasta",
+    "printFailed": "Neizdevās izdrukāt dokumentu",
     "uploadFailed": "Augšupielāde neizdevās"
   },
   "feedback": {
