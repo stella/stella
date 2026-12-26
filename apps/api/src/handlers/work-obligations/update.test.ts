@@ -70,6 +70,7 @@ test("locks the delegated owner's membership before the obligation", async () =>
             return rows;
           };
           // Awaited as it is, a limited read takes no lock.
+          // oxlint-disable-next-line typescript/promise-function-async -- a query builder is awaited or chained, an async function could not be chained
           const limit = () =>
             Object.assign(Promise.resolve(rows), { for: lock });
           return {

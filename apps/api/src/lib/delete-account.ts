@@ -1,12 +1,11 @@
 import { Result } from "better-result";
-import { and, eq, exists, inArray, ne, not, sql } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 
 import { member, organization } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
-import { workspaceMembers, workspaces } from "@/api/db/schema";
 import {
   createAccountDeletionCleanupRequestDeps,
   enqueueAccountDeletionCleanup,
@@ -33,12 +32,12 @@ import {
   deletePushDevices,
   deleteSearchHistory,
   deleteUserFiles,
+  readTaskHandOver,
   reassignActiveTaskAssignmentsAndDropMemberships,
   recordAccountDeletionRequest,
   resetFolioCollabUserState,
   revokeAuthCredentialsAndInvitations,
   revokeOAuthTokensAndGrants,
-  selectActiveTaskAssignments,
 } from "@/api/lib/account-deletion-steps";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -51,7 +50,6 @@ import {
 import { lockAccountDirectoryRows } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
-import { LIMITS } from "@/api/lib/limits";
 import { tryLockAccountMemberCleanup } from "@/api/lib/member-assignment-offboarding";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
@@ -60,7 +58,6 @@ import {
   announceSignalSetChanged,
   broadcastOrganizationResourceSetUpdated,
 } from "@/api/lib/resource-realtime";
-import { selectTaskRecipients } from "@/api/lib/tasks/assignment-membership";
 import { heldMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
 
 export { ACCOUNT_DELETION_ERROR_CODE };
@@ -185,80 +182,7 @@ export const getPendingTasksAndMembers = async (
   >
 > =>
   await Result.tryPromise({
-    try: async () => {
-      const userAssignments = await selectActiveTaskAssignments(
-        rootDb,
-        currentUserId,
-      );
-
-      if (userAssignments.length > LIMITS.accountDeletionTaskAssignmentsMax) {
-        throw new HandlerError({
-          status: 400,
-          message:
-            "Too many active task assignments to reassign during account deletion.",
-        });
-      }
-
-      const tasks = userAssignments.map((assignment) => ({
-        assigneeId: assignment.assigneeId,
-        entityId: assignment.entityId,
-        role: assignment.role,
-        taskName: assignment.taskName,
-        workspaceId: assignment.workspaceId,
-        workspaceName: assignment.workspaceName,
-      }));
-
-      const workspaceIds = [
-        ...new Set(userAssignments.map((a) => a.workspaceId)),
-      ];
-
-      const onTeam = exists(
-        rootDb
-          .select({ one: sql`1` })
-          .from(workspaceMembers)
-          .where(
-            and(
-              eq(workspaceMembers.workspaceId, workspaces.id),
-              eq(workspaceMembers.userId, member.userId),
-            ),
-          ),
-      );
-      const candidatesMax = LIMITS.accountDeletionTaskReassignmentCandidatesMax;
-      const team =
-        workspaceIds.length > 0
-          ? await selectTaskRecipients(rootDb, {
-              workspaceIds,
-              where: and(ne(member.userId, currentUserId), onTeam),
-              limit: candidatesMax + 1,
-            })
-          : [];
-
-      if (team.length > candidatesMax) {
-        throw new HandlerError({
-          status: 400,
-          message:
-            "Too many workspace members to load for account deletion task reassignment.",
-        });
-      }
-
-      // People who reach a matter by role fill the room the teams leave: a
-      // matter open to a large firm must not stop anyone deleting an account.
-      const room = candidatesMax - team.length;
-      const byRole =
-        workspaceIds.length > 0 && room > 0
-          ? await selectTaskRecipients(rootDb, {
-              workspaceIds,
-              where: and(ne(member.userId, currentUserId), not(onTeam)),
-              limit: room,
-            })
-          : [];
-      const otherMembers = [...team, ...byRole];
-
-      return {
-        tasks,
-        members: otherMembers,
-      };
-    },
+    try: async () => await readTaskHandOver(rootDb, currentUserId),
     catch: (err) =>
       err instanceof HandlerError
         ? err

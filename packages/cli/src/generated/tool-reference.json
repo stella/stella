@@ -394,7 +394,7 @@
   {
     "access": "destructive",
     "command": ["task", "save"],
-    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign anyone who can open the matter by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
+    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a colleague by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
     "name": "save_task",
     "title": "Save task"
   },
@@ -1112,7 +1112,7 @@
   {
     "access": "write",
     "command": ["capability", "contacts", "update"],
-    "description": "Change a contact in the organization address book, writing only the fields you pass and clearing a nullable one when you pass null. metadata is merged into the stored object rather than replacing it. An attorney id that is not a member of the organization is refused, and an unknown contact is a 404.",
+    "description": "Change a contact in the organization address book, writing only the fields you pass and clearing a nullable one when you pass null. metadata is merged into the stored object rather than replacing it. Send the updatedAt read with the contact as expectedUpdatedAt; a contact changed since then is a 409 and nothing is written. An attorney id that is not a member of the organization is refused, and an unknown contact is a 404.",
     "name": "capability:contacts.update",
     "title": "contacts.update"
   },
@@ -3998,14 +3998,14 @@
   {
     "access": "write",
     "command": ["capability", "tasks", "assignees-add"],
-    "description": "Assign one member of the matter to a task, in a role that defaults to assignee. Repeating an assignment updates that user's role instead of duplicating it. Refused when the user is not a member of this matter and when the task is read-only. Remove an assignment with tasks.assignees.remove.",
+    "description": "Assign one person who can open the matter to a task, in a role that defaults to assignee. Repeating an assignment updates that user's role instead of duplicating it. Refused when the user cannot open this matter and when the task is read-only. Remove an assignment with tasks.assignees.remove.",
     "name": "capability:tasks.assignees.add",
     "title": "tasks.assignees.add"
   },
   {
     "access": "write",
     "command": ["capability", "tasks", "assignees-move"],
-    "description": "Reassign a task from one member to another in one atomic step: removes fromUserId (when not null) and adds toUserId (when not null) together, so a failed add can never leave the task with neither assignee. At least one of the two must be non-null. Refused when a new toUserId is not a member of this matter and when the task is read-only.",
+    "description": "Reassign a task from one person to another in one atomic step: removes fromUserId (when not null) and adds toUserId (when not null) together, so a failed add can never leave the task with neither assignee. At least one of the two must be non-null. Refused when a new toUserId cannot open this matter and when the task is read-only.",
     "name": "capability:tasks.assignees.move",
     "title": "tasks.assignees.move"
   },
@@ -4103,7 +4103,7 @@
   {
     "access": "read",
     "command": ["capability", "tasks", "people-list"],
-    "description": "List the people a task comment in this matter can name: everyone who can open the matter, each with user id, name, email and image, ordered by name. An external collaborator gets only the matter's assigned members.",
+    "description": "List the people a task in this matter can go to and its comments can name: everyone who can open the matter, each with user id, name, email and image, ordered by name. An external collaborator gets only the matter's assigned members.",
     "name": "capability:tasks.people.list",
     "title": "tasks.people.list"
   },

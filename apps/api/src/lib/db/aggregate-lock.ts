@@ -5488,7 +5488,7 @@ export const lockMatterCreationMembers = async ({
 
 type HoldOrganizationMembersOptions = {
   tx: Transaction;
-  organizationId: SafeId<"organization">;
+  organizationIds: readonly SafeId<"organization">[];
   userIds: readonly string[];
   /** Fail with a lock error instead of waiting for a membership being changed. */
   noWait?: boolean;
@@ -5501,7 +5501,7 @@ type HoldOrganizationMembersOptions = {
  */
 export const holdOrganizationMembers = async ({
   tx,
-  organizationId,
+  organizationIds,
   userIds,
   noWait = false,
 }: HoldOrganizationMembersOptions) =>
@@ -5510,12 +5510,12 @@ export const holdOrganizationMembers = async ({
     .from(member)
     .where(
       and(
-        eq(member.organizationId, organizationId),
+        inArray(member.organizationId, [...organizationIds]),
         inArray(member.userId, [...userIds]),
       ),
     )
-    .orderBy(member.userId)
-    .limit(userIds.length)
+    .orderBy(member.userId, member.organizationId)
+    .limit(userIds.length * organizationIds.length)
     .for("key share", noWait ? { noWait } : {});
 
 /** Capture the value the next settings change will replace, including after a wait. */

@@ -1988,7 +1988,7 @@ const saveTaskArgsSchema = nullAsAbsent(
         v.pipe(
           organizationMemberSelectorSchema,
           v.description(
-            "Organization member ID or email; must be able to open the matter",
+            "Organization member ID or email; must have matter access",
           ),
         ),
       ),
@@ -3125,7 +3125,7 @@ const MATTER_TOOL_DEFINITIONS = [
       "Create or update a task and its assignees and links. " +
       "Omit task_id to create (matter_id and name required). Pass task_id to " +
       "update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; " +
-      "null clears). Assign anyone who can open the matter by ID or email (assignee), or " +
+      "null clears). Assign a colleague by ID or email (assignee), or " +
       "unassign by remove_assignee_user_id. Link with link_entity_id; unlink " +
       "with unlink_link_id. Returns the task ID.",
     featureInput: {

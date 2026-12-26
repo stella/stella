@@ -254,7 +254,7 @@ export const tryLockMemberCleanupWorkspace = async (
 
 type TryHoldTaskRecipientsOptions = {
   tx: Transaction;
-  organizationId: SafeId<"organization">;
+  organizationIds: readonly SafeId<"organization">[];
   userIds: readonly string[];
 };
 

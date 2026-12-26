@@ -64,7 +64,7 @@ export const lockAssignablePeople = async ({
   // new assignment or has already ended the membership.
   await holdOrganizationMembers({
     tx,
-    organizationId: workspace.organizationId,
+    organizationIds: [workspace.organizationId],
     userIds: uniqueIds,
   });
   await tx
