@@ -70,7 +70,7 @@ const sealedStepTextSchema = v.pipe(
 export type SealedStepText = v.InferOutput<typeof sealedStepTextSchema>;
 
 /** `value` with every string in it masked; itself when none held a credential. */
-export const maskRunValue = (value: unknown): unknown => {
+const maskRunValue = (value: unknown): unknown => {
   if (typeof value === "string") {
     return sanitizeOutputCredentials(value);
   }
@@ -274,7 +274,7 @@ const beyond = (shown: string, masked: string): string => {
 };
 
 /** What is to be stored now that a message arrived. */
-export type SettledRunMessages = {
+type SettledRunMessages = {
   /** The message kept back before it, which is stored first. */
   earlier: MaskedRunMessage | null;
   /** The message itself; `null` while it is kept back. */
