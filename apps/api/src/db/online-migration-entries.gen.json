@@ -3463,6 +3463,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-list-comment-move",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-list-generation-constraint-validations",
     "lifecycle": "finalized",
     "type": "repairs"

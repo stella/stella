@@ -365,6 +365,7 @@ export { default as repairs_lifecycle_shape_constraint_validations } from "./onl
 export { default as repairs_list_claim_asserted_date_backfill } from "./online-migration-entries/repairs-list-claim-asserted-date-backfill";
 export { default as repairs_list_claim_asserted_on_constraint_validation } from "./online-migration-entries/repairs-list-claim-asserted-on-constraint-validation";
 export { default as repairs_list_claim_qualifiers_constraint_validation } from "./online-migration-entries/repairs-list-claim-qualifiers-constraint-validation";
+export { default as repairs_list_comment_move } from "./online-migration-entries/repairs-list-comment-move";
 export { default as repairs_list_generation_constraint_validations } from "./online-migration-entries/repairs-list-generation-constraint-validations";
 export { default as repairs_list_verification_constraint_validation } from "./online-migration-entries/repairs-list-verification-constraint-validation";
 export { default as repairs_list_verification_scope_constraint_validation } from "./online-migration-entries/repairs-list-verification-scope-constraint-validation";

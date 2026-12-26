@@ -294,7 +294,6 @@
       "lists.graph.nodes.list": 2,
       "lists.graph.paths.list": 2,
       "lists.items.activity.list": 2,
-      "lists.items.comments.create": 1,
       "lists.items.fact-details.update": 1,
       "lists.items.list": 2,
       "lists.items.reviews.update": 1,

@@ -2176,13 +2176,6 @@
   },
   {
     "access": "write",
-    "command": ["capability", "lists", "items-comments-create"],
-    "description": "Add a comment to one list item. The comment is stored against the item and shows up in its activity trail.",
-    "name": "capability:lists.items.comments.create",
-    "title": "lists.items.comments.create"
-  },
-  {
-    "access": "write",
     "command": ["capability", "lists", "items-fact-details-update"],
     "description": "Set evidential details of one fact item. Send at least one; a detail left out keeps its value and null clears it. The details are when it happened (a date with day, month or year precision; a partial date is stored as its first day), what kind of evidence and medium carry it, how unambiguous its meaning is (confidence; null when not stated), a note where that meaning is contested, and whether verifications may rely on it (`held` keeps it out until confirmed). Only `fact` items carry detail; the date of an `event` is set with lists.items.update.",
     "name": "capability:lists.items.fact-details.update",

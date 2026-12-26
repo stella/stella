@@ -1065,11 +1065,6 @@
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },
   {
-    "key": "POST /v1/lists/:workspaceId/item-comments",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "POST /v1/lists/:workspaceId/item-reviews",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."
