@@ -2073,6 +2073,7 @@ const config = {
     "no-direct-entity-insert/no-direct-entity-insert": "error",
     "no-direct-field-write/no-direct-field-write": "error",
     "no-independent-fallback-state/no-independent-fallback-state": "error",
+    "no-direct-ai-config-write/no-direct-ai-config-write": "error",
     "no-direct-folio-snapshot-retirement/no-direct-folio-snapshot-retirement":
       "error",
     "no-direct-legislation-revision-write/no-direct-legislation-revision-write":
@@ -2574,6 +2575,7 @@ const config = {
     "./.oxlint-plugins/no-chat-table-write.ts",
     "./.oxlint-plugins/fill-diagnostics.ts",
     "./.oxlint-plugins/no-independent-fallback-state.ts",
+    "./.oxlint-plugins/no-direct-ai-config-write.ts",
     "./.oxlint-plugins/no-direct-folio-snapshot-retirement.ts",
     "./.oxlint-plugins/no-direct-legislation-revision-write.ts",
     "./.oxlint-plugins/no-direct-decision-identifier-column-write.ts",
@@ -7849,6 +7851,11 @@ const config = {
                 file: "apps/api/src/lib/db/account-row.ts",
                 reason:
                   "single-account reads and writes keyed by the caller's own user id, or by the email a sign-in or OTP request names before any organization exists",
+              },
+              {
+                file: "apps/api/src/lib/workspaces/author-identities.ts",
+                reason:
+                  "author ids come only from rows already scoped to the authorized matter; a membership join would erase retained attribution after membership ends",
               },
               {
                 file: "apps/api/src/handlers/workspaces/read-overview-activity-actors.query.ts",

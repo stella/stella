@@ -26,13 +26,17 @@ import {
 } from "@stll/ui/select";
 
 import {
+  asksForKey,
+  canKeepSavedKey,
   createProviderCredentialDraft,
   getAvailableProviderKeys,
   getNextAvailableProvider,
   hasProviderCredentialChanges,
   isProviderValue,
   isStoredProviderDraft,
+  needsKeyRetyped,
   ORGANIZATION_PROVIDER_KEYS,
+  withSavedKey,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
@@ -179,15 +183,13 @@ const withStoredKey = (
 ): ProviderCredentialDraft =>
   draft.provider === "anthropic"
     ? {
-        ...draft,
+        ...withSavedKey(draft),
         anthropicWorkspaceId:
           stored?.provider === "anthropic"
             ? stored.anthropicWorkspaceId
             : undefined,
-        apiKey: "",
-        replacingKey: false,
       }
-    : { ...draft, apiKey: "", replacingKey: false };
+    : withSavedKey(draft);
 
 /** Which modes a saved key serves, so each key's purpose is visible. */
 const ProviderModes = ({ modes }: { modes: readonly RoleValue[] }) => {
@@ -262,7 +264,7 @@ function AIProviderRow({
   const [removalState, setRemovalState] = useState<"idle" | "confirming">(
     "idle",
   );
-  const editable = draft.replacingKey || !draft.apiKeyMasked;
+  const editable = asksForKey(draft);
   const workspaceDraft = draft.provider === "anthropic" ? draft : null;
   const workspaceNeeded =
     workspaceDraft !== null &&
@@ -300,6 +302,7 @@ function AIProviderRow({
             </Select>
             <div className="min-w-36 flex-1">
               <SecretInput
+                aria-invalid={needsKeyRetyped(draft)}
                 aria-label={t("apiKey")}
                 autoComplete="off"
                 disabled={disabled}
@@ -310,6 +313,7 @@ function AIProviderRow({
                     ...draft,
                     apiKey: event.target.value,
                     replacingKey: true,
+                    keyEntry: undefined,
                   })
                 }
               />
@@ -343,7 +347,7 @@ function AIProviderRow({
               </Button>
             </>
           )}
-          {editable && draft.apiKeyMasked && (
+          {canKeepSavedKey(draft) && (
             <Button
               type="button"
               variant="ghost"

@@ -27,6 +27,7 @@ export { default as constraints_chat_message_rewrites_kept_for } from "./online-
 export { default as constraints_chat_turns_handed_over_constraints } from "./online-migration-entries/constraints-chat-turns-handed-over-constraints";
 export { default as constraints_citation_polarity_evidence_constraints } from "./online-migration-entries/constraints-citation-polarity-evidence-constraints";
 export { default as constraints_client_invoice_constraints } from "./online-migration-entries/constraints-client-invoice-constraints";
+export { default as constraints_comments_owed_work } from "./online-migration-entries/constraints-comments-owed-work";
 export { default as constraints_contact_vat_id_constraints } from "./online-migration-entries/constraints-contact-vat-id-constraints";
 export { default as constraints_corpus_projection_append_request_cap_constraints } from "./online-migration-entries/constraints-corpus-projection-append-request-cap-constraints";
 export { default as constraints_corpus_projection_cleanup_stall_constraints } from "./online-migration-entries/constraints-corpus-projection-cleanup-stall-constraints";
@@ -307,6 +308,7 @@ export { default as repairs_citation_polarity_evidence } from "./online-migratio
 export { default as repairs_client_invoice_backfill } from "./online-migration-entries/repairs-client-invoice-backfill";
 export { default as repairs_client_invoice_constraint_validations } from "./online-migration-entries/repairs-client-invoice-constraint-validations";
 export { default as repairs_client_invoice_tenant_key } from "./online-migration-entries/repairs-client-invoice-tenant-key";
+export { default as repairs_comments_owed_work } from "./online-migration-entries/repairs-comments-owed-work";
 export { default as repairs_contact_vat_id_repair } from "./online-migration-entries/repairs-contact-vat-id-repair";
 export { default as repairs_corpus_projection_append_request_cap_constraint_validations } from "./online-migration-entries/repairs-corpus-projection-append-request-cap-constraint-validations";
 export { default as repairs_corpus_projection_applied_revision_settled } from "./online-migration-entries/repairs-corpus-projection-applied-revision-settled";

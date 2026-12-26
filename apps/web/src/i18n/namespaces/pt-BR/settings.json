@@ -180,6 +180,7 @@
       "azureModelNotEnabled": "Confira se a implantação do modelo existe no recurso e na região do Azure selecionados e se esta chave pode acessá-la.",
       "baseUrl": "URL base",
       "bedrockModelNotEnabled": "Confira a disponibilidade do modelo na região da AWS selecionada, o acesso ao modelo e suas permissões do IAM. Ative um modelo ou escolha um modelo acessível e tente novamente.",
+      "changedMeanwhile": "As configurações de IA mudaram nesse meio-tempo. Confira-as e salve novamente.",
       "chooseModelsSubtitle": "Escolha um modelo para cada função. Os preços são atualizados à direita.",
       "chooseModelsTitle": "Escolha modelos",
       "configure": "Configurar",

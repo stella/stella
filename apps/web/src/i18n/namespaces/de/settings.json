@@ -180,6 +180,7 @@
       "azureModelNotEnabled": "Prüfen Sie, ob die Modellbereitstellung in der ausgewählten Azure-Ressource und Region existiert und ob dieser Schlüssel darauf zugreifen kann.",
       "baseUrl": "Basis-URL",
       "bedrockModelNotEnabled": "Prüfen Sie die Modellverfügbarkeit in der ausgewählten AWS-Region, den Modellzugriff und Ihre IAM-Berechtigungen. Aktivieren Sie ein Modell oder wählen Sie ein zugängliches Modell aus und versuchen Sie es erneut.",
+      "changedMeanwhile": "Die KI-Einstellungen wurden zwischenzeitlich geändert. Prüfen Sie sie und speichern Sie erneut.",
       "chooseModelsSubtitle": "Wählen Sie ein Modell pro Rolle. Preise erscheinen rechts.",
       "chooseModelsTitle": "Modelle wählen",
       "configure": "Konfigurieren",

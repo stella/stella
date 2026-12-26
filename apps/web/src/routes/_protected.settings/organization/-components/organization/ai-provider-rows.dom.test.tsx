@@ -18,8 +18,11 @@ const { useState } = await import("react");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
-const { createProviderCredentialDraft } =
-  await import("@/components/ai-config-role-models.logic");
+const {
+  createProviderCredentialDraft,
+  hasUsableProviderDrafts,
+  serializeProviderDrafts,
+} = await import("@/components/ai-config-role-models.logic");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AIProviderRows } = await import("./ai-provider-rows");
 const labels = messages.organization.aiConfig;
@@ -387,6 +390,7 @@ describe("Azure AI Foundry row", () => {
     apiKey: "",
     apiKeyMasked: "abcd****wxyz",
     endpoint: ENDPOINT,
+    savedEndpoint: ENDPOINT,
     deployments: [GPT],
     savedDeployments: "validated",
     region: "global",
@@ -447,6 +451,37 @@ describe("Azure AI Foundry row", () => {
     expect(azureDraftOf(changes.at(-1)?.at(0))?.endpoint).toBe(
       "https://other.openai.azure.com/openai/v1",
     );
+  });
+
+  test("another address asks for its own key, and the saved one returns with its address", () => {
+    mount({ initial: [storedAzure()] });
+    const moveTo = (value: string) =>
+      fireEvent.change(screen.getByLabelText(labels.endpoint), {
+        target: { value },
+      });
+    expect(screen.queryByLabelText(labels.apiKey)).toBeNull();
+    moveTo("https://other.openai.azure.com/openai");
+    expect(
+      screen.getByLabelText(labels.apiKey).getAttribute("aria-invalid"),
+    ).toBe("true");
+    moveTo(ENDPOINT);
+    expect(screen.queryByLabelText(labels.apiKey)).toBeNull();
+    expect(screen.getByText("abcd****wxyz")).toBeDefined();
+  });
+
+  test("a saved key asked for anew can be kept after all", () => {
+    const { changes } = mount({ initial: [storedAzure()] });
+    fireEvent.click(screen.getByRole("button", { name: labels.replaceKey }));
+    enterKey("half-typed");
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.cancel }),
+    );
+    expect(changes.at(-1)?.at(0)).toMatchObject({
+      apiKey: "",
+      replacingKey: false,
+    });
+    expect(screen.getByText("abcd****wxyz")).toBeDefined();
+    expect(screen.queryByText(messages.common.unsavedChanges)).toBeNull();
   });
 
   test("a deployment name Azure would reject, or one already listed, is not added", async () => {
@@ -532,6 +567,7 @@ describe("OpenAI-compatible server row", () => {
     provider: "openai_compatible",
     apiKey: "",
     endpoint: ENDPOINT,
+    savedEndpoint: ENDPOINT,
     models: [QWEN],
     savedModels: "validated",
     region: "global",
@@ -646,6 +682,28 @@ describe("OpenAI-compatible server row", () => {
     enterKey("sk-local-2");
     expect(screen.queryByText(oac.keyRemovedOnSave)).toBeNull();
     expect(serverDraftOf(changes.at(-1)?.at(0))?.apiKey).toBe("sk-local-2");
+  });
+
+  test("a server moved to a new address can be told to take no key", () => {
+    const { changes } = mount({
+      initial: [storedServer({ apiKeyMasked: "sk-l****9f2c" })],
+    });
+    const field = () => screen.getByLabelText(labels.apiKey);
+    fireEvent.change(screen.getByLabelText(labels.baseUrl), {
+      target: { value: "https://keyless.internal.test/v1" },
+    });
+    expect(field().getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText(oac.keyOptional)).toBeDefined();
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.remove }),
+    );
+    expect(field().getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.getByText(oac.keyRemovedOnSave)).toBeDefined();
+    const [draft] = changes.at(-1) ?? [];
+    expect(draft && hasUsableProviderDrafts([draft])).toBe(true);
+    expect(draft && serializeProviderDrafts([draft])).toMatchObject([
+      { apiKey: null, endpoint: "https://keyless.internal.test/v1" },
+    ]);
   });
 
   test("a server whose address is no longer allowed says so", () => {

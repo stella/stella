@@ -1,6 +1,14 @@
 import { useState } from "react";
 
-import { retainRoleOverridesForProviders } from "@/components/ai-config-role-models.logic";
+import { panic } from "better-result";
+
+import {
+  providerDraftsFromStoredProviders,
+  rebaseAIConfigDrafts,
+  rebaseDecisionModel,
+  retainRoleOverridesForProviders,
+  roleOverridesFromStoredModels,
+} from "@/components/ai-config-role-models.logic";
 import type {
   DecisionModelState,
   ModelSelection,
@@ -17,6 +25,11 @@ type UseAIConfigDraftsOptions = {
   isReady: boolean;
 };
 
+/** What a save left stored: nothing, or this configuration. */
+export type SavedAIConfigChange =
+  | { type: "removed"; revision: OrganizationAIConfig["revision"] }
+  | { type: "saved"; config: OrganizationAIConfig };
+
 /** Draft state and edit handlers; saving and dirtiness live in `useAIConfigForm`. */
 export const useAIConfigDrafts = ({
   config,
@@ -29,6 +42,7 @@ export const useAIConfigDrafts = ({
   const [recoveryAction, setRecoveryAction] = useState<"keep" | "remove">(
     "keep",
   );
+  const [baseRevision, setBaseRevision] = useState(initial.revision);
   const [storedProviders, setStoredProviders] = useState(
     initial.storedProviders,
   );
@@ -49,6 +63,7 @@ export const useAIConfigDrafts = ({
     setPrevHasConfig(hasConfig);
     if (initialization === "awaiting-config" && hasConfig) {
       setInitialization("initialized");
+      setBaseRevision(initial.revision);
       setStoredProviders(initial.storedProviders);
       setProviders(initial.providers);
       setRoleModels(initial.roles);
@@ -66,6 +81,64 @@ export const useAIConfigDrafts = ({
       setFeedback({ status: "idle" });
     }
   }
+
+  /** Moves the member's edits onto the configuration stored now. */
+  const rebaseOnto = (latest: OrganizationAIConfig) => {
+    const stored = deriveInitialAIConfig(latest);
+    const rebased = rebaseAIConfigDrafts({
+      base: { providers: storedProviders, roleModels: savedRoles },
+      current: { providers, roleModels },
+      stored: { providers: stored.storedProviders, roleModels: stored.roles },
+    });
+    setInitialization("initialized");
+    setRecoveryAction("keep");
+    setBaseRevision(stored.revision);
+    setStoredProviders(stored.storedProviders);
+    setProviders(rebased.providers);
+    setSavedRoles(stored.roles);
+    setRoleModels(rebased.roleModels);
+    setDecisionState(
+      rebaseDecisionModel({
+        base: storedDecision,
+        state: decisionState,
+        stored: stored.decision,
+      }),
+    );
+    setStoredDecision(stored.decision);
+  };
+
+  /** Shows what a save stored, with no edits left. */
+  const takeSaved = (sent: SavedAIConfigChange) => {
+    setDecisionState({ kind: "untouched" });
+    switch (sent.type) {
+      case "removed":
+        setBaseRevision(sent.revision);
+        setStoredProviders([]);
+        setProviders([]);
+        setRecoveryAction("keep");
+        setRoleModels({});
+        setSavedRoles({});
+        setStoredDecision(null);
+        return;
+      case "saved": {
+        const saved = providerDraftsFromStoredProviders(sent.config.providers);
+        const savedOverrides = roleOverridesFromStoredModels({
+          overrideModels: sent.config.overrideModels,
+          providers: saved,
+        });
+        setBaseRevision(sent.config.revision);
+        setStoredProviders(saved);
+        setProviders(saved);
+        setRoleModels(savedOverrides);
+        setSavedRoles(savedOverrides);
+        setStoredDecision(sent.config.decision);
+        return;
+      }
+      default:
+        sent satisfies never;
+        panic("Unhandled AI configuration result");
+    }
+  };
 
   const clearFeedback = () => setFeedback({ status: "idle" });
   const changeProviders = (next: ProviderCredentialDraft[]) => {
@@ -108,19 +181,15 @@ export const useAIConfigDrafts = ({
 
   return {
     recoveryAction,
-    setRecoveryAction,
+    baseRevision,
+    rebaseOnto,
+    takeSaved,
     storedProviders,
-    setStoredProviders,
     providers,
-    setProviders,
     roleModels,
-    setRoleModels,
     savedRoles,
-    setSavedRoles,
     decisionState,
-    setDecisionState,
     storedDecision,
-    setStoredDecision,
     feedback,
     setFeedback,
     changeProviders,

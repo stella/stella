@@ -11,6 +11,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -289,6 +290,7 @@ export const OnboardingWizard = () => {
             mutationFn: async (chosen: ProviderCredentialDraft) =>
               unwrapApiResponse(
                 await api["organization-settings"]["ai-config"].post({
+                  revision: ABSENT_AI_CONFIG_REVISION,
                   providers: serializeProviderDrafts([chosen]),
                   overrideModels: null,
                 }),

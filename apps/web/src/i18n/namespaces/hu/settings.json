@@ -180,6 +180,7 @@
       "azureModelNotEnabled": "Ellenőrizze, hogy a modell üzembe helyezése létezik-e a kiválasztott Azure-erőforrásban és régióban, és hogy a kulcs hozzáfér-e.",
       "baseUrl": "Alap-URL",
       "bedrockModelNotEnabled": "Ellenőrizze a modell elérhetőségét a kiválasztott AWS-régióban, a modellhez való hozzáférést és az IAM-jogosultságait. Engedélyezzen vagy válasszon hozzáférhető modellt, majd próbálja újra.",
+      "changedMeanwhile": "Az AI-beállítások időközben megváltoztak. Ellenőrizze őket, majd mentse újra.",
       "chooseModelsSubtitle": "Válasszon modellt minden szerephez. Az árak jobbra frissülnek.",
       "chooseModelsTitle": "Modellek kiválasztása",
       "configure": "Beállítás",

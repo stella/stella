@@ -11,11 +11,15 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import type { DocxEditorRef } from "@stll/folio-react";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import {
+  aiAvailableResponse,
+  aiUnavailableResponse,
+} from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
 import {
@@ -198,6 +202,8 @@ const newThread = () =>
 const clients: InstanceType<typeof QueryClient>[] = [];
 /** Every check requested, as the endpoint would receive it. */
 const checks: unknown[] = [];
+/** Every chat whose messages were read, by its path. */
+const threadReads: string[] = [];
 /** Every turn posted, as the endpoint would receive it. */
 const turns: unknown[] = [];
 /** Every message the page queued behind the chat's turn. */
@@ -227,6 +233,8 @@ type ServeOptions = {
   thread: ServedThread;
   /** Whether the read that says if AI can run succeeds, at each read. */
   availability?: () => "read" | "failed" | Promise<"read" | "failed">;
+  /** What that read answers. */
+  ai?: OrganizationAIAvailability;
   /** A new thread's read, which stays open until it is answered. */
   newThreadRead?: Promise<ThreadResponse>;
   /** How the server answers a posted turn; it takes none unless told to. */
@@ -236,6 +244,7 @@ type ServeOptions = {
 const serve = ({
   thread,
   availability = () => "read",
+  ai = aiAvailableResponse(),
   newThreadRead,
   answerTurn = () => undefined,
 }: ServeOptions) => {
@@ -244,6 +253,7 @@ const serve = ({
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
       if (/\/chat\/threads\/[^/]+\/messages$/u.test(pathname)) {
+        threadReads.push(pathname);
         return Response.json(
           thread.type === "new"
             ? await (newThreadRead ?? newThread())
@@ -273,7 +283,10 @@ const serve = ({
         pathname.endsWith("/organization-settings/ai-availability") &&
         (await availability()) === "read"
       ) {
-        return Response.json(aiAvailableResponse());
+        return Response.json(ai);
+      }
+      if (pathname.endsWith("/chat/template-thread/rotate")) {
+        return Response.json({ threadId: NEXT_THREAD_ID });
       }
       if (pathname.endsWith("/v1/chat") && request.method === "POST") {
         turns.push(await request.json());
@@ -311,6 +324,7 @@ afterEach(() => {
   clients.length = 0;
   checks.length = 0;
   turns.length = 0;
+  threadReads.length = 0;
   queuedMessages.length = 0;
   __resetChatRequestStateForTests();
   useChatDraftStore.setState({ draftsByThreadKey: {} });
@@ -861,3 +875,51 @@ test.each(PANELS)(
     expect(JSON.stringify(turns.at(1))).toContain(NEXT_QUESTION);
   },
 );
+
+test("a new chat in the template studio does not ask for a provider again", async () => {
+  // The studio's turns need a cloud model; a computer still lets a chat start.
+  serve({
+    thread: { type: "stored", usedAnonymization: false },
+    ai: aiUnavailableResponse({ computer: { status: "ready" } }),
+  });
+  await openSurface(() => <StudioChat />);
+  const providerDialog = { name: messages.ai.keyRequired.title };
+  const isAsking = () =>
+    testing.screen.queryByRole("dialog", providerDialog) !== null;
+  const dialog = await testing.screen.findByRole("dialog", providerDialog);
+  testing.fireEvent.click(
+    testing
+      .within(dialog)
+      .getByRole("button", { name: messages.common.cancel }),
+  );
+  await testing.waitFor(() => expect(isAsking()).toBe(false));
+  const notice = () =>
+    testing.screen
+      .queryAllByRole("status", { hidden: true })
+      .find(({ textContent }) =>
+        textContent.includes(messages.ai.keyRequired.description),
+      );
+  const before = notice();
+  expect(before !== undefined).toBe(true);
+
+  testing.fireEvent.click(
+    await testing.screen.findByRole("button", { name: messages.chat.newChat }),
+  );
+  await testing.waitFor(() =>
+    expect(threadReads.some((path) => path.includes(NEXT_THREAD_ID))).toBe(
+      true,
+    ),
+  );
+  // The new chat draws its own notice, so it knows that it cannot send.
+  await testing.waitFor(() => {
+    const drawn = notice();
+    expect(drawn !== undefined && drawn !== before).toBe(true);
+  });
+  // What the notice's own commit would open has been drawn by then.
+  for (let task = 0; task < 20; task += 1) {
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+  expect(isAsking()).toBe(false);
+});

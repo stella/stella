@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
+
 import {
   aiAvailableResponse,
   aiUnavailableResponse,
@@ -74,6 +76,7 @@ test.each([
 test("an organization without keys starts with no provider rows", () => {
   expect(
     deriveInitialAIConfig({
+      revision: ABSENT_AI_CONFIG_REVISION,
       configured: false,
       defaultModels: {
         chat: null,

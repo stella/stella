@@ -180,6 +180,7 @@
       "azureModelNotEnabled": "Check that the model deployment exists in the selected Azure resource and region, and that this key can access it.",
       "baseUrl": "Base URL",
       "bedrockModelNotEnabled": "Check model availability in the selected AWS region, model access and your IAM permissions. Enable or choose an accessible model, then retry.",
+      "changedMeanwhile": "The AI settings changed in the meantime. Check them and save again.",
       "chooseModelsSubtitle": "Pick a model for each role. Prices update on the right.",
       "chooseModelsTitle": "Choose models",
       "configure": "Configure",

@@ -392,7 +392,6 @@
       "coworkPlaceholder": "Nachricht hier eingeben",
       "description": "Legen Sie fest, was jede Person tun kann: den Chat lesen oder darin mitarbeiten und Nachrichten in eigenem Namen senden. Nur Sie können seine Einstellungen ändern und ihn weiter teilen.",
       "everyoneInMatter": "Alle in dieser Akte",
-      "formerMember": "Ehemaliges Mitglied",
       "leave": "Verlassen",
       "leaveDescription": "Sie sehen diesen Chat nicht mehr, bis er erneut mit Ihnen geteilt wird.",
       "leaveFailed": "Der Chat konnte nicht verlassen werden. Versuchen Sie es erneut.",
@@ -593,7 +592,9 @@
     "uploadFailed": "Datei konnte nicht verarbeitet werden"
   },
   "common": {
-    "previewTruncated": "Der vollständige Text ist in dieser Vorschau nicht verfügbar."
+    "formerMember": "Ehemaliges Mitglied",
+    "previewTruncated": "Der vollständige Text ist in dieser Vorschau nicht verfügbar.",
+    "save": "Speichern"
   },
   "devicePrivacy": {
     "appLock": "Mit Biometrie oder Code sperren",
@@ -1170,7 +1171,6 @@
     "pdfFailed": "Das PDF konnte nicht erstellt werden. Versuchen Sie es erneut.",
     "removePage": "Seite {number} entfernen",
     "rotatePage": "Seite {number} drehen",
-    "save": "Speichern",
     "saveTitle": "In einer Akte speichern",
     "share": "Teilen",
     "shareFailed": "Das PDF konnte nicht geteilt werden. Versuchen Sie es erneut.",
@@ -1335,6 +1335,21 @@
     "assignFailed": "Die Aufgabe konnte nicht zugewiesen werden. Versuchen Sie es erneut.",
     "assignedTo": "Zugewiesen an",
     "cancel": "Abbrechen",
+    "comments": {
+      "add": "Kommentar hinzufügen…",
+      "cannotBeUndone": "Diese Aktion kann nicht rückgängig gemacht werden.",
+      "comment": "Kommentar",
+      "delete": "Kommentar löschen",
+      "deleteFailed": "Der Kommentar wurde nicht gelöscht. Versuchen Sie es erneut.",
+      "deleteTitle": "Diesen Kommentar löschen?",
+      "edit": "Kommentar bearbeiten",
+      "edited": "Bearbeitet",
+      "loadFailed": "Die Kommentare wurden nicht geladen.",
+      "noPerson": "Niemand mit diesem Namen",
+      "peopleFailed": "Die Personenliste wurde nicht geladen.",
+      "saveFailed": "Der Kommentar wurde nicht gespeichert. Ihr Text ist noch da. Versuchen Sie es erneut.",
+      "title": "Kommentare"
+    },
     "delete": "Aufgabe löschen",
     "deleteMessage": "Möchten Sie „{name}“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
     "deleteTitle": "Aufgabe löschen?",
@@ -1422,7 +1437,6 @@
     "matterTitle": "Akte",
     "newTimer": "Neuer Timer",
     "retry": "Erneut versuchen",
-    "save": "Speichern",
     "start": "Starten",
     "startFailed": "Der Timer konnte nicht gestartet werden. Versuchen Sie es erneut.",
     "startTimer": "Timer starten",

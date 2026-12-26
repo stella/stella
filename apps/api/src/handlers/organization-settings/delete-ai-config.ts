@@ -1,17 +1,28 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
-import { organizationSettings } from "@/api/db/schema";
+import {
+  aiConfigRevisionSchema,
+  lockAIConfig,
+  storeAIConfig,
+} from "@/api/handlers/organization-settings/ai-config-revision";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const config = {
   effect: "write",
-  contract: "patch",
+  contract: "replace",
+  precondition: { type: "revision", fields: ["revision"] },
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
+  aggregateMutation: {
+    type: "aggregate",
+    aggregates: ["organizationSettings"],
+  },
   mcp: { type: "internal", reason: "provider_secret" },
+  /** The `revision` of the configuration the member removes. */
+  body: v.strictObject({ revision: aiConfigRevisionSchema }),
 } satisfies HandlerConfig;
 
 /**
@@ -20,33 +31,42 @@ const config = {
  */
 const deleteAIConfig = createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, recordAuditEvent }) {
-    yield* Result.await(
+  async function* ({ safeDb, session, body, recordAuditEvent }) {
+    const removed = yield* Result.await(
       safeDb(async (tx) => {
-        await tx
-          .update(organizationSettings)
-          .set({
-            aiConfigEncrypted: null,
-            aiConfigIv: null,
-            updatedAt: new Date(),
-          })
-          .where(
-            eq(
-              organizationSettings.organizationId,
-              session.activeOrganizationId,
-            ),
-          );
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-          resourceId: session.activeOrganizationId,
-          metadata: { field: "aiConfig", change: "cleared" },
+        const locked = await lockAIConfig(tx, {
+          organizationId: session.activeOrganizationId,
         });
+        if (Result.isError(locked)) {
+          return locked;
+        }
+        const stored = locked.value;
+        const conflict = enforceWritePrecondition({
+          type: "revision",
+          field: "revision",
+          expectedRevision: body.revision,
+          storedRevision: stored.revision,
+          resource: "AI configuration",
+        });
+        if (conflict) {
+          return Result.err(conflict);
+        }
+        return Result.ok(
+          await storeAIConfig(tx, {
+            locked: stored,
+            revision: body.revision,
+            next: null,
+            audit: {
+              recordAuditEvent,
+              metadata: { field: "aiConfig", change: "cleared" },
+            },
+          }),
+        );
       }),
     );
+    const cleared = yield* removed;
 
-    return Result.ok({ deleted: true });
+    return Result.ok({ deleted: true, revision: cleared.revision });
   },
 );
 

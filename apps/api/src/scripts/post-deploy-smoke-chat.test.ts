@@ -3,7 +3,9 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { MODEL_OVERRIDE_GROUPS } from "@stll/ai-catalog";
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_TOOL_DECLINED_ERROR } from "@stll/api-contract/chat-declined-call";
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 
 import type { ApiRouteKey } from "@/api/http/api-route-types";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -209,7 +211,10 @@ describe("describeChatSendFailure", () => {
 
 describe("buildSmokeAIConfigBody", () => {
   test("puts the one smoke model on every role of the keyed provider", () => {
-    const body = buildSmokeAIConfigBody("key");
+    const body = buildSmokeAIConfigBody({
+      apiKey: "key",
+      revision: "stored-revision",
+    });
     expect(body.providers).toEqual([{ provider: "openai", apiKey: "key" }]);
     expect(Object.keys(body.overrideModels).toSorted()).toEqual(
       MODEL_OVERRIDE_GROUPS.toSorted(),
@@ -565,6 +570,34 @@ const sendBodySchema = v.object({
   }),
 });
 
+const revisionBodySchema = v.object({ revision: v.string() });
+
+/** The stored AI configuration: a write without its revision is refused. */
+const createFakeAIConfig = (initial: string = ABSENT_AI_CONFIG_REVISION) => {
+  let revision = initial;
+  return {
+    revision: () => revision,
+    respond: (method: string | undefined, body: unknown): Response => {
+      if (method !== "POST" && method !== "DELETE") {
+        return Response.json({ revision });
+      }
+      const named = v.safeParse(revisionBodySchema, body);
+      if (!named.success) {
+        return Response.json({ code: "validation_error" }, { status: 422 });
+      }
+      if (named.output.revision !== revision) {
+        return Response.json(
+          { code: API_VERSION_CONFLICT_ERROR_CODE },
+          { status: 409 },
+        );
+      }
+      revision =
+        method === "POST" ? "journey-revision" : ABSENT_AI_CONFIG_REVISION;
+      return Response.json({ revision });
+    },
+  };
+};
+
 /**
  * A deployment that answers the journey the way a healthy API does: the first
  * send stops on the tool's approval, the decline settles the call and answers
@@ -576,12 +609,13 @@ const createFakeDeployment = ({
 }: { chatStatus?: number; throwOnReload?: boolean } = {}) => {
   const calls: string[] = [];
   const messages: object[] = [];
+  const aiConfig = createFakeAIConfig("earlier-run-revision");
   const request: SmokeRequest = async (path, { body, method }) => {
     calls.push(`${method ?? "GET"} ${path}`);
-    if (method === "DELETE") {
-      return await Promise.resolve(Response.json({}));
-    }
     if (path === "/v1/organization-settings/ai-config") {
+      return await Promise.resolve(aiConfig.respond(method, body));
+    }
+    if (method === "DELETE") {
       return await Promise.resolve(Response.json({}));
     }
     if (path.endsWith("/messages")) {
@@ -631,7 +665,7 @@ const createFakeDeployment = ({
     calls.push("REFRESH session");
     await Promise.resolve();
   };
-  return { calls, refreshSession, request };
+  return { aiConfig, calls, refreshSession, request };
 };
 
 describe("runAIChatJourney", () => {
@@ -643,6 +677,7 @@ describe("runAIChatJourney", () => {
       request: deployment.request,
     });
     expect(checks.filter(({ ok }) => !ok)).toEqual([]);
+    expect(deployment.aiConfig.revision()).toBe(ABSENT_AI_CONFIG_REVISION);
     expect(checks.map(({ name }) => name)).toEqual([
       "POST /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       `${"POST /v1/chat" satisfies ApiRouteKey}/ (turn 1)`,
@@ -684,10 +719,12 @@ describe("runAIChatJourney", () => {
     expect(turn).toMatchObject({ ok: false });
     expect(turn?.detail).toContain("AI smoke organization");
     expect(deployment.calls).toEqual([
+      "GET /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       "POST /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       `${"POST /v1/chat" satisfies ApiRouteKey}/`,
       "REFRESH session",
       expect.stringMatching(/^DELETE \/v1\/chat\/threads\/.+/u),
+      "GET /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       "DELETE /v1/organization-settings/ai-config" satisfies ApiRouteKey,
     ]);
   });
@@ -702,9 +739,10 @@ describe("runAIChatJourney", () => {
     expect(checks.find(({ name }) => name === "AI chat journey")).toMatchObject(
       { ok: false, detail: "aborted: request timed out" },
     );
-    expect(deployment.calls.slice(-3)).toEqual([
+    expect(deployment.calls.slice(-4)).toEqual([
       "REFRESH session",
       expect.stringMatching(/^DELETE \/v1\/chat\/threads\/.+/u),
+      "GET /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       "DELETE /v1/organization-settings/ai-config" satisfies ApiRouteKey,
     ]);
   });
@@ -738,26 +776,47 @@ describe("runAIChatJourney", () => {
 
   test("never creates a thread when the AI config is refused", async () => {
     const calls: string[] = [];
+    const aiConfig = createFakeAIConfig("earlier-run-revision");
     const checks = await runAIChatJourney({
       apiKey: "key",
       refreshSession: async () => {
         calls.push("REFRESH session");
         await Promise.resolve();
       },
-      request: async (path, { method }) => {
+      request: async (path, { body, method }) => {
         calls.push(`${method ?? "GET"} ${path}`);
         return await Promise.resolve(
-          method === "DELETE"
-            ? Response.json({})
-            : Response.json({ message: "invalid key" }, { status: 400 }),
+          method === "POST"
+            ? Response.json({ message: "invalid key" }, { status: 400 })
+            : aiConfig.respond(method, body),
         );
       },
     });
     expect(checks.map(({ ok }) => ok)).toEqual([false, true]);
     expect(calls).toEqual([
+      "GET /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       "POST /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       "REFRESH session",
+      "GET /v1/organization-settings/ai-config" satisfies ApiRouteKey,
       "DELETE /v1/organization-settings/ai-config" satisfies ApiRouteKey,
     ]);
+  });
+
+  test("removes nothing when no AI configuration is stored", async () => {
+    const calls: string[] = [];
+    const checks = await runAIChatJourney({
+      apiKey: "key",
+      refreshSession: async () => await Promise.resolve(),
+      request: async (path, { method }) => {
+        calls.push(`${method ?? "GET"} ${path}`);
+        return await Promise.resolve(
+          method === "POST"
+            ? Response.json({ message: "invalid key" }, { status: 400 })
+            : createFakeAIConfig().respond(method, undefined),
+        );
+      },
+    });
+    expect(checks.map(({ ok }) => ok)).toEqual([false, true]);
+    expect(calls.filter((call) => call.startsWith("DELETE"))).toEqual([]);
   });
 });

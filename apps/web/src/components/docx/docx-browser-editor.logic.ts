@@ -5,11 +5,11 @@ import type { DocxCompatibility } from "@stll/folio-react";
 import type { DocxEditSafety } from "@/lib/chat-edit-mode";
 import { selectStableArrayBuffer } from "@/lib/files/array-buffer-utils";
 
+import type { FolioCollaborationRoomState } from "./folio-collaboration-lifecycle";
 import type {
   EditSessionErrorReason,
   EditSessionState,
 } from "./use-edit-session.logic";
-import type { FolioCollaborationRoomState } from "./use-folio-collaboration-room";
 
 export type DocxPreviewFile = {
   fileId: string;

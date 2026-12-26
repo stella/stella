@@ -87,8 +87,10 @@ a scheduler cannot observe work that has not issued a held request yet.
 
 `assertProperty` first replays every entry under `<repo-relative file>::<id>`
 in `property-seeds.json`, then runs the ordinary `propertyConfig` pass with
-`propertySeed()`. Replays clear examples so recorded paths remain stable and
-ignore nightly time limits. PR and merge-queue runs use the fixed seed
+`propertySeed()`. A reported path counts drawn values only, not the property's
+`examples`, and a replay runs without them, so recorded paths remain stable when
+examples change. Pinned replays ignore nightly time limits. A failing example has
+nothing to pin: every run starts with it. PR and merge-queue runs use the fixed seed
 `20_260_901` plus pinned seeds. No per-commit random seed is used in PR CI.
 The private nightly tier uses factor 10 and an explicit exploratory seed (or
 fast-check's random seed when none is supplied).

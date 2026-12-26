@@ -1,11 +1,21 @@
 import { panic, Result } from "better-result";
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  type Mock,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import * as v from "valibot";
 
 import {
   BYOK_DEFAULT_MODELS,
   MODEL_OVERRIDE_GROUP_TASK,
   MODEL_OVERRIDE_GROUPS,
+  ORGANIZATION_AI_PROVIDERS,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import type { ModelOverrideGroup } from "@stll/ai-catalog";
@@ -13,6 +23,8 @@ import { resolveDefaultOverrideModels } from "@stll/ai-catalog/model-defaults-le
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
+import { organizationSettings } from "@/api/db/schema";
+import { aiConfigRevision } from "@/api/handlers/organization-settings/ai-config-revision";
 import { resolveOrgAIModelForTask } from "@/api/lib/ai-config";
 import type {
   DataRegion,
@@ -22,12 +34,17 @@ import type {
 import { decryptAIConfig as decryptAIConfigResult } from "@/api/lib/ai-config-crypto";
 import * as outbound from "@/api/lib/auth/authorized-outbound-fetch";
 import { toSafeId } from "@/api/lib/branded-types";
+import * as aggregateLock from "@/api/lib/db/aggregate-lock";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import {
+  storedDecisions,
+  storedProviders,
+} from "@/api/tests/helpers/stored-ai-config";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
@@ -54,6 +71,40 @@ const overrideModels = {
   pdf: { provider: "google", modelId: models.pdf.modelId },
 } as const;
 
+const STORED_IV = Buffer.alloc(12);
+const STORED_CIPHERTEXT = Buffer.from(
+  JSON.stringify({
+    providers: [{ provider: "google", apiKey: "test-key", region: "global" }],
+    overrideModels: null,
+    decision: null,
+  }),
+);
+const STORED_REVISION = aiConfigRevision(STORED_IV);
+
+// The database is a double here; `update-ai-config.db.test.ts` runs the lock
+// and the comparison under it.
+let lockedRow: Mock<typeof aggregateLock.withAggregateRowQuery>;
+beforeEach(() => {
+  lockedRow = spyOn(aggregateLock, "withAggregateRowQuery");
+  lockedRow.mockImplementation(async () =>
+    asTestRaw(
+      await Promise.resolve({
+        status: "locked",
+        rows: [
+          {
+            organizationId: "org_test",
+            aiConfigEncrypted: STORED_CIPHERTEXT,
+            aiConfigIv: STORED_IV,
+          },
+        ],
+      }),
+    ),
+  );
+});
+afterEach(() => {
+  mock.restore();
+});
+
 const createSettingsDb = (
   region: DataRegion | undefined = "global",
   configured?: OrgAIConfig,
@@ -69,15 +120,21 @@ const createSettingsDb = (
   };
   const row = {
     aiConfigEncrypted: Buffer.from(JSON.stringify(storedConfig)),
-    aiConfigIv: Buffer.alloc(12),
+    aiConfigIv: STORED_IV,
   };
-  let written: typeof row | undefined;
+  let written: { aiConfigEncrypted: Buffer; aiConfigIv: Buffer } | undefined;
   let operations = 0;
+  // Each read is answered by the table it asks, whichever comes first.
   const tx = transactionDouble({
-    insert: () => ({
-      values: (value: typeof row) => ({
-        onConflictDoUpdate: () => {
+    query: { organizationSettings: { findFirst: async () => row } },
+    update: (table: unknown) => ({
+      set: (value: typeof written) => ({
+        where: async () => {
+          if (table !== organizationSettings) {
+            panic("Another table was written");
+          }
           written = value;
+          await Promise.resolve();
         },
       }),
     }),
@@ -85,7 +142,7 @@ const createSettingsDb = (
   const safeDb = asTestRaw<SafeDb>(
     async (operation: (tx: Transaction) => Promise<unknown>) => {
       operations += 1;
-      return operations === 1 ? Result.ok(row) : Result.ok(await operation(tx));
+      return Result.ok(await operation(tx));
     },
   );
   return { safeDb, written: () => written, operations: () => operations };
@@ -123,6 +180,7 @@ describe("organization AI settings validation", () => {
             audit: auditRecorderDouble(),
             safeDb: db.safeDb,
             body: {
+              revision: STORED_REVISION,
               providers: [{ provider: "google", apiKey }],
               overrideModels,
             },
@@ -159,7 +217,11 @@ describe("organization AI settings validation", () => {
             scopedDb: NO_DB,
             audit: auditRecorderDouble(),
             safeDb: db.safeDb,
-            body: { providers: [{ provider, region }], overrideModels },
+            body: {
+              revision: STORED_REVISION,
+              providers: [{ provider, region }],
+              overrideModels,
+            },
           }),
         );
         expect(result).toMatchObject({
@@ -183,7 +245,11 @@ describe("organization AI settings validation", () => {
           scopedDb: NO_DB,
           audit: auditRecorderDouble(),
           safeDb: db.safeDb,
-          body: { providers: [{ provider: "google", region }], overrideModels },
+          body: {
+            revision: STORED_REVISION,
+            providers: [{ provider: "google", region }],
+            overrideModels,
+          },
         }),
       );
       expect(result).toMatchObject({
@@ -211,6 +277,41 @@ describe("organization AI settings validation", () => {
         { provider: "google", apiKey: "test-key", region: "global" },
       ]);
     });
+  }
+});
+
+test("a save that enters no key keeps the id of every provider's and the decision model's", async () => {
+  const providers = storedProviders((provider) => ({
+    apiKey: `key-of-${provider}`,
+    apiKeyId: `id-of-${provider}`,
+  }));
+  for (const decision of storedDecisions({
+    apiKey: "key-of-decision",
+    apiKeyId: "id-of-decision",
+  })) {
+    const stored = { providers, overrideModels: null, decision };
+    const db = createSettingsDb("global", stored);
+    await updateAIConfig.handler(
+      createTestHandlerContext<UpdateContext>({
+        scopedDb: NO_DB,
+        audit: auditRecorderDouble(),
+        safeDb: db.safeDb,
+        body: {
+          revision: STORED_REVISION,
+          providers: ORGANIZATION_AI_PROVIDERS.map((provider) => ({
+            provider,
+          })),
+        },
+      }),
+    );
+    const written = db.written() ?? panic("Expected saved settings");
+    expect(
+      await decryptAIConfig(
+        toSafeId<"organization">("org_test"),
+        written.aiConfigEncrypted,
+        written.aiConfigIv,
+      ),
+    ).toEqual(stored);
   }
 });
 
@@ -255,6 +356,7 @@ describe("Anthropic workspace settings", () => {
           audit: auditRecorderDouble(),
           safeDb: db.safeDb,
           body: {
+            revision: STORED_REVISION,
             providers: [
               {
                 provider: "anthropic",
@@ -299,6 +401,7 @@ describe("Anthropic workspace settings", () => {
         {
           provider: "anthropic",
           apiKey: "sk-ant-usr-fixture",
+          apiKeyId: expect.any(String),
           anthropicWorkspaceId: "wrk_fixture",
           region: "global",
         },
@@ -333,6 +436,7 @@ describe("Anthropic workspace settings", () => {
           audit: auditRecorderDouble(),
           safeDb: db.safeDb,
           body: {
+            revision: STORED_REVISION,
             providers: [
               { provider: "anthropic", apiKey: "sk-ant-usr-fixture" },
             ],
@@ -395,7 +499,11 @@ describe("Anthropic workspace settings", () => {
             scopedDb: NO_DB,
             audit: auditRecorderDouble(),
             safeDb: db.safeDb,
-            body: { providers: [input], overrideModels: anthropicOverrides },
+            body: {
+              revision: STORED_REVISION,
+              providers: [input],
+              overrideModels: anthropicOverrides,
+            },
           }),
         );
         const written = db.written();
@@ -435,6 +543,7 @@ describe("Anthropic workspace settings", () => {
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
         body: {
+          revision: STORED_REVISION,
           providers: [
             { provider: "google", anthropicWorkspaceId: "wrk_fixture" },
           ],
@@ -479,6 +588,7 @@ describe("Anthropic workspace settings", () => {
           audit: auditRecorderDouble(),
           safeDb: db.safeDb,
           body: {
+            revision: STORED_REVISION,
             providers: [
               { provider: "anthropic", apiKey: "sk-ant-usr-fixture" },
               { provider: "google", apiKey: "google-fixture" },
@@ -505,6 +615,7 @@ describe("Anthropic workspace settings", () => {
     for (const anthropicWorkspaceId of ["wrk_safe-ID_01", ""]) {
       expect(
         v.is(updateAIConfig.config.body, {
+          revision: STORED_REVISION,
           providers: [{ provider: "anthropic", anthropicWorkspaceId }],
           overrideModels: anthropicOverrides,
         }),
@@ -519,6 +630,7 @@ describe("Anthropic workspace settings", () => {
     ]) {
       expect(
         v.is(updateAIConfig.config.body, {
+          revision: STORED_REVISION,
           providers: [{ provider: "anthropic", anthropicWorkspaceId }],
           overrideModels: anthropicOverrides,
         }),
@@ -565,6 +677,7 @@ describe("sparse custom model settings", () => {
           audit: auditRecorderDouble(),
           safeDb: db.safeDb,
           body: {
+            revision: STORED_REVISION,
             providers: [
               { provider: "google", apiKey: "fixture-google-replacement" },
               { provider: "anthropic" },
@@ -612,7 +725,10 @@ describe("sparse custom model settings", () => {
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
-        body: { providers: [{ provider: "google" }] },
+        body: {
+          revision: STORED_REVISION,
+          providers: [{ provider: "google" }],
+        },
       }),
     );
     expect((await readSaved(db)).overrideModels).toBeNull();
@@ -625,7 +741,11 @@ describe("sparse custom model settings", () => {
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
-        body: { providers: [{ provider: "google" }], overrideModels: custom },
+        body: {
+          revision: STORED_REVISION,
+          providers: [{ provider: "google" }],
+          overrideModels: custom,
+        },
       }),
     );
     const saved = await readSaved(db);
@@ -636,7 +756,11 @@ describe("sparse custom model settings", () => {
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: reset.safeDb,
-        body: { providers: [{ provider: "google" }], overrideModels: null },
+        body: {
+          revision: STORED_REVISION,
+          providers: [{ provider: "google" }],
+          overrideModels: null,
+        },
       }),
     );
     expect((await readSaved(reset)).overrideModels).toBeNull();
@@ -654,6 +778,7 @@ describe("sparse custom model settings", () => {
     // The route parses the body first; a role its schema did not list was
     // dropped there before the handler ever saw it.
     const body = v.parse(updateAIConfig.config.body, {
+      revision: STORED_REVISION,
       providers: [{ provider: "google" }],
       overrideModels: everyRole,
     });
@@ -688,7 +813,10 @@ describe("sparse custom model settings", () => {
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
-        body: { providers: [{ provider: "google" }] },
+        body: {
+          revision: STORED_REVISION,
+          providers: [{ provider: "google" }],
+        },
       }),
     );
     expect((await readSaved(db)).overrideModels).toEqual({
@@ -741,6 +869,7 @@ describe("decision credential dependencies on settings save", () => {
             audit: auditRecorderDouble(),
             safeDb: db.safeDb,
             body: {
+              revision: STORED_REVISION,
               providers: [{ provider: "google" }],
               overrideModels,
               ...(decisionMode === "reuse"
@@ -789,6 +918,7 @@ describe("decision credential dependencies on settings save", () => {
             audit: auditRecorderDouble(),
             safeDb: db.safeDb,
             body: {
+              revision: STORED_REVISION,
               providers: [{ provider: "google" }],
               overrideModels,
               ...(keyMode === "new"
@@ -814,6 +944,7 @@ describe("decision credential dependencies on settings save", () => {
         expect(saved.decision).toEqual({
           ...openaiDecision,
           apiKey: "separate-key",
+          ...(keyMode === "new" ? { apiKeyId: expect.any(String) } : {}),
         });
         expect(fetch).toHaveBeenCalledTimes(keyMode === "new" ? 1 : 0);
         if (keyMode === "new") {
@@ -879,14 +1010,14 @@ describe("Azure AI Foundry settings", () => {
 
   const saveAzure = async (
     db: ReturnType<typeof createSettingsDb>,
-    body: UpdateContext["body"],
+    body: Omit<UpdateContext["body"], "revision">,
   ) =>
     await updateAIConfig.handler(
       createTestHandlerContext<UpdateContext>({
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
-        body,
+        body: { ...body, revision: STORED_REVISION },
       }),
     );
 
@@ -961,6 +1092,7 @@ describe("Azure AI Foundry settings", () => {
         {
           provider: "azure_foundry",
           apiKey: "azure-fixture-key",
+          apiKeyId: expect.any(String),
           baseURL: "https://example.openai.azure.com/openai",
           deployments: [
             { ...CHAT, servedModel: SERVED_OPENAI },
@@ -969,6 +1101,62 @@ describe("Azure AI Foundry settings", () => {
           ],
         },
       ]);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  test("a stored key is not tried at another resource", async () => {
+    const { probe, requests } = recordProbes();
+    try {
+      const stored: OrgAIConfig = {
+        providers: [
+          {
+            provider: "azure_foundry",
+            apiKey: "azure-stored-key",
+            baseURL: "https://example.openai.azure.com/openai",
+            deployments: [CHAT, FAST],
+          },
+        ],
+        overrideModels: azureOverrides,
+        decision: null,
+      };
+      const saveAt = async (endpoint: string, apiKey?: string | null) => {
+        const db = createSettingsDb("global", stored);
+        const result = await saveAzure(db, {
+          providers: [{ provider: "azure_foundry", endpoint, apiKey }],
+          overrideModels: azureOverrides,
+        });
+        return { db, result };
+      };
+      for (const apiKey of [undefined, null]) {
+        const { db, result } = await saveAt(
+          "https://other.openai.azure.com",
+          apiKey,
+        );
+        expect(db.written()).toBeUndefined();
+        expect(result).toMatchObject({
+          code: 400,
+          response: {
+            code: "ai_config_provider_invalid",
+            message: "API key is required for azure_foundry",
+          },
+        });
+      }
+      expect(requests).toEqual([]);
+
+      // Another spelling of the same resource is the same address.
+      expect(
+        (await saveAt("https://example.openai.azure.com/openai/v1/")).result,
+      ).toMatchObject({ providers: [{ provider: "azure_foundry" }] });
+      await saveAt("https://other.openai.azure.com", "azure-other-key");
+      expect(requests).not.toHaveLength(0);
+      for (const { url, apiKey } of requests) {
+        expect({ host: new URL(url).host, apiKey }).toEqual({
+          host: "other.openai.azure.com",
+          apiKey: "azure-other-key",
+        });
+      }
     } finally {
       probe.mockRestore();
     }
@@ -1292,14 +1480,14 @@ describe("OpenAI-compatible server settings", () => {
 
   const save = async (
     db: ReturnType<typeof createSettingsDb>,
-    body: UpdateContext["body"],
+    body: Omit<UpdateContext["body"], "revision">,
   ) =>
     await updateAIConfig.handler(
       createTestHandlerContext<UpdateContext>({
         scopedDb: NO_DB,
         audit: auditRecorderDouble(),
         safeDb: db.safeDb,
-        body,
+        body: { ...body, revision: STORED_REVISION },
       }),
     );
 
@@ -1319,6 +1507,7 @@ describe("OpenAI-compatible server settings", () => {
       {
         provider: "openai_compatible",
         apiKey: "stored-server-key",
+        apiKeyId: "stored-server-key-id",
         baseURL: ENDPOINT,
         models: [CHAT_MODEL, FAST_MODEL],
       },
@@ -1395,6 +1584,73 @@ describe("OpenAI-compatible server settings", () => {
     }
   });
 
+  test("a stored key stays with its address: another one is refused without its own key", async () => {
+    const elsewhere = "https://elsewhere.example.com/v1";
+    const { probe, requests } = recordProbes([CHAT_MODEL.id, FAST_MODEL.id]);
+    const saveAt = async (
+      endpoint: string,
+      key: { apiKey?: string | null } = {},
+      stored = storedKeyless,
+    ) => {
+      const db = createSettingsDb("global", stored);
+      const result = await save(db, {
+        providers: [{ provider: "openai_compatible", endpoint, ...key }],
+        overrideModels: compatibleOverrides,
+      });
+      return { db, result };
+    };
+    try {
+      const refused = await saveAt(elsewhere);
+      expect(refused.result).toMatchObject({
+        code: 400,
+        response: {
+          code: "ai_config_provider_invalid",
+          message: "API key is required for openai_compatible",
+        },
+      });
+      expect(refused.db.written()).toBeUndefined();
+      expect(requests).toEqual([]);
+
+      const written = await saveAt(`${ENDPOINT}/`);
+      expect(await savedProviders(written.db)).toMatchObject([
+        { apiKey: "stored-server-key", baseURL: ENDPOINT },
+      ]);
+      expect(requests).toEqual([]);
+
+      for (const [key, authorization] of [
+        [{ apiKey: "elsewhere-key" }, "Bearer elsewhere-key"],
+        [{ apiKey: null }, null],
+      ] as const) {
+        const saved = await saveAt(elsewhere, key);
+        expect(await savedProviders(saved.db)).toMatchObject([
+          { baseURL: elsewhere },
+        ]);
+        expect(requests.splice(0)).toEqual([
+          { url: `${elsewhere}/models`, authorization },
+        ]);
+      }
+
+      const server = {
+        provider: "openai_compatible",
+        baseURL: ENDPOINT,
+        models: [CHAT_MODEL, FAST_MODEL],
+      } satisfies OrgAIConfig["providers"][number];
+      const keyless = await saveAt(
+        elsewhere,
+        {},
+        {
+          ...storedKeyless,
+          providers: [server],
+        },
+      );
+      expect(await savedProviders(keyless.db)).toEqual([
+        { ...server, baseURL: elsewhere },
+      ]);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
   test("an omitted key and models keep the stored ones; null removes the key", async () => {
     const { probe, requests } = recordProbes([CHAT_MODEL.id, FAST_MODEL.id]);
     try {
@@ -1432,6 +1688,7 @@ describe("OpenAI-compatible server settings", () => {
     try {
       for (const body of [
         {
+          revision: STORED_REVISION,
           providers: [
             {
               provider: "openai_compatible",
@@ -1442,6 +1699,7 @@ describe("OpenAI-compatible server settings", () => {
           ],
         },
         {
+          revision: STORED_REVISION,
           providers: [
             {
               provider: "openai_compatible",
@@ -1452,12 +1710,14 @@ describe("OpenAI-compatible server settings", () => {
           ],
         },
         {
+          revision: STORED_REVISION,
           providers: [
             { provider: "google", apiKey: "google-key", models: [CHAT_MODEL] },
           ],
         },
         // Private and loopback servers need the operator's allowlist.
         {
+          revision: STORED_REVISION,
           providers: [
             {
               provider: "openai_compatible",
@@ -1467,6 +1727,7 @@ describe("OpenAI-compatible server settings", () => {
           ],
         },
         {
+          revision: STORED_REVISION,
           providers: [
             {
               provider: "openai_compatible",

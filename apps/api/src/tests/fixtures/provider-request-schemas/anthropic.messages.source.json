@@ -10,8 +10,8 @@
     "path": "/v1/messages?beta=true"
   },
   "source": {
-    "retrievedAt": "2026-12-19",
-    "sha256": "e8ffe6f84c00937889716e532e5bfb14d5fb951468a19270aefb6c6b3121503d",
+    "retrievedAt": "2026-12-26",
+    "sha256": "5f8bbcb004ad7e1b45910a837e329f23756a988bfa4ef17b212615bf1dbb5d13",
     "url": "https://raw.githubusercontent.com/anthropics/anthropic-sdk-typescript/main/scripts/mock-spec.json.gz"
   }
 }

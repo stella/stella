@@ -81,6 +81,10 @@ import type {
   PreservedLoadedBuffer,
 } from "./docx-browser-editor.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
+import type {
+  FolioCollaborationRoom,
+  FolioCollaborationRoomState,
+} from "./folio-collaboration-lifecycle";
 import { useActiveDocxRegistration } from "./use-active-docx-registration";
 import { useDocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useDocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
@@ -111,10 +115,6 @@ import type {
   EvidenceReferenceInsertion,
   EvidenceReferencesDialogState,
 } from "./use-evidence-reference-insertion";
-import type {
-  FolioCollaborationRoom,
-  FolioCollaborationRoomState,
-} from "./use-folio-collaboration-room";
 import { useRetainedStylePickerLabel } from "./use-retained-style-picker-label";
 import { useShownDocument } from "./use-shown-document";
 
