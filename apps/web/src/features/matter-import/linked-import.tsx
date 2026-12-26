@@ -393,7 +393,7 @@ const LinkedBody = ({
     }
   };
   const [reading, setReading] = useState(false);
-  const preview = async (receipt: File | null = inputs.receipt) => {
+  const preview = async (receipt: File | null) => {
     setReading(true);
     const checked = await prepare(sources ?? inputs, receipt);
     setReading(false);
@@ -448,7 +448,11 @@ const LinkedBody = ({
           />
         )}
       {sources && !plan && !reading && (
-        <Button onClick={() => detached(preview(), "linked-import.preview")}>
+        <Button
+          onClick={() =>
+            detached(preview(inputs.receipt), "linked-import.preview")
+          }
+        >
           {common("preview")}
         </Button>
       )}
@@ -457,7 +461,7 @@ const LinkedBody = ({
           inputs={inputs}
           onChange={setInputs}
           preview={() => {
-            detached(preview(), "linked-import.preview");
+            detached(preview(inputs.receipt), "linked-import.preview");
           }}
         />
       )}

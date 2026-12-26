@@ -55,7 +55,7 @@ const credentials = () => {
 let catalog: LiveCapabilityCatalog | undefined;
 let grantedScopes: readonly string[] = [];
 
-const loadCatalog = async () => {
+const loadCatalog = async (): Promise<LiveCapabilityCatalog> => {
   const options = credentials();
   const listed = await fetchToolsListRaw(options);
   if (Result.isError(listed)) {
@@ -87,9 +87,9 @@ const loadCatalog = async () => {
   bindCapabilityCatalog({
     status: "bound",
     digest: catalog.digest,
-    discard: () => {
+    discard: async () => {
       catalog = undefined;
-      return Promise.resolve();
+      await loadCatalog();
     },
   });
   return catalog;
