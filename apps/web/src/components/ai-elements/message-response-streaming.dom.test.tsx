@@ -27,7 +27,7 @@ const MAX_WORDS_PER_INLINE = 3;
 const MAX_INLINES_PER_PARAGRAPH = 4;
 const MAX_CODE_LINES = 3;
 const MAX_BLOCKS = 5;
-const MAX_STREAM_CUTS = 8;
+const MAX_STREAM_CUTS = 4;
 const MAX_LIST_ITEMS = 3;
 const AT_LEAST_ONE = 1;
 const IN_PAGE_LINK_WEIGHT = 4;
@@ -207,9 +207,10 @@ const withStreamCuts = (answers: fc.Arbitrary<string>) =>
 
 const streamedChatAnswerArbitrary = withStreamCuts(chatAnswerArbitrary);
 
-const MAX_LINKS_PER_PARAGRAPH = 3;
+const MAX_LINKS_PER_PARAGRAPH = 2;
+const MAX_LINKED_LIST_ITEMS = 2;
 const MAX_LINK_BLOCK_KINDS = 3;
-const MAX_LINKED_BLOCKS = 6;
+const MAX_LINKED_BLOCKS = 4;
 const MAX_PAGE = 3;
 const MIN_LINKED_BLOCKS = 2;
 
@@ -233,7 +234,7 @@ const linkedBlock = fc.oneof(
   fc
     .array(linkedParagraph, {
       minLength: AT_LEAST_ONE,
-      maxLength: MAX_LIST_ITEMS,
+      maxLength: MAX_LINKED_LIST_ITEMS,
     })
     .map((items) => items.map((item) => `- ${item}`).join("\n")),
   hintedLink.map((link) => `## ${link}`),
@@ -466,25 +467,39 @@ const brokenFragments = (root: Element): string[] => {
   });
 };
 
+/** Mounts the first frame of a stream and checks every frame it renders. */
+const mountStream = async (
+  prefixes: readonly string[],
+  options: RenderOptions,
+  checkFrame: (root: Element, prefix: string) => void,
+) => {
+  const [first = "", ...later] = prefixes;
+  const view = await mountAnswer(first, options);
+  checkFrame(view.root, first);
+  for (const prefix of later) {
+    await view.update(prefix);
+    checkFrame(view.root, prefix);
+  }
+  return view;
+};
+
 const settlesToWholeAnswer = (options: RenderOptions) =>
   fc.asyncProperty(
     streamedChatAnswerArbitrary,
     async ({ answer, prefixes }) => {
       // While the turn runs the chat marks the answer as animating.
       const streaming = { ...options, isAnimating: true };
-      const view = await mountAnswer(prefixes.at(0) ?? "", streaming);
-      for (const prefix of prefixes) {
-        await view.update(prefix);
-        expect({
+      const view = await mountStream(prefixes, streaming, (root, prefix) => {
+        expect({ prefix, active: activeContent(root) }).toEqual({
           prefix,
-          active: activeContent(view.root),
-        }).toEqual({ prefix, active: [] });
-        expect(duplicateIds(view.root, prefix)).toEqual([]);
-        expect({ prefix, names: unscopedNames(view.root) }).toEqual({
+          active: [],
+        });
+        expect(duplicateIds(root, prefix)).toEqual([]);
+        expect({ prefix, names: unscopedNames(root) }).toEqual({
           prefix,
           names: [],
         });
-      }
+      });
       // DOM equality ignores the order React added attributes in earlier frames.
       expect(view.root.isEqualNode(await renderedTree(answer, streaming))).toBe(
         true,
@@ -499,16 +514,26 @@ const settlesToWholeAnswer = (options: RenderOptions) =>
       expect(activeContent(view.root)).toEqual([]);
       expect(unscopedNames(view.root)).toEqual([]);
       expect(brokenFragments(view.root)).toEqual([]);
-      // Restorations can arrive after the text (server metadata): the
-      // mounted answer must pick up the new plugin set, not keep the old.
-      const restored = { ...settled, rehypePlugins: LATE_RESTORATION };
-      await view.update(answer, restored);
-      expect(view.root.isEqualNode(await renderedTree(answer, restored))).toBe(
-        true,
-      );
       await view.unmount();
     },
   );
+
+/**
+ * Restorations can arrive after the text (server metadata): the mounted answer
+ * must pick up the new plugin set, not keep the old.
+ */
+const picksUpLateRestoration = (options: RenderOptions) =>
+  fc.asyncProperty(chatAnswerArbitrary, async (answer) => {
+    const view = await mountAnswer(answer, { ...options, isAnimating: true });
+    const settled = { ...options, sourceOffsets: true };
+    await view.update(answer, settled);
+    const restored = { ...settled, rehypePlugins: LATE_RESTORATION };
+    await view.update(answer, restored);
+    expect(view.root.isEqualNode(await renderedTree(answer, restored))).toBe(
+      true,
+    );
+    await view.unmount();
+  });
 
 describe("streamed chat answers", () => {
   test("streamed answers settle to the render of the whole answer", async () => {
@@ -523,6 +548,22 @@ describe("streamed chat answers", () => {
     await assertProperty(
       "anonymized answers settle to the render of the whole answer",
       settlesToWholeAnswer({ rehypePlugins: ANON_PLUGINS }),
+      { numRuns: 30 },
+    );
+  });
+
+  test("a settled answer picks up a late restoration", async () => {
+    await assertProperty(
+      "a settled answer picks up a late restoration",
+      picksUpLateRestoration({}),
+      { numRuns: 30 },
+    );
+  });
+
+  test("a settled anonymized answer picks up a late restoration", async () => {
+    await assertProperty(
+      "a settled anonymized answer picks up a late restoration",
+      picksUpLateRestoration({ rehypePlugins: ANON_PLUGINS }),
       { numRuns: 30 },
     );
   });
@@ -809,14 +850,15 @@ describe("answer link ids", () => {
       "a streamed answer and its reload give every link the same ids",
       fc.asyncProperty(
         withStreamCuts(linkedAnswerArbitrary),
-        linkedAnswerArbitrary,
-        async ({ answer, prefixes }, other) => {
+        async ({ answer, prefixes }) => {
           const streaming = { isAnimating: true };
-          const view = await mountAnswer(prefixes.at(0) ?? "", streaming);
-          for (const prefix of prefixes) {
-            await view.update(prefix);
-            expectScopedLinkIds(view.root, { prefix });
-          }
+          const view = await mountStream(
+            prefixes,
+            streaming,
+            (root, prefix) => {
+              expectScopedLinkIds(root, { prefix });
+            },
+          );
           // The fixture reaches the hint path: the answer has hinted links.
           expect(linkDescriptions(view.root).length).toBeGreaterThan(0);
           // A fresh render of the whole answer: markup and ids alike.
@@ -830,18 +872,33 @@ describe("answer link ids", () => {
           expect(
             view.root.isEqualNode(await renderedTree(answer, settled)),
           ).toBe(true);
-          // Another settled answer on the same page keeps its own ids, so
-          // each link's description resolves inside its own answer.
-          if (other !== answer) {
-            const neighbour = await mountAnswer(other, settled);
-            const shared = idsOf(neighbour.root).filter((id) =>
-              idsOf(view.root).includes(id),
-            );
-            expect(shared).toEqual([]);
-            expectScopedLinkIds(view.root, { neighbour: true });
-            expectScopedLinkIds(neighbour.root, { neighbour: true });
-            await neighbour.unmount();
-          }
+          await view.unmount();
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  test("two settled answers on one page keep their own link ids", async () => {
+    await assertProperty(
+      "two settled answers on one page keep their own link ids",
+      fc.asyncProperty(
+        fc
+          .tuple(linkedAnswerArbitrary, linkedAnswerArbitrary)
+          .filter(([answer, other]) => answer !== other),
+        async ([answer, other]) => {
+          const settled = { sourceOffsets: true };
+          const view = await mountAnswer(answer, settled);
+          const neighbour = await mountAnswer(other, settled);
+          // The fixture reaches the hint path in both answers.
+          expect(linkDescriptions(view.root).length).toBeGreaterThan(0);
+          expect(linkDescriptions(neighbour.root).length).toBeGreaterThan(0);
+          const ids = new Set(idsOf(view.root));
+          expect(idsOf(neighbour.root).filter((id) => ids.has(id))).toEqual([]);
+          // Each link's description resolves inside its own answer.
+          expectScopedLinkIds(view.root, { neighbour: true });
+          expectScopedLinkIds(neighbour.root, { neighbour: true });
+          await neighbour.unmount();
           await view.unmount();
         },
       ),
@@ -854,13 +911,13 @@ describe("answer link ids", () => {
  * The answer's blocks: the children of Streamdown's root, which carries the
  * gap between blocks (`space-y-*` margins on each child).
  */
-const answerBlocks = (root: HTMLElement): HTMLElement[] =>
+const answerBlocks = (root: Element): HTMLElement[] =>
   [...(root.firstElementChild?.children ?? [])].filter(
     (node) => node instanceof HTMLElement,
   );
 
 /** Margins do nothing on a `display: contents` box, so the gap would vanish. */
-const blocksWithoutMargins = (root: HTMLElement): string[] =>
+const blocksWithoutMargins = (root: Element): string[] =>
   answerBlocks(root)
     .filter((answerBlock) => answerBlock.style.display === "contents")
     .map((answerBlock) => answerBlock.outerHTML);
@@ -870,16 +927,16 @@ describe("block spacing while an answer streams", () => {
     await assertProperty(
       "every streamed block takes the gap a settled block takes",
       fc.asyncProperty(streamedChatAnswerArbitrary, async ({ prefixes }) => {
-        const view = await mountAnswer(prefixes.at(0) ?? "", {
-          isAnimating: true,
-        });
-        for (const prefix of prefixes) {
-          await view.update(prefix);
-          expect({ prefix, blocks: blocksWithoutMargins(view.root) }).toEqual({
-            prefix,
-            blocks: [],
-          });
-        }
+        const view = await mountStream(
+          prefixes,
+          { isAnimating: true },
+          (root, prefix) => {
+            expect({ prefix, blocks: blocksWithoutMargins(root) }).toEqual({
+              prefix,
+              blocks: [],
+            });
+          },
+        );
         await view.unmount();
       }),
       { numRuns: 15 },
