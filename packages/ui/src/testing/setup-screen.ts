@@ -719,8 +719,10 @@ function findMisplacedSteps(root: Element): string[] {
   }
   // The row's own breakpoint, `@sm`; a name only read aloud is a pixel wide.
   const named = [...steps.children].filter(
-    ({ lastElementChild: name }) =>
-      (name?.getBoundingClientRect().width ?? 0) > 1,
+    (step) =>
+      (step
+        .querySelector("[data-slot=step-progress-name]")
+        ?.getBoundingClientRect().width ?? Infinity) > 1,
   );
   if (
     place.width < 384 &&

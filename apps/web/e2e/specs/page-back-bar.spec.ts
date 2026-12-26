@@ -12,10 +12,12 @@ import {
   setUpBilling,
 } from "../helpers/billing";
 import { createTestCorrespondence } from "../helpers/correspondence";
-import { test } from "../helpers/own-organization-test";
+import { readOrganizationSession } from "../helpers/member-test";
+import { test as ownOrganizationTest } from "../helpers/own-organization-test";
 import { setPresentationPrefs } from "../helpers/presentation-prefs";
-import { expect } from "../helpers/test";
+import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
+import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 
 const VIEWPORTS = [
   { width: 1440, height: 900 },
@@ -36,62 +38,81 @@ const barHeights = async (page: Page) =>
     };
   });
 
-for (const locale of ["en", "ar"] as const) {
-  test(`a page's back bar is as high as the top bar (${locale})`, async ({
-    baseURL,
-    context,
-    ownOrganization,
-    page,
-    request,
-  }) => {
-    const url = baseURL ?? "";
-    await setUpBilling(request);
-    await createSeller(request);
-    const client = await createBilledClient(request);
-    const matter = await createBilledMatter(request, {
-      label: "back-bar",
-      clientId: client.id,
-    });
-    const time = await createApprovedTime(request, matter.id, {
-      narrative: "Reviewed the supply agreement",
-      durationMinutes: 60,
-    });
-    const invoice = await createIssuedInvoice(request, matter.id, [time.id]);
-    const messageId = await createTestCorrespondence(
-      matter.id,
-      ownOrganization,
-    );
-    const profile = await request.post(
-      `${E2E_API_ORIGIN}/api/auth/update-user`,
-      { data: { locale }, headers: { origin: new URL(url).origin } },
-    );
-    expect(profile.ok(), await profile.text()).toBe(true);
-    await setPresentationPrefs({
-      context,
-      url,
-      patch: { visitorLocale: locale },
-    });
-
-    const paths = [
-      `/workspaces/${matter.id}/invoices/new`,
-      `/workspaces/${matter.id}/invoices/${invoice.id}`,
-      `/workspaces/${matter.id}/correspondence/${messageId}`,
-    ];
-    for (const viewport of VIEWPORTS) {
-      await page.setViewportSize(viewport);
-      for (const path of paths) {
-        const label = `${path} at ${String(viewport.width)}`;
-        await page.goto(path, { waitUntil: "commit" });
-        const bar = page.locator('[data-slot="page-back-bar"]:visible');
-        // The loading view's bar, when it is still there to be measured.
-        await expect(bar, label).toBeVisible(ready);
-        const loading = await barHeights(page);
-        await expect(bar.getByRole("link"), label).toBeVisible(ready);
-        const loaded = await barHeights(page);
-        expect(loaded.top, label).toBeGreaterThan(0);
-        expect(loaded.back, label).toBe(loaded.top);
-        expect(loading.back, label).toBe(loaded.back);
-      }
+const expectBarsAlike = async (page: Page, paths: readonly string[]) => {
+  for (const viewport of VIEWPORTS) {
+    await page.setViewportSize(viewport);
+    for (const path of paths) {
+      const label = `${path} at ${String(viewport.width)}`;
+      await page.goto(path, { waitUntil: "commit" });
+      const bar = page.locator('[data-slot="page-back-bar"]:visible');
+      // The loading view's bar, when it is still there to be measured.
+      await expect(bar, label).toBeVisible(ready);
+      const loading = await barHeights(page);
+      await expect(bar.getByRole("link"), label).toBeVisible(ready);
+      const loaded = await barHeights(page);
+      expect(loaded.top, label).toBeGreaterThan(0);
+      expect(loaded.back, label).toBe(loaded.top);
+      expect(loading.back, label).toBe(loaded.back);
     }
-  });
+  }
+};
+
+for (const locale of ["en", "ar"] as const) {
+  ownOrganizationTest(
+    `an invoice's back bar is as high as the top bar (${locale})`,
+    async ({ baseURL, context, page, request }) => {
+      const url = baseURL ?? "";
+      await setUpBilling(request);
+      await createSeller(request);
+      const client = await createBilledClient(request);
+      const matter = await createBilledMatter(request, {
+        label: "back-bar",
+        clientId: client.id,
+      });
+      const time = await createApprovedTime(request, matter.id, {
+        narrative: "Reviewed the supply agreement",
+        durationMinutes: 60,
+      });
+      const invoice = await createIssuedInvoice(request, matter.id, [time.id]);
+      const profile = await request.post(
+        `${E2E_API_ORIGIN}/api/auth/update-user`,
+        {
+          data: { locale },
+          headers: { origin: new URL(url).origin },
+        },
+      );
+      expect(profile.ok(), await profile.text()).toBe(true);
+      await setPresentationPrefs({
+        context,
+        url,
+        patch: { visitorLocale: locale },
+      });
+
+      await expectBarsAlike(page, [
+        `/workspaces/${matter.id}/invoices/new`,
+        `/workspaces/${matter.id}/invoices/${invoice.id}`,
+      ]);
+    },
+  );
 }
+
+// Only the shared user's smoke matter can be given a message. Its language
+// stays as it is: other tests run as the same user.
+test("a message's back bar is as high as the top bar", async ({
+  page,
+  request,
+}) => {
+  const { session, user } = await readOrganizationSession(request);
+  const matter = await createTestWorkspace(request, "route-smoke");
+  try {
+    const messageId = await createTestCorrespondence(matter.id, {
+      email: user.email,
+      organizationId: session.activeOrganizationId,
+    });
+    await expectBarsAlike(page, [
+      `/workspaces/${matter.id}/correspondence/${messageId}`,
+    ]);
+  } finally {
+    await deleteTestWorkspace(request, matter.id);
+  }
+});

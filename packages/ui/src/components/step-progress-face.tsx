@@ -64,6 +64,7 @@ export const StepProgressFace = <Step extends StepProgressFaceStep>({
               stepNameClass(index, currentStep),
               !current && "@max-sm:sr-only",
             )}
+            data-slot="step-progress-name"
           >
             {step.label}
           </span>
