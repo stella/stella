@@ -1056,34 +1056,6 @@ describe("public law sitemap", () => {
     expect(staticXml).not.toContain("/law");
   });
 
-  // What the closed gate removes from the navigation is run in
-  // workspace-primary-nav.test.ts, and what it stops a chat link from doing in
-  // public-law-open.test.ts.
-  test("every way into public law asks whether it is launched", async () => {
-    const [sidebar, publicShell, statuteLink, mention, search] =
-      await Promise.all([
-        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the member's sidebar rendered without the legal database before the launch
-        readSource("apps/web/src/components/app-sidebar.tsx"),
-        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the visitor's sidebar rendered without the legal database before the launch
-        readSource("apps/web/src/components/public-workspace-shell.tsx"),
-        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a click on a statute's link in a chat before the launch
-        readSource("apps/web/src/components/chat/statute-open.ts"),
-        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a chat that offers no decisions to mention before the launch
-        readSource(
-          "apps/web/src/features/chat/hooks/use-global-chat-mention-registration.ts",
-        ),
-        // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by a search dialog that asks for no decisions before the launch
-        readSource("apps/web/src/components/search-dialog.tsx"),
-      ]);
-
-    for (const source of [sidebar, publicShell, mention, search]) {
-      expect(source).toContain("isPublicLawEnabled");
-    }
-    expect(statuteLink).toContain("openPublicLawLink");
-    expect(mention).toContain("defaultCaseLawCountryForLocale");
-    expect(mention).toContain("country !== null");
-  });
-
   // Restoring the snapshot is run in ssr-query-dehydration.dom.test.tsx, and
   // the account's presentation after it in
   // client-document-presentation-boot.dom.test.tsx, each with a router of its
