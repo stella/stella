@@ -13,9 +13,12 @@ import {
   runSubmit,
 } from "@/lib/idempotency/idempotent-submit.logic";
 import type {
+  DatedSend,
   DatedSubmitRunOptions,
+  RepeatableSend,
   SubmitOptions,
   SubmitRunOptions,
+  TakesRequest,
 } from "@/lib/idempotency/idempotent-submit.logic";
 import { SubmissionFingerprint } from "@/lib/idempotency/submission-fingerprint";
 import type { FileFree } from "@/lib/idempotency/submission-fingerprint";
@@ -73,12 +76,14 @@ export const useIdempotentSubmit = (shared?: QueryKey) => {
       const read = SubmissionFingerprint.of(body);
       return read instanceof Promise ? read.then(prepare) : prepare(read);
     },
-    run: async <TBody, TResult>({
+    run: async <TBody, TResult, TSend extends RepeatableSend<TBody, TResult>>({
       body,
       operation,
       request,
       send,
-    }: SubmitRunOptions<TBody, TResult>) =>
+    }: SubmitRunOptions<TBody, TResult> & {
+      send: TSend & TakesRequest<TSend>;
+    }) =>
       await runSubmit({
         state,
         body,
@@ -91,12 +96,14 @@ export const useIdempotentSubmit = (shared?: QueryKey) => {
      * the picked one, or for an automatic day the one the same request was
      * first sent with while it is unconfirmed, and today otherwise.
      */
-    runDated: async <TBody, TResult>({
+    runDated: async <TBody, TResult, TSend extends DatedSend<TBody, TResult>>({
       body,
       day,
       operation,
       send,
-    }: DatedSubmitRunOptions<TBody, TResult>) =>
+    }: DatedSubmitRunOptions<TBody, TResult> & {
+      send: TSend & TakesRequest<TSend>;
+    }) =>
       await runDatedSubmit({
         state,
         body,

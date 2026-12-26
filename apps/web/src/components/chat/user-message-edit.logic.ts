@@ -191,7 +191,7 @@ export const createUserMessageEditSessions = (createId: () => string) => {
 export const userMessageEditHandoff = (
   edit: UserMessageEdit,
 ): {
-  composer: { html: string; pastedTexts: string[]; storedFiles: [] };
+  composer: { files: []; html: string; pastedTexts: string[] };
   storedFiles: (string | undefined)[];
 } => {
   const pastedTexts: string[] = [];
@@ -204,7 +204,7 @@ export const userMessageEditHandoff = (
     }
   }
   return {
-    composer: { html: edit.html, pastedTexts, storedFiles: [] },
+    composer: { files: [], html: edit.html, pastedTexts },
     storedFiles,
   };
 };
