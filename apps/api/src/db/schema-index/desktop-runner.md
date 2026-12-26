@@ -129,59 +129,59 @@ Changes a run asked the page showing its open document to make, one row per call
 ```text
 desktop_runner_document_calls.id                   uuid         not null                desktop-runner.ts:586
 desktop_runner_document_calls.run_id               uuid         fk,not null             desktop-runner.ts:587
-desktop_runner_document_calls.tool_name            varchar      not null                desktop-runner.ts:591
-desktop_runner_document_calls.arguments_hash       varchar      not null                desktop-runner.ts:593  SHA-256 of the call's arguments as the server received them.
-desktop_runner_document_calls.arguments_encrypted  bytea        not null                desktop-runner.ts:595  The call's arguments, encrypted for the run's organization.
-desktop_runner_document_calls.arguments_iv         bytea        not null                desktop-runner.ts:597  The IV of `arguments_encrypted`.
-desktop_runner_document_calls.state                text         not null                desktop-runner.ts:598
-desktop_runner_document_calls.claim_id             uuid         null                    desktop-runner.ts:600  Names the page that claimed the call; only it may answer.
-desktop_runner_document_calls.decline_reason       text         null                    desktop-runner.ts:602  Why the last page that could not take the call declined it.
-desktop_runner_document_calls.result_encrypted     bytea        null                    desktop-runner.ts:606  What the editor returned, encrypted for the run's organization.
-desktop_runner_document_calls.result_iv            bytea        null                    desktop-runner.ts:608  The IV of `result_encrypted`; set with it.
-desktop_runner_document_calls.suggestion_ids       uuid         array,default,not null  desktop-runner.ts:610  The stored suggestions the call placed in the review list.
-desktop_runner_document_calls.created_at           timestamptz  default,not null        desktop-runner.ts:611
-desktop_runner_document_calls.claimed_at           timestamptz  null                    desktop-runner.ts:613  When a page claimed the call.
-desktop_runner_document_calls.settled_at           timestamptz  null                    desktop-runner.ts:615  When the call was answered, or closed without a page.
+desktop_runner_document_calls.tool_name            varchar      not null                desktop-runner.ts:588
+desktop_runner_document_calls.arguments_hash       varchar      not null                desktop-runner.ts:590  SHA-256 of the call's arguments as the server received them.
+desktop_runner_document_calls.arguments_encrypted  bytea        not null                desktop-runner.ts:592  The call's arguments, encrypted for the run's organization.
+desktop_runner_document_calls.arguments_iv         bytea        not null                desktop-runner.ts:594  The IV of `arguments_encrypted`.
+desktop_runner_document_calls.state                text         not null                desktop-runner.ts:595
+desktop_runner_document_calls.claim_id             uuid         null                    desktop-runner.ts:597  Names the page that claimed the call; only it may answer.
+desktop_runner_document_calls.decline_reason       text         null                    desktop-runner.ts:599  Why the last page that could not take the call declined it.
+desktop_runner_document_calls.result_encrypted     bytea        null                    desktop-runner.ts:603  What the editor returned, encrypted for the run's organization.
+desktop_runner_document_calls.result_iv            bytea        null                    desktop-runner.ts:605  The IV of `result_encrypted`; set with it.
+desktop_runner_document_calls.suggestion_ids       uuid         array,default,not null  desktop-runner.ts:607  The stored suggestions the call placed in the review list.
+desktop_runner_document_calls.created_at           timestamptz  default,not null        desktop-runner.ts:608
+desktop_runner_document_calls.claimed_at           timestamptz  null                    desktop-runner.ts:610  When a page claimed the call.
+desktop_runner_document_calls.settled_at           timestamptz  null                    desktop-runner.ts:612  When the call was answered, or closed without a page.
 ```
 
-## chat_local_run_step_contents · `chatLocalRunStepContents` · desktop-runner.ts:676 · rls
+## chat_local_run_step_contents · `chatLocalRunStepContents` · desktop-runner.ts:680 · rls
 
 What the steps of a chat's local runs produced (a command's output, a change's diff, a subagent's conversation, an image a step viewed), one row per step of a…
 
 ```text
-chat_local_run_step_contents.thread_id       uuid         fk,not null       desktop-runner.ts:679
-chat_local_run_step_contents.step_key        varchar      not null          desktop-runner.ts:681  SHA-256 hex of the step's chat call id, which names its run.
-chat_local_run_step_contents.run_id          uuid         not null          desktop-runner.ts:683  The run whose step this is; its row may be gone.
-chat_local_run_step_contents.turn_id         uuid         fk,null           desktop-runner.ts:685  The turn that produced the step; null for a row a fork copied.
-chat_local_run_step_contents.message_id      uuid         fk,null           desktop-runner.ts:687  The message a fork copied the step for; null for a run's own row.
-chat_local_run_step_contents.kind            text         null              desktop-runner.ts:689  What the step produced; null while the step is awaited.
-chat_local_run_step_contents.outcome         text         not null          desktop-runner.ts:694  How the step's content settled (stored, or why it was not), or `awaited` while its run, now over, has still to send it.
-chat_local_run_step_contents.total_bytes     bigint       not null          desktop-runner.ts:696  How many bytes the step produced, stored or not.
-chat_local_run_step_contents.stored_bytes    integer      not null          desktop-runner.ts:698  How many bytes are stored: a text's kept start, or the whole image.
-chat_local_run_step_contents.text_encrypted  bytea        null              desktop-runner.ts:700  The stored text, encrypted for the thread's organization.
-chat_local_run_step_contents.text_iv         bytea        null              desktop-runner.ts:702  The IV of `text_encrypted`; set with it.
-chat_local_run_step_contents.user_file_id    uuid         fk,null           desktop-runner.ts:704  The chat file a stored image is.
-chat_local_run_step_contents.created_at      timestamptz  default,not null  desktop-runner.ts:705
+chat_local_run_step_contents.thread_id       uuid         fk,not null       desktop-runner.ts:683
+chat_local_run_step_contents.step_key        varchar      not null          desktop-runner.ts:685  SHA-256 hex of the step's chat call id, which names its run.
+chat_local_run_step_contents.run_id          uuid         not null          desktop-runner.ts:687  The run whose step this is; its row may be gone.
+chat_local_run_step_contents.turn_id         uuid         fk,null           desktop-runner.ts:689  The turn that produced the step; null for a row a fork copied.
+chat_local_run_step_contents.message_id      uuid         fk,null           desktop-runner.ts:691  The message a fork copied the step for; null for a run's own row.
+chat_local_run_step_contents.kind            text         null              desktop-runner.ts:693  What the step produced; null while the step is awaited.
+chat_local_run_step_contents.outcome         text         not null          desktop-runner.ts:698  How the step's content settled (stored, or why it was not), or `awaited` while its run, now over, has still to send it.
+chat_local_run_step_contents.total_bytes     bigint       not null          desktop-runner.ts:700  How many bytes the step produced, stored or not.
+chat_local_run_step_contents.stored_bytes    integer      not null          desktop-runner.ts:702  How many bytes are stored: a text's kept start, or the whole image.
+chat_local_run_step_contents.text_encrypted  bytea        null              desktop-runner.ts:704  The stored text, encrypted for the thread's organization.
+chat_local_run_step_contents.text_iv         bytea        null              desktop-runner.ts:706  The IV of `text_encrypted`; set with it.
+chat_local_run_step_contents.user_file_id    uuid         fk,null           desktop-runner.ts:708  The chat file a stored image is.
+chat_local_run_step_contents.created_at      timestamptz  default,not null  desktop-runner.ts:709
 ```
 
-## desktop_runner_folder_restores · `desktopRunnerFolderRestores` · desktop-runner.ts:793 · rls
+## desktop_runner_folder_restores · `desktopRunnerFolderRestores` · desktop-runner.ts:797 · rls
 
 A member's request to undo the file changes of a chat turn run on their computer: the chat's folder goes back to the checkpoint the run took before it started.
 
 ```text
-desktop_runner_folder_restores.id               uuid                not null          desktop-runner.ts:796
-desktop_runner_folder_restores.user_id          text                fk,not null       desktop-runner.ts:797
-desktop_runner_folder_restores.organization_id  safeOrganizationId  fk,not null       desktop-runner.ts:798
-desktop_runner_folder_restores.chat_thread_id   uuid                fk,not null       desktop-runner.ts:799
-desktop_runner_folder_restores.chat_turn_id     uuid                fk,null           desktop-runner.ts:804  The turn the undo was asked from; null once an edit removed that turn.
-desktop_runner_folder_restores.run_id           uuid                fk,not null       desktop-runner.ts:806  The run whose checkpoint the folder goes back to.
-desktop_runner_folder_restores.desktop_id       uuid                fk,not null       desktop-runner.ts:808  The run's computer and device key; only that socket is sent it.
-desktop_runner_folder_restores.device_jkt       text                fk,not null       desktop-runner.ts:809
-desktop_runner_folder_restores.state            text                not null          desktop-runner.ts:810
-desktop_runner_folder_restores.reason           text                null              desktop-runner.ts:812  Set with `refused`: why the computer refused it.
-desktop_runner_folder_restores.created_at       timestamptz         default,not null  desktop-runner.ts:813
-desktop_runner_folder_restores.expires_at       timestamptz         not null          desktop-runner.ts:815  A `queued` request not sent by then is never sent.
-desktop_runner_folder_restores.settled_at       timestamptz         null              desktop-runner.ts:817  When it was restored, refused or expired.
-desktop_runner_folder_restores.noted_run_id     uuid                fk,null           desktop-runner.ts:822  The latest run whose request carried the note that the folder went back; it is told once the computer accepts that run.
-desktop_runner_folder_restores.noted_at         timestamptz         null              desktop-runner.ts:824  When an accepted run of the chat was told the folder went back.
+desktop_runner_folder_restores.id               uuid                not null          desktop-runner.ts:800
+desktop_runner_folder_restores.user_id          text                fk,not null       desktop-runner.ts:801
+desktop_runner_folder_restores.organization_id  safeOrganizationId  fk,not null       desktop-runner.ts:802
+desktop_runner_folder_restores.chat_thread_id   uuid                fk,not null       desktop-runner.ts:803
+desktop_runner_folder_restores.chat_turn_id     uuid                fk,null           desktop-runner.ts:808  The turn the undo was asked from; null once an edit removed that turn.
+desktop_runner_folder_restores.run_id           uuid                fk,not null       desktop-runner.ts:810  The run whose checkpoint the folder goes back to.
+desktop_runner_folder_restores.desktop_id       uuid                fk,not null       desktop-runner.ts:812  The run's computer and device key; only that socket is sent it.
+desktop_runner_folder_restores.device_jkt       text                fk,not null       desktop-runner.ts:813
+desktop_runner_folder_restores.state            text                not null          desktop-runner.ts:814
+desktop_runner_folder_restores.reason           text                null              desktop-runner.ts:816  Set with `refused`: why the computer refused it.
+desktop_runner_folder_restores.created_at       timestamptz         default,not null  desktop-runner.ts:817
+desktop_runner_folder_restores.expires_at       timestamptz         not null          desktop-runner.ts:819  A `queued` request not sent by then is never sent.
+desktop_runner_folder_restores.settled_at       timestamptz         null              desktop-runner.ts:821  When it was restored, refused or expired.
+desktop_runner_folder_restores.noted_run_id     uuid                fk,null           desktop-runner.ts:826  The latest run whose request carried the note that the folder went back; it is told once the computer accepts that run.
+desktop_runner_folder_restores.noted_at         timestamptz         null              desktop-runner.ts:828  When an accepted run of the chat was told the folder went back.
 ```
