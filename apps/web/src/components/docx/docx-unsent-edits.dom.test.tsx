@@ -37,7 +37,7 @@ const { createDocx, FolioDocxReviewer } =
   await import("@stll/folio-core/server");
 const { createEmptyDocument } = await import("@stll/folio-react");
 const { ToastProvider } = await import("@stll/ui/toast");
-const { QueryClient, QueryClientProvider } =
+const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { createBrowserHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
@@ -49,6 +49,7 @@ const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { fileChatThreadOptions } = await import("@/features/chat/queries");
 const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
+const { APIError } = await import("@/lib/errors/api");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { AuthenticatedUserProvider } =
@@ -108,6 +109,7 @@ const textOf = async (docx: Blob) => {
 /** The document as a matter shows it, shared and in sync. */
 const openSharedDocument = async () => {
   const stored = await docxOf(SHARED_TEXT);
+  const storedFile = { reads: 0, status: 200 };
   await server.open(stored);
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -124,6 +126,13 @@ const openSharedDocument = async () => {
         return Response.json(aiAvailableResponse());
       }
       if (pathname.endsWith(`/url/${FIELD_ID}`)) {
+        storedFile.reads += 1;
+        if (storedFile.status !== 200) {
+          return Response.json(
+            { message: "Not available" },
+            { status: storedFile.status },
+          );
+        }
         return Response.json({
           kind: "file",
           fileId: "file-1",
@@ -218,6 +227,31 @@ const openSharedDocument = async () => {
   });
   return {
     editor,
+    /** The stored file is read again, and the server refuses it. */
+    refuseStoredFile: async () => {
+      const { reads } = storedFile;
+      storedFile.status = 500;
+      const reported = Promise.withResolvers<undefined>();
+      const stopListening = queryClient.getQueryCache().subscribe((event) => {
+        if (
+          event.type === "observerResultsUpdated" &&
+          APIError.is(event.query.state.error) &&
+          event.query.state.error.status === storedFile.status
+        ) {
+          reported.resolve(undefined);
+        }
+      });
+      await act(async () => {
+        await queryClient.invalidateQueries();
+        await reported.promise;
+        // The screen is told through the same queue, one turn later.
+        const told = Promise.withResolvers<undefined>();
+        notifyManager.schedule(() => told.resolve(undefined));
+        await told.promise;
+      });
+      stopListening();
+      expect(storedFile.reads).toBeGreaterThan(reads);
+    },
     registration,
     text,
     heldOpen,
@@ -477,6 +511,20 @@ test(
     expect(await left).toBe(true);
     expect(shared.timesClosed()).toBe(1);
     await waitFor(() => expect(hasUnsavedWork()).toBe(false));
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: the provider waits a second or more before it connects again.
+test(
+  "a stored file that cannot be read again leaves the open document alone",
+  async () => {
+    const shared = await openSharedDocument();
+    await editOffline(shared);
+    await shared.refuseStoredFile();
+    expect(shared.text()).toBe(UNSENT_TEXT);
+    expect(shared.registration().editable).toBe(true);
+    expect(hasUnsavedWork()).toBe(true);
   },
   TEST_TIMEOUT_MS,
 );

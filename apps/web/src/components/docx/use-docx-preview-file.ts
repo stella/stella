@@ -69,7 +69,10 @@ export const useDocxPreviewFile = ({
     );
   }, [fieldId, loadedPreviewFile, loadedPreviewFileUpdatedAt, workspaceId]);
 
-  if (previewFileQuery.error) {
+  // A file that was loaded stays open when it cannot be read again: the editor
+  // over it may hold the only copy of what was typed. The cache reports the
+  // failure.
+  if (previewFileQuery.isLoadingError) {
     throw previewFileQuery.error;
   }
 
