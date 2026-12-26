@@ -8,6 +8,7 @@ import {
   type HarnessSteerInput,
   type HarnessTurn,
 } from "./adapter";
+import { type Clock, startAwakeTimer, wallClock } from "./awake-timer";
 import { createEventQueue } from "./event-queue";
 import type { HarnessEvent } from "./events";
 
@@ -76,6 +77,12 @@ const RETRY_STALL_MS = 10 * 60_000;
  */
 const SILENCE_MS = 10 * 60_000;
 
+/**
+ * How long the same wait lasts before the turn says that the harness is
+ * silent. Only said: the turn goes on, and `SILENCE_MS` counts on through it.
+ */
+const SILENT_NOTICE_MS = 2 * 60_000;
+
 const isTerminal = (event: HarnessEvent) =>
   event.type === "turn.completed" ||
   event.type === "turn.interrupted" ||
@@ -101,9 +108,14 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   /** Inputs whose `input.settled` is not out yet. */
   private readonly unsettled = new Set<string>();
   /** Armed by a retry; any other event before it fires is progress. */
-  private retryStall: ReturnType<typeof setTimeout> | null = null;
-  /** Armed while the turn waits on the model; anything heard rearms it. */
-  private silence: ReturnType<typeof setTimeout> | null = null;
+  private cancelRetryStall: (() => void) | null = null;
+  /**
+   * Armed while the turn waits on the model; anything heard rearms it. One
+   * wait with two ends: the notice, then the turn's failure.
+   */
+  private cancelSilence: (() => void) | null = null;
+  /** The silence was said (`silent`) and its end was not yet. */
+  private saidSilent = false;
   /** Tool calls started and not completed: the turn waits on them. */
   private readonly runningTools = new Set<string>();
   /** Approvals and questions waiting on the member. */
@@ -120,6 +132,8 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
   readonly gracePeriodMs: number;
   private readonly retryStallMs: number;
   private readonly silenceMs: number;
+  private readonly silentNoticeMs: number;
+  private readonly clock: Clock;
   private readonly detached: Detached;
   private readonly shutdownContext: `${string}.shutdown`;
   private readonly background: HarnessTurnBackground<TClient> | null;
@@ -133,12 +147,18 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     retryStallMs?: number;
     /** See `SILENCE_MS`. */
     silenceMs?: number;
+    /** See `SILENT_NOTICE_MS`. */
+    silentNoticeMs?: number;
+    /** The wall clock when unset. */
+    clock?: Clock;
     /** What the harness runs in the background; nothing when unset. */
     background?: HarnessTurnBackground<TClient>;
   }) {
     this.gracePeriodMs = options.gracePeriodMs;
     this.retryStallMs = options.retryStallMs ?? RETRY_STALL_MS;
     this.silenceMs = options.silenceMs ?? SILENCE_MS;
+    this.silentNoticeMs = options.silentNoticeMs ?? SILENT_NOTICE_MS;
+    this.clock = options.clock ?? wallClock;
     this.detached = options.detached;
     this.shutdownContext = `${options.name}.shutdown`;
     this.background = options.background ?? null;
@@ -364,22 +384,29 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
       return;
     }
     if (event.type === "notice") {
-      this.retryStall ??= setTimeout(() => {
-        this.retryStall = null;
-        this.emit({
-          type: "turn.failed",
-          failure: {
-            type: "retry_stalled",
-            message: "The harness kept retrying the provider without progress.",
-          },
-        });
-      }, this.retryStallMs);
+      this.cancelRetryStall ??= startAwakeTimer({
+        clock: this.clock,
+        durationMs: this.retryStallMs,
+        onElapsed: () => {
+          this.cancelRetryStall = null;
+          this.emit({
+            type: "turn.failed",
+            failure: {
+              type: "retry_stalled",
+              message:
+                "The harness kept retrying the provider without progress.",
+            },
+          });
+        },
+      });
       return;
     }
-    if (this.retryStall !== null) {
-      clearTimeout(this.retryStall);
-      this.retryStall = null;
-    }
+    this.clearRetryStall();
+  }
+
+  private clearRetryStall() {
+    this.cancelRetryStall?.();
+    this.cancelRetryStall = null;
   }
 
   /**
@@ -387,6 +414,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
    * bookkeeping of the request. Transport keepalives are not.
    */
   heard() {
+    this.sayHeardAgain();
     this.rearmSilence();
   }
 
@@ -395,6 +423,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
    * the turn waits on the model. A retry hands the wait to `watchRetries`.
    */
   private watchSilence(event: HarnessEvent) {
+    this.sayHeardAgain();
     switch (event.type) {
       case "tool.started":
         this.runningTools.add(event.toolCall.id);
@@ -443,36 +472,61 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     ) {
       return;
     }
-    this.silence = setTimeout(() => {
-      this.silence = null;
-      if (this.isInterrupting) {
-        return;
-      }
-      this.emit({
-        type: "turn.failed",
-        failure: {
-          type: "request_unanswered",
-          message:
-            "The model provider did not answer for too long. The connection or a proxy in front of it may be down.",
-        },
-      });
-    }, this.silenceMs);
+    const cancelNotice = startAwakeTimer({
+      clock: this.clock,
+      durationMs: this.silentNoticeMs,
+      onElapsed: () => {
+        this.saidSilent = true;
+        this.saySilence("silent");
+      },
+    });
+    const cancelFailure = startAwakeTimer({
+      clock: this.clock,
+      durationMs: this.silenceMs,
+      onElapsed: () => {
+        this.emit({
+          type: "turn.failed",
+          failure: {
+            type: "request_unanswered",
+            message:
+              "The model provider did not answer for too long. The connection or a proxy in front of it may be down.",
+          },
+        });
+      },
+    });
+    this.cancelSilence = () => {
+      cancelNotice();
+      cancelFailure();
+    };
   }
 
   private clearSilence() {
-    if (this.silence !== null) {
-      clearTimeout(this.silence);
-      this.silence = null;
+    this.cancelSilence?.();
+    this.cancelSilence = null;
+  }
+
+  private sayHeardAgain() {
+    if (!this.saidSilent) {
+      return;
+    }
+    this.saidSilent = false;
+    this.saySilence("over");
+  }
+
+  /**
+   * Straight to the queue, past `emit`: the turn says this itself, so it is
+   * no sign of life and starts no wait over.
+   */
+  private saySilence(status: "silent" | "over") {
+    if (!this.hasEnded) {
+      this.queue.push({ type: "notice", notice: { kind: "silent", status } });
     }
   }
 
   /** No timer of the turn's outlives it. */
   private quiet() {
     this.clearSilence();
-    if (this.retryStall !== null) {
-      clearTimeout(this.retryStall);
-      this.retryStall = null;
-    }
+    this.clearRetryStall();
   }
 
   violation(message: string) {
@@ -511,6 +565,7 @@ export class HarnessTurnLifecycle<TClient extends HarnessTurnProcess> {
     }
     this.isInterrupting = true;
     this.clearSilence();
+    this.sayHeardAgain();
     if (
       !(await request(client)) ||
       !(await settlesWithin(this.terminal.promise, this.gracePeriodMs))

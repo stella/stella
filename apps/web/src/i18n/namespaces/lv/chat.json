@@ -588,6 +588,7 @@
         "retrying": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz.",
         "retryingAttempt": "Modelis neatbild. Programmēšanas aģents jūsu datorā mēģina vēlreiz ({attempt, number}. mēģinājums no {maxAttempts, number}).",
         "signInEnding": "Programmēšanas aģents jūsu datorā laikā no {from} līdz {until} prasīs pieteikties vēlreiz. Piesakieties lietotnē stella desktop pirms tam.",
+        "silent": "Programmēšanas aģents jūsu datorā jau kādu laiku neko nav atsūtījis. Iespējams, tas joprojām strādā.",
         "skillsUnavailable": "Šim ziņojumam neizdevās ielādēt jūsu prasmes, tāpēc aģents strādāja bez tām."
       },
       "permissionAboveLimit": "Jūsu organizācija to neatļauj",

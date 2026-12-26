@@ -5,12 +5,17 @@ import {
   type ChatLocalRunNotice,
   type ChatLocalRunNoticeCapability,
   chatLocalRunNoticeKey,
+  isChatLocalRunSilent,
+  readChatLocalRunNotices,
 } from "@stll/api-contract/chat-local-run-notice";
+import { useMountEffect } from "@stll/ui/effects";
 
 import type { ChatMessageMetadata } from "@/components/chat/chat-ui-tools-types";
 import { shownLocalRunNotices } from "@/components/chat/local-run-notices.logic";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { useAnalytics } from "@/lib/analytics/provider";
+import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 
 type AnswerContextNotice = NonNullable<ChatMessageMetadata["contextNotice"]>;
@@ -121,6 +126,25 @@ const useNoticeText = () => {
   };
 };
 
+/** Reports, once per mount, notices this version of the page does not know. */
+const UnreadNotices = () => {
+  const analytics = useAnalytics();
+  useMountEffect(() => {
+    analytics.captureError(
+      new ClientTelemetryError({
+        area: "chat-local-run",
+        message: "An answer names local run notices the page cannot read",
+      }),
+      {
+        fingerprintKey: "LocalRunNotices.unread",
+        scope: { type: "handler", handlerId: "LocalRunNotices.unread" },
+        context: { type: "detached", operation: "chat.local-run-notices.read" },
+      },
+    );
+  });
+  return null;
+};
+
 /**
  * What the answer's local run said about itself while it went on: a retry of
  * the model, a warning about the agent's settings, a problem the agent
@@ -130,7 +154,8 @@ const useNoticeText = () => {
  * one that ended with its turn reads as nothing), so the answer reads the
  * same live and after reload. Once the turn is no longer running, a retry
  * the stream left under way (a stop cut it off) reads as ended, as the
- * stored answer has it.
+ * stored answer has it. An agent that is silent says so last, only while the
+ * turn runs.
  *
  * The polite live region is mounted with the answer, empty, so the first
  * notice is announced as a change; it lays out nothing, and the visible
@@ -143,6 +168,7 @@ export const LocalRunNotices = ({
   isTurnActive: boolean;
   metadata: ChatMessageMetadata | undefined;
 }) => {
+  const t = useTranslations();
   const text = useNoticeText();
   const lines = shownLocalRunNotices(metadata, isTurnActive).flatMap(
     (notice) => {
@@ -152,8 +178,12 @@ export const LocalRunNotices = ({
         : [{ key: chatLocalRunNoticeKey(notice), text: shown }];
     },
   );
+  if (isTurnActive && isChatLocalRunSilent(metadata)) {
+    lines.push({ key: "silent", text: t("chat.localRun.notices.silent") });
+  }
   return (
     <>
+      {readChatLocalRunNotices(metadata).unread > 0 ? <UnreadNotices /> : null}
       <span aria-live="polite" className="sr-only" role="status">
         {lines.map((line) => line.text).join(" ")}
       </span>

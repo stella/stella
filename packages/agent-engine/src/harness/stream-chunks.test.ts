@@ -1168,6 +1168,35 @@ describe("what the run says about itself", () => {
     });
   });
 
+  test("a silence is reported as it is said, each time, and settles no retry", async () => {
+    const silence = (status: "silent" | "over"): HarnessEvent => ({
+      type: "notice",
+      notice: { kind: "silent", status },
+    });
+    const chunks = await localChunks([
+      started,
+      retry(1),
+      silence("silent"),
+      silence("over"),
+      silence("silent"),
+      { type: "turn.interrupted" },
+    ]);
+    expect(
+      chunks.flatMap((chunk) =>
+        chunk.type === EventType.CUSTOM &&
+        chunk.name === DESKTOP_RUNNER_NOTICE_EVENT
+          ? [chunk.value]
+          : [],
+      ),
+    ).toEqual([
+      { kind: "retrying", status: "retrying", attempt: 1, maxAttempts: 5 },
+      { kind: "silent", status: "silent" },
+      { kind: "silent", status: "over" },
+      { kind: "silent", status: "silent" },
+      { kind: "retrying", status: "ended", attempt: 1, maxAttempts: 5 },
+    ]);
+  });
+
   test("a config warning is said once per run, and a missing capability once", async () => {
     const browser: HarnessEvent = {
       type: "notice",

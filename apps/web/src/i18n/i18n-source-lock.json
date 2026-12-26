@@ -2075,6 +2075,7 @@
   "chat.localRun.notices.retrying": "The model is not responding. The coding agent on your computer is trying again.",
   "chat.localRun.notices.retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number}).",
   "chat.localRun.notices.signInEnding": "The coding agent on your computer will need you to sign in again between {from} and {until}. Sign in through stella desktop before then.",
+  "chat.localRun.notices.silent": "The coding agent on your computer has not sent anything for a while. It may still be working.",
   "chat.localRun.notices.skillsUnavailable": "Your skills could not be loaded for this message, so the agent worked without them.",
   "chat.localRun.permissionAboveLimit": "Not allowed by your organization",
   "chat.localRun.permissionAskDescription": "Edits files in the chat's folder on its own; asks before anything else.",

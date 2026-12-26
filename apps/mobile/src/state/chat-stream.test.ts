@@ -513,6 +513,7 @@ describe("drawing an answer from its events", () => {
       contextNotice: null,
       localRunRequests: [],
       localRunNotices: [],
+      localRunSilent: false,
     });
     expect(answerEntry(answer, "2026-10-20T10:00:00.000Z")).toEqual({
       id: ANSWER_ID,

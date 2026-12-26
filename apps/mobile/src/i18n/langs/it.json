@@ -218,6 +218,7 @@
         "retrying": "Il modello non risponde. L’agente di programmazione sul tuo computer sta riprovando.",
         "retryingAttempt": "Il modello non risponde. L’agente di programmazione sul tuo computer sta riprovando (tentativo {attempt, number} di {maxAttempts, number}).",
         "signInEnding": "L’agente di programmazione sul tuo computer ti chiederà di accedere di nuovo tra il {from} e il {until}. Prima di allora, accedi tramite stella desktop.",
+        "silent": "L’agente di programmazione sul tuo computer non invia nulla da un po’. Potrebbe essere ancora al lavoro.",
         "skillsUnavailable": "Non è stato possibile caricare le tue skill per questo messaggio, quindi l’agente ha lavorato senza."
       },
       "output": {

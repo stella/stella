@@ -218,6 +218,7 @@
         "retrying": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova.",
         "retryingAttempt": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova ({attempt, number}. pokus z {maxAttempts, number}).",
         "signInEnding": "Programovací agent vo vašom počítači bude medzi {from} a {until} vyžadovať nové prihlásenie. Prihláste sa cez aplikáciu stella desktop ešte predtým.",
+        "silent": "Programovací agent vo vašom počítači už nejaký čas nič neposlal. Možno stále pracuje.",
         "skillsUnavailable": "Vaše zručnosti sa pre túto správu nepodarilo načítať, agent preto pracoval bez nich."
       },
       "output": {

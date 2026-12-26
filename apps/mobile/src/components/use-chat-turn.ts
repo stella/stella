@@ -462,6 +462,7 @@ export const useChatTurn = ({
   const answerRequest = requestAnswerOf({ signedOut, thread, turn });
 
   const stop = () => {
+    turn.unheard();
     stopTurn({ signedOut, thread, turn });
   };
 
@@ -988,6 +989,7 @@ function turnStreams({
       await finish(opened, "failed");
       return;
     }
+    turn.unheard();
     const result = await opened.recovery.resume({
       ...thread,
       fetch,
@@ -1208,6 +1210,13 @@ function useLiveTurn(
       const opened = connection.current;
       if (opened !== null && opened.turnId === undefined) {
         opened.stopRequested = true;
+      }
+    },
+    /** Nothing is heard of the run while the phone rejoins it or stops it:
+     *  the word that its silence is over may never come. */
+    unheard: () => {
+      if (answer.current.localRunSilent) {
+        showAnswer({ ...answer.current, localRunSilent: false });
       }
     },
     /** The turn is over, ending as `status` when the stream did not say. */
