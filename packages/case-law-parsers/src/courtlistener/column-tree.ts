@@ -10,6 +10,7 @@
  * are counted from the text before it reads any.
  */
 import { panic, Result } from "better-result";
+import { decodeHTML, decodeHTMLStrict } from "entities";
 
 import { type CheerioAPI, load } from "@stll/html";
 import {
@@ -17,7 +18,7 @@ import {
   HtmlNodeLimitExceeded,
   loadWithNodeLimit,
 } from "@stll/html/bounded";
-import type { AnyNode } from "@stll/html/nodes";
+import { type AnyNode, hasChildren, isText } from "@stll/html/nodes";
 
 import { type ColumnWork, endWork, spendWork } from "./column-work";
 import { COURTLISTENER_TEXT_LIMITS, type TextBudget } from "./outcome";
@@ -54,14 +55,46 @@ type LoadHtmlOptions = {
   readonly options?: HtmlLoadOptions | undefined;
 };
 
+/** Keep ambiguous entity prefixes literal in prose. Attributes and source
+ * offsets still belong to the original HTML. */
+const preservePrefixes = ($: CheerioAPI, html: string) => {
+  const pending: AnyNode[] = [rootOf($)];
+  for (const node of pending) {
+    if (hasChildren(node)) {
+      for (const child of node.children) {
+        pending.push(child);
+      }
+    } else if (isText(node) && node.sourceCodeLocation) {
+      const { startOffset, endOffset } = node.sourceCodeLocation;
+      const raw = html.slice(startOffset, endOffset);
+      if (raw.includes("&")) {
+        const source = raw.replace(/\r\n?/gu, "\n");
+        if (decodeHTML(source) === node.data) {
+          node.data = decodeHTMLStrict(source);
+        }
+      }
+    }
+  }
+};
+
 export const loadHtml = ({
   budget: { work },
   html,
   isDocument,
-  options,
+  options: supplied,
 }: LoadHtmlOptions): LoadedTree | typeof OVER_NODES => {
+  const check = /&(?:[a-zA-Z]|#)/u.test(html);
+  const options = check
+    ? { ...supplied, sourceCodeLocationInfo: true }
+    : supplied;
+  const loadedTree = ($: CheerioAPI): LoadedTree => {
+    if (check) {
+      preservePrefixes($, html);
+    }
+    return { status: "loaded", $ };
+  };
   if (work === null) {
-    return { status: "loaded", $: load(html, options, isDocument) };
+    return loadedTree(load(html, options, isDocument));
   }
   const maxNodes = allowanceOf(work);
   const loaded = loadWithNodeLimit({ html, isDocument, maxNodes, options });
@@ -72,7 +105,7 @@ export const loadHtml = ({
   }
   const { $, nodes } = loaded.value;
   spendWork(work, nodes);
-  return { status: "loaded", $ };
+  return loadedTree($);
 };
 
 /**
