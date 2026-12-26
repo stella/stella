@@ -366,7 +366,7 @@
   {
     "access": "read",
     "command": ["template", "preview-conditions"],
-    "description": "Ask what current values decide without filling. Returns every AI condition with `path`, `label`, and either `state: \"decided\"`, its `value`, `decidedBy` (`user`, `decision_model`, or `generative_model`), and `probability` for model answers; or `state: \"undecided\"` and `reason` (`failed` or `refusal`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in `values` wins. Nothing is written.",
+    "description": "Ask what current values decide without filling. Returns each AI condition's `path`, `label` and either `state: \"decided\"`, `value`, `decidedBy` (`user`, `decision_model`, `generative_model`), and `probability` for model answers; or `state: \"undecided\"` and `reason` (`failed`, `refusal`, `at_generation`: the fill decides). The generative model answers what the decision model cannot. Consumes AI usage. Booleans in `values` win. Writes nothing.",
     "name": "preview_template_conditions",
     "title": "Preview template conditions"
   },
@@ -4026,7 +4026,7 @@
   {
     "access": "write",
     "command": ["capability", "tasks", "comments-create"],
-    "description": "Comment on a task, for everyone who can open its matter. The body is plain text; each entry of mentions names a person by user id and the range of their written @name in the body (UTF-16 offsets), and tells them. Pick people from tasks.people.list.",
+    "description": "Comment on a task, for everyone who can open its matter. The body is plain text; each entry of mentions names a person by user id and the range of their written @name in the body (UTF-16 offsets), and tells them. Pick people from tasks.people.list. The people on the task and earlier commenters are told of the comment too.",
     "name": "capability:tasks.comments.create",
     "title": "tasks.comments.create"
   },

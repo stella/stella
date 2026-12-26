@@ -8,3 +8,6 @@ export const rootKeys = {
   role: ["role"],
   activeMember: ["active-organization-member"],
 };
+
+export const professionalUseKey = (userId: string | undefined) =>
+  ["professional-use", userId] as const;

@@ -14,11 +14,17 @@ import {
 import { LIBRARY_COLLECTION_LIMIT_REACHED_CODE } from "@stll/api-contract/library";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
+import {
+  MEMBER_ACCESS_LOST_CODE,
+  MEMBER_AI_REFUSAL_CODE,
+} from "@stll/api-contract/refusal-constants";
+import { SWITCHED_OFF_ON_COMPUTER } from "@stll/api-contract/report-export-error";
 
 import messages from "@/i18n/langs/en.json";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 
 import {
+  apiCodeMessage,
   APIError,
   apiErrorOrigin,
   isDisplayableAPIError,
@@ -358,4 +364,22 @@ test("clause, category and memory refusals tell the user what to do next", () =>
         .message,
     ).toBe(message);
   }
+});
+
+test("what an agent on a computer says once it was switched off reads the same with and without its code", () => {
+  for (const [code, message] of Object.entries(SWITCHED_OFF_ON_COMPUTER)) {
+    expect(apiCodeMessage(code)).toBe(message);
+  }
+});
+
+test.each([
+  [MEMBER_AI_REFUSAL_CODE.seatRequired, messages.ai.keyRequired.seatRequired],
+  [
+    MEMBER_AI_REFUSAL_CODE.settingsUnreadable,
+    messages.ai.keyRequired.configUnreadable,
+  ],
+  [MEMBER_ACCESS_LOST_CODE.matter, messages.errors.apiCodes.accessDenied],
+  [MEMBER_ACCESS_LOST_CODE.role, messages.errors.apiCodes.forbidden],
+])("%s is said in the member's language", (code, message) => {
+  expect(apiCodeMessage(code)).toBe(message);
 });

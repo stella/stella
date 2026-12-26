@@ -224,6 +224,9 @@ const bodyParagraphs = (body: slimdom.Element): slimdom.Element[] => [
   ...body.getElementsByTagNameNS(W_NS, "p"),
 ];
 
+/** How deep blocks nest at most: each pass of a rendering resolves one level. */
+export const MAX_BLOCK_NESTING = 20;
+
 /**
  * Extract block directives from body paragraphs.
  * Returns directives in document order.
@@ -787,8 +790,7 @@ export const processBlockDirectives = (
     // Iterate until no more directives remain. Each pass
     // resolves top-level blocks; nested blocks that were
     // inside a kept branch become top-level in the next pass.
-    const MAX_PASSES = 20;
-    for (let pass = 0; pass < MAX_PASSES; pass++) {
+    for (let pass = 0; pass < MAX_BLOCK_NESTING; pass++) {
       // One snapshot per pass, shared by the scan and every block parsed from
       // it. Re-fetching per block would resolve a block's indices against a
       // list a SIBLING block already mutated: a row-confined block removes a
@@ -838,7 +840,7 @@ export const processBlockDirectives = (
       }
     }
 
-    // MAX_PASSES exhausted — report remaining directives
+    // Passes exhausted — report remaining directives
     const remaining = scanBlockDirectives(bodyEl);
     if (remaining.length > 0) {
       const first = remaining[0];
@@ -847,7 +849,7 @@ export const processBlockDirectives = (
           bodyParagraphs(bodyEl),
         );
         allErrors.push({
-          message: `Template nesting too deep: ${remaining.length} unresolved directive(s) after ${MAX_PASSES} passes`,
+          message: `Template nesting too deep: ${remaining.length} unresolved directive(s) after ${MAX_BLOCK_NESTING} passes`,
           paragraphIndex:
             authoredIndices[first.paragraphIndex] ?? first.paragraphIndex,
           directive: "MAX_PASSES exceeded",

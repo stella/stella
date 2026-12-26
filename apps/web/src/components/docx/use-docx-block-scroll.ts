@@ -27,13 +27,13 @@ const createBlockScroll = () => {
   };
 
   const ready = () => {
-    if (!pending || !editor) {
+    const target = pending;
+    if (!target || !editor) {
       return;
     }
     if (
-      pending.seq !== undefined &&
-      useInspectorCommandStore.getState().pendingBlockScroll?.seq !==
-        pending.seq
+      target.seq !== undefined &&
+      useInspectorCommandStore.getState().pendingBlockScroll?.seq !== target.seq
     ) {
       pending = null;
       unsubscribe();
@@ -51,10 +51,15 @@ const createBlockScroll = () => {
       editor.ensureEditorView({ focus: false });
       return;
     }
+    // `getView` can mount the view and report it ready before it returns, so
+    // this function may already have run again and served the request.
+    if (pending !== target) {
+      return;
+    }
 
     // Dispatching a selection can itself trigger layout. Consume the request
     // first so later paints cannot drag the reader back to the citation.
-    const { blockId, text, seq } = pending;
+    const { blockId, text, seq } = target;
     pending = null;
     unsubscribe();
     const found = text

@@ -109,7 +109,7 @@ const KEEP_CASES = [
     kind: "hex hash",
     text: "sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 ok",
   },
-  { kind: "id code", text: "Faktura INV-2024-0042 je splatná." },
+  { kind: "id code", text: "Error ERR-5012-77 occurred." },
   {
     kind: "word extending a single-word entry",
     text: "Both parties are willing to settle.",
@@ -197,6 +197,17 @@ describe("all chat detectors together", () => {
       );
     },
   );
+});
+
+// A code with a year in it is a document's number, whatever its prefix.
+test.each([
+  [
+    "Faktura INV-2024-0042 je splatná.",
+    "Faktura [REFERENCE_NUMBER_1] je splatná.",
+  ],
+  ["See ABC-2024-0042 for details.", "See [REFERENCE_NUMBER_1] for details."],
+])("redacts the reference number in %p", async (text, expected) => {
+  expect(await anonymizeOne(text)).toBe(expected);
 });
 
 describe("the field join and strict split", () => {

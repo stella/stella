@@ -1,7 +1,9 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
+  afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   setDefaultTimeout,
@@ -10,6 +12,7 @@ import {
 import { eq, inArray } from "drizzle-orm";
 
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { notifications } from "@/api/db/schema";
 import {
@@ -155,7 +158,10 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
+});
 
+// Every test starts from these four rows alone, whatever ran before it.
+beforeEach(async () => {
   unreadA1 = await seedNotification({
     userId: ids.userA1,
     organizationId: ids.orgA,
@@ -184,16 +190,14 @@ beforeAll(async () => {
   });
 });
 
+afterEach(async () => {
+  await testDb
+    .delete(notifications)
+    .where(inArray(notifications.id, seeded.splice(0)));
+});
+
 afterAll(async () => {
-  try {
-    if (seeded.length > 0) {
-      await testDb
-        .delete(notifications)
-        .where(inArray(notifications.id, seeded));
-    }
-  } finally {
-    await releaseRlsFixture();
-  }
+  await releaseRlsFixture();
 });
 
 describe("notification list scoping", () => {
@@ -533,6 +537,62 @@ describe("fanOutNotifications", () => {
     expect(written).toHaveLength(count);
     expect(NOTIFICATION_INSERT_BATCH_SIZE).toBeGreaterThan(0);
     seeded.push(...written.map(({ id }) => id));
+  });
+
+  test("a batch that fails leaves nobody filed before it without an alert", async () => {
+    const rows: NewNotification[] = Array.from(
+      { length: NOTIFICATION_INSERT_BATCH_SIZE + 1 },
+      (_, index) => ({
+        kind: NOTIFICATION_KIND.MENTION,
+        metadata: { actorName: "Ada" },
+        entityType: "entity",
+        entityId: ids.entityA1,
+        workspaceId: ids.wsA1,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        idempotencyKey: `test:interrupted:${index}`,
+      }),
+    );
+    const database = fanOutDb();
+    let batches = 0;
+    const alerted: string[] = [];
+    const recordAlerts: Parameters<typeof fanOutNotifications>[2] = (pings) => {
+      alerted.push(
+        ...pings.flatMap(({ pushNotificationIds }) => pushNotificationIds),
+      );
+    };
+
+    const interrupted = await rejectionOf(
+      fanOutNotifications(
+        rows,
+        {
+          transaction: async (write) => {
+            batches += 1;
+            return batches === 2
+              ? panic("the second batch is lost")
+              : await database.transaction(write);
+          },
+        },
+        recordAlerts,
+      ),
+    );
+    expect(interrupted).toMatchObject({ message: "the second batch is lost" });
+    expect(alerted).toHaveLength(NOTIFICATION_INSERT_BATCH_SIZE);
+
+    await fanOutNotifications(rows, database, recordAlerts);
+
+    const written = await testDb
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(
+        inArray(
+          notifications.idempotencyKey,
+          rows.map(({ idempotencyKey }) => idempotencyKey),
+        ),
+      );
+    seeded.push(...written.map(({ id }) => id));
+    expect(written).toHaveLength(rows.length);
+    expect(alerted.toSorted()).toEqual(written.map(({ id }) => id).toSorted());
   });
 });
 

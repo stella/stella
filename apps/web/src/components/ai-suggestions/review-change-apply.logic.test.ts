@@ -397,7 +397,7 @@ describe("retiring outdated proposals", () => {
       ["changedBlock", "failed"],
       ["missingFind", "failed"],
       ["staleRange", "failed"],
-      ["overlappingOperation", "not-applied"],
+      ["removedContent", "not-applied"],
       ["documentNotEditable", "not-applied"],
       ["pendingDeletion", "not-applied"],
       ["existingRevisionConflict", "not-applied"],

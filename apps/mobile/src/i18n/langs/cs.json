@@ -134,6 +134,7 @@
       "aiOutputModerated": "Poskytovatel AI výstup zablokoval. Přeformulujte požadavek nebo zvolte jiný model.",
       "aiPromptBlocked": "Poskytovatel AI tento požadavek zablokoval. Přeformulujte ho nebo zvolte jiný model.",
       "aiUnknown": "Požadavek AI se nezdařil. Zkuste to znovu.",
+      "errorAccessEnded": "Váš přístup ke spisu v tomto chatu nebo k agentům na vašem počítači skončil, takže agent skončil. Pokud ho stále potřebujete, obraťte se na správce.",
       "errorActionsUnchecked": "Programovací agent ve vašem počítači nemohl některé své kroky zkontrolovat, takže neproběhly. Vyberte jinou možnost v nabídce Oprávnění, aby se vás na ně zeptal, a pošlete to znovu.",
       "errorFailed": "Agent ve vašem počítači tuto odpověď ukončil bez udání důvodu. Zkuste to znovu.",
       "errorFolderUnavailable": "Složka propojená s tímto chatem není ve vašem počítači dostupná. Zkontrolujte ji v aplikaci stella desktop a pak to odešlete znovu.",
@@ -1063,6 +1064,10 @@
         "announcement": {
           "description": "Když vaše organizace zveřejní oznámení.",
           "title": "Oznámení organizace"
+        },
+        "comment": {
+          "description": "Když někdo okomentuje váš úkol nebo úkol, který jste komentovali.",
+          "title": "Komentáře k úkolům"
         },
         "flowRunAwaitingApproval": {
           "description": "Když workflow čeká na vaše schválení.",

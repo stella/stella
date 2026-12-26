@@ -50,6 +50,7 @@
     "announcement": "Ankündigung",
     "assignedBy": "Zugewiesen von",
     "chat": "Chat",
+    "commentBy": "Kommentar von",
     "item": "Element",
     "matter": "Akte",
     "mentionedBy": "Erwähnt von",
@@ -92,6 +93,7 @@
   },
   "pushAlert": {
     "announcement": "Ihre Organisation hat eine Ankündigung veröffentlicht",
+    "comment": "Es gibt einen neuen Kommentar zu einer Aufgabe",
     "flowRunAwaitingApproval": "Ein Workflow wartet auf Ihre Freigabe",
     "flowRunCompleted": "Ein Workflow wurde abgeschlossen",
     "flowRunFailed": "Ein Workflow ist fehlgeschlagen",

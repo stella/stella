@@ -4,6 +4,7 @@ import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
 import { isAIFailureCode } from "@stll/api-contract/ai-errors";
 import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
+import { REQUEST_OUT_OF_TIME_CODE } from "@stll/api-contract/refusal-constants";
 
 import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
 import {
@@ -37,6 +38,7 @@ const CONNECTOR_GATEWAY_CODES: ReadonlySet<string> = new Set([
 /** A server error whose message says what the user can do about it. */
 const isActionableServerError = ({ code }: APIError): boolean =>
   isAIFailureCode(code) ||
+  code === REQUEST_OUT_OF_TIME_CODE ||
   code === "ai_config_provider_unavailable" ||
   (typeof code === "string" && CONNECTOR_GATEWAY_CODES.has(code));
 
@@ -56,7 +58,8 @@ const refusalMessage = (error: APIError): string | null => {
  * Which text the user sees for an API error. A server error keeps the
  * caller's own fallback: its message describes the server, not the action.
  * The exceptions are typed failures whose message says what to do: an AI
- * failure (retry, fix the provider key) and a connector's failed sign-in setup.
+ * failure (retry, fix the provider key), a request whose time ended and a
+ * connector's failed sign-in setup.
  */
 const displayedMessage = (error: APIError, fallback: string): string =>
   refusalMessage(error) ?? fallback;

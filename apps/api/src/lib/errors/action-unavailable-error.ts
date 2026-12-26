@@ -5,6 +5,7 @@ import {
   type AIErrorKind,
 } from "@stll/api-contract/ai-errors";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
+import { SWITCHED_OFF_ON_COMPUTER } from "@stll/api-contract/report-export-error";
 import { classifyFailure } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -113,6 +114,11 @@ const COMPUTER_ANSWERS = {
       "Your computer started this and then stopped answering. Make sure it " +
       "is awake and stella desktop is open there, then try again.",
   },
+  stopped_by_member: {
+    kind: "local_runner_turned_off",
+    status: 409,
+    message: SWITCHED_OFF_ON_COMPUTER[AI_FAILURE_CODES.local_runner_turned_off],
+  },
   failed: {
     kind: "local_runner_failed",
     status: 409,
@@ -203,7 +209,8 @@ export const refusedByComputer = (
     case "feature_off":
       return classifyFailure(
         new ActionUnavailableError(gap, {
-          code: CHAT_LOCAL_RUN_REFUSAL.unavailable,
+          // Nothing ran, so nothing was stopped: there is no AI to ask.
+          code: AI_FAILURE_CODES.role_not_configured,
           status: 403,
           message:
             "Agents on your computer is off, and your organization has no " +
@@ -233,6 +240,7 @@ export const refusedByComputer = (
     case "went_away":
     case "not_reached":
     case "lost":
+    case "stopped_by_member":
     case "failed":
     case "too_large":
     case "timed_out":

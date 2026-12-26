@@ -134,6 +134,7 @@
       "aiOutputModerated": "Il provider AI ha moderato l’output. Riformula la richiesta o scegli un altro modello.",
       "aiPromptBlocked": "Il provider AI ha bloccato questa richiesta. Riformulala o scegli un altro modello.",
       "aiUnknown": "La richiesta all’AI non è riuscita. Riprova.",
+      "errorAccessEnded": "Il tuo accesso a una pratica di questa chat o agli agenti sul tuo computer è terminato, quindi l’agente si è fermato. Rivolgiti a un amministratore se ti serve ancora.",
       "errorActionsUnchecked": "L’agente di programmazione sul tuo computer non è riuscito a verificare alcune delle sue azioni, che quindi non sono state eseguite. Scegli un’altra opzione in Permessi in modo che ti chieda conferma, poi invia di nuovo.",
       "errorFailed": "L’agente sul tuo computer ha terminato questo turno senza indicarne il motivo. Riprova.",
       "errorFolderUnavailable": "La cartella collegata a questa chat non è disponibile sul tuo computer. Controllala in stella desktop, poi invia di nuovo.",
@@ -1063,6 +1064,10 @@
         "announcement": {
           "description": "Quando la tua organizzazione pubblica un annuncio.",
           "title": "Annunci"
+        },
+        "comment": {
+          "description": "Quando qualcuno commenta una tua attività o una che hai commentato.",
+          "title": "Commenti alle attività"
         },
         "flowRunAwaitingApproval": {
           "description": "Quando un workflow attende la tua approvazione.",
