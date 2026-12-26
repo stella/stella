@@ -273,10 +273,14 @@ describe("removing one of two identity providers while SSO is required", () => {
     await expectRemoved(firm, firm.spare);
   });
 
-  test("goes through when everyone it signs in can use the other one", async () => {
+  test("goes through only when everyone it signs in can use the other one", async () => {
     const firm = await createFirm();
+    const colleague = await newPerson(firm.used, firm.domain);
+    await addToFirm(firm.organizationId, colleague.browser.userId, "member");
     await bindTo(firm.spare, firm.owner);
 
+    await expectRefused(firm, firm.used);
+    await bindTo(firm.spare, colleague);
     await expectRemoved(firm, firm.used);
 
     const returned = signedInBrowser(

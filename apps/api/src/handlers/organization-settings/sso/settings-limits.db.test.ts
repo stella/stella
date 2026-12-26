@@ -21,6 +21,7 @@ import {
 } from "@stll/api-contract/sso";
 
 import {
+  account,
   member,
   organizationSsoDomain,
   organizationSsoPendingMember,
@@ -666,12 +667,32 @@ describe("the number of identity providers", () => {
     expect(await discoverSsoByEmailDomain(firm.domain)).toHaveLength(
       PROVIDER_LIMIT,
     );
-    expect(
-      await listOrgSsoProvidersForMember({
-        organizationId: firm.organizationId,
-        userId: firm.userId,
-      }),
-    ).toHaveLength(PROVIDER_LIMIT);
+    const listedFor = async (userId: Firm["userId"]) =>
+      (
+        await listOrgSsoProvidersForMember({
+          organizationId: firm.organizationId,
+          userId,
+        })
+      ).map(({ providerId }) => providerId);
+    const listed = await listedFor(firm.userId);
+    expect(listed).toHaveLength(PROVIDER_LIMIT);
+    expect(listed).not.toContain(added.providerId);
+
+    // The provider that signs this member in leads the list; the others keep
+    // their order.
+    await db.insert(account).values({
+      id: Bun.randomUUIDv7(),
+      accountId: unique(),
+      providerId: added.providerId,
+      userId: firm.userId,
+      ssoProviderId: added.id,
+      createdAt: SEEDED_AT,
+      updatedAt: SEEDED_AT,
+    });
+    expect(await listedFor(firm.userId)).toEqual([
+      added.providerId,
+      ...listed.slice(0, -1),
+    ]);
   });
 
   test("another organization's providers do not count", async () => {

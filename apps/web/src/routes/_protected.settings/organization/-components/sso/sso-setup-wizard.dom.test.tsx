@@ -223,6 +223,42 @@ test("with no verified domain, the guide offers verifying one in place and its s
   expect(upload.parentElement).toBe(manual.parentElement);
 });
 
+test.each([{ kind: "entra" }, { kind: "oidc" }] as const)(
+  "the $kind guide says when it offers only some of the verified domains",
+  async ({ kind }) => {
+    const verified = ["example.test", "branch.example.test"];
+    const settings: OrganizationSsoSettingsResponse = {
+      ...settingsWith([]),
+      domains: verified.map((domain) => ({
+        id: domain,
+        domain,
+        status: "verified",
+        txtHost: `_stella.${domain}`,
+        txtValue: "stella-verification",
+        lastCheckedAt: null,
+        verifiedAt: "2026-11-30T10:00:00.000Z",
+        createdAt: "2026-11-30T10:00:00.000Z",
+      })),
+    };
+    const step = SSO_GUIDE_STEPS[kind].indexOf("connect") + 1;
+    const note = t("common.listTruncated", { count: verified.length });
+
+    await mount({ kind, connectionId: "sso_draft", settings, step });
+    await screen.findByRole("checkbox", { name: "branch.example.test" });
+    expect(screen.queryByText(note)).toBeNull();
+    cleanup();
+
+    await mount({
+      kind,
+      connectionId: "sso_draft",
+      settings: { ...settings, truncatedLists: ["domains"] },
+      step,
+    });
+    await screen.findByRole("checkbox", { name: "branch.example.test" });
+    expect(screen.getByText(note)).toBeDefined();
+  },
+);
+
 test("the save step shows the connection id it saves under, before saving", async () => {
   await mount({
     connectionId: "sso_saml_agreed01",

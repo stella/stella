@@ -71,7 +71,7 @@ import type {
   SamlMetadataDraft,
   SamlServiceProviderUrls,
 } from "./sso-setup.logic";
-import { WizardStep } from "./sso-shared";
+import { SsoListTruncated, WizardStep } from "./sso-shared";
 
 /** Where a guide reads the identity provider's metadata from. */
 type MetadataSource = { type: "url"; label: string | null } | { type: "file" };
@@ -199,6 +199,7 @@ const DomainChoice = ({
           <bdi dir="ltr">{only}</bdi>
         </p>
       )}
+      {domainsTruncated && <SsoListTruncated shown={verifiedDomains.length} />}
     </fieldset>
   );
 };

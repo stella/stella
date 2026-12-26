@@ -3,7 +3,9 @@ import {
   and,
   asc,
   count,
+  desc,
   eq,
+  exists,
   inArray,
   isNotNull,
   ne,
@@ -1458,12 +1460,25 @@ export const listOrganizationSsoProvidersForMember = async (
       return [];
     }
 
+    // The ones that take this member in come first, so the cap never hides
+    // them.
+    const memberIsBound = exists(
+      tx
+        .select({ bound: sql`1` })
+        .from(account)
+        .where(
+          and(
+            eq(account.userId, params.userId),
+            eq(account.ssoProviderId, ssoProvider.id),
+          ),
+        ),
+    );
     const providers = await readLeading(
       tx
         .select()
         .from(ssoProvider)
         .where(eq(ssoProvider.organizationId, params.organizationId))
-        .orderBy(asc(ssoProvider.createdAt)),
+        .orderBy(desc(memberIsBound), asc(ssoProvider.createdAt)),
       MAX_SSO_PROVIDERS_PER_ORG,
     );
 
