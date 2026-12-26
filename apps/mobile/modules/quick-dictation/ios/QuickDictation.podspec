@@ -8,6 +8,7 @@ Pod::Spec.new do |s|
   s.platforms      = { :ios => '26.0' }
   s.source         = { git: '' }
   s.static_framework = true
+  s.pod_target_xcconfig = { 'SWIFT_TREAT_WARNINGS_AS_ERRORS' => 'YES' }
 
   # ActivityKit's activities are not Sendable; Swift 6's checks would refuse
   # updating one from the main actor, which is where the session drives it.

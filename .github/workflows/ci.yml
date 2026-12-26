@@ -1934,6 +1934,13 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Check changed shell, Swift and SQL sources
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        timeout-minutes: 8
+        env:
+          BASE_SHA: ${{ needs.ci-plan.outputs.entry_base_sha || needs.ci-plan.outputs.target_base_sha }}
+        run: bash scripts/ci/check-sources.sh "${BASE_SHA:-HEAD^}" --install
+
       - name: Check script test declarations
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: &script_test_declarations bun scripts/run-unlisted-script-tests.ts --check-declarations
