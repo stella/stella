@@ -107,7 +107,7 @@ const OWED_WORK_PAYLOADS = {
       v.strictObject({
         authorId: resourceIdSchema("user"),
         commentId: v.number(),
-        id: v.string(),
+        id: resourceIdSchema("documentCommentMention"),
         /** The written `@Name`, to find in the stored comment. */
         label: v.string(),
         userId: resourceIdSchema("user"),
