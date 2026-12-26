@@ -9,6 +9,7 @@ import {
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
@@ -77,7 +78,9 @@ export const useStopChatBackgroundTasks = (
       const chat = api.chat.threads({
         threadId: toSafeId<"chatThread">(thread.threadId),
       });
-      return unwrapApiResponse(await chat["background-tasks"].stop.post());
+      return await invokeAppOnlyWrite("chat.background-tasks.stop", async () =>
+        unwrapApiResponse(await chat["background-tasks"].stop.post()),
+      );
     },
     onError: (error, { count }) => {
       getAnalytics().captureError(error, {
