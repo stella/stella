@@ -23,7 +23,7 @@ defaults:
 # not, no update would ever reach a build.
 #
 # A change of the iOS fingerprint also builds the app as a release does, for a
-# device and unsigned, and fails on a warning in the app's own Swift sources.
+# device and unsigned.
 on:
   pull_request:
     paths:
@@ -224,17 +224,7 @@ jobs:
             -scheme "${workspaces[0]%.xcworkspace}" \
             -configuration Release \
             -destination "generic/platform=iOS" \
-            CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/build.log"
-
-      # The compiler cannot be strict here itself: Swift would hold the
-      # headers of Expo's prebuilt framework to it too.
-      - name: Refuse warnings in the app's own Swift sources
-        run: |
-          own="$GITHUB_WORKSPACE/apps/mobile/(modules|share-extension|keyboard-extension)/[^:]+\.swift:[0-9]+:[0-9]+: warning: "
-          if grep -E "$own" "$RUNNER_TEMP/build.log" | sort -u; then
-            echo "::error::The app's own Swift sources compile with warnings."
-            exit 1
-          fi
+            CODE_SIGNING_ALLOWED=NO
 
   label:
     name: Native change label

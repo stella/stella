@@ -383,7 +383,6 @@ const addExtensionTarget = (
       ),
       // Only where nothing but the system's frameworks is imported: Swift holds
       // imported headers to it too, and those of Expo's prebuilt framework warn.
-      // The release build check covers the app's other Swift sources.
       SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES",
       SWIFT_VERSION: "5.0",
       TARGETED_DEVICE_FAMILY: `"1,2"`,

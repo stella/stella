@@ -80,7 +80,7 @@ public class DocumentFilesModule: Module {
       return (try handle.read(upToCount: length) ?? Data()).base64EncodedString()
     }
 
-    AsyncFunction("preview") { [self] (uri: URL, promise: Promise) in
+    AsyncFunction("preview") { (uri: URL, promise: Promise) in
       guard Self.isOpened(uri) else {
         promise.reject("ERR_DOCUMENT_READ", "Not an opened document.")
         return
