@@ -81,7 +81,8 @@ export const harnessBoundary = (nativeId: string): HarnessBoundary | null => {
  * process ran or as it exited: the runner protocol's reasons, which the
  * API keeps with the run so the chat's next turn starts fresh and says why.
  * `session_not_saved`: the harness could not save the session's latest
- * turns, so resuming it would lose them.
+ * turns, so resuming it would lose them, or what it saved is refused by the
+ * provider, so resuming it would fail again.
  */
 export type HarnessSessionLoss = DesktopRunnerSessionLossReason;
 

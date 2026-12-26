@@ -5,6 +5,7 @@ import { Temporal } from "@stll/time";
 import {
   classifyTurnFailure,
   readableCodexMessage,
+  sessionLossOf,
   usageLimitResetsAt,
 } from "./errors";
 
@@ -262,4 +263,41 @@ describe("Codex turn failures", () => {
       code: "invalid_encrypted_content",
     });
   });
+
+  test.each([
+    {
+      failed: "a refused encrypted history",
+      error: {
+        message: "invalid_encrypted_content: could not decrypt history",
+        codexErrorInfo: "other",
+      },
+      lost: "session_not_saved",
+    },
+    { failed: "a usage limit", error: usageLimit, lost: null },
+    {
+      failed: "a refused sign-in",
+      error: { message: "Sign in again.", codexErrorInfo: "unauthorized" },
+      lost: null,
+    },
+    {
+      failed: "a model at capacity",
+      error: { message: "Try later.", codexErrorInfo: "serverOverloaded" },
+      lost: null,
+    },
+    {
+      failed: "an error this build does not know",
+      error: { message: "Something new.", codexErrorInfo: "madeUp" },
+      lost: null,
+    },
+    { failed: "no error at all", error: null, lost: null },
+  ] as const)(
+    "whether the thread is lost after $failed: $lost",
+    ({ error, lost }) => {
+      expect(
+        sessionLossOf(
+          classifyTurnFailure({ error, rateLimits: null, now: NOW }),
+        ),
+      ).toBe(lost);
+    },
+  );
 });

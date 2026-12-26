@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { maxOf } from "@stll/collections";
 import type { Temporal } from "@stll/time";
 
-import type { HarnessFailure } from "../events";
+import type { HarnessFailure, HarnessSessionLoss } from "../events";
 import type { CodexRateLimits, CodexTurnError } from "./protocol";
 
 /**
@@ -138,6 +138,23 @@ const INVALID_ENCRYPTED_CONTENT = "invalid_encrypted_content";
 const isEncryptedHistoryRejection = (error: CodexTurnError | null): boolean =>
   errorCode(error?.codexErrorInfo ?? null) === INVALID_ENCRYPTED_CONTENT ||
   (error?.message.includes(INVALID_ENCRYPTED_CONTENT) ?? false);
+
+/**
+ * The failures that leave a thread no later turn can continue: its next
+ * resume would be refused the same way. Closed on purpose: any other failure,
+ * known or not, keeps the thread.
+ */
+const SPOILED_THREAD_CODES: ReadonlySet<string> = new Set([
+  INVALID_ENCRYPTED_CONTENT,
+]);
+
+/** Why the thread cannot be resumed after `failure`; `null` when it can. */
+export const sessionLossOf = (
+  failure: HarnessFailure,
+): HarnessSessionLoss | null =>
+  failure.type === "provider_error" && SPOILED_THREAD_CODES.has(failure.code)
+    ? "session_not_saved"
+    : null;
 
 /**
  * Codex's wording of a credential the service refused: expired, revoked or
