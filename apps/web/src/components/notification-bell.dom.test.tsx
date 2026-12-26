@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { RouteComponent } from "@tanstack/react-router";
 import {
   afterAll,
   afterEach,
@@ -14,6 +15,7 @@ import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
+import { detached } from "@/lib/detached";
 import type { Notification } from "@/lib/notifications/notification-queries";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
@@ -22,8 +24,10 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { RouterProvider } = await import("@tanstack/react-router");
+const { RouterProvider, useNavigate, useSearch } =
+  await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { useExternalSyncEffect } = await import("@stll/ui/effects");
 const { Popover, PopoverTrigger } = await import("@stll/ui/popover");
 const { useInspectorCommandStore } =
   await import("@/components/inspector/inspector-command-store");
@@ -105,8 +109,24 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+/** Takes the reveal out of the address once it has it, as the file tree does. */
+const FilesPage = () => {
+  const navigate = useNavigate();
+  const reveal = useSearch({ strict: false, select: (s) => s.reveal });
+  useExternalSyncEffect(() => {
+    if (reveal !== undefined) {
+      detached(
+        navigate({ to: ".", search: {}, replace: true }),
+        "files-page.clear-reveal",
+      );
+    }
+  }, [navigate, reveal]);
+  return null;
+};
+
 type MentionTarget = Pick<Notification, "entityId" | "entityType"> & {
   documentComment?: Notification["documentComment"];
+  viewPage?: RouteComponent;
   workspaceId: string;
 };
 
@@ -114,6 +134,7 @@ const showMention = async ({
   documentComment = null,
   entityId,
   entityType,
+  viewPage,
   workspaceId,
 }: MentionTarget) => {
   const mention = {
@@ -162,7 +183,7 @@ const showMention = async ({
     defaultOptions: { queries: { retry: false } },
   });
   seedTestMatterTrees(queryClient);
-  const router = await createMatterViewTestRouter("/chat", OpenPanel);
+  const router = await createMatterViewTestRouter("/chat", OpenPanel, viewPage);
   render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -207,7 +228,7 @@ describe("following a mention", () => {
   });
 
   test("in a document's comment opens the commented file at that comment", async () => {
-    await showMention({
+    const { router } = await showMention({
       documentComment: {
         date: "2026-12-01T09:00:00Z",
         paraId: "5A3B1C2D",
@@ -215,6 +236,7 @@ describe("following a mention", () => {
       },
       entityId: DOCUMENT_ID,
       entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+      viewPage: FilesPage,
       workspaceId: TEST_MATTER_ID,
     });
 
@@ -230,6 +252,7 @@ describe("following a mention", () => {
         tabId: FILE_FIELD_ID,
       }),
     );
+    expect(router.state.location.search).toEqual({});
     expect(useInspectorTabsStore.getState().activeId).toBe(FILE_FIELD_ID);
   });
 
