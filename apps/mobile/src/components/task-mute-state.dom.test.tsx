@@ -1,5 +1,4 @@
 import { act, Suspense, use } from "react";
-import { createRoot } from "react-dom/client";
 
 import { Result } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
@@ -20,6 +19,9 @@ import {
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// React DOM reads the page once, when it loads: the page comes first.
+const { createRoot } = await import("react-dom/client");
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
