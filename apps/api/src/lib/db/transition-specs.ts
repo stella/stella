@@ -726,7 +726,10 @@ const CASE_LAW_REREAD_RUN_TRANSITIONS = defineTransitions(
     paused: ["active", "completed"],
     completed: [],
   },
-  { terminal: ["completed"] },
+  {
+    terminal: ["completed"],
+    stateIndependentColumns: ["stopAfter", "sealedAt"],
+  },
 );
 
 const CASE_LAW_REREAD_ITEM_TRANSITIONS = defineScopedTransitions({
