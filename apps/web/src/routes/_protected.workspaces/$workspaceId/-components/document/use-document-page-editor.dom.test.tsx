@@ -1,11 +1,16 @@
 /** What the document page does with its address while its editor closes. */
+import { useState } from "react";
+
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import * as v from "valibot";
 
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
+
+import { detached } from "@/lib/detached";
 
 registerDomEnvironment({ url: "http://localhost:3000/document" });
 
@@ -17,6 +22,7 @@ const {
   createRoute,
   createRouter,
   RouterProvider,
+  useNavigate,
   useSearch,
 } = await import("@tanstack/react-router");
 const { useDocumentPageEditor } = await import("./use-document-page-editor");
@@ -28,36 +34,74 @@ afterAll(async () => {
 
 const DOCUMENT = "/document?entity=entity-1&field=field-1";
 const EDITED = `${DOCUMENT}&editing=true`;
+const REVIEW = `${DOCUMENT}&pane=review`;
+const SAVED = "/document?entity=entity-1&field=field-2";
+
+const documentSearch = v.object({
+  entity: v.string(),
+  field: v.string(),
+  editing: v.optional(v.boolean()),
+  pane: v.optional(v.picklist(["review", "margin"])),
+});
 
 const openPage = async () => {
   const seen: ReturnType<typeof useDocumentPageEditor>[] = [];
   const history = createMemoryHistory({ initialEntries: [EDITED] });
   const rootRoute = createRootRoute();
-  const DocumentPage = () => {
-    const pane = useSearch({
-      strict: false,
-      select: (search) => search.pane,
-    });
+  const DocumentOnPage = ({ field }: { field: string }) => {
+    const [fieldId, setFieldId] = useState(field);
+    const navigate = useNavigate({ from: "/document" });
     seen.push(
       useDocumentPageEditor({
-        fieldId: "field-1",
-        isShownHere: pane === undefined,
-        onClosed: () => history.push(DOCUMENT),
-        onSaved: () => panic("Nothing is saved here"),
-        onSavedField: () => undefined,
+        fieldId,
+        onClosed: ({ replace }) =>
+          detached(
+            navigate({
+              replace,
+              search: (previous) => ({ ...previous, editing: undefined }),
+            }),
+            "document.navigate",
+          ),
+        onSaved: (savedFieldId) =>
+          detached(
+            navigate({
+              replace: true,
+              search: (previous) => ({
+                ...previous,
+                editing: undefined,
+                field: savedFieldId,
+              }),
+            }),
+            "document.navigate",
+          ),
+        onSavedField: setFieldId,
       }),
     );
     return null;
   };
+  // As on the page, another version is another instance.
+  const DocumentPage = () => {
+    const field = useSearch({
+      strict: false,
+      select: (search) => search.field,
+    });
+    return typeof field === "string" ? (
+      <DocumentOnPage field={field} key={field} />
+    ) : null;
+  };
   const documentRoute = createRoute({
     component: DocumentPage,
     getParentRoute: () => rootRoute,
+    // The page reads its document again before a navigation is through.
+    validateSearch: documentSearch,
+    loaderDeps: ({ search }) => search,
     path: "/document",
-    validateSearch: (search: Record<string, unknown>) => search,
+    loader: async () => await Promise.resolve(null),
   });
   const mattersRoute = createRoute({
     component: () => null,
     getParentRoute: () => rootRoute,
+    loader: async () => await Promise.resolve(null),
     path: "/matters",
   });
   const router = createRouter({
@@ -72,12 +116,26 @@ const openPage = async () => {
     page().handleClose();
     return await Promise.resolve(true);
   });
-  const goTo = async (href: string) => {
-    act(() => history.push(href));
-    await waitFor(() => expect(router.state.location.href).toBe(href));
+  /** Every navigation is through, and this is the address. */
+  const settledAt = async (href: string) => {
+    await waitFor(() => {
+      expect(router.state.status).toBe("idle");
+      expect(router.state.resolvedLocation?.href).toBe(href);
+    });
+    // Whatever that arrival set off is through too.
+    await act(async () => await Promise.resolve());
+    expect(router.state.status).toBe("idle");
+    expect(router.latestLocation.href).toBe(href);
   };
-  const edit = async () => {
-    await goTo(EDITED);
+  const goTo = async (href: string, end = href) => {
+    // Every guard has answered once this is over, also one that says no.
+    await act(async () => {
+      history.push(href);
+      await Promise.resolve();
+    });
+    await settledAt(end);
+  };
+  const startEditing = () => {
     act(() => {
       page().actionsRef.current = {
         flushPendingChanges: async () => await Promise.resolve(),
@@ -89,46 +147,135 @@ const openPage = async () => {
     });
     expect(page().isUnlocked).toBe(true);
   };
-  return { edit, goTo, leave, page, router };
+  const edit = async () => {
+    await goTo(EDITED);
+    startEditing();
+  };
+  /** The editor locks while its version is saved, then tells of it. */
+  const save = () => {
+    act(() => page().setIsUnlocked(false));
+    act(() => page().handleSaved("field-2"));
+  };
+  /** The page moves to a peer's version while nobody edits or leaves. */
+  const followsPeers = () => !page().isUnlocked && !page().isLeaving();
+  return {
+    edit,
+    followsPeers,
+    goTo,
+    history,
+    leave,
+    page,
+    router,
+    save,
+    settledAt,
+    startEditing,
+  };
 };
 
 test("closing the editor on the page is not leaving the page, however often", async () => {
-  const { edit, leave, page, router } = await openPage();
+  const { edit, followsPeers, leave, page, settledAt } = await openPage();
   for (const _round of [1, 2]) {
     await edit();
     act(() => page().handleClose());
-    await waitFor(() => expect(router.state.location.href).toBe(DOCUMENT));
-    expect(page().isLeaving()).toBe(false);
+    await settledAt(DOCUMENT);
+    expect(followsPeers()).toBe(true);
   }
   expect(leave).not.toHaveBeenCalled();
 });
 
-test("a document handed to the other pane is no longer the page's to settle", async () => {
-  const { edit, goTo, leave, page } = await openPage();
+test("a version saved on the page is where the page goes on", async () => {
+  const { edit, followsPeers, leave, save, settledAt } = await openPage();
   await edit();
-  await goTo(`${EDITED}&pane=review`);
-  expect(page().isUnlocked).toBe(false);
-  expect(page().isLeaving()).toBe(false);
-  // The panel has the editor now, and its actions with it.
-  page().actionsRef.current = null;
-  await goTo("/matters");
+  save();
+  await settledAt(SAVED);
   expect(leave).not.toHaveBeenCalled();
+  expect(followsPeers()).toBe(true);
+});
+
+test("swapping to the pane without the editor ends the edit once", async () => {
+  const { edit, followsPeers, goTo, leave, save, settledAt, startEditing } =
+    await openPage();
+  await edit();
+  await goTo(`${EDITED}&pane=review`, REVIEW);
+  expect(leave).toHaveBeenCalledTimes(1);
+  expect(followsPeers()).toBe(true);
+
+  // Back in the main pane, an edit is saved as if there had been no swap.
+  await goTo(DOCUMENT);
+  startEditing();
+  save();
+  await settledAt(SAVED);
+  expect(leave).toHaveBeenCalledTimes(1);
+});
+
+test("a version the swap saves is the one the other pane shows", async () => {
+  const { edit, followsPeers, goTo, leave, page } = await openPage();
+  await edit();
+  leave.mockImplementation(async () => {
+    page().handleSaved("field-2");
+    return await Promise.resolve(true);
+  });
+  await goTo(`${EDITED}&pane=review`, `${SAVED}&pane=review`);
+  expect(leave).toHaveBeenCalledTimes(1);
+  expect(followsPeers()).toBe(true);
+});
+
+test("an edit goes on when the person stays, and between panes that keep it", async () => {
+  const { edit, goTo, leave, page, settledAt } = await openPage();
+  await edit();
+  await goTo(`${EDITED}&pane=margin`);
+  await goTo(EDITED);
+  expect(leave).not.toHaveBeenCalled();
+
+  leave.mockImplementation(async () => await Promise.resolve(false));
+  await goTo(`${EDITED}&pane=review`, EDITED);
+  expect(leave).toHaveBeenCalledTimes(1);
+  expect(page().isUnlocked).toBe(true);
+  act(() => page().handleClose());
+  await settledAt(DOCUMENT);
+});
+
+test("a navigation something else stops leaves the page working", async () => {
+  const { edit, followsPeers, goTo, history, leave, page, settledAt } =
+    await openPage();
+  await edit();
+  const release = history.block({
+    blockerFn: async () => await Promise.resolve(true),
+  });
+  await goTo("/matters", EDITED);
+  expect(leave).toHaveBeenCalledTimes(1);
+  release();
+  expect(followsPeers()).toBe(true);
+
+  // The edit that ended does not come back with the next swap.
+  await goTo(`${EDITED}&pane=review`, REVIEW);
+  expect(leave).toHaveBeenCalledTimes(1);
+
+  await edit();
+  act(() => page().handleClose());
+  await settledAt(DOCUMENT);
 });
 
 test.each([
   { name: "another page", href: "/matters" },
   {
     name: "another document",
-    href: "/document?entity=entity-2&field=field-2",
+    href: "/document?entity=entity-2&field=field-3",
   },
-  { name: "another version", href: "/document?entity=entity-1&field=field-2" },
+  { name: "another version", href: SAVED },
 ])(
   "the editor is settled before the person goes to $name",
   async ({ href }) => {
-    const { edit, goTo, leave, page } = await openPage();
+    const { edit, goTo, leave, page, router } = await openPage();
     await edit();
+    const left = page();
+    // Until the next page is there, this one follows no version.
+    const whileLoading: boolean[] = [];
+    router.subscribe("onBeforeLoad", () => {
+      whileLoading.push(left.isLeaving());
+    });
     await goTo(href);
+    expect(whileLoading).toEqual([true]);
     expect(leave).toHaveBeenCalledTimes(1);
-    expect(page().isLeaving()).toBe(true);
   },
 );

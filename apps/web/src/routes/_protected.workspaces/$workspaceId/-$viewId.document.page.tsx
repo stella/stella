@@ -39,10 +39,7 @@ import { openEntityInInspector } from "@/components/chat/entity-open";
 import { shouldUseDocxBrowserEditor } from "@/components/docx/docx-browser-editor.logic";
 import { DocxEditorActionBar } from "@/components/docx/docx-editor-action-bar";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
-import {
-  DOCX_EDITOR_SLOT,
-  docxEditorSlotForPane,
-} from "@/components/docx/docx-editor-host.logic";
+import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import type { DocxEditorSlotBindings } from "@/components/docx/docx-editor-host.logic";
 import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
 import { ReadOnlyDocxDocument } from "@/components/docx/read-only-docx-document";
@@ -390,10 +387,12 @@ function RouteComponentInner({
     setIsUnlocked: setDocxUnlocked,
   } = useDocumentPageEditor({
     fieldId,
-    isShownHere: docxEditorSlotForPane(pane) === DOCX_EDITOR_SLOT.main,
-    onClosed: () =>
+    onClosed: ({ replace }) =>
       detached(
-        navigate({ search: (prev) => ({ ...prev, editing: undefined }) }),
+        navigate({
+          replace,
+          search: (prev) => ({ ...prev, editing: undefined }),
+        }),
         "document.navigate",
       ),
     onSaved: (savedFieldId) =>
