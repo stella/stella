@@ -16,6 +16,7 @@
 import {
   type ComponentProps,
   type ComponentType,
+  type CSSProperties,
   memo,
   type PropsWithChildren,
   type ReactNode,
@@ -39,6 +40,7 @@ import {
 import { containedEventHandler } from "../hooks/use-contained-handler";
 import { ChevronRightIcon as ChevronRight } from "../icons";
 import { DOCUMENT_PANEL_SAFE_BOTTOM } from "../lib/panel-inset";
+import { POPOVER_SURFACE_CLASS_NAME } from "../lib/popover-surface";
 import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import { ReviewAuthorAvatar } from "../review/review-author-avatar";
@@ -159,6 +161,12 @@ export const OUTLINE_CONTROL_MIN_SIZE = 32;
 const OUTLINE_CONTROL_TARGET_CLASS = cn("relative", TOUCH_TARGET_CLASS);
 const RAIL_WIDTH = OUTLINE_CONTROL_MIN_SIZE;
 const PANEL_GAP = 6;
+// Opened by the host's control, the panel hangs under the bar the control
+// stands in: this far below it, its end edge in line with the bar's content.
+const TRIGGERED_PANEL_GAP = 8;
+const TRIGGERED_PANEL_INSET = 16;
+// Kept free between the panel's longest height and what stands under it.
+const PANEL_BLOCK_END_GAP = 24;
 const TICK_BASE_WIDTH = 6;
 const TICK_LEVEL_STEP = 2;
 const TICK_MAX_LEVEL = 5;
@@ -617,6 +625,8 @@ export const OutlineRail = ({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const panelId = useId();
   const [openedByTrigger, setOpenedByTrigger] = useState(false);
+  // Where the panel stands, kept while it fades out so it never jumps.
+  const [hangsFrom, setHangsFrom] = useState<OutlinePanelAnchor>("ticks");
   const panelOpen =
     presentation === "panel" || hovered || focusWithin || openedByTrigger;
   const [triggerElement, setTriggerElement] =
@@ -927,14 +937,23 @@ export const OutlineRail = ({
     setHovered(true);
   }, [cancelOpen]);
 
+  const hangFromTicks = useCallback(() => {
+    if (!openedByTriggerRef.current) {
+      setHangsFrom("ticks");
+    }
+  }, [openedByTriggerRef]);
+
   const scheduleOpen = useCallback(() => {
     if (closeTimer.current !== null) {
       clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
     cancelOpen();
-    openTimer.current = setTimeout(openPanel, HOVER_OPEN_DWELL_MS);
-  }, [cancelOpen, openPanel]);
+    openTimer.current = setTimeout(() => {
+      hangFromTicks();
+      openPanel();
+    }, HOVER_OPEN_DWELL_MS);
+  }, [cancelOpen, hangFromTicks, openPanel]);
 
   const scheduleClose = useCallback(() => {
     if (closeTimer.current !== null) {
@@ -1018,7 +1037,10 @@ export const OutlineRail = ({
         Trigger={Trigger}
         hasPanel={hasPanel}
         onClose={closePanel}
-        onOpen={() => setOpenedByTrigger(true)}
+        onOpen={() => {
+          setHangsFrom("trigger");
+          setOpenedByTrigger(true);
+        }}
         panelId={panelId}
         panelOpen={panelOpen}
         presentation={presentation}
@@ -1076,6 +1098,7 @@ export const OutlineRail = ({
                       onClick={() => jumpTo(item.id)}
                       onFocus={(event) => {
                         focusedTickRef.current = event.currentTarget;
+                        hangFromTicks();
                         setFocusWithin(true);
                       }}
                       onKeyDown={(event) => {
@@ -1155,9 +1178,9 @@ export const OutlineRail = ({
           inert={panelOpen ? undefined : true}
           tabIndex={-1}
           className={cn(
-            "bg-popover text-popover-foreground flex min-h-0 flex-col",
-            presentation === "popover" &&
-              "border-border absolute rounded-xl border shadow-lg transition-[opacity,transform] duration-150",
+            "flex min-h-0 flex-col",
+            OUTLINE_PANEL_CLASS[presentation],
+            hangsFrom === "trigger" && "max-md:max-w-none!",
             outlinePanelVisibilityClass(presentation, panelOpen),
           )}
           // A control in the header is reachable by keyboard once the panel is
@@ -1228,12 +1251,7 @@ export const OutlineRail = ({
           }}
           style={
             presentation === "popover"
-              ? {
-                  top: 0,
-                  insetInlineEnd: RAIL_WIDTH + PANEL_GAP,
-                  width: `min(${panelWidth}px, calc(100vw - ${RAIL_WIDTH + PANEL_GAP + 16}px))`,
-                  height: "calc(100% - 24px)",
-                }
+              ? outlinePanelPlacement({ hangsFrom, panelWidth, topOffset })
               : undefined
           }
         >
@@ -1358,6 +1376,45 @@ const OUTLINE_PRESENTATION_CLASS = {
   NonNullable<OutlineRailProps["presentation"]>,
   string
 >;
+
+const OUTLINE_PANEL_CLASS = {
+  popover: cn(
+    POPOVER_SURFACE_CLASS_NAME,
+    "absolute transition-[opacity,transform] duration-150",
+  ),
+  panel: "bg-popover text-popover-foreground",
+  rail: "",
+} as const satisfies Record<
+  NonNullable<OutlineRailProps["presentation"]>,
+  string
+>;
+
+/** What the panel stands beside: the ticks, or the bar of the host's control. */
+type OutlinePanelAnchor = "ticks" | "trigger";
+
+type OutlinePanelPlacementOptions = {
+  hangsFrom: OutlinePanelAnchor;
+  panelWidth: number;
+  topOffset: number;
+};
+
+/** As tall as its entries, and no taller than the rail leaves room for. */
+function outlinePanelPlacement({
+  hangsFrom,
+  panelWidth,
+  topOffset,
+}: OutlinePanelPlacementOptions): CSSProperties {
+  const top = hangsFrom === "trigger" ? TRIGGERED_PANEL_GAP - topOffset : 0;
+  const inset =
+    hangsFrom === "trigger" ? TRIGGERED_PANEL_INSET : RAIL_WIDTH + PANEL_GAP;
+  return {
+    top,
+    insetInlineEnd: inset,
+    maxHeight: `calc(100% - ${PANEL_BLOCK_END_GAP + top}px)`,
+    maxWidth: panelWidth,
+    width: `calc(100vw - ${inset + TRIGGERED_PANEL_INSET}px)`,
+  };
+}
 
 function outlinePanelVisibilityClass(
   presentation: NonNullable<OutlineRailProps["presentation"]>,

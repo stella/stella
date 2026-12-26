@@ -19,6 +19,7 @@ export const ReaderContentsButton = (trigger: OutlineRailTrigger) => {
       <Button
         {...trigger}
         className="relative"
+        data-pressed={trigger["aria-expanded"] === true ? "" : undefined}
         data-slot="reader-contents-button"
         size="sm"
         variant="ghost"

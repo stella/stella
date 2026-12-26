@@ -290,40 +290,6 @@ for (const viewport of NARROW_VIEWPORTS) {
       expect(overflowing).toBe(0);
     });
 
-    test("the contents button opens the list and leaves the number whole", async ({
-      page,
-    }) => {
-      await openDecision(page, outlinedDecision);
-      const button = page.locator('[data-slot="reader-contents-button"]');
-      await expect(button).toHaveAccessibleName(messages.statutes.outline);
-      const number = page.locator(
-        'header [data-law-crumb-part="number"] [data-slot="truncated-text"]',
-      );
-      const cut = async () =>
-        number.evaluate((text) => text.scrollWidth - text.clientWidth);
-      await expect.poll(cut).toBeLessThanOrEqual(0);
-
-      const list = page.getByRole("navigation", {
-        name: messages.statutes.outline,
-      });
-      await expect(list).toBeHidden();
-      await button.press("Enter");
-      await expect(button).toHaveAttribute("aria-expanded", "true");
-      const entries = list.locator("[data-outline-entry]");
-      await page.keyboard.press("Home");
-      await expect(entries.first()).toBeFocused();
-      await page.keyboard.press("End");
-      await expect(entries.last()).toBeFocused();
-      // One Escape, although a cut entry's own hint may be open too.
-      await page.keyboard.press("Escape");
-      await expect(button).toHaveAttribute("aria-expanded", "false");
-      await expect(button).toBeFocused();
-
-      await button.click();
-      await entries.last().click();
-      await expect(button).toHaveAttribute("aria-expanded", "false");
-    });
-
     test("the contents button's word gives way to a long number", async ({
       page,
     }) => {
@@ -408,6 +374,71 @@ for (const viewport of NARROW_VIEWPORTS) {
       await expect(offer).toBeVisible();
       await offer.getByRole("button", { name: "Sign in" }).click();
       await expect(page.getByRole("dialog")).toBeVisible();
+    });
+  });
+}
+
+for (const viewport of [
+  ...NARROW_VIEWPORTS,
+  { width: 1440, height: 900 },
+] as const) {
+  test.describe(`a decision's contents at ${String(viewport.width)}px`, () => {
+    test.use({
+      storageState: { cookies: [], origins: [] },
+      locale: "en-US",
+      viewport,
+    });
+
+    test("the contents button opens the list and leaves the number whole", async ({
+      page,
+    }) => {
+      await openDecision(page, outlinedDecision);
+      const button = page.locator('[data-slot="reader-contents-button"]');
+      await expect(button).toHaveAccessibleName(messages.statutes.outline);
+      const number = page.locator(
+        'header [data-law-crumb-part="number"] [data-slot="truncated-text"]',
+      );
+      const cut = async () =>
+        number.evaluate((text) => text.scrollWidth - text.clientWidth);
+      await expect.poll(cut).toBeLessThanOrEqual(0);
+
+      const list = page.getByRole("navigation", {
+        name: messages.statutes.outline,
+      });
+      await expect(list).toBeHidden();
+      await button.press("Enter");
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await expect(button).toHaveAttribute("data-pressed", "");
+      // It hangs under the top row, in line with the row's buttons, and is as
+      // tall as its entries.
+      const edges = async (target: Locator) =>
+        target.evaluate((element) => {
+          const { bottom, right, top } = element.getBoundingClientRect();
+          return { bottom, right, top };
+        });
+      const row = await edges(page.locator("header").first());
+      const panel = await edges(list);
+      const lastAction = await edges(
+        page.locator("header button:visible").last(),
+      );
+      expect(panel.top - row.bottom).toBe(8);
+      expect(Math.abs(panel.right - lastAction.right)).toBeLessThanOrEqual(2);
+      const lastEntry = await edges(list.getByRole("listitem").last());
+      expect(panel.bottom - lastEntry.bottom).toBeLessThanOrEqual(12);
+      const entries = list.locator("[data-outline-entry]");
+      await page.keyboard.press("Home");
+      await expect(entries.first()).toBeFocused();
+      await page.keyboard.press("End");
+      await expect(entries.last()).toBeFocused();
+      // One Escape, although a cut entry's own hint may be open too.
+      await page.keyboard.press("Escape");
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      await expect(button).not.toHaveAttribute("data-pressed");
+      await expect(button).toBeFocused();
+
+      await button.click();
+      await entries.last().click();
+      await expect(button).toHaveAttribute("aria-expanded", "false");
     });
   });
 }
