@@ -105,6 +105,21 @@ export const RESOURCE_MUTATION_WRITES = {
     },
   ],
   importLinkedRecord: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/uploads/:workspaceId/presign",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/uploads/:workspaceId/:uploadId/abort",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/uploads/:workspaceId/:uploadId/finalize",
+    },
     { type: "handler-route", method: "PUT", route: "/contacts" },
     {
       type: "handler-route",

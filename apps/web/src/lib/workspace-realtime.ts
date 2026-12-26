@@ -1071,9 +1071,7 @@ const invalidateAfterResourceMutation = async ({
   scope,
   owner,
   outcome,
-  refresh = "automatic",
 }: {
-  refresh?: "automatic" | "manual";
   mutation: ResourceMutationName;
   queryClient: QueryClient;
   scope: ResourceMutationScope;
@@ -1131,7 +1129,6 @@ const invalidateAfterResourceMutation = async ({
   await invalidateResourceQueries(
     queryClient,
     deduplicateInvalidations(invalidations),
-    refresh,
   );
 };
 
@@ -1210,14 +1207,9 @@ const isLostWriteReply = (error: unknown): error is Error =>
  * the entity collections, never every cached entity detail; one declaring
  * `changedEntities: "answer"` does so for the entities its answer names.
  */
-type OrganizationWriteScope = {
-  type: "organization";
-  refresh?: "automatic" | "manual";
-};
-
 type AnyResourceMutationScope =
   | { type: "workspace" }
-  | OrganizationWriteScope
+  | { type: "organization" }
   | OrganizationProjectionMutationScope
   | PublicTokenMutationScope;
 
@@ -1266,12 +1258,6 @@ const wrapResourceMutation =
             : workspaceMutationScope(mutation, variables, outcome),
         owner,
         outcome: Result.isOk(outcome) ? "confirmed" : "unconfirmed",
-        // Defer active refetches until the batch ends. A lost reply still
-        // marks every registered reader stale, even during a batch.
-        refresh:
-          scope?.type === "organization"
-            ? (scope.refresh ?? "automatic")
-            : "automatic",
       });
     }
     return readQueryResult(outcome);
@@ -1298,7 +1284,7 @@ export function resourceMutation<
   TRest extends unknown[] = [],
 >(
   options: ResourceMutationOptions<TMutation, TVariables, TData, TRest> & {
-    scope: OrganizationWriteScope;
+    scope: { type: "organization" };
   },
 ): (variables: TVariables, ...rest: TRest) => Promise<TData>;
 export function resourceMutation<TData, TVariables>(
@@ -2007,7 +1993,6 @@ const invalidationReaches = (
 const invalidateResourceQueries = async (
   queryClient: QueryClient,
   invalidations: readonly ResourceQueryInvalidation[],
-  refresh: "automatic" | "manual" = "automatic",
 ) => {
   const invalidated = await Result.tryPromise(
     async () =>
@@ -2036,9 +2021,6 @@ const invalidateResourceQueries = async (
       },
       context: { type: "detached", operation: "resource-query.invalidate" },
     });
-  }
-  if (refresh === "manual") {
-    return;
   }
   // Exact identified readers have one final authority/Query gate, including
   // healthy cancel-and-refetch and deferred recovery. Legacy bulk is unchanged.

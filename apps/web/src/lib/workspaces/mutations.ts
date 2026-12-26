@@ -102,7 +102,7 @@ export const useCreateWorkspace = ({
     mutationFn: resourceMutation({
       mutation: "createWorkspace",
       queryClient,
-      scope: { type: "organization", refresh },
+      scope: { type: "organization" },
       mutationFn: async (
         vars: CreateWorkspaceVars,
         request: IdempotentRequest,
