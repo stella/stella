@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/chat-limit-reminder";
 import { CHAT_QUEUE_HOLD_REASON } from "@stll/api-contract/chat-queue";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import { compareCodeUnit } from "@stll/collation";
 import { createTestClock } from "@stll/test-kit";
@@ -43,6 +44,7 @@ import {
   readDueChatLimitResumesOnTx,
 } from "@/api/lib/db/chat-limit-reminder-system";
 import { takeChatLimitResumeOnTx } from "@/api/lib/db/chat-limit-resume";
+import type { MemberRunner } from "@/api/lib/desktop-runner/store";
 import { takeDueChatLimitReminders } from "@/api/lib/scheduler/tasks/chat-limit-reminders";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -549,6 +551,7 @@ const suite = (
         dependencies: {
           discard: discardChatLimitResume,
           now: () => now,
+          readMemberRunners: async () => Result.ok([]),
           routeLocalRun: async ({ target }) => {
             routed.push(target);
             return Result.ok({ type: "no_computer" });
@@ -586,7 +589,10 @@ const suite = (
 
   describe("a resend refused after the reset", () => {
     /** A member's chat on their computer, asking to continue after its limit. */
-    const seedLocalResume = async (runsOn: ChatLocalRunTarget = CODEX) => {
+    const seedLocalResume = async (
+      runsOn: ChatLocalRunTarget = CODEX,
+      ranAt: DesktopRunnerApprovalMode | null = runsOn.approvals,
+    ) => {
       const owner = await seedOwner();
       const accepted = await recordAccountProfessionalUse({
         userId: owner.userId,
@@ -600,6 +606,10 @@ const suite = (
         .update(chatThreads)
         .set({ chatLocalRunTarget: runsOn })
         .where(eq(chatThreads.id, chat.threadId));
+      await database
+        .update(chatTurns)
+        .set({ placedApprovals: ranAt })
+        .where(eq(chatTurns.id, chat.firstTurnId));
       await remind(
         owner,
         chat.threadId,
@@ -651,12 +661,14 @@ const suite = (
       owner: Owner,
       chat: { threadId: SafeId<"chatThread">; firstTurnId: SafeId<"chatTurn"> },
       send: (turn: ResentTurn) => Promise<void>,
+      runners: readonly MemberRunner[] = [],
     ) => {
       const routed: unknown[] = [];
       const outcome = await resumeChatAfterLimit({
         dependencies: {
           discard: discardChatLimitResume,
           now: () => now,
+          readMemberRunners: async () => Result.ok(runners),
           routeLocalRun: async ({ target }) => {
             routed.push(target);
             return Result.ok({ type: "harness_not_reported" });
@@ -693,6 +705,61 @@ const suite = (
       });
 
       expect(sent).toEqual([{ named: undefined, placed: CODEX }]);
+    });
+
+    test.each(["ask", null] as const)(
+      "runs at Ask in a chat raised since its turn ran at %p",
+      async (ranAt) => {
+        const { chat, owner } = await seedLocalResume(
+          { ...CODEX, approvals: "full_auto" },
+          ranAt,
+        );
+        const placed: unknown[] = [];
+
+        const { routed } = await resumeRefused(
+          owner,
+          chat,
+          async ({ session }) => {
+            placed.push(session.serverStartedTurn?.placement.runTarget);
+            await Promise.resolve();
+          },
+        );
+
+        expect(placed).toEqual([CODEX]);
+        expect(routed).toEqual(placed);
+      },
+    );
+
+    test("runs at a level the agent still offers", async () => {
+      const { chat, owner } = await seedLocalResume(
+        { ...CODEX, approvals: "full_auto" },
+        "auto",
+      );
+
+      const { routed } = await resumeRefused(owner, chat, async () => {}, [
+        {
+          desktopId: Bun.randomUUIDv7(),
+          appVersion: "1.0.0",
+          connected: true,
+          lastSeenAt: now,
+          harnesses: [
+            {
+              id: "codex",
+              state: "ready",
+              version: "0.166.0",
+              models: [
+                { id: CODEX.model, label: "GPT-5.5", reasoningEfforts: [] },
+              ],
+              approvalModes: ["ask", "full_auto"],
+              capabilities: [],
+            },
+          ],
+          linkedFolders: [],
+          approvedFolderIds: [],
+        },
+      ]);
+
+      expect(routed).toEqual([CODEX]);
     });
 
     test("runs at the most the organization allows by then", async () => {

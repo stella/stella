@@ -415,6 +415,7 @@ import {
   resolveChatRefInputState,
 } from "@/api/lib/chat/ref-token";
 import { turnRunTarget } from "@/api/lib/chat/run-target";
+import type { TurnPlacement } from "@/api/lib/chat/run-target";
 import { headOf } from "@/api/lib/chat/text-head";
 import {
   refuseComputerWhileCoworking,
@@ -1576,7 +1577,10 @@ type AcceptIncomingTurnOptions = {
   answerAgain: AnswerAgain | null;
   accessibleSet: ReadonlySet<string>;
   accessibleWorkspaceIds: SafeId<"workspace">[];
-  body: ChatSendRequest;
+  /** The request, with where its turn runs. */
+  body: ChatSendRequest & { runTarget: ChatRunTarget };
+  /** What `body.runTarget` rests on: the request, or its thread. */
+  placement: TurnPlacement;
   effectiveContextMatterIds: SafeId<"workspace">[];
   lifecycle: ChatSendLifecycle;
   organizationId: SafeId<"organization">;
@@ -1681,6 +1685,7 @@ const acceptIncomingTurn = async ({
   lifecycle,
   organizationId,
   place,
+  placement,
   recordAuditEvent,
   answeredInterrupts,
   safeDb,
@@ -1860,6 +1865,7 @@ const acceptIncomingTurn = async ({
         ? undefined
         : createChatTurnAcceptance({
             organizationId,
+            placement,
             source,
             threadId: body.threadId,
             userId,
@@ -1946,6 +1952,7 @@ const acceptIncomingTurn = async ({
           incomingMessageId: parsedMessage.message.id,
           incomingMessageRole: parsedMessage.message.role,
           organizationId,
+          runTarget: body.runTarget,
           threadId: body.threadId,
           userId,
           workspaceId,
@@ -1973,6 +1980,7 @@ const acceptIncomingTurn = async ({
               incomingMessageId: parsedMessage.message.id,
               incomingMessageRole: parsedMessage.message.role,
               organizationId,
+              runTarget: body.runTarget,
               threadId: body.threadId,
               userId,
               workspaceId,
@@ -2955,6 +2963,15 @@ const sendThreadSettingsOf = ({
   },
 });
 
+/**
+ * The stored turn a send goes on with. A rewrite starts a turn of its own; any
+ * other send of a message whose turn has not ended goes on with that turn.
+ */
+const continuedTurnOf = (
+  { turnIntent }: Pick<ChatSendRequest, "turnIntent">,
+  { activeTurn }: Pick<ThreadValidationState, "activeTurn">,
+) => (turnIntent === undefined ? activeTurn : null);
+
 export const createSendMessage = (
   dependencies: SendMessageDependencies = SEND_MESSAGE_DEPENDENCIES,
 ) =>
@@ -3197,21 +3214,20 @@ export const createSendMessage = (
       // Every decision below reads where the turn runs from here, so a send
       // that names no target (the phone's) runs where its thread runs, exactly
       // as one that restates it, and a queued one where the queue placed it.
-      const body = {
-        ...requestedBody,
-        runTarget: (yield* Result.await(
-          turnRunTarget({
-            serverStarted: session.serverStartedTurn,
-            send: requestedBody,
-            readApprovalCeiling: async () =>
-              await readLocalRunApprovalCeiling(
-                safeDb,
-                session.activeOrganizationId,
-              ),
-            thread: validationThreadState.runTarget,
-          }),
-        )).runTarget,
-      };
+      const placement = yield* Result.await(
+        turnRunTarget({
+          continued: continuedTurnOf(requestedBody, validationThreadState),
+          serverStarted: session.serverStartedTurn,
+          send: requestedBody,
+          readApprovalCeiling: async () =>
+            await readLocalRunApprovalCeiling(
+              safeDb,
+              session.activeOrganizationId,
+            ),
+          thread: validationThreadState.runTarget,
+        }),
+      );
+      const body = { ...requestedBody, runTarget: placement.runTarget };
       yield* refuseComputerWhileCoworking(
         body.runTarget,
         validationThreadState.writeAccess,
@@ -3530,6 +3546,7 @@ export const createSendMessage = (
         const acceptedTurnResult = await acceptIncomingTurn({
           source: session.serverStartedTurn ?? { type: "member" },
           place,
+          placement,
           accessibleSet,
           accessibleWorkspaceIds,
           body,
@@ -3572,6 +3589,7 @@ export const createSendMessage = (
         // stream refused before it opens (`ChatTurnFailureResponse`) gets the
         // header from here too.
         set.headers[CHAT_RESPONSE_HEADER.turnId] = turnExecution.id;
+        set.headers[CHAT_RESPONSE_HEADER.turnLevel] = body.runTarget.approvals;
 
         const skillBindingScope = yield* Result.await(
           settleInternalPreflight(

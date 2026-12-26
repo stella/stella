@@ -616,7 +616,6 @@
     "apps/api/src/handlers/case-law/decisions/search.ts": 2,
     "apps/api/src/handlers/case-law/ingestion/pipeline.ts": 1,
     "apps/api/src/handlers/catalogue/list.ts": 1,
-    "apps/api/src/handlers/chat/chat-message-persistence.ts": 1,
     "apps/api/src/handlers/chat/fork/create.ts": 2,
     "apps/api/src/handlers/chat/messages/list.ts": 1,
     "apps/api/src/handlers/chat/send-message-thread.ts": 2,

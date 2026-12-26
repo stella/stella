@@ -8,9 +8,21 @@ import {
 } from "@stll/api-contract/action-admission";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  chatCloudRunTarget,
+  type ChatLocalRunApprovalCeiling,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
+import {
+  chatMessages,
+  chatThreads,
+  chatTurns,
+  organizationSettings,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import {
   toPersistableChatMessage,
@@ -44,6 +56,7 @@ import type { ChatPart, ChatTurnOutcome } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import { storedChatRunTarget } from "@/api/lib/chat/run-target";
 import { EMPTY_CHAT_THREAD_NAMES_READ } from "@/api/lib/chat/thread-names";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -148,6 +161,29 @@ const awaitingApprovalAndAskUserContent = {
     },
     ...awaitingAskUserContent.data,
   ] satisfies ChatPart[],
+};
+
+const FULL_AUTO = chatCloudRunTarget("full_auto");
+const ON_COMPUTER: ChatRunTarget = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "plan",
+  reasoningEffort: null,
+};
+
+const setLimit = async (limit: ChatLocalRunApprovalCeiling) => {
+  await testDb
+    .insert(organizationSettings)
+    .values({
+      id: toSafeId<"organizationSettings">(Bun.randomUUIDv7()),
+      organizationId: ids.orgA,
+      localRunMaxApprovalMode: limit,
+    })
+    .onConflictDoUpdate({
+      target: organizationSettings.organizationId,
+      set: { localRunMaxApprovalMode: limit },
+    });
 };
 
 const seedAwaitingTurn = async () => {
@@ -348,12 +384,179 @@ describe("durable chat turn persistence", () => {
     }
   });
 
+  test.each<{
+    placed: DesktopRunnerApprovalMode | null;
+    /** Where the chat runs as the answer is claimed. */
+    chat: ChatRunTarget;
+    limit?: ChatLocalRunApprovalCeiling;
+    prepared: DesktopRunnerApprovalMode;
+    claims: boolean;
+  }>([
+    { placed: "ask", chat: FULL_AUTO, prepared: "full_auto", claims: false },
+    { placed: "ask", chat: FULL_AUTO, prepared: "ask", claims: true },
+    { placed: "full_auto", chat: FULL_AUTO, prepared: "ask", claims: true },
+    { placed: "auto", chat: FULL_AUTO, prepared: "auto", claims: true },
+    { placed: null, chat: FULL_AUTO, prepared: "full_auto", claims: false },
+    { placed: null, chat: FULL_AUTO, prepared: "auto", claims: false },
+    { placed: null, chat: FULL_AUTO, prepared: "ask", claims: true },
+    { placed: null, chat: FULL_AUTO, prepared: "plan", claims: true },
+    // The chat, or the limit, was lowered since the answer was prepared.
+    {
+      placed: "auto",
+      chat: chatCloudRunTarget("ask"),
+      prepared: "auto",
+      claims: false,
+    },
+    {
+      placed: "full_auto",
+      chat: FULL_AUTO,
+      limit: "auto",
+      prepared: "full_auto",
+      claims: false,
+    },
+    // A computer picked since says nothing of the level on stella.
+    { placed: "auto", chat: ON_COMPUTER, prepared: "auto", claims: true },
+  ])(
+    "a turn placed at $placed in a chat now at $chat.approvals under the limit $limit goes on at $prepared: $claims",
+    async ({ chat, claims, limit = "full_auto", placed, prepared }) => {
+      const { acceptance, assistantMessageId, threadId } =
+        await seedAwaitingTurn();
+      await testDb
+        .update(chatTurns)
+        .set({ placedApprovals: placed })
+        .where(eq(chatTurns.id, acceptance.id));
+      await testDb
+        .update(chatThreads)
+        .set(storedChatRunTarget(chat))
+        .where(eq(chatThreads.id, threadId));
+      await setLimit(limit);
+      const execution = unwrap(
+        await claimChatTurnForExecution({
+          acceptedTurnId: null,
+          continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
+          incomingMessageId: assistantMessageId,
+          incomingMessageRole: "assistant",
+          organizationId: ids.orgA,
+          runTarget: chatCloudRunTarget(prepared),
+          safeDb,
+          threadId,
+          userId: ids.userA1,
+          workspaceId: ids.wsA1,
+        }),
+      );
+      await setLimit("full_auto");
+
+      expect(execution?.id).toBe(claims ? acceptance.id : undefined);
+      expect(
+        await testDb.query.chatTurns.findFirst({
+          where: { id: { eq: acceptance.id } },
+          columns: { placedApprovals: true, status: true },
+        }),
+      ).toEqual(
+        claims
+          ? { placedApprovals: prepared, status: "running" }
+          : { placedApprovals: placed, status: "awaiting-user" },
+      );
+    },
+  );
+
+  test.each(["accepted", "running"] as const)(
+    "a send prepared as if its message had no turn never takes its stored %s turn above that turn's level",
+    async (status) => {
+      const { threadId, userMessageId } = await seedThread();
+      await testDb
+        .update(chatThreads)
+        .set(storedChatRunTarget(FULL_AUTO))
+        .where(eq(chatThreads.id, threadId));
+      const acceptance = createChatTurnAcceptance({
+        source: { type: "member" },
+        organizationId: ids.orgA,
+        threadId,
+        userId: ids.userA1,
+        userMessageId,
+        workspaceId: ids.wsA1,
+      });
+      unwrap(
+        await withChatRunPings(
+          async (pings) =>
+            await safeDb(async (tx) => {
+              await tx.insert(chatMessages).values({
+                content: toPersistedChatMessageContentV3({
+                  data: [{ content: "Draft a response", type: "text" }],
+                }),
+                id: userMessageId,
+                role: "user",
+                threadId,
+                userId: ids.userA1,
+                workspaceId: ids.wsA1,
+              });
+              await insertChatTurnAcceptanceOnTx({ pings, acceptance, tx });
+            }),
+        ),
+      );
+      const claim = {
+        incomingMessageId: userMessageId,
+        incomingMessageRole: "user",
+        organizationId: ids.orgA,
+        safeDb,
+        threadId,
+        userId: ids.userA1,
+        workspaceId: ids.wsA1,
+      } as const;
+      if (status === "running") {
+        unwrap(
+          await claimChatTurnForExecution({
+            ...claim,
+            acceptedTurnId: acceptance.id,
+          }),
+        );
+        // Its owner is gone: another send may take the turn over.
+        await testDb
+          .update(chatTurns)
+          .set({
+            activeStartedAt: sql`now() - interval '2 seconds'`,
+            createdAt: sql`now() - interval '2 seconds'`,
+            leaseExpiresAt: sql`now() - interval '1 second'`,
+          })
+          .where(eq(chatTurns.id, acceptance.id));
+      }
+      await testDb
+        .update(chatTurns)
+        .set({ placedApprovals: "ask" })
+        .where(eq(chatTurns.id, acceptance.id));
+      const claimAt = async (approvals: DesktopRunnerApprovalMode) =>
+        unwrap(
+          await claimChatTurnForExecution({
+            ...claim,
+            acceptedTurnId: null,
+            runTarget: chatCloudRunTarget(approvals),
+          }),
+        );
+      const stored = async () =>
+        await testDb.query.chatTurns.findFirst({
+          where: { id: { eq: acceptance.id } },
+          columns: { executionId: true, placedApprovals: true, status: true },
+        });
+
+      const before = await stored();
+      expect(before).toMatchObject({ placedApprovals: "ask", status });
+      expect(await claimAt("full_auto")).toBeNull();
+      expect(await stored()).toEqual(before);
+      expect((await claimAt("ask"))?.id).toBe(acceptance.id);
+      expect(await stored()).toMatchObject({
+        placedApprovals: "ask",
+        status: "running",
+      });
+    },
+  );
+
   test("terminalizes a failed continuation on its owning assistant", async () => {
     const { acceptance, assistantMessageId, threadId } =
       await seedAwaitingTurn();
     const execution = unwrap(
       await claimChatTurnForExecution({
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
         incomingMessageId: assistantMessageId,
         incomingMessageRole: "assistant",
@@ -475,6 +678,7 @@ describe("durable chat turn persistence", () => {
     const execution = unwrap(
       await claimChatTurnForExecution({
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
         incomingMessageId: assistantMessageId,
         incomingMessageRole: "assistant",
@@ -865,6 +1069,7 @@ describe("durable chat turn persistence", () => {
     const replay = unwrap(
       await claimChatTurnForExecution({
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         incomingMessageId: userMessageId,
         incomingMessageRole: "user",
         organizationId: ids.orgA,
@@ -939,6 +1144,7 @@ describe("durable chat turn persistence", () => {
     const execution = unwrap(
       await claimChatTurnForExecution({
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         incomingMessageId: userMessageId,
         incomingMessageRole: "user",
         organizationId: ids.orgA,
@@ -1037,6 +1243,7 @@ describe("durable chat turn persistence", () => {
     const resumedExecution = unwrap(
       await claimChatTurnForExecution({
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
         incomingMessageId: assistantMessageId,
         incomingMessageRole: "assistant",
@@ -1142,6 +1349,7 @@ describe("durable chat turn persistence", () => {
     const continuation = unwrap(
       await claimChatTurnForExecution({
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         continuationInteraction: {
           toolCallId: "forged-approval",
           type: "approval",
@@ -1295,6 +1503,7 @@ describe("durable chat turn persistence", () => {
     const continuation = unwrap(
       await claimChatTurnForExecution({
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
         incomingMessageId: assistantMessageId,
         incomingMessageRole: "assistant",
@@ -1540,6 +1749,7 @@ describe("durable chat turn persistence", () => {
     const [continuationResult, replacementResult] = await Promise.all([
       claimChatTurnForExecution({
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
         incomingMessageId: assistantMessageId,
         incomingMessageRole: "assistant",
@@ -1687,6 +1897,7 @@ describe("durable chat turn persistence", () => {
     const staleContinuation = unwrap(
       await claimChatTurnForExecution({
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
         incomingMessageId: assistantMessageId,
         incomingMessageRole: "assistant",
@@ -1781,6 +1992,7 @@ describe("durable chat turn persistence", () => {
 
     const claim = {
       acceptedTurnId: null,
+      runTarget: CHAT_CLOUD_RUN_TARGET,
       continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
       incomingMessageId: assistantMessageId,
       incomingMessageRole: "assistant" as const,
@@ -1858,6 +2070,7 @@ describe("durable chat turn persistence", () => {
       answeredInterrupts: { interruptIds: ["ask-1"] },
       claim: {
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
         incomingMessageId: assistantMessageId,
         incomingMessageRole: "assistant",
@@ -2351,6 +2564,7 @@ describe("durable active turn timing", () => {
     const execution = unwrap(
       await claimChatTurnForExecution({
         acceptedTurnId: null,
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
         incomingMessageId: fixture.assistantMessageId,
         incomingMessageRole: "assistant",

@@ -39,6 +39,7 @@ import {
   DESKTOP_RUNNER_TIMING,
   parseDesktopRunnerFrame,
 } from "@stll/api-contract/desktop-runner";
+import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner-stored";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestState } from "@stll/test-state";
 
@@ -431,22 +432,23 @@ const send = async (
 };
 
 /**
- * Queues a message as the phone does: it names no target, but the place its
- * thread showed.
+ * Queues a message as the phone does, which names the place its thread showed,
+ * or as the web does, which names its whole target.
  */
 const queueMessage = async (
   member: Member,
   {
     threadId,
     text,
-    shownPlace,
-  }: Pick<Send, "threadId" | "text"> & { shownPlace: ChatRunPlace },
+    ...said
+  }: Pick<Send, "threadId" | "text"> &
+    ({ shownPlace: ChatRunPlace } | { runTarget: ChatRunTarget }),
 ) => {
   const queued = await post(member, `/threads/${threadId}/queue`, {
     send: {
       message: userMessage(text),
       sendMode: CHAT_SEND_MODE.rawOverride,
-      shownPlace,
+      ...said,
     },
   } satisfies { send: v.InferInput<typeof queuedChatSendSchema> });
   expect(queued.status, await queued.clone().text()).toBe(200);
@@ -513,6 +515,13 @@ const threadPageSchema = v.looseObject({
 const threadStartSchema = v.object({
   runTarget: chatRunTargetSchema,
   runTargetSource: v.string(),
+});
+
+/** What the read of a thread says of the turn that runs in it. */
+const turnLevelSchema = v.object({
+  activeTurnApprovals: v.nullable(v.picklist(DESKTOP_RUNNER_APPROVAL_MODES)),
+  activeTurnId: v.nullable(v.string()),
+  runTarget: chatRunTargetSchema,
 });
 
 /** A send its turn answers: read to the end, and any refusal named at once. */
@@ -933,8 +942,12 @@ describe.skipIf(!runPostgresTests)(
       },
     );
 
-    test.each([{ via: "sent" }, { via: "queued" }] as const)(
-      "runs within the organization's ceiling and leaves the level its member picked when it names none ($via)",
+    test.each([
+      { via: "sent" },
+      { via: "queued" },
+      { via: "queued with its target" },
+    ] as const)(
+      "runs within the organization's ceiling and leaves the level its member picked ($via)",
       async ({ via }) => {
         const member = await signInMember();
         const computer = await connectComputer(member);
@@ -955,7 +968,9 @@ describe.skipIf(!runPostgresTests)(
               ? sendAnswered(member, question)
               : queueMessage(member, {
                   ...question,
-                  shownPlace: chatRunPlaceOf(picked),
+                  ...(via === "queued"
+                    ? { shownPlace: chatRunPlaceOf(picked) }
+                    : { runTarget: picked }),
                 }),
           ]);
           expect(asked).toMatchObject({ policy: { approvals: "ask" } });
@@ -964,15 +979,70 @@ describe.skipIf(!runPostgresTests)(
           stopSender();
         }
         expect(await storedTargetOf(threadId)).toEqual(picked);
+        expect(
+          await rootDb
+            .select({ placed: chatTurns.placedApprovals })
+            .from(chatTurns)
+            .where(eq(chatTurns.threadId, threadId)),
+        ).toEqual([{ placed: "ask" }]);
       },
     );
 
-    test.each<{ runsOn: ChatRunTarget }>([
-      { runsOn: CODEX },
-      { runsOn: chatCloudRunTarget("full_auto") },
+    test("says the level a running turn was placed at, whatever its chat stores since", async () => {
+      const member = await signInMember();
+      const computer = await connectComputer(member);
+      const threadId = await seedThread(member, CODEX);
+      const raised: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
+      const readStart = async () => {
+        const response = await server.fetch(
+          new Request(`http://localhost/chat/threads/${threadId}/messages`, {
+            headers: { cookie: member.cookie },
+          }),
+        );
+        expect(response.status, await response.clone().text()).toBe(200);
+        return v.parse(turnLevelSchema, await response.json());
+      };
+
+      await Promise.all([
+        sendAnswered(member, {
+          threadId,
+          text: "When does the lease end?",
+          runTarget: CODEX,
+        }),
+        (async () => {
+          await waitForExternalState({
+            description: "the turn runs",
+            timeoutMs: 30_000,
+            read: async () => (await readStart()).activeTurnId !== null,
+          });
+          await rootDb
+            .update(chatThreads)
+            .set(storedChatRunTarget(raised))
+            .where(eq(chatThreads.id, threadId));
+          expect(await readStart()).toMatchObject({
+            activeTurnApprovals: "ask",
+            runTarget: raised,
+          });
+          // The turn ends: only then is its thread indexed as it stands.
+          await computer.answerNextRun("The lease ends on 30 April 2027.");
+        })(),
+      ]);
+
+      expect(await readStart()).toEqual({
+        activeTurnApprovals: null,
+        activeTurnId: null,
+        runTarget: raised,
+      });
+    });
+
+    test.each<{ runsOn: ChatRunTarget; says: "place" | "target" }>([
+      { runsOn: CODEX, says: "place" },
+      { runsOn: CODEX, says: "target" },
+      { runsOn: chatCloudRunTarget("full_auto"), says: "place" },
+      { runsOn: chatCloudRunTarget("full_auto"), says: "target" },
     ])(
-      "asks first for a queued message shown on the computer, and the chat keeps what its member chose since ($runsOn.kind)",
-      async ({ runsOn }) => {
+      "asks first for a message queued for the computer by $says, and the chat keeps what its member chose since ($runsOn.kind)",
+      async ({ runsOn, says }) => {
         const member = await signInMember();
         const computer = await connectComputer(member);
         const picked: ChatRunTarget = { ...CODEX, approvals: "full_auto" };
@@ -980,7 +1050,9 @@ describe.skipIf(!runPostgresTests)(
         await queueMessage(member, {
           threadId,
           text: "When does the lease end?",
-          shownPlace: chatRunPlaceOf(picked),
+          ...(says === "target"
+            ? { runTarget: picked }
+            : { shownPlace: chatRunPlaceOf(picked) }),
         });
         await rootDb
           .update(chatThreads)
