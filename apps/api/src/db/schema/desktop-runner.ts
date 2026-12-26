@@ -584,10 +584,7 @@ export const desktopRunnerDocumentCalls = p.pgTable.withRLS(
   "desktop_runner_document_calls",
   {
     id: p.uuid("id").notNull(),
-    runId: p
-      .uuid("run_id")
-      .notNull()
-      .references(() => desktopRunnerRuns.runId, { onDelete: "cascade" }),
+    runId: p.uuid("run_id").notNull(),
     toolName: p.varchar("tool_name", { length: 128 }).notNull(),
     /** SHA-256 of the call's arguments as the server received them. */
     argumentsHash: p.varchar("arguments_hash", { length: 64 }).notNull(),
@@ -619,6 +616,13 @@ export const desktopRunnerDocumentCalls = p.pgTable.withRLS(
       name: "desktop_runner_document_calls_pkey",
       columns: [table.id],
     }),
+    p
+      .foreignKey({
+        name: "desktop_runner_document_calls_run_fk",
+        columns: [table.runId],
+        foreignColumns: [desktopRunnerRuns.runId],
+      })
+      .onDelete("cascade"),
     p
       .index("desktop_runner_document_calls_run_idx")
       .on(table.runId, table.toolName, table.argumentsHash, table.createdAt),
