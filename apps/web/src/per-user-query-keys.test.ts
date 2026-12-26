@@ -923,6 +923,11 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: [SHAREPOINT_QUERIES],
     keys: () => [sharepointAccessOptions(SHAREPOINT_VIEWER).queryKey],
   },
+  "sharepoint/write-runs/get.ts": {
+    kind: "owned-id",
+    reason:
+      "read fresh by run id, never cached; a run answers only the member who started it",
+  },
   "signals/count.ts": {
     kind: "keyed",
     calls: ["api.signals.count.get"],
