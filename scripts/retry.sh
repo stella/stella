@@ -121,7 +121,10 @@ stop_group() {
 # Asks this shell's job table, not the process table: an exited command is
 # reaped at once, and another process can take its ID.
 attempt_is_running() {
-  [[ -n "$(jobs -pr; jobs -ps)" ]]
+  [[ -n "$(
+    jobs -pr
+    jobs -ps
+  )" ]]
 }
 
 # A bounded attempt has its own process group, so a signal sent to this shell
