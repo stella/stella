@@ -1,5 +1,4 @@
 import { act, useState } from "react";
-import { createRoot } from "react-dom/client";
 
 import { afterAll, afterEach, expect, test } from "bun:test";
 
@@ -20,6 +19,8 @@ import "@/test-support/device-modules";
 registerDomEnvironment({ url: "http://localhost:3000/" });
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// React DOM reads the page once, when it loads: the page comes first.
+const { createRoot } = await import("react-dom/client");
 const { SessionProvider } = await import("@/connection/session-provider");
 const { ChangesProvider, useChangeListener } =
   await import("@/components/changes");
